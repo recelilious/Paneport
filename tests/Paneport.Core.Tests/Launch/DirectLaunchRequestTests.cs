@@ -3,6 +3,7 @@
 
 using Paneport.Core.Compat;
 using Paneport.Core.Launch;
+using Paneport.Core.Sessions;
 using Paneport.Core.Tests.Compat;
 using Xunit;
 
@@ -23,7 +24,7 @@ public sealed class DirectLaunchRequestTests : IDisposable
         var install = Install();
 
         var (config, problem) = DirectLaunchRequest.Create(
-            s_direct, Title(["--windowed"]), install, "en-US", "/caches", 120);
+            s_direct, Title(["--windowed"]), install, "en-US", "/caches", 120, ScreenPixels.Unknown);
 
         Assert.Null(problem);
         Assert.Equal("bin/game.exe", config!.Program);
@@ -37,9 +38,9 @@ public sealed class DirectLaunchRequestTests : IDisposable
     {
         var known = Install() with { BuildId = 12_345_678 };
 
-        var (withBuild, _) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), known, "en-US", "/caches", 120);
+        var (withBuild, _) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), known, "en-US", "/caches", 120, ScreenPixels.Unknown);
         var (withoutBuild, _) = DirectLaunchRequest.Create(
-            s_direct, Title(["-a"]), known with { BuildId = null }, "en-US", "/caches", 120);
+            s_direct, Title(["-a"]), known with { BuildId = null }, "en-US", "/caches", 120, ScreenPixels.Unknown);
 
         Assert.Equal("12345678", withBuild!.GameBuild);
         Assert.Null(withoutBuild!.GameBuild);
@@ -48,7 +49,7 @@ public sealed class DirectLaunchRequestTests : IDisposable
     [Fact]
     public void TheEnvironmentHoldsNoSteamVariable()
     {
-        var (config, _) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), Install(), "en-US", "/caches", 120);
+        var (config, _) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), Install(), "en-US", "/caches", 120, ScreenPixels.Unknown);
 
         Assert.All(config!.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));
         var names = config.Environment.Select(pair => pair.Key).ToArray();
@@ -63,7 +64,7 @@ public sealed class DirectLaunchRequestTests : IDisposable
         var install = Install();
         var before = Snapshot(install.InstallFolder);
 
-        DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches", 120);
+        DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches", 120, ScreenPixels.Unknown);
 
         Assert.Equal(before, Snapshot(install.InstallFolder));
         Assert.Empty(FilesOf.Matching(install.InstallFolder, "steam_appid.txt"));
@@ -73,7 +74,7 @@ public sealed class DirectLaunchRequestTests : IDisposable
     public void ADecisionThatIsNotDirectIsRefused()
     {
         var (config, problem) = DirectLaunchRequest.Create(
-            new SteamLaunchDecision(SteamLaunchVerdict.Dock, []), Title(["-a"]), Install(), "en-US", "/caches", 120);
+            new SteamLaunchDecision(SteamLaunchVerdict.Dock, []), Title(["-a"]), Install(), "en-US", "/caches", 120, ScreenPixels.Unknown);
 
         Assert.Null(config);
         Assert.NotNull(problem);
@@ -85,7 +86,7 @@ public sealed class DirectLaunchRequestTests : IDisposable
         var install = Install();
         File.Delete(Path.Combine(install.InstallFolder, "bin", "game.exe"));
 
-        var (config, problem) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches", 120);
+        var (config, problem) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches", 120, ScreenPixels.Unknown);
 
         Assert.Null(config);
         Assert.NotNull(problem);
@@ -96,7 +97,7 @@ public sealed class DirectLaunchRequestTests : IDisposable
     {
         var install = Install() with { InstallFolder = _folder.FileOf("nowhere") };
 
-        var (config, problem) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches", 120);
+        var (config, problem) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches", 120, ScreenPixels.Unknown);
 
         Assert.Null(config);
         Assert.NotNull(problem);
@@ -108,11 +109,11 @@ public sealed class DirectLaunchRequestTests : IDisposable
         var install = Install();
 
         var (equal, _) = DirectLaunchRequest.Create(
-            s_direct, Title(["-a", "b"], deviceArguments: ["-a", "b"]), install, "en-US", "/caches", 120);
+            s_direct, Title(["-a", "b"], deviceArguments: ["-a", "b"]), install, "en-US", "/caches", 120, ScreenPixels.Unknown);
         var (differ, problem) = DirectLaunchRequest.Create(
-            s_direct, Title(["-a", "b"], deviceArguments: ["-a", "c"]), install, "en-US", "/caches", 120);
+            s_direct, Title(["-a", "b"], deviceArguments: ["-a", "c"]), install, "en-US", "/caches", 120, ScreenPixels.Unknown);
         var (extra, _) = DirectLaunchRequest.Create(
-            s_direct, Title(["-a"], deviceArguments: ["-a", "-x"]), install, "en-US", "/caches", 120);
+            s_direct, Title(["-a"], deviceArguments: ["-a", "-x"]), install, "en-US", "/caches", 120, ScreenPixels.Unknown);
 
         Assert.NotNull(equal);
         Assert.Null(differ);
@@ -124,7 +125,7 @@ public sealed class DirectLaunchRequestTests : IDisposable
     public void NullAndEmptyDeviceArgumentsAreEqual()
     {
         var (config, problem) = DirectLaunchRequest.Create(
-            s_direct, Title(null, deviceArguments: []), Install(), "en-US", "/caches", 120);
+            s_direct, Title(null, deviceArguments: []), Install(), "en-US", "/caches", 120, ScreenPixels.Unknown);
 
         Assert.Null(problem);
         Assert.NotNull(config);
@@ -165,7 +166,7 @@ public sealed class DirectLaunchRequestTests : IDisposable
             },
         };
 
-        var (config, problem) = DirectLaunchRequest.Create(s_direct, title, Install(), "en-US", "/caches", 120);
+        var (config, problem) = DirectLaunchRequest.Create(s_direct, title, Install(), "en-US", "/caches", 120, ScreenPixels.Unknown);
 
         Assert.Null(config);
         Assert.Equal("This game's settings name a Steam variable, which Paneport never sets.", problem);
@@ -177,7 +178,7 @@ public sealed class DirectLaunchRequestTests : IDisposable
         var install = Install() with { AppId = TestEntries.SteamAppId + 1 };
 
         Assert.Throws<ArgumentException>(
-            () => DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches", 120));
+            () => DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches", 120, ScreenPixels.Unknown));
     }
 
     private SteamInstall Install()

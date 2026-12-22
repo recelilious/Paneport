@@ -1,0 +1,4 @@
+= x87: an x86-64 build
+= x87: the unit keeps 64 bits of a significand
+= x87: the sum of whole numbers is exact: pass
+= result: pass

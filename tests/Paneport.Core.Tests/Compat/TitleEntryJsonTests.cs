@@ -69,7 +69,7 @@ public sealed class TitleEntryJsonTests
         { "memory-estimate-too-large.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.memoryEstimateMiB" },
         { "jit-pool-too-small.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.jitPoolMiB" },
         { "jit-pool-too-large.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.jitPoolMiB" },
-        { "translator-key.json", CompatLayer.Bundled, CompatRule.NotAllowed, "$.translator.Multiblock" },
+        { "translator-key.json", CompatLayer.Bundled, CompatRule.NotAllowed, "$.translator.SMCChecks" },
         { "translator-key-case.json", CompatLayer.Bundled, CompatRule.NotAllowed, "$.translator.tsoenabled" },
         { "translator-value.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.translator.TSOEnabled" },
         { "translator-not-string.json", CompatLayer.Bundled, CompatRule.Type, "$.translator.TSOEnabled" },

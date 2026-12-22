@@ -1,0 +1,1 @@
+{"program": "proc_end.exe", "arguments": ["launcher"], "modes": ["multi"], "timeout_seconds": 180, "exit_code": 0, "expected": "launcher_exit_event.txt"}

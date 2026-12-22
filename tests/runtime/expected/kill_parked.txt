@@ -1,0 +1,3 @@
+= proc_end: parked child ended by TerminateProcess with 77
+= proc_end: parked child ended by its own ExitProcess with 23
+= result: pass

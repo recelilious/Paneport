@@ -1,0 +1,4 @@
+= proc_leftovers: a child ended by its own ExitProcess while its threads ran
+= proc_leftovers: a child ended by TerminateProcess while its threads ran
+= proc_leftovers: no call of the parent took longer than its bound
+= result: pass

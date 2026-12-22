@@ -19,5 +19,6 @@
 #include "paneport/jit.h"
 #include "paneport/memory.h"
 #include "paneport/session.h"
+#include "paneport/steam.h"
 
 #endif /* PP_PANEPORT_H */

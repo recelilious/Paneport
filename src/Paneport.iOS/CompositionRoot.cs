@@ -217,7 +217,7 @@ internal static partial class CompositionRoot
 
             // What signs Steam off for the Dock host and back on after it (C-0007 section 4).
             DockSteam = steam is { Services: { } dockServices, Library: { } dockLibrary }
-                ? dockServices.CreateDockHandoff(dockLibrary)
+                ? dockServices.CreateDockHandoff(dockLibrary, new HostDockTokenChannel(log))
                 : new NoDockSteamHandoff(),
 
             // The notices that the ios job and the release workflow put into the bundle's licenses

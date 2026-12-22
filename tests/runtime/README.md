@@ -62,6 +62,12 @@ The case holds for a build of `winemetal.dll` without assertions only. `winemeta
 {"program": "console.exe", "program_folder": true, "device_like": "dev_null", "pool_mib": 512, "runs": 2, "timeout_seconds": 300, "exit_code": 0, "expected": "console.txt"}
 ```
 
+`steam_token`, `true` or `false`, makes the harness give the host a synthetic Steam token with `pp_steam_set_token` before the session starts, for `steam_token.exe` to take (S8.2.4). It needs a session, so multi mode skips the case:
+
+```json
+{"program": "steam_token.exe", "steam_token": true, "timeout_seconds": 300, "exit_code": 0, "expected": "steam_token.txt"}
+```
+
 A session case checks the session API of single mode instead of running a program ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md) section 5.3). Its `session` member names what it checks, `start_stop`, `second_start`, `jit_not_ready` or `dispatcher_check`, and it has no `program`, `arguments`, `exit_code` or `expected`:
 
 ```json

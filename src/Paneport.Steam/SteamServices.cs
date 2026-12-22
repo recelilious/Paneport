@@ -122,11 +122,13 @@ public sealed class SteamServices : IDisposable
     /// <see cref="Service"/>, so the head passes it in.
     /// </summary>
     /// <param name="library">The library whose downloads stop.</param>
+    /// <param name="channel">The way of the saved token to the Dock host.</param>
     /// <returns>The hand-off, for the launch wiring of the Dock host.</returns>
-    public IDockSteamHandoff CreateDockHandoff(ISteamLibrary library)
+    public IDockSteamHandoff CreateDockHandoff(ISteamLibrary library, IDockTokenChannel channel)
     {
         ArgumentNullException.ThrowIfNull(library);
-        return new DockSteamHandoff(library, Service, _log);
+        ArgumentNullException.ThrowIfNull(channel);
+        return new DockSteamHandoff(library, Service, channel, _log);
     }
 
     /// <summary>Ends the connection and stops SteamKit2's callback thread.</summary>

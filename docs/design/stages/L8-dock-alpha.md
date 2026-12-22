@@ -199,7 +199,7 @@ Back to the [development plan](../development-plan.md).
 - C-0003 section 5 (vendor SDK headers and decompiled code forbidden), section 7 (reference-only products, including madeira-dock, Madeira and SteamRE/open-steamworks) and section 8 (Valve client components downloaded at run time, never committed).
 - C-0001 section 6 (originality) and section 7 (compliance red lines).
 - C-0009 section 4 (the `dockhost/` folder in the app bundle).
-- Research: `docs/research/steam_launch_single_process.md` and `docs/research/steam_integration.md`.
+- Research: `docs/research/steam_integration.md`, and `docs/research/steam_launch_single_process.md` without the lines from "Madeira (willfaust" to the end of the block "madeira-dock submodule internals". Those lines summarize source files of reference-only products, and nobody who writes the Dock host, its design or an interface record reads them (C-0007 section 6; [dock-host.md](../dock-host.md) section 9.4). `process_and_memory_model.md`, `avalonia_ui_layer.md` and `wine_on_ios.md` hold such lines too, so an M8.2 session leaves them closed until the lines are marked `[product source]`, and then skips the marked ones.
 - Design document: `docs/design/dock-host.md`, written in this stage.
 
 **Deliverables.**

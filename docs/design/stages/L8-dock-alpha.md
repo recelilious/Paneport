@@ -11,14 +11,14 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L8 | Dock alpha | Large | Planned | | |
-| M8.1 | Multiple pseudo-processes | Medium | In progress | [#98](https://github.com/recelilious/Paneport/pull/98), [#195](https://github.com/recelilious/Paneport/pull/195), [#199](https://github.com/recelilious/Paneport/pull/199), [#205](https://github.com/recelilious/Paneport/pull/205), [#207](https://github.com/recelilious/Paneport/pull/207) | 2026-12-22 |
+| M8.1 | Multiple pseudo-processes | Medium | In progress | [#98](https://github.com/recelilious/Paneport/pull/98), [#195](https://github.com/recelilious/Paneport/pull/195), [#199](https://github.com/recelilious/Paneport/pull/199), [#205](https://github.com/recelilious/Paneport/pull/205), [#207](https://github.com/recelilious/Paneport/pull/207), [#234](https://github.com/recelilious/Paneport/pull/234), [#239](https://github.com/recelilious/Paneport/pull/239) | 2026-12-22 |
 | S8.1.1 | State inventory and design | Small | Done | [#98](https://github.com/recelilious/Paneport/pull/98) | 2026-12-15 |
-| S8.1.2 | PEB and TEB re-indexing | Small | Planned | | |
-| S8.1.3 | POSIX state emulation | Small | Planned | | |
+| S8.1.2 | PEB and TEB re-indexing | Small | In progress | [#239](https://github.com/recelilious/Paneport/pull/239) | 2026-12-22 |
+| S8.1.3 | POSIX state emulation | Small | In progress | [#239](https://github.com/recelilious/Paneport/pull/239) | 2026-12-22 |
 | S8.1.4 | CreateProcess path | Small | Planned | | |
 | S8.1.5 | Cross-process handles and waits | Small | Planned | | |
 | S8.1.6 | Helper policy | Small | Planned | | |
-| S8.1.7 | Multi-process test programs | Small | In progress | [#199](https://github.com/recelilious/Paneport/pull/199), [#205](https://github.com/recelilious/Paneport/pull/205) | 2026-12-21 |
+| S8.1.7 | Multi-process test programs | Small | In progress | [#199](https://github.com/recelilious/Paneport/pull/199), [#205](https://github.com/recelilious/Paneport/pull/205), [#234](https://github.com/recelilious/Paneport/pull/234), [#239](https://github.com/recelilious/Paneport/pull/239) | 2026-12-22 |
 | M8.2 | Dock host | Medium | In progress | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
 | S8.2.1 | Design document and interface records | Small | In progress: the design is written; the interface record, [dock-interfaces.md](../dock-interfaces.md), holds candidates (C-0007 section 6) that wait for their confirmation on the device | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
 | S8.2.2 | Package downloader and pin verifier | Small | Done | `feat/s8-2-2-client-pins` | 2026-12-21 |
@@ -213,6 +213,10 @@ Back to the [development plan](../development-plan.md).
   - **Done.** The Wine fork's commits `d6a1ae65` and `05a277f9` on `paneport/M8.1`, and the submodule pointer on the second; its record is the fork's [pull request 10](https://github.com/recelilious/Paneport-wine/pull/10). The harness's case member `dead_names_max`, which bounds how many Mach names of the process become dead names over a run, with the program `thread_churn.exe`, its case and the unit test `test_port_names`.
   - **The review.** One review before the push: no high finding, three medium and four low ones, all fixed. The server set the priority of a thread that had ended by its old Mach name, at any later time, when a program changed the thread's priority boost; it now leaves such a thread alone. The comments and the documents named the gap below too narrowly, and four passages were out of date.
   - **Left.** The order of the release against the server, which `pseudo-processes.md` section 10.1 keeps open for S8.1.4: between a thread's end and the server's read of its closed pipes, the server may still use the thread's name, which may by then stand for another port.
+- **2026-12-22 (UTC), branch `feat/m8-1-processes`, based on `ci/joined-2026-12-22`: a record for each process ([#239](https://github.com/recelilious/Paneport/pull/239)).** Claude Opus 5.6 wrote the changes.
+  - **Decisions.** Decided under recelilious's delegation of 2026-12-22, that the sessions do not wait for answers: S8.1.3 goes with S8.1.2 in one pull request, because the listing of folders is a fault as soon as two processes run. The memory of a thread that is ended stays until its process ends, since another thread may still use its TEB. A listing opens the folder anew through its descriptor instead of duplicating it, and does not use `getattrlistbulk` before a measurement.
+  - **Done.** S8.1.2 and S8.1.3 in the Wine and DXMT forks, as `pseudo-processes.md` sections 1, 4 to 6 and 10.1 say. Three checks in CI: that every Unix lock is counted, what the way to a process's record costs, and that no variable or call that all processes share is new. The harness starts a second process in a case's session, and `process_identity.exe` has four cases for it. `proc_list.exe` and the programs that end a child with a device, with sound or with input are there for S8.1.4.
+  - **Left.** S8.1.4 and with it the rules by which an ending thread leaves without a lock. Until then the app should not run a session with this change: a thread that is ended inside a server call can keep a lock of the process, and `ExitProcess` then hangs, where it went on before.
 
 ## M8.2 Dock host
 

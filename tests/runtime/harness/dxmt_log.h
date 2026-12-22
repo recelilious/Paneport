@@ -7,9 +7,9 @@
 // file after the run: when DXMT reads DXMT_CONFIG it logs "Found config env: " and the whole value,
 // so the line holds "d3d11.preferredMaxFrameRate=<cap>" as one of the value's entries, which shows
 // that the setting reached it. The log can name the graphics device and paths, so it stays in the
-// prefix: the harness copies none of it into the case's logs, and a failure's message names the file
-// below the prefix, the line that was expected and the names of the files that the folder holds,
-// never the file's content. Every function runs on the harness's only thread.
+// prefix: the harness copies none of it into the case's logs, and a failure's message names the
+// file below the prefix, the line that was expected and the names of the files that the folder
+// holds, never the file's content. Every function runs on the harness's only thread.
 
 #ifndef PP_HARNESS_DXMT_LOG_H
 #define PP_HARNESS_DXMT_LOG_H

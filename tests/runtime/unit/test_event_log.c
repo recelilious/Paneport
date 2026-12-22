@@ -20,10 +20,12 @@
 #define PP_GRANDCHILD 3U
 
 static pp_event_t event_of(uint32_t kind, uint64_t process, uint64_t parent) {
-    return (pp_event_t){.struct_size = (uint32_t)sizeof(pp_event_t),
-                        .kind = kind,
-                        .handle = process,
-                        .parent = parent};
+    return (pp_event_t){
+        .struct_size = (uint32_t)sizeof(pp_event_t),
+        .kind = kind,
+        .handle = process,
+        .parent = parent,
+    };
 }
 
 // A run in which the program ends before its children, with a line after its end.
@@ -43,7 +45,11 @@ static const struct {
 enum { PP_RUN_EVENTS = 7, PP_RUN_PROGRAM_END = 3 };
 
 static const pp_case_children_t k_children = {
-    .ended = 2U, .has_started = true, .started = 2U, .outlives_program = true};
+    .ended = 2U,
+    .has_started = true,
+    .started = 2U,
+    .outlives_program = true,
+};
 
 // Fills a log with the run above.
 static void fill(pp_event_log_t *log) {

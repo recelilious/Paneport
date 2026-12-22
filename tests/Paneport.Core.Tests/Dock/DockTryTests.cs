@@ -117,8 +117,8 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
             JIT pool: 512 MiB granted; the host does not report how much of it is used
             Files in the client folder that were not unpacked, before the cleanup:
             - logs/bootstrap_log.txt
-            - ssfn<digits>
-            - userdata/<id>/<id>/localconfig.vdf
+            - ssfn<digits 1>
+            - userdata/<id 1>/<id 2>/localconfig.vdf
 
             """.ReplaceLineEndings("\n"),
             _try.Record);
@@ -349,14 +349,18 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     public void EachExitCodeHasOneSentence(long code, string text) => Assert.Equal(text, DockTryTexts.DescribeExit(code));
 
     [Theory]
-    [InlineData("ssfn123a456", "ssfn<digits>a<digits>")]
-    [InlineData("SSFN99", "SSFN<digits>")]
-    [InlineData("userdata/42/7/remote/a.txt", "userdata/<id>/<id>/<id>/a.txt")]
-    [InlineData("userdata/list.txt", "userdata/list.txt")]
-    [InlineData("config/avatarcache/76561190000000000.png", "config/avatarcache/<steamid>.png")]
+    [InlineData("ssfn123a456", "ssfn<digits 1>a<digits 2>")]
+    [InlineData("userdata/42/7/list.txt", "userdata/<id 1>/<id 2>/list.txt")]
+    [InlineData("config/avatarcache/76561190000000000.png", "config/avatarcache/<id 1>.png")]
     [InlineData("package/build.123", "package/build.123")]
-    public void ANameThatCouldTellAnAccountOrAMachineIsMasked(string path, string masked) =>
-        Assert.Equal(masked, DockTryLeftovers.Mask(path));
+    public void ANameThatCouldTellAnAccountOrAMachineIsMaskedByTheMaskOfThePrefixLists(string path, string masked)
+    {
+        var file = Path.Combine([_folder.Path, "client", .. path.Split('/')]);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "x");
+
+        Assert.Equal([masked], DockTryLeftovers.Find(Path.Combine(_folder.Path, "client"), []));
+    }
 
     [Fact]
     public void TheListNamesOnlyWhatWasNotUnpackedAndIsBounded()
@@ -367,7 +371,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         File.WriteAllText(Path.Combine(folder, "bin", "Known.dll"), "x");
         File.WriteAllText(Path.Combine(folder, "ssfn1"), "x");
         File.WriteAllText(Path.Combine(folder, "ssfn2"), "x");
-        Assert.Equal(["ssfn<digits> (2 files)"], DockTryLeftovers.Find(folder, ["bin/known.dll"]));
+        Assert.Equal(["ssfn<digits 1>", "ssfn<digits 2>"], DockTryLeftovers.Find(folder, ["bin/known.dll"]));
 
         for (var index = 0; index < DockTryLeftovers.MaxNames; index++)
         {
@@ -376,7 +380,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
 
         var names = DockTryLeftovers.Find(folder, ["bin/known.dll"]);
         Assert.Equal(DockTryLeftovers.MaxNames + 1, names.Count);
-        Assert.Equal("and 1 more", names[^1]);
+        Assert.Equal("and 2 more", names[^1]);
     }
 
     [Theory]

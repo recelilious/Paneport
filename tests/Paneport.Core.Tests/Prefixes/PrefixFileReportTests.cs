@@ -1,0 +1,129 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Text.RegularExpressions;
+using Paneport.Core.Prefixes;
+using Paneport.Core.Sessions;
+using Paneport.Core.Steam;
+using Paneport.Core.Tests.Compat;
+using Xunit;
+
+namespace Paneport.Core.Tests.Prefixes;
+
+// The text of the lists for the L8 evidence record (docs/design/dock-host.md section 1.8).
+public sealed partial class PrefixFileReportTests
+{
+    private const string Client = "drive_c/Program Files (x86)/Steam";
+
+    private static readonly PersonalDataRedactor s_redactor = new([]);
+
+    [Fact]
+    public void ASessionsTextSaysWhatTheTableExpectsAndWhatDiffers()
+    {
+        var during = new FakePrefixFolderReader()
+            .File(Client + "/ssfn4711", 9).File(Client + "/Config/Config.VDF").File(Client + "/logs/a.txt", 5).File(Client + "/keeps")
+            .File("drive_c/users/robin/AppData/Local/Steam/local.vdf").List();
+        var after = new FakePrefixFolderReader()
+            .File(Client + "/config/config.vdf").File(Client + "/logs/a.txt", 6).File(Client + "/keeps").File(Client + "/new").List();
+
+        var text = PrefixFileReport.OfSession(["First line."], during, after, s_redactor);
+
+        const string Time = "2026-12-23T08:00:00Z";
+        const string Mark = "  [login state: must be gone after the cleanup]";
+        Assert.StartsWith("First line.\nDuring the session: taken at ", text, StringComparison.Ordinal);
+        Assert.Contains(", 5 files and 0 links.\nAfter the cleanup: taken at ", text, StringComparison.Ordinal);
+        Assert.Contains(
+            """
+            Login state (dock-host.md section 1.2), which must be gone after the cleanup:
+            - client folder, ssfn*: 1 during the session, 0 after the cleanup. Gone, as it must be.
+            - client folder, config/config.vdf: 1 during the session, 1 after the cleanup. STILL THERE.
+            - client folder, config/loginusers.vdf: 0 during the session, 0 after the cleanup. Not seen.
+            - client folder, local.vdf: 0 during the session, 0 after the cleanup. Not seen.
+            - each user folder, AppData/Local/Steam/local.vdf: 1 during the session, 0 after the cleanup. Gone, as it must be.
+
+            """.ReplaceLineEndings("\n") + "\nOnly during the session (3):\n",
+            text,
+            StringComparison.Ordinal);
+        Assert.Contains($"\n{Time}  9 B  {Client}/ssfn<digits 1>{Mark}\n", text, StringComparison.Ordinal);
+        Assert.Contains($"\n{Time}  1 B  drive_c/users/<user 1>/AppData/Local/Steam/local.vdf{Mark}\n", text, StringComparison.Ordinal);
+        Assert.Contains($"\nOnly after the cleanup (2):\n{Time}  1 B  {Client}/config/config.vdf{Mark}\n{Time}  1 B  {Client}/new\n", text, StringComparison.Ordinal);
+        Assert.Contains($"\nChanged in size or time (1):\n{Time}  5 B -> {Time}  6 B  {Client}/logs/a.txt\n", text, StringComparison.Ordinal);
+        Assert.Contains("\nAll during the session (5):\n", text, StringComparison.Ordinal);
+        Assert.Contains("\nAll after the cleanup (4):\n", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("robin", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("4711", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("not whole", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AListThatIsNotWholeSaysHowManyEntriesItMissesAndWhereItStopped()
+    {
+        var reader = new FakePrefixFolderReader().File("a").Gone("b").File("c");
+
+        var text = PrefixFileReport.OfOne([], reader.List(2), s_redactor);
+
+        Assert.Contains("misses 1 entries that could not be read", text, StringComparison.Ordinal);
+        Assert.Contains("stopped at the limit of 2 entries. The prefix holds more.", text, StringComparison.Ordinal);
+        Assert.Contains("A list is not whole", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OneListAloneNeverSaysThatAFileIsGone()
+    {
+        var list = new FakePrefixFolderReader().File(Client + "/ssfn1").List();
+
+        var during = PrefixFileReport.OfSession([], list, null, s_redactor);
+        var after = PrefixFileReport.OfSession([], null, list, s_redactor);
+        var alone = PrefixFileReport.OfOne([], list, s_redactor);
+
+        Assert.Contains("After the cleanup: no list.", during, StringComparison.Ordinal);
+        Assert.Contains("ssfn*: 1 during the session.\n", during, StringComparison.Ordinal);
+        Assert.Contains("During the session: no list.", after, StringComparison.Ordinal);
+        Assert.Contains("ssfn*: 1 after the cleanup. STILL THERE.\n", after, StringComparison.Ordinal);
+        Assert.Contains("ssfn*: 1 found. STILL THERE, if no session runs.\n", alone, StringComparison.Ordinal);
+        Assert.All([during, after, alone], text => Assert.DoesNotContain("Gone, as it must be", text, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ALinkOfALoginStatesNameIsMarkedAsOneThatTheCleanupLeaves()
+    {
+        var text = PrefixFileReport.OfOne([], new FakePrefixFolderReader().Link(Client + "/local.vdf").List(), s_redactor);
+
+        Assert.Contains("client folder, local.vdf: 0 found.", text, StringComparison.Ordinal);
+        Assert.Contains("  link  " + Client + "/local.vdf  [a name of the login state, but a link, which the cleanup leaves alone]", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Client + "/ssfn1", true)]
+    [InlineData("DRIVE_C/program files (X86)/steam/SSFN1", true)]
+    [InlineData(Client + "/below/ssfn1", false)]
+    [InlineData(Client + "/config/config.vdf", true)]
+    [InlineData(Client + "/config.vdf", false)]
+    [InlineData(Client + "/config/local.vdf", false)]
+    [InlineData("drive_c/users/a/AppData/Local/Steam/local.vdf", true)]
+    [InlineData("drive_c/users/a/b/AppData/Local/Steam/local.vdf", false)]
+    [InlineData("drive_c/users/AppData/Local/Steam/local.vdf", false)]
+    [InlineData("local.vdf", false)]
+    public void TheTableNamesAFileInItsPlaceOnly(string path, bool named) =>
+        Assert.Equal(named, PrefixFileReport.LoginStateOf(path) is not null);
+
+    // The design's table and the code's say the same, row by row.
+    [Fact]
+    public void TheTableIsTheOneOfTheDesign()
+    {
+        var design = File.ReadAllText(CompatTestFiles.Repository("docs", "design", "dock-host.md")).ReplaceLineEndings("\n");
+        var start = design.IndexOf("### 1.2 ", StringComparison.Ordinal);
+        var section = design[start..design.IndexOf("### 1.3 ", StringComparison.Ordinal)];
+
+        var rows = Row().Matches(section).Select(match => (match.Groups["root"].Value, match.Groups["file"].Value));
+
+        Assert.Equal(
+            ValveCacheTable.Entries.Select(entry => (
+                entry.Root == ValveCacheRoot.ClientFolder ? "Client folder" : "Each Wine user folder",
+                (entry.Folder.Length == 0 ? string.Empty : entry.Folder + "/") + entry.Name + (entry.NameIsPrefix ? "*" : string.Empty))),
+            rows);
+    }
+
+    [GeneratedRegex(@"^\| `(?<file>[^`]+)`[^|]*\| (?<root>[^|]+) \|", RegexOptions.Multiline)]
+    private static partial Regex Row();
+}

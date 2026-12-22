@@ -26,6 +26,9 @@ internal sealed class DeviceGameSession : IGameSession
     // The session and process groups are in interface 1.4 (paneport/session.h).
     private static readonly HostAbiVersion s_addedIn = new(1, 4);
 
+    // The host paces the presents since interface 1.19 (paneport/frames.h).
+    private static readonly HostAbiVersion s_capAddedIn = new(1, 19);
+
     // The exit code of a game that the user quits, which the launch flow also names.
     private const uint TerminatedExitCode = GameSessionController.QuitExitCode;
 
@@ -50,6 +53,12 @@ internal sealed class DeviceGameSession : IGameSession
         _audio.Start();
         try
         {
+            // No cap is 0, which also takes back one that an earlier start in this process left.
+            Call(s_capAddedIn, () =>
+            {
+                NativeHost.SetFrameRateCap(config.Graphics.FrameRateCap ?? 0);
+                return true;
+            });
             Call(() =>
             {
                 HostSession.Start(new HostSessionOptions
@@ -103,7 +112,9 @@ internal sealed class DeviceGameSession : IGameSession
         }
     }
 
-    private static T Call<T>(Func<T> call) => HostExports.Call(s_addedIn, () =>
+    private static T Call<T>(Func<T> call) => Call(s_addedIn, call);
+
+    private static T Call<T>(HostAbiVersion addedIn, Func<T> call) => HostExports.Call(addedIn, () =>
     {
         try
         {
@@ -139,6 +150,8 @@ internal sealed class DeviceGameScreen : IGameScreen
     }
 
     public double RefreshRate => GameDisplay.RefreshRateOf(_root());
+
+    public ScreenPixels Pixels => GameDisplay.PixelsOf(_root());
 
     // The touch mode comes from the settings file, which is read before anything on screen changes. A
     // failure after that undoes what was done, so that Hide has nothing left to reverse.
@@ -201,6 +214,20 @@ internal sealed class DeviceGameScreen : IGameScreen
 internal sealed class DeviceFrameSource : IFrameSource
 {
     private static readonly HostAbiVersion s_addedIn = new(1, 12);
+    private static readonly HostAbiVersion s_limitAddedIn = new(1, 20);
+
+    public FrameLimit ReadLimit() => HostExports.Call(s_limitAddedIn, () =>
+    {
+        try
+        {
+            var (effective, thermal) = NativeHost.ReadFrameRateCap();
+            return new FrameLimit(effective, thermal);
+        }
+        catch (HostException exception)
+        {
+            throw new NativeHostException(exception.Status.ToString(), exception.Message, exception);
+        }
+    });
 
     public FrameRead Read(ulong from, ulong[] timesNs) => HostExports.Call(s_addedIn, () =>
     {

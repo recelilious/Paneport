@@ -17,6 +17,13 @@ internal sealed class FakeFrameSource : IFrameSource
 
     public string? Failure { get; set; }
 
+    public FrameLimit Limit { get; set; }
+
+    public string? LimitFailure { get; set; }
+
+    public FrameLimit ReadLimit() =>
+        LimitFailure is null ? Limit : throw new NativeHostException(LimitFailure, "The test fails the call.", null);
+
     // Presents one frame after each of the intervals, in milliseconds.
     public void Present(params double[] milliseconds)
     {

@@ -25,7 +25,49 @@ public sealed class PerformanceCaseTests
     [InlineData("checksum_vector_tso.json", "VectorTSOEnabled=1")]
     [InlineData("checksum_memcpy_tso.json", "MemcpySetTSOEnabled=1")]
     [InlineData("checksum_tso_all.json", "TSOEnabled=1;VectorTSOEnabled=1;MemcpySetTSOEnabled=1")]
+    [InlineData("checksum_half_barrier_off.json", "HalfBarrierTSOEnabled=0")]
+    [InlineData("checksum_multiblock_off.json", "Multiblock=0")]
     public void AChecksumCaseSetsTheVariablesThatTheAppPassesForItsOptions(string file, string options)
+    {
+        using var document = CaseOfOptions(file, options);
+
+        // The benchmark and what it must print are the default case's.
+        using var baseline = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "checksum.json")));
+        Assert.Equal(baseline.RootElement.GetProperty("program").GetString(), document.RootElement.GetProperty("program").GetString());
+        Assert.Equal(baseline.RootElement.GetProperty("expected").GetString(), document.RootElement.GetProperty("expected").GetString());
+        Assert.Equal(baseline.RootElement.GetProperty("exit_code").GetInt32(), document.RootElement.GetProperty("exit_code").GetInt32());
+    }
+
+    // S8.4.3: the program of x87.json prints 64 bits of a significand, and with the option 53, so the
+    // two cases show that the option reaches the translator and changes what it does.
+    [Fact]
+    public void TheX87CaseSetsTheVariableThatTheAppPassesForItsOption()
+    {
+        using var reduced = CaseOfOptions("x87_reduced.json", "X87ReducedPrecision=1");
+        using var full = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "x87.json")));
+
+        Assert.Equal(full.RootElement.GetProperty("program").GetString(), reduced.RootElement.GetProperty("program").GetString());
+        Assert.False(full.RootElement.TryGetProperty("environment", out _));
+        Assert.Contains("keeps 64 bits", File.ReadAllText(Runtime("expected", "x87.txt")), StringComparison.Ordinal);
+        Assert.Contains("keeps 53 bits", File.ReadAllText(Runtime("expected", "x87_reduced.txt")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EveryTranslatorOptionHasACase()
+    {
+        var variables = Directory.GetFiles(Runtime("cases"), "*.json").SelectMany(file =>
+        {
+            using var document = JsonDocument.Parse(File.ReadAllBytes(file));
+            return document.RootElement.TryGetProperty("environment", out var environment)
+                ? environment.EnumerateObject().Select(variable => variable.Name).ToArray()
+                : [];
+        }).ToHashSet(StringComparer.Ordinal);
+
+        Assert.All(TranslatorOptions.All, option => Assert.Contains(option.Variable, variables));
+    }
+
+    // Reads a case and holds its variables to what the app makes of a title's translator options.
+    private static JsonDocument CaseOfOptions(string file, string options)
     {
         var translator = options.Split(';').Select(pair => pair.Split('=')).ToDictionary(pair => pair[0], pair => pair[1]);
         var settings = CompatPrecedence.Merge(s_id, null, new TitleEntry
@@ -35,8 +77,8 @@ public sealed class PerformanceCaseTests
             Architecture = TitleArchitecture.X64,
             Translator = translator,
         });
-        var (config, problem) = GameSessionConfig.Create(settings, "/library/local-orchard", "en-US", "/caches", 120);
-        using var document = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", file)));
+        var (config, problem) = GameSessionConfig.Create(settings, "/library/local-orchard", "en-US", "/caches", 120, ScreenPixels.Unknown);
+        var document = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", file)));
         var harness = document.RootElement;
 
         Assert.Null(problem);
@@ -45,12 +87,7 @@ public sealed class PerformanceCaseTests
             harness.GetProperty("environment").EnumerateObject().Select(variable => KeyValuePair.Create(variable.Name, variable.Value.GetString()!)),
             passed);
         Assert.Equal(translator.Count, passed.Count());
-
-        // The benchmark and what it must print are the default case's.
-        using var baseline = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "checksum.json")));
-        Assert.Equal(baseline.RootElement.GetProperty("program").GetString(), harness.GetProperty("program").GetString());
-        Assert.Equal(baseline.RootElement.GetProperty("expected").GetString(), harness.GetProperty("expected").GetString());
-        Assert.Equal(baseline.RootElement.GetProperty("exit_code").GetInt32(), harness.GetProperty("exit_code").GetInt32());
+        return document;
     }
 
     [Fact]
@@ -61,7 +98,10 @@ public sealed class PerformanceCaseTests
         var files = Directory.GetFiles(Runtime("cases"), "checksum_*.json").Select(Path.GetFileName).Order(StringComparer.Ordinal);
 
         Assert.Equal(
-            ["checksum_memcpy_tso.json", "checksum_tso_all.json", "checksum_tso_off.json", "checksum_vector_tso.json"],
+            [
+                "checksum_half_barrier_off.json", "checksum_memcpy_tso.json", "checksum_multiblock_off.json",
+                "checksum_tso_all.json", "checksum_tso_off.json", "checksum_vector_tso.json",
+            ],
             files);
     }
 
@@ -116,7 +156,7 @@ public sealed class PerformanceCaseTests
         });
 
         var (config, problem) = GameSessionConfig.Create(
-            settings, "/library/local-orchard", "en-US", "/caches", refreshRate);
+            settings, "/library/local-orchard", "en-US", "/caches", refreshRate, ScreenPixels.Unknown);
 
         Assert.Null(problem);
         Assert.True(GameGraphics.CapDivides(cap, refreshRate));
@@ -134,6 +174,46 @@ public sealed class PerformanceCaseTests
         Assert.Equal(
             File.ReadAllLines(Runtime("expected", "d3d11_triangle.txt")).Select(line => line.Replace("1000", frames, StringComparison.Ordinal)),
             File.ReadAllLines(Runtime("expected", "d3d11_triangle_cap.txt")));
+    }
+
+    // S8.4.1: the case d3d11_triangle_upscaled is the half size triangle with MetalFX on the screen of
+    // d3d11_triangle: the game's monitor stays small, and the picture that reaches the layer has the
+    // screen's own pixels.
+    [Fact]
+    public void TheUpscaledCaseHoldsTheVariablesThatTheAppPassesForMetalFx()
+    {
+        using var upscaled = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "d3d11_triangle_upscaled.json")));
+        using var half = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "d3d11_triangle_half.json")));
+        using var full = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "d3d11_triangle.json")));
+        var harness = upscaled.RootElement;
+        var screen = full.RootElement.GetProperty("display");
+        var pixels = ScreenPixels.Of(
+            screen.GetProperty("width").GetDouble(),
+            screen.GetProperty("height").GetDouble(),
+            screen.GetProperty("scale").GetDouble());
+        var settings = CompatPrecedence.Merge(s_id, null, new TitleEntry
+        {
+            Id = new TitleEntryId { Slug = "orchard", ExeSha256 = [new string('a', 64)] },
+            Executable = new ExecutableSpec { Path = "game.exe" },
+            Architecture = TitleArchitecture.X64,
+            Graphics = new GraphicsSettings { RenderScale = 0.5, MetalFx = MetalFxMode.Spatial },
+        });
+
+        var (config, problem) = GameSessionConfig.Create(
+            settings, "/library/local-orchard", "en-US", "/caches", 120, pixels);
+
+        Assert.Null(problem);
+        Assert.Equal(
+            harness.GetProperty("environment").EnumerateObject()
+                .Select(variable => KeyValuePair.Create(variable.Name, variable.Value.GetString()!))
+                .OrderBy(variable => variable.Key, StringComparer.Ordinal),
+            config!.Environment.Where(variable => variable.Key.StartsWith("DXMT_", StringComparison.Ordinal)));
+        Assert.Equal(pixels.Width, harness.GetProperty("drawable").GetProperty("width").GetInt32());
+        Assert.Equal(pixels.Height, harness.GetProperty("drawable").GetProperty("height").GetInt32());
+        foreach (var name in new[] { "program", "arguments", "display", "image", "expected" })
+        {
+            Assert.Equal(half.RootElement.GetProperty(name).GetRawText(), harness.GetProperty(name).GetRawText());
+        }
     }
 
     private static string Runtime(params string[] parts) =>

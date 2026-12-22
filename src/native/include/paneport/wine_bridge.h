@@ -595,8 +595,10 @@ typedef struct pp_wine_bridge_t {
      * Reports that a guest's swapchain presented an image just now. The host takes the time of its
      * monotonic clock and keeps it in the ring that pp_frames_read reads (C-0005 section 2). The
      * fork calls it once for each present of a swapchain that reaches the layer, on the thread
-     * that submits the present, and not for the images that the driver composes of windows. It
-     * takes no lock and allocates nothing, so the present path may call it every frame. Version 5
+     * that submits the present, and not for the images that the driver composes of windows. Under a
+     * frame rate cap, the session's or the governor's, the call waits and returns when the present
+     * is due, one period of the cap later at most, or a few when several threads present, so the
+     * caller holds no lock across it. It takes no lock itself and allocates nothing. Version 5
      * appended this member.
      */
     void (*report_present)(void);

@@ -4,7 +4,7 @@
 namespace Paneport.Interop;
 
 /// <summary>
-/// The Steam group of version 1.19 (<c>paneport/steam.h</c>, C-0005 section 2): the app hands the
+/// The Steam group of version 1.21 (<c>paneport/steam.h</c>, C-0005 section 2): the app hands the
 /// host the Steam refresh token, which the Dock host takes once from inside the session. The token
 /// is a secret: it crosses as bytes, never as a string, and no exception of this class holds it or
 /// its length.

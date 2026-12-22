@@ -84,6 +84,8 @@ SPDX-License-Identifier: MIT
                     IsVisible="{Binding ShowsCheckAgain}" />
             <Button x:Name="JitSetup" Classes="touch" Content="Set up JIT" Command="{Binding OpenJitSetupCommand}"
                     IsVisible="{Binding NeedsJit}" />
+            <Button x:Name="Graphics" Classes="touch" Content="Graphics settings" Command="{Binding OpenGraphicsCommand}"
+                    IsVisible="{Binding ShowsPlay}" />
           </WrapPanel>
         </StackPanel>
 

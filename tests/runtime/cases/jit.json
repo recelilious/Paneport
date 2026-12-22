@@ -1,0 +1,1 @@
+{"program": "jit.exe", "timeout_seconds": 300, "exit_code": 0, "expected": "jit.txt"}

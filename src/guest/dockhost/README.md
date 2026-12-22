@@ -22,7 +22,7 @@ The Dock host (C-0007 section 6): the headless host that lets Valve's own client
 | `client_port.h` | The functions through which the steps talk to the library. Each record names an implementation |
 | `sha256.c`, `sha256.h` | SHA-256, so that no further system library runs beside the token |
 | `observer.h` | What the test build hears of a run. The program that ships has none and prints nothing |
-| `client-pins.json` | The pins of the supported Valve client builds: for each build the served package files, with their byte size and SHA-256 hash. It ships inside `Paneport.Core` as an embedded resource, and the app never downloads it. It lists no build yet. |
+| `client-pins.json` | The pins of the supported Valve client builds: for each build the served package files, with their byte size and SHA-256 hash, the same for the library `steamclient64.dll` inside them, and the SHA-256 hash of the list of all unpacked files. It ships inside `Paneport.Core` as an embedded resource, and the app never downloads it. It lists no build yet. |
 
 ## Building and testing
 

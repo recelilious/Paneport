@@ -315,10 +315,12 @@ paneport_native_test(test_stderr_capture CASES
 
 # The classes of service of the host's thread roles (M6.6, S6.6.4): the table, the class that a
 # thread gets, and the one line that each role logs. The session test's last case checks the
-# wiring against the fake fork.
+# wiring against the fake fork. The last three cases show what a Mach policy does to a class, which
+# the Wine fork relies on.
 paneport_native_test(test_thread_qos CASES
     table_gives_each_role_its_class apply_gives_the_calling_thread_its_class
-    apply_logs_each_role_once apply_says_a_refused_line_again)
+    apply_logs_each_role_once apply_says_a_refused_line_again
+    an_importance_stands_for_its_class a_policy_takes_the_class_away a_thread_can_change_its_class)
 
 # The main-thread rule of the shipped builds, on the host that src/native/CMakeLists.txt builds
 # without the test exports and without PANEPORT_TEST_BUILD.

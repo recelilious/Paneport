@@ -64,7 +64,7 @@ Each call from another thread writes one small message into the control pipe wit
 - **Thread control.** Where the server would send SIGUSR1 or SIGQUIT to a thread, it asks ntdll's interruption callback instead (section 7).
 - **The end of each process** reaches ntdll through the third callback, once for each process, with its exit code, also for a process that never finished its start or that was killed.
 - **Fatal errors** go to standard error and to the host's log, and the server aborts, which the host's dispatcher turns into a crash record (C-0005 section 2). Standard error comes first, since the abort may come before the host delivers the line (the fork's `14bbaf5`).
-- **Priorities.** On macOS and iOS the server applies a guest's thread and process priorities, realtime ones included, to the threads with `thread_policy_set` through the task port, which in single mode are the host's own threads (section 11).
+- **Priorities.** Upstream's server applies a guest's thread and process priorities, realtime ones included, on macOS with `thread_policy_set` through the task port. In single mode those are the host's own threads, and a policy takes away the class of service that the host gave them, so since `1667b66` (S6.6.4) the server only sets an importance, and only when another thread changes a thread's priority to one of another class ([native-host.md](native-host.md) section 13).
 
 Not handled yet, because nothing of this stage needs it: the server's Linux-only `ptrace` use; the close-on-exec flag of the server's own descriptors, those that it opens and those that it receives from clients, while the copies that ntdll receives have it, which matters only once something execs; and more than one server per process.
 
@@ -242,7 +242,7 @@ It takes the Steam refresh token that the app gave the native host ([native-host
 - SIGPIPE ignored and the SIGUSR2 handler;
 - unbuffered standard output and error, which Wine's debug channels set on their first use;
 - the current folder: `NtQueryDirectoryFile` lists a folder by changing the whole process's current folder to it with `fchdir`, under its own mutex only, and changes it back, or to `/` when it cannot, so that a host thread that uses a relative path or `getcwd` during a listing sees the guest's folder; file_io.exe lists a folder in every run;
-- the scheduling policies of the guest's threads, which are the host's: the server sets them with `thread_policy_set` when a guest changes a thread's or a process's priority, realtime ones included (section 4).
+- the classes of service and the importances of the guest's threads, which are the host's: ntdll and the server set them when a guest changes a thread's priority (section 4).
 
 M4.4 checks each against the app's own use.
 

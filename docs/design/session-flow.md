@@ -24,7 +24,7 @@ This document describes how a game gets into the app, how it starts, what the ap
 | Translator options, the frame rate cap and the render scale from the entry | S6.6.2, S6.6.3 | Built (section 4); the harness cases run in CI's `runtime` job; the stretch of the smaller picture and the cap on the phone are device checks |
 | MetalFX, the host's pacing of the cap, and the player's graphics settings | S8.4.1, S8.4.2 | Built (section 4); how the upscaled picture looks and what it costs are device checks |
 | The Dock path of a Steam title | S8.0.1 | Built in the app (section 3.4); no Dock session can start yet |
-| Thread classes of service | S6.6.4 | Built in the host ([native-host.md](native-host.md) section 13); the harness checks that the host logs them; not measured on a device |
+| Thread classes of service | S6.6.4 | Built in the host and in the Wine fork, which follows the threads' Windows priorities ([native-host.md](native-host.md) section 13); the harness checks the log lines of both; not measured on a device |
 
 **Nothing here is verified on a device yet.** The iOS code of section 11 is compiled only by CI. The device check is steps 5 to 18 of L6's acceptance.
 

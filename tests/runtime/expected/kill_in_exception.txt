@@ -1,0 +1,3 @@
+= proc_leftovers: every thread of a child counted before its kill
+= proc_leftovers: no counter moved after a child's end
+= result: pass

@@ -18,10 +18,11 @@
 #define PP_VOLUME_NAME "PaneportCaseSensitive"
 // The image's file name is this and ".sparseimage", which hdiutil adds.
 #define PP_VOLUME_IMAGE "volume"
-#define PP_VOLUME_MOUNT_SECONDS 120U
-// Making and mounting the image, with every try and pause, takes at most this long together, which
-// is the shortest timeout of a case with a volume.
+// Making the image, with every try and pause, takes at most PP_VOLUME_MAKE_SECONDS, and mounting it
+// takes at most PP_VOLUME_MOUNT_SECONDS, counted from the end of the make, so that a slow make
+// leaves the mount its time. A detach has PP_VOLUME_MOUNT_SECONDS for each try.
 #define PP_VOLUME_MAKE_SECONDS 300U
+#define PP_VOLUME_MOUNT_SECONDS 120U
 // A create or an attach that fails is tried again, because a create has failed once on a runner
 // where the same command worked before and after, with a pause of 2 and of 4 seconds before the
 // second and the third try.
@@ -153,20 +154,43 @@ static unsigned seconds_left(time_t deadline) {
     return left > 1 ? (unsigned)left : 1U;
 }
 
+static bool detach_volume(pp_volume_t *volume, const char *tool, char *error, size_t error_size);
+
+// Detaches the volume that a failed attach has mounted all the same, as one that was stopped at its
+// limit after the mount: the next attach would find the mount point in use, and the image must not
+// be deleted under a mounted volume. *mounted says whether there was one. When it cannot be
+// detached it counts as attached, the tool's words go into error and the result is false.
+static bool undo_mount(pp_volume_t *volume, const char *tool, bool *mounted, char *error,
+                       size_t error_size) {
+    const pp_volume_look_t look = volume->look != NULL ? volume->look : pp_volume_is_mounted;
+    *mounted = look(volume->mount_point);
+    if (*mounted && !detach_volume(volume, tool, error, error_size)) {
+        volume->attached = true;
+        return false;
+    }
+    return true;
+}
+
 // Runs the tool as run_tool does, and again after a pause when it failed, as long as tries and time
 // are left. Every failure that is followed by another try is a line of volume->retries, and the
-// last one is the error. image is what a failed try may have left and the next one would refuse to
-// write over, or NULL.
+// last one is the error. image is what a failed create may have left and the next one would refuse
+// to write over, or NULL for an attach, after whose failure no volume stays mounted; when one does,
+// there is no other try.
 static bool run_tool_again(pp_volume_t *volume, const char *tool, char *const arguments[],
                            const char *image, time_t deadline, char *error, size_t error_size) {
     char words[PP_VOLUME_WORDS_SIZE] = "";
     for (unsigned tries = 1U;; tries++) {
-        unsigned limit = seconds_left(deadline);
-        if (image == NULL && limit > PP_VOLUME_MOUNT_SECONDS) {
-            limit = PP_VOLUME_MOUNT_SECONDS;
-        }
-        if (run_tool(tool, arguments, limit, words, sizeof words)) {
+        if (run_tool(tool, arguments, seconds_left(deadline), words, sizeof words)) {
             return true;
+        }
+        bool mounted = false;
+        char stuck[PP_VOLUME_WORDS_SIZE] = "";
+        if (image == NULL && !undo_mount(volume, tool, &mounted, stuck, sizeof stuck)) {
+            (void)snprintf(error, error_size,
+                           "%.220s (try %u of %u); it mounted the volume, which could not be "
+                           "detached: %.200s",
+                           words, tries, PP_VOLUME_MAKE_TRIES, stuck);
+            return false;
         }
         const unsigned pause = tries * PP_VOLUME_MAKE_PAUSE_SECONDS;
         if (tries >= PP_VOLUME_MAKE_TRIES || seconds_left(deadline) <= pause) {
@@ -174,10 +198,14 @@ static bool run_tool_again(pp_volume_t *volume, const char *tool, char *const ar
                            PP_VOLUME_MAKE_TRIES);
             return false;
         }
+        const char *undone = "";
+        if (mounted) {
+            undone = "mounted and detached, ";
+        }
         const size_t used = strlen(volume->retries);
         (void)snprintf(volume->retries + used, sizeof volume->retries - used,
-                       "    volume: %s (try %u of %u, the next one after %u s)\n", words, tries,
-                       PP_VOLUME_MAKE_TRIES, pause);
+                       "    volume: %s (try %u of %u, %sthe next one after %u s)\n", words, tries,
+                       PP_VOLUME_MAKE_TRIES, undone, pause);
         (void)sleep(pause); // NOLINT(concurrency-mt-unsafe)
         if (image != NULL) {
             (void)unlink(image);
@@ -206,9 +234,12 @@ static bool make_and_mount(pp_volume_t *volume, const char *tool, char *error, s
         "-nobrowse",  "-noverify", "-noautoopen", image,
         NULL,
     };
-    const time_t deadline = now_seconds() + (time_t)PP_VOLUME_MAKE_SECONDS;
-    if (!run_tool_again(volume, tool, create, image, deadline, error, error_size) ||
-        !run_tool_again(volume, tool, attach, NULL, deadline, error, error_size)) {
+    const time_t made_by = now_seconds() + (time_t)PP_VOLUME_MAKE_SECONDS;
+    if (!run_tool_again(volume, tool, create, image, made_by, error, error_size)) {
+        return false;
+    }
+    const time_t mounted_by = now_seconds() + (time_t)PP_VOLUME_MOUNT_SECONDS;
+    if (!run_tool_again(volume, tool, attach, NULL, mounted_by, error, error_size)) {
         return false;
     }
     volume->attached = true;
@@ -216,8 +247,10 @@ static bool make_and_mount(pp_volume_t *volume, const char *tool, char *error, s
 }
 
 bool pp_volume_attach_probed(pp_volume_t *volume, const char *tool, const char *mount_point,
-                             pp_volume_probe_t probe, char *error, size_t error_size) {
+                             pp_volume_probe_t probe, pp_volume_look_t look, char *error,
+                             size_t error_size) {
     memset(volume, 0, sizeof *volume);
+    volume->look = look;
     if (strlen(mount_point) >= sizeof volume->mount_point) {
         (void)snprintf(error, error_size, "the mount point's path is too long");
         return false;
@@ -227,8 +260,13 @@ bool pp_volume_attach_probed(pp_volume_t *volume, const char *tool, const char *
         !make_image_folder(volume, error, error_size)) {
         return false;
     }
-    if (make_and_mount(volume, tool, error, error_size) && probe(mount_point, error, error_size)) {
-        return true;
+    if (make_and_mount(volume, tool, error, error_size)) {
+        if (probe(mount_point, error, error_size)) {
+            return true;
+        }
+    } else if (volume->attached) {
+        // What a failed attach mounted could not be detached, so its image stays.
+        return false;
     }
     // What was made goes again, and the first message stays the one that is reported.
     char ignored[256];
@@ -318,6 +356,6 @@ bool pp_volume_detach(pp_volume_t *volume, const char *tool, char *error, size_t
 
 bool pp_volume_attach(pp_volume_t *volume, const char *tool, const char *mount_point, char *error,
                       size_t error_size) {
-    return pp_volume_attach_probed(volume, tool, mount_point, pp_volume_probe_case, error,
+    return pp_volume_attach_probed(volume, tool, mount_point, pp_volume_probe_case, NULL, error,
                                    error_size);
 }

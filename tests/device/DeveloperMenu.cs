@@ -83,6 +83,20 @@ internal static partial class CompositionRoot
             new RegionScanner(), services.Jit, detach, services.Host, services.Diagnostics.Memory, TimeProvider.System, dispatcher, log);
         NoteBackgroundTrips(watch);
 
+        // One memory page for the life of the app: its run goes on while a game shows (memory.md section 11).
+        var memory = new MemoryViewModel(
+            new MemoryRunDevice(services.Host, context.CachesFolder),
+            new MemoryRecordFile(Path.Combine(context.CachesFolder, MemoryRecordFile.FileName)),
+            services.Diagnostics.Build.Commit,
+            TimeProvider.System,
+            new AvaloniaUiDispatcher(),
+            path => new DeviceFileShare(() => AppDelegate.Composition?.Screen).ShareAsync(path),
+            on => UIApplication.SharedApplication.IdleTimerDisabled = on,
+            () => watch.IsRunning,
+            log);
+        context.Lifecycle.EnteredBackground += (_, _) => memory.EnteredBackground();
+        context.Lifecycle.EnteredForeground += (_, _) => memory.EnteredForeground();
+
         // One console for the life of the app, made at launch: it follows the host's lines from the start,
         // and its output and summary stay when the tester looks elsewhere (S4.0.3). A program that draws
         // runs on the console's game screen, and the export reads the console, so both reach it lazily.
@@ -167,8 +181,8 @@ internal static partial class CompositionRoot
                         () => DeveloperTools.JitSelfTest(log)),
                     new DeveloperEntry(
                         "Memory",
-                        "Shows the memory limit, footprint, peak, Game Mode flag and thermal state, and runs the memory tier's canary of 512 MiB (memory.md section 9). Not yet verified on device.",
-                        () => DeveloperTools.Memory(services.Host, context.CachesFolder, log)),
+                        "Shows the memory limit, footprint, peak, Game Mode flag and thermal state, runs the memory tier's canary of 512 MiB, and measures how iOS answers when memory runs out; three of its runs close the app on purpose (memory.md sections 9 and 11). Not yet verified on device.",
+                        () => memory),
                     new DeveloperEntry(
                         "Input",
                         "Shows what the host received of controllers, keyboard and mouse: the state of each gamepad slot, and the last 12 events with the count of dropped ones. Not yet verified on device.",

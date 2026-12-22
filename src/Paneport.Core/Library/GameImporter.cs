@@ -44,6 +44,7 @@ public sealed class GameImporter : IDisposable
     private readonly CompatDatabase _compat;
     private readonly Func<string, long?> _freeBytes;
     private readonly ILog _log;
+    private readonly ICopyHold? _copyHold;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Creates the importer.</summary>
@@ -52,8 +53,14 @@ public sealed class GameImporter : IDisposable
     /// <param name="compat">The compatibility database.</param>
     /// <param name="freeBytes">The free space of the volume that holds a path, or null when unknown.</param>
     /// <param name="log">The log. No path or file name is written to it.</param>
+    /// <param name="copyHold">Keeps the device at work while files are copied; null where it needs no such thing.</param>
     public GameImporter(
-        string containerRoot, StorageBootstrap storage, CompatDatabase compat, Func<string, long?> freeBytes, ILog log)
+        string containerRoot,
+        StorageBootstrap storage,
+        CompatDatabase compat,
+        Func<string, long?> freeBytes,
+        ILog log,
+        ICopyHold? copyHold = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(containerRoot);
         ArgumentNullException.ThrowIfNull(storage);
@@ -66,6 +73,7 @@ public sealed class GameImporter : IDisposable
         _compat = compat;
         _freeBytes = freeBytes;
         _log = log;
+        _copyHold = copyHold;
     }
 
     /// <summary>Gets the folder that the user fills through the Files app.</summary>
@@ -382,11 +390,14 @@ public sealed class GameImporter : IDisposable
         Directory.CreateDirectory(_libraryFolder);
         await SweepCoreAsync().ConfigureAwait(false);
         var saved = false;
+        IDisposable? hold = null;
         try
         {
             var folder = candidate.SourceFolder;
             if (!candidate.Moves || HoldsLink(folder, cancellationToken))
             {
+                // Held until the copy has its place in the library, or is deleted again.
+                hold = _copyHold?.Begin();
                 await CopyAsync(candidate, staging, progress, cancellationToken).ConfigureAwait(false);
                 folder = staging;
             }
@@ -422,6 +433,10 @@ public sealed class GameImporter : IDisposable
 
             await SweepCoreAsync().ConfigureAwait(false);
             throw;
+        }
+        finally
+        {
+            hold?.Dispose();
         }
     }
 

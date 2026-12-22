@@ -119,6 +119,61 @@ public sealed class GameImporterTests : IDisposable
         Assert.True(File.Exists(Path.Combine(source, "game.exe")));
     }
 
+    [Theory]
+    [InlineData("done")]
+    [InlineData("cancelled")]
+    [InlineData("failed")]
+    public async Task ACopyIsHeldFromItsFirstByteToItsEndHoweverItEnds(string how)
+    {
+        var candidate = await _workspace.Importer.InspectAsync(_workspace.Outside("Lantern", "clean"), Token);
+        Assert.Equal(0, _workspace.Hold.Taken);
+        using var cancel = new CancellationTokenSource();
+        var heldWhileCopying = 0;
+        var import = _workspace.Importer.ImportAsync(
+            candidate,
+            "game.exe",
+            "Lantern",
+            new InlineProgress(_ =>
+            {
+                heldWhileCopying = _workspace.Hold.Held;
+                switch (how)
+                {
+                    case "cancelled":
+                        cancel.Cancel();
+                        break;
+                    case "failed":
+                        throw new IOException("The disk is full.");
+                }
+            }),
+            cancel.Token);
+
+        switch (how)
+        {
+            case "cancelled":
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => import);
+                break;
+            case "failed":
+                await Assert.ThrowsAsync<ImportException>(() => import);
+                break;
+            default:
+                await import;
+                break;
+        }
+
+        Assert.Equal(1, heldWhileCopying);
+        Assert.Equal((1, 0), (_workspace.Hold.Taken, _workspace.Hold.Held));
+        Assert.Equal(how == "done" ? 1 : 0, _workspace.Installed().Length);
+        Assert.Empty(_workspace.Staging());
+    }
+
+    [Fact]
+    public async Task AMoveTakesNoHold()
+    {
+        await _workspace.ImportAsync("Orchard", "clean");
+
+        Assert.Equal(0, _workspace.Hold.Taken);
+    }
+
     [Fact]
     public async Task TooLittleSpaceStopsACopyBeforeItStartsAndNeverAMove()
     {

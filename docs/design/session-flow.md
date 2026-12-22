@@ -50,6 +50,15 @@ One operation runs at a time. The messages of file system exceptions can hold lo
 
 `ImportedLibrary` lists one title for each local entry of the device layer: installed when its folder exists, `Direct` when the compatibility database says so, and marked as refused otherwise. Steam titles come in M7.1.
 
+### 2.2 A copy on a phone that locks itself
+
+A copy of a large game takes minutes, and a phone that nobody touches locks itself and suspends the app. `GameImporter` therefore takes an `ICopyHold` from the first byte of a copy until the copy has its place in the library or is deleted again. A move takes none, because it only renames the folder. `CopyHold` does two things:
+
+- **The screen stays on.** UIKit has one switch for the whole app, and a running game needs it too. `KeepAwake` counts the holds, and the switch goes back only when the last one is released, so neither a copy nor a game ends the other's.
+- **Background time.** It asks iOS for a background task when the copy starts. When the user leaves the app or locks the phone, the copy goes on for the short time that iOS gives. When that time is used up, the task is ended at once, because iOS ends an app that does not do so, and iOS suspends the app. The copy goes on when the user comes back, and the hold then asks for a task again.
+
+If iOS ends the suspended app, the copy is lost, and the next start deletes what it left (section 2). The page asks the user to keep Paneport open until the copy is done.
+
 ## 3. The launch flow
 
 `GameSessionController` runs one launch from the choice of a title to the end of its session. The app keeps one controller for its life, because a process runs one session (C-0004 section 1). Its phases:
@@ -191,6 +200,7 @@ A device line is a line of the guest's standard output or standard error that st
 |---|---|
 | Import: progress to 100%, cancel, free space, backup mark, removal, slugs, matching a bundled entry, refusals, the declaration | `tests/Paneport.Core.Tests/Library/` |
 | What an interrupted import leaves: the look deletes it before it measures the free space, the sweep at the start, the entry without files, a copy that runs | `GameImporterTests`, `AppStartTests` |
+| The hold of a copy: taken for a copy that ends, is cancelled or fails, never for a move; the screen beside a game's hold; background time used up, refused and asked for again | `GameImporterTests`, `CopyHoldTests` |
 | Launch flow against a fake host and session; the configuration; the harness case | `tests/Paneport.Core.Tests/Sessions/` |
 | Frame rates, monitor, record, export with planted personal values, summary tool | `tests/Paneport.Core.Tests/Display/` and `Sessions/` |
 | Menu combination | `tests/Paneport.Core.Tests/Input/` |
@@ -205,7 +215,7 @@ A device line is a line of the guest's standard output or standard error that st
 
 ## 11. The iOS side
 
-`GameAdapters.cs` implements the host's session calls over `HostSession` with the bundle's `wine/` folder (a build without it says that no game can run), the game screen (overlay, system gestures, the game view's layer through `GameDisplay`, which attaches it with `pp_display_attach`, resizes it with the view and detaches it while the scene is not active, [display-driver.md](display-driver.md) section 4), the present times, the end of the app, the document picker, the share sheet and the free space. The compatibility database reads `compat/titles` from the bundle, which the app head now bundles, and `Library/Application Support/Paneport/compat/` ([compat-db.md](compat-db.md) section 7). The desktop head has no game services: its Library keeps the sample titles.
+`GameAdapters.cs` implements the host's session calls over `HostSession` with the bundle's `wine/` folder (a build without it says that no game can run), the game screen (overlay, system gestures, the game view's layer through `GameDisplay`, which attaches it with `pp_display_attach`, resizes it with the view and detaches it while the scene is not active, [display-driver.md](display-driver.md) section 4), the present times, the end of the app, the document picker, the background time of a copy, the share sheet and the free space. `ScreenAwake.cs` holds the app's one use of the idle timer's switch (section 2.2). The compatibility database reads `compat/titles` from the bundle, which the app head now bundles, and `Library/Application Support/Paneport/compat/` ([compat-db.md](compat-db.md) section 7). The desktop head has no game services: its Library keeps the sample titles.
 
 ## 12. Open items
 
@@ -215,10 +225,12 @@ A device line is a line of the guest's standard output or standard error that st
 - MetalFX on a device: how the upscaled picture looks beside the layer's own stretch, and the GPU time that it costs.
 - The frame rate cap on a device: that the host's pacing and `DXMT_CONFIG` pace the presents of a game as they should, and whether the screen's `MaximumFramesPerSecond`, which the check divides, still names the rate that the display runs at in every power state, such as Low Power Mode. The display link asks for 80 to 120 Hz and takes what Low Power Mode, heat and accessibility settings leave it ([game-view-and-overlay.md](game-view-and-overlay.md) section 4), so a cap that divides the screen's best rate may not divide the rate that the link gets. The check reads the rate once, when the game starts.
 - The render scale on a device: how the stretched picture looks, and what the scale saves in frame time and heat.
+- A copy on a device: that the screen stays on during it, also after a game that ran meanwhile has ended; how much time iOS gives it after the phone is locked; and whether iOS suspends the copy and lets it go on later. .NET takes an advisory lock on each file that it has open, and iOS ends apps that it suspends while they hold certain file locks, so the app may be ended instead. Then the next start must delete what the copy left.
 - Everything on the device.
 
 ## 13. Sources
 
 - [C-0004](../contracts/C-0004-architecture-and-layout.md), [C-0005](../contracts/C-0005-native-host-interface.md), [C-0006](../contracts/C-0006-jit-request-protocol.md), [C-0007](../contracts/C-0007-steam-integration.md), [C-0008](../contracts/C-0008-compatibility-database.md), [C-0009](../contracts/C-0009-build-signing-release.md), [C-0012](../contracts/C-0012-acceptance-process.md).
 - Apple's documentation of `UIDocumentPickerViewController`, `UIActivityViewController`, `UIViewController.preferredScreenEdgesDeferringSystemGestures` and `prefersHomeIndicatorAutoHidden`, as the author knows it; the pages were not re-read in this stage.
+- Apple's documentation of [`beginBackgroundTask(withName:expirationHandler:)`](https://developer.apple.com/documentation/uikit/uiapplication/beginbackgroundtask(withname:expirationhandler:)), read on 2026-12-22: iOS calls the handler on the main thread, and ends an app that does not end its task there. Microsoft's documentation of the binding, [`UIApplication.BeginBackgroundTask`](https://learn.microsoft.com/en-us/dotnet/api/uikit.uiapplication.beginbackgroundtask), read on the same day.
 - [precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ5 and [avalonia_ui_layer.md](../research/avalonia_ui_layer.md) sections 3.1 and 4.

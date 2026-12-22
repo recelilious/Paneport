@@ -28,13 +28,16 @@ internal sealed class ImportWorkspace : IDisposable
         Storage.Run();
         Device = new DeviceLayerStore(Storage.PathOf(StorageLayout.Compat));
         Compat = new CompatDatabase(new BundledSnapshot(_bundledFolder), Device);
-        Importer = new GameImporter(Root, Storage, Compat, _ => FreeSpace?.Invoke() ?? FreeBytes, Log);
+        Importer = new GameImporter(Root, Storage, Compat, _ => FreeSpace?.Invoke() ?? FreeBytes, Log, Hold);
         Library = new ImportedLibrary(Compat, Importer, Log);
     }
 
     public string Root { get; }
 
     public RecordingLog Log { get; } = new();
+
+    // The hold that the importer takes for a copy.
+    public RecordingHold Hold { get; } = new();
 
     public FakeBackupMarks Marks { get; } = new();
 
@@ -112,6 +115,23 @@ internal sealed class ImportWorkspace : IDisposable
         Importer.Dispose();
         Device.Dispose();
         _folder.Dispose();
+    }
+
+    // Counts how often a copy took its hold and how many holds are taken now.
+    internal sealed class RecordingHold : ICopyHold, IDisposable
+    {
+        public int Taken { get; private set; }
+
+        public int Held { get; private set; }
+
+        public IDisposable Begin()
+        {
+            Taken++;
+            Held++;
+            return this;
+        }
+
+        public void Dispose() => Held--;
     }
 
     private string[] Folders(string pattern) =>

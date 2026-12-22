@@ -17,8 +17,8 @@ using UniformTypeIdentifiers;
 namespace Paneport.IOS;
 
 // The device's side of stage M6.5 (docs/design/session-flow.md): the host's session calls, the game
-// screen, the present times, the end of the app, the document picker, the share sheet and the free
-// space. Not yet verified on device.
+// screen, the present times, the end of the app, the document picker, the background time of a copy, the
+// share sheet and the free space. Not yet verified on device.
 
 // The session of a game over Paneport.Interop, with the bundle's runtime folder wine/.
 internal sealed class DeviceGameSession : IGameSession
@@ -306,6 +306,19 @@ internal sealed class DeviceFolderPicker : IFolderPicker
             }
         }
     }
+}
+
+// UIKit's background task, which lets a copy go on for a short time after the user left the app. UIKit
+// calls the expiration handler on the main thread and ends an app that does not end its task there.
+internal sealed class DeviceBackgroundTime : IBackgroundTime
+{
+    public nint? Ask(Action expired)
+    {
+        var task = UIApplication.SharedApplication.BeginBackgroundTask("Copy a game", expired);
+        return task == UIApplication.BackgroundTaskInvalid ? null : task;
+    }
+
+    public void GiveBack(nint time) => UIApplication.SharedApplication.EndBackgroundTask(time);
 }
 
 // The share sheet for a session's export.

@@ -90,6 +90,11 @@ public sealed class GameImporter : IDisposable
         return Path.Combine(_libraryFolder, id.ToString());
     }
 
+    // Whether the title is a copy that has not taken its place: one that runs, or one that the next
+    // sweep deletes with its entry.
+    internal bool IsUnfinishedCopy(TitleId id) =>
+        Directory.Exists(StagingFolderOf(id)) && !Directory.Exists(InstallFolderOf(id));
+
     /// <summary>Lists the folders in the Import folder, by name.</summary>
     /// <returns>The folders' full paths.</returns>
     public IReadOnlyList<string> ImportableFolders() =>
@@ -382,6 +387,8 @@ public sealed class GameImporter : IDisposable
 
     private async Task<ImportCandidate> InspectCoreAsync(string source, CancellationToken cancellationToken)
     {
+        // First, so that a look that is refused below sweeps too.
+        await SweepCoreAsync().ConfigureAwait(false);
         if (!Directory.Exists(source))
         {
             throw new ImportException("The folder is not there any more.");
@@ -401,7 +408,6 @@ public sealed class GameImporter : IDisposable
             throw new ImportException("The folder holds no Windows program (.exe).");
         }
 
-        await SweepCoreAsync().ConfigureAwait(false);
         var match = await MatchAsync(source, programs, cancellationToken).ConfigureAwait(false);
         var name = match?.Name ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
         var moves = inside && !HoldsLink(source, cancellationToken);
@@ -484,7 +490,7 @@ public sealed class GameImporter : IDisposable
 
         var id = await ChooseIdAsync(candidate, program, name, cancellationToken).ConfigureAwait(false);
         var target = InstallFolderOf(id);
-        var staging = Path.Combine(_libraryFolder, StagingPrefix + id);
+        var staging = StagingFolderOf(id);
         Directory.CreateDirectory(_libraryFolder);
         await SweepCoreAsync().ConfigureAwait(false);
         var saved = false;
@@ -763,6 +769,8 @@ public sealed class GameImporter : IDisposable
 
     private static string Relative(string folder, string file) =>
         Path.GetRelativePath(folder, file).Replace(Path.DirectorySeparatorChar, '/');
+
+    private string StagingFolderOf(TitleId id) => Path.Combine(_libraryFolder, StagingPrefix + id);
 
     private static bool SamePath(string left, string right) =>
         string.Equals(

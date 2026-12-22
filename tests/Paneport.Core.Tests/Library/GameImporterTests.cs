@@ -218,7 +218,8 @@ public sealed class GameImporterTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_workspace.Importer.InstallFolderOf(kept), "game.exe")));
     }
 
-    // The app can also end after the device entry was saved and before the copy took its place.
+    // The app can also end after the device entry was saved and before the copy took its place. The first
+    // list of the next run does not wait for the sweep, so it leaves the entry out by itself.
     [Fact]
     public async Task TheSweepDeletesTheEntryOfACopyThatNeverTookItsPlace()
     {
@@ -226,15 +227,42 @@ public sealed class GameImporterTests : IDisposable
         var entry = (await _workspace.Device.LoadAsync(kept, Token)).Entry!;
         _workspace.LeaveInterruptedCopy("lantern");
         await _workspace.Device.SaveAsync(entry with { Id = entry.Id with { Slug = "lantern" }, Name = "Lantern" }, Token);
-        Assert.Contains(await _workspace.Library.GetTitlesAsync(Token), title => title.InstallState == InstallState.NotInstalled);
+        Assert.Equal(kept, Assert.Single(await _workspace.Library.GetTitlesAsync(Token)).Id);
 
         // A folder left beside a title that has its files says nothing about the title.
         _workspace.LeaveInterruptedCopy("orchard");
         await _workspace.Importer.SweepAsync(Token);
 
         Assert.Empty(_workspace.Staging());
+        Assert.Equal(TitleEntryStatus.Missing, (await _workspace.Device.LoadAsync(TitleId.Local("lantern"), Token)).Status);
         var title = Assert.Single(await _workspace.Library.GetTitlesAsync(Token));
         Assert.Equal((kept, InstallState.Installed), (title.Id, title.InstallState));
+    }
+
+    [Fact]
+    public async Task ALookThatIsRefusedDeletesAnInterruptedCopyToo()
+    {
+        _workspace.LeaveInterruptedCopy("lantern");
+
+        await Assert.ThrowsAsync<ImportException>(
+            () => _workspace.Importer.InspectAsync(Path.Combine(_workspace.Root, "gone"), Token));
+
+        Assert.Empty(_workspace.Staging());
+    }
+
+    // A move makes no staging folder, so its entry stays for the user to remove.
+    [Fact]
+    public async Task AnEntryWithoutFilesOrLeftoverStaysInTheLibraryUntilItIsRemoved()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        Directory.Delete(_workspace.Importer.InstallFolderOf(id), recursive: true);
+
+        await _workspace.Importer.SweepAsync(Token);
+
+        var title = Assert.Single(await _workspace.Library.GetTitlesAsync(Token));
+        Assert.Equal((id, InstallState.NotInstalled), (title.Id, title.InstallState));
+        await _workspace.Importer.RemoveAsync(id, Token);
+        Assert.Empty(await _workspace.Library.GetTitlesAsync(Token));
     }
 
     [Fact]

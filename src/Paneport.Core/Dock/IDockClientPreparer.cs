@@ -6,7 +6,7 @@ namespace Paneport.Core.Dock;
 /// <summary>
 /// Makes Valve's client ready in a prefix before each Dock session: unpacks the verified packages if
 /// needed, and checks the program files against their list (<c>docs/design/dock-host.md</c>
-/// section 7.2). S8.2.3 implements it.
+/// section 7.2).
 /// </summary>
 public interface IDockClientPreparer
 {

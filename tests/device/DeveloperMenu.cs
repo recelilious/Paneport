@@ -201,8 +201,9 @@ internal static partial class CompositionRoot
         var services = context.Services;
         var controller = services.Games?.Controller ?? throw new InvalidOperationException("This build has no launch flow.");
         var dock = controller.Dock ?? throw new InvalidOperationException("This build has no Dock path.");
+        var candidate = DockTryBuild.Candidate(ClientPins.LoadShipped().TableOrEmpty.UpdateServer);
         return new DockTry(
-            DockTryBuild.Candidate(ClientPins.LoadShipped().TableOrEmpty.UpdateServer),
+            candidate,
             new DockTryParts
             {
                 Host = services.Host,
@@ -212,7 +213,8 @@ internal static partial class CompositionRoot
                 ValveCache = services.ValveCache,
                 Tokens = dock.Tokens,
                 SignIns = context.Tokens,
-                Unpacker = new NoDockTryUnpacker(),
+                Unpacker = new DockTryUnpacker(new ClientInstaller(
+                    candidate?.Table ?? ClientPinTable.Empty, context.ContainerRoot, new BackupMarks(), services.Log)),
 
                 // As for the app's own download: the default handler of .NET for iOS cannot be used.
                 PackageSource = new HttpClientPackageSource(new HttpClient(new SocketsHttpHandler())),

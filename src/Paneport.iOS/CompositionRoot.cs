@@ -306,8 +306,7 @@ internal static partial class CompositionRoot
         DockServices Dock);
 
     // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
-    // build without it, or whose pin table is empty, starts no title on this path. What unpacks the client
-    // (S8.2.3) is still a stand-in that lets no Dock session start.
+    // build without it, or whose pin table is empty, starts no title on this path.
     private static DockServices ComposeDock(
         string root, ITokenStore tokens, IDockSteamHandoff handoff, IDockTokenChannel channel, ILog log)
     {
@@ -327,7 +326,7 @@ internal static partial class CompositionRoot
         {
             Readiness = new DockReadinessCheck(pins, packages, tokens, log),
             Download = new DockClientDownload(pins, packages, new AvaloniaUiDispatcher(), TimeProvider.System, log),
-            Client = new NoDockClientPreparer(),
+            Client = new DockClientPreparer(new ClientInstaller(pins, root, new BackupMarks(), log)),
             Drive = new DockLibraryDrive(root, log),
             Handoff = handoff,
             Tokens = channel,

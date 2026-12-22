@@ -183,11 +183,11 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     [Fact]
     public async Task AClientThatCannotBeUnpackedStartsNoSession()
     {
-        _unpacking = await new NoDockTryUnpacker().UnpackAsync(_try.Candidate!.Build, "unused", TestContext.Current.CancellationToken);
+        _unpacking = new DockTryUnpacking(null, "The packages do not hold what they should.");
 
         await FinishAsync(_try.StartAsync());
 
-        Assert.Equal("This test build cannot unpack the packages yet.", _try.Status);
+        Assert.Equal("The packages do not hold what they should.", _try.Status);
         Assert.Empty(_session.Calls);
         Assert.True(_try.CanStart);
     }

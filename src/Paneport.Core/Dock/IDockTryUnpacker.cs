@@ -5,7 +5,7 @@ namespace Paneport.Core.Dock;
 
 /// <summary>
 /// Unpacks a candidate build, whose library and file list no pin names yet, for the first try of the
-/// device test flavor (<c>docs/design/dock-host.md</c> section 10). The installer of S8.2.3 goes behind it.
+/// device test flavor (<c>docs/design/dock-host.md</c> section 10).
 /// </summary>
 public interface IDockTryUnpacker
 {

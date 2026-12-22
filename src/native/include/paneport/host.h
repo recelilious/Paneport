@@ -36,7 +36,9 @@ typedef struct pp_init_config_t {
 
 /**
  * An event that the host reports. Version 1.0 defines no kind; each later function group
- * defines its own kinds and what code, handle and address hold for them.
+ * defines its own kinds and what code, handle and address hold for them. The members after
+ * address belong to the session and process groups (paneport/session.h) and are 0 for every
+ * other kind.
  */
 typedef struct pp_event_t {
     /** sizeof(pp_event_t) in the host that sent it. */
@@ -49,6 +51,20 @@ typedef struct pp_event_t {
     uint64_t handle;
     /** An address whose meaning the kind defines, or 0. */
     uint64_t address;
+    /**
+     * For an event about a process: the handle of the process that started it, or 0 for the
+     * program that the host launched. Version 1.22 appended it.
+     */
+    uint64_t parent;
+    /**
+     * For the session-ended event: how many processes were left behind, because one of their
+     * threads had not ended within the runtime's bounded wait at the session's end. They run no
+     * Windows code any more, but their memory stays in use until the app restarts. Version 1.22
+     * appended it.
+     */
+    uint32_t left_behind;
+    /** 0. Version 1.22 appended it. */
+    uint32_t reserved;
 } pp_event_t;
 
 /** How important a log line is. The values match Paneport.Core's LogLevel. */
@@ -86,8 +102,9 @@ enum {
     /**
      * The line continues the one before it from the same source and process: a line of a
      * Windows program that is longer than the host's limit of 511 bytes arrives in pieces cut
-     * at UTF-8 character boundaries, and each piece after the first has this flag. The text
-     * carries no mark of its own.
+     * at UTF-8 character boundaries, and each piece after the first has this flag. So has the
+     * rest of a line whose beginning arrived because the launched program ended before another
+     * program that shares its output (paneport/session.h). The text carries no mark of its own.
      */
     PP_LOG_FLAG_CONTINUATION = 1,
     /**
@@ -198,13 +215,13 @@ PP_EXPORT pp_status_t pp_init(const pp_init_config_t *config);
  * Stops the host. It delivers what the event thread has already queued, stops the thread
  * and clears both callbacks. Once it returns, no callback runs again. It refuses while a Wine
  * session is starting, running or stopping (paneport/session.h), whose threads and Windows
- * process would outlive the event thread: the caller stops the session with pp_session_stop
+ * processes would outlive the event thread: the caller stops the session with pp_session_stop
  * first. It also refuses while a pp_process_launch is still inside the Wine runtime, which posts
  * the process-exited and session-ended events once it returns: the caller lets the launch return
  * first. After a session that ended by itself, it first does what pp_session_stop would: it joins
- * the session's threads and waits up to 30 s for the reader of the process's captured output,
- * which it then stops, so that the program's last lines, the process-exited event and the
- * session-ended event, when they were still to come, arrive before it returns.
+ * the session's threads and waits up to 30 s for the reader of the launched program's captured
+ * output, which it then stops, so that the program's last lines, the process-exited events and
+ * the session-ended event, when they were still to come, arrive before it returns.
  *
  * Thread rule: [main]. Memory: none.
  *

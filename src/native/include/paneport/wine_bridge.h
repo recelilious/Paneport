@@ -7,15 +7,16 @@
  * function pointers, pp_wine_bridge_t, that the host passes the fork when a session starts.
  * Through it the fork logs its diagnostics, has the host create the wineserver's thread,
  * marks its threads and registers its guest address reservations and its guest fault handler
- * with the signal dispatcher (C-0005 section 4), reports its process events, and reads the
- * display that the app attached and hears of its changes, reads the memory that the session
- * reports to Windows, puts large guest commits into the host's file-backed memory tier,
- * reports each present of a guest's swapchain and waits for its turn under a frame rate cap, reads
- * whether audio is active and hears of its changes, takes the keyboard, mouse and gamepad input
- * that the app submitted, and takes the Steam token for the Dock host, once. Later stages append
- * the members they need: M4.4 appended the JIT code pool, M5.1 the display, M6.3 the memory and
- * the tier, M6.5 the report of presents, M6.2 the audio, M6.1 the input, M8.2 the Steam token, and
- * M8.4 the wait for a present.
+ * with the signal dispatcher (C-0005 section 4), registers the processes that the session's
+ * programs start and reports the start and the end of every process, reads the display that the
+ * app attached and hears of its changes, reads the memory that the session reports to Windows,
+ * puts large guest commits into the host's file-backed memory tier, reports each present of a
+ * guest's swapchain and waits for its turn under a frame rate cap, reads whether audio is active
+ * and hears of its changes, takes the keyboard, mouse and gamepad input that the app submitted,
+ * and takes the Steam token for the Dock host, once. Later stages append the members they need:
+ * M4.4 appended the JIT code pool, M5.1 the display, M6.3 the memory and the tier, M6.5 the report
+ * of presents, M6.2 the audio, M6.1 the input, M8.2 the Steam token, M8.4 the wait for a present,
+ * and M8.1 the processes that a program starts.
  *
  * This header includes no other Paneport header, so that the Wine fork's build can add
  * src/native/include to its include path and use it alone; the header is never copied into
@@ -47,9 +48,10 @@ extern "C" {
  * decides K, which is 1 in the product, and the fork derives it (see pp_wine_jit_region_t).
  * Version 8 (M6.1) appended set_input_handler, drain_input and get_gamepad. Version 9 (M8.2)
  * appended take_steam_token. Version 10 (M8.4) appended wait_for_present, which takes over the wait
- * of a frame rate cap from report_present.
+ * of a frame rate cap from report_present. Version 11 (M8.1) appended register_process and
+ * process_left.
  */
-#define PP_WINE_BRIDGE_VERSION 10
+#define PP_WINE_BRIDGE_VERSION 11
 
 /**
  * The smallest commit that tier_map takes, in bytes. The fork offers the tier no smaller one.
@@ -474,10 +476,10 @@ typedef struct pp_wine_bridge_t {
 
     /**
      * Reports that a Windows process of the session finished its start and is about to run the
-     * program, on the process's first thread. The host reports a process-started event and lets
-     * pp_process_launch return.
+     * program, on the process's first thread. The host reports a process-started event and, for
+     * the program that it launched, lets pp_process_launch return.
      *
-     * @param process The host's handle of the process, as the launch gave it.
+     * @param process The host's handle of the process, as the launch or register_process gave it.
      */
     void (*process_started)(uint64_t process);
 
@@ -486,7 +488,7 @@ typedef struct pp_wine_bridge_t {
      * code. Its threads have ended or are ending, and none runs Windows code again. The host
      * reports a process-exited event.
      *
-     * @param process The host's handle of the process, as the launch gave it.
+     * @param process The host's handle of the process, as the launch or register_process gave it.
      * @param exit_code The process's exit code, as GetExitCodeProcess reports it.
      */
     void (*process_exited)(uint64_t process, uint32_t exit_code);
@@ -717,6 +719,36 @@ typedef struct pp_wine_bridge_t {
      * detach would wait. Version 10 appended this member.
      */
     void (*wait_for_present)(void);
+
+    /**
+     * Registers a process that a process of the session is about to start, and gives it the handle
+     * by which the fork then reports its start (process_started) and its end (process_exited), once
+     * each. The fork calls it on a thread of the parent, before the new process has a thread. After
+     * a call that succeeds the fork always reports an end, also when the creation of the process
+     * then fails: without a start, and with exit code 1. Version 11 appended this member.
+     *
+     * Lock order: the host takes a lock of its own, inside which it takes none of the fork's, with
+     * the signal of thread control blocked on the calling thread, as in process_started.
+     *
+     * @param parent The host's handle of the process that starts the new one.
+     * @param process Receives the new process's handle, which is never 0 and never given twice.
+     * @return PP_WINE_OK; PP_WINE_E_INVALID_ARGUMENT for a NULL process or a parent that the host
+     * does not know; PP_WINE_E_BUSY when the host's table is full of processes that have not ended;
+     * PP_WINE_E_SYSTEM when the session does not run, because its stop began or it ended. After an
+     * error the fork does not start the process.
+     */
+    int32_t (*register_process)(uint64_t parent, uint64_t *process);
+
+    /**
+     * Reports, at the session's end, a process one of whose threads has not ended within the fork's
+     * bounded wait. Windows saw the process end long ago, and process_exited reported it then, but
+     * its memory stays in use until the app restarts. The fork calls it once for each such process,
+     * on a thread that the host created for the session, before that thread returns, and the host
+     * puts their number into the session-ended event. Version 11 appended this member.
+     *
+     * @param process The host's handle of the process, as the launch or register_process gave it.
+     */
+    void (*process_left)(uint64_t process);
 } pp_wine_bridge_t;
 
 #ifdef __cplusplus

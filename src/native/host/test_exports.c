@@ -55,8 +55,10 @@ static const pp_test_layout_member_t k_init_config_members[] = {
 };
 
 static const pp_test_layout_member_t k_event_members[] = {
-    PP_MEMBER(pp_event_t, struct_size), PP_MEMBER(pp_event_t, kind),    PP_MEMBER(pp_event_t, code),
-    PP_MEMBER(pp_event_t, handle),      PP_MEMBER(pp_event_t, address),
+    PP_MEMBER(pp_event_t, struct_size), PP_MEMBER(pp_event_t, kind),
+    PP_MEMBER(pp_event_t, code),        PP_MEMBER(pp_event_t, handle),
+    PP_MEMBER(pp_event_t, address),     PP_MEMBER(pp_event_t, parent),
+    PP_MEMBER(pp_event_t, left_behind), PP_MEMBER(pp_event_t, reserved),
 };
 
 static const pp_test_layout_member_t k_log_line_members[] = {
@@ -73,12 +75,15 @@ static const pp_test_layout_member_t k_session_config_members[] = {
     PP_MEMBER(pp_session_config_t, runtime_folder),
     PP_MEMBER(pp_session_config_t, environment),
     PP_MEMBER(pp_session_config_t, shader_cache_folder),
+    PP_MEMBER(pp_session_config_t, install_folder),
+    PP_MEMBER(pp_session_config_t, blocked_programs),
+    PP_MEMBER(pp_session_config_t, helper_programs),
 };
 
 static const pp_test_layout_member_t k_process_config_members[] = {
     PP_MEMBER(pp_process_config_t, struct_size),    PP_MEMBER(pp_process_config_t, capture_output),
     PP_MEMBER(pp_process_config_t, program_folder), PP_MEMBER(pp_process_config_t, program),
-    PP_MEMBER(pp_process_config_t, arguments),
+    PP_MEMBER(pp_process_config_t, arguments),      PP_MEMBER(pp_process_config_t, kind),
 };
 
 static const pp_test_layout_member_t k_process_state_members[] = {

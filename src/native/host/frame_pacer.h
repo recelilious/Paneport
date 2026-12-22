@@ -23,9 +23,10 @@
 uint64_t pp_frame_pacer_next(uint64_t last_due_ns, uint64_t period_ns, uint64_t now_ns,
                              uint64_t *due_ns);
 
-// Holds the calling thread until the present that it is about to submit may go out under the lower
-// of the two caps, and returns at once without a cap. Any thread; it takes no lock and allocates
-// nothing. Threads that present at once share the cap.
+// Holds the calling thread until its next present may go out under the lower of the two caps, and
+// returns at once without a cap. Any thread; it takes no lock and allocates nothing, so a thread
+// may end inside it. Threads that present at once share the cap. The runtime calls it through the
+// Wine bridge before it takes a drawable.
 void pp_frame_pacer_wait(void);
 
 // Sets the governor's cap for a hot device, in frames per second; 0 for none. Any thread.

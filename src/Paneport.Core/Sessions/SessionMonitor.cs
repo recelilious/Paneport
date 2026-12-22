@@ -30,6 +30,12 @@ public sealed class SessionMonitor : IDisposable
     /// <summary>How long a measurement lasts.</summary>
     public static readonly TimeSpan MeasurementSpan = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// How long the record of a session that is over waits for the host's session-ended event, which
+    /// comes after the session's last lines and which a start that the host refused never brings.
+    /// </summary>
+    public static readonly TimeSpan LastLinesWait = TimeSpan.FromSeconds(2);
+
     // The memory is read, and the measurement's rates are worked out again, every so many ticks.
     private const int MemoryEveryTicks = 2;
     private const int MeasurementEveryTicks = 4;
@@ -62,8 +68,11 @@ public sealed class SessionMonitor : IDisposable
     private int _titleCap;
     private bool _framesFailed;
     private bool _limitFailed;
+    private bool _hostEnded;
+    private RecordEnd? _recordEnd;
     private SessionRecorder? _recorder;
     private ITimer? _timer;
+    private ITimer? _lastLinesTimer;
 
     /// <summary>Creates the monitor, which follows the controller from now on.</summary>
     /// <param name="controller">The launch flow.</param>
@@ -219,6 +228,8 @@ public sealed class SessionMonitor : IDisposable
         {
             End("Paneport closed the session's record.");
         }
+
+        CloseRecord();
     }
 
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
@@ -243,6 +254,9 @@ public sealed class SessionMonitor : IDisposable
 
     private void Begin(GameSessionConfig config)
     {
+        // A session that the host refused a moment ago may still hold its record open.
+        CloseRecord();
+        _hostEnded = false;
         _recent.Clear();
         _measured.Clear();
         _recentSeconds = 0;
@@ -273,6 +287,7 @@ public sealed class SessionMonitor : IDisposable
         _recorder = _records.Create(Header(config));
         IsRunning = true;
         _host.LinesReceived += OnLines;
+        _host.EventReceived += OnHostEvent;
         if (_period != Timeout.InfiniteTimeSpan)
         {
             _timer = _time.CreateTimer(_ => _dispatcher.Post(Tick), null, _period, _period);
@@ -285,7 +300,6 @@ public sealed class SessionMonitor : IDisposable
     {
         _timer?.Dispose();
         _timer = null;
-        _host.LinesReceived -= OnLines;
         ReadFrames();
         RecordMemory();
         if (IsMeasuring)
@@ -293,10 +307,39 @@ public sealed class SessionMonitor : IDisposable
             EndMeasurement();
         }
 
-        _recorder?.End(Seconds(), reason, _controller.ExitCode);
-        _recorder = null;
+        // The start and the stop of a session hold the UI thread, so the lines that say why it failed
+        // still wait for it here. The record takes them in until the host reports the session's end.
+        _recorder?.Flush();
+        _recordEnd = new RecordEnd(Seconds(), reason, _controller.ExitCode);
         IsRunning = false;
+        if (_hostEnded)
+        {
+            CloseRecord();
+        }
+        else
+        {
+            _lastLinesTimer = _time.CreateTimer(
+                _ => _dispatcher.Post(CloseRecord), null, LastLinesWait, Timeout.InfiniteTimeSpan);
+        }
+
         Updated?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Ends the record of a session that is over; nothing when none waits.
+    private void CloseRecord()
+    {
+        if (_recordEnd is not { } end)
+        {
+            return;
+        }
+
+        _recordEnd = null;
+        _lastLinesTimer?.Dispose();
+        _lastLinesTimer = null;
+        _host.LinesReceived -= OnLines;
+        _host.EventReceived -= OnHostEvent;
+        _recorder?.End(end.Seconds, end.Reason, end.ExitCode);
+        _recorder = null;
     }
 
     private void EndMeasurement()
@@ -418,7 +461,28 @@ public sealed class SessionMonitor : IDisposable
         }
     }
 
-    private void OnLines(object? sender, IReadOnlyList<HostLogEntry> entries) => _recorder?.Log(Seconds(), entries);
+    // The host's lines reach the UI thread in order with its events, so the session-ended event comes
+    // after the session's last lines.
+    private void OnHostEvent(object? sender, HostEventInfo hostEvent)
+    {
+        if (hostEvent.Kind == SessionEvents.SessionEnded)
+        {
+            _hostEnded = true;
+            CloseRecord();
+        }
+    }
+
+    private void OnLines(object? sender, IReadOnlyList<HostLogEntry> entries)
+    {
+        _recorder?.Log(_recordEnd?.Seconds ?? Seconds(), entries);
+
+        // These lines can say why the whole app is about to die, which the next tick may not live to
+        // write. The captured ones are in no other file, and what ships bounds how many come.
+        if (entries.Any(entry => entry.IsCaptured || entry.Level >= LogLevel.Error))
+        {
+            _recorder?.Flush();
+        }
+    }
 
     private double Seconds() => _time.GetElapsedTime(_startedAt).TotalSeconds;
 
@@ -442,4 +506,7 @@ public sealed class SessionMonitor : IDisposable
             status is { JitPoolBytes: > 0 } jit ? jit.JitPoolBytes / (1024 * 1024) : null,
             locale);
     }
+
+    // How a session ended, while its record waits for the last lines.
+    private readonly record struct RecordEnd(double Seconds, string Reason, long? ExitCode);
 }

@@ -69,7 +69,10 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool IsRunning { get; private set; }
 
-    /// <summary>Gets what happens while the game does not run, or an empty text.</summary>
+    /// <summary>
+    /// Gets what happens while the game does not run, or while Steam prepares it on the Dock path, or an
+    /// empty text.
+    /// </summary>
     [ObservableProperty]
     public partial string StatusText { get; private set; } = string.Empty;
 
@@ -198,7 +201,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
     {
-        if (change.PropertyName == nameof(GameSessionController.Phase))
+        if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.Message))
         {
             ShowPhase();
         }
@@ -253,7 +256,10 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         ShowLayout();
         IsRunning = _controller.Phase == GameLaunchPhase.Running;
         IsGamepadShown = IsRunning && _input.IsOnScreenGamepadVisible;
-        StatusText = _controller.Phase is GameLaunchPhase.Starting or GameLaunchPhase.Launching or GameLaunchPhase.Stopping
+
+        // A running game has no message, except on the Dock path until a process of the title runs.
+        StatusText = _controller.Phase is GameLaunchPhase.Starting or GameLaunchPhase.Launching
+            or GameLaunchPhase.Running or GameLaunchPhase.Stopping
             ? _controller.Message
             : string.Empty;
         if (!IsRunning && IsMenuOpen)

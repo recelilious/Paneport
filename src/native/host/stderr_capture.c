@@ -42,12 +42,28 @@ static int s_wake_fd = -1;
 // Whether the reader of the running or last capture has ended. Guarded by s_mutex.
 static bool s_reader_done;
 
+// What the reader works on. last is the ring of a capture with a bound, NULL without one:
+// first_left lines may still go out as they come, and after them the ring keeps the newest
+// last_size lines, next is the place of the following one, and held counts every line that came
+// after the first ones.
 typedef struct capture_t {
     int read_fd;
     int wake_fd;
     pp_line_splitter_t splitter;
     uint64_t dropped;
+    uint32_t first_left;
+    uint32_t last_size;
+    uint32_t next;
+    uint64_t held;
+    pp_log_entry_t *last;
 } capture_t;
+
+static void free_capture(capture_t *capture) {
+    if (capture != NULL) {
+        free(capture->last);
+        free(capture);
+    }
+}
 
 // Queues one entry, waiting a short while for room. Returns whether it was queued, or the
 // host stopped and nothing is owed any more.
@@ -62,33 +78,41 @@ static bool post_entry(const pp_log_entry_t *entry) {
     return status != PP_E_BUSY;
 }
 
-// Delivers the report of the dropped lines, if any, and says whether nothing is owed.
-static bool report_gap(capture_t *capture) {
-    if (capture->dropped == 0U) {
-        return true;
-    }
+// Queues a line of the capture's own, "<prefix><count> <what>", and returns whether it was queued.
+static bool post_count(uint64_t count, const char *what) {
     char text[64];
-    const int written = snprintf(text, sizeof text, PP_STDERR_PREFIX "%llu lines dropped",
-                                 (unsigned long long)capture->dropped);
+    const int written =
+        snprintf(text, sizeof text, PP_STDERR_PREFIX "%llu %s", (unsigned long long)count, what);
     pp_log_entry_t entry;
     pp_log_text(&entry, PP_LOG_WARNING, PP_LOG_SOURCE_RUNTIME, 0U, text,
                 written > 0 ? (size_t)written : 0U);
-    entry.flags = 0U;
-    if (!post_entry(&entry)) {
+    return post_entry(&entry);
+}
+
+// Delivers the report of the dropped lines, if any, and says whether nothing is owed.
+static bool report_gap(capture_t *capture) {
+    if (capture->dropped != 0U && !post_count(capture->dropped, "lines dropped")) {
         return false;
     }
     capture->dropped = 0U;
     return true;
 }
 
-// Queues one line of descriptor 2, behind the report of an earlier gap, with the prefix; a line
-// that the prefix makes too long is cut with "...", and each NUL byte becomes '?', since a log
-// line ends at its first NUL.
-static void post_line(const char *line, size_t length, bool continuation, void *context) {
-    capture_t *capture = context;
-    (void)continuation;
-    if (!report_gap(capture)) {
+// Queues one line behind the report of an earlier gap, or counts it as dropped.
+static void post_or_count(capture_t *capture, const pp_log_entry_t *entry) {
+    if (!report_gap(capture) || !post_entry(entry)) {
         capture->dropped++;
+    }
+}
+
+// Takes one line of descriptor 2, with the prefix: queues it, or keeps it in the ring once the
+// first lines of a bound went out. A line that the prefix makes too long is cut with "...", and
+// what follows of it is left out: a piece from the middle of a path or a name would pass the
+// redaction of the export, which knows them by their beginning. Each NUL byte becomes '?', since a
+// log line ends at its first NUL.
+static void take_line(const char *line, size_t length, bool continuation, void *context) {
+    capture_t *capture = context;
+    if (continuation) {
         return;
     }
     const size_t prefix = sizeof PP_STDERR_PREFIX - 1U;
@@ -102,9 +126,32 @@ static void post_line(const char *line, size_t length, bool continuation, void *
     }
     pp_log_entry_t entry;
     pp_log_text(&entry, PP_LOG_WARNING, PP_LOG_SOURCE_RUNTIME, 0U, text, prefix + length);
-    entry.flags = 0U;
-    if (!post_entry(&entry)) {
-        capture->dropped++;
+    if (capture->last == NULL) {
+        post_or_count(capture, &entry);
+        return;
+    }
+    if (capture->first_left > 0U) {
+        capture->first_left--;
+        post_or_count(capture, &entry);
+        return;
+    }
+    capture->last[capture->next] = entry;
+    capture->next = (capture->next + 1U) % capture->last_size;
+    capture->held++;
+}
+
+// Queues what the ring holds, the oldest line first, behind the count of the lines that it lost.
+static void post_last_lines(capture_t *capture) {
+    uint64_t count = capture->held;
+    uint32_t index = 0U;
+    if (count > capture->last_size) {
+        (void)post_count(count - capture->last_size, "lines left out");
+        count = capture->last_size;
+        index = capture->next;
+    }
+    for (; count > 0U; count--) {
+        post_or_count(capture, &capture->last[index]);
+        index = (index + 1U) % capture->last_size;
     }
 }
 
@@ -145,7 +192,7 @@ static void *read_stderr(void *argument) {
         }
         const ssize_t count = read(capture->read_fd, buffer, sizeof buffer);
         if (count > 0) {
-            pp_line_splitter_feed(&capture->splitter, buffer, (size_t)count, post_line, capture);
+            pp_line_splitter_feed(&capture->splitter, buffer, (size_t)count, take_line, capture);
         } else if (count == 0 || errno != EINTR) {
             break;
         }
@@ -153,13 +200,14 @@ static void *read_stderr(void *argument) {
             stopping = true;
         }
     }
-    // Descriptor 2 was closed by someone, or the stop came: the last bytes and the last report
-    // still go out.
-    pp_line_splitter_finish(&capture->splitter, post_line, capture);
+    // Descriptor 2 was closed by someone, or the stop came: the last bytes, the lines that a bound
+    // held back and the last report still go out.
+    pp_line_splitter_finish(&capture->splitter, take_line, capture);
+    post_last_lines(capture);
     (void)report_gap(capture);
     (void)close(capture->read_fd);
     (void)close(capture->wake_fd);
-    free(capture);
+    free_capture(capture);
     (void)pthread_mutex_lock(&s_mutex);
     s_reader_done = true;
     (void)pthread_cond_broadcast(&s_changed);
@@ -267,12 +315,28 @@ static bool open_descriptors(descriptors_t *descriptors) {
     return fcntl(descriptors->ends[1], F_SETFL, (int)((unsigned)flags | (unsigned)O_NONBLOCK)) == 0;
 }
 
-static pp_status_t capture_descriptor_2(void) {
-    descriptors_t descriptors = {.saved = -1, .ends = {-1, -1}, .wake = {-1, -1}};
+// Allocates what the reader works on, with the ring of a bound, or returns NULL.
+static capture_t *make_capture(const pp_stderr_bound_t *bound) {
     capture_t *capture = calloc(1U, sizeof *capture);
+    if (capture == NULL || bound == NULL) {
+        return capture;
+    }
+    capture->first_left = bound->first_lines;
+    capture->last_size = bound->last_lines;
+    capture->last = calloc(bound->last_lines, sizeof *capture->last);
+    if (capture->last == NULL) {
+        free_capture(capture);
+        return NULL;
+    }
+    return capture;
+}
+
+static pp_status_t capture_descriptor_2(const pp_stderr_bound_t *bound) {
+    descriptors_t descriptors = {.saved = -1, .ends = {-1, -1}, .wake = {-1, -1}};
+    capture_t *capture = make_capture(bound);
     if (capture == NULL || !open_descriptors(&descriptors)) {
         close_descriptors(&descriptors);
-        free(capture);
+        free_capture(capture);
         return PP_E_SYSTEM;
     }
     capture->read_fd = descriptors.ends[0];
@@ -282,7 +346,7 @@ static pp_status_t capture_descriptor_2(void) {
     pthread_t thread;
     if (pthread_create(&thread, NULL, read_stderr, capture) != 0) {
         close_descriptors(&descriptors);
-        free(capture);
+        free_capture(capture);
         return PP_E_SYSTEM;
     }
     (void)pthread_detach(thread);
@@ -323,20 +387,20 @@ static bool restore_descriptor_2(int *saved) {
     return restored;
 }
 
-pp_status_t pp_stderr_capture_start(void) {
+pp_status_t pp_stderr_capture_start(const pp_stderr_bound_t *bound) {
     (void)pthread_mutex_lock(&s_mutex);
     if (!s_attempted) {
         s_attempted = true;
         const char *before = describe_descriptor_2();
-        s_result = capture_descriptor_2();
+        s_result = capture_descriptor_2(bound);
         if (s_result == PP_OK) {
-            (void)pp_log(PP_LOG_WARNING,
-                         "Descriptor 2 was %s; this test build captures it as runtime lines "
-                         "with the prefix \"" PP_STDERR_PREFIX "\".",
+            (void)pp_log(PP_LOG_INFO,
+                         "Descriptor 2 was %s; the host captures it for the session as runtime "
+                         "lines with the prefix \"" PP_STDERR_PREFIX "\".",
                          before);
         } else {
-            (void)pp_log(PP_LOG_WARNING,
-                         "Descriptor 2 was %s; this test build could not capture it.", before);
+            (void)pp_log(PP_LOG_WARNING, "Descriptor 2 was %s; the host could not capture it.",
+                         before);
         }
     }
     const pp_status_t result = s_result;
@@ -353,7 +417,7 @@ void pp_stderr_capture_stop(void) {
     // Descriptor 2 first, so that nothing is written to the pipe from here on; a refusal, which no
     // system gives for a valid descriptor, leaves the capture running.
     if (!restore_descriptor_2(&s_saved_fd)) {
-        (void)pp_log(PP_LOG_WARNING, "Descriptor 2 could not be given back; this test build keeps "
+        (void)pp_log(PP_LOG_WARNING, "Descriptor 2 could not be given back; the host keeps "
                                      "capturing it.");
         (void)pthread_mutex_unlock(&s_mutex);
         return;
@@ -365,8 +429,7 @@ void pp_stderr_capture_stop(void) {
         pp_platform_wait_relative(&s_changed, &s_mutex, 10U);
     }
     (void)pp_log(PP_LOG_INFO,
-                 "Descriptor 2 is %s again; this test build's capture of it ended with the "
-                 "session.",
+                 "Descriptor 2 is %s again; the host's capture of it ended with the session.",
                  describe_descriptor_2());
     (void)pthread_mutex_unlock(&s_mutex);
 }

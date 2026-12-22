@@ -79,6 +79,7 @@ paneport_native_test(test_frames CASES
     older_writer_publishes_before_the_newer concurrent_writes_and_reads
     cap_refuses_too_much pacer_keeps_the_beat pacer_starts_anew_after_a_pause
     pacer_follows_a_new_cap pacer_lines_up_several_threads cap_spaces_the_presents
+    report_does_not_wait_for_the_cap thread_may_end_in_the_wait
     cap_is_shared_by_threads lower_of_the_two_caps_counts)
 # The input group (M6.1, docs/design/input.md section 3): validation, the queue with its producers,
 # overflow and wake-ups, and the gamepad slots under concurrent writers.
@@ -303,20 +304,23 @@ paneport_native_test(test_fault_trail CASES
     names_of_signals_routes_and_marks regions_place_addresses the_table_counts_what_it_refuses
     pool_region_lines counts_lines entry_lines the_longest_entry_line_fits
     report_logs_counts_and_faults image_extent_holds_its_own_code)
-# The capture of descriptor 2 in test builds, run in a forked child so that the runner keeps its own
-# stderr.
+# The capture of descriptor 2, without a bound and with one, run in a forked child so that the runner
+# keeps its own stderr.
 paneport_native_test(test_stderr_capture CASES
     lines_become_runtime_warnings a_second_start_changes_nothing
     a_flood_never_blocks_the_writer long_lines_and_nul_bytes the_stop_gives_descriptor_2_back
     a_stray_copy_is_not_read_after_the_stop a_closed_descriptor_2_is_closed_again
-    stops_from_many_threads_end_the_capture_once)
+    stops_from_many_threads_end_the_capture_once a_bound_keeps_the_first_and_the_last_lines
+    a_bound_leaves_nothing_out_below_it)
 
 # The classes of service of the host's thread roles (M6.6, S6.6.4): the table, the class that a
 # thread gets, and the one line that each role logs. The session test's last case checks the
-# wiring against the fake fork.
+# wiring against the fake fork. The last three cases show what a Mach policy does to a class, which
+# the Wine fork relies on.
 paneport_native_test(test_thread_qos CASES
     table_gives_each_role_its_class apply_gives_the_calling_thread_its_class
-    apply_logs_each_role_once apply_says_a_refused_line_again)
+    apply_logs_each_role_once apply_says_a_refused_line_again
+    an_importance_stands_for_its_class a_policy_takes_the_class_away a_thread_can_change_its_class)
 
 # The main-thread rule of the shipped builds, on the host that src/native/CMakeLists.txt builds
 # without the test exports and without PANEPORT_TEST_BUILD.
@@ -379,11 +383,12 @@ paneport_signal_safe_check(signal_harness_handler paneport_host_objects
 paneport_signal_safe_check(jit_probe_handler paneport_host_objects "jit_probe_handler.c")
 paneport_signal_safe_check(jit_probe_handler_shipped paneport_host_shipped "jit_probe_handler.c")
 
-# The session's end of that capture: the host as the device's test flavor compiles it, with the
-# capture, against the fake of the Wine fork, in a forked child per case.
+# The session's end of that capture: the host with the capture as it ships, against the fake of the
+# Wine fork, in a forked child per case.
 paneport_native_test(test_session_stderr LIBRARY paneport_host_capturing CASES
     the_stop_ends_the_capture a_session_that_ends_by_itself_ends_the_capture
-    a_failed_start_ends_the_capture)
+    a_failed_start_ends_the_capture a_refused_start_tells_its_reason
+    a_crashed_program_tells_its_reason)
 target_compile_definitions(test_session_stderr PRIVATE
     "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
 add_dependencies(test_session_stderr fake_wine_fork)
@@ -416,3 +421,6 @@ paneport_not_compiled_check(fault_text_shipped.not_compiled paneport_host_shippe
     fault_text.c "pp_fault_format_entry|pp_fault_describe_address")
 paneport_not_compiled_check(fault_text_test_build.compiled paneport_host_objects PRESENT
     fault_text.c "pp_fault_format_entry|pp_fault_describe_address")
+# The capture of descriptor 2 ships.
+paneport_not_compiled_check(stderr_capture_shipped.compiled paneport_host_shipped PRESENT
+    stderr_capture.c "pp_stderr_capture_start|pp_stderr_capture_stop")

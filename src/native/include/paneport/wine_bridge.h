@@ -10,11 +10,12 @@
  * with the signal dispatcher (C-0005 section 4), reports its process events, and reads the
  * display that the app attached and hears of its changes, reads the memory that the session
  * reports to Windows, puts large guest commits into the host's file-backed memory tier,
- * reports each present of a guest's swapchain, reads whether audio is active and hears of its
- * changes, takes the keyboard, mouse and gamepad input that the app submitted, and takes the
- * Steam token for the Dock host, once. Later stages append the members they need: M4.4 appended
- * the JIT code pool, M5.1 the display, M6.3 the memory and the tier, M6.5 the report of presents,
- * M6.2 the audio, M6.1 the input, and M8.2 the Steam token.
+ * reports each present of a guest's swapchain and waits for its turn under a frame rate cap, reads
+ * whether audio is active and hears of its changes, takes the keyboard, mouse and gamepad input
+ * that the app submitted, and takes the Steam token for the Dock host, once. Later stages append
+ * the members they need: M4.4 appended the JIT code pool, M5.1 the display, M6.3 the memory and
+ * the tier, M6.5 the report of presents, M6.2 the audio, M6.1 the input, M8.2 the Steam token, and
+ * M8.4 the wait for a present.
  *
  * This header includes no other Paneport header, so that the Wine fork's build can add
  * src/native/include to its include path and use it alone; the header is never copied into
@@ -45,9 +46,10 @@ extern "C" {
  * gives their memory to the images of the native machine, and the fork needs that. The host
  * decides K, which is 1 in the product, and the fork derives it (see pp_wine_jit_region_t).
  * Version 8 (M6.1) appended set_input_handler, drain_input and get_gamepad. Version 9 (M8.2)
- * appended take_steam_token.
+ * appended take_steam_token. Version 10 (M8.4) appended wait_for_present, which takes over the wait
+ * of a frame rate cap from report_present.
  */
-#define PP_WINE_BRIDGE_VERSION 9
+#define PP_WINE_BRIDGE_VERSION 10
 
 /**
  * The smallest commit that tier_map takes, in bytes. The fork offers the tier no smaller one.
@@ -595,11 +597,9 @@ typedef struct pp_wine_bridge_t {
      * Reports that a guest's swapchain presented an image just now. The host takes the time of its
      * monotonic clock and keeps it in the ring that pp_frames_read reads (C-0005 section 2). The
      * fork calls it once for each present of a swapchain that reaches the layer, on the thread
-     * that submits the present, and not for the images that the driver composes of windows. Under a
-     * frame rate cap, the session's or the governor's, the call waits and returns when the present
-     * is due, one period of the cap later at most, or a few when several threads present, so the
-     * caller holds no lock across it. It takes no lock itself and allocates nothing. Version 5
-     * appended this member.
+     * that submits the present, and not for the images that the driver composes of windows. It
+     * takes no lock, never waits and allocates nothing, so the present path may call it every
+     * frame. Version 5 appended this member.
      */
     void (*report_present)(void);
 
@@ -706,6 +706,18 @@ typedef struct pp_wine_bridge_t {
      * small, with *size the size that the token needs and the token left in place.
      */
     int32_t (*take_steam_token)(char *buffer, uint32_t capacity, uint32_t *size);
+
+    /**
+     * Holds the calling thread until its swapchain's next present may go out under the frame rate
+     * cap of pp_frames_set_cap or the governor's for a hot device, the lower one, and returns at
+     * once without a cap. The wait is one period of the cap at most, or a few when several threads
+     * present. The fork calls it on any thread, once before each time that it asks the layer for a
+     * drawable, also when the layer then gives none. It takes no lock and allocates nothing, so a
+     * thread may end inside it: the fork calls it with no lock held, no drawable taken and its
+     * signals open, so that a program that ends in the wait leaves nothing behind for which a
+     * detach would wait. Version 10 appended this member.
+     */
+    void (*wait_for_present)(void);
 } pp_wine_bridge_t;
 
 #ifdef __cplusplus

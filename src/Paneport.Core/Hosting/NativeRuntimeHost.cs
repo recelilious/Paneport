@@ -14,7 +14,8 @@ namespace Paneport.Core.Hosting;
 /// <remarks>
 /// The host's handlers run on the host event thread. They never wait for the UI thread: an event
 /// and a log line go into one queue, which the UI thread drains in order (<see cref="HostFeed"/>);
-/// a log line also goes to the log, which accepts any thread (interop.md section 5).
+/// a log line also goes to the log, which accepts any thread (interop.md section 5), but for the
+/// lines that the host took from descriptor 2, whose only place is the session's record.
 /// </remarks>
 public sealed class NativeRuntimeHost : IRuntimeHost
 {
@@ -26,19 +27,25 @@ public sealed class NativeRuntimeHost : IRuntimeHost
     private readonly INativeHost _host;
     private readonly ILog _log;
     private readonly HostFeed _feed;
+    private readonly bool _logCaptured;
 
     /// <summary>Creates the adapter over a host that has started.</summary>
     /// <param name="host">The host's calls.</param>
     /// <param name="abiVersion">The version that the host reported at startup.</param>
     /// <param name="dispatcher">Runs work on the UI thread.</param>
     /// <param name="log">The log, which receives the host's lines and the handlers' failures.</param>
-    public NativeRuntimeHost(INativeHost host, HostAbiVersion abiVersion, IUiDispatcher dispatcher, ILog log)
+    /// <param name="logCaptured">
+    /// Whether the log receives the lines of descriptor 2 too (<see cref="HostLogEntry.IsCaptured"/>).
+    /// </param>
+    public NativeRuntimeHost(
+        INativeHost host, HostAbiVersion abiVersion, IUiDispatcher dispatcher, ILog log, bool logCaptured = false)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(log);
         _host = host;
         _log = log;
+        _logCaptured = logCaptured;
         _feed = new HostFeed(dispatcher, DeliverLines, Deliver);
         AbiVersion = abiVersion;
     }
@@ -95,7 +102,11 @@ public sealed class NativeRuntimeHost : IRuntimeHost
             _log.Write(LogLevel.Error, LogSource, $"A host callback failed with {exception.GetType().Name}."));
         _host.SetLogHandler(line =>
         {
-            _log.Write(line.Level, LogSource, line.Text);
+            if (_logCaptured || !line.IsCaptured)
+            {
+                _log.Write(line.Level, LogSource, line.Text);
+            }
+
             _feed.AddLine(line);
         });
         _host.SetEventHandler(_feed.AddEvent);

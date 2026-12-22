@@ -158,7 +158,7 @@ public sealed partial class ImportViewModel : PageViewModel
 
         IsBusy = true;
         Progress = 0;
-        Message = candidate.Moves ? "Moving the game's files." : "Copying the game's files.";
+        Message = candidate.Moves ? "Moving the game's files." : "Copying the game's files. Keep Paneport open until it is done.";
         try
         {
             // The progress arrives on the thread that made it, the UI thread.

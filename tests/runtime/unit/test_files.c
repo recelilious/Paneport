@@ -8,6 +8,7 @@
 
 #include <dirent.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -49,26 +50,36 @@ static void join(char *path, const char *folder, const char *name) {
     PP_CHECK(length > 0 && (size_t)length < PP_PATH_SIZE);
 }
 
-// Checks that a program case names a program of tests/win32, or of the Dock host's build
-// (eng/mac/build-dockhost.sh), and, unless it is planted, an expected output that exists. Planted
-// cases may name an expected output that eng/mac/run-harness.sh derives from a real one.
-static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
-    char program[PP_PATH_SIZE];
+// Checks that a program or library that a case names has its source in tests/win32, or in the Dock
+// host's build (eng/mac/build-dockhost.sh).
+static void check_source(const char *path, const char *name) {
     char source[256];
-    (void)snprintf(source, sizeof source, "%.*s.c", (int)(strlen(test->program) - 4U),
-                   test->program);
-    if (strcmp(source, "dockhost.c") == 0) {
-        join(program, "src/guest/dockhost", "main.c");
+    char file[PP_PATH_SIZE];
+    (void)snprintf(source, sizeof source, "%.*s.c", (int)(strlen(name) - 4U), name);
+    if (has_suffix(name, ".dll")) {
+        join(file, "tests/win32/libraries", source);
+    } else if (strcmp(source, "dockhost.c") == 0) {
+        join(file, "src/guest/dockhost", "main.c");
     } else if (strcmp(source, "dockhost_try.c") == 0) {
-        join(program, "src/guest/dockhost", "try.c");
+        join(file, "src/guest/dockhost", "try.c");
     } else if (strncmp(source, "dockhost_", 9U) == 0) {
-        join(program, "tests/win32/dockhost", source);
+        join(file, "tests/win32/dockhost", source);
     } else {
-        join(program, "tests/win32/programs", source);
+        join(file, "tests/win32/programs", source);
     }
-    if (!exists(program)) {
-        (void)fprintf(stderr, "%s names %s, but %s does not exist\n", path, test->program, program);
+    if (!exists(file)) {
+        (void)fprintf(stderr, "%s names %s, but %s does not exist\n", path, name, file);
         PP_CHECK(false);
+    }
+}
+
+// Checks that a program case names a program and companions that have a source and, unless it is
+// planted, an expected output that exists. Planted cases may name an expected output that
+// eng/mac/run-harness.sh derives from a real one.
+static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
+    check_source(path, test->program);
+    for (size_t index = 0U; index < test->companion_count; index++) {
+        check_source(path, test->companions[index]);
     }
     char expected[PP_PATH_SIZE];
     join(expected, "tests/runtime/expected", test->expected);

@@ -17,7 +17,7 @@ public enum SteamLaunchVerdict
     /// <summary>The title is not classified yet, or its files could not be read.</summary>
     NotClassified,
 
-    /// <summary>The title needs the Dock path, which is not available yet (L8).</summary>
+    /// <summary>The title needs the Dock path; whether it can start now is <see cref="Dock.DockReadinessCheck"/>'s answer.</summary>
     Dock,
 
     /// <summary>The title's program starts directly in the Wine session.</summary>

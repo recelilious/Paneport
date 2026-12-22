@@ -16,10 +16,8 @@
 #
 # Its status is 0 when every page opened, 75 when the simulator or the runner stopped answering (in
 # the last attempt), and 1 for everything else: a page that failed, a planted page that did not fail
-# as it must, a budget that ran out, a tool that failed, and a launch that the budget ended with no
-# line, no heartbeat and no host process of the app (a simulator that stopped answering, which the budget
-# of a whole attempt ended before any verdict of a call: a gap that is kept, because a status 75 must
-# never come from a guess; the three flakes seen on 2026-12-19 end by the verdicts that have 75), and
+# as it must, a budget that ran out (but for a launch that it ended with no line, no heartbeat, no output
+# of the app and no crash report, which is 75 as at the launch's own limit), a tool that failed, and
 # the app that ended at once after the simulator was recovered (a kill by code signing looks the same).
 #
 # It makes a simulated iPhone of its own from a runtime that the selected Xcode already has and
@@ -42,8 +40,9 @@
 #
 # THE SUPERVISOR AND THE ATTEMPTS. The script that is started only supervises: it runs the walk as a
 # child process, an attempt, and when the first attempt ends with status 75 it ends what is left of the
-# simulator (the simulated iPhone's host processes and the simulator service, 50 s at most) and runs
-# the walk a second and last time with a fresh budget. Every other status is final at once, so a page
+# simulator (the simulated iPhone's host processes and the simulator service, 100 s at most) and runs
+# the walk a second and last time with a fresh budget, without the self-check of the bounds and the
+# signatures if the first attempt finished them. Every other status is final at once, so a page
 # that failed and a planted page that did not fail as it must are never tried again. Everything below
 # describes one attempt; "the run" and "the script" in it are the attempt. See "The supervisor" in the
 # code for the rule and its self-check.
@@ -108,12 +107,15 @@
 # wait on a stuck process; they can only start late on a starved runner, which no bound of the script
 # can help and the watchdog below covers. id, hostname, mktemp, mkfifo and date run once, at the start.
 #
-# A launch that never started the app is ended early. Each launch looks once, when 90 s of it have
-# passed (start_check), whether the walk wrote a line, the app a heartbeat and a bounded pgrep (5 s, 17
-# with the overrun) finds a host process of the app; with none of the three it ends at once and counts as
+# A launch that never started the app is ended early. Each launch looks once, 90 s after it was made
+# (start_check; the look for the container before the launch does not count), whether the walk wrote a
+# line, the app a heartbeat and a bounded pgrep (5 s, 17 with the overrun) finds a host process of the
+# app; with none of the three it ends at once and counts as
 # a launch that never started, so that the recovery has the budget it needs. A pgrep that times out or
-# fails, a process, a line or a heartbeat make it wait on to the launch's own limit, so a slow but live
-# start is never cut. The first planted launch (480 s) would otherwise spend its whole limit on an app
+# fails, a process, a line or a heartbeat make it wait on to the launch's own limit. An app that starts
+# only while its launch is being ended is judged by what it left: a final line decides, a failed page of
+# the walk or a crash report is a failure, and with none of them, even with a heartbeat and no line, the
+# verdict is that the simulator stopped answering in time (75). The first planted launch (480 s) would otherwise spend its whole limit on an app
 # that is not there (PR #169: the wedges of jobs 155577052194, 155586737370 and 155403212348 were such
 # launches) and leave about 650 s, short of what the recovery and its launch need. What follows an
 # early end or any other never started launch is kept cheap: after it (and after a launch whose simctl
@@ -124,7 +126,8 @@
 #
 # WHAT IS GUARANTEED AND WHAT IS BEST EFFORT. Guaranteed: the verdict before the step's limit (the
 # watchdog below), that a launch that started (a line, a heartbeat or a crash report) is never made
-# again, and that no real failure is hidden behind the recovery or the second attempt. Best effort:
+# again, but for one that the script itself cut while the app started (early_cut: no failed page of the
+# walk and no crash report), and that no real failure is hidden behind the recovery or the second attempt. Best effort:
 # the recovery and the second attempt. Whether it
 # fits in the budget cannot be promised: the time before the first planted launch varies (boot about
 # 84 s, install 72 to 160 s, and the script's own checks, so about 160 to 250 s are spent when the first
@@ -133,12 +136,13 @@
 # simulator stopped answering and why (no further launch is made on a simulator that is wedged).
 #
 # TYPICAL FIGURES (seconds), from the code. From the start of the first planted launch to the test in
-# launch() that decides on the recovery, for a simulator that answers nothing, the path is: the lookups
-# of the launch until start_check (find_lines in launch_once, the last starting at 89 s with the floor
-# of 5 s, up to 106 with the overrun of a call that its bound ends), the check (app_absent, 5 s and
-# 12 of overrun), terminate (hard_capped 20, 32 with the overrun), the end of the launch's simctl
+# launch() that decides on the recovery, for a simulator that answers nothing, the path is: the look for
+# the container before the launch (60 s, 72 with the overrun; it hangs after many good installs too),
+# the lookups of the launch until start_check (find_lines in launch_once, the last starting at 89 s with
+# the floor of 5 s, up to 106 with the overrun of a call that its bound ends), the check (app_absent, 5 s
+# and 12 of overrun), terminate (hard_capped 20, 32 with the overrun), the end of the launch's simctl
 # (stop_process, 17), and find_lines after the launch (lookup_cap 5, 17); explain skips the app's logs
-# (no container) and does not wait for a crash report (crash_wait 0): up to 191 s, usually about 110.
+# (no container) and does not wait for a crash report (crash_wait 0): up to 263 s, usually about 110 to 180.
 # The recovery (recover_simulator) is 639 s at worst, counted as recovery_worst (640): shutdown 40 + 12,
 # the kill of the device's host processes 10 + 12 + 1, bootstatus 240 + 12, install 300 + 12. It is
 # usually far shorter (a boot of 84 s and an install of 72 to 160 s).
@@ -150,12 +154,14 @@
 #
 # (640 + 220 + 17 + 60 = 937 s), the variables that the code uses: the recovery at its worst, the
 # relaunch's limit (at most relaunch_limit), what the relaunch can take beyond its limit (the poll's
-# last find_lines, the floor of 5 s and the overrun of 12), and a margin. budget_left is the budget
+# last find_lines, the floor of 5 s and the overrun of 12), and a margin, which also covers the look for
+# the container before the relaunch (5 s and 12). budget_left is the budget
 # less the reserve and what has passed. Otherwise the verdict says so and nothing is recovered. With
-# typical figures (1290 s less about 160 to 250 s before the launch and about 110 to 191 s on the
-# path) about 850 to 1020 s are left, so the recovery happens in the usual case and may be refused at
-# the worst of the path; the test, not a promise, decides. A launch that reaches its limit spends more
-# (the capture of a stuck app, 91 s) and is not recovered unless the test passes.
+# typical figures (1290 s less about 160 to 250 s before the launch and about 110 to 180 s on the
+# path) about 860 to 1020 s are left; the installs of 2026-12-21 took 118 to 279 s, which leaves less.
+# So the recovery is often refused, and then the second attempt does its work; the test, not a promise,
+# decides. A launch that reaches its limit spends more (the capture of a stuck app, 91 s) and is not
+# recovered unless the test passes.
 #
 # The launch after the recovery is never ended early (nothing is left to recover it), and the early
 # check is reasoned, not measured, see start_check. The recovery runs for
@@ -179,8 +185,8 @@
 #
 # THE WORST END OF BOTH ATTEMPTS MUST STAY AT LEAST 8 MINUTES BELOW THE timeout-minutes OF THE STEP
 # THAT RUNS THIS SCRIPT (.github/workflows/ci.yml, now 76 minutes, with --budget 1620 given there):
-# 2 * (budget + 360 + 7) + 50 s, the watchdog's KILL of each attempt (with its 7 s of poll) and the end
-# of the simulator between them, which is 4024 s, and 76 minutes are 4560 s, 536 s more. A step that the runner has to kill
+# 2 * (budget + 360 + 7) + 100 s, the watchdog's KILL of each attempt (with its 7 s of poll) and the end
+# of the simulator between them, which is 4074 s, and 76 minutes are 4560 s, 486 s more. A step that the runner has to kill
 # leaves the runner stuck in its post steps and the job's log is lost (PR #140, 2026-12-18, at 30
 # minutes), whereas a script that fails on its own leaves the log.
 
@@ -523,6 +529,13 @@ bounded() {
 #   a file that says so, and the supervisor then says the verdict in its place and counts it as 75.
 #   A KILL from anywhere else (status 137 without the file) is final.
 #
+# The second attempt does not repeat what the first one finished and what cannot differ: the self-check
+# of the bounds (the same script minutes before) and the signatures (the same files). Each leaves a file
+# in the supervisor's folder when it is done, and the second attempt says that it skips it. Both start
+# processes on a machine that is still loaded, and ended second attempts that had not yet asked for a
+# simulator: the self-check's 15 s in jobs 157113388604 and 156895030292, and in job 157123587883 a
+# codesign after 7 minutes of signing.
+#
 # Three of about ten runs of the ios job on 2026-12-19 failed on a simulator that was wedged
 # (jobs 155685620929, 155706136272 and 155695098168), each rerun on a fresh runner passed, and the
 # recovery inside an attempt did not fit in what the budget had left in any of them.
@@ -530,9 +543,9 @@ bounded() {
 # Each attempt has its own budget and its own watchdog, which signals the attempt's process ($$ of the
 # child) and never the supervisor. The supervisor has no budget of its own and needs none: it waits
 # for an attempt with the builtin wait, and an attempt ends at its budget and 360 s at the latest (the
-# watchdog's KILL); end_simulator is bounded (50 s). So with two attempts the script ends at
-# 2 * (budget + 360 + 7) + 50 s at the latest (the 7 s are the watchdog's poll of 5 s and its pause
-# of 2 s), 4024 s with the budget of 1620, which the step's
+# watchdog's KILL); end_simulator is bounded (100 s). So with two attempts the script ends at
+# 2 * (budget + 360 + 7) + 100 s at the latest (the 7 s are the watchdog's poll of 5 s and its pause
+# of 2 s), 4074 s with the budget of 1620, which the step's
 # timeout-minutes in ci.yml must cover with 8 minutes to spare. --attempts 1 turns the retry off; use
 # it on a Mac whose other simulators must survive, because end_simulator ends the simulator service.
 attempt_pid=
@@ -565,15 +578,19 @@ kill_listed() {
 # Ends what attempt <number> left of the simulator: the host processes of its simulated iPhone, whose
 # identifier the attempt wrote to the supervisor's folder when it made the device, and the simulator
 # service, com.apple.CoreSimulator.CoreSimulatorService, which launchd starts again for the next
-# simctl call. Both are found with a bounded pgrep -f (10 s, and the grace of 2 s makes a call that is
+# simctl call. Both are found with one bounded pgrep -f (75 s, and the grace of 2 s makes a call that is
 # ended 9 s longer) and ended with the builtin kill -9; nothing here asks the simulator service for
 # anything, because it may answer nothing (the shutdown and the delete of job 155685620929's clean_up
 # both timed out). A pgrep that times out or finds nothing is said, and the second attempt runs anyway.
-# Worst case: pause_check 4, the two pgrep calls 19 + 19, the kills 1, and 5 s for launchd to see the
-# service gone: 48 s, counted as 50.
+# Until 2026-12-22 there were two calls of 10 s each. Both timed out in jobs 157123587883, 157113388604
+# and 156895030292, so nothing was ended and the second attempt failed beside the wedged device, before
+# it had one of its own; in the three jobs of 2026-12-21 where the look answered, the second attempt
+# passed (157035255603, 156809511271 and 156825110627).
+# Worst case: pause_check 4, the pgrep 84, the kills 1, and 5 s for launchd to see the service gone:
+# 94 s, counted as 100.
 end_simulator() {
     local device=
-    local devices=0
+    local pattern='com\.apple\.CoreSimulator\.CoreSimulatorService'
     local saved_grace=$kill_grace
     kill_grace=2
     pause_check
@@ -583,22 +600,15 @@ end_simulator() {
     case "$device" in
         *[!0-9A-Fa-f-]*) device= ;;
     esac
-    if [ -n "$device" ]; then
-        : > "$work/pids.txt"
-        bounded "pgrep the device's processes" 10 "$work/pids.txt" /dev/null \
-            pgrep -f "CoreSimulator/Devices/$device" || true
-        kill_listed "$work/pids.txt"
-        devices=$ended
-    fi
+    [ -z "$device" ] || pattern="$pattern|CoreSimulator/Devices/$device"
     : > "$work/pids.txt"
-    bounded "pgrep the simulator service" 10 "$work/pids.txt" /dev/null \
-        pgrep -f 'com\.apple\.CoreSimulator\.CoreSimulatorService' || true
+    bounded "pgrep the simulator's processes" 75 "$work/pids.txt" /dev/null pgrep -f "$pattern" || true
     kill_listed "$work/pids.txt"
     kill_grace=$saved_grace
     if [ "$ended" -eq 0 ]; then
-        say "no process of the simulator service was found to end; the next attempt runs anyway."
+        say "no process of the simulator was found to end; the next attempt runs anyway."
     fi
-    say "ended $devices host processes of the simulated iPhone and $ended of the simulator service with kill -9."
+    say "ended $ended processes of the simulator service and of the simulated iPhone with kill -9."
     pause 5
 }
 
@@ -825,6 +835,14 @@ over_budget() {
     : > "$work/ps.txt"
     kill_grace=2 bounded "ps" 5 "$work/ps.txt" /dev/null ps -axo pid,etime,command || true
     grep -i 'simctl' "$work/ps.txt" | head -n 20 || true
+    # A launch that left no sign of the app is what launch() takes for a simulator that stopped
+    # answering when the launch reaches its own limit, and it is the same when the budget ends it first
+    # (job 157134294010: the calls of the launch before took 12 minutes, and this one had 70 s). Any
+    # sign of the app, a line of its output too, leaves it a failure.
+    if [ -n "$launching" ] && [ ! -e "$lines" ] && [ ! -e "$heartbeat" ] && simctl_only "$output" &&
+        [ -z "$(crash_reports)" ]; then
+        fail_wedged "The simulator or the runner stopped answering: the run's budget of $budget s ran out while $doing, which had left no line, no heartbeat, no output of the app and no crash report."
+    fi
     fail "The run's budget of $budget s ran out while $doing."
 }
 
@@ -1005,17 +1023,32 @@ self_check_bounds() {
     [ "$status" -eq 42 ] || fail "Self-check budget outcome (no budget to start) broke: status $status, output '$out'; it must fail with the budget's line before any wait starts."
     say "run_bounded ended a sleep and passed a quick command, hard_capped cut and floored a bound, and the budget outcome was reported, in $((SECONDS - first)) s."
 }
-self_check
+# What an attempt has finished that the next one need not repeat (see "The supervisor"): is_done <name>
+# and mark_done <name>, a file in the supervisor's folder.
+is_done() {
+    [ -n "${PANEPORT_WALK_STATE:-}" ] && [ -e "$PANEPORT_WALK_STATE/done-$1" ]
+}
+mark_done() {
+    [ -z "${PANEPORT_WALK_STATE:-}" ] || : > "$PANEPORT_WALK_STATE/done-$1"
+}
+if is_done self-check; then
+    say "the self-check of the bounds passed in the attempt before; not repeated."
+else
+    self_check
+    mark_done self-check
+fi
 
 # The app's identity, read with plutil, which has 60 s like the other calls that are not simctl.
 status=0
 run_bounded "plutil CFBundleIdentifier" 60 "$work/bundle.txt" - plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist" ||
     status=$?
+[ "$status" -ne 124 ] || fail_wedged "The runner stopped answering: plutil CFBundleIdentifier did not end in 60 s (status 124), before the simulator was used."
 [ "$status" -eq 0 ] || fail "The bundle identifier of $app could not be read (status $status)."
 bundle=$(cat "$work/bundle.txt")
 status=0
 run_bounded "plutil CFBundleExecutable" 60 "$work/executable.txt" - plutil -extract CFBundleExecutable raw -o - "$app/Info.plist" ||
     status=$?
+[ "$status" -ne 124 ] || fail_wedged "The runner stopped answering: plutil CFBundleExecutable did not end in 60 s (status 124), before the simulator was used."
 [ "$status" -eq 0 ] || fail "The executable of $app could not be read (status $status)."
 executable=$(cat "$work/executable.txt")
 
@@ -1036,18 +1069,26 @@ scrub() {
 # match. The signature holds no entitlements, because a Mac ends an ad-hoc-signed process with a
 # restricted one; the simulator reads them from a section of the executable.
 # Each call has 60 s, and the loop reads its list from a file, not from a pipe, so that fail ends the
-# script and not a subshell.
-find "$app" -mindepth 1 \( -name '*.dylib' -o -name '*.framework' \) -prune -print > "$work/signed.txt"
-while IFS= read -r item; do
-    status=0
-    run_bounded "codesign $(basename "$item")" 60 /dev/null /dev/null \
-        codesign --force --sign - --timestamp=none "$item" || status=$?
-    [ "$status" -eq 0 ] || fail "$(basename "$item") could not be signed ad hoc (status $status)."
-done < "$work/signed.txt"
-status=0
-run_bounded "codesign the app" 60 /dev/null /dev/null codesign --force --sign - --timestamp=none "$app" ||
-    status=$?
-[ "$status" -eq 0 ] || fail "The app could not be signed ad hoc (status $status)."
+# script and not a subshell. A call that its bound ended (124) is a runner that is too slow, which has
+# that verdict and its status; any other status of codesign fails.
+sign() {
+    local status=0
+    run_bounded "codesign $(basename "$1")" 60 /dev/null /dev/null \
+        codesign --force --sign - --timestamp=none "$1" || status=$?
+    [ "$status" -ne 124 ] || fail_wedged "The runner stopped answering: codesign of $(basename "$1") did not end in 60 s (status 124), before the simulator was used."
+    [ "$status" -eq 0 ] || fail "$(basename "$1") could not be signed ad hoc (status $status)."
+}
+if is_done signatures; then
+    say "the app was signed in the attempt before; not signed again."
+else
+    phase="signing the app"
+    find "$app" -mindepth 1 \( -name '*.dylib' -o -name '*.framework' \) -prune -print > "$work/signed.txt"
+    while IFS= read -r item; do
+        sign "$item"
+    done < "$work/signed.txt"
+    sign "$app"
+    mark_done signatures
+fi
 
 # --- The recovery of a wedged simulator ---------------------------------------------------------
 
@@ -1104,6 +1145,7 @@ recover_simulator() {
 # that is newer, among those with one of the iPhones that Paneport supports (C-0001 section 2).
 status=0
 run_bounded "xcrun show-sdk-version" 60 "$work/sdk.txt" - xcrun --sdk iphonesimulator --show-sdk-version || status=$?
+[ "$status" -ne 124 ] || fail_wedged "The runner stopped answering: xcrun show-sdk-version did not end in 60 s (status 124), before the simulator was used."
 [ "$status" -eq 0 ] || fail "The SDK version of the selected Xcode could not be read (status $status)."
 sdk=$(cat "$work/sdk.txt")
 status=0
@@ -1333,7 +1375,11 @@ capture_stuck() {
 # heartbeat and no host process of the app. A launch that shows the sign is ended at once and taken for
 # one that never started, so that the recovery has the budget it needs (PR #169: the first planted
 # launch waited its 480 s for an app that was never there, and 650 s were left of a recovery that needs
-# more). 90 s is more than the 55 s that a warm launch needed to write its first line on a slow
+# more). It counts from the launch itself, as the launch's limit does. Until 2026-12-22 both counted from
+# the look for the container before it, which hangs for its 60 s after most installs, so that the first
+# planted launch was cut some 30 s after it was made; the app of jobs 157116367583 and 157389662504
+# started 48 and 78 s after its launch, while the script was already ending it, and the walk failed.
+# 90 s is more than those and than the 55 s that a warm launch needed to write its first line on a slow
 # runner, and the cut needs all three signs, so it was chosen as short as the worst case of the header
 # needs (it had 120 s). That the app's host process exists from the first seconds of a launch is
 # reasoned, not measured, so the launch after the recovery (a first launch after a fresh boot and the
@@ -1364,14 +1410,18 @@ app_absent() {
 # first line, so a missing file means that the walk wrote nothing. A line is in the file before the
 # app goes on, and simctl ends after the app, so the file is whole once simctl has ended. Standard
 # output only tells that the app could not write the file, which fails the launch; a pass comes only
-# from the file. With a third argument the launch also ends that many seconds after its first page
+# from the file. An app that starts while its launch is being ended early is judged by what it wrote: a
+# final line decides as always, and without one, or with a heartbeat and no line, the outcome starts
+# with early_cut, which launch() settles. With a third argument the launch also ends that many seconds after its first page
 # was opened, so that a slow launch does not count as a slow page.
-# A fourth argument (any text) turns the early check off for the launch.
+# A fourth argument (any text) turns the early check off for the launch, which is the one after a
+# recovery, and gives the look for the container before it 5 s, which the recovery's margin covers.
+early_cut="the launch was ended as one that never started the app"
 launch_once() {
     local argument=$1
     local seconds=$2
     local after_opening=${3:-}
-    local begun=$SECONDS
+    local begun
     local opened=
     local room
     local simctl
@@ -1387,7 +1437,7 @@ launch_once() {
     unended=
     lookup_cap=
     phase="the launch of $argument"
-    if find_lines; then
+    if find_lines "${4:+5}"; then
         rm -f "$lines"
         [ ! -e "$lines" ] || fail "The file of the walk's lines could not be deleted."
         rm -f "$heartbeat"
@@ -1396,6 +1446,8 @@ launch_once() {
     clock
     launched_at=$stamp
     launching=$argument
+    # The launch's limit and the early check count from here, not from the look for the container above.
+    begun=$SECONDS
     xcrun simctl launch --console --terminate-running-process "$device" "$bundle" "$argument" \
         > "$output" 2>&1 &
     simctl=$!
@@ -1500,12 +1552,23 @@ launch_once() {
         case "$outcome" in
             ended) outcome="the app ended before the walk started" ;;
             late) outcome="no final line after $seconds; the walk did not start" ;;
-            early) outcome="no line, no heartbeat and no host process of the app after $seconds; the walk did not start" ;;
+            early)
+                # The heartbeat has a thread of its own and starts before the walk's first line.
+                if [ -f "$heartbeat" ]; then
+                    outcome="$early_cut after $seconds, and the app started while it was being ended; the last page opened: none"
+                else
+                    outcome="no line, no heartbeat and no host process of the app after $seconds; the walk did not start"
+                fi
+                ;;
         esac
         return
     fi
     last=$(sed -n 's/^page-walk: opening //p' "$lines" | tail -n 1)
     last=${last:-none}
+    if [ "$outcome" = early ] && grep -q '^page-walk: done: ' "$lines"; then
+        say "the app started while its launch was being ended as one that never started the app (after $seconds), and the walk reached its final line, which decides."
+        outcome=finished
+    fi
     case "$outcome" in
         finished)
             if grep -q '^page-walk: done: [1-9][0-9]* pages, 0 failed$' "$lines"; then
@@ -1515,7 +1578,8 @@ launch_once() {
             fi
             ;;
         ended) outcome="the app ended before the final line; the last page opened: $last" ;;
-        late | early)
+        early) outcome="$early_cut after $seconds, and the app started while it was being ended; the last page opened: $last" ;;
+        late)
             if [ "$last" != none ] && stalled=$(heartbeat_clause); then
                 outcome="no final line after $seconds; the last page opened: $last; $stalled"
             else
@@ -1592,6 +1656,7 @@ self_check_samples() {
         "the app ended before the final line; the last page opened: Planted early-end|1" \
         "no final line after 15 s with an open page; the last page opened: Planted hang|1" \
         "the app could not write the walk's lines: x|1" \
+        "$early_cut after 99 s, and the app started while it was being ended; the last page opened: Planted load-error|1" \
         "passed|1" \
         "|1"; do
         expected=${sample##*|}
@@ -1608,11 +1673,30 @@ crash_reports() {
         -newer "$work/launched" 2> /dev/null || true
 }
 
+# Settles the outcome of a launch that the script ended early and whose app started while it did (see
+# early_cut), with no final line; the file of the lines may be missing. A page of the walk that failed
+# and an app that crashed stay failures. Without either, the script itself cut the launch, which says
+# nothing of a page: a runner that is too slow. So does the failed page of a planted launch, which is
+# what the launch is for. Takes the launch's argument. A crash report of the launch before (the planted
+# layout-throw) that comes late counts here too, and the planted early-end would then pass although it
+# was cut: accepted, since it takes both rare events in one launch and concerns no page of the app.
+settle_early_cut() {
+    explain
+    if [[ $1 != --page-walk-plant=* ]] && grep -q '^page-walk: FAIL ' "$lines" 2> /dev/null; then
+        outcome="$outcome; pages had failed before the end: $(sed -n 's/^page-walk: FAIL //p' "$lines" | paste -s -d ';' -)"
+    elif [ -n "$(crash_reports)" ]; then
+        outcome="the app ended before the final line; the last page opened: ${outcome##*; the last page opened: }"
+    else
+        outcome="the simulator stopped answering in time: $outcome"
+    fi
+}
+
 # Launches. When the launch never started the app and left no sign of one (no line of the walk, no
 # heartbeat and no crash report, which is a simulator that stopped answering, and a simctl call that
 # could not be ended in it is the same sign), the simulator gets its one recovery (recover_simulator)
 # and the launch is made once more, if the budget has what the recovery and the launch need. A launch
-# that wrote a line, a heartbeat or a crash report is a real failure and is never made again. Whatever
+# that wrote a line, a heartbeat or a crash report is a real failure and is never made again, but for one
+# that the script ended early and whose app started too late (settle_early_cut). Whatever
 # keeps the recovery from happening or from helping, the outcome says "the simulator stopped answering"
 # and why, as distinct from a page that failed or an app that crashed. The first launch's evidence is
 # logged before the recovery stamps a new launch and overwrites the output. The launch after a recovery
@@ -1630,6 +1714,12 @@ launch() {
     local wedged
     local cut=
     launch_once "$@"
+    case "$outcome" in
+        "$early_cut"*)
+            settle_early_cut "$1"
+            return 0
+            ;;
+    esac
     never_started "$outcome" || return 0
     wedged=
     case "$outcome" in
@@ -1652,6 +1742,12 @@ launch() {
     esac
     explain
     crash_wait=$saved_wait
+    if [ -f "$heartbeat" ] && [[ $outcome == "no line, no heartbeat"* ]]; then
+        # The heartbeat came after launch_once had looked: the app started later still.
+        outcome="$early_cut, and the app started after that; the last page opened: unknown"
+        settle_early_cut "$1"
+        return
+    fi
     if [ -f "$heartbeat" ] || [ -n "$(crash_reports)" ]; then
         say "the launch left a heartbeat or a crash report, so it is a failure of the app, and it is not made again."
         return
@@ -1916,7 +2012,8 @@ fi
 
 explain
 # Only the outcome that launch() gives a launch that never started the app and left no line, no
-# heartbeat and no crash report has the status of a simulator that stopped answering.
+# heartbeat and no crash report, or whose app started too late (settle_early_cut), has the status of a
+# simulator that stopped answering.
 case "$outcome" in
     "the simulator stopped answering"*) fail_wedged "$outcome" ;;
 esac

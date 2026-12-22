@@ -20,7 +20,7 @@ public static class LaunchMemoryCheck
     /// </summary>
     public const ulong SessionStartBytes = 512 * MemoryLimitCheck.BytesPerMegabyte;
 
-    /// <summary>The safety margin, inside the 300 to 500 MB of <c>process_and_memory_model.md</c> Q7.</summary>
+    /// <summary>The safety margin: a choice without a measured basis yet (docs/design/memory.md section 11).</summary>
     public const ulong MarginBytes = 384 * MemoryLimitCheck.BytesPerMegabyte;
 
     /// <summary>The limit that Game Mode gives, about 8,192 MB (C-0005 section 2).</summary>

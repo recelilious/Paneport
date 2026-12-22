@@ -8,6 +8,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
 using Paneport.Core.Sessions;
@@ -228,6 +229,44 @@ public sealed class GamePageTests
         var store = new CrashRecordStore("crash", files, game.Fakes.Log);
         await store.ReadAtLaunchAsync(CancellationToken.None);
         return store;
+    }
+
+    // S8.4.1 and S8.4.2: the title's page leads to its graphics settings, whose lists and switch save a
+    // change at once.
+    [AvaloniaFact]
+    public async Task TheGraphicsSettingsOfATitleAreChangedOnTheirPage()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        game.Session.RefreshRate = 120;
+        var id = await game.Workspace.ImportAsync("Orchard", "clean");
+        using var harness = ShellHarness.Show(game.Fakes);
+        var title = await OpenTitleAsync(harness);
+
+        Press(Find<Button>(title, "Graphics"));
+        await WaitAsync(harness, () => harness.Shell.CurrentPage is GameGraphicsViewModel { CanChange: true });
+        var page = harness.Page<GameGraphicsPage>();
+        var model = (GameGraphicsViewModel)harness.Shell.CurrentPage;
+        var resolutions = Find<ListBox>(page, "ResolutionChoice");
+        Assert.Equal(0, resolutions.SelectedIndex);
+        Assert.Equal("No limit", ((GraphicsOption)Find<ListBox>(page, "FrameRateChoice").SelectedItem!).Name);
+        Assert.False(Find<Button>(page, "Reset").IsEffectivelyEnabled);
+
+        resolutions.SelectedIndex = 5;
+        await model.Saved;
+        Find<ToggleSwitch>(page, "UpscalingChoice").IsChecked = true;
+        await model.Saved;
+        Find<ListBox>(page, "FrameRateChoice").SelectedIndex = 1;
+        await model.Saved;
+        harness.Settle();
+
+        var saved = await game.Workspace.Compat.LoadAsync(id, TestContext.Current.CancellationToken);
+        Assert.Equal(
+            new GraphicsSettings { RenderScale = 0.5, MetalFx = MetalFxMode.Spatial, FrameRateCap = 60 },
+            saved.Device.Entry!.Graphics);
+        Assert.Equal(5, resolutions.SelectedIndex);
+        Assert.True(Find<Button>(page, "Reset").IsEffectivelyEnabled);
+        Assert.Empty(warnings.Entries);
     }
 
     private static async Task<TitleDetailsPage> OpenTitleAsync(ShellHarness harness)

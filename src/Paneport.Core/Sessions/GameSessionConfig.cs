@@ -18,9 +18,9 @@ namespace Paneport.Core.Sessions;
 /// <param name="PrefixName">The prefix's folder name below the prefixes folder.</param>
 /// <param name="Environment">
 /// The session's environment, in the order of the names: the entry's variables, the translator's
-/// options as the variables that FEX reads (<see cref="TranslatorOptions"/>), the frame rate cap as
-/// DXMT's configuration (added after the entry's own <c>DXMT_CONFIG</c>, if settings hold one), and the
-/// variables that the session sets itself.
+/// options as the variables that FEX reads (<see cref="TranslatorOptions"/>), the frame rate cap and the
+/// size to upscale to as DXMT's configuration (added after the entry's own <c>DXMT_CONFIG</c>, if
+/// settings hold one), and the variables that the session sets itself.
 /// </param>
 /// <param name="ShaderCacheFolder">The title's shader cache folder.</param>
 /// <param name="ProgramFolder">The install folder, which the process sees as <c>D:</c>.</param>
@@ -33,9 +33,11 @@ namespace Paneport.Core.Sessions;
 /// </param>
 /// <param name="Graphics">
 /// The graphics settings that the session applies: the entry's, except a frame rate cap that does not
-/// divide the screen's refresh rate, or that could not be checked against it, which is dropped. The
-/// frame rate cap is in <paramref name="Environment"/> as <c>DXMT_CONFIG</c>; the game screen takes the
-/// render scale (<see cref="GameGraphics.HostScale"/>). MetalFX is for M8.4.
+/// divide the screen's refresh rate, or that could not be checked against it, and MetalFX on a screen
+/// whose size is not known, which are dropped. The frame rate cap is in <paramref name="Environment"/> as
+/// <c>DXMT_CONFIG</c>, and the host paces the presents to it too; the game screen takes the render scale
+/// (<see cref="GameGraphics.HostScale"/>); MetalFX is in <paramref name="Environment"/> as the switch and
+/// the size that DXMT reads.
 /// </param>
 /// <param name="TouchLayout">
 /// The name of the on-screen gamepad's layout, <c>standard</c> unless the entry names another. The
@@ -65,6 +67,12 @@ public sealed record GameSessionConfig(
     /// <summary>The name of DXMT's option that holds the frame rate cap, in frames per second.</summary>
     private const string DxmtCapOption = "d3d11.preferredMaxFrameRate";
 
+    /// <summary>The variable that makes DXMT upscale the finished frames with MetalFX, when it is 1.</summary>
+    private const string DxmtUpscaling = "DXMT_METALFX_SPATIAL_SWAPCHAIN";
+
+    /// <summary>The name of the fork's option that holds the size to upscale to, as <c>2622x1206</c>.</summary>
+    private const string DxmtUpscaleSizeOption = "d3d11.metalSpatialUpscaleSize";
+
     /// <summary>
     /// Gets the build of the title's files, which a session record names: the SHA-256 of a local
     /// title's program, the Steam build ID of a Steam title, or null.
@@ -84,13 +92,18 @@ public sealed record GameSessionConfig(
     /// no default, so that a caller cannot leave it out and drop every cap without saying so. A frame rate
     /// cap that does not divide it is not applied, and none can be checked without it.
     /// </param>
+    /// <param name="pixels">
+    /// The size of the game screen in the screen's own pixels, or <see cref="ScreenPixels.Unknown"/>. MetalFX
+    /// upscales to it and is not applied without it. It has no default either, for the same reason.
+    /// </param>
     /// <returns>The configuration, or the reason, for the user, why there is none.</returns>
     public static (GameSessionConfig? Config, string? Problem) Create(
         EffectiveTitleSettings settings,
         string installFolder,
         string locale,
         string shaderCacheRoot,
-        double refreshRate)
+        double refreshRate,
+        ScreenPixels pixels)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentException.ThrowIfNullOrWhiteSpace(installFolder);
@@ -149,12 +162,30 @@ public sealed record GameSessionConfig(
         {
             if (GameGraphics.CapDivides(cap, refreshRate))
             {
-                environment.TryGetValue(DxmtConfig, out var configured);
-                environment[DxmtConfig] = WithCap(configured, cap);
+                AddDxmtOption(environment, DxmtCapOption, cap.ToString(CultureInfo.InvariantCulture));
             }
             else
             {
                 graphics = graphics with { FrameRateCap = null };
+            }
+        }
+
+        // DXMT upscales the finished frame, whatever size the game gave it, to the screen's own pixels, so
+        // the size is the screen's and not the monitor's that the render scale makes. Without a size DXMT
+        // would double the frame, which is right for one render scale only.
+        if (graphics.MetalFx == MetalFxMode.Spatial)
+        {
+            if (pixels.IsKnown)
+            {
+                environment[DxmtUpscaling] = "1";
+                AddDxmtOption(
+                    environment,
+                    DxmtUpscaleSizeOption,
+                    string.Create(CultureInfo.InvariantCulture, $"{pixels.Width}x{pixels.Height}"));
+            }
+            else
+            {
+                graphics = graphics with { MetalFx = MetalFxMode.Off };
             }
         }
 
@@ -184,16 +215,17 @@ public sealed record GameSessionConfig(
             settings.TouchLayout), null);
     }
 
-    // The value of DXMT_CONFIG with the cap in it. DXMT reads the variable as entries apart by semicolons
-    // and keeps the last entry of a name (src/util/config/config.cpp of the fork), so the cap goes after
-    // whatever the settings already hold, and wins over an entry of its name there. The allow list of an
-    // entry's environment holds no DXMT_CONFIG (CompatLists), so settings that hold one did not come from
-    // a reader of this build.
-    private static string WithCap(string? configured, int cap)
+    // Adds an option to DXMT_CONFIG. DXMT reads the variable as entries apart by semicolons and keeps the
+    // last entry of a name (src/util/config/config.cpp of the fork), so the option goes after whatever the
+    // settings already hold, and wins over an entry of its name there. The allow list of an entry's
+    // environment holds no DXMT_CONFIG (CompatLists), so settings that hold one did not come from a reader
+    // of this build.
+    private static void AddDxmtOption(SortedDictionary<string, string> environment, string name, string value)
     {
-        var option = DxmtCapOption + "=" + cap.ToString(CultureInfo.InvariantCulture);
+        var option = name + "=" + value;
+        environment.TryGetValue(DxmtConfig, out var configured);
         var kept = configured?.TrimEnd(';', ' ', '\t', '\r', '\n');
-        return string.IsNullOrEmpty(kept) ? option : kept + ";" + option;
+        environment[DxmtConfig] = string.IsNullOrEmpty(kept) ? option : kept + ";" + option;
     }
 
     // Whether a working directory of an entry is the folder of the program, both relative to the
@@ -225,6 +257,36 @@ public sealed record GameSessionConfig(
         var known = LocaleOption.Find(locale)?.Tag ?? AppSettings.Default.Locale;
         return known.Replace('-', '_') + ".UTF-8";
     }
+}
+
+/// <summary>The size of the game screen in the screen's own pixels.</summary>
+/// <param name="Width">The width, or 0 when it is not known.</param>
+/// <param name="Height">The height, or 0 when it is not known.</param>
+public readonly record struct ScreenPixels(int Width, int Height)
+{
+    /// <summary>The largest width or height that the host's display and Metal's textures take.</summary>
+    private const int Largest = 16384;
+
+    /// <summary>Gets the size of a screen that cannot be asked.</summary>
+    public static ScreenPixels Unknown => default;
+
+    /// <summary>Gets whether the size is one that a picture can be made for.</summary>
+    public bool IsKnown => Width is >= 1 and <= Largest && Height is >= 1 and <= Largest;
+
+    /// <summary>
+    /// Makes the size from points and the screen's scale, rounded as the host rounds the size of the
+    /// monitor (docs/design/display-driver.md section 3), so that at full render scale the two are equal
+    /// and nothing is scaled.
+    /// </summary>
+    /// <param name="width">The width of the game view in points.</param>
+    /// <param name="height">The height of the game view in points.</param>
+    /// <param name="scale">The screen's scale, in pixels per point.</param>
+    /// <returns>The size, or <see cref="Unknown"/> when it is out of range.</returns>
+    public static ScreenPixels Of(double width, double height, double scale) =>
+        ToPixels(width * scale) is { } across && ToPixels(height * scale) is { } down ? new(across, down) : Unknown;
+
+    private static int? ToPixels(double exact) =>
+        double.IsFinite(exact) && exact >= 0.5 && exact < Largest + 0.5 ? (int)(exact + 0.5) : null;
 }
 
 /// <summary>The graphics settings of a title that the session carries.</summary>

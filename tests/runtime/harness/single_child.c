@@ -2349,10 +2349,14 @@ static void run_program(run_t *run) {
         return;
     }
     // The program is on drive C: of the prefix; a case with program_folder names the host folder
-    // that holds it instead, which the session maps as D:, as it does for a game.
+    // that holds it instead, which the session maps as D:, as it does for a game. One with a
+    // working_folder names the folder above, so that the program lies in a folder of D:.
     char program[PATH_MAX];
     char folder[PATH_MAX];
-    if (test->program_folder) {
+    if (test->working_folder != NULL) {
+        (void)snprintf(folder, sizeof folder, "%s/drive_c", run->paths->prefix);
+        (void)snprintf(program, sizeof program, "paneport-tests/%s", test->program);
+    } else if (test->program_folder) {
         (void)snprintf(folder, sizeof folder, "%s/drive_c/paneport-tests", run->paths->prefix);
         (void)snprintf(program, sizeof program, "%s", test->program);
     } else {
@@ -2364,6 +2368,7 @@ static void run_program(run_t *run) {
         .program_folder = test->program_folder ? folder : NULL,
         .program = program,
         .arguments = arguments,
+        .working_folder = test->working_folder,
     };
     uint64_t process = 0U;
     const uint64_t presents_before = presents_counted(run);

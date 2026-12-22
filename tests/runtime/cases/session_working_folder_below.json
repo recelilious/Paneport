@@ -1,0 +1,1 @@
+{"program": "console.exe", "arguments": ["--session"], "environment": {"LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8", "WINEDLLOVERRIDES": "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b"}, "program_folder": true, "working_folder": "windows/system32", "timeout_seconds": 300, "exit_code": 0, "expected": "session_working_folder_below.txt"}

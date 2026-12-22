@@ -110,6 +110,11 @@
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
 //                      directory, instead of by its path on C:
+//   "working_folder"   optional, with program_folder: the working_folder of pp_process_config_t,
+//                      the folder that the program starts in. The harness then maps the whole of
+//                      drive_c as D:, so that the program lies in the folder paneport-tests of it
+//                      as a game's program lies in a folder such as bin. "." is D:\ itself, and
+//                      windows/system32 a folder that every prefix has (S6.5.4)
 //   "case_sensitive_volume"
 //                      optional, for a program: true makes the harness mount a case-sensitive
 //                      volume at C:\paneport-tests\volume for each run, a disk image that hdiutil
@@ -414,6 +419,8 @@ typedef struct pp_case_t {
     pp_case_tier_t memory_tier;
     // Whether the program starts with its folder as program_folder.
     bool program_folder;
+    // The folder of drive_c that the program starts in, NULL for a case without one.
+    char *working_folder;
     // Whether the harness mounts a case-sensitive volume at C:\paneport-tests\volume for each
     // run (volume.h).
     bool case_sensitive_volume;

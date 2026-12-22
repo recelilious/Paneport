@@ -631,6 +631,38 @@ static void program_folder(void) {
             "runs no program");
 }
 
+// A case may name the folder that its program starts in, which is relative to a program folder.
+static void working_folder(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"program_folder\": true, \"working_folder\": \".\", "
+                   "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_TEXT(result.working_folder, ".");
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"program_folder\": true, \"timeout_seconds\": 60, "
+                   "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.working_folder == NULL);
+    pp_case_free(&result);
+    static const char *const k_heads[] = {
+        "{\"program\": \"a.exe\", \"working_folder\": \".\"",
+        "{\"program\": \"a.exe\", \"program_folder\": false, \"working_folder\": \".\"",
+        "{\"program\": \"a.exe\", \"program_folder\": true, \"working_folder\": \"\"",
+    };
+    for (size_t index = 0; index < sizeof k_heads / sizeof k_heads[0]; index++) {
+        char text[256];
+        PP_CHECK(snprintf(text, sizeof text,
+                          "%s, \"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                          k_heads[index]) > 0);
+        refused(text, "needs \"program_folder\": true and must not be empty");
+    }
+    refused("{\"program\": \"a.exe\", \"program_folder\": true, \"working_folder\": true}",
+            "expected a string");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"working_folder\": \".\"}",
+            "runs no program");
+}
+
 // S6.6.1: the case mounts a case-sensitive volume for the program, and needs no session for it.
 static void case_sensitive_volume(void) {
     pp_case_t result;
@@ -1385,6 +1417,7 @@ int main(int argc, char **argv) {
         {"memory_members", memory_members},
         {"memory_members_refused", memory_members_refused},
         {"program_folder", program_folder},
+        {"working_folder", working_folder},
         {"case_sensitive_volume", case_sensitive_volume},
         {"present_count", present_count},
         {"frame_rate_cap", frame_rate_cap},

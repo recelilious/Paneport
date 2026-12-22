@@ -174,7 +174,7 @@ The design's list is the table of [dock-host.md](../design/dock-host.md) section
 
 **How the list is made.** _pending_: no page of Paneport lists the prefix's files yet, and the log holds counts only. The integration session provides a way that shows places and names and never a content, and describes it here before the run. A list taken only after the session cannot show what the cleanup deleted, and the list from before session A tells the client's files from those that Wine or Paneport put there.
 
-- **Client folder.** _pending_: S8.2.1 and S8.2.3 choose it. The placeholder is `drive_c/Program Files (x86)/Steam`.
+- **Client folder.** `drive_c/Program Files (x86)/Steam` ([dock-host.md](../design/dock-host.md) section 4.2).
 - **Written.** A, B, both or no, for the sessions in which the list during the session shows the file.
 - **Gone.** Yes, no, or "Not written". If the two sessions differ, say which.
 - One row may stand for a folder of many files with generated names, with their number.
@@ -235,6 +235,8 @@ Claude takes the values from each session's export with `tools/SessionMetrics.cs
 | Which place does `local.vdf` have on Windows, the client folder or the user folder? ([dock-host.md](../design/dock-host.md) section 1.2) | The files table | _pending_ |
 | After the cleanup, does Valve's client sign in with the token again? ([dock-host.md](../design/dock-host.md) section 1.7) | Step 6, after session A's cleanup | _pending_ |
 | Does Paneport sign in to Steam again by itself once the session has ended? (C-0007 section 4) | After each session | _pending_ |
+| How soon after session A does Steam accept the next sign-in of the Dock host? ([dock-host.md](../design/dock-host.md) section 4.4) | Step 6 | _pending_ |
+| Did Valve's client leave the installed title as it was, with no update, check or removal? ([dock-host.md](../design/dock-host.md) section 4.2) | After each session | _pending_ |
 
 ## Logs
 

@@ -66,7 +66,7 @@ A folder can hold several programs, and the user can choose the wrong one at the
 - Only a program of the title's own folder is accepted, from the same list as at the import, so no path leaves the folder and no link is followed.
 - The files stay as they are. The new program is classified and hashed as at the import, and the device entry gets its path, its SHA-256, its architecture and the computed `drm` in one save. The old program's `arguments` and `workingDirectory` go. The name and the player's settings stay.
 - The declaration of `ceg` goes, because it covers one main program (section 3.1), and the page offers it again.
-- The page locks the change while a launch of the title is live, as it does the removal and the declaration. A launch that is asked for during a change waits for it and then checks the new program.
+- The page locks the change while a launch of the title is live, as it does the removal and the declaration. All three are also locked while a change runs, because the page still shows the old program. The page may have been closed and opened again meanwhile, so the importer also refuses a declaration that was given for another program than the title now has. A launch that is asked for during a change waits for it and then checks the new program.
 - The title keeps its identity. One that was imported under a name of its own therefore does not take over a reviewed entry that lists the new program; a new import does.
 
 ## 3. The launch flow

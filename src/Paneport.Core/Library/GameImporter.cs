@@ -268,12 +268,37 @@ public sealed class GameImporter : IDisposable
     /// <exception cref="ImportException">
     /// A marker is set, so the declaration is refused, or the entry cannot be read or written.
     /// </exception>
-    public Task DeclareNoCegAsync(TitleId id, bool declared, CancellationToken cancellationToken)
+    public Task DeclareNoCegAsync(TitleId id, bool declared, CancellationToken cancellationToken) =>
+        DeclareNoCegAsync(id, declared, program: null, cancellationToken);
+
+    /// <summary>
+    /// Records or takes back the declaration for the program that the user was shown. A declaration
+    /// covers one main program, so it is refused when a change of the program came first.
+    /// </summary>
+    /// <param name="id">A local title's identity.</param>
+    /// <param name="declared">True to declare; false to take the declaration back.</param>
+    /// <param name="program">The main program that the user was shown, or null for the one of now.</param>
+    /// <param name="cancellationToken">Cancels the change.</param>
+    /// <returns>A task that completes once the entry is saved.</returns>
+    /// <exception cref="ImportException">
+    /// A marker is set or the title has another main program, so the declaration is refused, or the
+    /// entry cannot be read or written.
+    /// </exception>
+    public Task DeclareNoCegAsync(TitleId id, bool declared, string? program, CancellationToken cancellationToken)
     {
         CheckLocal(id);
         return RunAsync(
             async () =>
             {
+                if (declared && program is not null)
+                {
+                    var loaded = await _compat.Device.LoadAsync(id, cancellationToken).ConfigureAwait(false);
+                    if (loaded.Entry?.Executable?.Path is { } current && current != program)
+                    {
+                        throw new ImportException("The game's program was changed in the meantime. Nothing was declared.");
+                    }
+                }
+
                 var found = await RefreshCoreAsync(id, cancellationToken).ConfigureAwait(false);
                 if (declared && (found.Drm.SteamApi != false || found.Drm.SteamStub != false))
                 {

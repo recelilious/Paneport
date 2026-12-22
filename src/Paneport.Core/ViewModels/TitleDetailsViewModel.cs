@@ -106,6 +106,18 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [NotifyCanExecuteChangedFor(nameof(ChangeProgramCommand))]
     public partial bool IsLaunchLive { get; private set; }
 
+    /// <summary>
+    /// Gets whether a change of the program runs. It locks the same actions, because the page still
+    /// shows the old program, and a declaration would be saved for the new one.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DeclareCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RevokeCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AskRemovalCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RemoveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ChangeProgramCommand))]
+    public partial bool IsChangingProgram { get; private set; }
+
     /// <summary>Gets whether the removal waits for the user to confirm it.</summary>
     [ObservableProperty]
     public partial bool ConfirmsRemoval { get; private set; }
@@ -170,33 +182,43 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             return;
         }
 
-        string result;
+        // Play stays open: a launch waits for the change, and then checks the new program.
+        IsChangingProgram = true;
+        ConfirmsRemoval = false;
+        Status = "Checking the program.";
         try
         {
-            await _games!.Importer.ChangeProgramAsync(Title.Title.Id, program, cancellationToken);
-            result = "The program was changed. The game's files stay as they are.";
+            string result;
+            try
+            {
+                await _games!.Importer.ChangeProgramAsync(Title.Title.Id, program, cancellationToken);
+                result = "The program was changed. The game's files stay as they are.";
+            }
+            catch (ImportException exception)
+            {
+                result = exception.Message;
+            }
+
+            await RefreshAsync(cancellationToken);
+            await ListProgramsAsync(cancellationToken);
+
+            // A removal that began before the change can end during any of these waits.
+            if (!IsRemoved)
+            {
+                // Last, because the refresh shows what an earlier launch said, which was about the old program.
+                Status = result;
+            }
         }
-        catch (ImportException exception)
+        finally
         {
-            result = exception.Message;
+            IsChangingProgram = false;
         }
-
-        if (IsRemoved)
-        {
-            return;
-        }
-
-        await RefreshAsync(cancellationToken);
-        await ListProgramsAsync(cancellationToken);
-
-        // Last, because the refresh shows what an earlier launch said, which was about the old program.
-        Status = result;
     }
 
     [RelayCommand(CanExecute = nameof(CanChange))]
     private void AskRemoval()
     {
-        if (IsLaunchLive)
+        if (!CanChange())
         {
             return;
         }
@@ -210,7 +232,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [RelayCommand(CanExecute = nameof(CanChange))]
     private async Task RemoveAsync(CancellationToken cancellationToken)
     {
-        if (_games is null || !ConfirmsRemoval || IsLaunchLive)
+        if (_games is null || !ConfirmsRemoval || !CanChange())
         {
             return;
         }
@@ -256,14 +278,14 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
     private async Task SetDeclarationAsync(bool declared, CancellationToken cancellationToken)
     {
-        if (_games is null || IsRemoved || IsLaunchLive)
+        if (_games is null || IsRemoved || !CanChange())
         {
             return;
         }
 
         try
         {
-            await _games.Importer.DeclareNoCegAsync(Title.Title.Id, declared, cancellationToken);
+            await _games.Importer.DeclareNoCegAsync(Title.Title.Id, declared, _program, cancellationToken);
             Status = declared ? "Your declaration was saved." : "Your declaration was taken back.";
         }
         catch (ImportException exception)
@@ -274,7 +296,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         await RefreshAsync(cancellationToken);
     }
 
-    private bool CanChange() => !IsLaunchLive;
+    private bool CanChange() => !IsLaunchLive && !IsChangingProgram;
 
     private bool CanChangeProgram() =>
         CanChange() && !IsRemoved && SelectedProgram is { } program && program != _program;
@@ -322,6 +344,11 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         }
 
         var title = await _games!.Compat.LoadAsync(Title.Title.Id, cancellationToken);
+        if (IsRemoved)
+        {
+            return;
+        }
+
         _program = title.Device.Entry?.Executable?.Path;
         var reasons = LaunchRefusal.Reasons(title);
         Refusal = string.Join(Environment.NewLine, reasons);

@@ -481,11 +481,10 @@
       "texts": [
         {
           "upstream": "https://raw.githubusercontent.com/dejavu-fonts/dejavu-fonts/0eda8a319c08835009849583cd090bb5b141ce25/LICENSE",
-          "sha256": "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93",
-          "lines": [5, 50]
+          "sha256": "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93"
         }
       ],
-      "note": "The license of the Bitstream Vera fonts, as the DejaVu fonts carry it in full; Wine's sources name the origin of its Tahoma and carry no copy of the text (C-0003 section 6)."
+      "note": "The license of the Bitstream Vera fonts, as the DejaVu fonts carry it in full, in a file that also holds the license of the Arev fonts, whose glyphs are not in the app: the generator takes a range of lines only from a comment. Wine's sources name the origin of its Tahoma and carry no copy of the text (C-0003 section 6)."
     },
     "FFmpeg 8.1.1": {
       "texts": [
@@ -690,9 +689,10 @@
     "Wine": {
       "texts": [
         { "repository": "external/Paneport-wine/LICENSE" },
-        { "repository": "external/Paneport-wine/COPYING.LIB" }
+        { "repository": "external/Paneport-wine/COPYING.LIB" },
+        { "repository": "eng/release/texts/Wine-fonts.txt" }
       ],
-      "note": "Wine is LGPL-2.1-or-later: its LICENSE says so and COPYING.LIB is the full text, which both the Unix libraries and the PE modules of the fork carry (C-0003 section 3)."
+      "note": "Wine is LGPL-2.1-or-later: its LICENSE says so and COPYING.LIB is the full text, which both the Unix libraries and the PE modules of the fork carry (C-0003 section 3). The third text holds the copyright lines of Wine's fonts, which name their authors; eng/mac/build-wine.sh checks it against the fonts' sources."
     },
     "SteamKit2": {
       "texts": [

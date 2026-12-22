@@ -699,6 +699,16 @@ else
         /d libarm64ecfex.dll /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the emulator failed."
     WINEPREFIX="$template" "$loader" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ \
         /d null /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the display driver failed."
+    # The font of the text cases, where DirectWrite looks for it. Upstream's win32u would fill this
+    # list, and ours has no FreeType yet; eng/mac/make-template-prefix.sh does the same for the
+    # template that the app ships (docs/design/fonts.md section 4).
+    fonts_folder=$(find "$template/drive_c/windows" -maxdepth 1 -type d -iname fonts | head -n 1)
+    fonts_folder=${fonts_folder:-$template/drive_c/windows/Fonts}
+    mkdir -p "$fonts_folder"
+    cp "$wine_install/share/wine/fonts/tahoma.ttf" "$fonts_folder/tahoma.ttf"
+    WINEPREFIX="$template" "$loader" reg add 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts' \
+        /v 'Tahoma (TrueType)' /t REG_SZ /d tahoma.ttf /f >> "$logs/prefix.log" 2>&1 ||
+        fail "reg add for the font failed."
     WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
 fi
 if [ "$in_process" = true ]; then

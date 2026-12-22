@@ -168,6 +168,13 @@ for program in bin/wine lib/wine/aarch64-unix/wine; do
     say "$program reports $version"
 done
 
+# The notices carry the copyright line of each font (C-0003 section 5), in a list of our own, since
+# the sources are not made of comments that tools/GenerateNotices.cs could take.
+for font in "$source"/fonts/*.sfd; do
+    notice=$(sed -n 's/^Copyright: //p' "$font" | head -n 1)
+    [ -n "$notice" ] && grep -F -q -x "  $notice" "$repo/eng/release/texts/Wine-fonts.txt" \
+        || fail "eng/release/texts/Wine-fonts.txt lacks the copyright line of $(basename "$font")."
+done
 # The fonts of Wine, which the app carries, and FreeType inside dwrite.so, which exports none of it.
 for font in tahoma.ttf tahomabd.ttf; do
     [ -f "$install/share/wine/fonts/$font" ] || fail "the install has no share/wine/fonts/$font."

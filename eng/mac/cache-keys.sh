@@ -76,7 +76,7 @@ forks=$({ pins macos-runner-image xcode llvm-mingw cmake ninja python bison flex
     cat eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
 # FreeType, which both builds of Wine's Unix side link and make themselves (docs/design/fonts.md).
 freetype=$({ pins freetype; cat eng/mac/build-freetype.sh eng/freetype/*.h; } | digest)
-wine=$({ echo "$forks $freetype"; cat eng/mac/build-wine.sh; } | digest)
+wine=$({ echo "$forks $freetype"; cat eng/mac/build-wine.sh eng/release/texts/Wine-fonts.txt; } | digest)
 fex=$({ echo "$forks"; cat eng/mac/build-fex.sh; } | digest)
 wine_ios=$({ echo "$forks $freetype"; cat eng/mac/build-wine-ios.sh eng/mac/ios-unix-libraries.txt eng/mac/ios-unix-libraries.sh; echo "$bridge"; } | digest)
 llvm=$({ pins llvm-15 macos-runner-image xcode cmake ninja python

@@ -151,7 +151,7 @@ The reasons of a Dock verdict, each one line on the title page:
 | `CegYes` | Effective `ceg` is `yes` |
 | `CegUnknown` | Effective `ceg` is `unknown` or missing: the reviewed entry does not say `no`, or there is no reviewed entry |
 | `OtherProgram` | `ReviewedClassification` is `OtherProgram`: the device names another program, so the reviewed values do not count |
-| `NeedsDockPath` | Always, last: "Needs the Dock path, which is not available yet" (L8) |
+| `NeedsDockPath` | Always, last: "The game needs Steam's own software to run." The page's headline says it instead, with what is missing (section 11) |
 
 After a restart, the device file holds true for both a found and an uncertain marker, and without a scan of this run the reason is given as found; the scan that every launch makes (section 6) tells the two apart again. The reasons come in the order of this table.
 
@@ -217,7 +217,9 @@ The page of a Steam title shows its launch state where a local title has its Pla
 | State | Shows | Buttons |
 |---|---|---|
 | Direct | "Starts directly." | Play |
-| Dock | "Needs the Dock path, which this version does not have yet.", and the decision's reasons | None |
+| Dock, and no build of Valve's client is supported, which is so today | "This game needs Steam's own software to run, and this version of Paneport does not support it yet.", and the decision's reasons | None |
+| Dock, and something else is missing | The refusal of [dock-host.md](dock-host.md) section 6, and the decision's reasons | For missing packages Download with their size; while they download, their progress and Cancel |
+| Dock, and nothing is missing | "Starts with Steam's own software.", and the decision's reasons | Play |
 | Not classified | "Not classified yet.", and the reasons other than "not classified" itself, such as a folder that could not be read or a device entry from another version | Check again, which calls `ClassifyAsync` |
 | A scan of the title waits or runs, a scan newer than the entries the page read has ended, or the page was shown again and reads its entries (any of the three above) | "Checking the game's files.", and no reasons, because the scan may change them | Play or Check again stay where they are, disabled |
 | The entries could not be read | "The game's classification on this device could not be read." No decision from older entries is kept | Check again, which scans and reads the entries again |

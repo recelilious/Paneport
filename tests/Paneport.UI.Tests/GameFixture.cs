@@ -17,9 +17,11 @@ internal sealed class GameFixture : IDisposable
 {
     // A steamSource gives the launch flow the Steam side that Steam titles start through; without it a
     // Steam title is refused as the build of a head with no Steam library would.
-    public GameFixture(bool steamSource = false)
+    // With dock, the flow also has the Dock path of docs/design/dock-host.md section 4.
+    public GameFixture(bool steamSource = false, bool dock = false)
     {
         Fakes = new FakeServices();
+        Dock = dock ? new FakeDock(Workspace.Root, Dispatcher, Fakes.Log) : null;
         Fakes.Host.JitStatus = new JitStatus { State = JitState.Ready };
         Controller = new GameSessionController(
             Workspace.Compat,
@@ -34,7 +36,8 @@ internal sealed class GameFixture : IDisposable
             Dispatcher,
             TimeProvider.System,
             Fakes.Log,
-            steamSource ? Steam : null);
+            steamSource ? Steam : null,
+            dock: Dock?.Services);
         var records = new SessionRecordStore(Path.Combine(Workspace.Root, "sessions"), Fakes.Log);
         Monitor = new SessionMonitor(
             Controller,
@@ -77,6 +80,8 @@ internal sealed class GameFixture : IDisposable
     public FakePrefixInstaller Prefixes { get; } = new();
 
     public FakeSteamLaunchSource Steam { get; } = new();
+
+    public FakeDock? Dock { get; }
 
     public FakeFrameSource Frames { get; } = new();
 

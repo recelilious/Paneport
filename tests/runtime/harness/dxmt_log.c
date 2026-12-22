@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// The log of DXMT in a case with "frame_rate_cap": the folder that DXMT_LOG_PATH names, and the
-// check that the file holds the line that DXMT logs when it reads the cap (dxmt_log.h).
+// The log of DXMT in a case with "frame_rate_cap" or "drawable": the folder that DXMT_LOG_PATH
+// names, the check that the file holds the line that DXMT logs when it reads the cap, and the
+// line that says how it scales the frames (dxmt_log.h).
 
 #include "dxmt_log.h"
 
@@ -20,6 +21,9 @@
 // The message must have a space before it or nothing, and the value of DXMT_CONFIG follows it.
 #define PP_DXMT_LOG_SUFFIX "_d3d11.log"
 #define PP_DXMT_LOG_MESSAGE "Found config env: "
+#define PP_DXMT_LOG_SCALER_MESSAGE "MetalFX: "
+#define PP_DXMT_LOG_WITH_SCALER "spatial scaler, "
+#define PP_DXMT_LOG_WITHOUT_SCALER "no spatial scaler, "
 #define PP_DXMT_LOG_KEY "d3d11.preferredMaxFrameRate"
 #define PP_DXMT_LOG_DIGITS 9U
 #define PP_DXMT_LOG_FILE_NAMES 8U
@@ -187,37 +191,65 @@ static bool is_the_line(const char *text, size_t length, unsigned cap) {
     return false;
 }
 
-// Reads the file's lines and says whether one of them is the expected line. A line is judged
-// when it is whole in the buffer: it ends there with a line end or with the file. A longer line
-// is never the line, since DXMT's is short.
-static bool holds_line(FILE *file, unsigned cap) {
-    char buffer[512];
-    bool at_start = true;
-    while (fgets(buffer, sizeof buffer, file) != NULL) {
-        const size_t length = strlen(buffer);
-        bool complete = false;
-        if (length > 0U) {
-            complete = buffer[length - 1U] == '\n';
-        }
-        bool whole = complete;
-        bool at_end = false;
-        if (!complete) {
-            const int next = fgetc(file);
-            at_end = next == EOF;
-            whole = at_end;
-            if (!at_end) {
-                (void)ungetc(next, file);
+// A log that is read line by line. A line is judged when it is whole in the buffer: it ends there
+// with a line end or with the file. A longer line is never one of the lines looked for, since
+// DXMT's are short.
+typedef struct log_reader_t {
+    FILE *file;
+    char line[512];
+    // Whether the last read ended in the middle of a line.
+    bool inside;
+} log_reader_t;
+
+// Reads the next whole line, without its line end, into the reader. Returns false at the end.
+static bool next_line(log_reader_t *reader) {
+    while (fgets(reader->line, sizeof reader->line, reader->file) != NULL) {
+        const bool at_start = !reader->inside;
+        bool whole = strchr(reader->line, '\n') != NULL;
+        reader->inside = !whole;
+        if (!whole) {
+            const int next = fgetc(reader->file);
+            whole = next == EOF;
+            if (!whole) {
+                (void)ungetc(next, reader->file);
             }
         }
-        if (at_start && whole && is_the_line(buffer, length, cap)) {
+        if (at_start && whole) {
+            reader->line[strcspn(reader->line, "\r\n")] = '\0';
             return true;
         }
-        if (at_end) {
-            break;
-        }
-        at_start = complete;
     }
     return false;
+}
+
+// Whether one of the file's lines is the line of the cap.
+static bool holds_line(FILE *file, unsigned cap) {
+    log_reader_t reader = {.file = file};
+    while (next_line(&reader)) {
+        if (is_the_line(reader.line, strlen(reader.line), cap)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether text starts with start.
+static bool starts_with(const char *text, const char *start) {
+    return strncmp(text, start, strlen(start)) == 0;
+}
+
+// What a line says of the scaler, or NULL when it is another line: the message comes after a
+// level, with nothing or a space before it.
+static const char *scaler_text(const char *line) {
+    const char *at = strstr(line, PP_DXMT_LOG_SCALER_MESSAGE);
+    if (at == NULL || (at != line && at[-1] != ' ')) {
+        return NULL;
+    }
+    at += strlen(PP_DXMT_LOG_SCALER_MESSAGE);
+    if (starts_with(at, PP_DXMT_LOG_WITH_SCALER) || starts_with(at, PP_DXMT_LOG_WITHOUT_SCALER)) {
+        return at;
+    }
+    return NULL;
 }
 
 // Appends the names of the regular files of the folder to message, for a failure that says the
@@ -287,6 +319,39 @@ bool pp_dxmt_log_check(const char *prefix, const char *program, unsigned cap, ch
                        "the log of DXMT at %s below the prefix (%s for the program) holds no line "
                        "\"%s\"; the cap did not reach DXMT, or it read another one",
                        below, windows, line);
+    }
+    return found;
+}
+
+bool pp_dxmt_log_scaler(const char *prefix, const char *program, char *message,
+                        size_t message_size) {
+    char name[NAME_MAX + 1];
+    char path[PATH_MAX];
+    if (!pp_dxmt_log_file_name(program, name, sizeof name) ||
+        !log_path(prefix, "/", PP_DXMT_LOG_PREFIX_FOLDER, name, path, sizeof path)) {
+        (void)snprintf(message, message_size, "the name of DXMT's log is too long");
+        return false;
+    }
+    log_reader_t reader = {.file = fopen(path, "rb")};
+    if (reader.file == NULL) {
+        (void)snprintf(message, message_size, "DXMT wrote no log at %s/%s below the prefix",
+                       PP_DXMT_LOG_PREFIX_FOLDER, name);
+        return false;
+    }
+    bool found = false;
+    while (next_line(&reader)) {
+        const char *text = scaler_text(reader.line);
+        if (text != NULL) {
+            (void)snprintf(message, message_size, "%s", text);
+            found = true;
+        }
+    }
+    (void)fclose(reader.file);
+    if (!found) {
+        (void)snprintf(message, message_size,
+                       "the log of DXMT at %s/%s below the prefix says nothing of a scaler, so it "
+                       "did not try to upscale the frames",
+                       PP_DXMT_LOG_PREFIX_FOLDER, name);
     }
     return found;
 }

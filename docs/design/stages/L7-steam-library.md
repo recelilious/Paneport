@@ -30,13 +30,13 @@ Back to the [development plan](../development-plan.md).
 | S7.2.2 | SteamStub detector reuse | Small | Done | [#97](https://github.com/recelilious/Paneport/pull/97) | 2026-12-16 |
 | S7.2.3 | Launch decision | Small | Done | [#97](https://github.com/recelilious/Paneport/pull/97) | 2026-12-16 |
 | S7.2.4 | Direct launch wiring | Small | Done | [#97](https://github.com/recelilious/Paneport/pull/97) | 2026-12-16 |
-| M7.3 | 32-bit and fixed-base programs | Medium | In progress | [#128](https://github.com/recelilious/Paneport/pull/128), [#135](https://github.com/recelilious/Paneport/pull/135), `claude/m7-3-32bit-563e29` | 2026-12-22 |
-| S7.3.1 | i686 and fixed-base test programs | Small | In progress | [#135](https://github.com/recelilious/Paneport/pull/135), `claude/m7-3-32bit-563e29` | 2026-12-22 |
-| S7.3.2 | WoW64 module build | Small | In progress | `claude/m7-3-32bit-563e29` | 2026-12-22 |
-| S7.3.3 | 32-bit address window | Small | Planned | | |
-| S7.3.4 | Fixed-base mapping | Small | Planned | | |
+| M7.3 | 32-bit and fixed-base programs | Medium | In progress | [#128](https://github.com/recelilious/Paneport/pull/128), [#135](https://github.com/recelilious/Paneport/pull/135), [#211](https://github.com/recelilious/Paneport/pull/211), `claude/m7-3-window` | 2026-12-22 |
+| S7.3.1 | i686 and fixed-base test programs | Small | Done | [#135](https://github.com/recelilious/Paneport/pull/135), [#211](https://github.com/recelilious/Paneport/pull/211) | 2026-12-22 |
+| S7.3.2 | WoW64 module build | Small | In progress | [#211](https://github.com/recelilious/Paneport/pull/211), `claude/m7-3-window` | 2026-12-22 |
+| S7.3.3 | 32-bit address window | Small | In progress | `claude/m7-3-window` | 2026-12-22 |
+| S7.3.4 | Fixed-base mapping | Small | In progress | `claude/m7-3-window` | 2026-12-22 |
 | S7.3.5 | C-0004 change proposal for D11 | Small | Done | [#128](https://github.com/recelilious/Paneport/pull/128) | 2026-12-17 |
-| S7.3.6 | 32-bit pieces in the template prefix and the app bundle | Small | Planned | | |
+| S7.3.6 | 32-bit pieces in the template prefix and the app bundle | Small | In progress | `claude/m7-3-window` | 2026-12-22 |
 
 ## L7 Steam library and downloads
 
@@ -588,3 +588,13 @@ Scripts this stage creates: the i686 build steps and the new programs in `tests/
   - **Built.** `eng/mac/build-fex.sh` builds `libwow64fex.dll` beside `libarm64ecfex.dll`, from the same sources and with the same options, and checks its machine type, its section alignment, its link, its use of x18, and that it exports the 22 functions that Wine's WoW64 layer calls. The module is a Windows module, so the harness and the iOS app use one file.
   - **Fork.** Three commits on `paneport/M7.3` of the FEX fork: the module takes the memory of its generated code from Wine's pool or `MAP_JIT` (`52cc730`), a refused allocation of the dispatcher ends with a message (`1f4ea0f`), and the build fails if a register set of the 32-bit JIT holds x18 (`196eadc`).
   - **Open for later stages.** Nothing loads the module yet. S7.3.3 brings the address window in both forks and the harness cases, among them the one that shows that executable memory outside the JIT pool is refused, which S7.3.2 needs to be done.
+- **2026-12-22 (UTC), branch `claude/m7-3-window`, based on [#211](https://github.com/recelilious/Paneport/pull/211): the 32-bit window, fixed bases, and the 32-bit pieces of the prefix and the app (S7.3.3, S7.3.4 and S7.3.6, and the rest of S7.3.2).** The design is [wow64.md](../wow64.md).
+  - **S7.3.1 is done.** The `runtime` job of [#211](https://github.com/recelilious/Paneport/pull/211) printed the hashes of the 17 i686 programs, and all are those of the local build that ran natively.
+  - **Wine fork**, `paneport/M7.3`: sessions of 32-bit programs, the window of 4 GiB, the conversion of pointers in the WoW64 layer, the refusal of a fixed-base program whose base is taken, and FEX's module as the emulator in `wine.inf`. The entry header is version 5.
+  - **FEX fork**, `paneport/M7.3`: a guest memory base for 32-bit code, held in one host register, and the WoW64 module's use of it. FEX's test runner can run the 32-bit tests in a window.
+  - **Decided under the delegation of 2026-12-22.** The window's base comes from the address of the TEB, so that it holds for several Windows processes. Memory calls of a 32-bit program for another process use the caller's base, which M8.1 changes. 32-bit exceptions are tested by `vectored.exe`, with a vectored handler and Windows' own functions that hold frames, since clang compiles no `__try` for i686 and we write no frames by hand.
+  - **The host** takes `PP_ARCHITECTURE_I686` without a new version of its interface, because no function and no member came with it. The preferred base was already kept free by `pp_init` (M4.4), so S7.3.4 needed no host function.
+  - **The harness** runs the i686 programs in cases with the member `architecture`, and takes addresses before the start with `taken_addresses`, which is how it limits the address map for the case without room.
+  - **S7.3.6.** The template prefix is version 3: `wineboot` fills `syswow64`, and the marker lists the i386 modules, which the app holds in `wine/i386-windows`. The app starts 32-bit titles instead of refusing them.
+  - **Checked before CI.** A build of both forks for ARM64 Linux, under an emulator, ran 13 i686 programs in a forced window with pages of 4 KiB and of 16 KiB. That build has no JIT pool and is no Apple system. It found one error, a pointer in the attributes of a new process, which the cases `x86_child_start`, `x86_cross_process` and `x86_child_suspended` now cover.
+  - **Left.** S7.0.4's triangle, and the runs on an iPhone.

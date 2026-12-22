@@ -1,0 +1,93 @@
+# 32-bit Programs
+
+| Author | Timestamp (UTC) |
+|---|---|
+| Claude (Anthropic), for the Paneport project | 2026-12-22T07:20Z |
+
+Back to the [design index](README.md).
+
+This document describes how a 32-bit x86 program runs on Apple silicon, where nothing can be mapped below 4 GiB, and how a program without relocations gets its base. It belongs to M7.3 ([L7 brief](stages/L7-steam-library.md)). The decision that 32-bit programs run through FEX's WoW64 module is C-0004 section 2.
+
+## 1. The parts
+
+| Part | Where | What it does |
+|---|---|---|
+| `wow64.dll`, `wow64win.dll` | Wine fork, ARM64 PE | Turn the system calls of 32-bit code into 64-bit ones, with their pointers |
+| `libwow64fex.dll` | FEX fork, ARM64 PE | Translates the 32-bit code. Wine names it in `HKLM\Software\Microsoft\Wow64\x86`, whose value comes from `loader/wine.inf.in` |
+| `ntdll.so` and the other Unix libraries | Wine fork | Reserve the window, map the program into it, and serve the 32-bit Unix calls |
+| The i386 modules | `lib/wine/i386-windows` of the Wine build, `wine/i386-windows` of the app | The DLLs that the program loads |
+
+`wow64.dll` loads the emulator by the registry value and calls 22 of its exports. `eng/mac/build-fex.sh` holds that list and fails when one is missing.
+
+## 2. The window
+
+Wine's WoW64 layer takes a 32-bit pointer for a host address whose upper half is zero. Apple systems keep the low 4 GiB of every process unmapped, so that rule cannot hold there. Each 32-bit process gets a **window** instead: 4 GiB of host addresses that start at a multiple of 4 GiB, the base `B`. The address `a` of the program lies at the host address `B + a`.
+
+- **Both directions are cheap.** Host to program is a truncation to 32 bits, as before, because the low half of `B` is zero. Program to host adds `B`.
+- **The edges.** 64 KiB on each side of the window stay inaccessible, and so do the lowest and the highest 64 KiB inside it. An access that runs over an end faults and reaches nothing of the host.
+- **When.** Wine reserves the window right before it maps the first image, when that image turns out to be a 32-bit one (`map_image_view`). A 64-bit program never has one. A .NET program for any CPU, whose header is 32-bit but whose process is 64-bit, drops its window again.
+- **Where.** `virtual_take_window` tries the multiples of 4 GiB from the lowest. In a session it tries free addresses first and then the addresses that Wine reserved for itself; the session's budget of [single-process-wine.md](single-process-wine.md) section 4 stays for the rest.
+- **No room.** The program does not start. The host's log says `wow64 window: no room` with the reason, and the exit code is `STATUS_NO_MEMORY`.
+- **The host knows it.** In a session the window is registered as a guest reservation through the bridge (C-0005 sections 3 and 4), so a fault inside it takes the guest path of [signals.md](signals.md). Wine's threads carry the thread mark already.
+- **Nothing in it is executable.** Wine drops the execute permission of every page of the window. The program's code is only data for the translator.
+
+## 3. Pointers in Wine
+
+`include/wine/wow64window.h` of the fork gives `ULongToPtr` a new meaning in the code that includes it: `wow64.dll`, `wow64win.dll` and the Unix libraries. It adds `B`, except in two ranges that Windows code uses for numbers: below `0x10000` (NULL, atoms, resource names) and from `0xffff0000` (`-1` and its neighbors, and the handles of window procedures).
+
+- **Where `B` comes from.** The 64-bit TEB of a 32-bit process lies in the window beside the 32-bit one, so the upper half of its address is `B`. No global variable is needed on the PE side, and the rule holds for several Windows processes in one host process (M8.1).
+- **Handles are not pointers.** A handle is sign-extended and never moved. The places that widened a handle with `ULongToPtr` use `LongToHandle` or `UlongToHandle` now.
+- **Messages.** `dlls/wow64win/window32.c` knows which parameters of a window message and of the one- and two-parameter window calls are pointers, and moves only those.
+- **The memory manager.** In a process with a window, an address or a limit below 4 GiB that reaches the memory manager is one of the program, because the host has nothing there. That covers the image bases, which are read from files, and the limits that the graphics libraries pass.
+- **Shared user data.** 32-bit code reads `KUSER_SHARED_DATA` at `0x7ffe0000`. The page has a second, read-only view at `B + 0x7ffe0000`, so those reads need no help from FEX, unlike those of 64-bit programs ([runtime-macos-harness.md](runtime-macos-harness.md) section 3).
+
+A cross-process memory call of a 32-bit program uses the caller's base for the other process. One session runs one Windows process today, so this is left to M8.1.
+
+## 4. Memory in FEX
+
+FEX's 32-bit mode computes an address in 32 bits and used it as a host address. With a window, one host register holds `B`, and every access to the program's memory adds it. The addresses that FEX keeps for its own use, such as the block lookup and the call stack, are the program's; those that Wine passes to it, in the memory notifications and in faults, are the host's, and the WoW64 module converts them at that border.
+
+The memory of the generated code comes from Wine with the attribute `MEM_EXTENDED_PARAMETER_EC_CODE`, as that of the ARM64EC module does: from the JIT code pool in a session with one, else from `MAP_JIT`. The fork accepts the attribute in a 32-bit process on ARM64 only for a request that names no address and no limit. The program's own requests always name one, so they fail with `ERROR_INVALID_PARAMETER`, and no program gets memory that it cannot reach.
+
+## 5. Programs without relocations
+
+A program that was linked without relocations runs only at its preferred base.
+
+- **64-bit.** The usual base is `0x140000000`. `pp_init` reserves up to 512 MiB there before anything else can take it, and Wine hands the range to the program ([native-host.md](native-host.md) section 3).
+- **32-bit.** The usual base is `0x400000`, in the program's own new window, where nothing else has been mapped.
+- **When the base is taken.** Upstream starts such a program in another process, which a session cannot do. The fork refuses it: the log says `main image: the program has no relocations, and its base 0x… is taken`, and the exit code is `STATUS_CONFLICTING_ADDRESSES`. A program with relocations is moved, as before.
+
+Every start in a session logs one line with the address of the program, the base that it wants, and whether it has relocations.
+
+## 6. The prefix and the app
+
+`wineboot` starts a 32-bit process that fills `C:\windows\syswow64` and the 32-bit half of the registry. It needs the emulator, so `eng/mac/make-template-prefix.sh` puts `libwow64fex.dll` beside Wine's modules first, and fails when `syswow64` stays empty. The template lists the i386 modules in its marker instead of holding them, as it does the ARM64 ones, and the app's installer copies them from `wine/i386-windows` ([runtime-ios.md](runtime-ios.md) section 7).
+
+`libwow64fex.dll` is an ARM64 module, so it lies in `wine/aarch64-windows`. `eng/bundle-layout.json` requires both folders.
+
+## 7. The session
+
+`pp_session_start` takes `PP_ARCHITECTURE_I686`, and the app passes it for a title whose program is 32-bit. The image decides what runs, so the value names the first program and changes nothing else in the fork. No function and no member was added, so the interface's version stays (C-0005 section 1).
+
+## 8. Tests
+
+The harness's cases carry the member `architecture`, and the i686 builds of the test programs run in cases whose names start with `x86_`. `taken_addresses` makes the harness's child take addresses before the host starts ([tests/runtime/README.md](../../tests/runtime/README.md)).
+
+| What | Case |
+|---|---|
+| Memory across the program's addresses, also above 2 GiB | `x86_loader_report`, `x86_loader_report_fixed` |
+| Exceptions, with faults in the program's own memory | `x86_vectored` |
+| Generated and changed code, and no executable page outside the pool | `x86_pool_requests`, `x86_pool_evict` |
+| No room for a window | `x86_no_window` |
+| A 32-bit program that starts 32-bit programs, in multi mode until M8.1 | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
+| A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
+
+**32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
+
+**Off Apple systems**, where the low 4 GiB are usable, a 32-bit process has no window. `PANEPORT_WOW64_WINDOW=1` asks for one, so that the code can be tested on ARM64 Linux.
+
+## 9. Sources
+
+- The Wine fork from `5689fac` to `dd504b1` and the FEX fork from `52cc730` to `eb5339b`: `dlls/wow64`, `dlls/wow64win`, `dlls/ntdll/unix`, `server/mapping.c`; `Source/Windows/WOW64`, `FEXCore/Source/Interface/Core`.
+- [process_and_memory_model.md](../research/process_and_memory_model.md) Q3 and Q4, [wine_on_ios.md](../research/wine_on_ios.md) KQ2, [x86_to_arm_translation.md](../research/x86_to_arm_translation.md) KQ2 and KQ5, with the public sources that they list.
+- LLVM bug 25379, for the `__try` of i686 targets.

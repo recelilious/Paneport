@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.3 |
-| Date | 2026-12-05 |
+| Version | 1.4 |
+| Date | 2026-12-22 |
 | Owner | recelilious |
 
 This contract defines how Paneport signs in to Steam, shows the user's library, downloads and updates games and launches them, and where the compliance boundary lies. The research behind it is in [steam_integration.md](../research/steam_integration.md) and [steam_launch_single_process.md](../research/steam_launch_single_process.md).
@@ -81,7 +81,7 @@ Never allowed: placing a `steam_appid.txt` file or setting environment variables
 - On an unknown build the Dock host refuses to run and says why. There is no fallback.
 - The interface definitions the Dock host uses are written by us. The design document records, for each client build, every interface slot and signature and how it was established. It never contains disassembly or decompiled code (C-0003 section 5).
 - Nobody who writes the Dock host or its design document reads the source code of madeira-dock, Madeira or their forks, SteamRE/open-steamworks, or the Steamworks SDK headers. Only their READMEs and public documentation may be read (C-0001 section 6).
-- The Dock host never loads `steam.exe` or the Steam web helper.
+- No session runs `steam.exe` or the Steam web helper, `steamwebhelper.exe`, and the Dock host never loads them. In every session, whether it runs a game on either path of section 5 or a setup task (C-0004 section 1), the Wine fork refuses to create a process when the program file that the request resolves to has either name, compared without case, in whatever folder it lies. This covers the program that the session launches first and every program that another program starts. The caller gets a failed start, and no process is made. The rule is Paneport's own: it needs no entry in a title's `blockedExecutables`, and no field of a title's entry lifts it (C-0008 section 2). It is no way around a check: Steam and DRM checks run unchanged against the client library that the Dock host loads, or they fail. A title that cannot run without one of the two programs, such as one that starts its game through a `steam://` address or `steam.exe -applaunch`, is not supported.
 - 32-bit titles that use the Steam API are not supported through the Dock host until a design document and a change to this contract cover them.
 
 ## 7. Later work
@@ -109,3 +109,4 @@ recelilious accepted the first two tiers below on 2026-10-28. This section recor
 | 1.1 | 2026-11-01 | Accepted by recelilious. Section 5: a value set in the reviewed repository entry wins over the computed one only while the device runs the program that the entry was reviewed for, together with C-0008 1.1, from stage M6.4. |
 | 1.2 | 2026-11-26 | Accepted by recelilious. Comes from stage M2.3 and from recelilious's decision of 2026-11-23. Section 3: the keychain also keeps a random identity of the installation, which is no sign-in value, holds no personal data and survives sign-out. |
 | 1.3 | 2026-12-05 | Accepted by recelilious. Comes from stage M6.5 and from recelilious's decision of 2026-12-04. Section 5: for a title not obtained through Steam, the user may declare on the device that its main program has no CEG (C-0008 1.2). |
+| 1.4 | 2026-12-22 | Accepted by recelilious. Follows the direction that recelilious chose on 2026-12-21. Comes from stage M8.1. Section 6: no session runs `steam.exe` or `steamwebhelper.exe`; the Wine fork refuses both by file name in every session, as the launched program and as a child, the Dock host still never loads them, and a title that cannot run without them is not supported. The refusal comes with stage S8.1.6. |

@@ -3,6 +3,7 @@
 
 using Paneport.Core.Compat;
 using Paneport.Core.Library;
+using Paneport.Core.Storage;
 using Paneport.Core.Tests.Library;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
@@ -159,6 +160,30 @@ public sealed class GameGraphicsViewModelTests : IDisposable
         Assert.Equal(0.8, title.Effective.RenderScale);
         Assert.Equal("No limit", page.SelectedFrameRate!.Name);
         Assert.True(page.IsChanged);
+    }
+
+    // A folder where the store writes its temporary file makes the save fail.
+    [Fact]
+    public async Task AFailedSaveShowsWhatTheNextLaunchUses()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        var page = await OpenAsync(id, 120);
+        var file = Assert.Single(Directory.GetFiles(_workspace.Storage.PathOf(StorageLayout.Compat), "local-*.json", SearchOption.AllDirectories));
+        Directory.CreateDirectory(file + ".tmp");
+
+        page.Upscales = true;
+        await page.Saved;
+
+        Assert.False(page.Upscales);
+        Assert.Equal("The change could not be saved.", page.Problem);
+        Assert.Null((await _workspace.Compat.LoadAsync(id, Token)).Device.Entry!.Graphics);
+
+        Directory.Delete(file + ".tmp");
+        page.Upscales = true;
+        await page.Saved;
+
+        Assert.True(page.Upscales);
+        Assert.Empty(page.Problem);
     }
 
     [Fact]

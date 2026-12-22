@@ -30,7 +30,7 @@ SPDX-License-Identifier: MIT
       <StackPanel Spacing="6">
         <TextBlock Classes="section" Text="Upscaling" />
         <TextBlock Classes="secondary" TextWrapping="Wrap"
-                   Text="Sharpens a game that runs below the screen's resolution. It has no effect at full resolution." />
+                   Text="Sharpens a game that runs below the screen's resolution. It has no effect on a game that draws at the screen's own resolution." />
         <ToggleSwitch x:Name="UpscalingChoice" IsEnabled="{Binding CanChange}" IsChecked="{Binding Upscales}"
                       OnContent="On" OffContent="Off" AutomationProperties.Name="Upscaling" />
       </StackPanel>

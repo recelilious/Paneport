@@ -88,6 +88,7 @@ internal sealed class DeviceGameSession : IGameSession
         ProgramFolder = config.ProgramFolder,
         Program = config.Program,
         Arguments = config.Arguments,
+        WorkingFolder = config.WorkingFolder,
         CaptureOutput = config.CapturesOutput,
     })));
 

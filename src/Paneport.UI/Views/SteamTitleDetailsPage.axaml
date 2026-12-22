@@ -76,10 +76,22 @@ SPDX-License-Identifier: MIT
           </ItemsControl>
           <TextBlock x:Name="LaunchStatus" Text="{Binding LaunchStatus}" TextWrapping="Wrap"
                      IsVisible="{Binding LaunchStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <!-- The packages of Valve's client, which a title on the Dock path needs. -->
+          <StackPanel x:Name="DockProgress" Spacing="6" IsVisible="{Binding IsDownloadingDock}">
+            <ProgressBar Minimum="0" Maximum="1" Value="{Binding DockProgressValue}" />
+            <TextBlock x:Name="DockProgressText" Text="{Binding DockProgressText}" TextWrapping="Wrap" />
+          </StackPanel>
+          <TextBlock x:Name="DockNote" Text="{Binding DockNote}" TextWrapping="Wrap"
+                     IsVisible="{Binding DockNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <WrapPanel x:Name="LaunchActions">
             <!-- Play and Check again stay in place, disabled, while a launch or a scan runs, so that the
                  second tap of a double tap never meets the Remove button below them. -->
             <Button x:Name="Play" Classes="touch" Content="Play" Command="{Binding LaunchCommand}" IsVisible="{Binding ShowsPlay}" />
+            <!-- Stays in place, disabled, while the download runs, for the same reason. -->
+            <Button x:Name="DockDownload" Classes="touch" Content="{Binding DockDownloadText}" Command="{Binding DownloadDockCommand}"
+                    IsVisible="{Binding ShowsDockDownload}" />
+            <Button x:Name="DockCancel" Classes="touch" Content="Cancel" Command="{Binding CancelDockDownloadCommand}"
+                    IsVisible="{Binding IsDownloadingDock}" />
             <Button x:Name="CheckAgain" Classes="touch" Content="Check again" Command="{Binding CheckAgainCommand}"
                     IsVisible="{Binding ShowsCheckAgain}" />
             <Button x:Name="JitSetup" Classes="touch" Content="Set up JIT" Command="{Binding OpenJitSetupCommand}"

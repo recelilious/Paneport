@@ -1,0 +1,672 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Globalization;
+using Paneport.Core.Compat;
+using Paneport.Core.Dock;
+using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
+using Paneport.Core.Launch;
+using Paneport.Core.Sessions;
+using Paneport.Core.Steam;
+using Paneport.Core.Tests.Compat;
+using Paneport.Core.Tests.Library;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Core.Tests.Sessions;
+
+// S8.0.1: the Dock path of the launch flow (docs/design/dock-host.md section 4), its order, each refusal
+// and each way out, over fakes of everything that S8.2.3 and S8.2.4 build.
+public sealed class DockLaunchTests : IDisposable
+{
+    private const ulong Host = 7;
+    private const ulong Title = 8;
+
+    private readonly ImportWorkspace _workspace = new();
+    private readonly FakeRuntimeHost _host = new() { JitStatus = new JitStatus { State = JitState.Ready } };
+    private readonly FakeGameSession _session = new() { Process = Host };
+    private readonly FakePrefixInstaller _prefixes = new();
+    private readonly FakeUiDispatcher _dispatcher = new();
+    private readonly FakeSteamLaunchSource _steam = new();
+    private readonly FakeValveClientCacheCleaner _valveCache = new();
+    private readonly TemporaryFolder _folder = new();
+    private readonly FakeDock _dock;
+    private readonly GameSessionController _controller;
+
+    public DockLaunchTests()
+    {
+        _dock = new FakeDock(_folder.Path, _dispatcher, _workspace.Log);
+        _dock.StorePackage();
+        _valveCache.OnCall = () => _dock.Calls.Add("CleanCache");
+        _controller = Controller(_dock.Services);
+        Prepare(SteamLaunchVerdict.Dock);
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static string Prefix => Path.Combine("/prefixes", "shared");
+
+    public void Dispose()
+    {
+        _workspace.Dispose();
+        _folder.Dispose();
+    }
+
+    [Fact]
+    public async Task ADockTitleGoesThroughEveryStepInTheOrderOfTheDesign()
+    {
+        List<string> atHandOver = [];
+        _dock.During["Client"] = () => Assert.Equal(["shared"], _prefixes.Installed);
+        _dock.During["HandOver"] = () => atHandOver.AddRange(_session.Calls);
+
+        await LaunchAsync();
+
+        Assert.Equal(["RemoveDrive", "Client", "CleanCache", "CreateDrive", "SignOff", "HandOver"], _dock.Calls);
+        Assert.Empty(atHandOver);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal("Steam is preparing the game.", _controller.Message);
+        Assert.True(_dock.LeaseActive);
+        Assert.True(_controller.SessionUsed);
+
+        _dock.Calls.Clear();
+        End(exit: 73);
+        Assert.Empty(_dock.Calls);
+        _dispatcher.RunPending();
+
+        Assert.Equal(["CleanCache", "ClearToken", "RemoveDrive", "EndLease"], _dock.Calls);
+        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal(DockTexts.DescribeExit(73), _controller.Message);
+        Assert.Equal(73, _controller.ExitCode);
+        Assert.False(_dock.LeaseActive);
+        Assert.False(_dock.HasDrive);
+    }
+
+    [Fact]
+    public async Task TheSessionStartsTheDockHostWithoutCapturedOutput()
+    {
+        await LaunchAsync();
+
+        var config = _session.Config!;
+        Assert.Equal(_dock.Services.HostFolder, config.ProgramFolder);
+        Assert.Equal("dockhost.exe", config.Program);
+        Assert.Equal(["--app", TestEntries.SteamAppId.ToString(CultureInfo.InvariantCulture), "--client", @"C:\Program Files (x86)\Steam"], config.Arguments);
+        Assert.False(config.CapturesOutput);
+        Assert.Equal("9876", config.GameBuild);
+        Assert.Equal(Prefix, _session.PrefixFolder);
+        Assert.All(config.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));
+    }
+
+    // Section 6: once a process of the title ran, its exit counts, and the program that was launched is
+    // not the game.
+    [Fact]
+    public async Task TheEndOfTheDockHostDoesNotEndTheGame()
+    {
+        await LaunchAsync();
+        StartTitle();
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Empty(_controller.Message);
+
+        Exit(Host, 1);
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Exit(Title, 3);
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        EndSession();
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The game ended with exit code 3." + Environment.NewLine + DockTexts.HostEndedFirst, _controller.Message);
+        Assert.Equal(3, _controller.ExitCode);
+    }
+
+    // The events can arrive before the launch call has returned here.
+    [Fact]
+    public async Task ADockHostThatEndedDuringItsLaunchIsStillTold()
+    {
+        _session.DuringLaunch = () => End(exit: 67);
+
+        await LaunchAsync();
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal(DockTexts.DescribeExit(67), _controller.Message);
+        Assert.Single(_session.Calls, call => call == "Stop");
+        ClearedOnce();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AQuitStopsTheSessionAndNoProcessAlone(bool titleRan)
+    {
+        await LaunchAsync();
+        if (titleRan)
+        {
+            StartTitle();
+        }
+
+        _controller.Quit();
+        End(exit: 0);
+        _dispatcher.RunPending();
+
+        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+        Assert.Equal("The game was quit.", _controller.Message);
+        Assert.Null(_controller.ExitCode);
+        ClearedOnce();
+    }
+
+    // Section 4.4: Valve's client may still be signed in, so Paneport stays signed off.
+    [Fact]
+    public async Task AFailedStopKeepsTheLeaseAndTheDriveButNotTheToken()
+    {
+        _session.StopFailure = "SystemFailure";
+        await LaunchAsync();
+        _dock.Calls.Clear();
+
+        End(exit: 71);
+        _dispatcher.RunPending();
+
+        Assert.Equal(["ClearToken"], _dock.Calls);
+        Assert.True(_dock.LeaseActive);
+        Assert.False(_dock.HostHasToken);
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.EndsWith(DockTexts.CloseNow, _controller.Message, StringComparison.Ordinal);
+    }
+
+    public static TheoryData<string> StartFailures => ["JitNotReady", "SessionExists", "InvalidArgument", "SystemFailure"];
+
+    [Theory]
+    [MemberData(nameof(StartFailures))]
+    public async Task ASessionThatDoesNotStartLeavesNothingBehind(string status)
+    {
+        _session.StartFailure = status;
+
+        await LaunchAsync();
+
+        ClearedOnce();
+        Assert.DoesNotContain("Launch", _session.Calls);
+        Assert.Contains("Hide", _session.Calls);
+        Assert.Equal(status is "SessionExists" or "SystemFailure", _controller.SessionUsed);
+    }
+
+    [Fact]
+    public async Task AScreenThatCannotBeShownLeavesNothingBehind()
+    {
+        _session.ShowFailure = new InvalidOperationException("The test fails the call.");
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
+        NothingStarted();
+        ClearedOnce();
+    }
+
+    [Fact]
+    public async Task AnUnexpectedFaultDuringTheLaunchStopsTheSession()
+    {
+        _session.DuringLaunch = () => throw new InvalidOperationException("The test fails the call.");
+
+        await LaunchAsync();
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Contains("Stop", _session.Calls);
+        ClearedOnce();
+    }
+
+    // A time limit deep in the network code ends in the same exception as a cancellation. Nobody asked for
+    // one here, so the running session is stopped like after any other fault.
+    [Fact]
+    public async Task ACancellationThatNobodyAskedForStopsTheRunningSession()
+    {
+        _session.DuringLaunch = () => throw new TaskCanceledException();
+
+        await LaunchAsync();
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Contains("Stop", _session.Calls);
+        ClearedOnce();
+    }
+
+    // A session that runs is never left alone, also when the caller did cancel.
+    [Fact]
+    public async Task ACancellationAfterTheStartStopsTheSessionToo()
+    {
+        using var stop = new CancellationTokenSource();
+        _session.DuringLaunch = () =>
+        {
+            stop.Cancel();
+            stop.Token.ThrowIfCancellationRequested();
+        };
+
+        await _controller.LaunchAsync(TestEntries.SteamId, stop.Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Contains("Stop", _session.Calls);
+        ClearedOnce();
+    }
+
+    [Theory]
+    [InlineData("SignOff", DockTexts.SignOffFailed)]
+    [InlineData("HandOver", DockTexts.TokenNotHandedOver)]
+    public async Task ATimeLimitBeforeTheStartIsAFailureWithItsMessage(string step, string message)
+    {
+        _dock.Failures[step] = new TaskCanceledException();
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
+        Assert.Equal(message, _controller.Message);
+        NothingStarted();
+        ClearedOnce();
+    }
+
+    // The first try and the Console page of the test flavor use the same one session.
+    [Fact]
+    public async Task ASessionThatSomethingElseHasStartsNoGame()
+    {
+        var shared = _controller.LaunchSession;
+        Assert.True(shared.TryHold(SessionUser.FirstTry));
+        Assert.False(_controller.CanLaunch);
+        await LaunchAsync();
+        Assert.Empty(_dock.Calls);
+        Assert.Empty(_prefixes.Installed);
+
+        shared.Release(SessionUser.FirstTry);
+        Assert.True(_controller.CanLaunch);
+        shared.MarkUsed(SessionUser.FirstTry);
+        Assert.True(_controller.SessionUsed);
+        Assert.False(_controller.CanLaunch);
+    }
+
+    [Fact]
+    public async Task AGameThatIsRefusedGivesTheSessionBackAndOneThatRunsKeepsIt()
+    {
+        _dock.Client = DockClientOutcome.Failed;
+        await LaunchAsync();
+        Assert.Null(_controller.LaunchSession.Holder);
+
+        _dock.Client = DockClientOutcome.Ready;
+        await LaunchAsync();
+        Assert.Equal((SessionUser.Game, true), (_controller.LaunchSession.Holder, _controller.LaunchSession.IsUsed));
+        Assert.False(_controller.LaunchSession.TryHold(SessionUser.Console));
+    }
+
+    // A second launch must not meet the lease of the first, so the flow is busy until it has ended.
+    [Fact]
+    public async Task TheFlowStaysBusyUntilTheLeaseOfARefusedLaunchHasEnded()
+    {
+        _session.StartFailure = "InvalidArgument";
+        _dock.LeaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var launch = LaunchAsync();
+        Assert.False(launch.IsCompleted);
+        Assert.False(_controller.CanLaunch);
+        _dock.LeaseGate.SetResult();
+        await launch;
+
+        Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
+        Assert.True(_controller.CanLaunch);
+        _session.StartFailure = null;
+        await LaunchAsync();
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+    }
+
+    [Fact]
+    public async Task ADockHostThatCannotBeLaunchedStopsTheSession()
+    {
+        _session.LaunchFailure = "SystemFailure";
+
+        await LaunchAsync();
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal(DockTexts.Fault, _controller.Message);
+        Assert.Contains("Stop", _session.Calls);
+        ClearedOnce();
+    }
+
+    [Theory]
+    [InlineData("CreateDrive", DockTexts.DriveNotMade)]
+    [InlineData("SignOff", DockTexts.SignOffFailed)]
+    [InlineData("HandOver", DockTexts.TokenNotHandedOver)]
+    public async Task AStepThatFailsLeavesTheSessionUnusedAndNothingBehind(string step, string message)
+    {
+        _dock.Failures[step] = new IOException("C:/private/path");
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
+        Assert.Equal(message, _controller.Message);
+        NothingStarted();
+        ClearedOnce();
+        Assert.All(_workspace.Log.Lines, line => Assert.DoesNotContain("private", line.Message, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(DockTokenHandover.NothingSaved, GameLaunchPhase.Refused, DockTexts.NotSignedIn)]
+    [InlineData(DockTokenHandover.NoChannel, GameLaunchPhase.Failed, DockTexts.TokenNotHandedOver)]
+    [InlineData(DockTokenHandover.Failed, GameLaunchPhase.Failed, DockTexts.TokenNotHandedOver)]
+    public async Task ATokenThatIsNotHandedOverStartsNoSession(DockTokenHandover handover, GameLaunchPhase phase, string message)
+    {
+        _dock.Handover = handover;
+
+        await LaunchAsync();
+
+        Assert.Equal(phase, _controller.Phase);
+        Assert.Equal(message, _controller.Message);
+        NothingStarted();
+        ClearedOnce();
+    }
+
+    [Theory]
+    [InlineData("Client")]
+    [InlineData("CreateDrive")]
+    [InlineData("SignOff")]
+    [InlineData("HandOver")]
+    public async Task ACancellationAtAnyStepLeavesNothingBehind(string step)
+    {
+        using var stop = new CancellationTokenSource();
+        _dock.During[step] = stop.Cancel;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _controller.LaunchAsync(TestEntries.SteamId, stop.Token));
+
+        Assert.Equal(GameLaunchPhase.Idle, _controller.Phase);
+        NothingStarted();
+        Assert.False(_dock.LeaseActive);
+        Assert.False(_dock.HostHasToken);
+        Assert.False(_dock.HasDrive);
+    }
+
+    // A fault in one step of the way out must not keep the others from running.
+    [Theory]
+    [InlineData("ClearToken")]
+    [InlineData("RemoveDrive")]
+    [InlineData("EndLease")]
+    public async Task AWayOutGoesOnWhenOneOfItsStepsThrows(string step)
+    {
+        await LaunchAsync();
+        _dock.Calls.Clear();
+        _dock.Failures[step] = new InvalidOperationException("The test fails the call.");
+
+        End(exit: 72);
+        _dispatcher.RunPending();
+
+        Assert.Equal(["CleanCache", "ClearToken", "RemoveDrive", "EndLease"], _dock.Calls);
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal(DockTexts.DescribeExit(72), _controller.Message);
+    }
+
+    [Fact]
+    public async Task ACacheCleanupThatFailsDoesNotStopTheLaunch()
+    {
+        _valveCache.Failure = new IOException("The test fails the call.");
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+    }
+
+    [Fact]
+    public async Task AClientThatCannotBePreparedStartsNothing()
+    {
+        _dock.Client = DockClientOutcome.Failed;
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
+        Assert.Equal(DockTexts.ClientNotPrepared, _controller.Message);
+        Assert.Equal(["RemoveDrive", "Client"], _dock.Calls);
+        NothingStarted();
+        Assert.True(File.Exists(_dock.PackagePath));
+    }
+
+    [Theory]
+    [InlineData(DockClientOutcome.PackageMissing, DockTexts.PackageMissing)]
+    [InlineData(DockClientOutcome.ContentNotSupported, DockTexts.ContentNotSupported)]
+    public async Task PackagesThatAreGoneOrOfNoUseHaveTheirOwnMessage(DockClientOutcome outcome, string message)
+    {
+        _dock.Client = outcome;
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+        Assert.Equal(message, _controller.Message);
+        NothingStarted();
+    }
+
+    // The package that does not match goes, so that the title page offers it again.
+    [Fact]
+    public async Task APackageThatDoesNotMatchIsDiscarded()
+    {
+        await File.WriteAllTextAsync(_dock.PackagePath, "damaged", Token);
+        _dock.Client = DockClientOutcome.PackagesUnusable;
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+        Assert.Equal(DockTexts.PackagesNotSupported, _controller.Message);
+        Assert.False(File.Exists(_dock.PackagePath));
+        NothingStarted();
+    }
+
+    [Theory]
+    [InlineData(TitleArchitecture.X86, true, DockTexts.ThirtyBitSteam)]
+    [InlineData(TitleArchitecture.X86, false, DockTexts.ThirtyBit)]
+    public async Task AThirtyTwoBitTitleIsRefusedFirst(TitleArchitecture architecture, bool steamApi, string message)
+    {
+        _dock.Tokens.SignIn = null;
+        Prepare(SteamLaunchVerdict.Dock, architecture, steamApi);
+
+        await LaunchAsync();
+
+        RefusedUntouched(message);
+    }
+
+    [Fact]
+    public async Task AnUnknownArchitectureGoesOn()
+    {
+        Prepare(SteamLaunchVerdict.Dock, architecture: null);
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+    }
+
+    [Fact]
+    public async Task WithoutASignInTheLaunchIsRefused()
+    {
+        _dock.Tokens.SignIn = null;
+
+        await LaunchAsync();
+
+        RefusedUntouched("Sign in to Steam to play this game.");
+    }
+
+    [Fact]
+    public async Task MissingPackagesAreOfferedAndNeverFetchedByALaunch()
+    {
+        File.Delete(_dock.PackagePath);
+
+        await LaunchAsync();
+
+        RefusedUntouched(DockTexts.Offer(FakeDock.PackageSize));
+        Assert.Empty(_dock.Requests);
+    }
+
+    // What ships today: the pin table is empty.
+    [Fact]
+    public async Task WithoutAPinnedBuildADockTitleIsNotSupportedYet()
+    {
+        var dock = new FakeDock(_folder.Path, _dispatcher, _workspace.Log, pinned: false);
+        dock.Tokens.SignIn = null;
+        var controller = Controller(dock.Services);
+
+        await controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        Assert.Equal(GameLaunchPhase.Refused, controller.Phase);
+        Assert.Equal(
+            "This game needs Steam's own software to run, and this version of Paneport does not support it yet.",
+            controller.Message);
+        Assert.Empty(dock.Calls);
+        Assert.Empty(dock.Tokens.Calls);
+        NothingStarted();
+    }
+
+    [Fact]
+    public async Task ABuildWithoutTheDockHostRefuses()
+    {
+        File.Delete(Path.Combine(_dock.Services.HostFolder, "dockhost.exe"));
+
+        await LaunchAsync();
+
+        RefusedUntouched(DockTexts.Fault);
+    }
+
+    [Fact]
+    public async Task WithoutJitNothingOfTheDockPathIsTouched()
+    {
+        _host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.NeedsJit, _controller.Phase);
+        Assert.Empty(_dock.Calls);
+        NothingStarted();
+    }
+
+    // The session's start publishes every drive letter, so an old one goes before a Direct game too.
+    [Fact]
+    public async Task ADirectGameStartsOnlyOnceAnOldDriveIsGone()
+    {
+        Prepare(SteamLaunchVerdict.Direct);
+        _dock.Removes = false;
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
+        Assert.Equal(DockTexts.DriveNotRemoved, _controller.Message);
+        NothingStarted();
+
+        _dock.Removes = true;
+        _dock.Calls.Clear();
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(["RemoveDrive"], _dock.Calls);
+        Assert.True(_session.Config!.CapturesOutput);
+
+        // A Direct game still ends with its own program.
+        Exit(Host, 0);
+        _dispatcher.RunPending();
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The game ended.", _controller.Message);
+        Assert.False(_dock.LeaseActive);
+    }
+
+    [Fact]
+    public async Task ALaunchStopsADownloadOfThePackages()
+    {
+        File.Delete(_dock.PackagePath);
+        _dock.PackageGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var download = _dock.Services.Download.StartAsync();
+        Assert.True(_dock.Services.Download.IsRunning);
+        Prepare(SteamLaunchVerdict.Direct);
+
+        await LaunchAsync();
+        await download.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.False(_dock.Services.Download.IsRunning);
+        Assert.Equal(DockTexts.DownloadStoppedForGame, _dock.Services.Download.Note);
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+    }
+
+    private Task LaunchAsync() => _controller.LaunchAsync(TestEntries.SteamId, Token);
+
+    private void StartTitle() =>
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, Title, FakeDock.TitleAddress));
+
+    private void Exit(ulong process, long code) => _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, code, process, 0));
+
+    private void EndSession() => _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+
+    // The Dock host's exit always comes before the end of the session.
+    private void End(long exit)
+    {
+        Exit(Host, exit);
+        EndSession();
+    }
+
+    private void NothingStarted()
+    {
+        Assert.DoesNotContain("Start", _session.Calls);
+        Assert.False(_controller.SessionUsed);
+        Assert.True(_controller.CanLaunch);
+    }
+
+    private void RefusedUntouched(string message)
+    {
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+        Assert.Equal(message, _controller.Message);
+        Assert.Empty(_dock.Calls);
+        Assert.Empty(_prefixes.Installed);
+        NothingStarted();
+    }
+
+    private void ClearedOnce()
+    {
+        Assert.Single(_dock.Calls, call => call == "ClearToken");
+        Assert.Equal(_dock.Calls.Count(call => call == "SignOff") - (_dock.Failures.ContainsKey("SignOff") ? 1 : 0), _dock.Calls.Count(call => call == "EndLease"));
+        Assert.False(_dock.LeaseActive);
+        Assert.False(_dock.HostHasToken);
+        Assert.False(_dock.HasDrive);
+    }
+
+    private GameSessionController Controller(DockServices dock) => new(
+        _workspace.Compat,
+        _workspace.Importer,
+        _host,
+        new JitFlow(_host, new FakeUrlOpener(), VerifiedIosBuilds.Empty, "test.paneport", 1, TimeProvider.System, _workspace.Log),
+        _prefixes,
+        _session,
+        _session,
+        new FakeSettingsStore(),
+        Path.Combine(_workspace.Root, "shader-caches"),
+        _dispatcher,
+        TimeProvider.System,
+        _workspace.Log,
+        _steam,
+        _valveCache,
+        dock);
+
+    // What the Steam side of the launch answers.
+    private void Prepare(
+        SteamLaunchVerdict verdict, TitleArchitecture? architecture = TitleArchitecture.X64, bool steamApi = true)
+    {
+        var folder = Path.Combine(_folder.Path, "common", "Orchard");
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "game.exe"), [0x4D, 0x5A]);
+        var bundled = TestEntries.Steam() with
+        {
+            Executable = new ExecutableSpec { Path = "game.exe" },
+            Architecture = architecture,
+            Drm = new DrmClassification { Ceg = CegStatus.No },
+        };
+        var device = TestEntries.Steam() with
+        {
+            Drm = new DrmClassification { SteamApi = steamApi, SteamStub = false, SteamAppIdFile = false },
+        };
+        var title = new CompatTitle(
+            TitleEntryResult.Loaded(bundled),
+            TitleEntryResult.Loaded(device),
+            CompatPrecedence.Merge(TestEntries.SteamId, bundled, device));
+        _steam.Preparation = new SteamLaunchPreparation(
+            new SteamLaunchDecision(verdict, verdict == SteamLaunchVerdict.Direct ? [] : [SteamLaunchReason.NeedsDockPath]),
+            title,
+            new SteamInstall(TestEntries.SteamAppId, folder, "content") { BuildId = 9876 });
+    }
+}

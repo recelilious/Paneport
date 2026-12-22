@@ -48,6 +48,26 @@ public sealed class SessionConfigCaseTests
         Assert.Equal(expected, File.ReadAllLines(Runtime("expected", harness.GetProperty("expected").GetString()!)));
     }
 
+    // The case input_game_xinput puts a foreign xinput1_3.dll beside its program and shows that Wine
+    // loads its own, which holds for a game only with the load order that the app sets.
+    [Fact]
+    public void TheForeignXInputCaseHasTheAppsLoadOrder()
+    {
+        var settings = CompatPrecedence.Merge(
+            TitleId.Local("session-config"),
+            null,
+            TitleEntryJson.Read(
+                File.ReadAllBytes(Runtime("fixtures", "local-session-config.json")),
+                CompatLayer.Device,
+                TitleId.Local("session-config")).Entry);
+        var (config, _) = GameSessionConfig.Create(settings, Folder, "de-DE", "/caches", 120, ScreenPixels.Unknown);
+        using var document = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "input_game_xinput.json")));
+
+        var variable = Assert.Single(document.RootElement.GetProperty("environment").EnumerateObject());
+        Assert.Contains(KeyValuePair.Create(variable.Name, variable.Value.GetString()!), config!.Environment);
+        Assert.Equal("WINEDLLOVERRIDES", variable.Name);
+    }
+
     private static string Runtime(params string[] parts) =>
         CompatTestFiles.Repository(["tests", "runtime", .. parts]);
 }

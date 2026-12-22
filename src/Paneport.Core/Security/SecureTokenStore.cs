@@ -16,7 +16,9 @@ namespace Paneport.Core.Security;
 /// An item that cannot be read as a sign-in of a known version is reported and removed, so the
 /// user signs in again. No log line holds the account name, the token or the item's bytes; a
 /// failure is logged with its exception's type only. The bytes of an item are zeroed as soon as they
-/// were read or stored; the token's strings cannot be.
+/// were read or stored; the token's strings cannot be. So the store remembers whether this run of the app
+/// ever had a secret of a sign-in, for the first try of the Dock host, which needs a process without one
+/// (C-0007 section 6; <c>docs/design/dock-host.md</c> section 10).
 /// </remarks>
 public sealed class SecureTokenStore : ITokenStore
 {
@@ -27,6 +29,9 @@ public sealed class SecureTokenStore : ITokenStore
 
     private readonly ISecureItemStore _items;
     private readonly ILog _log;
+    private readonly Lock _lock = new();
+    private bool _hadSecret;
+    private bool _heldBack;
 
     /// <summary>Creates the store.</summary>
     /// <param name="items">The secure item store.</param>
@@ -40,6 +45,58 @@ public sealed class SecureTokenStore : ITokenStore
     }
 
     /// <inheritdoc />
+    public event EventHandler? AllowsSignInsChanged;
+
+    /// <summary>
+    /// Gets whether a token or a password of a sign-in may have been in the memory of this run of the app: an
+    /// item was read or written, a password was typed, or a sign-in began. It never becomes false again, because the strings stay
+    /// in memory after a sign-out.
+    /// </summary>
+    public bool HadSecret
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _hadSecret;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public bool AllowsSignIns
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return !_heldBack;
+            }
+        }
+    }
+
+    /// <summary>Makes <see cref="TryBeginSignIn"/> refuse, until <see cref="AllowSignIns"/>.</summary>
+    public void HoldSignInsBack() => SetHeldBack(true);
+
+    /// <summary>Lets sign-ins start again.</summary>
+    public void AllowSignIns() => SetHeldBack(false);
+
+    /// <inheritdoc />
+    public bool TryBeginSignIn()
+    {
+        lock (_lock)
+        {
+            if (_heldBack)
+            {
+                return false;
+            }
+
+            _hadSecret = true;
+            return true;
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<SavedSignIn?> ReadAsync(CancellationToken cancellationToken)
     {
         var bytes = await _items.ReadAsync(ItemKey, cancellationToken).ConfigureAwait(false);
@@ -48,6 +105,8 @@ public sealed class SecureTokenStore : ITokenStore
             return null;
         }
 
+        // Also for an item that turns out to be damaged: it may hold a token all the same.
+        NoteSecret();
         try
         {
             if (Parse(bytes) is { } signIn)
@@ -69,6 +128,7 @@ public sealed class SecureTokenStore : ITokenStore
     public async Task WriteAsync(SavedSignIn signIn, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(signIn);
+        NoteSecret();
         var item = new SignInItem
         {
             Version = SignInItem.CurrentVersion,
@@ -88,6 +148,29 @@ public sealed class SecureTokenStore : ITokenStore
 
     /// <inheritdoc />
     public Task DeleteAsync(CancellationToken cancellationToken) => _items.DeleteAsync(ItemKey, cancellationToken);
+
+    private void SetHeldBack(bool heldBack)
+    {
+        lock (_lock)
+        {
+            if (_heldBack == heldBack)
+            {
+                return;
+            }
+
+            _heldBack = heldBack;
+        }
+
+        AllowsSignInsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void NoteSecret()
+    {
+        lock (_lock)
+        {
+            _hadSecret = true;
+        }
+    }
 
     // The sign-in in an item's bytes, or null when they hold no sign-in of a known version.
     private static SavedSignIn? Parse(byte[] bytes)

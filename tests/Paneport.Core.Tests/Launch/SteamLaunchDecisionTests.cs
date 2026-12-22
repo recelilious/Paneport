@@ -565,7 +565,7 @@ public sealed class SteamLaunchDecisionTests
         }
 
         Assert.Equal(texts.Count, texts.Distinct().Count());
-        Assert.Equal("Needs the Dock path, which is not available yet.", SteamLaunchDecision.TextOf(Reason.NeedsDockPath));
+        Assert.Equal("The game needs Steam's own software to run.", SteamLaunchDecision.TextOf(Reason.NeedsDockPath));
         Assert.Equal(
             "The Steam API could not be ruled out: a file could not be read, a link was not followed, or a program's imports could not be followed.",
             SteamLaunchDecision.TextOf(Reason.SteamApiNotRuledOut));

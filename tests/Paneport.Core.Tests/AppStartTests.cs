@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Logging;
+using Paneport.Core.Tests.Library;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -97,6 +98,52 @@ public sealed class AppStartTests
         Assert.Equal(LogLevel.Warning, line.Level);
         Assert.Contains(nameof(InvalidOperationException), line.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("private", line.Message, StringComparison.Ordinal);
+    }
+
+    // docs/design/dock-host.md section 4.4: the drive that a killed Dock session left goes before the shell,
+    // after Valve's cached state.
+    [Fact]
+    public void TheLibraryDriveOfAKilledSessionGoesOnceBeforeTheShellStarts()
+    {
+        using var folder = new Compat.TemporaryFolder();
+        var fakes = new FakeServices();
+        var shell = new ShellViewModel(fakes.ToAppServices());
+        var cleaner = new FakeValveClientCacheCleaner();
+        var dock = new FakeDock(folder.Path, new FakeUiDispatcher(), new RecordingLog());
+        var timers = new List<FakeTimer>();
+        var ready = false;
+        dock.During["RemoveAll"] = () => ready = cleaner.Calls.Count == 1 && timers.Count == 0 && shell.StartCommand.ExecutionTask is null;
+        var start = new AppStart(
+            shell, fakes.Memory, (tick, interval) => Add(timers, new FakeTimer(tick, interval)), cleaner, dockDrive: dock);
+
+        start.TryStart();
+        start.TryStart();
+
+        Assert.Equal(["RemoveAll"], dock.Calls);
+        Assert.True(ready);
+    }
+
+    [Fact]
+    public async Task TheStartDeletesWhatAnInterruptedImportLeft()
+    {
+        using var workspace = new ImportWorkspace();
+        workspace.LeaveInterruptedCopy("lantern");
+        var fakes = new FakeServices();
+        var start = new AppStart(
+            new ShellViewModel(fakes.ToAppServices()),
+            fakes.Memory,
+            (tick, interval) => new FakeTimer(tick, interval),
+            importer: workspace.Importer);
+
+        start.TryStart();
+
+        // The sweep runs on a worker thread, and the start does not wait for it.
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (workspace.Staging().Length > 0)
+        {
+            Assert.True(DateTime.UtcNow < until, "The leftover was not deleted in time.");
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
     }
 
     private static FakeTimer Add(List<FakeTimer> timers, FakeTimer timer)

@@ -48,7 +48,19 @@ public sealed class ImportedLibrary : ILibraryService
                 continue;
             }
 
+            // The first list of a run can come before the sweep, or beside it. The sweep deletes the
+            // entry before the staging folder, so an entry whose folder is gone is looked up afterwards.
+            if (_importer.IsUnfinishedCopy(id))
+            {
+                continue;
+            }
+
             var title = await _compat.LoadAsync(id, cancellationToken).ConfigureAwait(false);
+            if (title.Device.Status == TitleEntryStatus.Missing)
+            {
+                continue;
+            }
+
             var installed = Directory.Exists(_importer.InstallFolderOf(id));
             var direct = title.Effective.Launch == LaunchDecision.Direct;
             titles.Add(new Title(

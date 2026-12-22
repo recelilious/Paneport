@@ -11,6 +11,22 @@ internal sealed class InMemoryTokenStore : ITokenStore
 {
     private SavedSignIn? _signIn;
 
+    // Nothing in the desktop head holds sign-ins back.
+    public event EventHandler? AllowsSignInsChanged
+    {
+        add
+        {
+        }
+
+        remove
+        {
+        }
+    }
+
+    public bool AllowsSignIns => true;
+
+    public bool TryBeginSignIn() => true;
+
     public Task<SavedSignIn?> ReadAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

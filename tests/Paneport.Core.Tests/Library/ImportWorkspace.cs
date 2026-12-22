@@ -28,13 +28,16 @@ internal sealed class ImportWorkspace : IDisposable
         Storage.Run();
         Device = new DeviceLayerStore(Storage.PathOf(StorageLayout.Compat));
         Compat = new CompatDatabase(new BundledSnapshot(_bundledFolder), Device);
-        Importer = new GameImporter(Root, Storage, Compat, _ => FreeBytes, Log);
+        Importer = new GameImporter(Root, Storage, Compat, _ => FreeSpace?.Invoke() ?? FreeBytes, Log, Hold);
         Library = new ImportedLibrary(Compat, Importer, Log);
     }
 
     public string Root { get; }
 
     public RecordingLog Log { get; } = new();
+
+    // The hold that the importer takes for a copy.
+    public RecordingHold Hold { get; } = new();
 
     public FakeBackupMarks Marks { get; } = new();
 
@@ -52,6 +55,9 @@ internal sealed class ImportWorkspace : IDisposable
     public ImportedLibrary Library { get; }
 
     public long? FreeBytes { get; set; } = long.MaxValue / 2;
+
+    // What the volume says at the time of a look, in place of FreeBytes.
+    public Func<long>? FreeSpace { get; set; }
 
     // How often the library folder was marked as excluded from backup.
     public int LibraryMarks =>
@@ -84,10 +90,23 @@ internal sealed class ImportWorkspace : IDisposable
     // A folder of synthetic files outside the container, as the document picker gives one.
     public string Outside(string name, string kind) => Write(Path.Combine(_folder.Path, "outside", name), kind);
 
+    // What a copy leaves when the app ends in the middle of it: its staging folder with some files.
+    public string LeaveInterruptedCopy(string slug) =>
+        Write(Path.Combine(Storage.PathOf(StorageLayout.Library), ".staging-local-" + slug), "clean");
+
     public async Task<TitleId> ImportAsync(string name, string kind)
     {
         var candidate = await Importer.InspectAsync(InImport(name, kind), CancellationToken.None);
         return await Importer.ImportAsync(candidate, SyntheticFolder.MainProgram, name, null, CancellationToken.None);
+    }
+
+    // Adds a second clean program to an imported title, a 32-bit one, as a game's own launcher can be.
+    public string AddProgram(TitleId id, string relative)
+    {
+        var file = Path.Combine(Importer.InstallFolderOf(id), relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, new SyntheticImage { Machine = 0x014C }.Build());
+        return file;
     }
 
     public async Task<LaunchDecision> DecisionAsync(TitleId id) =>
@@ -105,6 +124,23 @@ internal sealed class ImportWorkspace : IDisposable
         Importer.Dispose();
         Device.Dispose();
         _folder.Dispose();
+    }
+
+    // Counts how often a copy took its hold and how many holds are taken now.
+    internal sealed class RecordingHold : ICopyHold, IDisposable
+    {
+        public int Taken { get; private set; }
+
+        public int Held { get; private set; }
+
+        public IDisposable Begin()
+        {
+            Taken++;
+            Held++;
+            return this;
+        }
+
+        public void Dispose() => Held--;
     }
 
     private string[] Folders(string pattern) =>

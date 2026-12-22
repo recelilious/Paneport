@@ -128,6 +128,10 @@ Back to the [development plan](../development-plan.md).
   - **Joined by meaning.** The size of the screen, which MetalFX needs since S8.4.1, goes into a Dock launch too.
   - **Verification.** Core tests over zip files made in the tests. The wiring in the iOS head and in the test flavor compiles only in CI.
   - **Not yet verified on device.** Everything.
+- **2026-12-22 (UTC), branch `feat/s8-0-1-dock-launch`: S8.0.1, the review's findings.**
+  - **Done.** A password counts from its first character, also when it is never sent, and the password boxes are off while a try runs. Once a session has started, no fault and no cancellation leaves it running without a stop, in the try and in the launch flow. The games, the first try and the Console page share one `LaunchSession`. A package that is gone, one that does not match, and pinned content that this version cannot use have a message each. The redactor finds Steam IDs beside an underscore.
+  - **Found.** `ClientCandidateTests.ACandidateGivesTheValuesThatItsPinsNeed` failed now and then because the test's zip files held the present time. They hold a fixed one now.
+  - **Not verified.** The device flavor's wiring compiles only in CI, and nothing here ran on a device.
 
 ## M8.1 Multiple pseudo-processes
 

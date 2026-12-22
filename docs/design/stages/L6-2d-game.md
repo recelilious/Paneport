@@ -1048,3 +1048,20 @@ Out:
   - **Left.**
     - The fast-forward of the fork's `paneport/integration` branch to `5689fac3`, which recelilious decides once this pull request has merged ([forks.md](../forks.md)).
     - recelilious's questions: the scan of `read_directory_data_readdir` for a no-wildcard `FindFirstFileW`, the test switch in the product's library, the 8 MiB budget, the handshake mode, and a limit for `create_us`.
+
+- **2026-12-22 (UTC), branch `test/generated-code-program` ([#206](https://github.com/recelilious/Paneport/pull/206)), and the branches `paneport/L6` of the Wine and FEX forks: code that a game generates at run time.** No row of the status table changes: the work is the groundwork under every title that brings its own JIT compiler.
+  - **Plan edit.** None.
+  - **Done.**
+    - `jit.exe`, 16 checks of code that a program writes, patches and faults in ([tests/win32/README.md](../../../tests/win32/README.md#the-jit-program)), and the cases `jit` and `jit_multiblock_off`. A check that hangs costs 75 s and its own line, and the next check runs.
+    - Wine: the watch of translated code by the pages of the host, and no failure when macOS refuses writable and executable memory outside the pool ([runtime-macos-harness.md](../runtime-macos-harness.md) section 2.1).
+    - FEX: the tracker on that watch, no endless loop at an execute fault, the right address in it, a suspension check in loops of conditional jumps, and two repairs of the code that checks itself (section 3.1 of the same document).
+    - Appendix A.2 of [pseudo-processes.md](../pseudo-processes.md) has the two new variables of `ntdll.so`.
+  - **Found.** The program's first run, [50878023229](https://github.com/recelilious/Paneport/actions/runs/50878023229), failed 14 of the 16 checks in single mode or in pool mode, or did not reach them. Read from the forks' sources, they have five causes:
+    - A store into code that has run stayed unseen without a flush, a defect of the runtime: FEX took the write permission from 4 KB, and the host gives permissions to 16 KB.
+    - An instruction that runs into a page that is not executable never ended, a defect of FEX: its own report of the execute fault looked like a write to code.
+    - The same fault named the start of the instruction, and Windows names the first byte that could not be fetched, a defect of FEX.
+    - `SuspendThread` with `GetThreadContext` waited without end for a thread in a compiled loop, a defect of FEX: such a loop never came to a check.
+    - `VirtualAlloc` and `VirtualProtect` failed with error 5 for writable and executable memory, a limit of the harness's single mode, which has no pool.
+    - The review of the fork changes found two more, both in FEX's code that checks itself, which no run had reached: a thread that waited for its own lock, and spill slots left on the stack. The rounds of three checks went from 1,000 to 3,000, past the 1,024 trapped writes after which FEX changes to that code.
+  - **Verified.** In run [51000654530](https://github.com/recelilious/Paneport/actions/runs/51000654530) `jit` and `jit_multiblock_off` passed in single and in pool mode, with no check skipped: `jit` in 1.3 s and 1.2 s, three runs of `jit_multiblock_off` in 3.9 s in each mode. The other cases passed too, and their times together were within 2 % of a run with the old pins, 1,359 s against 1,332 s. That says nothing about the check in loops: the cases of `checksum.exe` take less than half a second, too short to show it. Not yet run on the iPhone.
+  - **Decided under the delegation of 2026-12-22.** No new option: a title for which the watch is too slow can set FEX's `SMCChecks`, once a title needs it and the allow-list of the entries takes it.

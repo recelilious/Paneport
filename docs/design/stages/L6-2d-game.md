@@ -51,7 +51,7 @@ Back to the [development plan](../development-plan.md).
 | S6.6.1 | Case-insensitive file lookup cache | Small | Done | [#196](https://github.com/recelilious/Paneport/pull/196) | 2026-12-21 |
 | S6.6.2 | Per-title translator options | Small | Done | [#138](https://github.com/recelilious/Paneport/pull/138) | 2026-12-17 |
 | S6.6.3 | Graphics settings from the entry | Small | Done | [#138](https://github.com/recelilious/Paneport/pull/138), [#141](https://github.com/recelilious/Paneport/pull/141) | 2026-12-17 |
-| S6.6.4 | Thread quality of service | Small | Done | [#138](https://github.com/recelilious/Paneport/pull/138), PRLINK | 2026-12-22 |
+| S6.6.4 | Thread quality of service | Small | Done | [#138](https://github.com/recelilious/Paneport/pull/138), [#221](https://github.com/recelilious/Paneport/pull/221) | 2026-12-22 |
 | S6.6.5 | Test title's compatibility entry | Small | Planned | | |
 | S6.6.6 | On-screen layout field | Small | Done | [#134](https://github.com/recelilious/Paneport/pull/134) | 2026-12-17 |
 
@@ -1065,7 +1065,7 @@ Out:
     - The review of the fork changes found two more, both in FEX's code that checks itself, which no run had reached: a thread that waited for its own lock, and spill slots left on the stack. The rounds of three checks went from 1,000 to 3,000, past the 1,024 trapped writes after which FEX changes to that code.
   - **Verified.** In run [51000654530](https://github.com/recelilious/Paneport/actions/runs/51000654530) `jit` and `jit_multiblock_off` passed in single and in pool mode, with no check skipped: `jit` in 1.3 s and 1.2 s, three runs of `jit_multiblock_off` in 3.9 s in each mode. The other cases passed too, and their times together were within 2 % of a run with the old pins, 1,359 s against 1,332 s. That says nothing about the check in loops: the cases of `checksum.exe` take less than half a second, too short to show it. Not yet run on the iPhone.
   - **Decided under the delegation of 2026-12-22.** No new option: a title for which the watch is too slow can set FEX's `SMCChecks`, once a title needs it and the allow-list of the entries takes it.
-- **2026-12-22 (UTC), branch `feat/s6-6-4-thread-priorities` (PRLINK), and the branch `paneport/S6.6.4` of the Wine fork: the fork part of S6.6.4.** S6.6.4 becomes Done with the merge, as far as it goes without a device.
+- **2026-12-22 (UTC), branch `feat/s6-6-4-thread-priorities` ([#221](https://github.com/recelilious/Paneport/pull/221)), and the branch `paneport/S6.6.4` of the Wine fork: the fork part of S6.6.4.** S6.6.4 becomes Done with the merge, as far as it goes without a device.
   - **Plan edit.** None.
   - **Found.** The class that the host gives a guest thread did not last. In single-process mode the wineserver holds the task's port, so it set its Mach policies on every guest thread when the thread registered, right after the host had given the class, and any policy that is set on a thread takes its class away. The checks of #138 could not see it, since the host's call had worked.
   - **Done.**

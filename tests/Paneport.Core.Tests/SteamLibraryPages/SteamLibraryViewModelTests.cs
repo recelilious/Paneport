@@ -80,6 +80,9 @@ public sealed class SteamLibraryViewModelTests
         fixture.Publish(new SteamLibraryState([], []) { SyncProblem = "Steam did not answer." });
         Assert.Equal(string.Empty, page.EmptyText);
 
+        fixture.Publish(SteamSamples.State([]) with { SyncGap = LibraryTexts.NotFetched(3) });
+        Assert.Equal(string.Empty, page.EmptyText);
+
         fixture.Publish(SteamSamples.State([]));
         Assert.Equal("Your Steam library has no games that Paneport lists.", page.EmptyText);
     }
@@ -105,6 +108,20 @@ public sealed class SteamLibraryViewModelTests
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
 
         Assert.Equal("Steam did not answer. The list may be out of date.", page.SteamLine);
+        Assert.True(page.CanRefresh);
+    }
+
+    [Fact]
+    public async Task ASyncThatCouldNotFetchEveryAppShowsItsAgeAndWhatIsMissing()
+    {
+        var fixture = new SteamPageFixture();
+        fixture.SignedIn();
+        fixture.Library.Publish(SteamSamples.State([s_lantern]) with { SyncGap = LibraryTexts.NotFetched(2) });
+        var page = await fixture.ShowAsync(fixture.NewLibraryPage());
+
+        Assert.Equal(
+            "Updated 5 minutes ago. Steam's information for 2 apps could not be fetched, so games may be missing or out of date.",
+            page.SteamLine);
         Assert.True(page.CanRefresh);
     }
 

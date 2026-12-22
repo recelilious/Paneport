@@ -33,8 +33,8 @@ i686."
 target=$1
 # What the headers of a program must say of its target, and the image base of the two loader
 # programs (S7.3.1). loader_base is the linker's default for the target, 0x140000000 for 64-bit
-# programs and 0x400000 for 32-bit ones; loader_report_fixed.exe names it on the link, so that a
-# change of the default cannot move the fixed-base image.
+# programs and 0x400000 for 32-bit ones; loader_report_fixed.exe and fixed_hold.exe (S8.1.7) name
+# it on the link, so that a change of the default cannot move the fixed-base image.
 case "$target" in
     x86_64)
         expected_machine=IMAGE_FILE_MACHINE_AMD64
@@ -254,14 +254,15 @@ for source in "${programs[@]}"; do
         tone) program_libraries=(-lole32) ;;
         smoke) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -lole32) ;;
     esac
-    # The two loader programs (S7.3.1) are linked with options of their own, and every other
-    # program with the linker's defaults. Windows moves an image that is linked to be moved, which
-    # would change the lines that loader_report.exe prints from run to run, so both turn off
-    # dynamicbase, and with it the high-entropy flag that only means something with it: the image
-    # then loads at its preferred base, as in Wine. loader_report_fixed.exe has no relocations at
-    # all (--disable-reloc-section, lld's /fixed), which sets IMAGE_FILE_RELOCS_STRIPPED in the
-    # file header, and names its base. An i686 loader program is also linked large address
-    # aware (--large-address-aware, IMAGE_FILE_LARGE_ADDRESS_AWARE), so that it may use the
+    # The two loader programs (S7.3.1) and fixed_hold.exe (S8.1.7) are linked with options of their
+    # own, and every other program with the linker's defaults. Windows moves an image that is linked
+    # to be moved, which would change the lines that loader_report.exe prints from run to run, so
+    # the two loader programs turn off dynamicbase, and with it the high-entropy flag that only
+    # means something with it: the image then loads at its preferred base, as in Wine.
+    # loader_report_fixed.exe and fixed_hold.exe have no relocations at all
+    # (--disable-reloc-section, lld's /fixed), which sets IMAGE_FILE_RELOCS_STRIPPED in the file
+    # header, and name their base. An i686 loader program or fixed_hold.exe is also linked large
+    # address aware (--large-address-aware, IMAGE_FILE_LARGE_ADDRESS_AWARE), so that it may use the
     # memory above 2 GiB; x86-64 images are marked that way by default.
     kind=ordinary
     program_ldflags=()
@@ -270,7 +271,7 @@ for source in "${programs[@]}"; do
             kind=relocatable
             program_ldflags=(-Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va)
             ;;
-        loader_report_fixed)
+        loader_report_fixed | fixed_hold)
             kind=fixed
             program_ldflags=(-Wl,--disable-reloc-section -Wl,--disable-dynamicbase
                 -Wl,--disable-high-entropy-va "-Wl,--image-base=$loader_base")

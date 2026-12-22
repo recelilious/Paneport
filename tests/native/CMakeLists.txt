@@ -224,7 +224,7 @@ paneport_native_test(test_session CASES
     session_sets_the_shader_cache session_turns_the_shader_cache_off
     session_takes_the_older_struct session_replaces_shader_variables
     session_drops_the_callers_shader_variables session_refuses_a_bad_shader_cache_folder
-    install_layout_names_no_folder
+    install_layout_names_no_folder architecture_reaches_the_runtime
     framework_layout_names_the_folders runtime_folder_may_end_in_slashes
     threads_get_their_classes
     wrong_thread)

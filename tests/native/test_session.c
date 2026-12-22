@@ -1345,8 +1345,8 @@ static void configuration_checks(void) {
     config.struct_size = 4U;
     PP_CHECK_EQUAL(pp_session_start(&config), PP_E_INVALID_ARGUMENT);
     config = session_config(&fixture, NULL);
-    config.architecture = PP_ARCHITECTURE_I686;
-    PP_CHECK_EQUAL(pp_session_start(&config), PP_E_UNSUPPORTED);
+    config.architecture = 0U;
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_E_INVALID_ARGUMENT);
     config.architecture = 7U;
     PP_CHECK_EQUAL(pp_session_start(&config), PP_E_INVALID_ARGUMENT);
     config = session_config(&fixture, NULL);
@@ -1532,7 +1532,22 @@ static void install_layout_names_no_folder(void) {
     start_session(&fixture, NULL);
     char report[2048];
     fake_report(&fixture, report, sizeof report);
-    PP_CHECK(strcmp(report, "layout=0 pe=- unix=- nls=-") == 0);
+    PP_CHECK(strcmp(report, "layout=0 arch=1 pe=- unix=- nls=-") == 0);
+    stop_host();
+}
+
+// A session of 32-bit programs starts as any other, and the fork hears of the architecture.
+static void architecture_reaches_the_runtime(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    PP_CHECK_EQUAL(pp_test_jit_set_ready(1U), PP_OK);
+    pp_session_config_t config = session_config(&fixture, NULL);
+    config.architecture = PP_ARCHITECTURE_I686;
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_OK);
+    char report[2048];
+    fake_report(&fixture, report, sizeof report);
+    PP_CHECK(strcmp(report, "layout=0 arch=2 pe=- unix=- nls=-") == 0);
     stop_host();
 }
 
@@ -1547,8 +1562,9 @@ static void framework_layout_names_the_folders(void) {
     char report[2048];
     fake_report(&fixture, report, sizeof report);
     char expected[2048];
-    PP_CHECK(snprintf(expected, sizeof expected, "layout=1 pe=%s unix=%s/Frameworks nls=%s/nls",
-                      fixture.runtime, fixture.root, fixture.runtime) > 0);
+    PP_CHECK(snprintf(expected, sizeof expected,
+                      "layout=1 arch=1 pe=%s unix=%s/Frameworks nls=%s/nls", fixture.runtime,
+                      fixture.root, fixture.runtime) > 0);
     PP_CHECK(strcmp(report, expected) == 0);
     stop_host();
 }
@@ -1567,8 +1583,9 @@ static void runtime_folder_may_end_in_slashes(void) {
     char report[2048];
     fake_report(&fixture, report, sizeof report);
     char expected[2048];
-    PP_CHECK(snprintf(expected, sizeof expected, "layout=1 pe=%s unix=%s/Frameworks nls=%s/nls",
-                      fixture.runtime, fixture.root, fixture.runtime) > 0);
+    PP_CHECK(snprintf(expected, sizeof expected,
+                      "layout=1 arch=1 pe=%s unix=%s/Frameworks nls=%s/nls", fixture.runtime,
+                      fixture.root, fixture.runtime) > 0);
     PP_CHECK(strcmp(report, expected) == 0);
     stop_host();
 }
@@ -1692,6 +1709,7 @@ int main(int argc, char **argv) {
         {"session_drops_the_callers_shader_variables", session_drops_the_callers_shader_variables},
         {"session_refuses_a_bad_shader_cache_folder", session_refuses_a_bad_shader_cache_folder},
         {"install_layout_names_no_folder", install_layout_names_no_folder},
+        {"architecture_reaches_the_runtime", architecture_reaches_the_runtime},
         {"framework_layout_names_the_folders", framework_layout_names_the_folders},
         {"runtime_folder_may_end_in_slashes", runtime_folder_may_end_in_slashes},
         {"threads_get_their_classes", threads_get_their_classes},

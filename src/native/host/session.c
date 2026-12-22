@@ -1003,10 +1003,8 @@ static pp_status_t check_session_config(const pp_session_config_t *config) {
             PP_E_INVALID_ARGUMENT, "pp_session_start needs a struct_size of at least %zu, not %u.",
             offsetof(pp_session_config_t, shader_cache_folder), (unsigned)config->struct_size);
     }
-    if (config->architecture == PP_ARCHITECTURE_I686) {
-        return pp_error_set(PP_E_UNSUPPORTED, "32-bit programs do not run in this build.");
-    }
-    if (config->architecture != PP_ARCHITECTURE_X86_64) {
+    if (config->architecture != PP_ARCHITECTURE_X86_64 &&
+        config->architecture != PP_ARCHITECTURE_I686) {
         return pp_error_set(PP_E_INVALID_ARGUMENT,
                             "pp_session_start does not know architecture %u.",
                             (unsigned)config->architecture);
@@ -1139,7 +1137,8 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     build_environment(config->environment, shader_cache_folder_of(config), environment);
     const struct wine_paneport_session session = {
         .struct_size = (uint32_t)sizeof(struct wine_paneport_session),
-        .architecture = WINE_PANEPORT_ARCH_X86_64,
+        .architecture = config->architecture == PP_ARCHITECTURE_I686 ? WINE_PANEPORT_ARCH_I386
+                                                                     : WINE_PANEPORT_ARCH_X86_64,
         .prefix_folder = config->prefix_folder,
         .environment = environment,
         .address_limit = address_limit,

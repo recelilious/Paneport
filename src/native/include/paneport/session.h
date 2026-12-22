@@ -55,7 +55,10 @@ enum {
 enum {
     /** 64-bit x86 programs, translated by the FEX fork's ARM64EC module. */
     PP_ARCHITECTURE_X86_64 = 1,
-    /** 32-bit x86 programs. Refused with PP_E_UNSUPPORTED until 32-bit guests are built. */
+    /**
+     * 32-bit x86 programs, translated by the FEX fork's WoW64 module. Each gets 4 GiB of
+     * addresses at a multiple of 4 GiB, and does not start when none are free.
+     */
     PP_ARCHITECTURE_I686 = 2,
 };
 
@@ -179,10 +182,9 @@ typedef struct pp_process_state_t {
  * @return PP_OK; PP_E_NOT_INITIALIZED; PP_E_WRONG_THREAD; PP_E_JIT_NOT_READY unless the JIT
  *         state is ready; PP_E_SESSION_EXISTS when a session has already run in this process,
  *         also one whose start failed; PP_E_INVALID_ARGUMENT for a missing or malformed member,
- *         a path that is relative, too long or not a folder, a runtime folder without the
- *         runtime's library, an environment block that is malformed or too long, or a
- *         shader_cache_folder that is relative or too long;
- *         PP_E_UNSUPPORTED for an architecture that this build does not run; PP_E_IO when the
+ *         an unknown architecture, a path that is relative, too long or not a folder, a runtime
+ *         folder without the runtime's library, an environment block that is malformed or too
+ *         long, or a shader_cache_folder that is relative or too long; PP_E_IO when the
  *         runtime cannot be loaded or lacks one of its entry points; when the runtime refuses to
  *         start the session, its own negative status, a PP_WINE_E_ code of
  *         paneport/wine_bridge.h, whose values are those of the host, such as PP_E_IO for a

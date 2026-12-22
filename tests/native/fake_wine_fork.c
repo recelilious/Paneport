@@ -62,7 +62,7 @@
 // terminate refuses a process that is not running.
 // fake_fork_pool_copy gives the pool regions that the bridge listed at the session's start, and
 // fake_fork_pool_argument_checks reports whether get_jit_pool checks its arguments.
-// fake_fork_session_report tells which layout and folders the session named.
+// fake_fork_session_report tells which layout, architecture and folders the session named.
 // fake_fork_display_register sets the fake's display handler, fake_fork_display_report tells what
 // the handler heard, and fake_fork_display_read reads the display through the bridge.
 // fake_fork_audio_register sets the fake's audio handler, a fake output that stops and starts,
@@ -413,13 +413,15 @@ FAKE_EXPORT int32_t __wine_paneport_session_start(const pp_wine_bridge_t *bridge
                                                   const struct wine_paneport_session *session) {
     if (bridge == NULL || session == NULL || bridge->version < PP_WINE_BRIDGE_VERSION ||
         session->struct_size < sizeof(struct wine_paneport_session) ||
-        session->architecture != WINE_PANEPORT_ARCH_X86_64) {
+        (session->architecture != WINE_PANEPORT_ARCH_X86_64 &&
+         session->architecture != WINE_PANEPORT_ARCH_I386)) {
         return PP_WINE_E_INVALID_ARGUMENT;
     }
     s_fake.bridge = bridge;
     read_mode(session->environment);
-    (void)snprintf(s_fake.folders, sizeof s_fake.folders, "layout=%u pe=%s unix=%s nls=%s",
-                   (unsigned)session->layout, session->pe_folder != NULL ? session->pe_folder : "-",
+    (void)snprintf(s_fake.folders, sizeof s_fake.folders, "layout=%u arch=%u pe=%s unix=%s nls=%s",
+                   (unsigned)session->layout, (unsigned)session->architecture,
+                   session->pe_folder != NULL ? session->pe_folder : "-",
                    session->unix_folder != NULL ? session->unix_folder : "-",
                    session->nls_folder != NULL ? session->nls_folder : "-");
     // The fork reads the pool once, at the session's start; the fake keeps what it got for the

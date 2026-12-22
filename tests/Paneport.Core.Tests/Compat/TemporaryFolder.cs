@@ -31,11 +31,29 @@ internal sealed class TemporaryFolder : IDisposable
     {
         try
         {
+            DeleteFolderLinks(Path);
             Directory.Delete(Path, recursive: true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             // A file another process still holds stays behind in the temporary folder.
+        }
+    }
+
+    // On Windows a recursive delete fails on a folder that holds a junction, after it has deleted the
+    // junction, and leaves that folder and those above it behind. So the links go first.
+    private static void DeleteFolderLinks(string folder)
+    {
+        foreach (var child in new DirectoryInfo(folder).GetDirectories())
+        {
+            if ((child.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                child.Delete();
+            }
+            else
+            {
+                DeleteFolderLinks(child.FullName);
+            }
         }
     }
 }

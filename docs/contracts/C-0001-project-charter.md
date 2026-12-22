@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.1 |
-| Date | 2026-10-28 |
+| Version | 1.2 |
+| Date | 2026-12-22 |
 | Owner | recelilious |
 
 ## 1. Goals
@@ -55,7 +55,7 @@ recelilious requires that no code is copied from existing products, while existi
 
 1. **May integrate:** upstream libraries and runtimes such as Wine, FEX-Emu, Box64, DXMT, MoltenVK, SteamKit2, Avalonia, .NET, SDL and FAudio. They may be used as dependencies, or forked and modified, under C-0003.
 2. **Must not copy:** code from existing products, whatever their license. Examples are Madeira and its forks (BCD, WiniOS, Playport, iDeck), GameNative, Winlator, GameHub, LiveContainer, StikDebug, iSH, Juice, UTM and CrossOver. No copying, no line-by-line translation, and no rewriting into another language.
-3. **May learn from:** the public documentation, READMEs, issue discussions and test data of those products, only to learn what is feasible. Implementations follow upstream library documentation, Apple documentation and our own design documents.
+3. **May learn from:** the public documentation, READMEs, issue discussions and test data of those products, only to learn what is feasible. Implementations follow upstream library documentation, Apple documentation and our own design documents. For facts about the interfaces of Valve's Steam client there is one exception, whose limits are in C-0007 section 6.
 4. **Record sources:** every design document lists the public material it consulted.
 
 ## 7. Compliance red lines
@@ -72,3 +72,4 @@ recelilious requires that no code is copied from existing products, while existi
 | 0.1 | 2026-10-28 | First draft |
 | 1.0 | 2026-10-28 | Accepted by recelilious; translated to English |
 | 1.1 | 2026-10-28 | Accepted by recelilious: section 7 item 3 records the bounded exception for the login state Valve's client caches (C-0007 section 3) |
+| 1.2 | 2026-12-22 | Accepted by recelilious, together with C-0007 1.5. Section 6 item 3 names the one exception for facts about the interfaces of Valve's Steam client, whose limits are in C-0007 section 6 |

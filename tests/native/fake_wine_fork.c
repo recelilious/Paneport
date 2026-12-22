@@ -65,7 +65,8 @@
 // terminate refuses a process that is not running.
 // fake_fork_pool_copy gives the pool regions that the bridge listed at the session's start, and
 // fake_fork_pool_argument_checks reports whether get_jit_pool checks its arguments.
-// fake_fork_session_report tells which layout, architecture and folders the session named.
+// fake_fork_session_report tells which layout, architecture and folders the session named, and
+// fake_fork_launch_report which folder the last launch named for the program's start.
 // fake_fork_display_register sets the fake's display handler, fake_fork_display_report tells what
 // the handler heard, and fake_fork_display_read reads the display through the bridge.
 // fake_fork_audio_register sets the fake's audio handler, a fake output that stops and starts,
@@ -106,6 +107,8 @@ static struct {
     char mode[32];
     // What the session named of the runtime's folders, as fake_fork_session_report says.
     char folders[2048];
+    // The working folder of the last launch, as fake_fork_launch_report says.
+    char working_folder[PATH_MAX];
     // What the session's environment said of USER, as fake_fork_user_report says.
     char user[128];
     // What the session's environment said of the shader cache's two variables, as
@@ -489,6 +492,8 @@ FAKE_EXPORT int32_t __wine_paneport_process_launch(const struct wine_paneport_la
         launch->program == NULL) {
         return PP_WINE_E_INVALID_ARGUMENT;
     }
+    (void)snprintf(s_fake.working_folder, sizeof s_fake.working_folder, "%s",
+                   launch->working_folder != NULL ? launch->working_folder : "-");
     if (mode_is("launch_refuse")) {
         return PP_WINE_E_SYSTEM;
     }
@@ -715,6 +720,8 @@ FAKE_EXPORT int fake_fork_pool_copy(pp_wine_jit_region_t *regions, uint32_t capa
 }
 
 FAKE_EXPORT const char *fake_fork_session_report(void) { return s_fake.folders; }
+
+FAKE_EXPORT const char *fake_fork_launch_report(void) { return s_fake.working_folder; }
 
 FAKE_EXPORT const char *fake_fork_user_report(void) { return s_fake.user; }
 

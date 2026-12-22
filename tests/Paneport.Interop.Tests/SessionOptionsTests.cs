@@ -52,6 +52,8 @@ public sealed class SessionOptionsTests
             new HostProcessOptions { Program = "C:\\a\0.exe" }));
         Assert.Throws<ArgumentException>(() => HostSession.Launch(
             new HostProcessOptions { ProgramFolder = "/f\0", Program = "a.exe" }));
+        Assert.Throws<ArgumentException>(() => HostSession.Launch(
+            new HostProcessOptions { ProgramFolder = "/f", Program = "a.exe", WorkingFolder = "b\0" }));
     }
 
     [Fact]
@@ -95,9 +97,9 @@ public sealed class SessionOptionsTests
     }
 
     // The host checks the folder and the argument block before it looks for a session, so these
-    // two answers show that both pointers crossed.
+    // answers show that the pointers crossed.
     [Fact]
-    public void ALaunchPassesItsFolderAndArgumentsToTheHost()
+    public void ALaunchPassesItsFoldersAndArgumentsToTheHost()
     {
         var folder = Directory.CreateTempSubdirectory("paneport-launch-");
         try
@@ -109,10 +111,23 @@ public sealed class SessionOptionsTests
             exception = Assert.Throws<HostException>(() => HostSession.Launch(
                 new HostProcessOptions { ProgramFolder = Path.Combine(folder.FullName, "missing"), Program = "a.exe", Arguments = ["one", "two"] }));
             Assert.Equal(HostStatus.InvalidArgument, exception.Status);
+
+            folder.CreateSubdirectory("data");
+            foreach (var working in new[] { ".", "data" })
+            {
+                exception = Assert.Throws<HostException>(() => HostSession.Launch(
+                    new HostProcessOptions { ProgramFolder = folder.FullName, Program = "a.exe", WorkingFolder = working }));
+                Assert.Equal(HostStatus.NoSession, exception.Status);
+            }
+
+            exception = Assert.Throws<HostException>(() => HostSession.Launch(
+                new HostProcessOptions { ProgramFolder = folder.FullName, Program = "a.exe", WorkingFolder = "missing" }));
+            Assert.Equal(HostStatus.InvalidArgument, exception.Status);
+            Assert.Contains("working_folder", exception.Message, StringComparison.Ordinal);
         }
         finally
         {
-            folder.Delete();
+            folder.Delete(recursive: true);
         }
     }
 

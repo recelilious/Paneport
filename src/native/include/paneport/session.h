@@ -151,6 +151,16 @@ typedef struct pp_process_config_t {
      * string, UTF-8; or NULL for none. The host copies the block. At most 32 KiB.
      */
     const char *arguments;
+    /**
+     * The folder that the program starts in, its first current folder, UTF-8 and NUL-terminated:
+     * "." for program_folder itself, or the path of a folder below it, with forward or backward
+     * slashes and no "." or ".." in it, such as "data/en"; or NULL for the folder that holds the
+     * program. It must be NULL when program_folder is. The folder must exist, by its names in
+     * their own letter case, and lie in program_folder once its links are followed. At most 255
+     * UTF-16 units, which is what Windows takes with the drive. The host copies it. Version 1.22
+     * added it.
+     */
+    const char *working_folder;
 } pp_process_config_t;
 
 /** The state of a process, which pp_process_get_state reports. */
@@ -236,27 +246,28 @@ PP_EXPORT pp_status_t pp_session_stop(void);
  * Thread rule: [any]. Memory: the host copies what it keeps; the caller keeps ownership of
  * config.
  *
- * @param config The settings. Must not be NULL, and struct_size must cover every member that
- *               this version declares.
+ * @param config The settings. Must not be NULL, and struct_size must cover every member up to
+ *               arguments; working_folder counts as NULL when it lies past struct_size.
  * @param process Receives the process's handle, which is never 0. Must not be NULL.
  * @return PP_OK; PP_E_NO_SESSION unless a session runs, also when the session's stop began during
  *         the launch, before the runtime heard of the process, which then counts as ended with
  *         exit code 1, with *process set; PP_E_UNSUPPORTED when the session already runs its
  *         process, since this version runs one per session; PP_E_INVALID_ARGUMENT for a missing
- *         or malformed member, a folder that is relative, too long or not a folder, or a block
- *         that is malformed or too long. With *process set: PP_E_SYSTEM or PP_E_OUT_OF_MEMORY
- *         when the host cannot set up the capture of the output, and, when the runtime refuses
- *         the launch, its own negative status, a PP_WINE_E_ code of paneport/wine_bridge.h such
- *         as PP_E_OUT_OF_MEMORY or PP_E_IO, or PP_E_SYSTEM for any other answer; the process
- *         then counts as ended with exit code 1, also when the runtime reported an end of the
- *         process with a code of its own during the refused launch, since the host holds the
- *         process-exited event while the runtime's launch runs. PP_E_SYSTEM when the program
- *         ended before it finished its start, so that pp_process_get_state reports its exit
- *         code. PP_E_SYSTEM when the program did not finish its start within 120 s: the process
- *         is then still PP_PROCESS_STARTING, without an exit code, and its process-started or
- *         process-exited event follows once the runtime reports it. In test builds PP_E_SYSTEM
- *         when its start failed the ownership check, such as by replacing a handler of the
- *         signal dispatcher.
+ *         or malformed member, a folder that is relative, too long or not a folder, a block that
+ *         is malformed or too long, or a working_folder that is missing, too long, not below
+ *         program_folder or given without one. With *process set: PP_E_SYSTEM or
+ *         PP_E_OUT_OF_MEMORY when the host cannot set up the capture of the output, and, when the
+ *         runtime refuses the launch, its own negative status, a PP_WINE_E_ code of
+ *         paneport/wine_bridge.h such as PP_E_OUT_OF_MEMORY or PP_E_IO, or PP_E_SYSTEM for any
+ *         other answer; the process then counts as ended with exit code 1, also when the runtime
+ *         reported an end of the process with a code of its own during the refused launch, since
+ *         the host holds the process-exited event while the runtime's launch runs. PP_E_SYSTEM
+ *         when the program ended before it finished its start, so that pp_process_get_state
+ *         reports its exit code. PP_E_SYSTEM when the program did not finish its start within 120
+ *         s: the process is then still PP_PROCESS_STARTING, without an exit code, and its
+ *         process-started or process-exited event follows once the runtime reports it. In test
+ *         builds PP_E_SYSTEM when its start failed the ownership check, such as by replacing a
+ *         handler of the signal dispatcher.
  */
 PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint64_t *process);
 

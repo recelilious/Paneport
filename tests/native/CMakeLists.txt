@@ -223,6 +223,8 @@ paneport_native_test(test_session CASES
     launch_needs_a_session terminate_sets_the_exit_code get_state_asks_the_fork
     stop_ends_a_running_process stop_during_a_launch stop_counts_an_unreported_end
     stop_wakes_a_reader_without_an_end failed_start_is_reported launch_refusal_is_reported
+    working_folder_is_the_install_folder working_folder_takes_both_slashes
+    working_folder_follows_a_link_inside working_folder_is_checked
     refusal_overrides_a_reported_exit refusal_overrides_a_reported_exit_captured
     shutdown_refused_while_a_launch_runs stop_waits_for_a_launch_in_the_runtime
     quick_program_still_started a_flood_of_lines_loses_none exit_waits_for_the_last_line

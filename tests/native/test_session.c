@@ -10,11 +10,13 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <pthread.h>
 #include <pthread/qos.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -617,6 +619,117 @@ static void launch_needs_a_session(void) {
     PP_CHECK(process != 0U);
     check_state(process, PP_PROCESS_RUNNING, 0U);
     (void)launch(1U, PP_E_UNSUPPORTED);
+    PP_CHECK_EQUAL(pp_process_terminate(process, 0U), PP_OK);
+    (void)wait_for_event(PP_EVENT_SESSION_ENDED);
+    stop_host();
+}
+
+// The working folder that the fake's launch received, or - for none (fake_wine_fork.c).
+static void check_working_folder_of_launch(const fixture_t *fixture, const char *expected) {
+    void *module = dlopen(fixture->library, RTLD_NOW | RTLD_NOLOAD);
+    PP_CHECK(module != NULL);
+    void *symbol = dlsym(module, "fake_fork_launch_report");
+    PP_CHECK(symbol != NULL);
+    const char *(*function)(void) = NULL;
+    memcpy((void *)&function, (const void *)&symbol, sizeof function);
+    PP_CHECK_TEXT(function(), expected);
+    PP_CHECK_EQUAL(dlclose(module), 0);
+}
+
+// A game of an install folder that holds bin/ and data/en/, with a file and two links beside them:
+// one that stays in the folder and one that leaves it. The caller's text receives its path.
+static void make_game_folder(char *folder, size_t size) {
+    pp_make_folder(folder, size);
+    static const char *const k_folders[] = {"bin", "data", "data/en"};
+    make_folders(folder, k_folders, sizeof k_folders / sizeof k_folders[0]);
+    char path[PATH_MAX];
+    PP_CHECK(snprintf(path, sizeof path, "%s/file", folder) > 0);
+    const int file = open(path, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+    PP_CHECK(file >= 0);
+    PP_CHECK_EQUAL(close(file), 0);
+    PP_CHECK(snprintf(path, sizeof path, "%s/inside", folder) > 0);
+    PP_CHECK_EQUAL(symlink("data/en", path), 0);
+    PP_CHECK(snprintf(path, sizeof path, "%s/outside", folder) > 0);
+    PP_CHECK_EQUAL(symlink("/", path), 0);
+}
+
+static void launch_in(const fixture_t *fixture, const char *folder, const char *working_folder) {
+    start_host();
+    start_session(fixture, "FAKE_FORK_MODE=wait\0");
+    pp_process_config_t config = process_config(0U);
+    config.program_folder = folder;
+    config.program = "bin/fake.exe";
+    config.working_folder = working_folder;
+    uint64_t process = 0U;
+    PP_CHECK_EQUAL(pp_process_launch(&config, &process), PP_OK);
+    check_working_folder_of_launch(fixture, working_folder);
+    PP_CHECK_EQUAL(pp_process_terminate(process, 0U), PP_OK);
+    (void)wait_for_event(PP_EVENT_SESSION_ENDED);
+    stop_host();
+}
+
+static void working_folder_is_the_install_folder(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    char folder[PATH_MAX];
+    make_game_folder(folder, sizeof folder);
+    launch_in(&fixture, folder, ".");
+}
+
+static void working_folder_takes_both_slashes(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    char folder[PATH_MAX];
+    make_game_folder(folder, sizeof folder);
+    launch_in(&fixture, folder, "data\\en");
+}
+
+static void working_folder_follows_a_link_inside(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    char folder[PATH_MAX];
+    make_game_folder(folder, sizeof folder);
+    launch_in(&fixture, folder, "inside");
+}
+
+// A working folder that is not a folder of the program folder is refused before the runtime hears
+// of the launch, and a caller of an older version, whose struct ends before the member, still
+// launches: what lies past its struct is not read.
+static void working_folder_is_checked(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    char folder[PATH_MAX];
+    make_game_folder(folder, sizeof folder);
+    start_host();
+    start_session(&fixture, "FAKE_FORK_MODE=wait\0");
+
+    pp_process_config_t config = process_config(0U);
+    config.program_folder = folder;
+    config.program = "bin/fake.exe";
+    char too_long[300];
+    memset(too_long, 'a', sizeof too_long - 1U);
+    too_long[sizeof too_long - 1U] = '\0';
+    const char *const refused[] = {
+        "",           "/",       "/bin",    "bin/",        "data//en", "..",    "../bin",
+        "data/../..", "bin/.",   "./bin",   "C:",          "C:\\bin",  "\\bin", "data\\..",
+        "file",       "missing", "outside", "outside/tmp", too_long,
+    };
+    uint64_t process = 0U;
+    for (size_t index = 0U; index < sizeof refused / sizeof refused[0]; index++) {
+        config.working_folder = refused[index];
+        PP_CHECK_EQUAL(pp_process_launch(&config, &process), PP_E_INVALID_ARGUMENT);
+        PP_CHECK(strstr(pp_last_error(), "working_folder") != NULL);
+    }
+    // Without a program folder there is nothing that it could be relative to.
+    pp_process_config_t on_drive = process_config(0U);
+    on_drive.working_folder = ".";
+    PP_CHECK_EQUAL(pp_process_launch(&on_drive, &process), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_launches"), 0);
+
+    config.struct_size = (uint32_t)offsetof(pp_process_config_t, working_folder);
+    config.working_folder = "missing";
+    PP_CHECK_EQUAL(pp_process_launch(&config, &process), PP_OK);
+    check_working_folder_of_launch(&fixture, "-");
     PP_CHECK_EQUAL(pp_process_terminate(process, 0U), PP_OK);
     (void)wait_for_event(PP_EVENT_SESSION_ENDED);
     stop_host();
@@ -1687,6 +1800,10 @@ int main(int argc, char **argv) {
         {"stop_wakes_a_reader_without_an_end", stop_wakes_a_reader_without_an_end},
         {"failed_start_is_reported", failed_start_is_reported},
         {"launch_refusal_is_reported", launch_refusal_is_reported},
+        {"working_folder_is_the_install_folder", working_folder_is_the_install_folder},
+        {"working_folder_takes_both_slashes", working_folder_takes_both_slashes},
+        {"working_folder_follows_a_link_inside", working_folder_follows_a_link_inside},
+        {"working_folder_is_checked", working_folder_is_checked},
         {"refusal_overrides_a_reported_exit", refusal_overrides_a_reported_exit},
         {"refusal_overrides_a_reported_exit_captured", refusal_overrides_a_reported_exit_captured},
         {"shutdown_refused_while_a_launch_runs", shutdown_refused_while_a_launch_runs},

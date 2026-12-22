@@ -113,9 +113,9 @@
 # app; with none of the three it ends at once and counts as
 # a launch that never started, so that the recovery has the budget it needs. A pgrep that times out or
 # fails, a process, a line or a heartbeat make it wait on to the launch's own limit. An app that starts
-# only while its launch is being ended is judged by what it left: a final line decides, a failed page or
-# a crash report is a failure, and with none of them the verdict is that the simulator stopped answering
-# in time (75). The first planted launch (480 s) would otherwise spend its whole limit on an app
+# only while its launch is being ended is judged by what it left: a final line decides, a failed page of
+# the walk or a crash report is a failure, and with none of them, even with a heartbeat and no line, the
+# verdict is that the simulator stopped answering in time (75). The first planted launch (480 s) would otherwise spend its whole limit on an app
 # that is not there (PR #169: the wedges of jobs 155577052194, 155586737370 and 155403212348 were such
 # launches) and leave about 650 s, short of what the recovery and its launch need. What follows an
 # early end or any other never started launch is kept cheap: after it (and after a launch whose simctl
@@ -126,8 +126,8 @@
 #
 # WHAT IS GUARANTEED AND WHAT IS BEST EFFORT. Guaranteed: the verdict before the step's limit (the
 # watchdog below), that a launch that started (a line, a heartbeat or a crash report) is never made
-# again, but for one that the script itself cut while the app started (early_cut: no failed page and no
-# crash report), and that no real failure is hidden behind the recovery or the second attempt. Best effort:
+# again, but for one that the script itself cut while the app started (early_cut: no failed page of the
+# walk and no crash report), and that no real failure is hidden behind the recovery or the second attempt. Best effort:
 # the recovery and the second attempt. Whether it
 # fits in the budget cannot be promised: the time before the first planted launch varies (boot about
 # 84 s, install 72 to 160 s, and the script's own checks, so about 160 to 250 s are spent when the first
@@ -1042,11 +1042,13 @@ fi
 status=0
 run_bounded "plutil CFBundleIdentifier" 60 "$work/bundle.txt" - plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist" ||
     status=$?
+[ "$status" -ne 124 ] || fail_wedged "The runner stopped answering: plutil CFBundleIdentifier did not end in 60 s (status 124), before the simulator was used."
 [ "$status" -eq 0 ] || fail "The bundle identifier of $app could not be read (status $status)."
 bundle=$(cat "$work/bundle.txt")
 status=0
 run_bounded "plutil CFBundleExecutable" 60 "$work/executable.txt" - plutil -extract CFBundleExecutable raw -o - "$app/Info.plist" ||
     status=$?
+[ "$status" -ne 124 ] || fail_wedged "The runner stopped answering: plutil CFBundleExecutable did not end in 60 s (status 124), before the simulator was used."
 [ "$status" -eq 0 ] || fail "The executable of $app could not be read (status $status)."
 executable=$(cat "$work/executable.txt")
 
@@ -1143,6 +1145,7 @@ recover_simulator() {
 # that is newer, among those with one of the iPhones that Paneport supports (C-0001 section 2).
 status=0
 run_bounded "xcrun show-sdk-version" 60 "$work/sdk.txt" - xcrun --sdk iphonesimulator --show-sdk-version || status=$?
+[ "$status" -ne 124 ] || fail_wedged "The runner stopped answering: xcrun show-sdk-version did not end in 60 s (status 124), before the simulator was used."
 [ "$status" -eq 0 ] || fail "The SDK version of the selected Xcode could not be read (status $status)."
 sdk=$(cat "$work/sdk.txt")
 status=0
@@ -1408,8 +1411,8 @@ app_absent() {
 # app goes on, and simctl ends after the app, so the file is whole once simctl has ended. Standard
 # output only tells that the app could not write the file, which fails the launch; a pass comes only
 # from the file. An app that starts while its launch is being ended early is judged by what it wrote: a
-# final line decides as always, and without one the outcome starts with early_cut, which launch()
-# settles. With a third argument the launch also ends that many seconds after its first page
+# final line decides as always, and without one, or with a heartbeat and no line, the outcome starts
+# with early_cut, which launch() settles. With a third argument the launch also ends that many seconds after its first page
 # was opened, so that a slow launch does not count as a slow page.
 # A fourth argument (any text) turns the early check off for the launch, which is the one after a
 # recovery, and gives the look for the container before it 5 s, which the recovery's margin covers.
@@ -1549,7 +1552,14 @@ launch_once() {
         case "$outcome" in
             ended) outcome="the app ended before the walk started" ;;
             late) outcome="no final line after $seconds; the walk did not start" ;;
-            early) outcome="no line, no heartbeat and no host process of the app after $seconds; the walk did not start" ;;
+            early)
+                # The heartbeat has a thread of its own and starts before the walk's first line.
+                if [ -f "$heartbeat" ]; then
+                    outcome="$early_cut after $seconds, and the app started while it was being ended; the last page opened: none"
+                else
+                    outcome="no line, no heartbeat and no host process of the app after $seconds; the walk did not start"
+                fi
+                ;;
         esac
         return
     fi
@@ -1664,11 +1674,15 @@ crash_reports() {
 }
 
 # Settles the outcome of a launch that the script ended early and whose app started while it did (see
-# early_cut), with no final line. A page that failed and an app that crashed stay failures. Without
-# either, the script itself cut the launch, which says nothing of a page: a runner that is too slow.
+# early_cut), with no final line; the file of the lines may be missing. A page of the walk that failed
+# and an app that crashed stay failures. Without either, the script itself cut the launch, which says
+# nothing of a page: a runner that is too slow. So does the failed page of a planted launch, which is
+# what the launch is for. Takes the launch's argument. A crash report of the launch before (the planted
+# layout-throw) that comes late counts here too, and the planted early-end would then pass although it
+# was cut: accepted, since it takes both rare events in one launch and concerns no page of the app.
 settle_early_cut() {
     explain
-    if grep -q '^page-walk: FAIL ' "$lines"; then
+    if [[ $1 != --page-walk-plant=* ]] && grep -q '^page-walk: FAIL ' "$lines" 2> /dev/null; then
         outcome="$outcome; pages had failed before the end: $(sed -n 's/^page-walk: FAIL //p' "$lines" | paste -s -d ';' -)"
     elif [ -n "$(crash_reports)" ]; then
         outcome="the app ended before the final line; the last page opened: ${outcome##*; the last page opened: }"
@@ -1681,7 +1695,8 @@ settle_early_cut() {
 # heartbeat and no crash report, which is a simulator that stopped answering, and a simctl call that
 # could not be ended in it is the same sign), the simulator gets its one recovery (recover_simulator)
 # and the launch is made once more, if the budget has what the recovery and the launch need. A launch
-# that wrote a line, a heartbeat or a crash report is a real failure and is never made again. Whatever
+# that wrote a line, a heartbeat or a crash report is a real failure and is never made again, but for one
+# that the script ended early and whose app started too late (settle_early_cut). Whatever
 # keeps the recovery from happening or from helping, the outcome says "the simulator stopped answering"
 # and why, as distinct from a page that failed or an app that crashed. The first launch's evidence is
 # logged before the recovery stamps a new launch and overwrites the output. The launch after a recovery
@@ -1701,7 +1716,7 @@ launch() {
     launch_once "$@"
     case "$outcome" in
         "$early_cut"*)
-            settle_early_cut
+            settle_early_cut "$1"
             return 0
             ;;
     esac
@@ -1727,6 +1742,12 @@ launch() {
     esac
     explain
     crash_wait=$saved_wait
+    if [ -f "$heartbeat" ] && [[ $outcome == "no line, no heartbeat"* ]]; then
+        # The heartbeat came after launch_once had looked: the app started later still.
+        outcome="$early_cut, and the app started after that; the last page opened: unknown"
+        settle_early_cut "$1"
+        return
+    fi
     if [ -f "$heartbeat" ] || [ -n "$(crash_reports)" ]; then
         say "the launch left a heartbeat or a crash report, so it is a failure of the app, and it is not made again."
         return
@@ -1991,7 +2012,8 @@ fi
 
 explain
 # Only the outcome that launch() gives a launch that never started the app and left no line, no
-# heartbeat and no crash report has the status of a simulator that stopped answering.
+# heartbeat and no crash report, or whose app started too late (settle_early_cut), has the status of a
+# simulator that stopped answering.
 case "$outcome" in
     "the simulator stopped answering"*) fail_wedged "$outcome" ;;
 esac

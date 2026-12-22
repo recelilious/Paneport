@@ -1230,6 +1230,19 @@ jobs:
           path: build/dxmt-ios/unix
           key: ${{ steps.keys.outputs.dxmt_ios }}
 
+      # All Windows processes of a session share the variables of these libraries, and the app's one
+      # environment, current folder, signal handlers and so on. So each variable and each such call
+      # must be on one of the two lists beside the script, with its reason
+      # (docs/design/pseudo-processes.md section 3.3). The libraries still have their symbols here:
+      # the next step strips them.
+      - name: Check that the state check fails on planted variables and calls (eng/mac/check-unix-state.sh --self-test)
+        if: ${{ !cancelled() }}
+        run: eng/mac/check-unix-state.sh --self-test
+
+      - name: Check the shared state of the iOS Unix libraries (eng/mac/check-unix-state.sh)
+        if: ${{ !cancelled() }}
+        run: eng/mac/check-unix-state.sh build/wine-ios/unix/*.so build/dxmt-ios/unix/winemetal.so
+
       # The embedding of both flavors (C-0009 section 4): each Unix library as a framework, the PE
       # modules with FEX's, and the NLS files, in build/wine-bundle, which AppHead.props bundles
       # before the app is signed. The script checks every library of the app as eng/mac/check-app.sh

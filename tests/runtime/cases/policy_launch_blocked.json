@@ -1,0 +1,1 @@
+{"program": "proc_policy.exe", "arguments": ["exit", "41"], "program_folder": true, "blocked_programs": ["PROC_policy.exe"], "launch_refused": "start", "error_contains": ["may not start proc_policy.exe: blocked by the title's entry"], "timeout_seconds": 120}

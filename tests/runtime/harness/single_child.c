@@ -3,6 +3,7 @@
 
 #include "single_child.h"
 
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -30,6 +31,8 @@
 #include "audio_capture.h"
 #include "case_file.h"
 #include "dxmt_log.h"
+#include "event_log.h"
+#include "expected.h"
 #include "input_script.h"
 #include "layer_host.h"
 #include "main_loop.h"
@@ -42,7 +45,9 @@
 #include "paneport/session.h"
 #include "paneport/steam.h"
 #include "paneport/testing.h"
+#include "port_names.h"
 #include "run_result.h"
+#include "second_process.h"
 #include "trap.h"
 #include "wine_session.h"
 
@@ -58,8 +63,10 @@
 // of the ones that the runtime opens first.
 #define PP_CHILD_KEPT_DESCRIPTOR 10
 
-// How many events a run keeps; a run has three at most.
-#define PP_CHILD_EVENTS 16U
+// How long a case with dead_names_max counts the dead names again, in seconds, and how long it
+// waits between two counts, in nanoseconds: 50 ms.
+#define PP_CHILD_DEAD_NAMES_SECONDS 5
+#define PP_CHILD_DEAD_NAMES_STEP_NANOSECONDS 50000000L
 
 // The longest line that the child writes for a log line, with its prefix and its line feed.
 #define PP_CHILD_LINE_SIZE 1024U
@@ -72,6 +79,10 @@
 
 // One millisecond, in nanoseconds.
 #define PP_CHILD_MILLISECOND 1000000L
+
+// How long the main loop runs between two moves of the case "kill_in_input_drain", in nanoseconds:
+// a fifth of a millisecond, so that a child that is ended has often just begun to take one.
+#define PP_CHILD_MOVE_PAUSE 200000L
 
 // How long a wait for a JIT state waits between two readings, in nanoseconds: 10 ms.
 #define PP_CHILD_JIT_STEP_NANOSECONDS 10000000L
@@ -129,6 +140,15 @@
 // of a class has to change them too.
 #define PP_CHILD_WINESERVER_CLASS_LINE "The thread class of the wineserver is user-interactive."
 #define PP_CHILD_GUEST_CLASS_LINE "The thread class of the guest threads is user-initiated."
+
+// How the host's line ends that says it made up the end of a process, with exit code 1, because the
+// runtime stopped without a report of it (end_unreported_processes of src/native/host/session.c).
+#define PP_CHILD_UNREPORTED_TEXT "the Wine runtime stopped without reporting its end."
+
+// The most that pp_session_stop may take while processes run (stop_at). The fork gives up on the
+// threads that do not leave after 2 s and on the Dock host after 5 s, and the host stops waiting
+// for the fork only after 30 s, a stop that no case may need.
+#define PP_CHILD_STOP_MS 15000.0
 
 // The check of a case with frame_rate_cap (S6.6.3, S8.4.2). It leaves out the first presents, for
 // the shader compiles and the first frames, and needs at least this many presents in all; the
@@ -219,9 +239,7 @@
 // logged them.
 typedef struct child_t {
     pthread_mutex_t mutex;
-    pp_event_t events[PP_CHILD_EVENTS];
-    uint32_t event_count;
-    bool events_lost;
+    pp_event_log_t events;
     bool pool_seen;
     char pool[PP_RESULT_TEXT_SIZE];
     bool icache_seen;
@@ -246,6 +264,8 @@ typedef struct child_t {
     // threads.
     bool wineserver_class_seen;
     bool guest_class_seen;
+    // How many processes counted as ended although the runtime never reported their end.
+    uint32_t unreported;
     // The case's log folder, for the list of images, and whether the list was written again
     // once the program printed its first line. Only the host's event thread reads the flag.
     const char *logs;
@@ -268,6 +288,10 @@ typedef struct child_t {
     // How many frames the program said that it drew, once it did.
     bool frames_seen;
     uint64_t frames_drawn;
+    // The line of a case with stop_at, or NULL, set before the session starts; and whether the
+    // program printed it.
+    const char *stop_line;
+    bool stop_seen;
     // Whether the runtime said that an audio output did not start.
     bool output_failed_seen;
     // The program's lines for a case with input, kept from the start of the session, and
@@ -289,12 +313,18 @@ typedef struct run_t {
     pid_t parent;
     child_t *child;
     pp_run_result_t *result;
+    // The handle of the launched program, 0 before its launch. The processes that it starts have
+    // events of the same kinds, so the waits for its end name it.
+    uint64_t process;
     // The bytes that the small address map made inaccessible, 0 for the process's own map.
     uint64_t blocked;
     // The capture file of a case with audio.
     char capture[PATH_MAX];
     // The harness's layer while a display case has it, whose sentinel the waits mark, or NULL.
     pp_layer_host_t *layer;
+    // The runtime's entry points for the second process of a case, once the child found them.
+    bool has_second_calls;
+    pp_second_calls_t second_calls;
 } run_t;
 
 // Where the child's own lines go: its standard error, unless a device-like case with "dev_null"
@@ -461,12 +491,7 @@ static bool expect(run_t *run, const char *call, pp_status_t status, pp_status_t
 static void on_event(const pp_event_t *event, void *user_data) {
     child_t *child = user_data;
     (void)pthread_mutex_lock(&child->mutex);
-    if (child->event_count < PP_CHILD_EVENTS) {
-        child->events[child->event_count] = *event;
-        child->event_count++;
-    } else {
-        child->events_lost = true;
-    }
+    pp_event_log_add(&child->events, event);
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
@@ -553,6 +578,16 @@ static void note_thread_class(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Counts the host's lines about a process whose end the runtime did not report.
+static void note_unreported(child_t *child, const char *text) {
+    if (strstr(text, PP_CHILD_UNREPORTED_TEXT) == NULL) {
+        return;
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    child->unreported++;
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // Takes the number of frames from the program's line that says how many it drew.
 static void note_frames(child_t *child, const char *text) {
     const size_t prefix = sizeof PP_CHILD_FRAMES_PREFIX - 1U;
@@ -567,6 +602,16 @@ static void note_frames(child_t *child, const char *text) {
     (void)pthread_mutex_lock(&child->mutex);
     child->frames_drawn = (uint64_t)frames;
     child->frames_seen = true;
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
+// Notes the program's line at which a case with stop_at stops the session.
+static void note_stop_line(child_t *child, const char *text) {
+    if (child->stop_line == NULL || strcmp(text, child->stop_line) != 0) {
+        return;
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    child->stop_seen = true;
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
@@ -659,6 +704,9 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
     const uint32_t source = line->struct_size >= source_end ? line->source : PP_LOG_SOURCE_HOST;
     if (source == PP_LOG_SOURCE_GUEST_OUTPUT) {
         write_line(STDOUT_FILENO, "", text);
+        (void)pthread_mutex_lock(&child->mutex);
+        pp_event_log_note_line(&child->events);
+        (void)pthread_mutex_unlock(&child->mutex);
         // By the first line the program's process has loaded the rest of the runtime's images.
         if (!child->images_after_output) {
             child->images_after_output = true;
@@ -669,6 +717,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         note_activation(child, text);
         note_tier(child, text);
         note_frames(child, text);
+        note_stop_line(child, text);
         if (child->input_wanted && (!child->input_transcript_only ||
                                     strncmp(text, PP_INPUT_TRANSCRIPT_PREFIX,
                                             sizeof PP_INPUT_TRANSCRIPT_PREFIX - 1U) == 0)) {
@@ -677,6 +726,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
     } else if (source == PP_LOG_SOURCE_HOST) {
         write_line(s_diagnostics, "paneport host: ", text);
         note_thread_class(child, text);
+        note_unreported(child, text);
     } else {
         write_line(s_diagnostics, "", text);
         if (source == PP_LOG_SOURCE_RUNTIME) {
@@ -708,26 +758,23 @@ static void run_main_loop(const run_t *run, long nanoseconds) {
     }
 }
 
-// Looks for an event of the kind among those so far. The caller holds the mutex.
-static bool find_event(const child_t *child, uint32_t kind, pp_event_t *found) {
-    for (uint32_t index = 0U; index < child->event_count; index++) {
-        if (child->events[index].kind == kind) {
-            *found = child->events[index];
-            return true;
-        }
-    }
-    return false;
+// Looks among the events so far for one of the kind about the launched program, or about the
+// session for its end. The caller holds the mutex.
+static bool find_event(const run_t *run, uint32_t kind, pp_event_t *found) {
+    const uint64_t process = kind == PP_EVENT_SESSION_ENDED ? 0U : run->process;
+    return pp_event_log_find(&run->child->events, kind, process, found);
 }
 
-// Waits for an event of the kind until the run's deadline, or until the harness's parent has
-// gone, so that an orphaned child ends by itself; fails the run when the event did not arrive.
+// Waits for an event of the kind, as find_event looks for it, until the run's deadline, or until
+// the harness's parent has gone, so that an orphaned child ends by itself; fails the run when the
+// event did not arrive.
 static bool wait_for_event(run_t *run, uint32_t kind, const char *name, pp_event_t *found) {
     child_t *child = run->child;
     bool arrived = false;
     bool orphaned = false;
     for (;;) {
         (void)pthread_mutex_lock(&child->mutex);
-        arrived = find_event(child, kind, found);
+        arrived = find_event(run, kind, found);
         (void)pthread_mutex_unlock(&child->mutex);
         orphaned = getppid() != run->parent;
         if (arrived || orphaned || past(&run->deadline)) {
@@ -785,6 +832,17 @@ static char *make_block(char *const strings[], size_t count, bool *failed) {
 }
 
 static pp_status_t start_session(const run_t *run) {
+    bool blocked_failed = false;
+    bool helpers_failed = false;
+    char *blocked =
+        make_block(run->test->blocked_programs, run->test->blocked_program_count, &blocked_failed);
+    char *helpers =
+        make_block(run->test->helper_programs, run->test->helper_program_count, &helpers_failed);
+    if (blocked_failed || helpers_failed) {
+        free(blocked);
+        free(helpers);
+        return PP_E_OUT_OF_MEMORY;
+    }
     const pp_session_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_session_config_t),
         .architecture =
@@ -793,8 +851,14 @@ static pp_status_t start_session(const run_t *run) {
         .runtime_folder = run->paths->runtime,
         .environment = run->environment,
         .shader_cache_folder = run->paths->shader_cache,
+        // The session maps the folder of a program with program_folder as D:.
+        .install_folder = blocked == NULL && helpers == NULL ? NULL : "D:\\",
+        .blocked_programs = blocked,
+        .helper_programs = helpers,
     };
     const pp_status_t status = pp_session_start(&config);
+    free(blocked);
+    free(helpers);
     // The session loaded the Wine runtime: the list of images names it now.
     write_images(run->paths->logs);
     return status;
@@ -874,14 +938,28 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
 }
 
 // Whether the run used the JIT code pool, so that its counters say something: a program ran in pool
-// mode. Wine refuses the program of a case with taken addresses before it maps an image with native
-// code and before the translator starts, so there the pool stays unused. The walk of the address
-// map (check_addresses) covers those cases like the others.
+// mode. Wine refuses the program of a case with taken addresses, and one that may not start, before
+// it maps an image with native code and before the translator starts, and that of a refused launch
+// before it has a process, so there the pool stays unused. The walk of the address map
+// (check_addresses) covers those cases like the others.
 static bool used_pool(const run_t *run) {
-    if (!run->paths->pool || run->test->taken != PP_CASE_TAKEN_NONE) {
+    if (!run->paths->pool || pp_case_never_runs(run->test)) {
         return false;
     }
     return (run->test->kind == PP_CASE_PROGRAM && run->result->has_exit_code) != 0;
+}
+
+// Checks how many images found no room in the pool's image regions. The number is 0, unless the
+// case's processes map more images than those regions hold, when at least one must be refused.
+static void check_image_refusals(run_t *run, uint64_t refusals) {
+    const bool wanted = run->test->pool_check == PP_POOL_CHECK_IMAGES;
+    if (wanted && refusals == 0U) {
+        fail(run, "the JIT code pool refused no image");
+    }
+    if (!wanted && refusals != 0U) {
+        fail(run, "%llu images found no room in the image regions of the JIT code pool",
+             (unsigned long long)refusals);
+    }
 }
 
 // Checks what the runtime logged about the ranges for generated code that the pool handed out, and
@@ -991,8 +1069,8 @@ static void check_pool(run_t *run) {
     // pool memory, which the fork reprotects in place and lowers the maximum of, so that it never
     // runs code again; an image lies in the image regions only, as many as the case asks for
     // (the fork reads that number from the maxima of the views that the host kept), and none was
-    // refused for want of room; and the system refused no call on the pool's memory, each of which
-    // the fork counts and logs.
+    // refused for want of room, unless the case wants that; and the system refused no call on the
+    // pool's memory, each of which the fork counts and logs.
     if (data_pages == 0U) {
         fail(run, "the JIT code pool reprotected no page of an image's data in place");
     }
@@ -1010,10 +1088,7 @@ static void check_pool(run_t *run) {
              "the fork kept %llu regions of the JIT code pool for images, and the case asks for %u",
              (unsigned long long)image_regions, run->test->pool_image_regions);
     }
-    if (image_refusals != 0U) {
-        fail(run, "%llu images found no room in the image regions of the JIT code pool",
-             (unsigned long long)image_refusals);
-    }
+    check_image_refusals(run, image_refusals);
     if (image_bytes > image_regions * PP_CHILD_REGION_BYTES) {
         fail(run, "the images' spans add up to %llu bytes, more than the %llu image regions hold",
              (unsigned long long)image_bytes, (unsigned long long)image_regions);
@@ -1234,7 +1309,7 @@ static bool wait_for_painted(run_t *run, uint32_t number, pp_layer_color_t *colo
     for (;;) {
         (void)pthread_mutex_lock(&child->mutex);
         arrived = child->painted >= number;
-        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
         *color = child->painted_color;
         (void)pthread_mutex_unlock(&child->mutex);
         if (arrived || ended || getppid() != run->parent || past(&run->deadline)) {
@@ -1262,7 +1337,7 @@ static bool wait_for_activation(run_t *run, bool active, uint32_t count) {
     for (;;) {
         (void)pthread_mutex_lock(&child->mutex);
         arrived = (active ? child->activations : child->deactivations) >= count;
-        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
         (void)pthread_mutex_unlock(&child->mutex);
         if (arrived || ended || getppid() != run->parent || past(&run->deadline)) {
             break;
@@ -1530,7 +1605,7 @@ static void wait_for_present(run_t *run, uint64_t number) {
     while (presents_counted(run) < number) {
         pp_event_t exited;
         (void)pthread_mutex_lock(&child->mutex);
-        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
         (void)pthread_mutex_unlock(&child->mutex);
         if (ended || getppid() != run->parent || past(&run->deadline)) {
             fail(run, "the program made too few presents before its end");
@@ -1655,7 +1730,7 @@ static bool wait_for_hold(run_t *run) {
     for (;;) {
         (void)pthread_mutex_lock(&child->mutex);
         holding = child->holding;
-        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
         (void)pthread_mutex_unlock(&child->mutex);
         if (holding || ended || getppid() != run->parent || past(&run->deadline)) {
             break;
@@ -1793,7 +1868,7 @@ static bool input_cancelled(void *context) {
     run_t *run = context;
     pp_event_t exited;
     (void)pthread_mutex_lock(&run->child->mutex);
-    const bool gone = find_event(run->child, PP_EVENT_PROCESS_EXITED, &exited);
+    const bool gone = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
     (void)pthread_mutex_unlock(&run->child->mutex);
     if (gone || getppid() != run->parent) {
         return true;
@@ -1821,26 +1896,55 @@ static size_t show_input_lines(run_t *run, size_t first) {
     return count;
 }
 
-// The number of steps of the script that the case plays, and one of its steps.
-static size_t script_count(const run_t *run) {
-    if (run->test->input == PP_CASE_INPUT_SMOKE) {
-        return pp_input_smoke_count();
+// The script that a case plays: the number of its steps, one of them, and how long one step and all
+// of them may take, in seconds.
+typedef struct script_t {
+    size_t (*count)(void);
+    const pp_input_step_t *(*step)(size_t index);
+    unsigned step_seconds;
+    unsigned sequence_seconds;
+} script_t;
+
+static script_t script_of(const pp_case_t *test) {
+    script_t script = {
+        .count = pp_input_script_count,
+        .step = pp_input_script_step,
+        .step_seconds = PP_INPUT_STEP_SECONDS,
+        .sequence_seconds = PP_INPUT_SEQUENCE_SECONDS,
+    };
+    if (test->input == PP_CASE_INPUT_SMOKE) {
+        script.count = pp_input_smoke_count;
+        script.step = pp_input_smoke_step;
+    } else if (test->input == PP_CASE_INPUT_DRAIN) {
+        script.count = pp_input_drain_count;
+        script.step = pp_input_drain_step;
+        script.step_seconds = PP_INPUT_DRAIN_STEP_SECONDS;
+        script.sequence_seconds = PP_INPUT_DRAIN_SEQUENCE_SECONDS;
+    } else if (test->input == PP_CASE_INPUT_TEXT) {
+        script.count = pp_input_text_count;
+        script.step = pp_input_text_step;
+    } else if (test->input == PP_CASE_INPUT_WINDOW) {
+        script.count = pp_input_window_count;
+        script.step = pp_input_window_step;
     }
-    if (run->test->input == PP_CASE_INPUT_WINDOW) {
-        return pp_input_window_count();
-    }
-    return pp_input_script_count();
+    return script;
 }
 
-static const pp_input_step_t *script_step(const run_t *run, size_t index) {
-    if (run->test->input == PP_CASE_INPUT_SMOKE) {
-        return pp_input_smoke_step(index);
-    }
-    if (run->test->input == PP_CASE_INPUT_WINDOW) {
-        return pp_input_window_step(index);
-    }
-    return pp_input_script_step(index);
-}
+// How far a script has come.
+typedef struct playing_t {
+    run_t *run;
+    // The layer for the steps that say what it shows, or NULL.
+    pp_layer_host_t *layer;
+    script_t script;
+    // The number of the program's next line in the log, whose first line is the ready line.
+    size_t next_line;
+    // How many moves the steps of the kind PP_INPUT_STEP_MOVES have submitted, and whether the host
+    // refused one, after which there are no more.
+    size_t moves;
+    bool moves_refused;
+    pp_input_latency_t pads;
+    pp_input_latency_t devices;
+} playing_t;
 
 // The color that a letter of a step's picture means (pp_input_picture_t).
 static const uint8_t *picture_color(const pp_input_picture_t *picture, char letter) {
@@ -1961,8 +2065,12 @@ static bool submit_batch(void *context, const pp_input_event_t *events, uint32_t
 }
 
 // Submits a step's events. The host must take every one, except in a loss, where the step says what
-// it must drop. Returns false after a failure, which ends the script.
+// it must drop. A step of moves has none, since they go out while the child waits for its lines.
+// Returns false after a failure, which ends the script.
 static bool submit_step(run_t *run, const pp_input_step_t *step) {
+    if (step->kind == PP_INPUT_STEP_MOVES) {
+        return true;
+    }
     if (step->kind == PP_INPUT_STEP_LOSS) {
         char message[PP_RESULT_TEXT_SIZE];
         if (!pp_input_play_loss(step, submit_batch, run, message, sizeof message)) {
@@ -1982,70 +2090,129 @@ static bool submit_step(run_t *run, const pp_input_step_t *step) {
     return true;
 }
 
-// Plays the script of input_script.h, all of it, its gamepad states alone or the smoke script:
-// waits for the program's "ready", then submits each step and waits for its lines before the next
-// (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the case
-// and the script goes on from what the program has printed, so that one run names every wrong
-// step. The delay from each lockstep submit to the program's first line is summarized on the error
-// output and judges nothing. After the lines of a step with a picture, the layer must show it.
-static void play_script(run_t *run, pp_layer_host_t *layer) {
-    const bool pads_only = run->test->input == PP_CASE_INPUT_PADS;
-    const size_t step_count = script_count(run);
+static bool moves_cancelled(void *context) {
+    const playing_t *playing = context;
+    return input_cancelled(playing->run);
+}
+
+// What the wait for the end of a child that takes moves does between two looks at the program's
+// lines: it submits one move after another and runs the main loop in between.
+static void moves_idle(void *context, long nanoseconds) {
+    playing_t *playing = context;
+    run_t *run = playing->run;
+    for (long left = nanoseconds; left > 0; left -= PP_CHILD_MOVE_PAUSE) {
+        if (!playing->moves_refused) {
+            pp_input_event_t move;
+            pp_input_drain_move(playing->moves++, &move);
+            if (!submit_batch(run, &move, 1U, NULL)) {
+                playing->moves_refused = true;
+            }
+        }
+        run_main_loop(run, left < PP_CHILD_MOVE_PAUSE ? left : PP_CHILD_MOVE_PAUSE);
+    }
+}
+
+// Waits for a step's lines. In a step of moves these go on until the first line, which says that
+// the child is gone.
+static pp_input_wait_t wait_for_step(playing_t *playing, const pp_input_step_t *step,
+                                     uint64_t *arrival, char *message, size_t message_size) {
+    run_t *run = playing->run;
     pp_input_log_t *log = &run->child->input_log;
+    const unsigned limit = playing->script.step_seconds * 1000U;
+    if (step->kind == PP_INPUT_STEP_MOVES) {
+        const pp_input_wait_t moved =
+            pp_input_log_wait(log, playing->next_line, step->lines, 1U, limit, moves_cancelled,
+                              moves_idle, playing, NULL, message, message_size);
+        if (moved != PP_INPUT_WAIT_OK) {
+            return moved;
+        }
+    }
+    return pp_input_log_wait(log, playing->next_line, step->lines, pp_input_step_line_count(step),
+                             limit, input_cancelled, input_idle, run, arrival, message,
+                             message_size);
+}
+
+// Submits a step and waits for its lines, after which the layer must show the picture of a step
+// that has one. A step whose lines are wrong fails the case, and the script goes on from what the
+// program has printed, so that one run names every wrong step. Returns false when it cannot go on.
+static bool play_step(playing_t *playing, size_t index) {
+    run_t *run = playing->run;
+    const pp_input_step_t *step = playing->script.step(index);
+    const uint64_t sent = pp_input_now_nanoseconds();
+    if (!submit_step(run, step)) {
+        return false;
+    }
+    uint64_t first = sent;
     char message[PP_RESULT_TEXT_SIZE];
+    if (wait_for_step(playing, step, &first, message, sizeof message) == PP_INPUT_WAIT_OK) {
+        playing->next_line += pp_input_step_line_count(step);
+    } else {
+        fail(run, "step \"%s\" (%zu of %zu): %s", step->name, index + 1U, playing->script.count(),
+             message);
+        if (input_cancelled(run)) {
+            return false;
+        }
+        playing->next_line = show_input_lines(run, playing->next_line);
+    }
+    check_picture(run, playing->layer, step);
+    const uint64_t delay = first > sent ? first - sent : 0U;
+    if (step->kind == PP_INPUT_STEP_PAD) {
+        pp_input_latency_add(&playing->pads, delay);
+    } else if (step->kind == PP_INPUT_STEP_DEVICE) {
+        pp_input_latency_add(&playing->devices, delay);
+    }
+    return true;
+}
+
+// Waits for the program's first line, which says that it takes input.
+static bool wait_until_ready(run_t *run) {
     const char *const ready[] = {PP_INPUT_READY_LINE};
-    unsigned wait_ms = run->test->timeout_seconds * 1000U;
-    if (pp_input_log_wait(log, 0U, ready, 1U, wait_ms, input_cancelled, input_idle, run, NULL,
-                          message, sizeof message) != PP_INPUT_WAIT_OK) {
+    const unsigned limit = run->test->timeout_seconds * 1000U;
+    char message[PP_RESULT_TEXT_SIZE];
+    if (pp_input_log_wait(&run->child->input_log, 0U, ready, 1U, limit, input_cancelled, input_idle,
+                          run, NULL, message, sizeof message) != PP_INPUT_WAIT_OK) {
         fail(run, "the program did not get ready: %s", message);
+        return false;
+    }
+    return true;
+}
+
+// Plays the case's script of input_script.h, or its gamepad states alone: waits for the program's
+// "ready", then submits each step and waits for its lines before the next (S6.1.3, S6.1.4), within
+// the time that the script has. The delay from each lockstep submit to the program's first line is
+// summarized on the error output and judges nothing.
+static void play_script(run_t *run, pp_layer_host_t *layer) {
+    if (!wait_until_ready(run)) {
         return;
     }
     const uint64_t start = pp_input_now_nanoseconds();
-    size_t next = 1U;
-    pp_input_latency_t pads = {.count = 0U};
-    pp_input_latency_t devices = {.count = 0U};
-    for (size_t index = 0U; index < step_count; index++) {
-        const pp_input_step_t *step = script_step(run, index);
-        if (pads_only && step->kind != PP_INPUT_STEP_PAD) {
+    playing_t playing = {
+        .run = run, .layer = layer, .script = script_of(run->test), .next_line = 1U};
+    const bool pads_only = run->test->input == PP_CASE_INPUT_PADS;
+    const uint64_t limit = (uint64_t)playing.script.sequence_seconds * UINT64_C(1000000000);
+    const size_t count = playing.script.count();
+    for (size_t index = 0U; index < count; index++) {
+        if (pads_only && playing.script.step(index)->kind != PP_INPUT_STEP_PAD) {
             continue;
         }
-        const size_t lines = pp_input_step_line_count(step);
-        const uint64_t sent = pp_input_now_nanoseconds();
-        if (!submit_step(run, step)) {
+        if (!play_step(&playing, index)) {
             return;
         }
-        uint64_t first = sent;
-        const unsigned limit = PP_INPUT_STEP_SECONDS * 1000U;
-        if (pp_input_log_wait(log, next, step->lines, lines, limit, input_cancelled, input_idle,
-                              run, &first, message, sizeof message) != PP_INPUT_WAIT_OK) {
-            fail(run, "step \"%s\" (%zu of %zu): %s", step->name, index + 1U, step_count, message);
-            if (input_cancelled(run)) {
-                return;
-            }
-            next = show_input_lines(run, next);
-        } else {
-            next += lines;
-        }
-        check_picture(run, layer, step);
-        if (step->kind == PP_INPUT_STEP_PAD || step->kind == PP_INPUT_STEP_DEVICE) {
-            pp_input_latency_add(step->kind == PP_INPUT_STEP_PAD ? &pads : &devices,
-                                 first > sent ? first - sent : 0U);
-        }
-        if (pp_input_now_nanoseconds() - start >
-            (uint64_t)PP_INPUT_SEQUENCE_SECONDS * UINT64_C(1000000000)) {
-            fail(run, "the sequence took more than %u s", PP_INPUT_SEQUENCE_SECONDS);
+        if (pp_input_now_nanoseconds() - start > limit) {
+            fail(run, "the sequence took more than %u s", playing.script.sequence_seconds);
             break;
         }
     }
     // A line that no step expects would show up by now.
-    const size_t printed = show_input_lines(run, next);
-    if (printed != next) {
-        fail(run, "the program printed %zu lines after the last step", printed - next);
+    const size_t printed = show_input_lines(run, playing.next_line);
+    if (printed != playing.next_line) {
+        fail(run, "the program printed %zu lines after the last step", printed - playing.next_line);
     }
     char summary[PP_RESULT_TEXT_SIZE];
-    pp_input_latency_summary(&pads, "input delay, gamepads", summary, sizeof summary);
+    pp_input_latency_summary(&playing.pads, "input delay, gamepads", summary, sizeof summary);
     write_line(s_diagnostics, "paneport_harness: ", summary);
-    pp_input_latency_summary(&devices, "input delay, keys and mouse", summary, sizeof summary);
+    pp_input_latency_summary(&playing.devices, "input delay, keys and mouse", summary,
+                             sizeof summary);
     write_line(s_diagnostics, "paneport_harness: ", summary);
 }
 
@@ -2311,7 +2478,7 @@ static void allow_late_output(run_t *run) {
         pp_event_t exited;
         (void)pthread_mutex_lock(&run->child->mutex);
         const bool seen = run->child->output_failed_seen;
-        const bool ended = find_event(run->child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
         (void)pthread_mutex_unlock(&run->child->mutex);
         if (seen) {
             break;
@@ -2358,7 +2525,7 @@ static bool wait_for_sound(run_t *run) {
         }
         pp_event_t exited;
         (void)pthread_mutex_lock(&run->child->mutex);
-        const bool ended = find_event(run->child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
         (void)pthread_mutex_unlock(&run->child->mutex);
         if (ended || past(&run->deadline) || getppid() != run->parent) {
             fail(run, "the capture never held half a second of sound: %s", error);
@@ -2394,28 +2561,20 @@ static size_t pulls_after_wait(run_t *run) {
 }
 
 // The left case, once the program and the session have ended: the stream that the program left
-// is still pulled, and no longer once audio is inactive, which the app reports before it ends its
-// audio session (docs/design/audio.md sections 4 and 5). As in the other cases, a capture that
-// passes is deleted.
+// ended with its process, so it is not pulled any more (docs/design/audio.md section 4). As in the
+// other cases, a capture that passes is deleted.
 static void check_left(run_t *run) {
     // A count is 0 only when the capture could not be read, which fails the run.
     const size_t first = pulls_after_wait(run);
     const size_t second = pulls_after_wait(run);
-    if (second <= first) {
-        fail(run, "the stream that the program left was not pulled after the session");
-    }
-    const bool paused = expect(run, "pp_audio_set_active(0)", pp_audio_set_active(0U), PP_OK);
-    const size_t stopped = pulls_after_wait(run);
-    const size_t later = pulls_after_wait(run);
-    if (later > stopped) {
-        fail(run, "%zu pulls came while audio was inactive", later - stopped);
+    if (second > first) {
+        fail(run, "%zu pulls of the stream that the program left came after the session",
+             second - first);
     }
     char summary[PP_RESULT_TEXT_SIZE];
-    (void)snprintf(summary, sizeof summary,
-                   "pulls after the session %zu then %zu, inactive %zu then %zu", first, second,
-                   stopped, later);
+    (void)snprintf(summary, sizeof summary, "pulls after the session %zu then %zu", first, second);
     write_line(s_diagnostics, "paneport harness: audio: ", summary);
-    if (first != 0U && second > first && paused && stopped != 0U && later == stopped) {
+    if (first != 0U && second == first) {
         (void)unlink(run->capture);
     }
 }
@@ -2449,6 +2608,10 @@ static void check_audio(run_t *run) {
         write_line(s_diagnostics, "paneport harness: audio: ", gaps);
         if (passed && audio == PP_CASE_AUDIO_INTERRUPTED) {
             passed = pp_audio_check_pause(&signal, error, sizeof error);
+        } else if (passed && audio == PP_CASE_AUDIO_CHILDREN) {
+            passed = pp_audio_check_children(&signal, run->test->children.ended, summary,
+                                             sizeof summary, error, sizeof error);
+            write_line(s_diagnostics, "paneport harness: audio: ", summary);
         }
     }
     pp_audio_signal_free(&signal);
@@ -2465,10 +2628,10 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
     if (test->has_image || test->ends_itself) {
         return true;
     }
-    if (test->input == PP_CASE_INPUT_SEQUENCE) {
-        return true;
-    }
-    return test->input == PP_CASE_INPUT_SMOKE || test->input == PP_CASE_INPUT_WINDOW;
+    // The programs of these inputs keep their window until the harness ends them.
+    return (test->input == PP_CASE_INPUT_SEQUENCE || test->input == PP_CASE_INPUT_SMOKE ||
+            test->input == PP_CASE_INPUT_DRAIN || test->input == PP_CASE_INPUT_TEXT ||
+            test->input == PP_CASE_INPUT_WINDOW) != 0;
 }
 
 // What a launch from a thread of its own works with.
@@ -2501,6 +2664,112 @@ static pp_status_t launch_program(run_t *run, const pp_process_config_t *config,
     (void)pthread_join(thread, NULL);
     *process = launch.process;
     return launch.status;
+}
+
+// Copies an entry point of the Wine runtime into *entry, a function pointer of size bytes, as the
+// host does for its own calls (session.c).
+static bool find_entry(run_t *run, void *library, const char *name, void *entry, size_t size) {
+    void *symbol = dlsym(library, name);
+    if (symbol == NULL) {
+        fail(run, "the Wine runtime has no entry point %s", name);
+        return false;
+    }
+    memcpy(entry, (const void *)&symbol, size);
+    return true;
+}
+
+// One step of the wait for the second process (pp_second_calls_t). The main run loop runs
+// meanwhile, as in the child's other waits.
+static const char *wait_for_second(void *context) {
+    const run_t *run = context;
+    if (getppid() != run->parent) {
+        return "the harness's parent went away";
+    }
+    if (past(&run->deadline)) {
+        return "the case's time was over";
+    }
+    run_main_loop(run, PP_CHILD_WAIT_STEP_NANOSECONDS);
+    return NULL;
+}
+
+// Finds the entry points for a second process in the runtime that the session loaded. The host
+// keeps it loaded until the process ends.
+static bool find_second_calls(run_t *run) {
+    pp_second_calls_t *calls = &run->second_calls;
+    pp_wine_runtime_t runtime;
+    void *library = NULL;
+    if (pp_wine_find_runtime(run->paths->runtime, &runtime)) {
+        library = dlopen(runtime.library, RTLD_NOW | RTLD_NOLOAD);
+    }
+    if (library == NULL) {
+        fail(run, "the session did not load the Wine runtime of the runtime folder");
+        return false;
+    }
+    calls->wait = wait_for_second;
+    calls->context = run;
+    if (find_entry(run, library, WINE_PANEPORT_PROCESS_LAUNCH, (void *)&calls->launch,
+                   sizeof calls->launch)) {
+        run->has_second_calls = find_entry(run, library, WINE_PANEPORT_PROCESS_QUERY,
+                                           (void *)&calls->query, sizeof calls->query);
+    }
+    (void)dlclose(library);
+    return run->has_second_calls;
+}
+
+// Runs the second process of a case with "second_process" as often as the case says, while the
+// case's program runs, and judges each of them. launched is what the launch of the program
+// returned: one that failed is the run's failure already, and leaves nothing to run beside.
+static void run_second_process(run_t *run, pp_status_t launched) {
+    const pp_case_second_t *second = &run->test->second_process;
+    if (!run->test->has_second_process || launched != PP_OK || !find_second_calls(run)) {
+        return;
+    }
+    char error[PP_SECOND_PROCESS_ERROR_SIZE] = "";
+    char expected_path[PATH_MAX];
+    (void)snprintf(expected_path, sizeof expected_path, "%s/%s",
+                   run->paths->expected == NULL ? "" : run->paths->expected, second->expected);
+    pp_expected_t expected;
+    if (!pp_expected_read(expected_path, &expected, error, sizeof error)) {
+        fail(run, "the expected output of the second process: %s", error);
+        return;
+    }
+    bool failed = false;
+    char *arguments = make_block(second->arguments, second->argument_count, &failed);
+    if (failed) {
+        fail(run, "out of memory");
+        pp_expected_free(&expected);
+        return;
+    }
+    char program[PATH_MAX];
+    (void)snprintf(program, sizeof program, "C:\\paneport-tests\\%s",
+                   second->program == NULL ? pp_case_launch_name(run->test) : second->program);
+    char output_path[PATH_MAX];
+    (void)snprintf(output_path, sizeof output_path, "%s/%s", run->paths->logs,
+                   PP_SECOND_PROCESS_OUTPUT);
+    const pp_second_process_t process = {
+        .program = program,
+        .arguments = arguments,
+        .output_path = output_path,
+        .error_output = s_diagnostics,
+        .exit_code = second->exit_code,
+        .expected = &expected,
+        .launches = second->launches,
+    };
+    if (!pp_second_process_run(&process, &run->second_calls, error, sizeof error)) {
+        fail(run, "%s", error);
+    }
+    free(arguments);
+    pp_expected_free(&expected);
+}
+
+// Checks, for a case with a second process, that the runtime's query says of the case's program
+// what the runtime reported to the host: that it has ended, and its exit code.
+static void check_program_query(run_t *run, uint64_t process, uint32_t exit_code) {
+    char error[PP_SECOND_PROCESS_ERROR_SIZE] = "";
+    if (run->has_second_calls &&
+        !pp_second_process_check_end(&run->second_calls, process, exit_code, error, sizeof error)) {
+        fail(run, "%s", error);
+    }
 }
 
 // The synthetic payload of a case with steam_token, a name and a token in the form of
@@ -2536,39 +2805,145 @@ static bool set_steam_token(run_t *run) {
                   PP_OK);
 }
 
-// A program case: the session starts, the program runs in it with its output captured, and the
-// session ends after the program's end, as it does after its one process.
-// Names the program of a case, with the host folder that the session maps as D: for it. The program
-// is on drive C: of the prefix, and folder stays empty; a case with program_folder names the host
-// folder that holds it instead, as the app does for a game. One with a working_folder names the
-// folder above, so that the program lies in a folder of D:.
-static void name_program(const run_t *run, char program[PATH_MAX], char folder[PATH_MAX]) {
-    const pp_case_t *test = run->test;
-    folder[0] = '\0';
-    if (test->working_folder != NULL) {
-        (void)snprintf(folder, PATH_MAX, "%s/drive_c", run->paths->prefix);
-        (void)snprintf(program, PATH_MAX, "paneport-tests/%s", test->program);
-    } else if (test->program_folder) {
-        (void)snprintf(folder, PATH_MAX, "%s/drive_c/paneport-tests", run->paths->prefix);
-        (void)snprintf(program, PATH_MAX, "%s", test->program);
-    } else {
-        (void)snprintf(program, PATH_MAX, "C:\\paneport-tests\\%s", test->program);
-    }
-}
-
-static void run_program(run_t *run) {
+// Makes the block of the program's arguments, NULL for a case without any. Returns false, with the
+// run's failure, for an argument that the block cannot hold and when memory ran out.
+static bool make_arguments(run_t *run, char **arguments) {
     const pp_case_t *test = run->test;
     for (size_t index = 0; index < test->argument_count; index++) {
         if (test->arguments[index][0] == '\0') {
             fail(run, "argument %zu is empty, which the block of pp_process_launch cannot hold",
                  index + 1U);
-            return;
+            return false;
         }
     }
     bool failed = false;
-    char *arguments = make_block(test->arguments, test->argument_count, &failed);
+    *arguments = make_block(test->arguments, test->argument_count, &failed);
     if (failed) {
         fail(run, "out of memory");
+        return false;
+    }
+    return true;
+}
+
+// Names the program as the launch does, and the host folder that the session maps as D:, or an
+// empty text for none. The program is on drive C: of the prefix; a case with program_folder names
+// the host folder that holds it instead, as the app does for a game. One with a working_folder
+// names the folder above, so that the program lies in a folder of D:.
+static void name_program(const run_t *run, char *program, size_t program_size, char *folder,
+                         size_t folder_size) {
+    const pp_case_t *test = run->test;
+    const char *name = pp_case_launch_name(test);
+    folder[0] = '\0';
+    if (test->working_folder != NULL) {
+        (void)snprintf(folder, folder_size, "%s/drive_c", run->paths->prefix);
+        (void)snprintf(program, program_size, "paneport-tests/%s", name);
+    } else if (test->program_folder) {
+        (void)snprintf(folder, folder_size, "%s/drive_c/paneport-tests", run->paths->prefix);
+        (void)snprintf(program, program_size, "%s", name);
+    } else {
+        (void)snprintf(program, program_size, "C:\\paneport-tests\\%s", name);
+    }
+}
+
+// Launches the case's program with its output captured, and checks what the launch returns. Its
+// handle goes into run->process: a launch that Wine or the session refuses has one too.
+static pp_status_t launch_case(run_t *run, const char *arguments) {
+    char program[PATH_MAX];
+    char folder[PATH_MAX];
+    name_program(run, program, sizeof program, folder, sizeof folder);
+    const pp_process_config_t config = {
+        .struct_size = (uint32_t)sizeof(pp_process_config_t),
+        .capture_output = 1U,
+        .program_folder = folder[0] != '\0' ? folder : NULL,
+        .program = program,
+        .arguments = arguments,
+        .working_folder = run->test->working_folder,
+    };
+    pp_status_t wanted = PP_OK;
+    if (run->test->launch_refused == PP_CASE_REFUSED_LAUNCH) {
+        wanted = PP_E_UNSUPPORTED;
+    } else if (pp_case_never_runs(run->test)) {
+        // A program whose addresses are taken, or which may not start, ends before it runs, and the
+        // host says so.
+        wanted = PP_E_SYSTEM;
+    }
+    const pp_status_t status = launch_program(run, &config, &run->process);
+    (void)expect(run, "pp_process_launch", status, wanted);
+    return status;
+}
+
+// A case whose launch the session refuses, by the name of the program's file. The host reports the
+// end of the program, which never had a process, and the session goes on without a program until it
+// is stopped.
+static void run_refused_launch(run_t *run) {
+    char *arguments = NULL;
+    if (!make_arguments(run, &arguments)) {
+        return;
+    }
+    if (!prepare_jit(run) || !expect(run, "pp_session_start", start_session(run), PP_OK)) {
+        free(arguments);
+        return;
+    }
+    (void)launch_case(run, arguments);
+    free(arguments);
+    pp_event_t exited;
+    if (run->process != 0U &&
+        wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
+        run->result->has_exit_code = true;
+        run->result->exit_code = (uint32_t)exited.code;
+    }
+    (void)expect(run, "pp_session_stop", pp_session_stop(), PP_OK);
+    expect_session_end(run, PP_OK);
+}
+
+// Stops the session of a case with stop_at once the program has printed the line, while its
+// processes run. Fails the run when the program ends before, and when the line does not come in
+// time.
+static void stop_at_line(run_t *run) {
+    child_t *child = run->child;
+    if (child->stop_line == NULL) {
+        return;
+    }
+    bool seen = false;
+    bool ended = false;
+    for (;;) {
+        pp_event_t event;
+        (void)pthread_mutex_lock(&child->mutex);
+        seen = child->stop_seen;
+        ended = find_event(run, PP_EVENT_PROCESS_EXITED, &event);
+        (void)pthread_mutex_unlock(&child->mutex);
+        if (seen || ended || getppid() != run->parent || past(&run->deadline)) {
+            break;
+        }
+        run_main_loop(run, PP_CHILD_WAIT_STEP_NANOSECONDS);
+    }
+    if (ended) {
+        fail(run, "the program ended before the harness could stop the session at its line");
+    } else if (!seen) {
+        fail(run, "the line of \"stop_at\" did not arrive within %u s", run->test->timeout_seconds);
+    }
+    struct timespec before;
+    struct timespec after;
+    (void)clock_gettime(CLOCK_MONOTONIC, &before);
+    (void)expect(run, "pp_session_stop", pp_session_stop(), PP_OK);
+    (void)clock_gettime(CLOCK_MONOTONIC, &after);
+    const double took_ms = ((double)(after.tv_sec - before.tv_sec) * 1.0e3) +
+                           ((double)(after.tv_nsec - before.tv_nsec) / 1.0e6);
+    char summary[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(summary, sizeof summary, "the stop at the program's line took %.0f ms", took_ms);
+    write_line(s_diagnostics, "paneport harness: ", summary);
+    if (took_ms > PP_CHILD_STOP_MS) {
+        fail(run, "pp_session_stop took %.0f ms while the program ran, not %.0f or less", took_ms,
+             PP_CHILD_STOP_MS);
+    }
+}
+
+// A program case: the session starts, the program runs in it with its output captured, and the
+// session ends after the end of the program and of a second process, or when the harness stops it.
+static void run_program(run_t *run) {
+    const pp_case_t *test = run->test;
+    char *arguments = NULL;
+    if (!make_arguments(run, &arguments)) {
         return;
     }
     if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run) || !prepare_dxmt_log(run) ||
@@ -2598,33 +2973,21 @@ static void run_program(run_t *run) {
         close_tier(run);
         return;
     }
-    char program[PATH_MAX];
-    char folder[PATH_MAX];
-    name_program(run, program, folder);
-    const pp_process_config_t config = {
-        .struct_size = (uint32_t)sizeof(pp_process_config_t),
-        .capture_output = 1U,
-        .program_folder = folder[0] == '\0' ? NULL : folder,
-        .program = program,
-        .arguments = arguments,
-        .working_folder = test->working_folder,
-    };
-    uint64_t process = 0U;
     const uint64_t presents_before = presents_counted(run);
     (void)expect(run, "pp_frames_set_cap", pp_frames_set_cap(test->frame_rate_cap), PP_OK);
-    status = launch_program(run, &config, &process);
-    // A program whose addresses are taken ends before it runs, and the host says so.
-    (void)expect(run, "pp_process_launch", status,
-                 test->taken == PP_CASE_TAKEN_NONE ? PP_OK : PP_E_SYSTEM);
+    status = launch_case(run, arguments);
+    const uint64_t process = run->process;
     free(arguments);
     bool ended = false;
     // A process that got its handle reports its end, also after a launch that failed. Its start
     // may come before the program fails to load its DLLs, and its exit code then says why, which
     // the comparison of exit codes names; the order of the two events says nothing about the run.
     if (process != 0U) {
+        run_second_process(run, status);
         accompany_program(run, layer, process);
         allow_late_output(run);
         interrupt_audio(run);
+        stop_at_line(run);
         pp_event_t exited;
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
             ended = true;
@@ -2633,6 +2996,7 @@ static void run_program(run_t *run) {
             check_tier(run);
             check_present_count(run, presents_before);
             check_frame_rate_cap(run, presents_before);
+            check_program_query(run, process, run->result->exit_code);
         }
         if (is_attached_at_the_end(test)) {
             (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
@@ -2794,7 +3158,11 @@ static void run_kind(run_t *run) {
         break;
     case PP_CASE_PROGRAM:
     default:
-        run_program(run);
+        if (run->test->launch_refused == PP_CASE_REFUSED_LAUNCH) {
+            run_refused_launch(run);
+        } else {
+            run_program(run);
+        }
         break;
     }
 }
@@ -2832,6 +3200,54 @@ static bool prepare_device_like(run_t *run) {
     return true;
 }
 
+// Counts the names of the child's Mach port space before the session, for a case with
+// dead_names_max. Returns whether to check after the session.
+static bool count_names_before(run_t *run, uint32_t *names, uint32_t *dead) {
+    if (!run->test->has_dead_names_max) {
+        return false;
+    }
+    if (!pp_port_names_count(names, dead)) {
+        fail(run, "cannot count the process's Mach port names before the session");
+        return false;
+    }
+    return true;
+}
+
+// The case member dead_names_max: a send right to a guest thread's port that the fork does not
+// give back is left as a dead name once the thread's port dies. What is still ending after the
+// session can still go, so a count above the bound is taken again for a while before it fails.
+static void check_dead_names(run_t *run, uint32_t names_before, uint32_t dead_before) {
+    const unsigned allowed = run->test->dead_names_max;
+    struct timespec deadline;
+    (void)clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += PP_CHILD_DEAD_NAMES_SECONDS;
+    uint32_t names = 0U;
+    uint32_t dead = 0U;
+    uint32_t grown = 0U;
+    for (;;) {
+        if (!pp_port_names_count(&names, &dead)) {
+            fail(run, "cannot count the process's Mach port names after the session");
+            return;
+        }
+        grown = dead > dead_before ? dead - dead_before : 0U;
+        if (grown <= allowed || past(&deadline)) {
+            break;
+        }
+        run_main_loop(run, PP_CHILD_DEAD_NAMES_STEP_NANOSECONDS);
+    }
+    char counts[PP_CHILD_LINE_SIZE];
+    (void)snprintf(counts, sizeof counts,
+                   "Mach names: %u dead of %u before the session, %u dead of %u after it",
+                   dead_before, names_before, dead, names);
+    write_line(s_diagnostics, "paneport_harness: ", counts);
+    if (grown > allowed) {
+        fail(run,
+             "dead Mach names grew by %u, more than the case's dead_names_max of %u (%u before, "
+             "%u after)",
+             grown, allowed, dead_before, dead);
+    }
+}
+
 // Runs the host and the session for a case that was read, stops the host, then makes the child's
 // own check.
 static void run_case(run_t *run) {
@@ -2839,6 +3255,9 @@ static void run_case(run_t *run) {
         !prepare_device_like(run)) {
         return;
     }
+    uint32_t names_before = 0U;
+    uint32_t dead_before = 0U;
+    const bool counted = count_names_before(run, &names_before, &dead_before);
     const pp_init_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_init_config_t),
         .crash_record_folder = run->paths->logs,
@@ -2869,24 +3288,34 @@ static void run_case(run_t *run) {
     const bool driver_seen = run->child->driver_seen;
     const bool wineserver_class_seen = run->child->wineserver_class_seen;
     const bool guest_class_seen = run->child->guest_class_seen;
+    const uint32_t unreported = run->child->unreported;
     (void)pthread_mutex_unlock(&run->child->mutex);
     // Every line has arrived by now. A case without a display must run without the driver.
     if (run->test->has_display != driver_seen) {
         fail(run, driver_seen ? "the runtime loaded the display driver without a display"
                               : "the runtime did not load the display driver");
     }
-    // A program's run starts the wineserver's thread and at least one guest thread, and the host
-    // says which class of service each of the two roles got (S6.6.4).
+    // A program's run starts the wineserver's thread and, unless the launch was refused, at least
+    // one guest thread, and the host says which class of service each of the two roles got
+    // (S6.6.4).
     if (run->test->kind == PP_CASE_PROGRAM) {
         if (!wineserver_class_seen) {
             fail(run, "the host did not say that the wineserver's thread got its class of service");
         }
-        if (!guest_class_seen) {
+        if (!guest_class_seen && run->test->launch_refused != PP_CASE_REFUSED_LAUNCH) {
             fail(run, "the host did not say that a guest thread got its class of service");
         }
     }
-    if (run->child->events_lost) {
-        fail(run, "more than %u events arrived", PP_CHILD_EVENTS);
+    // The host makes up an end that the runtime does not report, so its events look right.
+    if (unreported != 0U) {
+        fail(run, "the runtime did not report the end of %u processes", (unsigned)unreported);
+    }
+    char reason[PP_RESULT_TEXT_SIZE];
+    if (!pp_event_log_judge(&run->child->events, run->process, run->test, reason, sizeof reason)) {
+        fail(run, "%s", reason);
+    }
+    if (counted) {
+        check_dead_names(run, names_before, dead_before);
     }
     check_self(run);
 }
@@ -2906,6 +3335,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         .result = &result,
         .blocked = 0U,
         .layer = NULL,
+        .has_second_calls = false,
     };
     char result_path[PATH_MAX];
     const int length =
@@ -2933,11 +3363,12 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         run.environment = environment;
         (void)clock_gettime(CLOCK_MONOTONIC, &run.deadline);
         run.deadline.tv_sec += (time_t)test.timeout_seconds;
-        if (failed) {
+        if (failed || !pp_event_log_init(&child.events, pp_case_most_children(&test))) {
             fail(&run, "out of memory");
         } else if (pthread_mutex_init(&child.mutex, NULL) != 0) {
             fail(&run, "cannot make the lock of the run's events");
         } else {
+            child.stop_line = test.stop_at;
             child.input_wanted = test.input != PP_CASE_INPUT_NONE;
             child.input_transcript_only = test.input == PP_CASE_INPUT_SMOKE;
             if (pp_input_log_init(&child.input_log)) {
@@ -2948,6 +3379,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
             }
             (void)pthread_mutex_destroy(&child.mutex);
         }
+        pp_event_log_free(&child.events);
         free(environment);
         pp_case_free(&test);
     } else {

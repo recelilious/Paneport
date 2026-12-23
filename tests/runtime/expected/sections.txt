@@ -21,5 +21,6 @@
 = sections: access violation, divide by zero and RaiseException caught: pass
 = sections: a __finally block ran during the unwind: pass
 = sections: vectored handlers ran first and continued execution: pass
+= sections: reads whose result nobody uses raise access violations: pass
 = sections: a division reads its divisor once while another thread changes it: pass
 = result: pass

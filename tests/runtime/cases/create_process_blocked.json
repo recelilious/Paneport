@@ -1,0 +1,1 @@
+{"program": "create_process.exe", "arguments": ["blocked_tool.exe"], "program_folder": true, "blocked_programs": ["BLOCKED_tool.exe"], "timeout_seconds": 120, "exit_code": 0, "expected": "create_process_blocked.txt"}

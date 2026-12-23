@@ -82,8 +82,8 @@ bool pp_thread_qos_apply(pp_qos_role_t role) {
     const bool applied = pp_platform_set_thread_qos(k_roles[role].qos);
     // The first thread of a role takes the line, so that two threads do not both say it. When the
     // log refuses the line, because its queue is full or it is not running, the thread gives the
-    // line back, and the next thread of the role says it. A role that has one thread, the
-    // wineserver's, has no next.
+    // line back, and the next thread of the role says it. The two threads of the wineserver's
+    // role start one right after the other, so its line may stay unsaid.
     if (!atomic_exchange(&s_logged[role], true) && log_role(&k_roles[role], applied) != PP_OK) {
         atomic_store(&s_logged[role], false);
     }

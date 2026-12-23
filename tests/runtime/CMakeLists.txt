@@ -12,7 +12,8 @@ if(NOT PANEPORT_HOST_FORM STREQUAL "static" OR NOT PANEPORT_TEST_BUILD)
 endif()
 
 # The harness's parts that need no host: the case files, the expected outputs and their
-# comparison, the child process, the prefixes of single mode and the result of its runs.
+# comparison, the child process, the prefixes of single mode, the second process of a case and the
+# result of its runs.
 add_library(paneport_harness_core STATIC
     harness/address_map.c
     harness/audio_capture.c
@@ -20,16 +21,22 @@ add_library(paneport_harness_core STATIC
     harness/child.c
     harness/crash_copy.c
     harness/dxmt_log.c
+    harness/event_log.c
     harness/expected.c
     harness/input_script.c
+    harness/port_names.c
     harness/prefix.c
     harness/run_result.c
+    harness/second_process.c
     harness/shader_cache.c
     harness/volume.c
 )
 # The host's public headers serve the scripted input, whose events are pp_input_event_t.
 target_include_directories(paneport_harness_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/harness"
     "${PANEPORT_REPOSITORY_ROOT}/src/native/include")
+# The Wine fork's entry header, which src/native/CMakeLists.txt puts into this folder, serves the
+# second process of a case. It is a system header, as it is for the host.
+target_include_directories(paneport_harness_core SYSTEM PUBLIC "${PANEPORT_WINE_ENTRY_INCLUDE}")
 
 # The layer host of the display cases (S5.1.6): a CAMetalLayer of the harness's own, its readback
 # and the threads of its changes, and the waits of the child's main thread, which run the main run
@@ -79,7 +86,8 @@ if(PANEPORT_TESTS)
         endforeach()
     endfunction()
 
-    paneport_harness_test(test_audio_capture CASES pattern tone pauses streams_and_bad_data)
+    paneport_harness_test(test_audio_capture CASES
+        pattern tone pauses streams_and_bad_data streams_of_children)
     paneport_harness_test(test_case_file CASES
         valid_case environment_and_runs environment_and_runs_refused environment_of_the_runs
         inherited_environment session_cases session_cases_refused arguments_are_optional
@@ -89,18 +97,26 @@ if(PANEPORT_TESTS)
         case_sensitive_volume audio_member input_member image_regions_member device_like
         architecture_member taken_member
         steam_token_member
-        error_contains_member modes_member modes_refused trap_expected_member trap_expected_refused
-        companions_member companions_refused
+        error_contains_member modes_member modes_refused
+        dead_names_member dead_names_refused
+        children_member children_refused blocked_programs_member helper_programs_member
+        launch_as_member launch_refused_member
+        session_end_members session_end_members_refused
+        companions_member companions_refused second_process_member second_process_refused
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
     paneport_harness_test(test_dxmt_log CASES
         names_and_entry folder_is_made_clean line_is_found line_is_missing log_is_missing
         scaler_is_named)
+    paneport_harness_test(test_event_log CASES
+        whole_run_passes run_without_children wrong_processes_refused wrong_session_end_refused
+        left_behind_counted wrong_counts_refused range_of_children helpers_counted
+        wrong_roles_refused refused_launch)
     paneport_harness_test(test_expected CASES
         literal_and_pattern_lines carriage_returns pattern_matches_whole_line
         literal_is_not_a_pattern first_difference_named missing_lines extra_lines
         control_characters_quoted bad_expected_files crossed_parentheses_refused unhandled_reported
-        info_lines_ignored errors_contain graphics_error_reported)
+        lock_check_reported info_lines_ignored errors_contain graphics_error_reported)
     paneport_harness_test(test_child CASES
         output_and_exit_code input_is_empty directory_is_used timeout_ends_the_group
         signal_reported output_cut_at_the_limit errors_keep_their_tail errors_cut_on_the_last_read
@@ -111,10 +127,12 @@ if(PANEPORT_TESTS)
         odd_sized_record_kept)
     paneport_harness_test(test_input_script CASES
         script_is_well_formed pads_follow_the_program lines_match_expected_output
-        loss_drops_the_releases loss_needs_a_full_queue
+        text_is_well_formed loss_drops_the_releases loss_needs_a_full_queue
         smoke_is_well_formed smoke_follows_the_program smoke_matches_expected_output
         smoke_case_matches_script
         window_is_well_formed window_follows_the_picture window_cases_match_script
+        drain_follows_the_program drain_matches_expected_output drain_case_matches_script
+        drain_moves_stay_on_the_monitor
         log_waits_for_lines log_names_a_wrong_line log_times_out_and_cancels
         log_wait_hands_time_to_idle log_keeps_what_it_can
         latency_summary)
@@ -128,6 +146,7 @@ if(PANEPORT_TESTS)
         copy_keeps_the_tree copy_ignores_the_umask copy_needs_a_folder copy_needs_a_new_target
         copy_names_what_it_cannot_read remove_takes_everything
         remove_takes_links_and_missing_folders remove_names_what_it_cannot_read)
+    paneport_harness_test(test_port_names CASES kept_rights_are_counted given_back_rights_are_not)
     paneport_harness_test(test_shader_cache CASES make_and_remove libraries_are_found changes_are_named)
     paneport_harness_test(test_volume CASES
         volume_is_made_and_removed volume_refused_when_not_case_sensitive tool_failure_is_named
@@ -139,16 +158,22 @@ if(PANEPORT_TESTS)
         failed_attach_that_stays_mounted_keeps_the_image)
     paneport_harness_test(test_run_result CASES
         round_trip exit_codes texts_stay_on_their_lines failed_write_changes_nothing
-        exit_code_compared_whole missing_file_named malformed_files_refused
-        trap_matches_expected)
+        exit_code_compared_whole missing_file_named malformed_files_refused)
+    paneport_harness_test(test_second_process CASES
+        launches_in_turn output_starts_empty wrong_exit_code_named wrong_output_named
+        refused_launch_named failed_query_named end_of_the_wait_named slot_given_out_again
+        output_file_needs_its_folder end_of_the_program_checked)
 
     # The parent role of single mode, main.c, end to end: the harness built with a fake of its
     # child role, which needs neither the host nor Wine and reports the exit code that its
-    # case's argument names, also one above 255, which no Win32 test program can exit with.
+    # case's argument names, also one above 255, which no Win32 test program can exit with, and a
+    # lock left held, which no correct build of the Wine fork reports.
     # test_single_parent runs it by the path that PP_FAKE_CHILD_HARNESS names.
     add_executable(paneport_harness_fake_child harness/main.c unit/fake_single_child.c)
     target_link_libraries(paneport_harness_fake_child PRIVATE paneport_harness_core)
-    paneport_harness_test(test_single_parent CASES whole_exit_code_judged)
+    paneport_harness_test(test_single_parent CASES
+        whole_exit_code_judged lock_check_judged second_process_prepared
+        other_name_and_refused_launch)
     target_compile_definitions(test_single_parent PRIVATE
         "PP_FAKE_CHILD_HARNESS=\"$<TARGET_FILE:paneport_harness_fake_child>\"")
     add_dependencies(test_single_parent paneport_harness_fake_child)

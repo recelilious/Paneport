@@ -42,6 +42,13 @@
 // shows it, in milliseconds.
 #define PP_AUDIO_INTERRUPTION_MS 1000U
 #define PP_AUDIO_LEAST_PAUSE_MS 900U
+// The numbers of the streams that a capture may hold are below this: a test program and its
+// children open a few.
+#define PP_AUDIO_MAX_STREAMS 16U
+// How long before the program's own stream the stream of a child that was ended must have stopped,
+// in milliseconds. A device that nobody stopped goes on to within a period of the program's, and
+// proc_audio.exe ends its last child half a second before its tone does.
+#define PP_AUDIO_ENDED_MS 100U
 
 // The silences that the description of a signal's gaps names, and the pulls whose intervals it
 // gives with each.
@@ -56,6 +63,15 @@ typedef struct pp_audio_pull_t {
     // The time since the pull before it, in milliseconds; 0 for the first.
     uint64_t interval_ms;
 } pp_audio_pull_t;
+
+// A stream of a capture that holds no sound, beside the one that does.
+typedef struct pp_audio_silent_t {
+    // Its number in the session, from 1.
+    uint32_t stream;
+    // How long before the last pull of the signal's stream its own last pull came, in
+    // milliseconds, or 0 when it came at the same time or later.
+    uint64_t ended_before_ms;
+} pp_audio_silent_t;
 
 // The samples of the one stream of a capture that holds any sound.
 typedef struct pp_audio_signal_t {
@@ -72,6 +88,9 @@ typedef struct pp_audio_signal_t {
     uint64_t longest_pause_ms;
     pp_audio_pull_t *pulls;
     size_t pull_count;
+    // The other streams of the capture, in the order of their numbers.
+    pp_audio_silent_t silent[PP_AUDIO_MAX_STREAMS];
+    size_t silent_count;
 } pp_audio_signal_t;
 
 // Reads the signal of a capture of length bytes. With partial, a last record that is cut off is
@@ -103,5 +122,12 @@ void pp_audio_describe_gaps(const pp_audio_signal_t *signal, char *text, size_t 
 
 // Whether the pulls paused for the interruption while the stream had sound.
 bool pp_audio_check_pause(const pp_audio_signal_t *signal, char *error, size_t error_size);
+
+// Whether the capture holds the streams of count children, which have no sound, and each of them
+// stopped PP_AUDIO_ENDED_MS or more before the signal's own. A Windows program cannot see whether
+// the device of a process that was ended goes on. summary gets what was measured, also when the
+// check fails.
+bool pp_audio_check_children(const pp_audio_signal_t *signal, unsigned count, char *summary,
+                             size_t summary_size, char *error, size_t error_size);
 
 #endif

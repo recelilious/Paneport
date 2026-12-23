@@ -30,6 +30,9 @@ internal sealed class DeviceGameSession : IGameSession
     // The host paces the presents since interface 1.19 (paneport/frames.h).
     private static readonly HostAbiVersion s_capAddedIn = new(1, 19);
 
+    // The host ends a session without blocking the caller since interface 1.23.
+    private static readonly HostAbiVersion s_beginStopAddedIn = new(1, 23);
+
     // The exit code of a game that the user quits, which the launch flow also names.
     private const uint TerminatedExitCode = GameSessionController.QuitExitCode;
 
@@ -69,6 +72,9 @@ internal sealed class DeviceGameSession : IGameSession
                     RuntimeFolder = _runtimeFolder,
                     Environment = config.Environment,
                     ShaderCacheFolder = config.ShaderCacheFolder,
+                    InstallFolder = config.InstallFolder,
+                    BlockedPrograms = config.BlockedExecutables,
+                    HelperPrograms = config.HelperExecutables,
                 });
                 return true;
             });
@@ -82,7 +88,8 @@ internal sealed class DeviceGameSession : IGameSession
         }
     }
 
-    // pp_process_launch returns once the program finished its start, up to 120 s later.
+    // pp_process_launch returns once the program finished its start, up to 120 s later. ProgramRole has the
+    // values of HostProgramKind.
     public Task<ulong> LaunchAsync(GameSessionConfig config) => Task.Run(() => Call(() => HostSession.Launch(new HostProcessOptions
     {
         ProgramFolder = config.ProgramFolder,
@@ -90,11 +97,18 @@ internal sealed class DeviceGameSession : IGameSession
         Arguments = config.Arguments,
         WorkingFolder = config.WorkingFolder,
         CaptureOutput = config.CapturesOutput,
+        Kind = (HostProgramKind)(int)config.Role,
     })));
 
     public void Terminate(ulong process) => Call(() =>
     {
         HostSession.Terminate(process, TerminatedExitCode);
+        return true;
+    });
+
+    public void BeginStop() => Call(s_beginStopAddedIn, () =>
+    {
+        HostSession.BeginStop();
         return true;
     });
 

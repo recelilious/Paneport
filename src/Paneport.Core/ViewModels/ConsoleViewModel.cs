@@ -25,6 +25,10 @@ namespace Paneport.Core.ViewModels;
 /// to the page, and the summary goes on while the page is hidden. Everything runs on the UI thread.
 /// </para>
 /// <para>
+/// A program can start others. The status, the exit code and the Terminate button stay with the program
+/// that the page ran, and the output and the summary tell of the others.
+/// </para>
+/// <para>
 /// A launch runs one session, and a session that ended cannot start again, so a second run in the
 /// same launch is refused by the host; the page then says to open Paneport again. A refused run
 /// leaves the output and the summary of the earlier run as they are.
@@ -541,6 +545,9 @@ public sealed partial class ConsoleViewModel : PageViewModel
     {
         switch (hostEvent.Kind)
         {
+            case SessionEvents.ProcessStarted or SessionEvents.ProcessExited when hostEvent.Parent != 0:
+                OnChildEvent(hostEvent);
+                break;
             case SessionEvents.ProcessStarted:
                 AddConsoleLine("Process started.");
                 if (_run is { Frozen: false, ProcessExited: false } started)
@@ -564,12 +571,25 @@ public sealed partial class ConsoleViewModel : PageViewModel
                 }
 
                 _process = null;
-                HideScreen();
+
+                // What the program started may draw on; the session's end takes the screen away then.
+                if (_run is not { HasChildren: true })
+                {
+                    HideScreen();
+                }
+
                 break;
             case SessionEvents.SessionEnded:
                 AddConsoleLine(hostEvent.Code == 0
                     ? "Session ended."
                     : string.Create(CultureInfo.InvariantCulture, $"Session ended with status {hostEvent.Code}."));
+                if (hostEvent.LeftBehind > 0)
+                {
+                    AddConsoleLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"Processes left behind: {hostEvent.LeftBehind}. Restarting Paneport frees their memory."));
+                }
+
                 _sessionRunning = false;
                 _process = null;
                 HideScreen();
@@ -577,6 +597,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
                 if (_run is { Frozen: false } ended)
                 {
                     TakeReading(ended);
+                    ended.LeftBehind = hostEvent.LeftBehind;
                     ended.Phase = RunPhase.Ended;
                     ended.Frozen = true;
                     UpdateSummary();
@@ -592,6 +613,31 @@ public sealed partial class ConsoleViewModel : PageViewModel
     }
 
     private void OnEvent(object? sender, HostEventInfo hostEvent) => OnHostEvent(hostEvent);
+
+    // The start or the end of a program that another one started. An end without a start is that of a
+    // program that was ended, or could not be created, before it ran.
+    private void OnChildEvent(HostEventInfo hostEvent)
+    {
+        var name = string.Create(CultureInfo.InvariantCulture, $"Process {hostEvent.Handle}");
+        var run = _run is { Frozen: false } current ? current : null;
+        if (hostEvent.Kind == SessionEvents.ProcessStarted)
+        {
+            var helper = hostEvent.Role == ProgramRole.Helper ? " as a helper" : string.Empty;
+            AddConsoleLine(string.Create(CultureInfo.InvariantCulture, $"{name} started by process {hostEvent.Parent}{helper}."));
+            run?.Children.Add(hostEvent.Handle);
+        }
+        else
+        {
+            var early = run is not null && !run.Children.Contains(hostEvent.Handle) ? " before it ran" : string.Empty;
+            AddConsoleLine($"{name} exited with exit code {ExitCodeText(hostEvent.Code)}{early}.");
+            run?.EndedChildren.Add(hostEvent.Handle);
+        }
+
+        if (run is not null)
+        {
+            Observe(run);
+        }
+    }
 
     // The summary changes at a session event with a fresh reading too.
     private void Observe(Run run)
@@ -759,6 +805,8 @@ public sealed partial class ConsoleViewModel : PageViewModel
                 { Phase: RunPhase.Started } run => $"Starting {run.Program}.",
                 { Phase: RunPhase.Running } run => $"Running {run.Program}.",
                 { Phase: RunPhase.NotLaunched } run => $"{run.Program} did not start.",
+                { Phase: RunPhase.Exited, ChildrenRun: true } run =>
+                    $"{run.Program} exited with exit code {run.ExitCode}, and a program that it started still runs.",
                 { Phase: RunPhase.Exited } run => $"{run.Program} exited with exit code {run.ExitCode}.",
                 _ => "The session ended.",
             };
@@ -776,6 +824,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
         [
             new("Program", run.Program),
             new("Exit code", run.ExitCode ?? "Not yet"),
+            .. ProcessRows(run),
             new("Time from tap to first output line", run.FirstOutput is { } first ? Milliseconds(first) : "Not yet"),
             new("Run time", run.RunTime is { } time ? Milliseconds(time) : "Not yet"),
             new("Peak memory footprint", run.HasBudget ? Megabytes(run.PeakFootprintBytes) : NotRead),
@@ -784,6 +833,25 @@ public sealed partial class ConsoleViewModel : PageViewModel
             new("JIT pool granted", run.PoolMiB is { } pool ? string.Create(CultureInfo.InvariantCulture, $"{pool} MiB") : NotRead),
             new("Lines dropped", run.Dropped.ToString("N0", CultureInfo.InvariantCulture)),
         ];
+    }
+
+    // The rows of a run with more than its one program, and of one that did not end cleanly.
+    private static IEnumerable<DiagnosticsRow> ProcessRows(Run run)
+    {
+        if (run.HasChildren)
+        {
+            var neverRan = run.EndedChildren.Count(handle => !run.Children.Contains(handle));
+            var counts = string.Create(
+                CultureInfo.InvariantCulture, $"{run.Children.Count} started, {run.EndedChildren.Count - neverRan} ended");
+            yield return new("Programs it started", neverRan == 0
+                ? counts
+                : string.Create(CultureInfo.InvariantCulture, $"{counts}, {neverRan} never ran"));
+        }
+
+        if (run.LeftBehind > 0)
+        {
+            yield return new("Processes left behind", run.LeftBehind.ToString("N0", CultureInfo.InvariantCulture));
+        }
     }
 
     private static string Milliseconds(TimeSpan time) =>
@@ -852,6 +920,17 @@ public sealed partial class ConsoleViewModel : PageViewModel
         public ulong HighestLimitBytes { get; private set; }
 
         public uint? PoolMiB { get; set; }
+
+        // The processes that the program and its children started, by handle, and those that ended.
+        public HashSet<ulong> Children { get; } = [];
+
+        public HashSet<ulong> EndedChildren { get; } = [];
+
+        public bool HasChildren => Children.Count > 0 || EndedChildren.Count > 0;
+
+        public bool ChildrenRun => Children.Any(handle => !EndedChildren.Contains(handle));
+
+        public uint LeftBehind { get; set; }
 
         public List<(TimeSpan Elapsed, ThermalState State)> Thermal { get; } = [];
 

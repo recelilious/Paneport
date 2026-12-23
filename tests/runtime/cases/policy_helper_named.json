@@ -1,0 +1,1 @@
+{"program": "proc_policy.exe", "arguments": ["named"], "program_folder": true, "helper_programs": ["TITLE_tool.exe"], "children": {"started": 2, "ended": 2, "helpers": 1}, "timeout_seconds": 120, "exit_code": 0, "expected": "policy_helper_named.txt"}

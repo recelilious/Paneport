@@ -227,14 +227,21 @@ for source in "${checks[@]}" "${programs[@]}" "${libraries[@]}"; do
 done
 printf '\n]\n' >> "$database"
 
+# end_cases.c and thread_places.c need user32 and gdi32, which every program that links them loads,
+# so only the two programs that use them do (S8.1.4).
 shared_objects=()
+end_objects=()
 for source in "${checks[@]}"; do
     relative=${source#"$repo"/}
-    shared_objects+=("$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')")
+    object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
+    case "$relative" in
+        */end_cases.c | */thread_places.c) end_objects+=("$object") ;;
+        *) shared_objects+=("$object") ;;
+    esac
 done
 
-# Every program links every check, so none links while a check is missing.
-for object in "${shared_objects[@]}"; do
+# Every program links every other check, so none links while a check is missing.
+for object in "${shared_objects[@]}" "${end_objects[@]}"; do
     if [ ! -f "$object" ]; then
         printf 'build-win32-tests: the problems found (%d):\n%s' "$problems" "$problem_list" >&2
         fail "no program was linked, because a check did not compile."
@@ -286,12 +293,16 @@ for source in "${programs[@]}" "${libraries[@]}"; do
             image="$name.dll"
             objects=()
             ;;
+        */proc_states.c | */proc_stragglers.c) objects+=("${end_objects[@]}") ;;
     esac
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
     link_log="$out/$name.link.txt"
     # The compile of this program failed and was reported.
     [ -f "$object" ] || continue
+    # Of the end programs of S8.1.7, proc_d3d11.exe imports Direct3D 11 and the interface IDs of
+    # dxguid, and proc_audio.exe imports COM for the enumerator of the audio endpoints. Of the rest:
+    #
     # Only d3d11_triangle.exe and smoke.exe import Direct3D 11, DXGI and the shader compiler;
     # dxguid holds the interface IDs they ask for. d3d11_calls.exe imports Direct3D 11 alone, and
     # small_window.exe Direct3D 11 and DXGI. tone.exe and smoke.exe import COM, with which
@@ -303,6 +314,8 @@ for source in "${programs[@]}" "${libraries[@]}"; do
     # which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
     program_libraries=()
     case "$name" in
+        proc_d3d11) program_libraries=(-ld3d11 -ldxguid) ;;
+        proc_audio) program_libraries=(-lole32) ;;
         d3d11_triangle) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
         sockets) program_libraries=(-lws2_32) ;;
         d3d11_calls) program_libraries=(-ld3d11 -ldxguid) ;;

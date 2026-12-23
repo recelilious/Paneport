@@ -215,7 +215,7 @@ L5 runs `d3d11_clear` and `d3d11_triangle` from the same tree in both modes, S6.
 
 **TLS (L8).** The cases `tls` and `tls_host_roots` run from this tree too, so `winhttp` and Schannel use the Unix libraries that the phone has ([tls.md](tls.md) section 6). They ask no outside host.
 
-**Legal calls of Direct3D 11 (L8).** The cases `d3d11_calls` and `d3d11_calls_d3d12_first` run from this tree as well. They need no display. The second one asks for a Direct3D 12 device, and only this tree lacks the Vulkan library of the macOS build, as the phone does ([graphics-dxmt.md](graphics-dxmt.md) section 4).
+**Legal calls of Direct3D 11 (L8).** The cases `d3d11_calls` and `d3d11_calls_d3d12_first` run from this tree as well. They need no display. The second one asks for a Direct3D 12 device with the Unix libraries that the phone has ([graphics-dxmt.md](graphics-dxmt.md) section 4).
 
 ### 5.6 The small address map
 

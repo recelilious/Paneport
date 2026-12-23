@@ -11,7 +11,8 @@
 //   updates     UpdateSubresource on staging buffers and textures, which Windows ignores
 //   copies      between block-compressed and plain formats, where a block is one texel, and between
 //               two block-compressed textures, for each pair of default and staging resources
-//   lists       a command list that a deferred context executes
+//   lists       a command list that a deferred context executes, and what the lists write to
+//               dynamic resources and constant buffers
 //   surfaces    IDXGIDevice::CreateSurface, which may refuse but must return
 //
 // d3d11_calls.exe d3d12-first asks for a Direct3D 12 device, as an engine does that prefers it, and
@@ -55,12 +56,20 @@
 
 // The updated resources: a buffer, and a texture whose rows are no multiple of four bytes.
 #define BUFFER_BYTES 256U
+#define BUFFER_PART_BYTES 32U
 #define UPDATE_WIDE 13U
 #define UPDATE_HIGH 7U
 
 // How long a Direct3D 12 device may take to be refused. The call itself does next to nothing, and
 // the limit leaves room for a slow runner.
 #define D3D12_REFUSED_WITHIN_MS 5000U
+
+// The side of the dynamic texture. Windows gives a wrong row pitch for much smaller ones when a
+// deferred context maps them.
+#define DYNAMIC_SIDE 64U
+
+// How often a dynamic texture is read again while lists that write it wait.
+#define TEXTURE_ROUNDS 8U
 
 // How long a query may take to end.
 #define QUERY_ENDS_WITHIN_MS 10000U
@@ -99,11 +108,19 @@ static void fill(uint8_t *bytes, size_t count, unsigned seed) {
     }
 }
 
+static bool runs_under_wine(void) {
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    return (ntdll != NULL && GetProcAddress(ntdll, "wine_get_version") != NULL) != 0;
+}
+
+// On Windows the program takes Microsoft's software device. Drivers of hardware lose the copies of
+// a command list in another one, hang or crash.
 static bool create_devices(struct devices *devices) {
+    const D3D_DRIVER_TYPE type =
+        runs_under_wine() ? D3D_DRIVER_TYPE_HARDWARE : D3D_DRIVER_TYPE_WARP;
     const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0};
-    const HRESULT result =
-        D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0U, levels, 1U, D3D11_SDK_VERSION,
-                          &devices->device, NULL, &devices->context);
+    const HRESULT result = D3D11CreateDevice(NULL, type, NULL, 0U, levels, 1U, D3D11_SDK_VERSION,
+                                             &devices->device, NULL, &devices->context);
     return (SUCCEEDED(result) && devices->device != NULL && devices->context != NULL) != 0;
 }
 
@@ -166,6 +183,30 @@ static bool read_buffer(const struct devices *devices, ID3D11Buffer *buffer, uin
         read_staging(devices->context, (ID3D11Resource *)staging, BUFFER_BYTES, 1U, 1U, bytes);
     RELEASE(staging);
     return read;
+}
+
+static unsigned side(const struct format *format) { return format->compressed ? BLOCK_SIDE : 1U; }
+
+static ID3D11Texture2D *create_texture(ID3D11Device *device, const struct format *format,
+                                       D3D11_USAGE usage, const uint8_t *bytes) {
+    const D3D11_TEXTURE2D_DESC description = {
+        .Width = BLOCKS_WIDE * side(format),
+        .Height = BLOCKS_HIGH * side(format),
+        .MipLevels = 1U,
+        .ArraySize = 1U,
+        .Format = format->format,
+        .SampleDesc = {.Count = 1U, .Quality = 0U},
+        .Usage = usage,
+        .BindFlags = usage == D3D11_USAGE_DEFAULT ? D3D11_BIND_SHADER_RESOURCE : 0U,
+        .CPUAccessFlags = cpu_access(usage),
+    };
+    const D3D11_SUBRESOURCE_DATA data = {bytes, BLOCKS_WIDE * format->unit_bytes, 0U};
+    ID3D11Texture2D *texture = NULL;
+    if (FAILED(ID3D11Device_CreateTexture2D(device, &description, bytes != NULL ? &data : NULL,
+                                            &texture))) {
+        return NULL;
+    }
+    return texture;
 }
 
 // ---- Mapping --------------------------------------------------------------------------------
@@ -355,6 +396,20 @@ static bool ignores_texture_update(const struct devices *devices) {
     return same;
 }
 
+// Whether Map of the second subresource fails for a staging texture that has one.
+static bool refuses_missing_subresource(const struct devices *devices) {
+    const struct format format = {DXGI_FORMAT_R32G32_UINT, false, 8U};
+    ID3D11Texture2D *texture = create_texture(devices->device, &format, D3D11_USAGE_STAGING, NULL);
+    if (texture == NULL) {
+        return false;
+    }
+    D3D11_MAPPED_SUBRESOURCE mapped = {NULL, 0U, 0U};
+    const HRESULT result = ID3D11DeviceContext_Map(devices->context, (ID3D11Resource *)texture, 1U,
+                                                   D3D11_MAP_READ, 0U, &mapped);
+    RELEASE(texture);
+    return FAILED(result) != 0;
+}
+
 static void check_updates(struct pp_test_run *run, const struct devices *devices) {
     report(run, ignores_buffer_update(devices, devices->context),
            "UpdateSubresource leaves a staging buffer as it is");
@@ -365,33 +420,11 @@ static void check_updates(struct pp_test_run *run, const struct devices *devices
            "so it does from a command list");
     RELEASE(deferred);
     report(run, ignores_texture_update(devices), "and a staging texture too");
+    report(run, refuses_missing_subresource(devices),
+           "Map refuses a subresource that a staging texture does not have");
 }
 
 // ---- Copies ---------------------------------------------------------------------------------
-
-static unsigned side(const struct format *format) { return format->compressed ? BLOCK_SIDE : 1U; }
-
-static ID3D11Texture2D *create_texture(ID3D11Device *device, const struct format *format,
-                                       D3D11_USAGE usage, const uint8_t *bytes) {
-    const D3D11_TEXTURE2D_DESC description = {
-        .Width = BLOCKS_WIDE * side(format),
-        .Height = BLOCKS_HIGH * side(format),
-        .MipLevels = 1U,
-        .ArraySize = 1U,
-        .Format = format->format,
-        .SampleDesc = {.Count = 1U, .Quality = 0U},
-        .Usage = usage,
-        .BindFlags = usage == D3D11_USAGE_DEFAULT ? D3D11_BIND_SHADER_RESOURCE : 0U,
-        .CPUAccessFlags = cpu_access(usage),
-    };
-    const D3D11_SUBRESOURCE_DATA data = {bytes, BLOCKS_WIDE * format->unit_bytes, 0U};
-    ID3D11Texture2D *texture = NULL;
-    if (FAILED(ID3D11Device_CreateTexture2D(device, &description, bytes != NULL ? &data : NULL,
-                                            &texture))) {
-        return NULL;
-    }
-    return texture;
-}
 
 // Reads a whole texture of the copies, through a staging texture of its format when it is not one.
 static bool read_texture(const struct devices *devices, const struct format *format,
@@ -517,10 +550,11 @@ struct lists {
     ID3D11CommandList *inner_list;
     ID3D11CommandList *outer_list;
     // Two dynamic buffers that both lists write, and a default buffer for each of the patterns.
-    // A driver of Windows crashes when one buffer is written before, in and after a list in a list.
     ID3D11Buffer *early;
     ID3D11Buffer *late;
     ID3D11Buffer *targets[PATTERN_COUNT];
+    // A staging buffer that the inner list copies to.
+    ID3D11Buffer *staging;
     ID3D11Query *inner_query;
     ID3D11Query *outer_query;
 };
@@ -531,7 +565,9 @@ static bool create_lists(ID3D11Device *device, struct lists *lists) {
                                  D3D11_CPU_ACCESS_WRITE, NULL);
     lists->late = create_buffer(device, D3D11_USAGE_DYNAMIC, D3D11_BIND_VERTEX_BUFFER,
                                 D3D11_CPU_ACCESS_WRITE, NULL);
-    bool created = (lists->early != NULL && lists->late != NULL) != 0;
+    lists->staging =
+        create_buffer(device, D3D11_USAGE_STAGING, 0U, cpu_access(D3D11_USAGE_STAGING), NULL);
+    bool created = (lists->early != NULL && lists->late != NULL && lists->staging != NULL) != 0;
     for (size_t i = 0; i < PATTERN_COUNT; i++) {
         lists->targets[i] =
             create_buffer(device, D3D11_USAGE_DEFAULT, D3D11_BIND_VERTEX_BUFFER, 0U, NULL);
@@ -551,6 +587,7 @@ static void release_lists(struct lists *lists) {
     RELEASE(lists->outer);
     RELEASE(lists->early);
     RELEASE(lists->late);
+    RELEASE(lists->staging);
     for (size_t i = 0; i < PATTERN_COUNT; i++) {
         RELEASE(lists->targets[i]);
     }
@@ -599,16 +636,21 @@ static bool record_lists(struct lists *lists) {
     ID3D11DeviceContext_Begin(lists->inner, (ID3D11Asynchronous *)lists->inner_query);
     ID3D11DeviceContext_End(lists->inner, (ID3D11Asynchronous *)lists->inner_query);
     if (!record_pattern(lists->inner, lists->early, lists, PATTERN_INNER_EARLY) ||
-        !record_pattern(lists->inner, lists->late, lists, PATTERN_INNER_LATE) ||
-        FAILED(ID3D11DeviceContext_FinishCommandList(lists->inner, FALSE, &lists->inner_list))) {
+        !record_pattern(lists->inner, lists->late, lists, PATTERN_INNER_LATE)) {
         return false;
     }
+    ID3D11DeviceContext_CopyResource(lists->inner, (ID3D11Resource *)lists->staging,
+                                     (ID3D11Resource *)lists->late);
+    if (FAILED(ID3D11DeviceContext_FinishCommandList(lists->inner, FALSE, &lists->inner_list))) {
+        return false;
+    }
+    // The query of the outer list runs while the inner list does.
     ID3D11DeviceContext_Begin(lists->outer, (ID3D11Asynchronous *)lists->outer_query);
-    ID3D11DeviceContext_End(lists->outer, (ID3D11Asynchronous *)lists->outer_query);
     if (!record_pattern(lists->outer, lists->early, lists, PATTERN_BEFORE)) {
         return false;
     }
     ID3D11DeviceContext_ExecuteCommandList(lists->outer, lists->inner_list, FALSE);
+    ID3D11DeviceContext_End(lists->outer, (ID3D11Asynchronous *)lists->outer_query);
     // The target of nobody gets what the inner list wrote, by a command that comes after it.
     ID3D11DeviceContext_CopyResource(lists->outer, (ID3D11Resource *)lists->targets[0],
                                      (ID3D11Resource *)lists->targets[PATTERN_INNER_EARLY]);
@@ -623,6 +665,28 @@ static bool dynamic_holds(const struct devices *devices, const struct lists *lis
     ID3D11DeviceContext_CopyResource(devices->context, (ID3D11Resource *)lists->targets[0],
                                      (ID3D11Resource *)dynamic);
     return holds_pattern(devices, lists->targets[0], number);
+}
+
+// Whether the immediate context maps the memory that a list wrote last: it changes a part of a
+// dynamic buffer without discarding it, and the rest must be the pattern still.
+static bool maps_last_memory(const struct devices *devices, const struct lists *lists,
+                             ID3D11Buffer *dynamic, unsigned number) {
+    uint8_t expected[BUFFER_BYTES];
+    uint8_t read[BUFFER_BYTES] = {0};
+    fill(expected, sizeof expected, number);
+    fill(expected, BUFFER_PART_BYTES, SEED_TARGET);
+    D3D11_MAPPED_SUBRESOURCE mapped = {NULL, 0U, 0U};
+    if (FAILED(ID3D11DeviceContext_Map(devices->context, (ID3D11Resource *)dynamic, 0U,
+                                       D3D11_MAP_WRITE_NO_OVERWRITE, 0U, &mapped)) ||
+        mapped.pData == NULL) {
+        return false;
+    }
+    fill(mapped.pData, BUFFER_PART_BYTES, SEED_TARGET);
+    ID3D11DeviceContext_Unmap(devices->context, (ID3D11Resource *)dynamic, 0U);
+    ID3D11DeviceContext_CopyResource(devices->context, (ID3D11Resource *)lists->targets[0],
+                                     (ID3D11Resource *)dynamic);
+    return (read_buffer(devices, lists->targets[0], read) &&
+            memcmp(read, expected, sizeof read) == 0) != 0;
 }
 
 // Whether the state of a context is kept by a call that asks for it, and cleared by one that does
@@ -669,9 +733,156 @@ static void check_lists(struct pp_test_run *run, const struct devices *devices) 
                (dynamic_holds(devices, &lists, lists.early, PATTERN_INNER_EARLY) &&
                 dynamic_holds(devices, &lists, lists.late, PATTERN_AFTER)) != 0,
                "a dynamic buffer that both write keeps what came last");
+        uint8_t expected[BUFFER_BYTES];
+        uint8_t read[BUFFER_BYTES] = {0};
+        fill(expected, sizeof expected, PATTERN_INNER_LATE);
+        report(run,
+               (read_staging(devices->context, (ID3D11Resource *)lists.staging, BUFFER_BYTES, 1U,
+                             1U, read) &&
+                memcmp(read, expected, sizeof read) == 0) != 0,
+               "a staging buffer has what the inner list copied to it");
+        // Both lists are gone now, and what they allocated may be used again.
+        RELEASE(lists.outer_list);
+        report(run,
+               (maps_last_memory(devices, &lists, lists.early, PATTERN_INNER_EARLY) &&
+                maps_last_memory(devices, &lists, lists.late, PATTERN_AFTER)) != 0,
+               "the program maps the same memory after both lists are gone");
     }
     report(run, keeps_state(&lists), "the state is kept if the call asks for it, or cleared");
     release_lists(&lists);
+}
+
+// Executes what a deferred context has recorded.
+static bool play(const struct devices *devices, ID3D11DeviceContext *deferred) {
+    ID3D11CommandList *list = NULL;
+    if (FAILED(ID3D11DeviceContext_FinishCommandList(deferred, FALSE, &list))) {
+        return false;
+    }
+    ID3D11DeviceContext_ExecuteCommandList(devices->context, list, FALSE);
+    RELEASE(list);
+    return true;
+}
+
+// Whether a list changes a part of a default constant buffer with D3D11_COPY_NO_OVERWRITE. The
+// context has not written the buffer before, or another list that it executed wrote it.
+static bool updates_constants(const struct devices *devices, ID3D11DeviceContext1 *deferred,
+                              ID3D11DeviceContext *inner) {
+    uint8_t expected[BUFFER_BYTES];
+    uint8_t update[BUFFER_BYTES];
+    uint8_t read[BUFFER_BYTES] = {0};
+    fill(expected, sizeof expected, SEED_SOURCE);
+    fill(update, sizeof update, SEED_TARGET);
+    ID3D11Buffer *constants = create_buffer(devices->device, D3D11_USAGE_DEFAULT,
+                                            D3D11_BIND_CONSTANT_BUFFER, 0U, expected);
+    if (constants == NULL) {
+        return false;
+    }
+    bool recorded = true;
+    if (inner != NULL) {
+        ID3D11CommandList *list = NULL;
+        fill(expected, sizeof expected, PATTERN_INNER_EARLY);
+        ID3D11DeviceContext_UpdateSubresource(inner, (ID3D11Resource *)constants, 0U, NULL,
+                                              expected, 0U, 0U);
+        recorded = SUCCEEDED(ID3D11DeviceContext_FinishCommandList(inner, FALSE, &list)) != 0;
+        if (recorded) {
+            ID3D11DeviceContext1_ExecuteCommandList(deferred, list, FALSE);
+        }
+        RELEASE(list);
+    }
+    const D3D11_BOX box = {BUFFER_PART_BYTES, 0U, 0U, BUFFER_PART_BYTES * 2U, 1U, 1U};
+    ID3D11DeviceContext1_UpdateSubresource1(deferred, (ID3D11Resource *)constants, 0U, &box, update,
+                                            0U, 0U, D3D11_COPY_NO_OVERWRITE);
+    memcpy(expected + BUFFER_PART_BYTES, update, BUFFER_PART_BYTES);
+    const bool same =
+        (recorded && play(devices, (ID3D11DeviceContext *)deferred) &&
+         read_buffer(devices, constants, read) && memcmp(read, expected, sizeof read) == 0) != 0;
+    RELEASE(constants);
+    return same;
+}
+
+static bool write_dynamic_texture(ID3D11DeviceContext *context, ID3D11Texture2D *texture,
+                                  unsigned seed) {
+    D3D11_MAPPED_SUBRESOURCE mapped = {NULL, 0U, 0U};
+    if (FAILED(ID3D11DeviceContext_Map(context, (ID3D11Resource *)texture, 0U,
+                                       D3D11_MAP_WRITE_DISCARD, 0U, &mapped)) ||
+        mapped.pData == NULL) {
+        return false;
+    }
+    uint8_t bytes[DYNAMIC_SIDE * DYNAMIC_SIDE];
+    fill(bytes, sizeof bytes, seed);
+    for (size_t row = 0; row < DYNAMIC_SIDE; row++) {
+        memcpy((uint8_t *)mapped.pData + (row * mapped.RowPitch), bytes + (row * DYNAMIC_SIDE),
+               DYNAMIC_SIDE);
+    }
+    ID3D11DeviceContext_Unmap(context, (ID3D11Resource *)texture, 0U);
+    return true;
+}
+
+// Whether a dynamic texture keeps what a list wrote, also while other lists are recorded that
+// write it and do not run.
+static bool keeps_dynamic_texture(const struct devices *devices, ID3D11DeviceContext *deferred) {
+    D3D11_TEXTURE2D_DESC description = {
+        .Width = DYNAMIC_SIDE,
+        .Height = DYNAMIC_SIDE,
+        .MipLevels = 1U,
+        .ArraySize = 1U,
+        .Format = DXGI_FORMAT_R8_UNORM,
+        .SampleDesc = {.Count = 1U, .Quality = 0U},
+        .Usage = D3D11_USAGE_DYNAMIC,
+        .BindFlags = D3D11_BIND_SHADER_RESOURCE,
+        .CPUAccessFlags = D3D11_CPU_ACCESS_WRITE,
+    };
+    ID3D11Texture2D *texture = NULL;
+    ID3D11Texture2D *staging = NULL;
+    bool same =
+        SUCCEEDED(ID3D11Device_CreateTexture2D(devices->device, &description, NULL, &texture)) != 0;
+    description.Usage = D3D11_USAGE_STAGING;
+    description.BindFlags = 0U;
+    description.CPUAccessFlags = cpu_access(D3D11_USAGE_STAGING);
+    same =
+        (same &&
+         SUCCEEDED(ID3D11Device_CreateTexture2D(devices->device, &description, NULL, &staging)) &&
+         write_dynamic_texture(deferred, texture, SEED_SOURCE) && play(devices, deferred)) != 0;
+    uint8_t expected[DYNAMIC_SIDE * DYNAMIC_SIDE];
+    fill(expected, sizeof expected, SEED_SOURCE);
+    // Each round waits for the GPU, so that memory which was given back becomes free.
+    for (unsigned round = 0; same && round < TEXTURE_ROUNDS; round++) {
+        uint8_t read[sizeof expected] = {0};
+        ID3D11DeviceContext_CopyResource(devices->context, (ID3D11Resource *)staging,
+                                         (ID3D11Resource *)texture);
+        same = (read_staging(devices->context, (ID3D11Resource *)staging, DYNAMIC_SIDE,
+                             DYNAMIC_SIDE, 1U, read) &&
+                memcmp(read, expected, sizeof read) == 0 &&
+                write_dynamic_texture(deferred, texture, SEED_TARGET)) != 0;
+    }
+    RELEASE(staging);
+    RELEASE(texture);
+    return same;
+}
+
+static void check_list_updates(struct pp_test_run *run, const struct devices *devices) {
+    ID3D11DeviceContext *deferred = NULL;
+    ID3D11DeviceContext *inner = NULL;
+    ID3D11DeviceContext1 *deferred1 = NULL;
+    (void)ID3D11Device_CreateDeferredContext(devices->device, 0U, &deferred);
+    (void)ID3D11Device_CreateDeferredContext(devices->device, 0U, &inner);
+    if (deferred != NULL) {
+        (void)ID3D11DeviceContext_QueryInterface(deferred, &IID_ID3D11DeviceContext1,
+                                                 (void **)&deferred1);
+    }
+    if (inner == NULL || deferred1 == NULL) {
+        (void)pp_test_check(run, false, "calls: two deferred contexts");
+    } else {
+        report(run, updates_constants(devices, deferred1, NULL),
+               "a list changes a part of a constant buffer that it has not written");
+        report(run, updates_constants(devices, deferred1, inner),
+               "so does one that executed a list which wrote it");
+        report(run, keeps_dynamic_texture(devices, inner),
+               "a dynamic texture keeps what a list wrote");
+    }
+    RELEASE(deferred1);
+    RELEASE(deferred);
+    RELEASE(inner);
 }
 
 // ---- Surfaces and Direct3D 12 ---------------------------------------------------------------
@@ -708,6 +919,7 @@ static void check_all(struct pp_test_run *run) {
         check_updates(run, &devices);
         check_copies(run, &devices);
         check_lists(run, &devices);
+        check_list_updates(run, &devices);
         check_surface(run, &devices);
         report(run, ID3D11Device_GetDeviceRemovedReason(devices.device) == S_OK,
                "the device is still there");
@@ -726,9 +938,7 @@ static void check_d3d12_first(struct pp_test_run *run) {
         0x4b57,
         {0xbe, 0x54, 0x18, 0x21, 0x33, 0x9b, 0x85, 0xf7},
     };
-    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    if (!pp_test_check(run,
-                       (ntdll != NULL && GetProcAddress(ntdll, "wine_get_version") != NULL) != 0,
+    if (!pp_test_check(run, runs_under_wine(),
                        "calls: Windows may have Direct3D 12, so d3d12-first runs only under "
                        "Wine")) {
         return;

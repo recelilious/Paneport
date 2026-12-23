@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// What the mode --try (try.h) reports: lines of a fixed form on the standard output, which
-// docs/design/dock-host.md section 7.5 defines and which the app reads. Only the builds with that
-// mode hold this file. The program that ships writes nothing (eng/mac/build-dockhost.sh checks it).
+// What the modes of try.h report: lines of a fixed form on the standard output, which
+// docs/design/dock-host.md defines, version 1 for the first round in section 7.5 and version 2 for
+// the second one in section 7.6. Only the builds with these modes hold this file. The program that
+// ships writes nothing (eng/mac/build-dockhost.sh checks it).
 //
 // Each line is written with one WriteFile and none waits in a buffer, so what a run learned before
 // a crash or a time limit is there. No line holds a path, an address or a name of a person.
@@ -14,20 +15,27 @@
 #include <stdint.h>
 
 #include "exit_codes.h"
+#include "object_check.h"
 #include "sha256.h"
 
 // How every line begins, since the client's library may print on the same output.
 #define DOCK_REPORT_MARK "dock-try: "
 
-// The longest line in bytes, with its mark and its line feed, and the most lines of a run.
+// The longest line in bytes, with its mark and its line feed.
 #define DOCK_REPORT_LINE_MAX 128U
-#define DOCK_REPORT_LINES_MAX 160U
 
 // The most modules that are named, and the longest name of one.
 #define DOCK_REPORT_MODULES_MAX 100U
 #define DOCK_REPORT_MODULE_NAME_MAX 64U
 
-// What a run finds out. dock_report_end reports as "unknown" what the run did not learn.
+// The two forms that a report can have.
+enum dock_report_version {
+    DOCK_REPORT_FIRST_ROUND,
+    DOCK_REPORT_SECOND_ROUND,
+};
+
+// What a run finds out. Each version has its own facts, and report.c lists them. dock_report_end
+// reports as "unknown" what the run did not learn.
 enum dock_fact {
     DOCK_FACT_LIBRARY_SIZE,
     DOCK_FACT_LIBRARY_SHA256,
@@ -46,8 +54,62 @@ enum dock_fact {
     DOCK_FACT_THREADS_BEFORE,
     DOCK_FACT_THREADS_AFTER,
     DOCK_FACT_MODULES,
+    // Only in the second round.
+    DOCK_FACT_GUARD_X1,
+    DOCK_FACT_GUARD_C3,
+    DOCK_FACT_GUARD_C4,
+    DOCK_FACT_GUARD_C5,
+    DOCK_FACT_GUARD_C6,
+    DOCK_FACT_GUARD_C7,
+    DOCK_FACT_ANSWER_C2,
+    DOCK_FACT_ANSWER_C10,
+    DOCK_FACT_ANSWER_C11,
+    DOCK_FACT_ANSWER_C1_OPEN,
+    DOCK_FACT_ANSWER_C3,
+    DOCK_FACT_ANSWER_C4,
+    DOCK_FACT_ANSWER_C5,
+    DOCK_FACT_ANSWER_C6,
+    DOCK_FACT_ANSWER_C7,
+    DOCK_FACT_ANSWER_X2,
+    DOCK_FACT_ANSWER_B1,
+    DOCK_FACT_ANSWER_SIZES,
+    DOCK_FACT_ANSWER_H4,
+    DOCK_FACT_ANSWER_H5,
+    DOCK_FACT_ANSWER_U3,
+    DOCK_FACT_ANSWER_U4,
+    DOCK_FACT_ANSWER_U15,
+    DOCK_FACT_ANSWER_U16,
+    DOCK_FACT_ANSWER_U20,
+    DOCK_FACT_ANSWER_U22,
+    DOCK_FACT_ANSWER_A2,
+    DOCK_FACT_ANSWER_A3,
+    DOCK_FACT_ANSWER_C13,
+    DOCK_FACT_ANSWER_C1_CLOSED,
+    DOCK_FACT_VALUE_H5,
+    DOCK_FACT_VALUE_U4,
+    DOCK_FACT_VALUE_U5,
+    DOCK_FACT_VALUE_U16,
+    DOCK_FACT_VALUE_A2,
+    DOCK_FACT_LENGTH_A3,
+    DOCK_FACT_EVENTS,
+    DOCK_FACT_EVENTS_KNOWN,
+    DOCK_FACT_EVENTS_OWN_USER,
+    DOCK_FACT_EVENTS_E1,
+    DOCK_FACT_EVENTS_E2,
+    DOCK_FACT_EVENTS_E3,
+    DOCK_FACT_SIZE_EVENT,
+    DOCK_FACT_ENDED_AT,
+    DOCK_FACT_SHUTDOWN,
+    DOCK_FACT_TIME_SESSION,
+    DOCK_FACT_TIME_INTERFACES,
+    DOCK_FACT_TIME_EVENTS,
+    DOCK_FACT_TIME_ANSWERS,
+    DOCK_FACT_TIME_SHUTDOWN,
     DOCK_FACTS,
 };
+
+// Says which form the report has. Without a call it is that of the first round.
+void dock_report_choose(enum dock_report_version chosen);
 
 // The first line. Called once, before anything else is reported.
 void dock_report_begin(void);
@@ -55,13 +117,27 @@ void dock_report_begin(void);
 // A step begins.
 void dock_report_step(const char *name);
 
+// A function of the interface record is called now. The ID is printed in lowercase.
+void dock_report_call(const char *id);
+
+// A fact with an ID of the record.
+void dock_report_id(enum dock_fact fact, const char *id);
+
+// What stands in front of a fact's value, such as "guard-c3".
+const char *dock_report_name(enum dock_fact fact);
+
+// The time in milliseconds, from a clock that only counts up, and how long something took that
+// began then.
+int64_t dock_report_clock(void);
+void dock_report_time(enum dock_fact fact, int64_t began);
+
 // A fact with a word of ours, or with a number. The first report of a fact counts.
 void dock_report_word(enum dock_fact fact, const char *word);
 void dock_report_number(enum dock_fact fact, uint64_t number);
 void dock_report_sha256(const uint8_t digest[DOCK_SHA256_SIZE]);
 
-// The guard refused this entry of the object's table.
-void dock_report_refused_entry(unsigned entry);
+// What the guard says of an object.
+void dock_report_object(enum dock_fact fact, const struct dock_object_check *check);
 
 // Names one loaded module by its base name. A name that is too long or that holds anything but
 // letters, digits, ".", "_", "+" and "-" is reported as "unknown".

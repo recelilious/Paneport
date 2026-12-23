@@ -14,10 +14,13 @@ The Dock host (C-0007 section 6): the headless host that lets Valve's own client
 | `exit_codes.h` | The exit codes, the only report of the program that ships |
 | `steps.c`, `steps.h` | The steps in their order and the time limits of the program that ships |
 | `payload.c`, `payload.h` | Takes the token's payload apart: the account's name and the refresh token, where they lie |
-| `try.c`, `try.h` | The mode `--try` of the device test build, the first round of [dock-host.md](../../../docs/design/dock-host.md) section 7.5, without a token. The program that ships holds neither it nor the next three |
-| `candidate.c`, `candidate.h` | The candidate port of that round: find three exports, get the client object, check its table, shut it down |
-| `candidate_names.c` | The names that the round asks for, from the interface record. The device test build alone links it; the test program has names of our own |
-| `report.c`, `report.h` | The lines that the round writes, whose form section 7.5 defines |
+| `try.c`, `try.h` | The modes `--try` and `--second-round` of the device test build, without a token: their arguments, the load, the first round of [dock-host.md](../../../docs/design/dock-host.md) section 7.5, and the end. The program that ships holds neither them nor the next six |
+| `second_round.c`, `second_round.h` | The second round, a session without an account (section 7.6) |
+| `round_entries.h` | The positions that the second round calls and the events that it knows, by the IDs of the [interface record](../../../docs/design/dock-interfaces.md). A test compares them with it |
+| `object_check.c`, `object_check.h` | The guard before a call through an object of the library: it compares addresses and calls nothing |
+| `candidate.c`, `candidate.h` | The candidate port of the first round: find three exports, get the client object, check its table, shut it down |
+| `candidate_names.c` | The names that both rounds ask for, from the interface record. The device test build alone links it; the test program has names of our own |
+| `report.c`, `report.h` | The lines that a round writes, whose two forms sections 7.5 and 7.6 define |
 | `watch.c`, `watch.h` | The end of the program through `TerminateProcess`: by a thread of its own when a step takes too long, and by the main thread after the last step |
 | `guard.c`, `guard.h` | The program's one token buffer, and the callbacks that overwrite it when the library ends the process by a fault or through `ExitProcess` |
 | `token.c`, `token.h` | What the token's buffer looks like, and the port through which the token comes: the export of the Wine fork's ntdll |

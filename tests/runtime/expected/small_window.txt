@@ -21,6 +21,14 @@
 = input: button left down x=3 y=2
 = input: button left up x=3 y=2
 = input: box closed
+= input: far box shown
+= input: box button left down x=120 y=60
+= input: box button left up x=120 y=60
+= input: button left down x=100 y=50
+= input: button left up x=100 y=50
+= input: button left down x=100 y=359
+= input: button left up x=100 y=359
+= input: box closed
 = input: window 256x384
 = input: button left down x=128 y=192
 = input: button left up x=128 y=192

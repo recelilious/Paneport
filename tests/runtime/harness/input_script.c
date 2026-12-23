@@ -837,8 +837,14 @@ static const pp_input_step_t k_smoke[] = {
 
 const uint8_t pp_input_window_border[3] = {240U, 220U, 40U};
 const uint8_t pp_input_window_box[3] = {40U, 200U, 220U};
-const double pp_input_window_box_place[4] = {240.0 / 720.0, 60.0 / 360.0, 240.0 / 720.0,
-                                             200.0 / 360.0};
+
+// The box is at 200, 60 with 240x200 in the client area of 640x360, which starts at 40 of the 720
+// pixels that the drawable is wide. The far box is at 600, 300 with 240x120, which lies partly
+// outside that drawable, so the layer shows the 840x420 around both. The drawable has the screen's
+// size then, and the program's picture the first 780x439 of it.
+static const double k_box_place[4] = {240.0 / 720.0, 60.0 / 360.0, 240.0 / 720.0, 200.0 / 360.0};
+static const double k_far_box_place[4] = {600.0 / 840.0, 300.0 / 420.0, 240.0 / 840.0,
+                                          120.0 / 420.0};
 
 static const pp_input_picture_t k_small = {
     .width = 720U,
@@ -851,7 +857,14 @@ static const pp_input_picture_t k_small_with_box = {
     .height = 360U,
     .points = "ibbbbkkii",
     .inside = {200U, 60U, 40U},
-    .box = true,
+    .box = k_box_place,
+};
+static const pp_input_picture_t k_small_with_far_box = {
+    .width = 1024U,
+    .height = 512U,
+    .points = "iikkkikik",
+    .inside = {200U, 60U, 40U},
+    .box = k_far_box_place,
 };
 static const pp_input_picture_t k_tall = {
     .width = 768U,
@@ -923,6 +936,12 @@ static const pp_input_step_t k_window[] = {
     TOUCH_STEP("the box", 32768, 32768, &k_small_with_box, BOX_LINES("120", "120")),
     TOUCH_STEP("beside the box", 4000, 500, &k_small_with_box, LEFT_LINES("3", "2")),
     STAGE_STEP("the box closes", &k_small, "input: box closed"),
+    STAGE_STEP("a box that stands out", &k_small_with_far_box, "input: far box shown"),
+    TOUCH_STEP("the box that stands out", 56175, 56175, &k_small_with_far_box,
+               BOX_LINES("120", "60")),
+    TOUCH_STEP("the picture beside it", 7841, 7880, &k_small_with_far_box, LEFT_LINES("100", "50")),
+    TOUCH_STEP("between the two", 7841, 62492, &k_small_with_far_box, LEFT_LINES("100", "359")),
+    STAGE_STEP("that box closes", &k_small, "input: box closed"),
     STAGE_STEP("another size", &k_tall, "input: window 256x384"),
     TOUCH_STEP("the middle of the tall window", 32768, 32768, &k_tall, LEFT_LINES("128", "192")),
     TOUCH_STEP("the corner of the tall window", 22059, 597, &k_tall, LEFT_LINES("2", "3")),

@@ -6,6 +6,7 @@
 // program's format, and equals the expected output of the case; the log and the summary of the
 // delays that the child uses work.
 
+#include <math.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -619,25 +620,40 @@ static void smoke_case_matches_script(void) {
     pp_case_free(&test);
 }
 
+// A window above small_window.exe's own, from the corner of that one's client area, or one of no
+// width for none.
+typedef struct {
+    int left;
+    int top;
+    int width;
+    int height;
+} box_t;
+
+static bool in_box(const box_t *box, double x, double y) {
+    return x >= box->left && x < box->left + box->width && y >= box->top &&
+           y < box->top + box->height;
+}
+
 // The pixels of small_window.exe's client area that a place on the layer is, by the rule of
-// display-driver.md section 6: the window as large as fits in a drawable of the layer's shape,
-// which is twice as wide as high, centered, and the nearest pixel for a place beside it. The
-// drawable has at least the pixels of the window.
-static void client_pixel(int width, int height, const pp_input_event_t *event, int *x, int *y) {
-    double canvas_width = width;
-    double canvas_height = canvas_width / 2.0;
-    if (canvas_height < height) {
-        canvas_height = height;
-        canvas_width = canvas_height * 2.0;
+// display-driver.md section 6: the window, and the box that stands out of it to the right and
+// below, as large as fits in a drawable of the layer's shape, which is twice as wide as high, and
+// centered. A place in neither is the nearest pixel of the window, which is nearer than the box in
+// every step.
+static void client_pixel(int width, int height, const box_t *box, const pp_input_event_t *event,
+                         int *x, int *y) {
+    const double shown_width = fmax(width, box->left + box->width);
+    const double shown_height = fmax(height, box->top + box->height);
+    const double canvas_height = fmax(shown_height, shown_width / 2.0);
+    const double canvas_width = canvas_height * 2.0;
+    double pixel_x = ((event->x / 65536.0) * canvas_width) - ((canvas_width - shown_width) / 2.0);
+    double pixel_y =
+        ((event->y / 65536.0) * canvas_height) - ((canvas_height - shown_height) / 2.0);
+    if (!in_box(box, pixel_x, pixel_y)) {
+        pixel_x = fmin(fmax(pixel_x, 0.0), width - 1);
+        pixel_y = fmin(fmax(pixel_y, 0.0), height - 1);
     }
-    const double left = (canvas_width - width) / 2.0;
-    const double top = (canvas_height - height) / 2.0;
-    double pixel_x = ((event->x / 65536.0) * canvas_width) - left;
-    double pixel_y = ((event->y / 65536.0) * canvas_height) - top;
-    pixel_x = pixel_x < 0.0 ? 0.0 : pixel_x;
-    pixel_y = pixel_y < 0.0 ? 0.0 : pixel_y;
-    *x = pixel_x > width - 1 ? width - 1 : (int)pixel_x;
-    *y = pixel_y > height - 1 ? height - 1 : (int)pixel_y;
+    *x = (int)pixel_x;
+    *y = (int)pixel_y;
 }
 
 static void window_is_well_formed(void) {
@@ -668,10 +684,11 @@ static void window_is_well_formed(void) {
 }
 
 // Writes the line that small_window.exe prints for the left button at a pixel of its client area.
-static void touch_line(bool box, bool down, int x, int y, char *line, size_t size) {
+static void touch_line(const box_t *box, bool down, int x, int y, char *line, size_t size) {
     const char *state = down ? "down" : "up";
-    if (box && x >= 200 && x < 440 && y >= 60 && y < 260) {
-        (void)snprintf(line, size, "input: box button left %s x=%d y=%d", state, x - 200, y - 60);
+    if (in_box(box, x, y)) {
+        (void)snprintf(line, size, "input: box button left %s x=%d y=%d", state, x - box->left,
+                       y - box->top);
     } else {
         (void)snprintf(line, size, "input: button left %s x=%d y=%d", state, x, y);
     }
@@ -679,14 +696,14 @@ static void touch_line(bool box, bool down, int x, int y, char *line, size_t siz
 
 // Compares the lines of a step's touches with those that the rule gives. A step that starts with a
 // mouse move has its place from the step before, and is left out.
-static void check_touches(const pp_input_step_t *step, int width, int height, bool box) {
+static void check_touches(const pp_input_step_t *step, int width, int height, const box_t *box) {
     size_t at = 0U;
     int x = -1;
     int y = -1;
     for (size_t event = 0U; event < pp_input_step_event_count(step); event++) {
         const pp_input_event_t *sent = &step->events[event];
         if (sent->kind == PP_INPUT_MOUSE_POSITION) {
-            client_pixel(width, height, sent, &x, &y);
+            client_pixel(width, height, box, sent, &x, &y);
         }
         if (sent->kind != PP_INPUT_MOUSE_BUTTON || sent->code != PP_MOUSE_LEFT || x < 0) {
             continue;
@@ -702,7 +719,10 @@ static void check_touches(const pp_input_step_t *step, int width, int height, bo
 static void window_follows_the_picture(void) {
     int width = 640;
     int height = 360;
-    bool box = false;
+    static const box_t k_none = {0, 0, 0, 0};
+    static const box_t k_near = {200, 60, 240, 200};
+    static const box_t k_far = {600, 300, 240, 120};
+    const box_t *box = &k_none;
     for (size_t index = 0U; index < pp_input_window_count(); index++) {
         const pp_input_step_t *step = pp_input_window_step(index);
         const char *line = step->lines[0];
@@ -716,11 +736,13 @@ static void window_follows_the_picture(void) {
             width = 640;
             height = 360;
         } else if (strcmp(line, "input: box shown") == 0) {
-            box = true;
+            box = &k_near;
+        } else if (strcmp(line, "input: far box shown") == 0) {
+            box = &k_far;
         } else if (strcmp(line, "input: box closed") == 0) {
-            box = false;
+            box = &k_none;
         }
-        PP_CHECK(step->picture != NULL && step->picture->box == box);
+        PP_CHECK(step->picture != NULL && (step->picture->box != NULL) == (box != &k_none));
         check_touches(step, width, height, box);
     }
 }

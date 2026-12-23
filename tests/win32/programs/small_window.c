@@ -50,12 +50,6 @@
 #define WINDOW_LEFT 100
 #define WINDOW_TOP 40
 
-// The box in the client area of the window. Its middle is not that of the window's height.
-#define BOX_LEFT 200
-#define BOX_TOP 60
-#define BOX_WIDTH 240
-#define BOX_HEIGHT 200
-
 #define BORDER 8U
 #define MARK 6
 #define BYTES_PER_PIXEL 4U
@@ -70,18 +64,32 @@ static const struct color border_color = {240U, 220U, 40U};
 static const struct color box_color = {40U, 200U, 220U};
 static const struct color mark_color = {255U, 255U, 255U};
 
+// A window above the program's own, from the corner of that one's client area.
+struct box {
+    int left;
+    int top;
+    int width;
+    int height;
+};
+
+// One inside the window, whose middle is not that of the window's height, and one that stands out
+// of it to the right and below, as a message box in the middle of the monitor can.
+static const struct box near_box = {200, 60, 240, 200};
+static const struct box far_box = {600, 300, 240, 120};
+
 struct stage {
     // The size of the client area; 0 for the whole monitor.
     int width;
     int height;
-    bool box;
+    const struct box *box;
     struct color inside;
 };
 
 static const struct stage stages[] = {
-    {640, 360, false, {200U, 60U, 40U}}, {640, 360, true, {200U, 60U, 40U}},
-    {640, 360, false, {200U, 60U, 40U}}, {256, 384, false, {40U, 160U, 90U}},
-    {0, 0, false, {60U, 90U, 200U}},     {640, 360, false, {200U, 60U, 40U}},
+    {640, 360, NULL, {200U, 60U, 40U}}, {640, 360, &near_box, {200U, 60U, 40U}},
+    {640, 360, NULL, {200U, 60U, 40U}}, {640, 360, &far_box, {200U, 60U, 40U}},
+    {640, 360, NULL, {200U, 60U, 40U}}, {256, 384, NULL, {40U, 160U, 90U}},
+    {0, 0, NULL, {60U, 90U, 200U}},     {640, 360, NULL, {200U, 60U, 40U}},
 };
 #define STAGES (sizeof stages / sizeof stages[0])
 
@@ -175,7 +183,8 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
         HDC context = BeginPaint(window, &paint);
         // The swap chain paints the other window.
         if (window == app->box) {
-            RECT area = {0, 0, BOX_WIDTH, BOX_HEIGHT};
+            RECT area = {0, 0, 0, 0};
+            (void)GetClientRect(window, &area);
             HBRUSH brush = CreateSolidBrush(RGB(box_color.red, box_color.green, box_color.blue));
             (void)FillRect(context, &area, brush);
             (void)DeleteObject(brush);
@@ -249,19 +258,19 @@ static bool create_windows(struct app *app) {
     return place_window(app, &stages[0]);
 }
 
-// Shows the box above the window, or takes it away.
-static bool show_box(struct app *app, bool shown) {
-    if (!shown) {
+// Shows the box above the window, or takes it away for NULL.
+static bool show_box(struct app *app, const struct box *box) {
+    if (box == NULL) {
         (void)DestroyWindow(app->box);
         app->box = NULL;
         pump_messages();
         return true;
     }
-    POINT corner = {BOX_LEFT, BOX_TOP};
+    POINT corner = {box->left, box->top};
     (void)ClientToScreen(app->window, &corner);
     app->box =
         CreateWindowExW(0U, L"PaneportSmallWindow", L"Paneport box", WS_POPUP, corner.x, corner.y,
-                        BOX_WIDTH, BOX_HEIGHT, app->window, NULL, GetModuleHandleW(NULL), app);
+                        box->width, box->height, app->window, NULL, GetModuleHandleW(NULL), app);
     if (!pp_test_check(app->run, app->box != NULL, "CreateWindowExW makes the box")) {
         return false;
     }
@@ -383,7 +392,8 @@ static bool start_next_stage(struct app *app) {
         if (!show_box(app, stage->box)) {
             return false;
         }
-        pp_test_line(app->run, "input: box %s", stage->box ? "shown" : "closed");
+        const char *what = stage->box == NULL ? "box closed" : "box shown";
+        pp_test_line(app->run, "input: %s", stage->box == &far_box ? "far box shown" : what);
         return true;
     }
     if (!place_window(app, stage) || !make_picture(app) ||

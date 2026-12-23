@@ -1886,7 +1886,8 @@ static bool shows_picture(const pp_input_picture_t *picture, uint32_t width, uin
 
 // Whether the layer of the windows above the swapchain's is as the step wants it, and otherwise
 // what differs.
-static bool shows_box(bool wanted, const pp_layer_box_t *box, char *message, size_t size) {
+static bool shows_box(const double *place, const pp_layer_box_t *box, char *message, size_t size) {
+    const bool wanted = place != NULL;
     if (box->shown != wanted) {
         (void)snprintf(message, size, wanted ? "the box is not shown" : "the box is still shown");
         return false;
@@ -1894,7 +1895,6 @@ static bool shows_box(bool wanted, const pp_layer_box_t *box, char *message, siz
     if (!wanted) {
         return true;
     }
-    const double *place = pp_input_window_box_place;
     if (fabs(box->left - place[0]) > PP_CHILD_BOX_TOLERANCE ||
         fabs(box->top - place[1]) > PP_CHILD_BOX_TOLERANCE ||
         fabs(box->width - place[2]) > PP_CHILD_BOX_TOLERANCE ||

@@ -76,8 +76,9 @@ typedef struct pp_input_picture_t {
     // 'b' for that of its border, 'k' for the black beside it.
     const char *points;
     uint8_t inside[3];
-    // Whether the program's box lies above the picture.
-    bool box;
+    // Where the program's box lies above the picture, as left, top, width and height in shares of
+    // the layer, or NULL for no box.
+    const double *box;
 } pp_input_picture_t;
 
 // One step. The events end at the first one whose kind is 0, and the lines at the first NULL.
@@ -105,12 +106,9 @@ const pp_input_step_t *pp_input_smoke_step(size_t index);
 size_t pp_input_window_count(void);
 const pp_input_step_t *pp_input_window_step(size_t index);
 
-// The colors of the border and of the box of small_window.exe, and the box's place: left, top,
-// width and height as shares of the layer. The box is at 200, 60 with 240x200 in the client area of
-// 640x360, which starts at 40 of the 720 pixels that the drawable is wide.
+// The colors of the border and of the box of small_window.exe.
 extern const uint8_t pp_input_window_border[3];
 extern const uint8_t pp_input_window_box[3];
-extern const double pp_input_window_box_place[4];
 
 // The start of every line that the case "smoke" collects in the log. The program prints other lines
 // before the ready line and after the last step, which the log leaves out.

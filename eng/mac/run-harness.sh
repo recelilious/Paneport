@@ -790,7 +790,8 @@ fi
 # the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
 # from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
 # d3d11_calls and d3d11_calls_d3d12_first (L8) ask for Direct3D 11 and 12 with the
-# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4).
+# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4). The x86_ cases of the same
+# names (M7.3) do it as 32-bit programs, whose pointers those libraries have to convert.
 #
 # text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
 # the fonts of the bundle (docs/design/fonts.md).
@@ -809,7 +810,9 @@ runs_from_app() {
             d3d11_calls | d3d11_calls_d3d12_first | \
             modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
             text_directwrite | \
-            x86_crypto | x86_modules_unity | x86_modules_unreal | x86_d3d11_triangle) return 0 ;;
+            x86_crypto | x86_adapters | x86_tls | x86_tls_host_roots | \
+            x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \
+            x86_d3d11_triangle) return 0 ;;
         *) return 1 ;;
     esac
 }

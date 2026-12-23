@@ -124,9 +124,21 @@ public sealed class LandscapeHoldTests
     [Fact]
     public void TheLandscapeSizeOfAScreenHasTheLongerSideAcross()
     {
-        Assert.Equal(s_landscape, s_upright.Landscape);
-        Assert.Equal(s_landscape, s_landscape.Landscape);
-        Assert.Equal(ScreenPixels.Unknown, ScreenPixels.Unknown.Landscape);
+        Assert.Equal(s_landscape, s_upright.ToLandscape());
+        Assert.Equal(s_landscape, s_landscape.ToLandscape());
+        Assert.Equal(ScreenPixels.Unknown, ScreenPixels.Unknown.ToLandscape());
+    }
+
+    // A line of the log or a failed assertion prints a size, and a record prints its properties. One that
+    // gave a size of its own would print that one too, without an end.
+    [Theory]
+    [InlineData(1206, 2622)]
+    [InlineData(2622, 1206)]
+    public void ASizeCanBePrinted(int width, int height)
+    {
+        var text = new ScreenPixels(width, height).ToString();
+
+        Assert.Contains($"Width = {width}, Height = {height}", text, StringComparison.Ordinal);
     }
 
     // Moves the clock in small steps, each once the wait has set its next timer or has ended, since the

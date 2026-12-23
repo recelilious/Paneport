@@ -338,7 +338,7 @@ public sealed partial class GameSessionController : ObservableObject
         var refreshRate = _screen.RefreshRate;
 
         // A game is always landscape. The screen turns only after the checks, when the launch is prepared.
-        var pixels = _screen.Pixels.Landscape;
+        var pixels = _screen.Pixels.ToLandscape();
         CompatTitle title;
         GameSessionConfig? config;
         string? problem;

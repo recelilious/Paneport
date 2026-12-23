@@ -299,8 +299,12 @@ public readonly record struct ScreenPixels(int Width, int Height)
     /// <summary>Gets whether the size is wider than high.</summary>
     public bool IsLandscape => Width > Height;
 
-    /// <summary>Gets the size of the same screen in landscape, the longer side across.</summary>
-    public ScreenPixels Landscape => Height > Width ? new(Height, Width) : this;
+    // A method, because a record's ToString prints its public properties, and one of this type would print
+    // itself without an end.
+
+    /// <summary>Gives the size of the same screen in landscape, the longer side across.</summary>
+    /// <returns>The size, unchanged when it is not higher than wide.</returns>
+    public ScreenPixels ToLandscape() => Height > Width ? new(Height, Width) : this;
 
     /// <summary>
     /// Makes the size from points and the screen's scale, rounded as the host rounds the size of the

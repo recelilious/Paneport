@@ -436,6 +436,15 @@ static void exc_step_raise_data(volatile struct exc_shared *shared) {
     RaiseException(PP_LEFTOVERS_RAISE_CODE, 0U, 3U, k_information);
 }
 
+// Gives the calling function a frame-pointer frame. clang leaves the frame pointer out of an i686
+// build, also of a function that it does not optimize, except where a function uses the address of
+// its own frame.
+#define PP_LEFTOVERS_KEEP_FRAME_POINTER()                                                          \
+    do {                                                                                           \
+        void *volatile frame = __builtin_frame_address(0);                                         \
+        (void)frame;                                                                               \
+    } while (false)
+
 // Captures the thread's context, and continues from the capture once, through NtContinue. The
 // local that tells the second pass from the first is volatile, and the function is built without
 // optimization, so that it and its caller (exc_thread) keep nothing in registers and address
@@ -447,6 +456,7 @@ static void exc_step_raise_data(volatile struct exc_shared *shared) {
 // the step.
 static void __attribute__((noinline, optnone))
 exc_step_continue(volatile struct exc_shared *shared) {
+    PP_LEFTOVERS_KEEP_FRAME_POINTER();
     CONTEXT context;
     volatile LONG resumed = 0;
     RtlCaptureContext(&context);
@@ -461,6 +471,7 @@ exc_step_continue(volatile struct exc_shared *shared) {
 // As exc_step_continue, with SetThreadContext on the thread's own handle.
 static void __attribute__((noinline, optnone))
 exc_step_set_context(volatile struct exc_shared *shared) {
+    PP_LEFTOVERS_KEEP_FRAME_POINTER();
     CONTEXT context;
     volatile LONG resumed = 0;
     RtlCaptureContext(&context);
@@ -504,6 +515,7 @@ static const exc_step_function k_exc_steps[PP_LEFTOVERS_EXC_THREADS] = {
 static const unsigned k_exc_slots[PP_LEFTOVERS_EXC_THREADS] = {0U, 1U, 2U, 3U, 4U, 5U};
 
 static DWORD WINAPI __attribute__((optnone)) exc_thread(LPVOID parameter) {
+    PP_LEFTOVERS_KEEP_FRAME_POINTER();
     const unsigned slot = *(const unsigned *)parameter;
     for (;;) {
         k_exc_steps[slot](g_exc_shared);

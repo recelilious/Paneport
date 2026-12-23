@@ -38,7 +38,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.2 | Frame rate cap | Small | Done | `feat/m8-4-graphics` | 2026-12-22 |
 | S8.4.3 | Per-title translator tuning | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.4 | Thermal governor and memory-limit use | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
-| S8.4.5 | Launcher-service session under the helper policy | Small | Planned | | |
+| S8.4.5 | Launcher-service session under the helper policy | Small | In progress | `feat/m8-4-launcher-session` | 2026-12-23 |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
 
@@ -722,3 +722,10 @@ Back to the [development plan](../development-plan.md).
   - **Decided under the delegation of 2026-12-22, not approved by recelilious.** The changes of both forks; that a touch beside the picture goes to its edge; that a message box shows over the picture, which gets smaller when the box would lie outside.
   - **Verification.** The mapping ran outside Wine under the address sanitizer, with the numbers of the harness's script and with every position of a window that covers the monitor, which maps as before. The driver's files passed a syntax check against stand-ins of Apple's headers, and DXMT's Windows side one with llvm-mingw. `small_window.exe` passed on Windows. The driver runs in CI only.
   - **Not covered.** How the picture looks on the phone. Programs that draw with GDI alone still take the whole layer when a later layout gives the game a smaller part.
+- **2026-12-23 (UTC), branch `feat/m8-4-launcher-session`, based on `fix/m8-1-after-games` at `8a693fd8`: S8.4.5, a launcher and its game in one session.** Claude Opus 5.6 made the design and the documents, Claude Sonnet 5.6 the programs, the cases and the harness's part.
+  - **Done.** `proc_launcher.exe` and `proc_launcher_game.exe` in `tests/win32`, and five cases in single and pool mode ([pseudo-processes.md](../pseudo-processes.md) section 11): the game ends first, the launcher ends first, the launcher's window shows again after the game, and the first two with a 32-bit launcher and a 64-bit game. The harness takes the companions of a case from the other build with `companions_architecture`. With `outlives_program` it keeps the display attached until the session has ended, because the game may still draw after the launcher's end. No fork and no contract changed.
+  - **The list for the first real launcher** is section 10.3 of the same document. Its first point is the range of addresses that Chromium's JavaScript engine reserves for each process, which could use up the app's.
+  - **Review.** One adversarial review found nothing high and one medium point, which is fixed: the helper left by itself before the case's deadline, so a session that wrongly waited for it would have passed. Its one low point is fixed too: the launcher now gives up on a game that hangs while the case can still print why.
+  - **Verification.** Both programs ran on Windows 11 in the three orders, as x86-64, as i686 and mixed, before the review's two changes of a time limit, which were only compiled. There every check but the three refusals passes, because Windows has no helper policy. The harness's reader of case files passed its unit tests under Linux.
+  - **Not verified.** No case has run on a Mac, and nothing ran on the phone. `single_child.c` was only read, because it needs Apple's headers. No launcher with a web engine has run.
+  - **Left.** The run on the Macs, with the lines `process memory:` of both programs and the pool's counters. The row in the table above is Done when it has passed.

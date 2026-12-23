@@ -36,7 +36,7 @@ fail() {
 }
 
 folders='dlls/ntdll/unix dlls/win32u dlls/wineios.drv dlls/winecoreaudio.drv dlls/opengl32
-dlls/ws2_32 include/wine'
+dlls/ws2_32 dlls/crypt32 dlls/secur32 dlls/nsiproxy.sys include/wine'
 
 # The names that count, each with what to use instead. A * stands for any ending but that of a
 # type, _t. A semaphore and a dispatch queue have no owner that could end, so they are not here.
@@ -102,6 +102,9 @@ dlls/win32u/vulkan.c|pthread_rwlock_unlock|3|the end of the three
 dlls/win32u/vulkan.c|pthread_rwlock_destroy|1|the end of the lock, which takes nothing
 dlls/wineios.drv/iosdrv_main.c|pthread_cond_timedwait|1|iosdrv_wait: its deadline ends the wait
 dlls/winecoreaudio.drv/coremidi.c|pthread_cond_wait|1|unix_midi_notify_wait: the reap step STOP signals it
+dlls/nsiproxy.sys/icmp_echo.c|pthread_mutex_lock|8|echo requests of the driver, which single-process mode does not run
+dlls/nsiproxy.sys/icmp_echo.c|pthread_mutex_unlock|13|the same
+dlls/nsiproxy.sys/icmp_echo.c|pthread_once|2|the same
 '
 
 # Checks a source tree. Prints each finding and returns 1 when there is one.

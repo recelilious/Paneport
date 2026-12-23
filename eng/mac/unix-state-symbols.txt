@@ -41,6 +41,8 @@
 # After a change of a fork the check prints the rows that this list needs, with a ? for each class,
 # and eng/mac/check-unix-state.sh --new-list <library>... prints the whole new list.
 
+crypt32.so       __wine_dbch_*                                     *  shared       the debug channels, which hold the session's WINEDEBUG
+
 ntdll.so         KeServiceDescriptorTable                          1  shared       A.1 syscall.c
 ntdll.so         NtCreateFile.once                                 1  shared       A.2 file.c
 ntdll.so         NtFlushInstructionCache.once                      1  shared       A.2 virtual.c

@@ -98,7 +98,7 @@ in this script and in eng/mac/build-fex.sh, so that the caches of the fork build
 # changes Wine's cache key, and with the runner's image, whose pin the key holds, so a build that
 # comes from the cache has passed both.
 lock_check="$repo/eng/mac/check-unix-locks.sh"
-lock_check_sha256=5f6e179889c90bcbea8ee0209e7ce6d13a62c9210b0877b43e5bb68871a1f678
+lock_check_sha256=f4b18de58061437f98ff83dcab198113126fc28a2cbecfbb6823c584f649011c
 [ "$(shasum -a 256 "$lock_check" | cut -d ' ' -f 1)" = "$lock_check_sha256" ] \
     || fail "eng/mac/check-unix-locks.sh has changed: write its new SHA-256 into lock_check_sha256 \
 in this script, so that the cache of the Wine build follows it."

@@ -77,7 +77,8 @@ internal static partial class CompositionRoot
             services.Diagnostics.Memory,
             redactor,
             new AvaloniaUiDispatcher(),
-            log));
+            log,
+            context.ResumedAtStart));
 
         // The time since the detach and the watch over the process's memory (S5.0.1), made at launch
         // like the console, so that they see JIT come and the app go to the background.
@@ -114,7 +115,7 @@ internal static partial class CompositionRoot
         Func<RootViewController?> screen = () => AppDelegate.Composition?.Screen;
         var evidence = new EvidenceStore(context.CachesFolder, log);
         ConsoleViewModel? console = null;
-        var consoleScreen = new ConsoleScreen(screen, () => new RunStatusViewModel(watch, console!), log);
+        var consoleScreen = new ConsoleScreen(screen, () => new RunStatusViewModel(watch, console!), context.Input, log);
         consoleScreen.Failed += (_, text) => watch.NoteMoment(text);
         consoleScreen.OffMainLayoutsCounted += (_, text) => console!.AddNote(text);
         console = new ConsoleViewModel(

@@ -224,6 +224,26 @@ public sealed class SteamGatePageTests
         window.Close();
     }
 
+    // The app logged on at its start, before anybody opened the page.
+    [AvaloniaFact]
+    public async Task ShowsTheTimeOfTheResumeAtTheStart()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        var fakes = new FakeServices();
+        fakes.Steam.Status = new SteamSessionStatus(SteamSessionState.LoggedOn, true, SteamTransport.WebSocket, null);
+        var dispatcher = new FakeUiDispatcher();
+        var resumed = Task.FromResult<SignInResult?>(new SignInResult(SignInOutcome.LoggedOn, TimeSpan.FromSeconds(4.2), TimeSpan.Zero, null));
+        var page = new SteamGateViewModel(
+            fakes.Steam, new FakeSteamGateSteps(), TokenKept, fakes.Build, fakes.Device, fakes.Memory, new PersonalDataRedactor([]), dispatcher, fakes.Log, resumed);
+        var (window, view) = await ShowAsync(fakes, page, dispatcher);
+        Settle(window, dispatcher);
+
+        Assert.Equal("Logged on with the saved sign-in at the start: total 4.2 s, waiting for you 0.0 s.", Text(view, "SignInTimes"));
+        Assert.Contains("Sign-in with the saved sign-in at the start: LoggedOn, total 4.2 s", page.CurrentSummary(), StringComparison.Ordinal);
+        Assert.Empty(warnings.Entries);
+        window.Close();
+    }
+
     [AvaloniaFact]
     public void TheQrCodeHasTheModulesOfItsText()
     {

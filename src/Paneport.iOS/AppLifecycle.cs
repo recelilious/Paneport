@@ -9,7 +9,8 @@ namespace Paneport.IOS;
 // entries, and the Steam service logs on again at a return, because iOS may have closed the socket of
 // the suspended app (steam-service.md section 4). The scene's loss and gain of focus are reported too:
 // the input layer lets go of what is held when the scene deactivates, and asks for the pointer lock
-// again when it activates (input.md section 7). On the way to the background iOS reports
+// again when it activates (input.md section 7). The session's record notes the trips out of the app
+// (session-flow.md section 8). On the way to the background iOS reports
 // Deactivated before EnteredBackground, and at a return EnteredForeground before Activated. Raised on
 // the main thread.
 internal sealed class AppLifecycle

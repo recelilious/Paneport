@@ -204,8 +204,12 @@ stacks_due() {
     printf '%s\n' $((${limit:-0} - margin))
 }
 
-# Writes where the threads of the process $1 stand into the file $2.
+# Writes where the threads of the process $1 stand into the file $2: on a runner as root, whose sudo asks
+# for no password there, so that no rule on who may look into a process stands in the way.
 take_stacks() {
+    if [ -n "${GITHUB_ACTIONS:-}" ] && sudo -n /usr/bin/sample "$1" 1 -file "$2"; then
+        return 0
+    fi
     /usr/bin/sample "$1" 1 -file "$2"
 }
 

@@ -24,7 +24,7 @@ Contracts are the binding documents of this project. Contracts come first; imple
 | [C-0008](C-0008-compatibility-database.md) | Compatibility database | Accepted | 1.2 | 2026-12-05 |
 | [C-0009](C-0009-build-signing-release.md) | Build, signing and release | Accepted | 1.7 | 2026-12-18 |
 | [C-0010](C-0010-languages-and-style.md) | Languages and code style | Accepted | 1.4 | 2026-12-18 |
-| [C-0011](C-0011-testing-review-quality.md) | Testing, review and quality tools | Accepted | 1.10 | 2026-12-22 |
+| [C-0011](C-0011-testing-review-quality.md) | Testing, review and quality tools | Accepted | 1.11 | 2026-12-23 |
 | [C-0012](C-0012-acceptance-process.md) | Acceptance process | Accepted | 1.2 | 2026-12-18 |
 
 ## Planned contracts

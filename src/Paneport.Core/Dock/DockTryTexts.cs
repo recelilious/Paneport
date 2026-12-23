@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
+using Paneport.Core.ViewModels;
 
 namespace Paneport.Core.Dock;
 
@@ -29,6 +30,20 @@ internal static class DockTryTexts
     public const string NeedsJit = "Enable JIT first, then start the try again.";
 
     public const string Stopped = "The try was stopped.";
+
+    public const string SteamProgramLeftOut =
+        "steam_win64 is in the set for the libraries that it may hold. Its steam.exe is left out when the packages are unpacked, and nothing ever starts it.";
+
+    // Stands before the button of the first round, so that the tap says yes to exactly these packages. A
+    // package has the name that Valve gave it, without the hash that the served file carries.
+    public static string DescribePackages(ClientBuildPin build)
+    {
+        var names = build.Packages.Select(package => (Name: package.File.Split(".zip")[0], package.Size)).ToList();
+        var text = string.Join('\n', names.Select(package => $"{package.Name}: {LibraryText.Size(package.Size)}")
+            .Prepend("Packages of the candidate:")
+            .Append($"Total: {LibraryText.Size(names.Sum(package => package.Size))}"));
+        return names.Exists(package => package.Name == "steam_win64") ? text + "\n" + SteamProgramLeftOut : text;
+    }
 
     // What stands before the button of the second round.
     public const string FirstRoundFirst = "Round 1 first: round 2 is offered only after the first try has passed with exactly this candidate.";

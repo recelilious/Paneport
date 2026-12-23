@@ -20,6 +20,8 @@ public sealed class DockSecondRoundReportTests
 
     [Theory]
     [InlineData("dockhost_second_round", "The whole round went through: no answer ended it, and the client was shut down.")]
+    [InlineData("dockhost_second_round_u4_connected", "The whole round went through: no answer ended it, and the client was shut down. The client was connected to Steam without a sign-in (U4 gave 2), which the record does not expect.")]
+    [InlineData("dockhost_second_round_u4_signing_in", "An answer ended the round: step answers, at U4. The answer is another one than the record knows, so the entry is refuted. The shutdown then made its calls C12, C13 and C1.")]
     [InlineData("dockhost_second_round_u3_yes", "An answer ended the round: step answers, at U3. The answer is another one than the record knows, so the entry is refuted. The shutdown then made its calls C12, C13 and C1.")]
     [InlineData("dockhost_second_round_h5_other", "An answer ended the round: step answers, at H5. The answer is not the one that the record expects. That does not refute the entry by itself. The shutdown then made its calls C12, C13 and C1.")]
     [InlineData("dockhost_second_round_sizes_e14", "An answer ended the round: step events, at the sizes of the events. The answer is another one than the record knows, so the entry is refuted. The event is E14. The shutdown then made its calls C12, C13 and C1.")]
@@ -155,6 +157,14 @@ public sealed class DockSecondRoundReportTests
     [InlineData("dockhost_second_round", "ended-at none", "ended-at u3")]
     [InlineData("dockhost_second_round", "ended-at none", "ended-at unknown")]
     [InlineData("dockhost_second_round", "answer-u3 passed", "answer-u3 refuted")]
+    [InlineData("dockhost_second_round", "answer-u4 passed", "answer-u4 refuted")]
+    [InlineData("dockhost_second_round", "answer-u4 passed", "answer-u4 unexpected")]
+    [InlineData("dockhost_second_round", "answer-u20 expected", "answer-u20 unexpected")]
+    [InlineData("dockhost_second_round", "value-u4 1", "value-u4 2")]
+    [InlineData("dockhost_second_round_u4_connected", "answer-u4 unexpected", "answer-u4 passed")]
+    [InlineData("dockhost_second_round_u4_connected", "value-u4 2", "value-u4 3")]
+    [InlineData("dockhost_second_round_u4_connected", "ended-at none", "ended-at u4")]
+    [InlineData("dockhost_second_round_u4_signing_in", "answer-u4 refuted", "answer-u4 unexpected")]
     [InlineData("dockhost_second_round", "guard-c3 passed", "guard-c3 table")]
     [InlineData("dockhost_second_round", "shutdown whole", "shutdown part")]
     [InlineData("dockhost_second_round_u3_yes", "ended-at u3", "ended-at none")]
@@ -170,6 +180,25 @@ public sealed class DockSecondRoundReportTests
 
         Assert.Contains(Mark + other, lines);
         Assert.Equal("No result: the report contradicts itself about what ended the round. How it ended.", Conclude(lines, code, "How it ended."));
+    }
+
+    // U4 is the one answer that can be unexpected while the round goes on. For every other it is a contradiction.
+    [Fact]
+    public void OnlyAnUnexpectedU4StandsBesideAnEndThatIsNotItsOwn()
+    {
+        var connected = Lines("dockhost_second_round_u4_connected");
+        foreach (var (id, _) in DockSecondRoundReport.Answers.Where(answer => answer.Id != "u4" && answer.Verdicts.Contains("unexpected")))
+        {
+            var lines = connected.Select(line => line.StartsWith($"{Mark}answer-{id} ", StringComparison.Ordinal) ? $"{Mark}answer-{id} unexpected" : line).ToList();
+
+            Assert.StartsWith("No result: the report contradicts itself", Conclude(lines, 81, "How it ended."), StringComparison.Ordinal);
+        }
+
+        // A later answer that ends the round leaves the one of U4 as it is.
+        string[] of = ["value-u4 1", "answer-u4 passed", "value-u4 2", "answer-u4 unexpected"];
+        var ended = Lines("dockhost_second_round_u20_beside").Select(line => line == Mark + of[0] ? Mark + of[2] : line == Mark + of[1] ? Mark + of[3] : line).ToList();
+        Assert.Contains(Mark + of[3], ended);
+        Assert.StartsWith("An answer ended the round: step answers, at U20.", Conclude(ended, 83, "How it ended."), StringComparison.Ordinal);
     }
 
     // A crash and a stop leave a report without an end. The last call is the one that did not come back.

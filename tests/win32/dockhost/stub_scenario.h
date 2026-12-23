@@ -56,9 +56,9 @@
         "x2_blocks", "x2_faults", "x3_blocks", "b1_overrun", "b1_unreadable", "b1_negative",       \
         "sizes_e2", "sizes_e14", "h4_none", "h4_unended", "h4_other", "h4_no_utf8", "h4_spelled",  \
         "h5_other", "h5_wide", "h5_address", "u3_yes", "u3_yes_c13_blocks", "u3_yes_c13_no",       \
-        "u4_off", "u4_connected", "u4_large", "u15_yes", "u16_one", "u20_none", "u20_empty",       \
-        "u20_same", "u20_beside", "u20_above", "u22_other", "u22_longer", "u22_silent",            \
-        "u22_blocks", "u22_faults", "a2_zero", "a2_many", "a3_other", "a3_unended",                \
+        "u4_off", "u4_connected", "u4_signing_in", "u4_large", "u15_yes", "u16_one", "u20_none",   \
+        "u20_empty", "u20_same", "u20_beside", "u20_above", "u22_other", "u22_longer",             \
+        "u22_silent", "u22_blocks", "u22_faults", "a2_zero", "a2_many", "a3_other", "a3_unended",  \
         "a3_zero_counted", "a3_length_other", "c13_no", "c13_blocks"
 
 struct pp_stub_scenario {

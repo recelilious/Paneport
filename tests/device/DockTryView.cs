@@ -9,8 +9,8 @@ using Paneport.UI.Controls;
 
 namespace Paneport.DeviceTest;
 
-// The page of the first try: only its status while no candidate is set, and else the button of round 1, which
-// names the size of the download, the part of round 2, Stop, the status and the lines for the evidence
+// The page of the first try: only its status while no candidate is set, and else the candidate's packages and
+// the button of round 1, which names the size of the download, the part of round 2, Stop, the status and the lines for the evidence
 // record. Round 2 shows a button only once round 1 has passed with this candidate, and then the text that
 // says what the tap allows stands right above it. Like the signal gate's view, it follows its model only
 // while it is attached.
@@ -35,6 +35,7 @@ internal static class DockTryView
         var record = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap };
         panel.Children.Add(new TextBlock { Text = DockTryViewModel.Description, TextWrapping = TextWrapping.Wrap, Classes = { "secondary" } });
         panel.Children.Add(new TextBlock { Text = $"Candidate {candidate.Build.Id}", TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = run.PackagesText, TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(start);
         panel.Children.Add(new TextBlock { Text = DockTryViewModel.SecondRoundHeader, TextWrapping = TextWrapping.Wrap, Classes = { "name" } });
         panel.Children.Add(note);

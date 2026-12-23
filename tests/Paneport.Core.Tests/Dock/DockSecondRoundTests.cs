@@ -651,6 +651,46 @@ public sealed class DockSecondRoundTests : IDisposable
         Assert.Equal($"Round 2 of 1700000000 ended (exit code {code}).", _phone.Log.Lines[^1].Message);
     }
 
+    // The client may connect by itself. The round goes on, and its sentence says so.
+    [Fact]
+    public async Task AClientThatConnectedByItselfIsSaidAndTheRoundCounts()
+    {
+        await _phone.PassFirstRoundAsync(Token);
+        _phone.Session.DuringLaunch = () => _phone.End(81, Report("dockhost_second_round_u4_connected"));
+
+        await FinishAsync(Try.StartSecondRoundAsync);
+
+        const string Connected = " The client was connected to Steam without a sign-in (U4 gave 2), which the record does not expect.";
+        Assert.Equal(Done + Connected + Environment.NewLine + Relaunch, Try.Status);
+        Assert.Contains($"\nResult: {Done}{Connected}\nWhere the round ended: nothing ended it early\n", Try.Record, StringComparison.Ordinal);
+        Assert.Contains("\n- answer-u4: unexpected\n", Try.Record, StringComparison.Ordinal);
+        Assert.Contains("\n- value-u4: 2\n", Try.Record, StringComparison.Ordinal);
+    }
+
+    // The tap on the first button says yes to exactly these packages, so all of it comes from the candidate.
+    [Fact]
+    public void ThePageNamesThePackagesOfTheCandidateWithTheirSizes()
+    {
+        _phone.SetCandidate(("bins_win64", 70_000_000), ("steam_win64", 3_400_000), ("bins_hardware_all", 900));
+        Assert.Equal(
+            """
+            Packages of the candidate:
+            bins_win64: 70.0 MB
+            steam_win64: 3.4 MB
+            bins_hardware_all: 900 B
+            Total: 73.4 MB
+            steam_win64 is in the set for the libraries that it may hold. Its steam.exe is left out when the packages are unpacked, and nothing ever starts it.
+            """.ReplaceLineEndings("\n"),
+            _phone.Launch().PackagesText);
+        Assert.Equal("Download 73.4 MB and run the first try", Try.StartLabel);
+
+        _phone.SetCandidate(("bins_win64", 70_000_000), ("not_steam_win64", 1_000));
+        Assert.Equal("Packages of the candidate:\nbins_win64: 70.0 MB\nnot_steam_win64: 1.0 KB\nTotal: 70.0 MB", _phone.Launch().PackagesText);
+
+        _phone.SetCandidate(version: null);
+        Assert.Empty(_phone.Launch().PackagesText);
+    }
+
     [Fact]
     public async Task ACrashNamesTheCallThatDidNotComeBack()
     {

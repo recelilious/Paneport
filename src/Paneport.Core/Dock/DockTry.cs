@@ -64,11 +64,15 @@ public sealed partial class DockTry : ObservableObject
         _download = new DockClientDownload(candidate.Table, _packages, parts.Dispatcher, parts.Time, parts.Log);
         _download.Changed += (_, _) => ShowDownload();
         Status = parts.Session.Unavailable ?? string.Empty;
+        PackagesText = DockTryTexts.DescribePackages(candidate.Build);
         StartLabel = Label();
         parts.LaunchSession.Changed += (_, _) => ShowWhetherTheSessionIsFree();
         ShowWhetherTheSessionIsFree();
         ShowSecondRound();
     }
+
+    /// <summary>Gets the candidate's packages with their sizes and the total; an empty text without a candidate.</summary>
+    public string PackagesText { get; } = string.Empty;
 
     /// <summary>Gets the candidate, or null while none is set.</summary>
     public DockTryCandidate? Candidate { get; }

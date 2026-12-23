@@ -507,7 +507,11 @@ static bool ask_user(struct round *round) {
     }
     const uint32_t state = (uint32_t)call(round, ENTRY_U4, 0U, 0U, 0U);
     report_small(DOCK_FACT_VALUE_U4, state);
-    if (!judge_known(round, DOCK_FACT_ANSWER_U4, state <= 1U)) {
+    if (state == 2U) {
+        // Connected. The client may connect by itself without anybody signing in, which U3 has just
+        // denied. This is the one unexpected answer that does not end the round.
+        dock_report_word(DOCK_FACT_ANSWER_U4, "unexpected");
+    } else if (!judge_known(round, DOCK_FACT_ANSWER_U4, state <= 1U)) {
         return false;
     }
     dock_report_word(DOCK_FACT_VALUE_U5, is_yes(call(round, ENTRY_U5, 0U, 0U, 0U)) ? "yes" : "no");

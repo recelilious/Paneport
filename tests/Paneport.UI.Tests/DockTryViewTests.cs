@@ -37,8 +37,12 @@ public sealed class DockTryViewTests
 
         Assert.Equal(["Download 5.0 KB and run the first try", "Stop", "Copy result"], Buttons(view).Select(button => button.Content));
         Assert.Equal(
-            [DockTryViewModel.Description, "Candidate 1700000000", DockTryViewModel.SecondRoundHeader, First, string.Empty, string.Empty],
+            [DockTryViewModel.Description, "Candidate 1700000000", "Packages of the candidate:\none: 3.0 KB\ntwo: 2.0 KB\nTotal: 5.0 KB", DockTryViewModel.SecondRoundHeader, First, string.Empty, string.Empty],
             Texts(view));
+
+        // What the tap downloads stands before its button.
+        var children = ((StackPanel)view.Content!).Children;
+        Assert.Equal(phone.Try.PackagesText, Assert.IsType<TextBlock>(children[children.IndexOf(Buttons(view)[0]) - 1]).Text);
 
         // Round 1 passes while the page is open. It offers round 2 then, and this launch cannot start it.
         phone.Session.DuringLaunch = () => phone.End(81, DockRoundWorkspace.FirstRoundReport);
@@ -58,7 +62,7 @@ public sealed class DockTryViewTests
         Assert.Equal("Run round 2 (the packages are on this iPhone)", second.Content);
 
         // The text stands right above the button, whole, so nobody taps without it.
-        var children = ((StackPanel)view.Content!).Children;
+        children = ((StackPanel)view.Content!).Children;
         var consent = Assert.IsType<TextBlock>(children[children.IndexOf(second) - 1]);
         Assert.Equal(DockTryViewModel.SecondRoundConsent, consent.Text);
         Assert.True(consent.IsEffectivelyVisible);

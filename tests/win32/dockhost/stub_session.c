@@ -421,6 +421,9 @@ static uint64_t u4(const void *self, uint64_t first, uint64_t second, uint64_t t
     if (plays("u4_connected")) {
         return half(2U);
     }
+    if (plays("u4_signing_in")) {
+        return half(3U);
+    }
     if (plays("u4_large")) {
         return half(256U);
     }

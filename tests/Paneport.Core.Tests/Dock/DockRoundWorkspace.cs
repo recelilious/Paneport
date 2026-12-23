@@ -101,6 +101,12 @@ internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, ID
 
     public FakeValveClientCacheCleaner Cleaner { get; private set; } = null!;
 
+    // A candidate with Valve's names and sizes that no test downloads.
+    public void SetCandidate(params (string Name, long Size)[] packages) => Candidate = DockTryCandidate.Create(
+        s_server,
+        Version,
+        [.. packages.Select(package => new ClientPackagePin($"{package.Name}.zip.{new string('c', 40)}", package.Size, new string('d', 64)))]);
+
     public void SetCandidate(string? version, bool withOtherPackages = false) => Candidate = version is null
         ? null
         : DockTryCandidate.Create(s_server, version, [Pin("one.zip", s_first), Pin(withOtherPackages ? "three.zip" : "two.zip", s_second)]);

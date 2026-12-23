@@ -31,7 +31,7 @@ internal sealed class DockSecondRoundReport : DockReport
         ("h4", ["passed", "refuted"]),
         ("h5", ["expected", "unexpected"]),
         ("u3", ["passed", "refuted"]),
-        ("u4", ["passed", "refuted"]),
+        ("u4", ["passed", "refuted", "unexpected"]),
         ("u15", ["passed", "refuted"]),
         ("u16", ["passed", "refuted"]),
         ("u20", ["expected", "unexpected", "open"]),
@@ -41,6 +41,10 @@ internal sealed class DockSecondRoundReport : DockReport
         ("c13", ["expected", "unexpected"]),
         ("c1-closed", ["expected", "unexpected"]),
     ];
+
+    // The one unexpected answer that does not end the round: U4 says that the client is connected, which it
+    // may be without anybody signing in.
+    public bool IsConnectedWithoutASignIn => Fact("answer-u4") == "unexpected";
 
     // What gave an object that the guard checked.
     public static readonly IReadOnlyList<string> Guards = ["x1", "c3", "c4", "c5", "c6", "c7"];

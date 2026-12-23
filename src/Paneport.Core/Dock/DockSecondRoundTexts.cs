@@ -95,7 +95,8 @@ internal static class DockSecondRoundTexts
 
     private static string Describe(DockSecondRoundReport report, int code) => code switch
     {
-        DockTryTexts.Done => "The whole round went through: no answer ended it, and the client was shut down.",
+        DockTryTexts.Done => "The whole round went through: no answer ended it, and the client was shut down."
+            + (report.IsConnectedWithoutASignIn ? " The client was connected to Steam without a sign-in (U4 gave 2), which the record does not expect." : string.Empty),
         Answer => $"An answer ended the round: {DescribeEnd(report)}. {DescribeVerdict(report)} {DescribeShutdown(report)}",
         Interface => $"{DescribeRefusal(report)} {DescribeShutdown(report)}".TrimEnd(),
         DockTryTexts.Timeout => $"A time limit ended the round. {LastOf(report)}",
@@ -145,14 +146,23 @@ internal static class DockSecondRoundTexts
         : $"The last step was {report.LastStep(withShutdown: true)}, and no call was made.";
 
     // What the design says of ended-at: "none" with the code of a whole round alone, an answer that is not
-    // the record's with 83, a refusal of the guard with 69, and "unknown" where nothing was judged.
+    // the record's with 83, a refusal of the guard with 69, and "unknown" where nothing was judged. An
+    // unexpected U4 ends nothing, stands beside any end, and always has the value 2.
     private static bool AgreesWithItself(DockSecondRoundReport report, int code)
     {
         var at = report.Fact("ended-at");
         var bad = DockSecondRoundReport.Guards.Select(id => "guard-" + id)
             .Where(name => report.Fact(name) is not ("passed" or DockSecondRoundReport.Unknown))
-            .Concat(DockSecondRoundReport.Answers.Where(answer => report.Fact("answer-" + answer.Id) is "refuted" or "unexpected").Select(answer => answer.Id))
+            .Concat(DockSecondRoundReport.Answers
+                .Where(answer => report.Fact("answer-" + answer.Id) is var verdict
+                    && (verdict == "refuted" || (verdict == "unexpected" && answer.Id != "u4")))
+                .Select(answer => answer.Id))
             .ToList();
+        if (report.Fact("answer-u4") != DockSecondRoundReport.Unknown && report.IsConnectedWithoutASignIn != (report.Fact("value-u4") == "2"))
+        {
+            return false;
+        }
+
         var isGuard = at.StartsWith("guard-", StringComparison.Ordinal);
         return at switch
         {

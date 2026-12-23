@@ -108,7 +108,7 @@ in this script, so that the cache of the Wine build follows it."
 # The check of what the accessor of a process's record costs, which runs once the build is
 # configured, is a script of its own as well, with its SHA-256 here for the same reason.
 accessor_check="$repo/eng/mac/check-process-accessor.sh"
-accessor_check_sha256=b6bcdd621757c97090adbbc1d3a7d14587530e320ef79af49f0fc68f30f46a65
+accessor_check_sha256=c6e39a1a4fb37c104fa23fc2ca34799fe9ee56bba08e339478f8154c193c3101
 [ "$(shasum -a 256 "$accessor_check" | cut -d ' ' -f 1)" = "$accessor_check_sha256" ] \
     || fail "eng/mac/check-process-accessor.sh has changed: write its new SHA-256 into \
 accessor_check_sha256 in this script, so that the cache of the Wine build follows it."
@@ -156,11 +156,12 @@ fi
 configured=$(date +%s)
 say "configured in $((configured - started)) s"
 
-# S8.1.2: the inline accessor that finds the record of the calling thread's process, which the hot
-# paths of every Unix library run, stays at its bound with the compiler and the flags of this build
-# (docs/design/pseudo-processes.md section 4.2).
-"$accessor_check" --self-test "$work" || fail "the check of the accessor misses a planted fault; see above."
-"$accessor_check" "$work" || fail "the accessor of a process's record costs too much; see above."
+# S8.1.2 and S8.1.4: the inline accessor that finds the record of the calling thread's process, which
+# the hot paths of every Unix library run, and the test of an ended thread at the returns to the
+# program stay at their bounds with the compiler and the flags of this build
+# (docs/design/pseudo-processes.md sections 4.2 and 10.1).
+"$accessor_check" --self-test "$work" || fail "the check of the hot paths misses a planted fault; see above."
+"$accessor_check" "$work" || fail "what the processes add to the hot paths is over its bound; see above."
 
 say "building with $jobs jobs"
 if ! make -j"$jobs" > make.log 2>&1; then

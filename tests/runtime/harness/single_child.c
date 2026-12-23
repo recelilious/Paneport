@@ -2419,21 +2419,51 @@ static bool set_steam_token(run_t *run) {
                   PP_OK);
 }
 
-// A program case: the session starts, the program runs in it with its output captured, and the
-// session ends after the end of the program and of a second process.
-static void run_program(run_t *run) {
+// Makes the block of the program's arguments, NULL for a case without any. Returns false, with the
+// run's failure, for an argument that the block cannot hold and when memory ran out.
+static bool make_arguments(run_t *run, char **arguments) {
     const pp_case_t *test = run->test;
     for (size_t index = 0; index < test->argument_count; index++) {
         if (test->arguments[index][0] == '\0') {
             fail(run, "argument %zu is empty, which the block of pp_process_launch cannot hold",
                  index + 1U);
-            return;
+            return false;
         }
     }
     bool failed = false;
-    char *arguments = make_block(test->arguments, test->argument_count, &failed);
+    *arguments = make_block(test->arguments, test->argument_count, &failed);
     if (failed) {
         fail(run, "out of memory");
+        return false;
+    }
+    return true;
+}
+
+// Names the program as the launch does, and the host folder that the session maps as D:, or an
+// empty text for none. The program is on drive C: of the prefix; a case with program_folder names
+// the host folder that holds it instead, as the app does for a game. One with a working_folder
+// names the folder above, so that the program lies in a folder of D:.
+static void name_program(const run_t *run, char *program, size_t program_size, char *folder,
+                         size_t folder_size) {
+    const pp_case_t *test = run->test;
+    folder[0] = '\0';
+    if (test->working_folder != NULL) {
+        (void)snprintf(folder, folder_size, "%s/drive_c", run->paths->prefix);
+        (void)snprintf(program, program_size, "paneport-tests/%s", test->program);
+    } else if (test->program_folder) {
+        (void)snprintf(folder, folder_size, "%s/drive_c/paneport-tests", run->paths->prefix);
+        (void)snprintf(program, program_size, "%s", test->program);
+    } else {
+        (void)snprintf(program, program_size, "C:\\paneport-tests\\%s", test->program);
+    }
+}
+
+// A program case: the session starts, the program runs in it with its output captured, and the
+// session ends after the end of the program and of a second process.
+static void run_program(run_t *run) {
+    const pp_case_t *test = run->test;
+    char *arguments = NULL;
+    if (!make_arguments(run, &arguments)) {
         return;
     }
     if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run) || !prepare_dxmt_log(run) ||
@@ -2463,24 +2493,13 @@ static void run_program(run_t *run) {
         close_tier(run);
         return;
     }
-    // The program is on drive C: of the prefix; a case with program_folder names the host folder
-    // that holds it instead, which the session maps as D:, as it does for a game. One with a
-    // working_folder names the folder above, so that the program lies in a folder of D:.
     char program[PATH_MAX];
     char folder[PATH_MAX];
-    if (test->working_folder != NULL) {
-        (void)snprintf(folder, sizeof folder, "%s/drive_c", run->paths->prefix);
-        (void)snprintf(program, sizeof program, "paneport-tests/%s", test->program);
-    } else if (test->program_folder) {
-        (void)snprintf(folder, sizeof folder, "%s/drive_c/paneport-tests", run->paths->prefix);
-        (void)snprintf(program, sizeof program, "%s", test->program);
-    } else {
-        (void)snprintf(program, sizeof program, "C:\\paneport-tests\\%s", test->program);
-    }
+    name_program(run, program, sizeof program, folder, sizeof folder);
     const pp_process_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_process_config_t),
         .capture_output = 1U,
-        .program_folder = test->program_folder ? folder : NULL,
+        .program_folder = folder[0] != '\0' ? folder : NULL,
         .program = program,
         .arguments = arguments,
         .working_folder = test->working_folder,
@@ -2869,9 +2888,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         run.environment = environment;
         (void)clock_gettime(CLOCK_MONOTONIC, &run.deadline);
         run.deadline.tv_sec += (time_t)test.timeout_seconds;
-        if (failed) {
-            fail(&run, "out of memory");
-        } else if (!pp_event_log_init(&child.events, test.children.ended)) {
+        if (failed || !pp_event_log_init(&child.events, test.children.ended)) {
             fail(&run, "out of memory");
         } else if (pthread_mutex_init(&child.mutex, NULL) != 0) {
             fail(&run, "cannot make the lock of the run's events");

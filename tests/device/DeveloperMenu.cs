@@ -76,7 +76,8 @@ internal static partial class CompositionRoot
             services.Diagnostics.Memory,
             redactor,
             new AvaloniaUiDispatcher(),
-            log));
+            log,
+            context.ResumedAtStart));
 
         // The time since the detach and the watch over the process's memory (S5.0.1), made at launch
         // like the console, so that they see JIT come and the app go to the background.

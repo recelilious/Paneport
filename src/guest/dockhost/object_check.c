@@ -36,34 +36,62 @@ bool dock_memory_is_readable(uintptr_t address, size_t size) {
     return true;
 }
 
-// The addresses that the loaded library takes, from the header of its image. Its size is 0 when the
-// header is not what it has to be.
+// The addresses that the loaded library takes and its sections, from the header of its image. Its
+// size is 0 when the header is not what it has to be.
 struct image {
     uintptr_t start;
     size_t size;
+    const IMAGE_SECTION_HEADER *sections;
+    size_t section_count;
 };
+
+static bool is_in(const struct image *image, uintptr_t address, size_t size) {
+    if (address < image->start || size > image->size) {
+        return false;
+    }
+    return address - image->start <= image->size - size;
+}
 
 static struct image image_of(HMODULE library) {
     const uintptr_t start = (uintptr_t)library;
     const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)library;
     if (!dock_memory_is_readable(start, sizeof *dos) || dos->e_magic != IMAGE_DOS_SIGNATURE ||
         dos->e_lfanew <= 0) {
-        return (struct image){start, 0U};
+        return (struct image){start, 0U, NULL, 0U};
     }
     const IMAGE_NT_HEADERS64 *headers =
         (const IMAGE_NT_HEADERS64 *)((const char *)library + dos->e_lfanew);
     if (!dock_memory_is_readable((uintptr_t)headers, sizeof *headers) ||
         headers->Signature != IMAGE_NT_SIGNATURE) {
-        return (struct image){start, 0U};
+        return (struct image){start, 0U, NULL, 0U};
     }
-    return (struct image){start, headers->OptionalHeader.SizeOfImage};
+    const IMAGE_SECTION_HEADER *sections = IMAGE_FIRST_SECTION(headers);
+    const size_t count = headers->FileHeader.NumberOfSections;
+    const struct image image = {start, headers->OptionalHeader.SizeOfImage, sections, count};
+    if (!is_in(&image, (uintptr_t)sections, count * sizeof *sections) ||
+        !dock_memory_is_readable((uintptr_t)sections, count * sizeof *sections)) {
+        return (struct image){start, 0U, NULL, 0U};
+    }
+    return image;
 }
 
-static bool is_in(struct image image, uintptr_t address, size_t size) {
-    if (address < image.start || size > image.size) {
+// Whether the address lies in a section that the image's own header marks as code. Windows' word on
+// the memory's protection is not asked: Wine may answer that differently for code that it
+// translates, and the guard would then refuse a right library.
+static bool is_code(const struct image *image, uintptr_t address) {
+    if (!is_in(image, address, 1U)) {
         return false;
     }
-    return address - image.start <= image.size - size;
+    const size_t offset = address - image->start;
+    for (size_t index = 0; index < image->section_count; index++) {
+        const IMAGE_SECTION_HEADER *section = &image->sections[index];
+        if ((section->Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0U &&
+            offset >= section->VirtualAddress &&
+            offset - section->VirtualAddress < section->Misc.VirtualSize) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static struct dock_object_check refuse(enum dock_object_verdict verdict, unsigned entry) {
@@ -79,14 +107,14 @@ struct dock_object_check dock_object_check(HMODULE library, const void *object, 
     memcpy(&address, object, sizeof address);
     const struct image image = image_of(library);
     const size_t size = (entries > 0U ? entries : 1U) * sizeof(uintptr_t);
-    if (address % sizeof address != 0U || !is_in(image, address, size) ||
+    if (address % sizeof address != 0U || !is_in(&image, address, size) ||
         !dock_memory_is_readable(address, size)) {
         return refuse(DOCK_OBJECT_TABLE, 0U);
     }
     // NOLINTNEXTLINE(performance-no-int-to-ptr)
     const uintptr_t *table = (const uintptr_t *)address;
     for (size_t entry = 0; entry < entries; entry++) {
-        if (!is_in(image, table[entry], 1U)) {
+        if (!is_code(&image, table[entry])) {
             return refuse(DOCK_OBJECT_ENTRY, (unsigned)entry);
         }
     }

@@ -105,8 +105,34 @@
 = dock-try: call u4
 = stub: u4, on the object: pass, with zeros: pass
 = dock-try: value-u4 2
-= dock-try: answer-u4 refuted
-= dock-try: ended-at u4
+= dock-try: answer-u4 unexpected
+= dock-try: call u5
+= stub: u5, on the object: pass, with zeros: pass
+= dock-try: value-u5 yes
+= dock-try: call u15
+= stub: u15, on the object: pass, with zeros: pass
+= dock-try: answer-u15 passed
+= dock-try: call u16
+= stub: u16, on the object: pass, with zeros: pass
+= dock-try: value-u16 0
+= dock-try: answer-u16 passed
+= dock-try: call u20
+= stub: u20, on the object: pass, with zeros: pass
+= dock-try: answer-u20 expected
+= dock-try: call u21
+= stub: u21, on the object: pass, with zeros: pass
+= stub: the computer's name: paneport-second-round
+= dock-try: call u22
+= stub: u22, on the object: pass, with zeros: pass
+= dock-try: answer-u22 passed
+= dock-try: call a2
+= stub: a2, on the object: pass, with zeros: pass
+= dock-try: value-a2 1
+= dock-try: answer-a2 open
+= dock-try: call a3
+= stub: a3, on the object: pass, with zeros: pass
+= dock-try: length-a3 text
+= dock-try: answer-a3 expected
 ~ dock-try: time-answers [0-9]+
 = dock-try: step shutdown
 = dock-try: call c12
@@ -122,21 +148,12 @@
 = dock-try: shutdown whole
 = dock-try: answer-c1-closed expected
 ~ dock-try: time-shutdown [0-9]+
+= dock-try: ended-at none
 ~ dock-try: threads-after [0-9]+
 ~ dock-try: modules [0-9]+
 = dock-try: module steamclient64.dll
 = dock-try: module dock_stub_part.dll
-= dock-try: answer-u15 unknown
-= dock-try: answer-u16 unknown
-= dock-try: answer-u20 unknown
-= dock-try: answer-u22 unknown
-= dock-try: answer-a2 unknown
-= dock-try: answer-a3 unknown
-= dock-try: value-u5 unknown
-= dock-try: value-u16 unknown
-= dock-try: value-a2 unknown
-= dock-try: length-a3 unknown
-= dock-try: exit 83
+= dock-try: exit 81
 = test: the name and the token are gone at the end: pass
-= dockhost: code 83
+= dockhost: code 81
 = result: pass

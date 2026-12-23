@@ -49,7 +49,7 @@
         "sign_in_exits_in_thread", "sign_in_exits_late", "sign_in_faults",                         \
         "sign_in_faults_in_thread", "close_faults", "output_filled", "output_filled_aside",        \
         "object_unreadable", "table_elsewhere", "entry_first_elsewhere", "entry_middle_elsewhere", \
-        "entry_last_elsewhere",                                                                    \
+        "entry_last_elsewhere", "entry_in_data", "table_short",                                    \
                                                                                                    \
         "end_never", "end_unusable", "end_at_once", "end_with_token", "end_in_load",               \
         "end_in_load_blocks", "end_in_open", "end_in_open_refused", "end_in_sign_in",              \
@@ -60,15 +60,16 @@
                                                                                                    \
         "c2_no_user", "c2_no_pipe", "c2_blocks", "c10_no", "c10_blocks_total", "c11_none",         \
         "c11_unreadable", "c11_long", "c11_other", "c11_unprintable", "close_open_yes", "c3_none", \
-        "c3_table", "c3_entry", "c4_none", "c4_entry", "c5_none", "c5_object", "c6_none",          \
-        "c6_table", "c7_none", "c7_entry", "events_none", "events_unknown", "x2_endless",          \
-        "x2_blocks", "x2_faults", "x3_blocks", "b1_overrun", "b1_unreadable", "b1_negative",       \
-        "sizes_e2", "sizes_e14", "h4_none", "h4_unended", "h4_other", "h4_no_utf8", "h4_spelled",  \
-        "h5_other", "h5_wide", "h5_address", "u3_yes", "u3_yes_c13_blocks", "u3_yes_c13_no",       \
-        "u4_off", "u4_connected", "u4_large", "u15_yes", "u16_one", "u20_none", "u20_empty",       \
-        "u20_same", "u20_beside", "u20_above", "u22_other", "u22_longer", "u22_silent",            \
-        "u22_blocks", "u22_faults", "a2_zero", "a2_many", "a3_other", "a3_unended",                \
-        "a3_zero_counted", "a3_length_other", "c13_no", "c13_blocks"
+        "c3_table", "c3_entry", "c3_short", "c4_none", "c4_entry", "c5_none", "c5_object",         \
+        "c6_none", "c6_table", "c7_none", "c7_entry", "events_none", "events_unknown",             \
+        "x2_endless", "x2_blocks", "x2_faults", "x3_blocks", "b1_overrun", "b1_unreadable",        \
+        "b1_negative", "sizes_e2", "sizes_e14", "h4_none", "h4_unended", "h4_other", "h4_no_utf8", \
+        "h4_spelled", "h5_other", "h5_other_build", "h5_wide", "h5_address", "u3_yes",             \
+        "u3_yes_c13_blocks", "u3_yes_c13_no", "u4_off", "u4_connected", "u4_signing_in",           \
+        "u4_large", "u15_yes", "u16_one", "u20_none", "u20_empty", "u20_same", "u20_beside",       \
+        "u20_above", "u22_other", "u22_longer", "u22_silent", "u22_blocks", "u22_faults",          \
+        "a2_zero", "a2_many", "a3_other", "a3_unended", "a3_zero_counted", "a3_length_other",      \
+        "c13_no", "c13_blocks"
 
 struct pp_stub_scenario {
     char name[PP_STUB_SCENARIO_MAX];

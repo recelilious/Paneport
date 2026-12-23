@@ -28,6 +28,10 @@
 // The largest number of a value that is reported as it is.
 #define SMALL_MAX 255U
 
+// Between which numbers one looks like the version of a build of the client, a time in seconds.
+#define BUILD_FIRST 1000000000U
+#define BUILD_LAST 2000000000U
+
 // The number of the universe that C11 is asked for.
 #define PUBLIC_UNIVERSE 1U
 
@@ -479,12 +483,14 @@ static bool ask_utilities(struct round *round) {
         return false;
     }
     const uint64_t build = call(round, ENTRY_H5, 0U, 0U, 0U);
-    // A number that is the address of something is none that a report may hold.
-    if (build > UINT32_MAX ||
-        (build != round->build && dock_memory_is_readable((uintptr_t)build, 1U))) {
-        dock_report_word(DOCK_FACT_VALUE_H5, "other");
-    } else {
+    // Only the number that the app gave is written out, because any other may be anything, such as
+    // a part of an address. One from the seconds of 2001 to 2033 looks like the version of a build.
+    if (build == round->build && build <= UINT32_MAX) {
         dock_report_number(DOCK_FACT_VALUE_H5, build);
+    } else if (build >= BUILD_FIRST && build <= BUILD_LAST) {
+        dock_report_word(DOCK_FACT_VALUE_H5, "other-build");
+    } else {
+        dock_report_word(DOCK_FACT_VALUE_H5, "other");
     }
     return judge_expected(round, DOCK_FACT_ANSWER_H5, build == round->build);
 }
@@ -507,7 +513,11 @@ static bool ask_user(struct round *round) {
     }
     const uint32_t state = (uint32_t)call(round, ENTRY_U4, 0U, 0U, 0U);
     report_small(DOCK_FACT_VALUE_U4, state);
-    if (!judge_known(round, DOCK_FACT_ANSWER_U4, state <= 1U)) {
+    if (state == 2U) {
+        // Connected. The client may connect by itself without anybody signing in, which U3 has just
+        // denied. This is the one unexpected answer that does not end the round.
+        dock_report_word(DOCK_FACT_ANSWER_U4, "unexpected");
+    } else if (!judge_known(round, DOCK_FACT_ANSWER_U4, state <= 1U)) {
         return false;
     }
     dock_report_word(DOCK_FACT_VALUE_U5, is_yes(call(round, ENTRY_U5, 0U, 0U, 0U)) ? "yes" : "no");
@@ -614,8 +624,8 @@ enum dock_exit dock_second_round_run(const struct dock_host *host, struct dock_w
         return DOCK_EXIT_CLIENT_INTERFACE;
     }
     round.deadline = GetTickCount64() + host->limits->second_round;
-    // Only this step confirms the functions of the shutdown: C11 the lower positions, and C1
-    // itself.
+    // Only this step supports the functions of the shutdown: C11 the lower positions, and the no of
+    // C1 its own. The yes of C1 after C13 is what confirms it.
     if (!run_step(&round, "session", DOCK_FACT_TIME_SESSION, open_session)) {
         dock_report_word(DOCK_FACT_SHUTDOWN, "left-out");
         return round.code;

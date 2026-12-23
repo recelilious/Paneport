@@ -6,7 +6,7 @@
 // (docs/design/dock-host.md section 7.6). It asks the functions of round_entries.h in the order of
 // T4 and compares each answer with the one that the record names. The first other answer ends the
 // round. After it only the session is released, its pipe closed and the client ended, and that only
-// if this run confirmed these three functions before.
+// if this run had the answers before that support these three functions.
 //
 // It is reached through try.h alone. The program that ships does not hold it.
 

@@ -65,7 +65,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     [Fact]
     public async Task WithoutACandidateItSaysSoAndOffersNothing()
     {
-        var empty = Create(DockTryBuild.Candidate(s_server));
+        var empty = Create(null);
 
         Assert.Null(empty.Candidate);
         Assert.Equal("No candidate build is set in this test build, so there is nothing to try.", empty.Status);
@@ -76,6 +76,51 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Assert.Empty(_calls);
         Assert.Empty(_session.Calls);
         Assert.Empty(empty.Record);
+    }
+
+    // The candidate of DockTryBuild, if one is set, and always a made-up one, so that the rules are looked at
+    // in either state of that file. Half a candidate, a version or packages alone, throws here.
+    [Fact]
+    public void TheSetCandidateKeepsEveryRuleOfTheShippedPins()
+    {
+        var shipped = ClientPins.LoadShipped();
+        Assert.True(shipped.IsLoaded, shipped.Problem);
+        var server = shipped.Table!.UpdateServer;
+        var madeUp = DockTryCandidate.Create(server, "1700000000", [Pin("made_up.zip." + new string('a', 40), s_first)]);
+
+        foreach (var candidate in new[] { madeUp, DockTryBuild.Candidate(server) }.OfType<DockTryCandidate>())
+        {
+            // The strict reader of the shipped table takes the same values. The two that nobody knows before the
+            // first unpacking are made up here.
+            var packages = candidate.Build.Packages.Select(package =>
+                $$"""{ "file": "{{package.File}}", "size": {{package.Size}}, "sha256": "{{package.Sha256}}" }""");
+            var read = ClientPinReader.Read(Encoding.UTF8.GetBytes($$"""
+                {
+                  "schema": 1,
+                  "updateServer": "{{server.OriginalString}}",
+                  "builds": [
+                    {
+                      "id": "{{candidate.Build.Id}}",
+                      "packages": [ {{string.Join(", ", packages)}} ],
+                      "library": { "file": "steamclient64.dll", "size": 1, "sha256": "{{LibrarySha}}" },
+                      "unpackedListSha256": "{{ListSha}}"
+                    }
+                  ]
+                }
+                """));
+            Assert.True(read.IsLoaded, read.Problem);
+            Assert.Equal(candidate.Build.Packages, Assert.Single(read.Table!.Builds).Packages);
+
+            // The forms of section 2.4 of the design: the version is a number, and a package is the plain zip.
+            Assert.Matches("^[1-9][0-9]{0,19}$", candidate.Build.Id);
+            Assert.All(candidate.Build.Packages, package => Assert.Matches(@"^[a-z0-9_]+\.zip\.[0-9a-fA-F]{40}$", package.File));
+            Assert.True(candidate.Build.IsCandidate);
+            Assert.Same(candidate.Build, Assert.Single(candidate.Table.Builds));
+
+            // The page offers it, and nothing is asked for before a tap.
+            Assert.StartsWith("Download ", Create(candidate).StartLabel, StringComparison.Ordinal);
+            Assert.Empty(_calls);
+        }
     }
 
     [Fact]

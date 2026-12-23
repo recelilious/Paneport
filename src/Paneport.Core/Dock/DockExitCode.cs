@@ -28,7 +28,10 @@ public enum DockExitCode
     /// <summary>Windows' loader refused the library.</summary>
     ClientLoad = 68,
 
-    /// <summary>The library lacks something that its record names.</summary>
+    /// <summary>
+    /// The library lacks something that its record names. In the first try also: it gave no client object, or
+    /// one that is not what the record takes it for.
+    /// </summary>
     ClientInterface = 69,
 
     /// <summary>Valve refused the sign-in.</summary>

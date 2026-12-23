@@ -62,6 +62,51 @@ public sealed class SecureTokenStoreTests
         Assert.Equal(had, store.HadSecret);
     }
 
+    // For the texts that a person sends: the name without the token, and no secret of a sign-in for the
+    // first try's rule.
+    [Fact]
+    public async Task TheAccountsNameIsReadAloneAndLeavesNoSecret()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var items = new FakeSecureItemStore();
+        var log = new RecordingLog();
+        await new SecureTokenStore(items, log).WriteAsync(new SavedSignIn(s_account, new Secret(s_token)), token);
+        var store = new SecureTokenStore(items, log);
+
+        var name = await store.ReadAccountNameAsync(token);
+
+        Assert.Equal((SavedAccountNameState.Known, s_account), (name.State, name.Name));
+        Assert.DoesNotContain(s_account, name.ToString(), StringComparison.Ordinal);
+        Assert.False(store.HadSecret);
+        Assert.Empty(log.Lines);
+        Assert.NotNull(await store.ReadAsync(token));
+    }
+
+    [Theory]
+    [InlineData(null, nameof(SavedAccountNameState.NothingSaved))]
+    [InlineData("", nameof(SavedAccountNameState.Unreadable))]
+    [InlineData("[]", nameof(SavedAccountNameState.Unreadable))]
+    [InlineData("{\"version\":1}", nameof(SavedAccountNameState.Unreadable))]
+    [InlineData("{\"version\":2,\"accountName\":\"a\"}", nameof(SavedAccountNameState.Unreadable))]
+    [InlineData("{\"version\":1,\"accountName\":\"\\ud800\"}", nameof(SavedAccountNameState.Unreadable))]
+    [InlineData("{\"other\":{\"accountName\":\"b\"},\"accountName\":\"a\",\"version\":1}", nameof(SavedAccountNameState.Known))]
+    public async Task AnAccountsNameThatCannotBeReadIsToldApartFromNone(string? item, string state)
+    {
+        var items = new FakeSecureItemStore();
+        if (item is not null)
+        {
+            items.Plant(SecureTokenStore.ItemKey, Encoding.UTF8.GetBytes(item));
+        }
+
+        var name = await new SecureTokenStore(items, new RecordingLog()).ReadAccountNameAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(state, name.State.ToString());
+        Assert.Equal(state == nameof(SavedAccountNameState.Known) ? "a" : null, name.Name);
+
+        // Unlike the read of the sign-in, this one never deletes a damaged item.
+        Assert.Equal(item is null, await items.ReadAsync(SecureTokenStore.ItemKey, TestContext.Current.CancellationToken) is null);
+    }
+
     [Fact]
     public void ASignInThatIsHeldBackLeavesNoTrace()
     {

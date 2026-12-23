@@ -164,6 +164,11 @@
       "note": "The template prefix (C-0009 section 4, S4.4.6), which the runtime job's template step makes with the Wine fork's build and wineboot: the registry files, the files that wineboot writes under drive_c, the folders of the user paneport and the version marker paneport-template.json. It holds no PE module that wine/aarch64-windows holds too: the marker lists those for the installer to copy (S4.4.6). Its files come from Wine and carry its license; the marker and the .paneport-keep files, which only keep an empty folder in the bundle, are data of Paneport's own build."
     },
     {
+      "path": "dockhost/**",
+      "components": ["Paneport", "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)", "mingw-w64 runtime"],
+      "note": "The Dock host, dockhost.exe, of src/guest/dockhost (C-0009 section 4, docs/design/dock-host.md section 7): our own C code under the MIT license, with nothing of Valve in it. llvm-mingw links the start-up code of the mingw-w64 runtime into it, as into the test programs."
+    },
+    {
       "path": "test-programs/**",
       "components": ["Paneport", "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)", "mingw-w64 runtime"],
       "note": "Only in the device test flavor: the Win32 test programs of tests/win32, our own C code under the MIT license, and the list of their SHA-256 hashes (C-0009 section 4). llvm-mingw links the start-up code of the mingw-w64 runtime into each program (ZPL-2.1, docs/design/forks.md section 9) and may link parts of compiler-rt, so both are components of the folder."

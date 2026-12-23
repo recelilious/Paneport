@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--app", "4000000000", "--client", "C:\\paneport-tests\\client"], "environment": {"PANEPORT_DOCK_SCENARIO": "sign_in_exits_in_thread"}, "modes": ["single"], "timeout_seconds": 120, "exit_code": 9, "expected": "dockhost_sign_in_exits_in_thread.txt"}

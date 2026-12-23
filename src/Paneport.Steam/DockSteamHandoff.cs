@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using Paneport.Core.Library;
@@ -34,9 +35,11 @@ namespace Paneport.Steam;
 /// saved and the library's signed-out gate stays as the sign-out left it.
 /// </para>
 /// <para>
-/// <see cref="HandTokenOverAsync"/> gives the saved refresh token to the channel of the native host.
-/// The token's bytes lie in one pinned buffer, which is zeroed before the call returns, so that the
-/// garbage collector never leaves a moved copy of them behind; the string that the token store and
+/// <see cref="HandTokenOverAsync"/> gives the saved account name and refresh token to the channel of the
+/// native host, as one payload whose form <c>docs/design/dock-host.md</c> section 5 describes. Only this
+/// class builds it, and only the Dock host takes it apart.
+/// The payload's bytes lie in one pinned buffer, which is zeroed before the call returns, so that the
+/// garbage collector never leaves a moved copy of them behind; the strings that the token store and
 /// SteamKit2 work with cannot be zeroed (<c>docs/design/steam-service.md</c> section 5). The lease's end
 /// clears the channel first, so that a launch given up before its session leaves no token behind. The
 /// channel is set and cleared under the lock that also guards the lease, so no token can follow the clear.
@@ -51,7 +54,24 @@ public sealed class DockSteamHandoff : IDockSteamHandoff
     /// <summary>The reason that the Downloads page shows while the lease is active.</summary>
     public const string HoldReason = "A game is using Steam.";
 
+    /// <summary>The longest account name that a payload carries, in bytes of UTF-8.</summary>
+    /// <remarks>
+    /// An account name of Steam has at most 64 characters, and a character of UTF-8 at most 4 bytes. The
+    /// Dock host refuses a longer one (<c>src/guest/dockhost/payload.h</c>).
+    /// </remarks>
+    public const int MaxNameBytes = 256;
+
+    /// <summary>The longest payload, in bytes: as much as the native host keeps.</summary>
+    public const int MaxPayloadBytes = 16384;
+
+    // Two lengths of 32 bits come first, and a zero byte follows each text.
+    private const int HeaderBytes = 2 * sizeof(uint);
+    private const int OverheadBytes = HeaderBytes + 2;
+
     private const string LogSource = "DockSteamHandoff";
+
+    // Throws for a text that UTF-8 cannot hold, where the default would put another character in its place.
+    private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private readonly ISteamLibrary _library;
     private readonly SteamService _service;
@@ -143,7 +163,7 @@ public sealed class DockSteamHandoff : IDockSteamHandoff
         try
         {
             var saved = await _service.ReadSavedSignInAsync(cancellationToken).ConfigureAwait(false);
-            result = saved is null ? DockTokenHandover.NothingSaved : Set(lease, saved.RefreshToken.Reveal());
+            result = saved is null ? DockTokenHandover.NothingSaved : Set(lease, saved.AccountName, saved.RefreshToken.Reveal());
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -164,13 +184,24 @@ public sealed class DockSteamHandoff : IDockSteamHandoff
     private static InvalidOperationException NoActiveLease() =>
         new("The Steam session is not signed off for a Dock session, so no Dock host can take the token.");
 
-    // Gives the channel the token's bytes. Null when the lease ended meanwhile.
-    private DockTokenHandover? Set(Lease lease, string token)
+    // Gives the channel the payload of the name and the token. Null when the lease ended meanwhile.
+    private DockTokenHandover? Set(Lease lease, string name, string token)
     {
-        var bytes = GC.AllocateUninitializedArray<byte>(Encoding.UTF8.GetByteCount(token), pinned: true);
+        var nameBytes = LengthOf(name);
+        var tokenBytes = LengthOf(token);
+        if (nameBytes > MaxNameBytes || tokenBytes > MaxPayloadBytes - OverheadBytes - nameBytes)
+        {
+            throw new InvalidDataException("The saved sign-in is too long for the Dock host.");
+        }
+
+        // Zeros at first, so that both texts have one after them.
+        var bytes = GC.AllocateArray<byte>(OverheadBytes + nameBytes + tokenBytes, pinned: true);
         try
         {
-            Encoding.UTF8.GetBytes(token, bytes);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes, (uint)nameBytes);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(sizeof(uint)), (uint)tokenBytes);
+            s_strictUtf8.GetBytes(name, bytes.AsSpan(HeaderBytes));
+            s_strictUtf8.GetBytes(token, bytes.AsSpan(HeaderBytes + nameBytes + 1));
             lock (_lock)
             {
                 if (_lease != lease)
@@ -186,6 +217,13 @@ public sealed class DockSteamHandoff : IDockSteamHandoff
             CryptographicOperations.ZeroMemory(bytes);
         }
     }
+
+    // How many bytes a text takes. None is empty, which SavedSignIn and Secret see to. The Dock host could
+    // not take a text apart that has a zero inside. No message says which text it was.
+    private static int LengthOf(string text) =>
+        text.Contains('\0')
+            ? throw new InvalidDataException("The saved sign-in holds a zero.")
+            : s_strictUtf8.GetByteCount(text);
 
     // The lease's end begins: no token follows from here on, and one that waits is dropped.
     private void EndLease()

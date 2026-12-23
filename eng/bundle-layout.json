@@ -95,6 +95,14 @@
       "machines": ["0x014C"],
       "required": false,
       "requiredModules": []
+    },
+    {
+      "path": "dockhost",
+      "machines": ["0x8664"],
+      "required": true,
+      "requiredModules": ["dockhost.exe"],
+      "testFlavorText": "--try",
+      "note": "The Dock host, our own x86-64 program (C-0009 section 4, docs/design/dock-host.md section 7). eng/mac/build-dockhost.sh makes both builds: --product the one that ships, which the main app holds, and --try the one with the mode --try, which the device test flavor holds in its place."
     }
   ],
   "requiredFiles": [

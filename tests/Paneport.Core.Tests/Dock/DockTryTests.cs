@@ -7,6 +7,7 @@ using Paneport.Core.Dock;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
+using Paneport.Core.Logging;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Security;
 using Paneport.Core.Sessions;
@@ -88,6 +89,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
             Footprint(2_000);
             _time.Advance(TimeSpan.FromSeconds(2));
             Footprint(1_100);
+            Print("dock-try: version 1", "dock-try: step arguments", "dock-try: object given", "dock-try: exit 81");
             Exit(81);
         };
 
@@ -99,7 +101,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Assert.Equal(["dock-try"], _prefixes.Installed);
         Assert.True(_try.SessionUsed);
         Assert.False(_try.CanStart);
-        Assert.StartsWith("The library loaded, gave a client object and shut it down.", _try.Status, StringComparison.Ordinal);
+        Assert.StartsWith("The library loaded and gave a client object, and the call that ends the client came back. The report has its answer (close-byte).", _try.Status, StringComparison.Ordinal);
         Assert.EndsWith("The downloaded packages are kept.", _try.Status, StringComparison.Ordinal);
         Assert.Equal(
             $"""
@@ -109,16 +111,37 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
             Library: from two.zip, 1234 bytes
             Library SHA-256: {LibrarySha}
             SHA-256 of the list of unpacked files: {ListSha}
-            Result: The library loaded, gave a client object and shut it down.
+            Result: The library loaded and gave a client object, and the call that ends the client came back. The report has its answer (close-byte).
             Exit code: 81
+            Exit code in the report: 81, the same as that of the process.
             Times: download 0.0 s, unpacking 0.0 s, session start 0.0 s, program 2.0 s
             Footprint: 1024 MiB before, 2000 MiB at the peak of four readings a second, 1100 MiB after
             Memory limit: 6144 MiB
             JIT pool: 512 MiB granted; the host does not report how much of it is used
+            Report of the program: 4 lines
+            - steps: arguments
+            - library-size: not reported
+            - library-sha256: not reported
+            - export-x1: not reported
+            - export-x2: not reported
+            - export-x3: not reported
+            - object: given
+            - failure-code: not reported
+            - guard: not reported
+            - close-byte: not reported
+            - time-library: not reported
+            - time-exports: not reported
+            - time-object: not reported
+            - time-close: not reported
+            - time-wait: not reported
+            - threads-before: not reported
+            - threads-after: not reported
+            - modules: not reported
+            Other lines that the program wrote: 0 (counted only, kept nowhere)
             Files in the client folder that were not unpacked, before the cleanup:
             - logs/bootstrap_log.txt
-            - ssfn<digits>
-            - userdata/<id>/<id>/localconfig.vdf
+            - ssfn<digits 1>
+            - userdata/<id 1>/<id 2>/localconfig.vdf
 
             """.ReplaceLineEndings("\n"),
             _try.Record);
@@ -135,13 +158,63 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Assert.Equal("dockhost.exe", config.Program);
         Assert.Equal(
             ["--try", "--client", @"C:\Program Files (x86)\Steam", "--library", "1234:" + LibrarySha], config.Arguments);
-        Assert.False(config.CapturesOutput);
+        Assert.True(config.CapturesOutput);
         Assert.Equal(["LANG", "LC_ALL"], config.Environment.Select(pair => pair.Key));
         Assert.Equal(_prefixes.PathOf("dock-try"), _session.PrefixFolder);
 
         // No title can have this prefix.
         Assert.False(TitleId.TryParse(DockTry.PrefixName, out _));
         Assert.NotEqual(PrefixNames.Shared, DockTry.PrefixName);
+    }
+
+    // Over the real adapter, since that is what writes the host's lines to the app's log and hands them to
+    // the Console page and the run's record. Also after a stop that failed, when the program can go on.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("System")]
+    public async Task NothingThatTheProgramWritesReachesTheLogAListenerOrAFile(string? stopFailure)
+    {
+        const string Private = "robin-was-here";
+        var native = new FakeNativeHost
+        {
+            Version = new HostAbiVersion(1, 10),
+            JitStatus = new JitStatus { State = JitState.Ready, PoolMiB = 512 },
+        };
+        var host = new NativeRuntimeHost(native, native.Version, _dispatcher, _log, logCaptured: true);
+        host.Attach();
+        List<string> heard = [];
+        host.LinesReceived += (_, lines) => heard.AddRange(lines.Select(line => line.Text));
+        var run = Create(_try.Candidate, host);
+        _session.StopFailure = stopFailure;
+        void write(HostLineSource source, string text, bool continues = false) =>
+            native.LogHandler!(new HostLogEntry(LogLevel.Information, 1, text, source, Program, continues));
+        _session.DuringLaunch = () =>
+        {
+            write(HostLineSource.GuestOutput, Private);
+            write(HostLineSource.GuestOutput, "dock-try: version 1");
+            write(HostLineSource.GuestOutput, "dock-try: step object" + Private);
+            write(HostLineSource.GuestOutput, "dock-try: step library");
+            write(HostLineSource.GuestErrors, Private);
+            write(HostLineSource.GuestOutput, new string('x', 511));
+            write(HostLineSource.GuestOutput, Private, continues: true);
+            native.EventHandler!(new HostEventInfo(SessionEvents.ProcessExited, -1073741819, Program, 0));
+        };
+
+        await FinishAsync(run.StartAsync());
+        write(HostLineSource.GuestOutput, Private);
+        _dispatcher.RunPending();
+
+        Assert.Contains("Exit code: 0xC0000005\nExit code in the report: none\n", run.Record, StringComparison.Ordinal);
+        Assert.Contains(
+            "Report of the program: 2 lines\nThe program was ended before it finished. Last step: library.\n", run.Record, StringComparison.Ordinal);
+        Assert.Contains("Other lines that the program wrote: 4 (counted only, kept nowhere)\n", run.Record, StringComparison.Ordinal);
+        Assert.Empty(heard);
+        Assert.DoesNotContain(Private, run.Record + run.Status, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            _log.Lines, line => line.Message.Contains(Private, StringComparison.Ordinal) || line.Message.Contains("dock-try: ", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            Directory.EnumerateFiles(_folder.Path, "*", SearchOption.AllDirectories),
+            file => File.ReadAllText(file).Contains(Private, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -394,21 +467,28 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     [InlineData(66, "The library is not in the client folder, or it cannot be read.")]
     [InlineData(67, "The library is not the file that was unpacked, or no record fits it.")]
     [InlineData(68, "Windows' loader refused the library.")]
-    [InlineData(69, "The library lacks something that its record names.")]
+    [InlineData(69, "The library lacks a name, gave no client object, or gave one that does not look as the record says. No call was made on an object. The report says which (export-x1 to export-x3, object, guard).")]
     [InlineData(78, "Loading the library did not end in time.")]
     [InlineData(0, "The program stopped unexpectedly (exit code 0).")]
     [InlineData(-1073741819, "The program stopped unexpectedly (exit code 0xC0000005).")]
     public void EachExitCodeHasOneSentence(long code, string text) => Assert.Equal(text, DockTryTexts.DescribeExit(code));
 
     [Theory]
-    [InlineData("ssfn123a456", "ssfn<digits>a<digits>")]
-    [InlineData("SSFN99", "SSFN<digits>")]
-    [InlineData("userdata/42/7/remote/a.txt", "userdata/<id>/<id>/<id>/a.txt")]
-    [InlineData("userdata/list.txt", "userdata/list.txt")]
-    [InlineData("config/avatarcache/76561190000000000.png", "config/avatarcache/<steamid>.png")]
+    [InlineData("ssfn123a456", "ssfn<digits 1>a<digits 2>")]
+    [InlineData("userdata/42/7/list.txt", "userdata/<id 1>/<id 2>/<name 1>.txt")]
+    [InlineData("config/avatarcache/76561190000000000.png", "config/avatarcache/<id 1>.png")]
+    [InlineData("config/coplay_76561190000000000.vdf", "config/coplay_<id 1>.vdf")]
+    [InlineData("avatarcache/76561190000000000_full.png", "avatarcache/<id 1>_full.png")]
+    [InlineData("UserGameStats_12345678_480.bin", "UserGameStats_<id 1>_480.bin")]
     [InlineData("package/build.123", "package/build.123")]
-    public void ANameThatCouldTellAnAccountOrAMachineIsMasked(string path, string masked) =>
-        Assert.Equal(masked, DockTryLeftovers.Mask(path));
+    public void ANameThatCouldTellAnAccountOrAMachineIsMaskedByTheMaskOfThePrefixLists(string path, string masked)
+    {
+        var file = Path.Combine([_folder.Path, "client", .. path.Split('/')]);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "x");
+
+        Assert.Equal([masked], DockTryLeftovers.Find(Path.Combine(_folder.Path, "client"), []));
+    }
 
     [Fact]
     public void TheListNamesOnlyWhatWasNotUnpackedAndIsBounded()
@@ -419,7 +499,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         File.WriteAllText(Path.Combine(folder, "bin", "Known.dll"), "x");
         File.WriteAllText(Path.Combine(folder, "ssfn1"), "x");
         File.WriteAllText(Path.Combine(folder, "ssfn2"), "x");
-        Assert.Equal(["ssfn<digits> (2 files)"], DockTryLeftovers.Find(folder, ["bin/known.dll"]));
+        Assert.Equal(["ssfn<digits 1>", "ssfn<digits 2>"], DockTryLeftovers.Find(folder, ["bin/known.dll"]));
 
         for (var index = 0; index < DockTryLeftovers.MaxNames; index++)
         {
@@ -428,7 +508,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
 
         var names = DockTryLeftovers.Find(folder, ["bin/known.dll"]);
         Assert.Equal(DockTryLeftovers.MaxNames + 1, names.Count);
-        Assert.Equal("and 1 more", names[^1]);
+        Assert.Equal("and 2 more", names[^1]);
     }
 
     [Theory]
@@ -491,10 +571,10 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     private static ClientPackagePin Pin(string file, byte[] bytes) =>
         new(file, bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes)));
 
-    private DockTry Create(DockTryCandidate? candidate) => new(candidate, new DockTryParts
+    private DockTry Create(DockTryCandidate? candidate, IRuntimeHost? host = null) => new(candidate, new DockTryParts
     {
-        Host = _host,
-        Jit = new JitFlow(_host, new FakeUrlOpener(), VerifiedIosBuilds.Empty, "test.paneport", 1, TimeProvider.System, _log),
+        Host = host ?? _host,
+        Jit = new JitFlow(host ?? _host, new FakeUrlOpener(), VerifiedIosBuilds.Empty, "test.paneport", 1, TimeProvider.System, _log),
         Prefixes = _prefixes,
         Session = _session,
         ValveCache = _cleaner,
@@ -533,6 +613,14 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
 
     private void Footprint(ulong mebibytes) => _host.Budget = new MemoryBudget(
         _host.Budget.LimitBytes, _host.Budget.AvailableBytes, mebibytes * FakeRuntimeHost.BytesPerMegabyte, gameModeLevelReached: false);
+
+    private void Print(params string[] lines)
+    {
+        foreach (var line in lines)
+        {
+            _host.ProgramLines!(new HostLogEntry(LogLevel.Information, 1, line, HostLineSource.GuestOutput, Program));
+        }
+    }
 
     private void Exit(long code) => _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, code, Program, 0));
 

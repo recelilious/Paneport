@@ -11,7 +11,7 @@ The runtime harness: our own C17 code under MIT that runs the Win32 test program
 |---|---|
 | [harness/](harness/) | The harness: the case reader, the log folder of DXMT in a case with a cap, the expected outputs and their comparison, the child process, the prefixes and the result file of single mode, the shader cache folder of a case, the case-sensitive volume of a case, its child role, the small address map of pool mode, the layer host of the display cases, and `main.c` |
 | [trap/](trap/) | The fork and exec trap of single mode, `libpaneport_trap.dylib` |
-| [cases/](cases/) | One JSON file per case |
+| [cases/](cases/) | One JSON file per case. The programs of the cases `dockhost_*` come from `eng/mac/build-dockhost.sh`, those of all others from `eng/mac/build-win32-tests.sh` |
 | [expected/](expected/) | The expected outputs that the cases name |
 | [planted/](planted/) | Five cases that must fail: one with a wrong expected line, one with a wrong exit code, one whose window has another color than its output says, one whose Direct3D 11 image has another center color than the case expects, and one whose expected output of `input.exe` has a wrong button mask in its third line |
 | [unit/](unit/) | The CTest cases of the harness's own parts, and `fake_single_child.c`, a fake of single mode's child role, with which one of them runs the harness's parent role |

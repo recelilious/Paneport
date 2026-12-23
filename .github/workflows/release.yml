@@ -332,6 +332,10 @@ jobs:
           eng/mac/check-framework.sh build/native/ios-device/paneport_host.framework \
             build/native/ios-device-test/paneport_host.framework build/wine-bundle/Frameworks
 
+      - name: Build the Dock host for the app (eng/mac/build-dockhost.sh --product)
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' }}
+        run: eng/mac/build-dockhost.sh --product
+
       - name: Restore Paneport.iOS from its lock file
         if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         run: dotnet restore src/Paneport.iOS/Paneport.iOS.csproj --locked-mode

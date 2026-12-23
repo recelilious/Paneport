@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--app", "4000000000", "--client", "C:\\paneport-tests\\client"], "environment": {"PANEPORT_DOCK_SCENARIO": "license_refused"}, "modes": ["single"], "timeout_seconds": 120, "exit_code": 72, "expected": "dockhost_license_refused.txt"}

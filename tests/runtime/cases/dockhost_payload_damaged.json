@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--app", "4000000000", "--client", "C:\\paneport-tests\\client"], "environment": {"PANEPORT_DOCK_SCENARIO": "payload_damaged"}, "modes": ["single"], "timeout_seconds": 120, "exit_code": 77, "expected": "dockhost_payload_damaged.txt"}

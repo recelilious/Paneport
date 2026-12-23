@@ -1,0 +1,24 @@
+= dock-try: version 1
+= dock-try: step arguments
+= dock-try: step library
+~ dock-try: threads-before [0-9]+
+~ dock-try: time-library [0-9]+
+= dock-try: library-size unknown
+= dock-try: library-sha256 unknown
+= dock-try: export-x1 unknown
+= dock-try: export-x2 unknown
+= dock-try: export-x3 unknown
+= dock-try: object unknown
+= dock-try: failure-code unknown
+= dock-try: guard unknown
+= dock-try: close-byte unknown
+= dock-try: time-exports unknown
+= dock-try: time-object unknown
+= dock-try: time-close unknown
+= dock-try: time-wait unknown
+= dock-try: threads-after unknown
+= dock-try: modules unknown
+= dock-try: exit 66
+= test: the name and the token are gone at the end: pass
+= dockhost: code 66
+= result: pass

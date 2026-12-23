@@ -4,8 +4,9 @@
 namespace Paneport.Core.Steam;
 
 /// <summary>
-/// The way of the Steam refresh token out of the app: the native host keeps it in memory until the
-/// Dock host takes it, once (C-0005 section 2). The token never goes to a command line, an environment
+/// The way of the token out of the app: the native host keeps it in memory until the Dock host takes it,
+/// once (C-0005 section 2). The token is one secret of the account's name and the Steam refresh token
+/// (<c>docs/design/dock-host.md</c> section 5), and it is opaque to the channel. It never goes to a command line, an environment
 /// variable, the registry, a file or the log.
 /// </summary>
 /// <remarks>
@@ -19,7 +20,7 @@ public interface IDockTokenChannel
     /// it. It has to come before the session starts.
     /// </summary>
     /// <param name="token">
-    /// The token's UTF-8 bytes. They are valid during the call only: the channel copies them, and the
+    /// The token's bytes. They are valid during the call only: the channel copies them, and the
     /// caller zeroes them afterwards.
     /// </param>
     /// <returns>True when the channel keeps the token; false when there is no Dock host to give it to.</returns>

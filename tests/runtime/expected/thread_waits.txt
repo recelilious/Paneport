@@ -1,0 +1,12 @@
+~ thread_waits: an (x86-64|i686) build
+= thread_waits: an event: stopped 20 times, and the wait went on: pass
+= thread_waits: two events at once: stopped 20 times, and the wait went on: pass
+= thread_waits: an alertable wait: stopped 20 times, and the wait went on: pass
+= thread_waits: a critical section: stopped 20 times, and the wait went on: pass
+= thread_waits: an SRW lock: stopped 20 times, and the wait went on: pass
+= thread_waits: a condition variable: stopped 20 times, and the wait went on: pass
+= thread_waits: an address: stopped 20 times, and the wait went on: pass
+= thread_waits: a message: stopped 20 times, and the wait went on: pass
+= thread_waits: a pipe: stopped 20 times, and the wait went on: pass
+= thread_waits: a sleep: stopped 20 times, and the wait went on: pass
+= result: pass

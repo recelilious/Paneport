@@ -183,6 +183,28 @@ After a program ended, the child reads the counters from the log, keeps them in 
 - **`NtWriteVirtualMemory` into a pool view** writes at the execute address and faults. Nothing in the runtime does it.
 - **Other threads can keep an old code buffer alive** as long as they compile nothing, so more than two buffers can be alive at once. The retry and the report of a failed allocation cover it. Three buffers of the largest size and the dispatcher fit in any one region (section 4.3), and the default pool has three code regions, so nine buffers of 32 MiB fit in it and three on the minimum pool; a fourth buffer on the minimum pool, which needs every other thread to have let one go, waits in the retry.
 
+### 4.7 FEX's cache of translated blocks (L6)
+
+FEX can keep the blocks that it compiled in a file, and take them from there when the program starts again (the option `DiskCache`, mechanism A of [the study](../research/fex_code_cache_and_jit_pool.md)). It is off by default, and no session of the app turns it on. This section says what the fork changed so that it can be measured, and what keeps old or damaged files from giving a program wrong code.
+
+**Which rules it meets.** A block from the file is copied into the code buffer like a new one, through the write address (section 4.3), so no file is ever executable.
+
+**What a block is known by.** The folder is named after a hash of the format's version, the processor's features and, since the fork's `11cd881`, the commit that FEX was built from. The file is named after a hash of the process's bitness and of every option that changes the generated code. In the file, a block has the address in its module with the module's name, time stamp and size, or a hash of its first 64 bytes when it belongs to no file. None of this says that the code is still the same, so every hit also compares a hash of the program's code as it is in memory now with the one that was stored.
+
+**What the fork adds.** The branch `paneport/L6` of the FEX fork, up to `f99b049`:
+
+- **A checksum of each stored block** (`5e6cb53`). Nothing noticed a damaged file: a changed byte in the stored code ran, and one in the list of the addresses to patch could write outside the block. The checksum covers all that a hit takes from the file, and the key of the block, so that a damaged index cannot lead to the sound code of another block. A block that fails is compiled again.
+- **An empty cache after an update** (`11cd881`). The version of the format has to be raised by hand with each change to the generated code. The commit in the folder's name does not depend on that.
+- **A new start after a cut** (`80f8983`). The system can end the app at any moment, also between two writes. An index that ended in the middle of an entry lost every later entry at each start, and in a data file that was cut, new blocks took the place of old ones that the index still named. Both files now start empty when either is not sound.
+- **The size limit without a mapping** (`846d57d`). FEX counted the size of the file only when it had mapped it, which it does not do here, so its limit of 1 GiB did not hold.
+- **The order of two steps** (`f99b049`). A hit read the program's code first and asked for writes to it to be reported afterwards, so a write by another thread in between went unnoticed. The order is now that of the compiler. Code that changes too often for its writes to be tracked is no longer stored.
+
+**What it costs.** A thread of FEX's own writes each new block, at a low priority: a lock and an unlock for each of two files and about seven writes. A block that comes from the file also reads constants of the shared user data at `0x7ffe0000` as the program does, through a fault that FEX answers ([runtime-macos-harness.md](runtime-macos-harness.md) section 3), where a new block may hold the value itself. The file of a program does not shrink, and nothing but another build of FEX deletes it.
+
+**The option `DiskCacheMemorySize` stays 0.** It keeps blocks in memory too, and copies them from the wrong place at the pin.
+
+**Not decided.** Whether a session turns the cache on, where its files lie, how large they may get and whether a title can choose are questions of C-0004 section 4 and C-0008. The cases of [runtime-macos-harness.md](runtime-macos-harness.md) section 5.7 measure what the cache saves and hold it to right output.
+
 ## 5. PE code pages in the pool (S4.4.4)
 
 With a pool, the Wine fork's memory manager places every image whose code the host runs itself in the pool, so that no memory outside the pool is executable (C-0006 section 3, C-0005 section 3). The code is in `dlls/ntdll/unix/virtual.c` of the fork, from commit `6e9b689` on, and since the sitting of section 5.4 it keeps the data of an image in the pool too, as the fork's branch `paneport/L4-pool-d2` does.

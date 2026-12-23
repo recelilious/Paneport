@@ -108,7 +108,10 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | The Direct3D 11 calls that few games make, and Direct3D 12 refused | `x86_d3d11_calls`, `x86_d3d11_calls_d3d12_first` |
 | Picture, sound, gamepad and the answers about memory in one program, as in a small game | `x86_smoke` |
 | Keyboard, mouse and raw input, whose structures `wow64win` converts | `x86_input` |
-| Gamepads through XInput | `x86_input`, `x86_input_xinput1_3`, `x86_smoke` |
+| Gamepads through XInput | `x86_input`, `x86_input_xinput1_3`, `x86_input_xinput9_1_0`, `x86_smoke` |
+| Sound through WASAPI and through XAudio2 | `x86_audio_wasapi`, `x86_audio_xaudio2` |
+| The x87 unit, in both precisions of FEX | `x86_x87`, `x86_x87_reduced` |
+| 512 threads that start and end | `x86_thread_churn` |
 | DirectWrite, whose Unix library has 32-bit entries of its own | `x86_text_directwrite` |
 | A dialog with the system's controls, whose state and window procedures are pointers that go to `win32u` as numbers | `controls`, `x86_controls` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |

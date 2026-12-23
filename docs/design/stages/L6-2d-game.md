@@ -1103,3 +1103,15 @@ Out:
   - **Decided under the delegation of 2026-12-22.**
     - No list of root certificates ships. It would be a component of its own with a row in C-0003, and no title is known to need it.
     - The modules of the group `unix` that do not load stay as they are, because no game imports them.
+- **2026-12-22 (UTC), branch `feat/l6-network-adapters` on [#225](https://github.com/recelilious/Paneport/pull/225), and the Wine fork's branch `paneport/L6-network` on `0ecf5f5`: the network adapters inside the session.** Unity's player and launchers ask for the adapters as they start. `nsi.dll` sent each request to a driver that runs in a process of its own, which single-process mode never starts, so every call failed.
+  - **Plan edit.** None.
+  - **Done.**
+    - The fork, four commits: `26c0833` builds the tables of `nsiproxy.sys` without the routing headers that the iPhoneOS SDK lacks; `51a1d13` lets `nsi.dll` ask the driver's Unix library itself when the device is missing, in single-process mode only; `83ef890` lets `iphlpapi` show adapters without DNS servers when `dnsapi` has no resolver; `0b06c2c` holds the fixes of the review.
+    - `nsiproxy` in the list of the app's Unix libraries, in the bundle's layout and in the texts that name them.
+    - `adapters.exe` and the case `adapters`, which runs in all three modes, in single and pool mode with the phone's Unix libraries only, and a row for the program in the test app.
+    - [runtime-ios.md](../runtime-ios.md) section 2: what the SDK has, what answers and what does not; [pseudo-processes.md](../pseudo-processes.md): the five rows of the library's state.
+  - **Decided under the delegation of 2026-12-22.**
+    - The device comes first and the library second, so a session with the driver uses the driver, as upstream. The corrections of the tables on Apple's systems hold for both.
+    - When the host refuses the routes or the neighbours, their table is empty and the call succeeds. An error would take the adapters away from a program that asked only for them.
+    - No `dnsapi.so` for iOS, no notifications of a change and no ICMP echo in single-process mode. Each fails at once with an error.
+  - **The review** of the change before its first push found two medium and seven low points. Both medium ones are fixed: the loopback and every tunnel showed a gateway that they do not have, and the program did not check the sockets, the neighbours or the loopback's IPv6 address. Of the low ones four are fixed, and [runtime-ios.md](../runtime-ios.md) section 2 names the other three: the IPv6 interfaces, an index that is used again, and the 32-bit way.

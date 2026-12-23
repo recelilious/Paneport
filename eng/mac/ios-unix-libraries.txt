@@ -25,5 +25,6 @@ wineios         wine     dlls/wineios.drv/wineios.so
 winecoreaudio   wine     dlls/winecoreaudio.drv/winecoreaudio.so
 opengl32        wine     dlls/opengl32/opengl32.so
 crypt32         wine     dlls/crypt32/crypt32.so
+nsiproxy        wine     dlls/nsiproxy.sys/nsiproxy.so
 secur32         wine     dlls/secur32/secur32.so
 winemetal       dxmt     -

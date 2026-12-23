@@ -288,15 +288,16 @@ for source in "${programs[@]}" "${libraries[@]}"; do
     # Only d3d11_triangle.exe and smoke.exe import Direct3D 11, DXGI and the shader compiler;
     # dxguid holds the interface IDs they ask for. tone.exe and smoke.exe import COM, with which
     # they create the enumerator of the audio endpoints; tone.exe loads XAudio2 itself, and
-    # smoke.exe loads XInput. crypto.exe imports crypt32.dll, whose load is part of what it checks.
-    # tls.exe imports Schannel's interface, crypt32, winhttp and Winsock.
-    # The other programs link none of them. The array may be empty, which Bash 3.2 under set -u
-    # only accepts with the ${array[@]+...} form.
+    # smoke.exe loads XInput. crypto.exe imports crypt32.dll, whose load is part of what it checks,
+    # and adapters.exe imports iphlpapi.dll. tls.exe imports Schannel's interface, crypt32, winhttp
+    # and Winsock. The other programs link none of them. The array may be empty, which Bash 3.2 under
+    # set -u only accepts with the ${array[@]+...} form.
     program_libraries=()
     case "$name" in
         d3d11_triangle) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
         tone) program_libraries=(-lole32) ;;
         crypto) program_libraries=(-lcrypt32) ;;
+        adapters) program_libraries=(-liphlpapi -lws2_32) ;;
         tls) program_libraries=(-lsecur32 -lcrypt32 -lwinhttp -lws2_32) ;;
         smoke) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -lole32) ;;
     esac

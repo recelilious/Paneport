@@ -27,15 +27,16 @@
 //                 with TerminateProcess at pseudo-random moments (a fixed seed), among them
 //                 those before the child's threads exist and, in every fourth round and the last,
 //                 one after each thread has counted; after the child's handle is signalled no
-//                 counter may move for 300 ms. Case kill_in_exception, with N = 100; the design's
-//                 1000 rounds are for single mode (S8.1.4).
+//                 counter may move for 300 ms. Cases kill_in_exception, with N = 100, and
+//                 kill_in_exception_short, with N = 20.
 //   files N       N rounds, 1 to 1000. Each round starts a child with 128 open files of its own,
 //                 whose four threads loop on ReadFile, WriteFile, CloseHandle with a reopen, and
 //                 DuplicateHandle with DUPLICATE_CLOSE_SOURCE. The parent keeps 16 files of its
 //                 own, which it opens, writes, reads and checks (content and size) before, while
 //                 and after the child runs, and ends the child after a pseudo-random delay. In
 //                 the end the parent's files are closed, opened again by name and checked, and
-//                 every temporary file is deleted. Case fd_reuse.
+//                 every temporary file is deleted. Cases fd_reuse, with N = 80, and
+//                 fd_reuse_short, with N = 20.
 //   under_lock    Five rounds in which the child ends itself with ExitProcess and five in which
 //                 the parent calls TerminateProcess, while the child's five threads loop on
 //                 message-only window creation and DestroyWindow, the display devices
@@ -49,12 +50,12 @@
 //                 a mapping and ending with its own known code; then ten children each killed
 //                 while a thread of it is blocked in ReadFile on a pipe. Case relaunch_slots.
 //
-// What this program leaves to S8.1.4, because only single mode can see it: the reaper's counter
-// and line, the count of open descriptors and the counter that only the reaper closed the
-// process's descriptors (fd_reuse), pool_pe_slot_bytes and the variant with a live D3D device
-// (relaunch_slots), and the audio thread in buffer calls under the stream lock (exit_under_lock).
-// The outputs hold in every mode. Single and pool mode run exceptions and files with fewer rounds,
-// in the cases kill_in_exception_short and fd_reuse_short.
+// The outputs hold in every mode. Single and pool mode, where all processes share one Unix process,
+// run exceptions and files with fewer rounds, in the two short cases. What such a mode shows
+// besides is checked elsewhere: the harness sees in the host's events that each child is reported
+// once and that none is left behind, proc_states.exe compares the open descriptors and the memory
+// after many children, proc_d3d11.exe ends children with a live Direct3D device, and proc_audio.exe
+// ends children that play sound.
 
 #include <stdarg.h>
 #include <stdbool.h>

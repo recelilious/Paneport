@@ -134,10 +134,10 @@ enum {
 };
 
 /**
- * How large a share of the JIT pool a program gets for its generated code (C-0006 section 3), in
- * pp_session_config_t. The room of a share is kept free for its program, which may take more while
- * there is room that is kept for no other. When a share does not fit, the program gets a smaller
- * one, and when the smallest does not fit, it does not start. Version 1.23 added it.
+ * How large a share of the JIT pool a program gets for its generated code (C-0006 section 3, step
+ * 8), in pp_session_config_t. The room of a share is kept free for its program, which may take more
+ * while there is room that is kept for no other. When a share does not fit, the program gets a
+ * smaller one, and when the smallest does not fit, it does not start. Version 1.23 added it.
  */
 enum {
     /** The runtime's own choice for the kind of program. */
@@ -215,10 +215,11 @@ typedef struct pp_session_config_t {
      * The programs that the session refuses to start (C-0008 section 2, helperPolicy), as a block
      * of paths relative to install_folder, with backslashes or forward slashes, each
      * NUL-terminated, ending with an empty string, UTF-8; or NULL for none. The runtime compares
-     * them without case, and CreateProcess fails for such a program with ERROR_ACCESS_DENIED.
-     * The list must never name a program that performs a license or DRM check (C-0005 section 2).
-     * The host copies the block. At most 32 KiB. A caller whose struct_size ends before this member
-     * counts as NULL. Version 1.23 appended it.
+     * them without case. CreateProcess fails for such a program with ERROR_ACCESS_DENIED, and
+     * pp_process_launch with PP_E_SYSTEM, because the program ends before its start with the exit
+     * code 0xC0000022. The list must never name a program that performs a license or DRM check
+     * (C-0005 section 2). The host copies the block. At most 32 KiB. A caller whose struct_size
+     * ends before this member counts as NULL. Version 1.23 appended it.
      */
     const char *blocked_programs;
     /**

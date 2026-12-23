@@ -53,7 +53,7 @@ A cross-process memory call of a 32-bit program uses the caller's base for the o
 
 FEX's 32-bit mode computes an address in 32 bits and used it as a host address. With a window, one host register holds `B`, and every access to the program's memory adds it. The addresses that FEX keeps for its own use, such as the block lookup and the call stack, are the program's; those that Wine passes to it, in the memory notifications and in faults, are the host's, and the WoW64 module converts them at that border.
 
-FEX's other memory, such as its heaps and lookup caches, lies outside the window: the module asks Wine for addresses above those of the program (`ReserveAligned` and `VirtualAlloc` in `Source/Windows/Common/WinAPI/Alloc.cpp`).
+FEX's other memory, such as its heaps and lookup caches, lies outside the window: the module asks Wine for addresses above those of the program (`ReserveAligned` and `VirtualAlloc` in `Source/Windows/Common/WinAPI/Alloc.cpp`). Its first requests come before it has read where the program's addresses end, and name no limit; Wine puts a request of 64-bit code without a limit outside the window too.
 
 The memory of the generated code comes from Wine with the attribute `MEM_EXTENDED_PARAMETER_EC_CODE`, as that of the ARM64EC module does: from the JIT code pool in a session with one, else from `MAP_JIT`. The fork accepts the attribute in a 32-bit process on ARM64 only for a request that names no address and no limit, and `wow64.dll` refuses it in every request of the program, for its own process or another one, with `ERROR_INVALID_PARAMETER`. So no program gets memory that it cannot reach.
 

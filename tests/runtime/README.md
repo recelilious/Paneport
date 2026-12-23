@@ -58,10 +58,10 @@ The case holds for a build of `winemetal.dll` without assertions only. `winemeta
 {"program": "proc_end.exe", "arguments": ["launcher", "2000"], "modes": ["single", "pool"], "children": {"started": 1, "ended": 1, "outlives_program": true}, "timeout_seconds": 180, "exit_code": 0, "expected": "launcher_exit_event_single.txt"}
 ```
 
-`blocked_programs`, an array of 1 to 4 paths below the program's folder, for a case with `"program_folder": true`, names the programs that the session refuses to start, as `helperPolicy.blockedExecutables` of a title's entry does (C-0008 section 2). CreateProcess then fails with error 5, and the session has no process for it. The case `create_process_blocked` uses it:
+`blocked_programs`, an array of 1 to 4 paths below the program's folder, for a case with `"program_folder": true`, names the programs that the session refuses to start, as `helperPolicy.blockedExecutables` of a title's entry does (C-0008 section 2). CreateProcess then fails with error 5, and the session has no process for it. The case `create_process_blocked` uses it, whose program starts a copy of itself under the listed name:
 
 ```json
-{"program": "create_process.exe", "program_folder": true, "blocked_programs": ["CREATE_PROCESS.exe"], "timeout_seconds": 120, "exit_code": 0, "expected": "create_process_blocked.txt"}
+{"program": "create_process.exe", "arguments": ["blocked_tool.exe"], "program_folder": true, "blocked_programs": ["BLOCKED_tool.exe"], "timeout_seconds": 120, "exit_code": 0, "expected": "create_process_blocked.txt"}
 ```
 
 `helper_programs`, of the same form, names the programs that the session runs as helpers, as `helperPolicy.helperExecutables` of a title's entry does. A helper does not keep the session, which ends with the last program that is none and ends the helpers that still run. The case `policy_helper_named` uses it: its program starts a program that nothing names, then the one that the case names, which would stay for four minutes, and ends, so a session that waits for the helper runs into the case's timeout:
@@ -70,10 +70,21 @@ The case holds for a build of `winemetal.dll` without assertions only. `winemeta
 {"program": "proc_policy.exe", "arguments": ["named"], "program_folder": true, "helper_programs": ["TITLE_tool.exe"], "children": {"started": 2, "ended": 2, "helpers": 1}, "timeout_seconds": 120, "exit_code": 0, "expected": "policy_helper_named.txt"}
 ```
 
-`launch_as`, a file name ending in `.exe` without a folder, puts the program into the prefix under that name instead of its own and starts it there, in every mode, for a rule that goes by the name of a program's file. `"launch_refused": true` says that the session refuses to launch the program. The run then passes only when `pp_process_launch` returns `PP_E_UNSUPPORTED`; when the host reports the end of the program once, with exit code 1, and no start, which is what it does for every launch that the Wine runtime refuses ([session.h](../../src/native/include/paneport/session.h)); and when the session, which goes on without a program, can still be stopped. The program never runs, so the case has no `exit_code` and no `expected`, and no member that such a program could use, and it needs a session, so multi mode skips it. The case `policy_launch_steam` launches a copy of a test program under the name of Steam's client, which no session runs (C-0007 section 6):
+`launch_as`, a file name ending in `.exe` without a folder, puts the program into the prefix under that name instead of its own and starts it there, in every mode, for a rule that goes by the name of a program's file.
+
+`launch_refused` says that the session refuses to run the case's program, and when it does so. The host must report the end of the program once, and no start. The program never runs, so the case has no `exit_code` and no `expected`, and no member that such a program could use, and it needs a session, so multi mode skips it. The member has two values:
+
+- `"launch"` is for Steam's client, which no session runs (C-0007 section 6). `pp_process_launch` must return `PP_E_UNSUPPORTED`, and the exit code must be 1, which the host gives every launch that the Wine runtime refuses ([session.h](../../src/native/include/paneport/session.h)). There is no process, so the session goes on without a program, and it must still stop.
+- `"start"` is for the rules that hold for every program of a session, the launched one included: the title's own list, and the names of crash reporters (C-0005 section 2). Its first thread ends it, so `pp_process_launch` must return `PP_E_SYSTEM`, the exit code must be 0xC0000022 (`STATUS_ACCESS_DENIED`), and the session ends with it. Every such rule gives that code, so a case names its own in `error_contains`.
+
+The case `policy_launch_steam` launches a copy of a test program under the name of Steam's client, and `policy_launch_blocked` a program that the title's entry blocks:
 
 ```json
-{"program": "proc_policy.exe", "arguments": ["exit", "41"], "launch_as": "steam.exe", "launch_refused": true, "timeout_seconds": 120}
+{"program": "proc_policy.exe", "arguments": ["exit", "41"], "launch_as": "steam.exe", "launch_refused": "launch", "timeout_seconds": 120}
+```
+
+```json
+{"program": "proc_policy.exe", "arguments": ["exit", "41"], "program_folder": true, "blocked_programs": ["PROC_policy.exe"], "launch_refused": "start", "error_contains": ["may not start proc_policy.exe: blocked by the title's entry"], "timeout_seconds": 120}
 ```
 
 `second_process` starts a program in the session of the case's program as well, beside it (S8.1.2). The host starts one program in a session and refuses another, so the harness's child starts this one with the launch of the Wine fork itself. The member is an object with `exit_code` and `expected`, which are for the second process what the case's own are for its program, and three optional members: `program`, the file name of another program of the programs folder, the case's own when it is left out; `arguments`, as the case's, but none of them empty; and `launches`, from 1 to 200 and 1 when it is left out, which starts the second process that many times, each time once the last one has ended. The run passes only when each of them ended with that code and printed that output. The case's log folder keeps the output of the last one as `second-stdout.txt`, and what the second process writes to its standard error goes to the error output of the run. A session ends with its last process, so the case's program must still run whenever a launch is due: the programs of such a case wait for each other. Multi mode has no session and prints `SKIP`. The member does not go with `display`, `input`, `audio`, `memory_tier`, `device_like` or `program_folder`, and a session case has none ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md) section 5.10). The case `process_launches` starts 70 processes that way beside one that stays:

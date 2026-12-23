@@ -509,7 +509,7 @@ bool pp_case_needs_session(const pp_case_t *test) {
 }
 
 bool pp_case_never_runs(const pp_case_t *test) {
-    if (test->launch_refused) {
+    if (test->launch_refused != PP_CASE_REFUSED_NONE) {
         return true;
     }
     return test->taken != PP_CASE_TAKEN_NONE;
@@ -1068,6 +1068,24 @@ static void read_taken(reader_t *reader, pp_case_t *result) {
     free(value);
 }
 
+// Reads the value of "launch_refused", and with it the exit code of the program that never runs.
+static void read_refusal(reader_t *reader, pp_case_t *result) {
+    char *value = read_string(reader);
+    if (value == NULL) {
+        return;
+    }
+    if (strcmp(value, "launch") == 0) {
+        result->launch_refused = PP_CASE_REFUSED_LAUNCH;
+        result->exit_code = PP_CASE_EXIT_REFUSED;
+    } else if (strcmp(value, "start") == 0) {
+        result->launch_refused = PP_CASE_REFUSED_START;
+        result->exit_code = PP_CASE_EXIT_DENIED;
+    } else {
+        fail_at(reader, "\"launch_refused\" must be \"launch\" or \"start\"");
+    }
+    free(value);
+}
+
 // Reads a member that says what runs, when name is one: program, arguments, companions,
 // error_contains, exit_code or expected. Returns whether it was one; a failure shows in
 // reader->failed.
@@ -1126,8 +1144,7 @@ static bool read_address_member(reader_t *reader, const char *name, pp_case_t *r
 }
 
 // Reads a member that says how the program is launched, when name is one: launch_as or
-// launch_refused, which brings the program's exit code along. Returns whether it was one; a failure
-// shows in reader->failed.
+// launch_refused. Returns whether it was one; a failure shows in reader->failed.
 static bool read_launch_member(reader_t *reader, const char *name, pp_case_t *result,
                                seen_t *seen) {
     if (strcmp(name, "launch_as") == 0) {
@@ -1135,9 +1152,8 @@ static bool read_launch_member(reader_t *reader, const char *name, pp_case_t *re
             result->launch_as = read_string(reader);
         }
     } else if (strcmp(name, "launch_refused") == 0) {
-        if (first_time(reader, &seen->launch_refused) &&
-            read_boolean(reader, &result->launch_refused) && result->launch_refused) {
-            result->exit_code = PP_CASE_EXIT_REFUSED;
+        if (first_time(reader, &seen->launch_refused)) {
+            read_refusal(reader, result);
         }
     } else {
         return false;
@@ -1602,7 +1618,7 @@ static bool check_launch(reader_t *reader, const pp_case_t *result, const seen_t
         fail_at(reader, "\"launch_as\" must be a file name ending in .exe, without a folder");
         return false;
     }
-    if (!result->launch_refused) {
+    if (!seen->launch_refused) {
         return true;
     }
     if (seen->exit_code || seen->expected || seen->display || seen->audio || seen->input ||

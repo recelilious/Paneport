@@ -220,12 +220,18 @@
 //   "launch_as"        optional, for a program: another file name ending in .exe, without a folder.
 //                      The harness puts the program into the prefix under that name and starts it
 //                      there, for a rule that goes by the name of a program's file
-//   "launch_refused"   optional, for a program: true says that the session refuses to launch it.
-//                      pp_process_launch must return PP_E_UNSUPPORTED, the host must report the
-//                      program's end once, with exit code 1, and no start, as it does for every
-//                      launch that the runtime refuses (paneport/session.h), and the session must
-//                      still stop as one without a program does. The program prints nothing, so the
-//                      case has no exit_code and no expected. The case needs a session
+//   "launch_refused"   optional, for a program that the session refuses to run: "launch" or
+//                      "start", by when it does so. The host must report the program's end once,
+//                      and no start. The program prints nothing, so the case has no exit_code and
+//                      no expected. The case needs a session.
+//                      "launch" is for Steam's client: pp_process_launch must return
+//                      PP_E_UNSUPPORTED before there is a process, the program's end has exit code
+//                      1, as for every launch that the runtime refuses (paneport/session.h), and
+//                      the session must still stop as one without a program does.
+//                      "start" is for the rules that hold for every program of the session, such
+//                      as "blocked_programs": the program's first thread ends it before it runs,
+//                      so pp_process_launch must return PP_E_SYSTEM, the end has exit code
+//                      0xC0000022, and the session ends with its only program
 //   "modes"            optional: an array of 1 to 3 distinct strings, each "single", "pool" or
 //                      "multi", the harness's modes (--mode of main.c). The case runs only in the
 //                      modes that it names; any other mode skips it, as it skips a session case in
@@ -391,8 +397,20 @@ typedef enum pp_case_taken_t {
 // STATUS_CONFLICTING_ADDRESSES without its base, STATUS_NO_MEMORY without a window.
 #define PP_CASE_EXIT_NO_BASE 0xC0000018U
 #define PP_CASE_EXIT_NO_WINDOW 0xC0000017U
-// The exit code that the host gives a program whose launch the runtime refused.
+
+// How the session refuses to run the program that the harness launches ("launch_refused").
+typedef enum pp_case_refusal_t {
+    PP_CASE_REFUSED_NONE = 0,
+    // "launch": the launch fails, and there is no process.
+    PP_CASE_REFUSED_LAUNCH,
+    // "start": the process ends before the program runs.
+    PP_CASE_REFUSED_START,
+} pp_case_refusal_t;
+
+// The exit codes of such a program: the host's for a launch that the runtime refused, and
+// STATUS_ACCESS_DENIED for a program that may not start.
 #define PP_CASE_EXIT_REFUSED 1U
+#define PP_CASE_EXIT_DENIED 0xC0000022U
 
 // The bits of pp_case_t's modes, one for each mode of the harness.
 #define PP_CASE_MODE_SINGLE 1U
@@ -447,8 +465,8 @@ typedef struct pp_case_t {
     // The name under which the program is put into the prefix and started ("launch_as"), or NULL
     // for its own name.
     char *launch_as;
-    // Whether the session refuses to launch the program ("launch_refused").
-    bool launch_refused;
+    // How the session refuses to run the program ("launch_refused").
+    pp_case_refusal_t launch_refused;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
     // The programs and libraries that the harness copies beside the program ("companions").
@@ -552,7 +570,7 @@ bool pp_case_needs_pool(const pp_case_t *test);
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Whether a case's program never runs, so that it has no output and uses nothing: its addresses are
-// taken, or the session refuses its launch.
+// taken, or the session refuses it.
 bool pp_case_never_runs(const pp_case_t *test);
 
 // The file name under which a case's program lies in the prefix: that of "launch_as", or its own.

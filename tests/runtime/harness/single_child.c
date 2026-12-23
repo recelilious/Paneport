@@ -858,10 +858,10 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
 }
 
 // Whether the run used the JIT code pool, so that its counters say something: a program ran in pool
-// mode. Wine refuses the program of a case with taken addresses before it maps an image with native
-// code and before the translator starts, and that of a refused launch before it has a process, so
-// there the pool stays unused. The walk of the address map (check_addresses) covers those cases
-// like the others.
+// mode. Wine refuses the program of a case with taken addresses, and one that may not start, before
+// it maps an image with native code and before the translator starts, and that of a refused launch
+// before it has a process, so there the pool stays unused. The walk of the address map
+// (check_addresses) covers those cases like the others.
 static bool used_pool(const run_t *run) {
     if (!run->paths->pool || pp_case_never_runs(run->test)) {
         return false;
@@ -2512,10 +2512,11 @@ static pp_status_t launch_case(run_t *run, const char *arguments) {
         .working_folder = run->test->working_folder,
     };
     pp_status_t wanted = PP_OK;
-    if (run->test->launch_refused) {
+    if (run->test->launch_refused == PP_CASE_REFUSED_LAUNCH) {
         wanted = PP_E_UNSUPPORTED;
-    } else if (run->test->taken != PP_CASE_TAKEN_NONE) {
-        // A program whose addresses are taken ends before it runs, and the host says so.
+    } else if (pp_case_never_runs(run->test)) {
+        // A program whose addresses are taken, or which may not start, ends before it runs, and the
+        // host says so.
         wanted = PP_E_SYSTEM;
     }
     const pp_status_t status = launch_program(run, &config, &run->process);
@@ -2523,9 +2524,9 @@ static pp_status_t launch_case(run_t *run, const char *arguments) {
     return status;
 }
 
-// A case with launch_refused: the session refuses the program by the name of its file. The host
-// reports the end of the program, which never ran, and the session goes on without a program until
-// it is stopped.
+// A case whose launch the session refuses, by the name of the program's file. The host reports the
+// end of the program, which never had a process, and the session goes on without a program until it
+// is stopped.
 static void run_refused_launch(run_t *run) {
     char *arguments = NULL;
     if (!make_arguments(run, &arguments)) {
@@ -2766,7 +2767,7 @@ static void run_kind(run_t *run) {
         break;
     case PP_CASE_PROGRAM:
     default:
-        if (run->test->launch_refused) {
+        if (run->test->launch_refused == PP_CASE_REFUSED_LAUNCH) {
             run_refused_launch(run);
         } else {
             run_program(run);
@@ -2909,7 +2910,7 @@ static void run_case(run_t *run) {
         if (!wineserver_class_seen) {
             fail(run, "the host did not say that the wineserver's thread got its class of service");
         }
-        if (!guest_class_seen && !run->test->launch_refused) {
+        if (!guest_class_seen && run->test->launch_refused != PP_CASE_REFUSED_LAUNCH) {
             fail(run, "the host did not say that a guest thread got its class of service");
         }
     }

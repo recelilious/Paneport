@@ -6,6 +6,7 @@
 ~ sections: .shr0 at [0-9a-f]{8}, 24 bytes, protection [48]
 ~ sections: .shr1 at [0-9a-f]{8}, 24 bytes, protection [48]
 ~ sections: .shr1x at [0-9a-f]{8}, [0-9]+ bytes, protection 20
+~ sections: .shr1y at [0-9a-f]{8}, [0-9]+ bytes, protection 2
 ~ sections: .shr2 at [0-9a-f]{8}, 24 bytes, protection [48]
 ~ sections: .shr3 at [0-9a-f]{8}, 24 bytes, protection [48]
 ~ sections: .tls at [0-9a-f]{8}, [0-9]+ bytes, protection [48]

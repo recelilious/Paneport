@@ -31,11 +31,11 @@ static volatile uint32_t g_last = 0x44444444U;
 static _Thread_local volatile uint32_t t_value = 0x55555555U;
 static _Thread_local volatile uint32_t t_zero;
 
-// Four shared writable sections of a page each, with a section of code in their middle. A game made
-// with GameMaker counts its running instances in such a section, 24 bytes long. The linker sorts
-// them by name, and sections of 4 KiB follow each other, so two or three of the four start off a
-// host page wherever they lie, and data that is written always lies beside the code in its host
-// page.
+// Four shared writable sections of a page each, with a section of code and one of constants in
+// their middle. A game made with GameMaker counts its running instances in such a section, 24 bytes
+// long. The linker sorts them by name, and sections of 4 KiB follow each other, so wherever they
+// lie, at least two of the four start off a host page, and one of the second and the third lies in
+// the host page of the code, and one of them in that of the constant.
 #define PP_SHARED_SECTION(number)                                                                  \
     __asm__(".section .shr" #number ",\"dws\"\n"                                                   \
             ".globl pp_shared_" #number "\n"                                                       \
@@ -59,6 +59,12 @@ __asm__(".section .shr1x,\"xr\"\n"
         "    addl $0x77, %eax\n"
 #endif
         "    ret\n"
+        ".text\n");
+extern const volatile uint32_t constant_beside_data __asm__("pp_constant_beside_data");
+__asm__(".section .shr1y,\"dr\"\n"
+        ".globl pp_constant_beside_data\n"
+        "pp_constant_beside_data:\n"
+        "    .long 0x77777777\n"
         ".text\n");
 PP_SHARED_SECTION(2);
 PP_SHARED_SECTION(3);
@@ -99,8 +105,33 @@ static void print_sections(struct pp_test_run *run) {
     pp_test_line(run, "sections: %u shares a host page with the one before", shared);
 }
 
+static bool in_one_host_page(uintptr_t first, uintptr_t second) {
+    return first / PP_HOST_PAGE == second / PP_HOST_PAGE;
+}
+
+static bool beside_shared_data(uintptr_t address) {
+    if (in_one_host_page(address, (uintptr_t)shared_1)) {
+        return true;
+    }
+    return in_one_host_page(address, (uintptr_t)shared_2);
+}
+
+// Where the program's own constants and data meet is the linker's choice, so this constant has data
+// that is written in its host page by the order of the sections.
+static bool check_constant_beside_data(void) {
+    bool right = beside_shared_data((uintptr_t)&constant_beside_data);
+    shared_1[5] = 1U;
+    shared_2[5] = 1U;
+    if (constant_beside_data != 0x77777777U || shared_1[5] != 1U || shared_2[5] != 1U) {
+        right = false;
+    }
+    shared_1[5] = 0U;
+    shared_2[5] = 0U;
+    return right;
+}
+
 static bool check_data(void) {
-    bool right = true;
+    bool right = check_constant_beside_data();
     if (g_words[0] != 0x11111111U || g_words[1] != 0x22222222U || g_words[2] != 0x33333333U ||
         g_last != 0x44444444U) {
         right = false;
@@ -175,20 +206,12 @@ static bool check_shared(void) {
     return right;
 }
 
-static bool in_one_host_page(uintptr_t first, uintptr_t second) {
-    return first / PP_HOST_PAGE == second / PP_HOST_PAGE;
-}
-
 // A translator that watches its code by whole host pages sees each write beside it.
 static bool check_code_beside_data(struct pp_test_run *run) {
     LARGE_INTEGER frequency;
     LARGE_INTEGER start;
     LARGE_INTEGER end;
-    const uintptr_t code = (uintptr_t)beside_data;
-    bool right = in_one_host_page(code, (uintptr_t)shared_1);
-    if (in_one_host_page(code, (uintptr_t)shared_2)) {
-        right = true;
-    }
+    bool right = beside_shared_data((uintptr_t)beside_data);
     (void)QueryPerformanceFrequency(&frequency);
     (void)QueryPerformanceCounter(&start);
     for (uint32_t round = 0; round < PP_ROUNDS; round++) {

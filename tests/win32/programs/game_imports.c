@@ -7,30 +7,55 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
 #include "sections_check.h"
 #include "test_output.h"
 
-// Each names the slot of the import table that the loader fills with a function's address.
+// One function of each module. Its slot of the import table is filled by the loader.
 #define PP_EACH_IMPORT(make)                                                                       \
-    make(D3D11CreateDevice) make(ImageNtHeader) make(timeGetTime) make(GdiplusStartup)             \
-        make(InitCommonControlsEx) make(VerQueryValueW) make(UuidCreate) make(MFStartup)           \
-            make(MFCreateMediaSession) make(DwmFlush) make(ImmGetContext) make(CoInitializeEx)     \
-                make(SHGetFolderPathW) make(GetOpenFileNameW) make(InternetOpenW) make(WSAStartup) \
-                    make(RegOpenKeyExW) make(GetTickCount64) make(MessageBoxW) make(CreateFontW)
-#define PP_DECLARE(name) extern void *const volatile import_##name __asm__("__imp_" #name);
-#define PP_ENTRY(name) {#name, &import_##name},
+    make(D3D11CreateDevice, "d3d11.dll") make(ImageNtHeader, "dbghelp.dll")                        \
+        make(timeGetTime, "winmm.dll") make(GdiplusStartup, "gdiplus.dll")                         \
+            make(InitCommonControlsEx, "comctl32.dll") make(VerQueryValueW, "version.dll")         \
+                make(UuidCreate, "rpcrt4.dll") make(MFStartup, "mfplat.dll")                       \
+                    make(MFCreateMediaSession, "mf.dll") make(DwmFlush, "dwmapi.dll")              \
+                        make(ImmGetContext, "imm32.dll") make(CoInitializeEx, "ole32.dll")         \
+                            make(SHGetFolderPathW, "shell32.dll")                                  \
+                                make(GetOpenFileNameW, "comdlg32.dll")                             \
+                                    make(InternetOpenW, "wininet.dll")                             \
+                                        make(WSAStartup, "ws2_32.dll")                             \
+                                            make(RegOpenKeyExW, "advapi32.dll")                    \
+                                                make(GetTickCount64, "kernel32.dll")               \
+                                                    make(MessageBoxW, "user32.dll")                \
+                                                        make(CreateFontW, "gdi32.dll")
+#define PP_DECLARE(name, module) extern void *const volatile import_##name __asm__("__imp_" #name);
+#define PP_ENTRY(name, module) {#name, module, &import_##name},
 
 PP_EACH_IMPORT(PP_DECLARE)
+
+// Wine's loader fills the slot of a function that the module lacks too, with one that fails when it
+// is called, so the module is asked as well.
+static bool is_bound(void *slot, const char *module_name, const char *name) {
+    HMODULE module = GetModuleHandleA(module_name);
+    if (slot == NULL || module == NULL) {
+        return false;
+    }
+    return GetProcAddress(module, name) != NULL;
+}
 
 int main(void) {
     static const struct {
         const char *name;
+        const char *module;
         void *const volatile *slot;
     } k_imports[] = {PP_EACH_IMPORT(PP_ENTRY)};
     struct pp_test_run run = {"game_imports", 0U, false};
     unsigned found = 0;
     for (size_t index = 0; index < sizeof k_imports / sizeof k_imports[0]; index++) {
-        if (pp_test_check(&run, *k_imports[index].slot != NULL, k_imports[index].name)) {
+        const bool bound =
+            is_bound(*k_imports[index].slot, k_imports[index].module, k_imports[index].name);
+        if (pp_test_check(&run, bound, k_imports[index].name)) {
             found++;
         }
     }

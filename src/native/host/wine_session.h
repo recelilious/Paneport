@@ -40,7 +40,7 @@ typedef struct pp_wine_runtime_t {
 // paths; false when neither layout has a library there, or when a path is too long.
 bool pp_wine_find_runtime(const char *runtime_folder, pp_wine_runtime_t *runtime);
 
-// Returns whether the launch's session is starting, running or stopping, or a pp_process_launch
+// Returns whether the launch's session is starting, running or ending, or a pp_process_launch
 // is still inside the runtime, which posts the program's end once it returns, so that
 // pp_shutdown refuses to stop the host under either. Any thread.
 bool pp_session_is_active(void);

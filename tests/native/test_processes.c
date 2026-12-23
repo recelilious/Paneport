@@ -6,8 +6,9 @@
 // the session goes on after its end, and the test registers, starts and ends the other processes
 // through the fake, as the fork does. The cases check each process's handle, parent and state, the
 // order of the events and of the launched program's lines, a table that is full, the stop and the
-// session's own end while processes run, those that were left behind, and what the session and the
-// launch tell the fork of the title's programs.
+// session's own end while processes run, an end that the host begins without waiting for it, the
+// processes that were left behind, and what the session and the launch tell the fork of the title's
+// programs.
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -43,6 +44,8 @@
 #define LAUNCHER "FAKE_FORK_MODE=launcher\0"
 #define LAUNCHER_SILENT "FAKE_FORK_MODE=launcher_silent\0"
 #define LATE_PROCESS "FAKE_FORK_MODE=late_process\0"
+#define DOCK_HOST "FAKE_FORK_MODE=dock_host\0"
+#define SILENT_EXIT "FAKE_FORK_MODE=silent_exit\0"
 
 // Every process that ends with a code other than 0 is a warning, so a full table gives 128.
 enum { MAX_ENTRIES = 512, TEXT_SIZE = 256, MAX_WARNINGS = 256 };
@@ -159,9 +162,9 @@ static entry_t entry_at(uint32_t place) {
     return entry;
 }
 
-// Checks that the entry is an event about the process, which parent started.
-static void check_event(uint32_t place, uint32_t kind, uint64_t process, uint64_t parent,
-                        int64_t code) {
+// Checks that the entry is an event about the process, which parent started and which has the role.
+static void check_event_of(uint32_t role, uint32_t place, uint32_t kind, uint64_t process,
+                           uint64_t parent, int64_t code) {
     const entry_t entry = entry_at(place);
     PP_CHECK(!entry.is_line);
     PP_CHECK_EQUAL(entry.event.struct_size, sizeof(pp_event_t));
@@ -170,6 +173,13 @@ static void check_event(uint32_t place, uint32_t kind, uint64_t process, uint64_
     PP_CHECK_EQUAL(entry.event.parent, parent);
     PP_CHECK_EQUAL(entry.event.code, code);
     PP_CHECK_EQUAL(entry.event.left_behind, 0U);
+    PP_CHECK_EQUAL(entry.event.role, role);
+}
+
+// The same for a program of the title.
+static void check_event(uint32_t place, uint32_t kind, uint64_t process, uint64_t parent,
+                        int64_t code) {
+    check_event_of(PP_PROGRAM_TITLE, place, kind, process, parent, code);
 }
 
 // Checks that the entry is the session's end, after which nothing comes.
@@ -181,6 +191,7 @@ static void check_session_end(uint32_t place, pp_status_t code, uint32_t left_be
     PP_CHECK_EQUAL(entry.event.parent, 0U);
     PP_CHECK_EQUAL(entry.event.code, code);
     PP_CHECK_EQUAL(entry.event.left_behind, left_behind);
+    PP_CHECK_EQUAL(entry.event.role, 0U);
     settle_at(place + 1U);
 }
 
@@ -214,7 +225,7 @@ typedef struct fixture_t {
     char runtime[PATH_MAX];
     char prefix[PATH_MAX];
     char library[PATH_MAX];
-    int (*register_process)(uint64_t parent, uint64_t *process);
+    int (*register_process)(uint64_t parent, uint32_t role, uint64_t *process);
     int (*start_process)(uint64_t process);
     int (*end_process)(uint64_t process, uint32_t exit_code);
     int (*leave_process)(uint64_t process);
@@ -225,6 +236,10 @@ typedef struct fixture_t {
     int (*late_process_status)(void);
     const char *(*policy_report)(void);
     int (*launch_kind)(void);
+    int (*launches)(void);
+    int (*stops)(void);
+    int (*reached_gate)(void);
+    int (*open_gate)(void);
     uint64_t launched;
 } fixture_t;
 
@@ -288,6 +303,10 @@ static void start_session(fixture_t *fixture, const pp_session_config_t *config)
     find_function(module, "fake_fork_late_process_status", (void *)&fixture->late_process_status);
     find_function(module, "fake_fork_policy_report", (void *)&fixture->policy_report);
     find_function(module, "fake_fork_launch_kind", (void *)&fixture->launch_kind);
+    find_function(module, "fake_fork_launches", (void *)&fixture->launches);
+    find_function(module, "fake_fork_stops", (void *)&fixture->stops);
+    find_function(module, "fake_fork_reached_gate", (void *)&fixture->reached_gate);
+    find_function(module, "fake_fork_open_gate", (void *)&fixture->open_gate);
     // The host keeps the module loaded.
     PP_CHECK_EQUAL(dlclose(module), 0);
 }
@@ -298,16 +317,20 @@ static void start_host(void) {
     PP_CHECK_EQUAL(pp_set_log_callback(record_line, NULL), PP_OK);
 }
 
-// Starts the host and a session, and launches the launcher, whose start is the first event.
+// Starts the host and a session, and launches the launcher, or the Dock host in the mode of that
+// name. Its start is the first event.
 static void begin(fixture_t *fixture, const char *environment, uint8_t capture_output) {
     make_fixture(fixture);
     start_host();
     const pp_session_config_t session = session_config(fixture, environment);
     start_session(fixture, &session);
-    const pp_process_config_t launch = process_config(capture_output);
+    pp_process_config_t launch = process_config(capture_output);
+    if (strcmp(environment, DOCK_HOST) == 0) {
+        launch.kind = PP_PROGRAM_DOCK_HOST;
+    }
     PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture->launched), PP_OK);
     wait_for(1U);
-    check_event(0U, PP_EVENT_PROCESS_STARTED, fixture->launched, 0U, 0);
+    check_event_of(launch.kind, 0U, PP_EVENT_PROCESS_STARTED, fixture->launched, 0U, 0);
 }
 
 // Has the launcher end with the exit code, and waits until the runtime reported it.
@@ -318,9 +341,14 @@ static void end_launcher(const fixture_t *fixture, uint32_t exit_code) {
 
 static uint64_t register_child(const fixture_t *fixture, uint64_t parent) {
     uint64_t process = 0U;
-    PP_CHECK_EQUAL(fixture->register_process(parent, &process), PP_WINE_OK);
+    PP_CHECK_EQUAL(fixture->register_process(parent, PP_WINE_ROLE_TITLE, &process), PP_WINE_OK);
     PP_CHECK(process != 0U);
     return process;
+}
+
+// Asks for another program of the title, and returns the status of the bridge.
+static int try_to_register(const fixture_t *fixture, uint64_t parent, uint64_t *process) {
+    return fixture->register_process(parent, PP_WINE_ROLE_TITLE, process);
 }
 
 static uint64_t start_child(const fixture_t *fixture, uint64_t parent) {
@@ -388,6 +416,33 @@ static void child_has_a_handle_and_a_parent(void) {
     // The records stay after the session.
     check_state(launched, PP_PROCESS_EXITED, 4U);
     check_state(child, PP_PROCESS_EXITED, FAKE_FORK_STOPPED_EXIT_CODE);
+}
+
+// Each event about a process says what the process is to the session: the launched program's as the
+// launch did, and another one's as the runtime registered it. The runtime knows no other role, and
+// a refusal gives no handle away.
+static void events_carry_the_role(void) {
+    fixture_t fixture;
+    begin(&fixture, DOCK_HOST, 0U);
+    const uint64_t launched = fixture.launched;
+    const uint64_t title = start_child(&fixture, launched);
+    uint64_t helper = 99U;
+    PP_CHECK_EQUAL(fixture.register_process(title, PP_WINE_ROLE_HELPER + 1U, &helper),
+                   PP_WINE_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(helper, 0U);
+    PP_CHECK_EQUAL(fixture.register_process(title, PP_WINE_ROLE_HELPER, &helper), PP_WINE_OK);
+    PP_CHECK_EQUAL(helper, title + 1U);
+    PP_CHECK_EQUAL(fixture.start_process(helper), 1);
+    PP_CHECK_EQUAL(fixture.end_process(helper, 5U), 1);
+    PP_CHECK_EQUAL(fixture.end_process(title, 6U), 1);
+    end_launcher(&fixture, 4U);
+    settle_at(6U);
+    check_event(1U, PP_EVENT_PROCESS_STARTED, title, launched, 0);
+    check_event_of(PP_PROGRAM_HELPER, 2U, PP_EVENT_PROCESS_STARTED, helper, title, 0);
+    check_event_of(PP_PROGRAM_HELPER, 3U, PP_EVENT_PROCESS_EXITED, helper, title, 5);
+    check_event(4U, PP_EVENT_PROCESS_EXITED, title, launched, 6);
+    check_event_of(PP_PROGRAM_DOCK_HOST, 5U, PP_EVENT_PROCESS_EXITED, launched, 0U, 4);
+    finish();
 }
 
 // A process whose creation fails after the runtime registered it has a process-exited event alone.
@@ -472,7 +527,7 @@ static void full_table_refuses(void) {
     begin(&fixture, LAUNCHER, 0U);
     const uint64_t last = fill_table(&fixture);
     uint64_t refused = 99U;
-    PP_CHECK_EQUAL(fixture.register_process(fixture.launched, &refused), PP_WINE_E_BUSY);
+    PP_CHECK_EQUAL(try_to_register(&fixture, fixture.launched, &refused), PP_WINE_E_BUSY);
     PP_CHECK_EQUAL(refused, 0U);
     settle_at(1U);
     PP_CHECK_EQUAL(count_warnings("could not start another one"), 1U);
@@ -488,7 +543,7 @@ static void full_table_refuses(void) {
     check_state(added, PP_PROCESS_STARTING, 0U);
     PP_CHECK_EQUAL(register_child(&fixture, added), last + 2U);
     check_unknown(second);
-    PP_CHECK_EQUAL(fixture.register_process(added, &refused), PP_WINE_E_BUSY);
+    PP_CHECK_EQUAL(try_to_register(&fixture, added, &refused), PP_WINE_E_BUSY);
     finish();
 }
 
@@ -713,25 +768,263 @@ static void left_behind_processes_are_counted(void) {
 static void no_process_once_the_stop_began(void) {
     fixture_t fixture;
     begin(&fixture, LATE_PROCESS, 0U);
-    PP_CHECK_EQUAL(fixture.register_process(fixture.launched, NULL), PP_WINE_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(try_to_register(&fixture, fixture.launched, NULL), PP_WINE_E_INVALID_ARGUMENT);
     uint64_t process = 99U;
-    PP_CHECK_EQUAL(fixture.register_process(0U, &process), PP_WINE_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(try_to_register(&fixture, 0U, &process), PP_WINE_E_INVALID_ARGUMENT);
     PP_CHECK_EQUAL(process, 0U);
-    PP_CHECK_EQUAL(fixture.register_process(fixture.launched + 1U, &process),
+    PP_CHECK_EQUAL(try_to_register(&fixture, fixture.launched + 1U, &process),
                    PP_WINE_E_INVALID_ARGUMENT);
     PP_CHECK_EQUAL(fixture.late_process_status(), 1);
     PP_CHECK_EQUAL(pp_session_stop(), PP_OK);
     PP_CHECK_EQUAL(fixture.late_process_status(), PP_WINE_E_SYSTEM);
-    PP_CHECK_EQUAL(fixture.register_process(fixture.launched, &process), PP_WINE_E_SYSTEM);
+    PP_CHECK_EQUAL(try_to_register(&fixture, fixture.launched, &process), PP_WINE_E_SYSTEM);
     wait_for(3U);
     check_event(1U, PP_EVENT_PROCESS_EXITED, fixture.launched, 0U, FAKE_FORK_STOPPED_EXIT_CODE);
     check_session_end(2U, PP_OK, 0U);
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
+// --- An end that the host begins --------------------------------------------------------------
+
+static void *run_begin_stop(void *argument) {
+    pp_status_t *status = argument;
+    *status = pp_session_begin_stop();
+    return NULL;
+}
+
+// Begins the session's end on a thread of its own and returns what the call returned there. The
+// thread has ended then, so the call waited for nothing that this thread has yet to do.
+static pp_status_t begin_stop_elsewhere(void) {
+    pp_status_t status = PP_E_SYSTEM;
+    pp_join_thread(pp_start_thread(run_begin_stop, &status));
+    return status;
+}
+
+// The end of a session that the host begins comes without a pp_session_stop: every process ends,
+// and the session-ended event comes last, with the number of those that were left behind. The
+// later stop finds nothing to do.
+static void begun_end_needs_no_stop(void) {
+    fixture_t fixture;
+    begin(&fixture, LAUNCHER, 0U);
+    const uint64_t launched = fixture.launched;
+    const uint64_t child = start_child(&fixture, launched);
+    PP_CHECK_EQUAL(fixture.leave_process(child), 1);
+    const struct timespec start = now();
+    PP_CHECK_EQUAL(begin_stop_elsewhere(), PP_OK);
+    wait_for(5U);
+    PP_CHECK(pp_elapsed_milliseconds(&start) < SOON);
+    // The fake's server ends the other processes once the launcher reported its end.
+    check_event(2U, PP_EVENT_PROCESS_EXITED, launched, 0U, FAKE_FORK_STOPPED_EXIT_CODE);
+    check_event(3U, PP_EVENT_PROCESS_EXITED, child, launched, FAKE_FORK_STOPPED_EXIT_CODE);
+    check_session_end(4U, PP_OK, 1U);
+    PP_CHECK_EQUAL(count_warnings("counts as ended"), 0U);
+    PP_CHECK_EQUAL(fixture.stops(), 1);
+    PP_CHECK_EQUAL(pp_session_stop(), PP_OK);
+    PP_CHECK_EQUAL(fixture.stops(), 1);
+    settle_at(5U);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+// The same with one program, whose output stays open: its lines and its event come before the
+// session's end, which waits for nothing else, and pp_shutdown needs no pp_session_stop either.
+static void begun_end_of_one_program(void) {
+    fixture_t fixture;
+    begin(&fixture, LAUNCHER, 1U);
+    PP_CHECK_EQUAL(fixture.write_output("a line\nand its rest"), 1);
+    const struct timespec start = now();
+    PP_CHECK_EQUAL(begin_stop_elsewhere(), PP_OK);
+    wait_for(5U);
+    PP_CHECK(pp_elapsed_milliseconds(&start) < SOON);
+    check_line(1U, fixture.launched, "a line", 0U);
+    check_line(2U, fixture.launched, "and its rest", 0U);
+    check_event(3U, PP_EVENT_PROCESS_EXITED, fixture.launched, 0U, FAKE_FORK_STOPPED_EXIT_CODE);
+    check_session_end(4U, PP_OK, 0U);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+// A program whose end the runtime never reported does not hold back an end that the host began: it
+// counts as ended with exit code 1.
+static void begun_end_waits_for_no_report(void) {
+    fixture_t fixture;
+    begin(&fixture, SILENT_EXIT, 0U);
+    PP_CHECK_EQUAL(begin_stop_elsewhere(), PP_OK);
+    wait_for(3U);
+    check_event(1U, PP_EVENT_PROCESS_EXITED, fixture.launched, 0U, 1);
+    check_session_end(2U, PP_OK, 0U);
+    PP_CHECK_EQUAL(count_warnings("counts as ended"), 1U);
+    finish();
+}
+
+// The call returns while the Dock host still has its time. Until the Dock host ends, the session
+// has not ended: no event says so and pp_shutdown refuses, but no program starts any more. A second
+// call changes nothing, and the runtime does not hear of it.
+static void dock_host_gets_its_time(void) {
+    fixture_t fixture;
+    begin(&fixture, DOCK_HOST, 0U);
+    const uint64_t launched = fixture.launched;
+    const uint64_t title = start_child(&fixture, launched);
+    PP_CHECK_EQUAL(begin_stop_elsewhere(), PP_OK);
+    PP_CHECK_EQUAL(fixture.reached_gate(), 1);
+    wait_for(3U);
+    check_event(2U, PP_EVENT_PROCESS_EXITED, title, launched, FAKE_FORK_STOPPED_EXIT_CODE);
+    check_state(launched, PP_PROCESS_RUNNING, 0U);
+    uint64_t late = 99U;
+    PP_CHECK_EQUAL(try_to_register(&fixture, launched, &late), PP_WINE_E_SYSTEM);
+    PP_CHECK_EQUAL(late, 0U);
+    const pp_process_config_t launch = process_config(0U);
+    PP_CHECK_EQUAL(pp_process_launch(&launch, &late), PP_E_NO_SESSION);
+    PP_CHECK_EQUAL(begin_stop_elsewhere(), PP_OK);
+    PP_CHECK_EQUAL(pp_session_begin_stop(), PP_OK);
+    PP_CHECK_EQUAL(fixture.stops(), 1);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_E_BUSY);
+    settle_at(3U);
+    PP_CHECK_EQUAL(fixture.open_gate(), 1);
+    wait_for(5U);
+    check_event_of(PP_PROGRAM_DOCK_HOST, 3U, PP_EVENT_PROCESS_EXITED, launched, 0U,
+                   FAKE_FORK_SIGN_OFF_EXIT_CODE);
+    check_session_end(4U, PP_OK, 0U);
+    finish();
+}
+
+// Opens the fake's gate a while after the Dock host reached it, and notes that it does.
+typedef struct opener_t {
+    const fixture_t *fixture;
+    _Atomic(bool) opens;
+} opener_t;
+
+static void *open_later(void *argument) {
+    opener_t *opener = argument;
+    PP_CHECK_EQUAL(opener->fixture->reached_gate(), 1);
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 100000000};
+    (void)nanosleep(&pause, NULL);
+    atomic_store(&opener->opens, true);
+    PP_CHECK_EQUAL(opener->fixture->open_gate(), 1);
+    return NULL;
+}
+
+// Has the session end by a stop, alone or after pp_session_begin_stop: it returns once the Dock
+// host has had its time, and every event was posted before that.
+static void stop_waits_for_the_dock_host(bool begun) {
+    fixture_t fixture;
+    begin(&fixture, DOCK_HOST, 0U);
+    opener_t opener = {.fixture = &fixture};
+    atomic_init(&opener.opens, false);
+    const pthread_t thread = pp_start_thread(open_later, &opener);
+    if (begun) {
+        PP_CHECK_EQUAL(pp_session_begin_stop(), PP_OK);
+    }
+    PP_CHECK_EQUAL(pp_session_stop(), PP_OK);
+    PP_CHECK(atomic_load(&opener.opens));
+    check_state(fixture.launched, PP_PROCESS_EXITED, FAKE_FORK_SIGN_OFF_EXIT_CODE);
+    settle_at(3U);
+    check_event_of(PP_PROGRAM_DOCK_HOST, 1U, PP_EVENT_PROCESS_EXITED, fixture.launched, 0U,
+                   FAKE_FORK_SIGN_OFF_EXIT_CODE);
+    check_session_end(2U, PP_OK, 0U);
+    pp_join_thread(thread);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+static void stop_alone_waits_for_the_dock_host(void) { stop_waits_for_the_dock_host(false); }
+
+static void stop_after_a_begun_end_waits(void) { stop_waits_for_the_dock_host(true); }
+
+// There is nothing to end before a session, and nothing left to do once it ended, by itself or by a
+// stop: the runtime hears of no further end.
+static void begin_stop_outside_a_running_session(void) {
+    PP_CHECK_EQUAL(pp_session_begin_stop(), PP_E_NO_SESSION);
+    PP_CHECK(strstr(pp_last_error(), "pp_session_begin_stop") != NULL);
+    fixture_t fixture;
+    begin(&fixture, LAUNCHER, 0U);
+    end_launcher(&fixture, 4U);
+    PP_CHECK_EQUAL(fixture.end_session(), 1);
+    wait_for(3U);
+    PP_CHECK_EQUAL(pp_session_begin_stop(), PP_OK);
+    PP_CHECK_EQUAL(fixture.stops(), 0);
+    PP_CHECK_EQUAL(pp_session_stop(), PP_OK);
+    PP_CHECK_EQUAL(pp_session_begin_stop(), PP_OK);
+    PP_CHECK_EQUAL(fixture.stops(), 0);
+    check_session_end(2U, PP_OK, 0U);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+// Begins the session's end at a point inside another call, and keeps the answer.
+static void begin_stop_inside(void *argument) {
+    pp_status_t *status = argument;
+    *status = begin_stop_elsewhere();
+}
+
+// While pp_session_start still runs, the call is refused and the session starts all the same. The
+// caller can repeat it then.
+static void begin_stop_during_the_start(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    pp_status_t status = PP_OK;
+    pp_session_set_started_hook(begin_stop_inside, &status);
+    const pp_session_config_t session = session_config(&fixture, LAUNCHER);
+    start_session(&fixture, &session);
+    pp_session_set_started_hook(NULL, NULL);
+    PP_CHECK_EQUAL(status, PP_E_BUSY);
+    PP_CHECK_EQUAL(fixture.stops(), 0);
+    const pp_process_config_t launch = process_config(0U);
+    PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture.launched), PP_OK);
+    PP_CHECK_EQUAL(begin_stop_elsewhere(), PP_OK);
+    wait_for(3U);
+    check_session_end(2U, PP_OK, 0U);
+    finish();
+}
+
+// An end that begins during pp_process_launch, before the runtime heard of the program, refuses the
+// launch: the program counts as ended with exit code 1, and the session ends after it.
+static void begin_stop_during_a_launch(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    const pp_session_config_t session = session_config(&fixture, LAUNCHER);
+    start_session(&fixture, &session);
+    pp_status_t status = PP_E_SYSTEM;
+    pp_session_set_launch_hook(begin_stop_inside, &status);
+    const pp_process_config_t launch = process_config(1U);
+    PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture.launched), PP_E_NO_SESSION);
+    pp_session_set_launch_hook(NULL, NULL);
+    PP_CHECK_EQUAL(status, PP_OK);
+    PP_CHECK_EQUAL(fixture.launches(), 0);
+    wait_for(2U);
+    check_event(0U, PP_EVENT_PROCESS_EXITED, fixture.launched, 0U, 1);
+    check_session_end(1U, PP_OK, 0U);
+    finish();
+}
+
+enum { ENDERS = 4 };
+
+static void *begin_stop_with_others(void *argument) {
+    (void)argument;
+    PP_CHECK_EQUAL(pp_session_begin_stop(), PP_OK);
+    return NULL;
+}
+
+// Several threads begin the end while the main thread stops the session: each call succeeds, and
+// the end comes once.
+static void many_threads_end_the_session(void) {
+    fixture_t fixture;
+    begin(&fixture, LAUNCHER, 0U);
+    const uint64_t child = start_child(&fixture, fixture.launched);
+    pthread_t threads[ENDERS];
+    pp_thread_argument_t arguments[ENDERS];
+    pp_start_threads(threads, arguments, ENDERS, begin_stop_with_others, NULL);
+    PP_CHECK_EQUAL(pp_session_stop(), PP_OK);
+    pp_join_threads(threads, ENDERS);
+    settle_at(5U);
+    check_session_end(4U, PP_OK, 0U);
+    check_state(child, PP_PROCESS_EXITED, FAKE_FORK_STOPPED_EXIT_CODE);
+    check_state(fixture.launched, PP_PROCESS_EXITED, FAKE_FORK_STOPPED_EXIT_CODE);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
 // --- What the fork hears of the title's programs ----------------------------------------------
 
-// The session hands the title's folder and both lists to the fork, and the launch its kind.
+// The session hands the title's folder, both lists and the three shares to the fork, and the launch
+// its kind.
 static void policy_reaches_the_fork(void) {
     fixture_t fixture;
     make_fixture(&fixture);
@@ -740,10 +1033,13 @@ static void policy_reaches_the_fork(void) {
     session.install_folder = "L:\\steamapps\\common\\Name";
     session.blocked_programs = "crash.exe\0tools/report.exe\0";
     session.helper_programs = "redist\\setup.exe\0";
+    session.title_share = PP_CODE_SHARE_LARGE;
+    session.program_share = PP_CODE_SHARE_SMALL;
+    session.helper_share = PP_CODE_SHARE_TINY;
     start_session(&fixture, &session);
     PP_CHECK_TEXT(fixture.policy_report(),
                   "install=L:\\steamapps\\common\\Name blocked=crash.exe;tools/report.exe; "
-                  "helpers=redist\\setup.exe;");
+                  "helpers=redist\\setup.exe; shares=4/2/1");
     pp_process_config_t launch = process_config(0U);
     launch.kind = PP_PROGRAM_DOCK_HOST;
     PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture.launched), PP_OK);
@@ -761,16 +1057,79 @@ static void older_structs_have_no_policy(void) {
     session.install_folder = "no Windows path";
     session.blocked_programs = "crash.exe\0";
     session.helper_programs = "setup.exe\0";
+    session.title_share = 7U;
+    session.program_share = 7U;
+    session.helper_share = 7U;
+    session.reserved = 7U;
     start_session(&fixture, &session);
-    PP_CHECK_TEXT(fixture.policy_report(), "install=- blocked=- helpers=-");
+    PP_CHECK_TEXT(fixture.policy_report(), "install=- blocked=- helpers=- shares=0/0/0");
     pp_process_config_t launch = process_config(0U);
     launch.kind = 7U;
+    launch.reserved = 7U;
     launch.struct_size = (uint32_t)offsetof(pp_process_config_t, working_folder) - 1U;
     PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture.launched), PP_E_INVALID_ARGUMENT);
     // One byte short of the member's end.
     launch.struct_size = (uint32_t)(offsetof(pp_process_config_t, kind) + sizeof launch.kind) - 1U;
     PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture.launched), PP_OK);
     PP_CHECK_EQUAL(fixture.launch_kind(), PP_PROGRAM_TITLE);
+    finish();
+}
+
+// Each of the last members counts by itself: one whose last byte lies past struct_size is unset,
+// and those before it still count.
+static void members_count_one_by_one(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    pp_session_config_t session = session_config(&fixture, LAUNCHER);
+    session.title_share = PP_CODE_SHARE_MEDIUM;
+    session.program_share = PP_CODE_SHARE_TINY;
+    session.helper_share = 7U;
+    session.reserved = 7U;
+    session.struct_size =
+        (uint32_t)(offsetof(pp_session_config_t, helper_share) + sizeof session.helper_share) - 1U;
+    start_session(&fixture, &session);
+    PP_CHECK_TEXT(fixture.policy_report(), "install=- blocked=- helpers=- shares=3/1/0");
+    pp_process_config_t launch = process_config(0U);
+    launch.kind = PP_PROGRAM_DOCK_HOST;
+    launch.reserved = 7U;
+    launch.struct_size =
+        (uint32_t)(offsetof(pp_process_config_t, reserved) + sizeof launch.reserved) - 1U;
+    PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture.launched), PP_OK);
+    PP_CHECK_EQUAL(fixture.launch_kind(), PP_PROGRAM_DOCK_HOST);
+    finish();
+}
+
+// The host knows the four shares and 0, and the reserved members of both structs must be 0, so that
+// a later version can give them a meaning.
+static void shares_are_checked(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    PP_CHECK_EQUAL(pp_test_jit_set_ready(1U), PP_OK);
+    static const struct {
+        const char *member;
+        size_t offset;
+        uint32_t value;
+    } k_refused[] = {
+        {"title_share", offsetof(pp_session_config_t, title_share), 5U},
+        {"program_share", offsetof(pp_session_config_t, program_share), 6U},
+        {"helper_share", offsetof(pp_session_config_t, helper_share), UINT32_MAX},
+        {"reserved", offsetof(pp_session_config_t, reserved), 1U},
+    };
+    for (size_t index = 0U; index < sizeof k_refused / sizeof k_refused[0]; index++) {
+        pp_session_config_t session = session_config(&fixture, LAUNCHER);
+        memcpy((char *)&session + k_refused[index].offset, &k_refused[index].value,
+               sizeof k_refused[index].value);
+        PP_CHECK_EQUAL(pp_session_start(&session), PP_E_INVALID_ARGUMENT);
+        PP_CHECK(strstr(pp_last_error(), k_refused[index].member) != NULL);
+    }
+    const pp_session_config_t session = session_config(&fixture, LAUNCHER);
+    start_session(&fixture, &session);
+    pp_process_config_t launch = process_config(0U);
+    launch.reserved = 1U;
+    PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture.launched), PP_E_INVALID_ARGUMENT);
+    PP_CHECK(strstr(pp_last_error(), "reserved") != NULL);
     finish();
 }
 
@@ -787,7 +1146,7 @@ static void refuse_policy(const fixture_t *fixture, const char *install_folder,
 }
 
 // The install folder is an absolute Windows path with backslashes, a list of programs needs one and
-// ends with an empty string, and the host knows the two kinds of program.
+// ends with an empty string, and a launch takes two kinds of program, of which a helper is none.
 static void policy_is_checked(void) {
     enum { LIST_MAX = 32 * 1024 };
     char list[LIST_MAX + 1];
@@ -822,9 +1181,11 @@ static void policy_is_checked(void) {
     session.blocked_programs = "";
     start_session(&fixture, &session);
     pp_process_config_t launch = process_config(0U);
-    launch.kind = 2U;
-    PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture.launched), PP_E_INVALID_ARGUMENT);
-    PP_CHECK(strstr(pp_last_error(), "kind") != NULL);
+    for (uint32_t kind = PP_PROGRAM_HELPER; kind <= PP_PROGRAM_HELPER + 1U; kind++) {
+        launch.kind = kind;
+        PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture.launched), PP_E_INVALID_ARGUMENT);
+        PP_CHECK(strstr(pp_last_error(), "kind") != NULL);
+    }
     launch.kind = PP_PROGRAM_TITLE;
     PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture.launched), PP_OK);
     PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture.launched), PP_E_UNSUPPORTED);
@@ -840,7 +1201,7 @@ static void empty_lists_need_no_folder(void) {
     session.blocked_programs = "";
     session.helper_programs = "";
     start_session(&fixture, &session);
-    PP_CHECK_TEXT(fixture.policy_report(), "install=- blocked= helpers=");
+    PP_CHECK_TEXT(fixture.policy_report(), "install=- blocked= helpers= shares=0/0/0");
     finish();
 }
 
@@ -909,7 +1270,7 @@ static void guest_calls_hold_off_interruptions(void) {
     PP_CHECK_EQUAL(pthread_sigmask(SIG_UNBLOCK, &interruption, NULL), 0);
     (void)fill_table(&fixture);
     uint64_t refused = 0U;
-    PP_CHECK_EQUAL(fixture.register_process(fixture.launched, &refused), PP_WINE_E_BUSY);
+    PP_CHECK_EQUAL(try_to_register(&fixture, fixture.launched, &refused), PP_WINE_E_BUSY);
     check_masks(&masks, false);
     pp_event_thread_set_post_hook(NULL, NULL);
     settle_at(arrived);
@@ -1019,6 +1380,7 @@ static void many_threads_start_processes(void) {
 int main(int argc, char **argv) {
     static const pp_test_case_t k_cases[] = {
         {"child_has_a_handle_and_a_parent", child_has_a_handle_and_a_parent},
+        {"events_carry_the_role", events_carry_the_role},
         {"child_that_never_starts", child_that_never_starts},
         {"needless_reports_change_nothing", needless_reports_change_nothing},
         {"state_of_a_child_asks_the_fork", state_of_a_child_asks_the_fork},
@@ -1034,8 +1396,20 @@ int main(int argc, char **argv) {
         {"own_end_waits_for_nothing", own_end_waits_for_nothing},
         {"left_behind_processes_are_counted", left_behind_processes_are_counted},
         {"no_process_once_the_stop_began", no_process_once_the_stop_began},
+        {"begun_end_needs_no_stop", begun_end_needs_no_stop},
+        {"begun_end_of_one_program", begun_end_of_one_program},
+        {"begun_end_waits_for_no_report", begun_end_waits_for_no_report},
+        {"dock_host_gets_its_time", dock_host_gets_its_time},
+        {"stop_alone_waits_for_the_dock_host", stop_alone_waits_for_the_dock_host},
+        {"stop_after_a_begun_end_waits", stop_after_a_begun_end_waits},
+        {"begin_stop_outside_a_running_session", begin_stop_outside_a_running_session},
+        {"begin_stop_during_the_start", begin_stop_during_the_start},
+        {"begin_stop_during_a_launch", begin_stop_during_a_launch},
+        {"many_threads_end_the_session", many_threads_end_the_session},
         {"policy_reaches_the_fork", policy_reaches_the_fork},
         {"older_structs_have_no_policy", older_structs_have_no_policy},
+        {"members_count_one_by_one", members_count_one_by_one},
+        {"shares_are_checked", shares_are_checked},
         {"policy_is_checked", policy_is_checked},
         {"empty_lists_need_no_folder", empty_lists_need_no_folder},
         {"guest_calls_hold_off_interruptions", guest_calls_hold_off_interruptions},

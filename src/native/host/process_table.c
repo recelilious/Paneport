@@ -19,7 +19,8 @@ static bool is_free(const pp_process_record_t *record) {
     return record->exit_place != 0U;
 }
 
-pp_process_record_t *pp_process_table_add(pp_process_table_t *table, uint64_t parent) {
+pp_process_record_t *pp_process_table_add(pp_process_table_t *table, uint64_t parent,
+                                          uint32_t role) {
     // A record that was never used has the place 0, so it goes first.
     pp_process_record_t *taken = NULL;
     for (size_t index = 0U; index < PP_PROCESS_TABLE_SIZE; index++) {
@@ -35,6 +36,7 @@ pp_process_record_t *pp_process_table_add(pp_process_table_t *table, uint64_t pa
     *taken = (pp_process_record_t){
         .handle = table->last_handle,
         .parent = parent,
+        .role = role,
         .state = PP_PROCESS_STARTING,
     };
     return taken;

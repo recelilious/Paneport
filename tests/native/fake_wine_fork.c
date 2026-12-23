@@ -66,16 +66,20 @@
 //                  bridge never reports
 //   late_process   as launcher, but the session's stop asks the bridge for one more process, as a
 //                  program might start one while the host stops its session
+//   dock_host      as launcher, but the launched process asked for the time to sign off: when the
+//                  session begins to end, the server ends the other processes first, and the
+//                  launched one ends by itself, with exit code FAKE_FORK_SIGN_OFF_EXIT_CODE, once
+//                  the test opened the fake's gate
 //
 // fake_fork_bridge_ok reports whether the bridge it received is complete,
 // fake_fork_server_stack_kib the stack of the server's thread, fake_fork_server_qos and
 // fake_fork_guest_qos the classes of service that the system reports for the server's thread and
 // for the process's first thread, which marked itself (S6.6.4), fake_fork_launches how often the
-// host called its launch, fake_fork_other_process plays a second process, which the host did not
-// launch (S8.1.2), and fake_fork_late_thread_status what the bridge's start_thread
-// returned during the stop of the mode late_thread, 1 until then. fake_fork_reached_gate waits up
-// to a minute until the fake waits at its gate, and fake_fork_open_gate opens the gate. Its
-// terminate refuses a process that is not running.
+// host called its launch and fake_fork_stops how often its stop, fake_fork_other_process plays a
+// second process, which the host did not launch (S8.1.2), and fake_fork_late_thread_status what the
+// bridge's start_thread returned during the stop of the mode late_thread, 1 until then.
+// fake_fork_reached_gate waits up to a minute until the fake waits at its gate, and
+// fake_fork_open_gate opens the gate. Its terminate refuses a process that is not running.
 // fake_fork_pool_copy gives the pool regions that the bridge listed at the session's start, and
 // fake_fork_pool_argument_checks reports whether get_jit_pool checks its arguments.
 // fake_fork_session_report tells which layout, architecture and folders the session named, and
@@ -159,6 +163,7 @@ static struct {
     uint32_t query_state;
     uint32_t query_exit_code;
     int launches;
+    int stops;
     // The stack size of the server's thread, as the thread itself reads it.
     size_t server_stack;
     // The class of service that the server's thread and the process's first thread read from the
@@ -266,7 +271,7 @@ static bool mode_is(const char *mode) { return strcmp(s_fake.mode, mode) == 0; }
 
 // Whether the session goes on after the launched process ended.
 static bool is_launcher(void) {
-    if (mode_is("launcher") || mode_is("launcher_silent")) {
+    if (mode_is("launcher") || mode_is("launcher_silent") || mode_is("dock_host")) {
         return true;
     }
     return mode_is("late_process");
@@ -363,20 +368,30 @@ static unsigned read_own_qos(void) {
     return system_class == QOS_CLASS_UNSPECIFIED ? 1U : (unsigned)system_class;
 }
 
-// Ends a session of the modes of a launcher, as the fork's server and its reaper do: once the
-// launched process has reported its own end, the server ends the processes that still run, and then
-// the bridge hears which were left behind.
-static void end_launcher_session(void) {
+// Ends the processes that the bridge registered and that still run.
+static void end_other_processes(void) {
     (void)pthread_mutex_lock(&s_fake.mutex);
-    while (s_fake.process_running) {
-        (void)pthread_cond_wait(&s_fake.changed, &s_fake.mutex);
-    }
     const uint32_t count = s_fake.process_count;
-    const uint32_t left_count = s_fake.left_behind_count;
     (void)pthread_mutex_unlock(&s_fake.mutex);
     for (uint32_t index = 0U; index < count; index++) {
         (void)end_process(s_fake.processes[index].handle, FAKE_FORK_STOPPED_EXIT_CODE);
     }
+}
+
+// Ends a session of the modes of a launcher, as the fork's server and its reaper do: once the
+// launched process has reported its own end, the server ends the processes that still run, and then
+// the bridge hears which were left behind. A Dock host that signs off ends after the others.
+static void end_launcher_session(void) {
+    if (mode_is("dock_host")) {
+        end_other_processes();
+    }
+    (void)pthread_mutex_lock(&s_fake.mutex);
+    while (s_fake.process_running) {
+        (void)pthread_cond_wait(&s_fake.changed, &s_fake.mutex);
+    }
+    const uint32_t left_count = s_fake.left_behind_count;
+    (void)pthread_mutex_unlock(&s_fake.mutex);
+    end_other_processes();
     for (uint32_t index = 0U; index < left_count; index++) {
         s_fake.bridge->process_left(s_fake.left_behind[index]);
     }
@@ -468,11 +483,13 @@ static uint32_t wait_until_ended(void) {
     while (!s_fake.terminate && !s_fake.stop_server) {
         (void)pthread_cond_wait(&s_fake.changed, &s_fake.mutex);
     }
-    uint32_t exit_code = FAKE_FORK_STOPPED_EXIT_CODE;
-    if (s_fake.terminate) {
-        exit_code = s_fake.exit_code;
-    }
+    const bool terminated = s_fake.terminate;
+    const uint32_t exit_code = terminated ? s_fake.exit_code : FAKE_FORK_STOPPED_EXIT_CODE;
     (void)pthread_mutex_unlock(&s_fake.mutex);
+    if (!terminated && mode_is("dock_host")) {
+        wait_at_gate();
+        return FAKE_FORK_SIGN_OFF_EXIT_CODE;
+    }
     return exit_code;
 }
 
@@ -567,6 +584,10 @@ FAKE_EXPORT int32_t __wine_paneport_session_start(const pp_wine_bridge_t *bridge
     append_policy(session->install_folder != NULL ? session->install_folder : "-");
     append_programs(" blocked=", session->blocked_programs);
     append_programs(" helpers=", session->helper_programs);
+    char shares[64];
+    (void)snprintf(shares, sizeof shares, " shares=%u/%u/%u", (unsigned)session->title_share,
+                   (unsigned)session->program_share, (unsigned)session->helper_share);
+    append_policy(shares);
     // The fork reads the pool once, at the session's start; the fake keeps what it got for the
     // test.
     s_fake.pool_status =
@@ -609,12 +630,14 @@ FAKE_EXPORT int32_t __wine_paneport_session_stop(void) {
     if (mode_is("late_process")) {
         // Nor any more processes.
         uint64_t process = 0U;
-        const int32_t status = s_fake.bridge->register_process(s_fake.process, &process);
+        const int32_t status =
+            s_fake.bridge->register_process(s_fake.process, PP_WINE_ROLE_TITLE, &process);
         (void)pthread_mutex_lock(&s_fake.mutex);
         s_fake.late_process_status = status;
         (void)pthread_mutex_unlock(&s_fake.mutex);
     }
     (void)pthread_mutex_lock(&s_fake.mutex);
+    s_fake.stops++;
     s_fake.stop_server = true;
     (void)pthread_cond_broadcast(&s_fake.changed);
     (void)pthread_mutex_unlock(&s_fake.mutex);
@@ -785,6 +808,13 @@ FAKE_EXPORT int fake_fork_launches(void) {
     return launches;
 }
 
+FAKE_EXPORT int fake_fork_stops(void) {
+    (void)pthread_mutex_lock(&s_fake.mutex);
+    const int stops = s_fake.stops;
+    (void)pthread_mutex_unlock(&s_fake.mutex);
+    return stops;
+}
+
 // The process that the host did not launch: it changes nothing of the fake's own process, whose
 // state the query reports. argument is a bool that receives whether the report of its start left
 // SIGUSR2 as it was.
@@ -936,8 +966,8 @@ FAKE_EXPORT int fake_fork_take_steam_token(char *buffer, uint32_t capacity, uint
     return bridge->take_steam_token(buffer, capacity, size);
 }
 
-FAKE_EXPORT int fake_fork_register_process(uint64_t parent, uint64_t *process) {
-    const int32_t status = s_fake.bridge->register_process(parent, process);
+FAKE_EXPORT int fake_fork_register_process(uint64_t parent, uint32_t role, uint64_t *process) {
+    const int32_t status = s_fake.bridge->register_process(parent, role, process);
     if (status == PP_WINE_OK) {
         (void)pthread_mutex_lock(&s_fake.mutex);
         if (s_fake.process_count < (uint32_t)FAKE_PROCESSES) {

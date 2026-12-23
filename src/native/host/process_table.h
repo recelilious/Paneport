@@ -26,6 +26,8 @@ typedef struct pp_process_record_t {
     uint64_t handle;
     // The handle of the process that started this one, or 0 for the launched program.
     uint64_t parent;
+    // What it is to the session, a PP_PROGRAM_ value.
+    uint32_t role;
     // A PP_PROCESS_ value, and the exit code once it is PP_PROCESS_EXITED.
     uint32_t state;
     uint32_t exit_code;
@@ -47,10 +49,11 @@ typedef struct pp_process_table_t {
     uint64_t exits_posted;
 } pp_process_table_t;
 
-// Adds a process that parent starts, or the launched program for 0, in the state
+// Adds a process that parent starts, or the launched program for 0, with its role, in the state
 // PP_PROCESS_STARTING, and returns its record, or NULL when the process-exited event of every
 // process in the table is still to come.
-pp_process_record_t *pp_process_table_add(pp_process_table_t *table, uint64_t parent);
+pp_process_record_t *pp_process_table_add(pp_process_table_t *table, uint64_t parent,
+                                          uint32_t role);
 
 // Returns the record of the process that the handle names, or NULL when the table has none.
 pp_process_record_t *pp_process_table_find(pp_process_table_t *table, uint64_t handle);

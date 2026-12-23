@@ -63,8 +63,11 @@ typedef struct pp_event_t {
      * appended it.
      */
     uint32_t left_behind;
-    /** 0. Version 1.23 appended it. */
-    uint32_t reserved;
+    /**
+     * For an event about a process: what it is to the session, one of the PP_PROGRAM_ values
+     * (paneport/session.h). 0 for every other event. Version 1.23 appended it.
+     */
+    uint32_t role;
 } pp_event_t;
 
 /** How important a log line is. The values match Paneport.Core's LogLevel. */
@@ -214,7 +217,7 @@ PP_EXPORT pp_status_t pp_init(const pp_init_config_t *config);
 /**
  * Stops the host. It delivers what the event thread has already queued, stops the thread
  * and clears both callbacks. Once it returns, no callback runs again. It refuses while a Wine
- * session is starting, running or stopping (paneport/session.h), whose threads and Windows
+ * session is starting, running or ending (paneport/session.h), whose threads and Windows
  * processes would outlive the event thread: the caller stops the session with pp_session_stop
  * first. It also refuses while a pp_process_launch is still inside the Wine runtime, which posts
  * the process-exited and session-ended events once it returns: the caller lets the launch return
@@ -226,7 +229,7 @@ PP_EXPORT pp_status_t pp_init(const pp_init_config_t *config);
  * Thread rule: [main]. Memory: none.
  *
  * @return PP_OK; PP_E_NOT_INITIALIZED when the host is not running; PP_E_WRONG_THREAD; PP_E_BUSY
- *         while a session is starting, running or stopping, or a launch is still inside the
+ *         while a session is starting, running or ending, or a launch is still inside the
  *         runtime, with nothing stopped.
  */
 PP_EXPORT pp_status_t pp_shutdown(void);

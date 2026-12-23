@@ -17,8 +17,10 @@
 // The exit code of a process that ends before it finishes its start (STATUS_DLL_NOT_FOUND).
 #define FAKE_FORK_START_FAILURE 0xC0000135U
 
-// The exit code of a waiting process that the session's stop ends.
+// The exit code of a waiting process that the session's stop ends, and that of the launched process
+// of the mode dock_host once it signed off.
 #define FAKE_FORK_STOPPED_EXIT_CODE 9U
+#define FAKE_FORK_SIGN_OFF_EXIT_CODE 11U
 
 // The exit code that the query reports in the mode query_exited, which the bridge never reports.
 #define FAKE_FORK_QUERY_EXIT_CODE 42U

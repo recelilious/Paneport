@@ -106,18 +106,31 @@ _Static_assert(WINE_PANEPORT_PROCESS_STARTING == PP_PROCESS_STARTING, "A process
 _Static_assert(WINE_PANEPORT_PROCESS_RUNNING == PP_PROCESS_RUNNING, "A process state differs.");
 _Static_assert(WINE_PANEPORT_PROCESS_EXITED == PP_PROCESS_EXITED, "A process state differs.");
 
-// The kinds of a launched program are those of paneport/session.h too.
+// The kinds of a launched program are those of paneport/session.h too, and so are the roles that
+// the bridge knows.
 _Static_assert(WINE_PANEPORT_PROGRAM_TITLE == PP_PROGRAM_TITLE, "A kind of program differs.");
 _Static_assert(WINE_PANEPORT_PROGRAM_DOCK_HOST == PP_PROGRAM_DOCK_HOST,
                "A kind of program differs.");
+_Static_assert(PP_WINE_ROLE_TITLE == PP_PROGRAM_TITLE, "The role of a process differs.");
+_Static_assert(PP_WINE_ROLE_DOCK_HOST == PP_PROGRAM_DOCK_HOST, "The role of a process differs.");
+_Static_assert(PP_WINE_ROLE_HELPER == PP_PROGRAM_HELPER, "The role of a process differs.");
 
-// The life of the launch's one session.
+// The shares of the JIT pool are those of paneport/session.h, whose 0 is the fork's own choice.
+_Static_assert(WINE_PANEPORT_SHARE_TINY == PP_CODE_SHARE_TINY, "A share of the pool differs.");
+_Static_assert(WINE_PANEPORT_SHARE_SMALL == PP_CODE_SHARE_SMALL, "A share of the pool differs.");
+_Static_assert(WINE_PANEPORT_SHARE_MEDIUM == PP_CODE_SHARE_MEDIUM, "A share of the pool differs.");
+_Static_assert(WINE_PANEPORT_SHARE_LARGE == PP_CODE_SHARE_LARGE, "A share of the pool differs.");
+
+// The life of the launch's one session. ENDING is a session that pp_session_begin_stop ends and
+// that nobody waits for, so that the end of the fork's threads reports its end, as in RUNNING.
+// STOPPING is one that pp_session_stop ends or waits for, which then reports the end itself.
 enum {
     PP_SESSION_NONE = 0,
     PP_SESSION_STARTING = 1,
     PP_SESSION_RUNNING = 2,
-    PP_SESSION_STOPPING = 3,
-    PP_SESSION_ENDED = 4,
+    PP_SESSION_ENDING = 3,
+    PP_SESSION_STOPPING = 4,
+    PP_SESSION_ENDED = 5,
 };
 
 // How many threads the fork may have the host create for a session, and their stack size, that
@@ -290,6 +303,7 @@ static void post_process_event(uint32_t kind, const pp_process_record_t *process
         .code = code,
         .handle = process->handle,
         .parent = process->parent,
+        .role = process->role,
     };
     // A full queue counts the event and the event thread reports it; nothing is left to do.
     (void)pp_event_thread_post_event(&event);
@@ -482,25 +496,28 @@ static void *run_session_thread(void *argument) {
 
     (void)pthread_mutex_lock(&s_session.mutex);
     s_session.threads_running--;
-    bool ended_by_itself = false;
+    const int state = s_session.state;
+    bool reports_the_end = false;
     if (s_session.threads_running == 0U &&
-        (s_session.state == PP_SESSION_RUNNING || s_session.state == PP_SESSION_STOPPING)) {
-        // The fork's threads ended by themselves: the session is over. A stop that is in progress
-        // ends the capture and reports the end itself, in finish_session, once it has waited for
-        // the runtime's last reports, which the capture still takes in until then.
-        ended_by_itself = s_session.state == PP_SESSION_RUNNING;
+        (state == PP_SESSION_RUNNING || state == PP_SESSION_ENDING ||
+         state == PP_SESSION_STOPPING)) {
+        // The fork's threads ended: the session is over. A stop that is in progress ends the
+        // capture and reports the end itself, in finish_session, once it has waited for the
+        // runtime's last reports, which the capture still takes in until then.
+        reports_the_end = state != PP_SESSION_STOPPING;
         mark_session_ended();
-        if (ended_by_itself && s_session.has_children) {
-            // The end of such a session is what the app waits for, so its event waits for nothing
-            // that may never come: not for a report that the runtime owes, nor for the end of the
-            // output, which a process that was left behind can hold open for ever.
+        if (reports_the_end && (state == PP_SESSION_ENDING || s_session.has_children)) {
+            // The end of a session with several processes, and of one that pp_session_begin_stop
+            // ends, is what the app waits for, so its event waits for nothing that may never come:
+            // not for a report that the runtime owes, nor for the end of the output, which a
+            // process that was left behind can hold open for ever.
             end_unreported_processes();
             pp_guest_output_wake(s_session.launched.output);
         }
     }
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);
-    if (ended_by_itself) {
+    if (reports_the_end) {
         end_stderr_capture();
         (void)pthread_mutex_lock(&s_session.mutex);
         report_session_ended(PP_OK);
@@ -592,11 +609,14 @@ static void allow_interruption(const sigset_t *previous) {
 }
 
 // A process of the session starts another one, which gets a record and a handle.
-static int32_t bridge_register_process(uint64_t parent, uint64_t *process) {
+static int32_t bridge_register_process(uint64_t parent, uint32_t role, uint64_t *process) {
     if (process == NULL) {
         return PP_WINE_E_INVALID_ARGUMENT;
     }
     *process = 0U;
+    if (role > PP_WINE_ROLE_HELPER) {
+        return PP_WINE_E_INVALID_ARGUMENT;
+    }
     sigset_t previous;
     hold_off_interruption(&previous);
     int32_t status = PP_WINE_OK;
@@ -607,7 +627,8 @@ static int32_t bridge_register_process(uint64_t parent, uint64_t *process) {
     } else if (pp_process_table_find(&s_session.processes, parent) == NULL) {
         status = PP_WINE_E_INVALID_ARGUMENT;
     } else {
-        const pp_process_record_t *record = pp_process_table_add(&s_session.processes, parent);
+        const pp_process_record_t *record =
+            pp_process_table_add(&s_session.processes, parent, role);
         if (record == NULL) {
             status = PP_WINE_E_BUSY;
         } else {
@@ -1327,6 +1348,18 @@ static const char *appended_text(const pp_session_config_t *config, size_t offse
 #define PP_APPENDED_TEXT(config, member)                                                           \
     appended_text((config), offsetof(pp_session_config_t, member))
 
+// The same for an appended number, which counts as 0.
+static uint32_t appended_number(const pp_session_config_t *config, size_t offset) {
+    uint32_t number = 0U;
+    if (config->struct_size >= offset + sizeof number) {
+        memcpy(&number, (const char *)config + offset, sizeof number);
+    }
+    return number;
+}
+
+#define PP_APPENDED_NUMBER(config, member)                                                         \
+    appended_number((config), offsetof(pp_session_config_t, member))
+
 // Checks the shader cache folder: NULL, or an absolute path shorter than PATH_MAX. The host
 // creates nothing, so the folder need not exist.
 static pp_status_t check_shader_cache_folder(const char *path) {
@@ -1390,6 +1423,29 @@ static pp_status_t check_policy(const pp_session_config_t *config) {
     return check_programs("helper_programs", PP_APPENDED_TEXT(config, helper_programs), folder);
 }
 
+// Checks the shares of the JIT pool, and the reserved member after them.
+static pp_status_t check_shares(const pp_session_config_t *config) {
+    const struct {
+        const char *member;
+        uint32_t share;
+    } shares[] = {
+        {"title_share", PP_APPENDED_NUMBER(config, title_share)},
+        {"program_share", PP_APPENDED_NUMBER(config, program_share)},
+        {"helper_share", PP_APPENDED_NUMBER(config, helper_share)},
+    };
+    for (size_t index = 0U; index < sizeof shares / sizeof shares[0]; index++) {
+        if (shares[index].share > PP_CODE_SHARE_LARGE) {
+            return pp_error_set(PP_E_INVALID_ARGUMENT,
+                                "pp_session_start does not know the value %u in %s.",
+                                (unsigned)shares[index].share, shares[index].member);
+        }
+    }
+    if (PP_APPENDED_NUMBER(config, reserved) != 0U) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_session_start needs 0 in reserved.");
+    }
+    return PP_OK;
+}
+
 // Checks every member of the configuration of pp_session_start.
 static pp_status_t check_session_config(const pp_session_config_t *config) {
     if (config == NULL) {
@@ -1419,6 +1475,9 @@ static pp_status_t check_session_config(const pp_session_config_t *config) {
     }
     if (status == PP_OK) {
         status = check_policy(config);
+    }
+    if (status == PP_OK) {
+        status = check_shares(config);
     }
     return status;
 }
@@ -1560,6 +1619,9 @@ static pp_status_t start_session(const pp_session_config_t *config) {
         .install_folder = PP_APPENDED_TEXT(config, install_folder),
         .blocked_programs = PP_APPENDED_TEXT(config, blocked_programs),
         .helper_programs = PP_APPENDED_TEXT(config, helper_programs),
+        .title_share = PP_APPENDED_NUMBER(config, title_share),
+        .program_share = PP_APPENDED_NUMBER(config, program_share),
+        .helper_share = PP_APPENDED_NUMBER(config, helper_share),
     };
     // The host's uncaught-exception handler is set again here if another replaced it since
     // pp_init, after the runtime's library and its initializers have loaded and before the fork
@@ -1629,6 +1691,7 @@ bool pp_session_is_active(void) {
     switch (state) {
     case PP_SESSION_STARTING:
     case PP_SESSION_RUNNING:
+    case PP_SESSION_ENDING:
     case PP_SESSION_STOPPING:
         return true;
     default:
@@ -1703,6 +1766,37 @@ static void finish_session(void) {
     (void)pthread_mutex_unlock(&s_session.mutex);
 }
 
+// Has the runtime begin to end the session, which it does without waiting for anything. A second
+// call changes nothing, and nor does one after the session's end. Called without the mutex.
+static void stop_runtime(wine_paneport_session_stop_t stop) {
+    if (stop != NULL && stop() != PP_WINE_OK) {
+        (void)pp_log(PP_LOG_WARNING, "The Wine runtime reported a problem while it stopped.");
+    }
+}
+
+PP_EXPORT pp_status_t pp_session_begin_stop(void) {
+    pp_error_clear();
+    (void)pthread_mutex_lock(&s_session.mutex);
+    const int state = s_session.state;
+    if (state == PP_SESSION_RUNNING) {
+        s_session.state = PP_SESSION_ENDING;
+    }
+    const wine_paneport_session_stop_t stop = s_session.stop;
+    (void)pthread_mutex_unlock(&s_session.mutex);
+    if (state == PP_SESSION_NONE) {
+        return pp_error_set(PP_E_NO_SESSION, "pp_session_begin_stop needs a session that started.");
+    }
+    if (state == PP_SESSION_STARTING) {
+        return pp_error_set(PP_E_BUSY, "pp_session_begin_stop cannot end a session that is still "
+                                       "starting; call it once pp_session_start returned.");
+    }
+    if (state == PP_SESSION_RUNNING) {
+        (void)pp_log(PP_LOG_INFO, "The Wine session begins to end.");
+        stop_runtime(stop);
+    }
+    return PP_OK;
+}
+
 PP_EXPORT pp_status_t pp_session_stop(void) {
     pp_error_clear();
     const pp_status_t status = pp_host_check_main_call("pp_session_stop");
@@ -1711,7 +1805,9 @@ PP_EXPORT pp_status_t pp_session_stop(void) {
     }
     (void)pthread_mutex_lock(&s_session.mutex);
     const int state = s_session.state;
-    if (state == PP_SESSION_RUNNING) {
+    bool stops = false;
+    if (state == PP_SESSION_RUNNING || state == PP_SESSION_ENDING) {
+        stops = true;
         s_session.state = PP_SESSION_STOPPING;
     }
     const wine_paneport_session_stop_t stop = s_session.stop;
@@ -1720,11 +1816,13 @@ PP_EXPORT pp_status_t pp_session_stop(void) {
         return pp_error_set(PP_E_NO_SESSION, "pp_session_stop needs a session that started.");
     }
 
-    if (state == PP_SESSION_RUNNING && stop != NULL && stop() != PP_WINE_OK) {
-        (void)pp_log(PP_LOG_WARNING, "The Wine runtime reported a problem while it stopped.");
+    if (stops) {
+        // Also after pp_session_begin_stop, whose own call may still be on its way on another
+        // thread: the wait below then depends on no thread but the runtime's.
+        stop_runtime(stop);
     }
     finish_session();
-    if (state == PP_SESSION_RUNNING) {
+    if (stops) {
         (void)pp_log(PP_LOG_INFO, "The Wine session stopped.");
     }
     return PP_OK;
@@ -1882,8 +1980,14 @@ static pp_status_t check_process_config(const pp_process_config_t *config) {
                                                    "capture_output.");
     }
     if (kind_of(config) != PP_PROGRAM_TITLE && kind_of(config) != PP_PROGRAM_DOCK_HOST) {
-        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_process_launch does not know kind %u.",
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_process_launch needs PP_PROGRAM_TITLE or PP_PROGRAM_DOCK_HOST in "
+                            "kind, not %u.",
                             (unsigned)kind_of(config));
+    }
+    if (config->struct_size >= offsetof(pp_process_config_t, reserved) + sizeof config->reserved &&
+        config->reserved != 0U) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_process_launch needs 0 in reserved.");
     }
     if (config->program == NULL || config->program[0] == '\0' ||
         strnlen(config->program, PATH_MAX) >= PATH_MAX) {
@@ -1934,7 +2038,8 @@ PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint6
                             "The host launches one program in a session, and this one has had it.");
     }
     // The session's first process, for which the empty table has room, gets handle 1.
-    pp_process_record_t *const record = pp_process_table_add(&s_session.processes, 0U);
+    pp_process_record_t *const record =
+        pp_process_table_add(&s_session.processes, 0U, kind_of(config));
     const uint64_t handle = record->handle;
     s_session.launched = (launched_program_t){
         .record = record,

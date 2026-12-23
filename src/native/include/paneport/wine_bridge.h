@@ -389,6 +389,16 @@ typedef void (*pp_wine_input_handler_t)(void *user_data);
 typedef void (*pp_wine_thread_body_t)(void *argument);
 
 /**
+ * What a process is to the session, as register_process tells the host. The session goes on as long
+ * as a program of the title runs. The Dock host starts the title, and a helper is a program that
+ * the title does not need, such as an installer of a runtime. The values are the PP_PROGRAM_ ones
+ * of paneport/session.h.
+ */
+#define PP_WINE_ROLE_TITLE 0U
+#define PP_WINE_ROLE_DOCK_HOST 1U
+#define PP_WINE_ROLE_HELPER 2U
+
+/**
  * The table that the host passes the Wine fork when a session starts. The host owns it, and it
  * stays valid until the process ends. A member that returns int32_t returns PP_WINE_OK or a
  * negative PP_WINE_E_ status.
@@ -731,13 +741,15 @@ typedef struct pp_wine_bridge_t {
      * the signal of thread control blocked on the calling thread, as in process_started.
      *
      * @param parent The host's handle of the process that starts the new one.
+     * @param role What the new process is to the session, one of the PP_WINE_ROLE_ values, which
+     * the events about it carry.
      * @param process Receives the new process's handle, which is never 0 and never given twice.
-     * @return PP_WINE_OK; PP_WINE_E_INVALID_ARGUMENT for a NULL process or a parent that the host
-     * does not know; PP_WINE_E_BUSY when the host's table is full of processes that have not ended;
-     * PP_WINE_E_SYSTEM when the session does not run, because its stop began or it ended. After an
-     * error the fork does not start the process.
+     * @return PP_WINE_OK; PP_WINE_E_INVALID_ARGUMENT for a NULL process, an unknown role or a
+     * parent that the host does not know; PP_WINE_E_BUSY when the host's table is full of processes
+     * that have not ended; PP_WINE_E_SYSTEM when the session does not run, because its stop began
+     * or it ended. After an error the fork does not start the process.
      */
-    int32_t (*register_process)(uint64_t parent, uint64_t *process);
+    int32_t (*register_process)(uint64_t parent, uint32_t role, uint64_t *process);
 
     /**
      * Reports, at the session's end, a process one of whose threads has not ended within the fork's

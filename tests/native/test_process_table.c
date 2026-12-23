@@ -14,9 +14,10 @@
 
 // Adds a process that parent starts, checks its record and returns its handle.
 static uint64_t add(pp_process_table_t *table, uint64_t parent) {
-    pp_process_record_t *record = pp_process_table_add(table, parent);
+    pp_process_record_t *record = pp_process_table_add(table, parent, PP_PROGRAM_HELPER);
     PP_CHECK(record != NULL);
     PP_CHECK_EQUAL(record->parent, parent);
+    PP_CHECK_EQUAL(record->role, PP_PROGRAM_HELPER);
     PP_CHECK_EQUAL(record->state, PP_PROCESS_STARTING);
     PP_CHECK_EQUAL(record->exit_code, 0U);
     PP_CHECK(!record->started);
@@ -89,13 +90,13 @@ static void records_are_taken_again_oldest_first(void) {
 static void full_table_refuses(void) {
     static pp_process_table_t table;
     fill(&table);
-    PP_CHECK(pp_process_table_add(&table, 1U) == NULL);
+    PP_CHECK(pp_process_table_add(&table, 1U, PP_PROGRAM_TITLE) == NULL);
     pp_process_record_t *record = pp_process_table_find(&table, 40U);
     record->state = PP_PROCESS_EXITED;
-    PP_CHECK(pp_process_table_add(&table, 1U) == NULL);
+    PP_CHECK(pp_process_table_add(&table, 1U, PP_PROGRAM_TITLE) == NULL);
     pp_process_table_note_exit_posted(&table, record);
     PP_CHECK_EQUAL(add(&table, 1U), PP_PROCESS_TABLE_SIZE + 1U);
-    PP_CHECK(pp_process_table_add(&table, 1U) == NULL);
+    PP_CHECK(pp_process_table_add(&table, 1U, PP_PROGRAM_TITLE) == NULL);
 }
 
 // The launched program's record is never taken, though its process ended first.
@@ -103,7 +104,7 @@ static void launched_program_keeps_its_record(void) {
     static pp_process_table_t table;
     fill(&table);
     end(&table, 1U);
-    PP_CHECK(pp_process_table_add(&table, 2U) == NULL);
+    PP_CHECK(pp_process_table_add(&table, 2U, PP_PROGRAM_TITLE) == NULL);
     end(&table, 2U);
     PP_CHECK_EQUAL(add(&table, 3U), PP_PROCESS_TABLE_SIZE + 1U);
     PP_CHECK(pp_process_table_find(&table, 1U) != NULL);

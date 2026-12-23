@@ -36,8 +36,9 @@ int fake_fork_server_qos(void);
 // guest thread through the bridge's mark_thread, as every thread of the fork does.
 int fake_fork_guest_qos(void);
 
-// How often the host called the fake's launch.
+// How often the host called the fake's launch, and its stop.
 int fake_fork_launches(void);
+int fake_fork_stops(void);
 
 // Plays a process that the host did not launch, with the handle FAKE_FORK_OTHER_PROCESS, on a
 // thread of its own: it reports its start and its end, with the exit code
@@ -129,19 +130,20 @@ int fake_fork_input_gamepad(uint32_t slot, pp_wine_gamepad_t *gamepad);
 int fake_fork_take_steam_token(char *buffer, uint32_t capacity, uint32_t *size);
 
 // What the session said of the title's programs: "install=<folder> blocked=<paths>
-// helpers=<paths>", each path followed by a semicolon, with - for a folder or a list that was not
-// given.
+// helpers=<paths> shares=<the title's>/<any other's>/<a helper's>", each path followed by a
+// semicolon, with - for a folder or a list that was not given.
 const char *fake_fork_policy_report(void);
 
 // The kind that the launch gave its program, a WINE_PANEPORT_PROGRAM_ value.
 int fake_fork_launch_kind(void);
 
 // In the modes of a launcher, on the calling thread. The first registers a process that parent
-// starts, and returns the status of the bridge's register_process. The next two report the start
-// and the end of a process, and return 1, or 0 for a report that the fork never makes: about a
-// process that the fake does not know, or the end of one that ended already. The last has the
-// server report the process as left behind at the session's end, whatever the handle is.
-int fake_fork_register_process(uint64_t parent, uint64_t *process);
+// starts, with its role, and returns the status of the bridge's register_process. The next two
+// report the start and the end of a process, and return 1, or 0 for a report that the fork never
+// makes: about a process that the fake does not know, or the end of one that ended already. The
+// last has the server report the process as left behind at the session's end, whatever the handle
+// is.
+int fake_fork_register_process(uint64_t parent, uint32_t role, uint64_t *process);
 int fake_fork_start_process(uint64_t process);
 int fake_fork_end_process(uint64_t process, uint32_t exit_code);
 int fake_fork_leave_process(uint64_t process);

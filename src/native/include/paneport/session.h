@@ -17,12 +17,12 @@
  *
  * The session's end: a session begins to end when its last process that is neither a helper
  * (helper_programs) nor the Dock host (PP_PROGRAM_DOCK_HOST) has ended, or, when none such has run,
- * when the launched program has ended; pp_session_stop begins it as well. The processes that still
- * run are then ended at once, except the Dock host: it is told, gets a short, bounded time to end
- * by itself, which the runtime sets, and is ended after it. A session that fails gives it no such
- * time. The session has ended only when all its processes have ended, the Dock host among them, or
- * when the runtime's bounded wait for them is over. Wherever this interface says that a session
- * ended, it means that moment (C-0005 section 2).
+ * when the launched program has ended; pp_session_begin_stop and pp_session_stop begin it as well.
+ * The processes that still run are then ended at once, except the Dock host: it is told, gets a
+ * short, bounded time to end by itself, which the runtime sets, and is ended after it. A session
+ * that fails gives it no such time. The session has ended only when all its processes have ended,
+ * the Dock host among them, or when the runtime's bounded wait for them is over. Wherever this
+ * interface says that a session ended, it means that moment (C-0005 section 2).
  *
  * A process was left behind when one of its threads had still not ended after that wait. For
  * Windows the process has ended, but such a thread may still finish a call that it had started, and
@@ -35,7 +35,8 @@
  * process-exited event came first, and that handle names no process any more.
  *
  * Events: PP_EVENT_PROCESS_STARTED and PP_EVENT_PROCESS_EXITED name the process in the event's
- * handle, and in parent the process that started it, or 0 for the launched program.
+ * handle, in parent the process that started it, or 0 for the launched program, and in role what
+ * it is to the session (PP_PROGRAM_TITLE and the values after it).
  * PP_EVENT_PROCESS_EXITED carries the exit code in code. A process that another one tried to
  * start and that never started has a process-exited event alone, with exit code 1.
  * PP_EVENT_SESSION_ENDED comes once, when the session has ended, with 0 in code, or the negative
@@ -113,12 +114,42 @@ enum {
     PP_EVENT_PROCESS_EXITED = 4,
 };
 
-/** What the launched program is to the session, in pp_process_config_t. Version 1.23 added it. */
+/**
+ * What a program is to the session: the launched one as pp_process_config_t says, and every one as
+ * the events of its process say (pp_event_t's role). Version 1.23 added it.
+ */
 enum {
-    /** A program of the title, such as the game or its launcher, which keeps the session. */
+    /**
+     * A program of the title, such as the game or its launcher, which keeps the session. Every
+     * program that another one starts is one, unless it is a helper.
+     */
     PP_PROGRAM_TITLE = 0,
     /** The Dock host, which starts the title's program and does not keep the session. */
     PP_PROGRAM_DOCK_HOST = 1,
+    /**
+     * A helper, which helper_programs names and which does not keep the session. No launch takes
+     * it, since the launched program is never a helper.
+     */
+    PP_PROGRAM_HELPER = 2,
+};
+
+/**
+ * How large a share of the JIT pool a program gets for its generated code (C-0006 section 3), in
+ * pp_session_config_t. The room of a share is kept free for its program, which may take more while
+ * there is room that is kept for no other. When a share does not fit, the program gets a smaller
+ * one, and when the smallest does not fit, it does not start. Version 1.23 added it.
+ */
+enum {
+    /** The runtime's own choice for the kind of program. */
+    PP_CODE_SHARE_DEFAULT = 0,
+    /** 4 MiB. */
+    PP_CODE_SHARE_TINY = 1,
+    /** 16 MiB. */
+    PP_CODE_SHARE_SMALL = 2,
+    /** 52 MiB. */
+    PP_CODE_SHARE_MEDIUM = 3,
+    /** 100 MiB. */
+    PP_CODE_SHARE_LARGE = 4,
 };
 
 /** The states of a process, in pp_process_state_t. */
@@ -199,6 +230,19 @@ typedef struct pp_session_config_t {
      * 1.23 appended it.
      */
     const char *helper_programs;
+    /**
+     * The share of the JIT pool that the title's program gets, one of the PP_CODE_SHARE_ values:
+     * the program that the host launches as PP_PROGRAM_TITLE, or the first one that the Dock host
+     * starts and that is no helper. Each of the three shares counts as PP_CODE_SHARE_DEFAULT when
+     * a caller's struct_size ends before it. Version 1.23 appended them.
+     */
+    uint32_t title_share;
+    /** The share of any other program but a helper, the Dock host among them. */
+    uint32_t program_share;
+    /** The share of a helper. */
+    uint32_t helper_share;
+    /** 0. Version 1.23 appended it. */
+    uint32_t reserved;
 } pp_session_config_t;
 
 /** The settings of pp_process_launch. */
@@ -238,10 +282,12 @@ typedef struct pp_process_config_t {
      */
     const char *working_folder;
     /**
-     * One of the PP_PROGRAM_ values. A caller whose struct_size ends before this member launches a
-     * program of the title. Version 1.23 appended it.
+     * PP_PROGRAM_TITLE or PP_PROGRAM_DOCK_HOST. A caller whose struct_size ends before this member
+     * launches a program of the title. Version 1.23 appended it.
      */
     uint32_t kind;
+    /** 0. Version 1.23 appended it. */
+    uint32_t reserved;
 } pp_process_config_t;
 
 /** The state of a process, which pp_process_get_state reports. */
@@ -272,22 +318,39 @@ typedef struct pp_process_state_t {
  * refused because a session is running leaves that session its token.
  *
  * @param config The settings. Must not be NULL, and struct_size must cover every member up to
- *               environment; a member after it counts as NULL when it lies past struct_size.
+ *               environment; a member after it counts as NULL or 0 when it lies past struct_size.
  * @return PP_OK; PP_E_NOT_INITIALIZED; PP_E_WRONG_THREAD; PP_E_JIT_NOT_READY unless the JIT
  *         state is ready; PP_E_SESSION_EXISTS when a session has already run in this process,
  *         also one whose start failed; PP_E_INVALID_ARGUMENT for a missing or malformed member,
  *         an unknown architecture, a path that is relative, too long or not a folder, a runtime
  *         folder without the runtime's library, an environment block that is malformed or too
  *         long, a shader_cache_folder that is relative or too long, an install_folder that is no
- *         absolute Windows path or too long, or a list of programs that is malformed, too long
- *         or, without an install_folder, not empty; PP_E_IO when the runtime cannot be loaded or
- *         lacks one of its entry points; when the runtime refuses to start the session, its own
- *         negative status, a PP_WINE_E_ code of paneport/wine_bridge.h, whose values are those of
- *         the host, such as PP_E_IO for a prefix that it cannot prepare or PP_E_OUT_OF_MEMORY,
- *         and PP_E_SYSTEM for any other answer; in test builds PP_E_SYSTEM when the ownership
- *         check failed, such as when a signal handler of the dispatcher was replaced.
+ *         absolute Windows path or too long, a list of programs that is malformed, too long or,
+ *         without an install_folder, not empty, an unknown share, or a reserved member that is
+ *         not 0; PP_E_IO when the runtime cannot be loaded or lacks one of its entry points; when
+ *         the runtime refuses to start the session, its own negative status, a PP_WINE_E_ code of
+ *         paneport/wine_bridge.h, whose values are those of the host, such as PP_E_IO for a
+ *         prefix that it cannot prepare or PP_E_OUT_OF_MEMORY, and PP_E_SYSTEM for any other
+ *         answer; in test builds PP_E_SYSTEM when the ownership check failed, such as when a
+ *         signal handler of the dispatcher was replaced.
  */
 PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config);
+
+/**
+ * Begins to end the session, and returns at once. No program starts from then on. Every process is
+ * terminated but the Dock host, which gets its time to end by itself. The session-ended event
+ * follows the process-exited event of each process, once all of them ended or the runtime's bounded
+ * wait for their threads is over, and nobody has to call pp_session_stop for it. That call then
+ * only joins what ended; one that comes earlier waits for the rest. Called alone, it does both.
+ * Neither has to be called while iOS ends the app. Version 1.23 added it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @return PP_OK, also when the session began to end before, by itself or by either call, or when it
+ *         has ended; PP_E_NO_SESSION when no session has started; PP_E_BUSY while pp_session_start
+ *         runs, which has nothing to end yet: the caller repeats the call once that returned.
+ */
+PP_EXPORT pp_status_t pp_session_begin_stop(void);
 
 /**
  * Stops the session: terminates its processes, the Dock host only after its time to end by itself,
@@ -302,7 +365,7 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config);
  * follow once it returns. Once it returns, no thread of the session runs Windows code again, except
  * in rare cases one of a process that was left behind.
  *
- * pp_shutdown refuses with PP_E_BUSY while a session is starting, running or stopping, and while
+ * pp_shutdown refuses with PP_E_BUSY while a session is starting, running or ending, and while
  * a pp_process_launch is still inside the runtime, so the caller stops the session first and
  * lets the launch return; after a session that ended by itself, this call still joins
  * the threads that the host created for it and waits for the reader of the launched program's
@@ -334,28 +397,27 @@ PP_EXPORT pp_status_t pp_session_stop(void);
  * config.
  *
  * @param config The settings. Must not be NULL, and struct_size must cover every member up to
- *               arguments; when it ends before them, working_folder counts as NULL and kind as
- *               PP_PROGRAM_TITLE.
+ *               arguments; a member after it counts as NULL or 0 when it lies past struct_size.
  * @param process Receives the process's handle, which is never 0. Must not be NULL.
  * @return PP_OK; PP_E_NO_SESSION unless a session runs, also when the session's stop began during
- *         the launch, before the runtime heard of the process, which then counts as ended with
- *         exit code 1, with *process set; PP_E_UNSUPPORTED when the session has already had its
- *         launch; PP_E_INVALID_ARGUMENT for a missing or malformed member, a folder that is
- *         relative, too long or not a folder, a block that is malformed or too long, a
- *         working_folder that is missing, too long, not below program_folder or given without
- *         one, or an unknown kind. With *process set: PP_E_SYSTEM or PP_E_OUT_OF_MEMORY when the
- *         host cannot set up the capture of the output, and, when the runtime refuses the launch,
- *         its own negative status, a PP_WINE_E_ code of paneport/wine_bridge.h such as
- *         PP_E_OUT_OF_MEMORY or PP_E_IO, or PP_E_SYSTEM for any other answer; the process
- *         then counts as ended with exit code 1, also when the runtime reported an end of the
- *         process with a code of its own during the refused launch, since the host holds the
- *         process-exited event while the runtime's launch runs. PP_E_SYSTEM when the program
- *         ended before it finished its start, so that pp_process_get_state reports its exit
- *         code. PP_E_SYSTEM when the program did not finish its start within 120 s: the process
- *         is then still PP_PROCESS_STARTING, without an exit code, and its process-started or
- *         process-exited event follows once the runtime reports it. In test builds PP_E_SYSTEM
- *         when its start failed the ownership check, such as by replacing a handler of the
- *         signal dispatcher.
+ *         the launch, before the runtime heard of the process, which then counts as ended with exit
+ *         code 1, with *process set; PP_E_UNSUPPORTED when the session has already had its launch;
+ *         PP_E_INVALID_ARGUMENT for a missing or malformed member, a folder that is relative, too
+ *         long or not a folder, a block that is malformed or too long, a working_folder that is
+ *         missing, too long, not below program_folder or given without one, PP_PROGRAM_HELPER or an
+ *         unknown kind, or a reserved member that is not 0. With *process set: PP_E_SYSTEM or
+ *         PP_E_OUT_OF_MEMORY when the host cannot set up the capture of the output, and, when the
+ *         runtime refuses the launch, its own negative status, a PP_WINE_E_ code of
+ *         paneport/wine_bridge.h such as PP_E_OUT_OF_MEMORY or PP_E_IO, or PP_E_SYSTEM for any
+ *         other answer; the process then counts as ended with exit code 1, also when the runtime
+ *         reported an end of the process with a code of its own during the refused launch, since
+ *         the host holds the process-exited event while the runtime's launch runs. PP_E_SYSTEM when
+ *         the program ended before it finished its start, so that pp_process_get_state reports its
+ *         exit code. PP_E_SYSTEM when the program did not finish its start within 120 s: the
+ *         process is then still PP_PROCESS_STARTING, without an exit code, and its process-started
+ *         or process-exited event follows once the runtime reports it. In test builds PP_E_SYSTEM
+ *         when its start failed the ownership check, such as by replacing a handler of the signal
+ *         dispatcher.
  */
 PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint64_t *process);
 

@@ -122,6 +122,7 @@ A script beside `eng/mac/check-pe-modules.sh`, `eng/mac/check-unix-state.sh`, ru
 - **Data symbols.** `nm -m` lists every symbol of the sections `__DATA,__data`, `__DATA,__bss` and `__DATA,__common`, external and not, which is every global and every static inside a function (whose name carries the function's). The script compares them with a list in the repository, `eng/mac/unix-state-symbols.txt`, one line for each symbol with its library, the number of symbols of that name (two files can each have a static of one name), its class and the reason, which names the file of appendix A that holds its row; the C++ symbols of LLVM and the converter in `winemetal.so` are listed apart, by their namespaces, as Shared, once, and so are the debug channels of each library, in one row. The names are those of the source: the script takes off the numbers that the compiler adds, and counts a structure that it splits once. A symbol that the list lacks fails the job with the message that it must be classified in appendix A first; a symbol that the list has and the library lacks is printed, so that the list does not rot.
 - **The class in the list** is the one that the fork's code has at the pin. A variable that moves into the record leaves the list. A row of appendix A that says Needs change is `needs-change` until the fork has made the change, and `shared` from then on. What the list lacks is printed in its form, and `--new-list` prints the whole list for the libraries of a new pin, with the classes that still hold and a `?` for each one to decide, which fails the check.
 - **Calls on the host's state.** `nm -u` lists what each library imports. The script compares it with a list of calls on the host's state, `eng/mac/unix-state-calls.txt`, among them `chdir`, `fchdir`, `setenv`, `putenv`, `unsetenv`, `sigaction`, `signal`, `umask`, `setlocale`, `setrlimit`, `exit`, `_exit`, `kill`, `fork`, the `exec` family, `posix_spawn`, `system` and `popen`, each allowed in the libraries that section 6 names, with the functions that make the call, and fails on any other. A call that no library may make has a row that says so.
+- **Weak imports.** The script also prints what the libraries import weakly and fails on none of it, so that a function that only newer systems have shows in the log ([runtime-ios.md](runtime-ios.md) section 2).
 - **Limits.** It sees symbols, not heap memory behind a pointer, which it sees through the pointer's symbol; and it tells a call's library, not its caller, and knows only the calls that the list names. The harness's trap of `fork`, `exec` and `posix_spawn` stays the check at run time.
 
 It costs seconds of the `ios` job, which builds the forks already. C-0011 section 4 lists the job's steps, so the check is a contract passage (section 12).
@@ -1005,7 +1006,7 @@ Files in `dlls/ntdll/unix/` of the Wine fork. The table of `unix_private.h` list
 | fd_cache_mutex | 109 | Per process | record | yes | NtClose holds it across a close_handle server call (:2017-2031) |
 | fd_cache | 1079 | Per process | record | yes | Handle values are per server process, so the cache must be too |
 | fd_cache_initial_block | 1080 | Per process | record | yes | Static storage: needs one block per process |
-| have_pipe2 | 1307 | Shared | once | yes | server_pipe: "pipe2 works" probe flag |
+| have_pipe2 | 1307 | Shared | once | yes | server_pipe: "pipe2 works" probe flag. Not in the iOS build since (A.5) |
 
 **thread.c**
 
@@ -1980,6 +1981,8 @@ Builds for the harness have three more in `unix_process.c`, for the call that on
 - `user_mutex`, with `user_lock_thread` and `user_lock_rec`;
 - `surfaces_lock` of `dce.c`, and `session_lock`;
 - `virtual_monitor`, which is a constant now.
+
+`have_pipe2` of A.2 left the iOS build of `ntdll.so` with `pipe2` itself, which iOS has only since version 27 ([runtime-ios.md](runtime-ios.md) section 2).
 
 **Changed since the readers' tables.** The fork has made the change that these rows of A.1 to A.4 ask for, so the list of section 3.3 has the variables as shared:
 

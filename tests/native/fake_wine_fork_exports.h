@@ -36,8 +36,9 @@ int fake_fork_server_qos(void);
 // guest thread through the bridge's mark_thread, as every thread of the fork does.
 int fake_fork_guest_qos(void);
 
-// How often the host called the fake's launch.
+// How often the host called the fake's launch, and its stop.
 int fake_fork_launches(void);
+int fake_fork_stops(void);
 
 // Plays a process that the host did not launch, with the handle FAKE_FORK_OTHER_PROCESS, on a
 // thread of its own: it reports its start and its end, with the exit code
@@ -64,6 +65,9 @@ int fake_fork_pool_copy(pp_wine_jit_region_t *regions, uint32_t capacity);
 // What the session named of the runtime's folders: "layout=<n> pe=<folder> unix=<folder>
 // nls=<folder>", with - for a folder that was not given.
 const char *fake_fork_session_report(void);
+
+// The working folder that the last launch named, or - for none.
+const char *fake_fork_launch_report(void);
 
 // What the session's environment held of USER: "count=<number of USER entries> value=<the last>",
 // with - for no value.
@@ -124,5 +128,41 @@ int fake_fork_input_gamepad(uint32_t slot, pp_wine_gamepad_t *gamepad);
 
 // Calls the bridge's take_steam_token, and returns its status.
 int fake_fork_take_steam_token(char *buffer, uint32_t capacity, uint32_t *size);
+
+// What the session said of the title's programs: "install=<folder> blocked=<paths>
+// helpers=<paths> shares=<the title's>/<any other's>/<a helper's>", each path followed by a
+// semicolon, with - for a folder or a list that was not given.
+const char *fake_fork_policy_report(void);
+
+// The kind that the launch gave its program, a WINE_PANEPORT_PROGRAM_ value.
+int fake_fork_launch_kind(void);
+
+// In the modes of a launcher, on the calling thread. The first registers a process that parent
+// starts, with its role, and returns the status of the bridge's register_process. The next two
+// report the start and the end of a process, and return 1, or 0 for a report that the fork never
+// makes: about a process that the fake does not know, or the end of one that ended already. The
+// last has the server report the process as left behind at the session's end, whatever the handle
+// is.
+int fake_fork_register_process(uint64_t parent, uint32_t role, uint64_t *process);
+int fake_fork_start_process(uint64_t process);
+int fake_fork_end_process(uint64_t process, uint32_t exit_code);
+int fake_fork_leave_process(uint64_t process);
+
+// In the modes of a launcher: waits up to a minute until the launched process has reported its end;
+// 1 when it has, else 0.
+int fake_fork_launched_ended(void);
+
+// In the modes of a launcher: ends the session by itself, as the fork's server does once no process
+// is left that keeps it, and returns 1.
+int fake_fork_end_session(void);
+
+// In the modes of a launcher: writes into the copy of the launched process's output that stayed
+// open, or closes it, and returns 1, or 0 when there is none.
+int fake_fork_write_output(const char *text);
+int fake_fork_close_output(void);
+
+// What the bridge's register_process returned when the fake's stop asked for a process in the mode
+// late_process, or 1 while the stop has not run.
+int fake_fork_late_process_status(void);
 
 #endif // PANEPORT_TESTS_FAKE_WINE_FORK_EXPORTS_H

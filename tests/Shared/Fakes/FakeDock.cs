@@ -19,10 +19,6 @@ internal sealed class FakeDock : IDockClientPreparer, IDockLibraryDrive, IDockSt
     public const string Build = "build-1";
     public const string Package = "client.zip";
 
-    // The kind of a made-up event of the tests: with the seam below, a process with this address belongs
-    // to the title.
-    public const ulong TitleAddress = 0x7171;
-
     private static readonly byte[] s_package = Encoding.ASCII.GetBytes(new string('p', 3 * 1024 * 1024));
 
     private readonly string _root;
@@ -44,7 +40,6 @@ internal sealed class FakeDock : IDockClientPreparer, IDockLibraryDrive, IDockSt
             Handoff = this,
             Tokens = this,
             HostFolder = hostFolder,
-            IsTitleProcess = hostEvent => hostEvent.Address == TitleAddress,
         };
     }
 

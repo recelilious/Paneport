@@ -68,6 +68,8 @@ extern char **environ;
 typedef struct options_t {
     const char *case_path;
     const char *programs;
+    // The folder of the i686 build, which a case with "architecture" as "x86" needs.
+    const char *programs_x86;
     const char *expected;
     const char *prefix;
     const char *loader;
@@ -92,7 +94,8 @@ typedef struct options_t {
 static int usage(void) {
     (void)fprintf(stderr, "usage: paneport_harness --case <file> --programs <folder> --expected "
                           "<folder> --prefix <folder> --loader <file> --logs <folder> "
-                          "[--mode single|pool|multi] [--template <folder>] "
+                          "[--programs-x86 <folder>] [--mode single|pool|multi] "
+                          "[--template <folder>] "
                           "[--address-map small|small-unbounded]\n");
     return 2;
 }
@@ -104,6 +107,9 @@ static const char **option_slot(options_t *options, const char *name) {
     }
     if (strcmp(name, "--programs") == 0) {
         return &options->programs;
+    }
+    if (strcmp(name, "--programs-x86") == 0) {
+        return &options->programs_x86;
     }
     if (strcmp(name, "--expected") == 0) {
         return &options->expected;
@@ -243,11 +249,11 @@ static void add_reason(char *reasons, const char *reason) {
 
 // Copies a program of the programs folder into the folder of the prefix. Says which one, in
 // error, when it cannot.
-static bool stage_file(const options_t *options, const char *folder, const char *name,
-                       const char *role, char *error) {
+static bool stage_file(const char *programs, const char *folder, const char *name, const char *role,
+                       char *error) {
     char source[PATH_MAX];
     char target[PATH_MAX];
-    if (!join(source, sizeof source, options->programs, name) ||
+    if (!join(source, sizeof source, programs, name) ||
         !join(target, sizeof target, folder, name)) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
         return false;
@@ -265,6 +271,13 @@ static bool stage_file(const options_t *options, const char *folder, const char 
 static bool stage_program(const options_t *options, const pp_case_t *test, char *folder,
                           size_t folder_size, char *error) {
     char drive[PATH_MAX];
+    const char *programs =
+        test->architecture == PP_CASE_X86 ? options->programs_x86 : options->programs;
+    if (programs == NULL) {
+        (void)snprintf(error, PP_HARNESS_ERROR_SIZE,
+                       "the case runs a 32-bit program, which needs --programs-x86");
+        return false;
+    }
     if (!join(drive, sizeof drive, options->prefix, "drive_c") ||
         !join(folder, folder_size, drive, "paneport-tests")) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
@@ -281,16 +294,16 @@ static bool stage_program(const options_t *options, const pp_case_t *test, char 
                        test->program);
         return false;
     }
-    if (!stage_file(options, folder, test->program, "", error)) {
+    if (!stage_file(programs, folder, test->program, "", error)) {
         return false;
     }
     for (size_t index = 0; index < test->companion_count; index++) {
-        if (!stage_file(options, folder, test->companions[index], "the companion ", error)) {
+        if (!stage_file(programs, folder, test->companions[index], "the companion ", error)) {
             return false;
         }
     }
     if (test->second_process.program != NULL) {
-        return stage_file(options, folder, test->second_process.program, "the second program ",
+        return stage_file(programs, folder, test->second_process.program, "the second program ",
                           error);
     }
     return true;
@@ -371,10 +384,10 @@ static void judge_multi(const pp_case_t *test, const pp_expected_t *expected,
     compare_output(test, expected, run, reasons);
     if (run->timed_out || !run->exited) {
         add_reason(reasons, run->message);
-    } else if (run->exit_code != test->exit_code) {
+    } else if ((uint32_t)run->exit_code != test->exit_code) {
         char reason[96];
-        (void)snprintf(reason, sizeof reason, "exited with %d, not %d", run->exit_code,
-                       test->exit_code);
+        (void)snprintf(reason, sizeof reason, "exited with %d, not %u", run->exit_code,
+                       (unsigned)test->exit_code);
         add_reason(reasons, reason);
     }
     report_streams(test, run, reasons);
@@ -436,13 +449,7 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
         add_list(reasons, "the harness child found: ", result->failures, result->failure_count,
                  tail);
     }
-    if (test->trap_expected_count > 0U) {
-        char trap_reason[PP_HARNESS_REASONS_SIZE];
-        if (!pp_run_result_trap_matches(result, test->trap_expected, test->trap_expected_count,
-                                        trap_reason, sizeof trap_reason)) {
-            add_reason(reasons, trap_reason);
-        }
-    } else if (result->trap_count > 0U) {
+    if (result->trap_count > 0U) {
         char head[64];
         (void)snprintf(head, sizeof head,
                        "the trap refused %u call%s: ", (unsigned)result->trap_count,
@@ -450,8 +457,7 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
         add_list(reasons, head, result->traps, result->trap_lines,
                  result->trap_count > result->trap_lines ? "; and more" : "");
     }
-    // A refused call explains the child's exit with 1, an expected one too: the child exits with 1
-    // whenever the trap refused a call (single_child.c), and the trap's part has judged it above.
+    // A refused call explains the child's exit with 1 as well (single_child.c).
     const bool explained = (result->failure_count + result->trap_count) > 0U;
     if (child->exited && child->exit_code != 0 && !explained) {
         (void)snprintf(reason, sizeof reason, "the harness child exited with %d", child->exit_code);
@@ -656,8 +662,8 @@ static int skip(const options_t *options, const char *name, const pp_case_t *tes
     } else if (pp_case_needs_session(test)) {
         (void)snprintf(summary, sizeof summary,
                        "SKIP %s: it has a display, a memory stub, program_folder, audio, input, "
-                       "steam_token or a second process, which needs a session of single or pool "
-                       "mode\n",
+                       "steam_token, a second process or taken addresses, which needs a session "
+                       "of single or pool mode\n",
                        name);
     } else {
         (void)snprintf(summary, sizeof summary,
@@ -996,7 +1002,7 @@ static int run_case(const options_t *options, const char *name, bool single) {
     }
     pp_expected_t expected;
     memset(&expected, 0, sizeof expected);
-    if (test.kind == PP_CASE_PROGRAM) {
+    if (test.kind == PP_CASE_PROGRAM && test.taken == PP_CASE_TAKEN_NONE) {
         char expected_path[PATH_MAX];
         if (!join(expected_path, sizeof expected_path, options->expected, test.expected) ||
             !pp_expected_read(expected_path, &expected, error, sizeof error)) {

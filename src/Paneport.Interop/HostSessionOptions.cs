@@ -29,4 +29,27 @@ public sealed record HostSessionOptions
     /// cache, so <see cref="Environment"/> cannot.
     /// </summary>
     public string? ShaderCacheFolder { get; init; }
+
+    /// <summary>
+    /// Gets the folder of the title's files as an absolute Windows path with backslashes: <c>D:\</c> for
+    /// a title whose folder is the launch's <see cref="HostProcessOptions.ProgramFolder"/>, or null, the
+    /// default, for none. <see cref="BlockedPrograms"/> and <see cref="HelperPrograms"/> need it.
+    /// </summary>
+    public string? InstallFolder { get; init; }
+
+    /// <summary>
+    /// Gets the programs that the session refuses to start, as paths relative to
+    /// <see cref="InstallFolder"/>, with backslashes or forward slashes, which the runtime compares
+    /// without case. A path is not empty and holds no NUL character, and the block is at most 32 KiB in
+    /// UTF-8, which the host checks. The list never names a program that performs a license or DRM check
+    /// (C-0005 section 2). The default is empty.
+    /// </summary>
+    public IReadOnlyList<string> BlockedPrograms { get; init; } = [];
+
+    /// <summary>
+    /// Gets the programs that run as helpers, such as the installer of a runtime, in the form of
+    /// <see cref="BlockedPrograms"/>. When only helpers are left, the session begins to end. The
+    /// launched program is never a helper. The default is empty.
+    /// </summary>
+    public IReadOnlyList<string> HelperPrograms { get; init; } = [];
 }

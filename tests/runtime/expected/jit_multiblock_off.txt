@@ -15,4 +15,6 @@
 = jit: suspend-context: a thread looping in generated code, suspended 200 times, shows its Rip and registers and leaves through a new Rip: pass
 = jit: reserve-commit: skipped
 = jit: near-alloc: skipped
+= jit: syscall-write: skipped
+= jit: apc-write: skipped
 = result: pass

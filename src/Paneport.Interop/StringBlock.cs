@@ -38,25 +38,12 @@ internal static class StringBlock
     }
 
     // The arguments block of pp_process_config_t; null for an empty list.
-    internal static byte[]? Arguments(IReadOnlyList<string> arguments)
-    {
-        ArgumentNullException.ThrowIfNull(arguments);
-        if (arguments.Count == 0)
-        {
-            return null;
-        }
+    internal static byte[]? Arguments(IReadOnlyList<string> arguments) =>
+        Strings(arguments, "An argument is not empty: the host's block format cannot carry an empty one.", nameof(arguments));
 
-        foreach (var argument in arguments)
-        {
-            RequireNoNul(argument, nameof(arguments));
-            if (argument.Length == 0)
-            {
-                throw new ArgumentException("An argument is not empty: the host's block format cannot carry an empty one.", nameof(arguments));
-            }
-        }
-
-        return Build(arguments);
-    }
+    // One of the two blocks of programs of pp_session_config_t; null for an empty list.
+    internal static byte[]? Programs(IReadOnlyList<string> programs, string parameter) =>
+        Strings(programs, "A program's path is not empty: an empty string ends the host's block.", parameter);
 
     // Refuses null and an embedded NUL, which would cut the string short in the host.
     internal static void RequireNoNul(string? value, string parameter)
@@ -66,6 +53,26 @@ internal static class StringBlock
         {
             throw new ArgumentException("A string holds no NUL character.", parameter);
         }
+    }
+
+    private static byte[]? Strings(IReadOnlyList<string> strings, string emptyMessage, string parameter)
+    {
+        ArgumentNullException.ThrowIfNull(strings, parameter);
+        if (strings.Count == 0)
+        {
+            return null;
+        }
+
+        foreach (var text in strings)
+        {
+            RequireNoNul(text, parameter);
+            if (text.Length == 0)
+            {
+                throw new ArgumentException(emptyMessage, parameter);
+            }
+        }
+
+        return Build(strings);
     }
 
     private static bool IsName(string? name)

@@ -1,0 +1,207 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// S8.1.4: the events of a run of single mode and the judgment of what they say of the session's
+// processes. Each fault below is one change to a run that passes.
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "event_log.h"
+#include "paneport/session.h"
+#include "pp_check.h"
+
+// The launched program and its two children, the second of which the first started.
+#define PP_PROGRAM 1U
+#define PP_CHILD 2U
+#define PP_GRANDCHILD 3U
+
+static pp_event_t event_of(uint32_t kind, uint64_t process, uint64_t parent) {
+    return (pp_event_t){
+        .struct_size = (uint32_t)sizeof(pp_event_t),
+        .kind = kind,
+        .handle = process,
+        .parent = parent,
+    };
+}
+
+// A run in which the program ends before its children, with a line after its end.
+static const struct {
+    uint32_t kind;
+    uint64_t process;
+    uint64_t parent;
+} k_run[] = {
+    {PP_EVENT_PROCESS_STARTED, PP_PROGRAM, 0U},
+    {PP_EVENT_PROCESS_STARTED, PP_CHILD, PP_PROGRAM},
+    {PP_EVENT_PROCESS_STARTED, PP_GRANDCHILD, PP_CHILD},
+    {PP_EVENT_PROCESS_EXITED, PP_PROGRAM, 0U},
+    {PP_EVENT_PROCESS_EXITED, PP_CHILD, PP_PROGRAM},
+    {PP_EVENT_PROCESS_EXITED, PP_GRANDCHILD, PP_CHILD},
+    {PP_EVENT_SESSION_ENDED, 0U, 0U},
+};
+enum { PP_RUN_EVENTS = 7, PP_RUN_PROGRAM_END = 3 };
+
+static const pp_case_children_t k_children = {
+    .ended = 2U,
+    .has_started = true,
+    .started = 2U,
+    .outlives_program = true,
+};
+
+// Fills a log with the run above.
+static void fill(pp_event_log_t *log) {
+    PP_CHECK(pp_event_log_init(log, 2U));
+    for (size_t index = 0U; index < PP_RUN_EVENTS; index++) {
+        const pp_event_t event =
+            event_of(k_run[index].kind, k_run[index].process, k_run[index].parent);
+        pp_event_log_add(log, &event);
+        if (index == PP_RUN_PROGRAM_END) {
+            pp_event_log_note_line(log);
+        }
+    }
+}
+
+// Judges a log, frees it, and checks the reason: a part of it, or NULL for a run that passes.
+static void judged(pp_event_log_t *log, const pp_case_children_t *children, const char *part) {
+    char reason[256] = "";
+    const bool passed = pp_event_log_judge(log, PP_PROGRAM, children, reason, sizeof reason);
+    pp_event_log_free(log);
+    if (part == NULL) {
+        if (!passed) {
+            (void)fprintf(stderr, "the run was refused: %s\n", reason);
+        }
+        PP_CHECK(passed);
+        return;
+    }
+    PP_CHECK(!passed);
+    if (strstr(reason, part) == NULL) {
+        (void)fprintf(stderr, "the reason \"%s\" does not hold \"%s\"\n", reason, part);
+        PP_CHECK(false);
+    }
+}
+
+static void whole_run_passes(void) {
+    pp_event_log_t log;
+    fill(&log);
+    pp_event_t found;
+    PP_CHECK(pp_event_log_find(&log, PP_EVENT_PROCESS_EXITED, PP_GRANDCHILD, &found));
+    PP_CHECK_EQUAL(found.parent, PP_CHILD);
+    PP_CHECK(pp_event_log_find(&log, PP_EVENT_SESSION_ENDED, 0U, &found));
+    PP_CHECK(!pp_event_log_find(&log, PP_EVENT_PROCESS_EXITED, 9U, &found));
+    judged(&log, &k_children, NULL);
+
+    // A child that was ended before its start was reported, in a case that does not count starts.
+    fill(&log);
+    log.events[2].kind = 1U;
+    const pp_case_children_t uncounted = {.ended = 2U};
+    judged(&log, &uncounted, NULL);
+}
+
+static void run_without_children(void) {
+    const pp_case_children_t none = {.ended = 0U};
+    pp_event_log_t log;
+    PP_CHECK(pp_event_log_init(&log, 0U));
+    pp_event_t event = event_of(PP_EVENT_PROCESS_STARTED, PP_PROGRAM, 0U);
+    pp_event_log_add(&log, &event);
+    event.kind = PP_EVENT_PROCESS_EXITED;
+    pp_event_log_add(&log, &event);
+    judged(&log, &none, NULL);
+    // A case that says nothing of children has none.
+    fill(&log);
+    judged(&log, &none, "2 children ended, and the case expects 0");
+    // An event that finds no room.
+    PP_CHECK(pp_event_log_init(&log, 0U));
+    for (unsigned count = 0U; count <= PP_EVENT_LOG_SPARE; count++) {
+        const pp_event_t other = event_of(1U, 0U, 0U);
+        pp_event_log_add(&log, &other);
+    }
+    judged(&log, &none, "more than 16 events");
+}
+
+static void wrong_processes_refused(void) {
+    static const struct {
+        size_t index;
+        uint32_t kind;
+        uint64_t process;
+        uint64_t parent;
+        const char *part;
+    } changes[] = {
+        {0U, PP_EVENT_PROCESS_STARTED, PP_PROGRAM, 4U, "launched program names the parent 4"},
+        {1U, PP_EVENT_PROCESS_STARTED, PP_CHILD, 0U, "process 2 names no parent"},
+        {1U, PP_EVENT_PROCESS_STARTED, PP_CHILD, PP_GRANDCHILD, "parent 3, which had not started"},
+        {2U, PP_EVENT_PROCESS_STARTED, PP_CHILD, PP_PROGRAM, "process 2 started twice"},
+        {4U, PP_EVENT_PROCESS_EXITED, PP_CHILD, PP_GRANDCHILD, "at its start and 3 at its end"},
+        {5U, PP_EVENT_PROCESS_EXITED, PP_CHILD, PP_PROGRAM, "process 2 ended twice"},
+        {5U, PP_EVENT_PROCESS_STARTED, PP_CHILD, PP_PROGRAM, "process 2 started twice"},
+        {5U, PP_EVENT_PROCESS_EXITED, 4U, 4U, "parent 4, which had not started"},
+        {5U, 1U, 0U, 0U, "the session ended without the end of process 3"},
+    };
+    for (size_t index = 0U; index < sizeof changes / sizeof changes[0]; index++) {
+        pp_event_log_t log;
+        fill(&log);
+        log.events[changes[index].index] =
+            event_of(changes[index].kind, changes[index].process, changes[index].parent);
+        judged(&log, &k_children, changes[index].part);
+    }
+    // A child that starts after its end.
+    pp_event_log_t log;
+    fill(&log);
+    log.events[1] = event_of(PP_EVENT_PROCESS_EXITED, PP_CHILD, PP_PROGRAM);
+    log.events[2] = event_of(PP_EVENT_PROCESS_STARTED, PP_CHILD, PP_PROGRAM);
+    judged(&log, &k_children, "process 2 started after its end");
+}
+
+static void wrong_session_end_refused(void) {
+    pp_event_log_t log;
+    fill(&log);
+    log.events[6].left_behind = 1U;
+    judged(&log, &k_children, "left 1 processes behind");
+    fill(&log);
+    const pp_event_t end = event_of(PP_EVENT_SESSION_ENDED, 0U, 0U);
+    pp_event_log_add(&log, &end);
+    judged(&log, &k_children, "the session ended twice");
+    fill(&log);
+    log.events[6] = log.events[5];
+    log.events[5] = end;
+    judged(&log, &k_children, "the session ended without the end of process 3");
+    fill(&log);
+    const pp_event_t late = event_of(PP_EVENT_PROCESS_STARTED, 4U, PP_CHILD);
+    pp_event_log_add(&log, &late);
+    judged(&log, &k_children, "process 4 arrived after the session's end");
+}
+
+static void wrong_counts_refused(void) {
+    pp_event_log_t log;
+    pp_case_children_t children = k_children;
+    children.ended = 3U;
+    fill(&log);
+    judged(&log, &children, "2 children ended, and the case expects 3");
+    children = k_children;
+    children.started = 1U;
+    fill(&log);
+    judged(&log, &children, "2 children reported their start, and the case expects 1");
+    // The program's own end comes last, as it does when it waits for the end of its output.
+    fill(&log);
+    const pp_event_t program_end = log.events[PP_RUN_PROGRAM_END];
+    memmove(&log.events[3], &log.events[4], 2U * sizeof log.events[0]);
+    log.events[5] = program_end;
+    judged(&log, &k_children, "no child ended after the launched program's");
+    // The last line came before the program's end.
+    fill(&log);
+    log.count_at_last_line = PP_RUN_PROGRAM_END;
+    judged(&log, &k_children, "no line of the program's output arrived after");
+}
+
+int main(int argc, char **argv) {
+    static const pp_test_case_t cases[] = {
+        {"whole_run_passes", whole_run_passes},
+        {"run_without_children", run_without_children},
+        {"wrong_processes_refused", wrong_processes_refused},
+        {"wrong_session_end_refused", wrong_session_end_refused},
+        {"wrong_counts_refused", wrong_counts_refused},
+    };
+    return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
+}

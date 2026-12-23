@@ -1,0 +1,6 @@
+= session: argument 1: --session
+= session: working directory: D:\windows\system32
+= session: environment: LANG=en_US.UTF-8
+= session: environment: LC_ALL=en_US.UTF-8
+= session: environment: WINEDLLOVERRIDES=xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b
+= result: pass

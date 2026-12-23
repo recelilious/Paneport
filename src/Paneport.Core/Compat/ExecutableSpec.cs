@@ -9,7 +9,8 @@ namespace Paneport.Core.Compat;
 /// <remarks>
 /// Paths are relative to the install folder and use forward slashes. A layer replaces the whole
 /// object, never single members, because the working directory and the arguments belong to the
-/// program they were set for.
+/// program they were set for. A device entry that sets neither, for a build that the bundled entry
+/// lists, names that same program, so both still apply (<see cref="CompatPrecedence"/>).
 /// </remarks>
 public sealed record ExecutableSpec
 {

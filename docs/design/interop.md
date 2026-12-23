@@ -54,7 +54,7 @@ Every binding imports one name, `NativeHost.LibraryName`, which is `@rpath/panep
 | `NativeHost.GetJitStatus()` | `pp_jit_get_state`, which version 1.3 added, as the record `HostJitStatus` with the enums `HostJitState` and `HostJitFailure` ([jit.md](jit.md) section 8) | Any |
 | `NativeHost.SetJitEnablerOpened(bool)`, `NativeHost.NoteJitForeground()`, `NativeHost.RequestJitPool(uint)` | `pp_jit_set_enabler_opened`, `pp_jit_note_foreground` and `pp_jit_request_pool` of version 1.3; `HostJit` holds the event kind, the pool sizes and the timeouts | Main |
 | `HostSession.Start(options)`, `HostSession.Stop()` | `pp_session_start` and `pp_session_stop` of version 1.4, with the record `HostSessionOptions` and the enum `HostArchitecture` | Main; a stop can block for 30 s or more |
-| `HostSession.Launch(options)` | `pp_process_launch` of version 1.4, with the record `HostProcessOptions` | Any but the UI thread, because it can block for up to 120 s |
+| `HostSession.Launch(options)` | `pp_process_launch` of version 1.4, with the record `HostProcessOptions`, whose `WorkingFolder` is the member of version 1.22 | Any but the UI thread, because it can block for up to 120 s |
 | `HostSession.GetState(process)`, `HostSession.Terminate(process, exitCode)` | `pp_process_get_state` and `pp_process_terminate` of version 1.4, the first as the record `HostProcessStatus` with the enum `HostProcessState` | Any |
 | `HostDisplay.Attach(layer, size)`, `HostDisplay.Resize(size)`, `HostDisplay.Detach()`, `HostDisplay.DriverLoaded()` | `pp_display_attach`, `pp_display_resize` and `pp_display_detach` of version 1.8 and `pp_display_driver_loaded` of version 1.15, with the record `HostDisplaySize` and the status `HostStatus.NoDisplay` ([native-host.md](native-host.md) section 7.1) | Main |
 | `HostAudio.SetActive(active)` | `pp_audio_set_active` of version 1.13 ([audio.md](audio.md) section 6) | Main |
@@ -120,6 +120,7 @@ C-0005 section 5 asks that every struct's size and member offsets match between 
 - **L5** did this: the binding of the scan for writable and executable mappings, `HostTestExports.ScanRegions()` for `pp_test_scan_regions` [any], with `NativeRegionScan` and `NativeRegionRange` in `ManagedLayouts` and the public `HostRegionScan` and `HostRegionRange`, which Interop keeps free of `Paneport.Core`: the device test flavor adapts them to its scanner. It keeps the first 16 findings; the finding count is the true one. `RegionScanBindingTests` covers it.
 - **M6.1** did this: the bindings of version 1.16, `HostInput.Submit` with `HostInputEvent`, `HostInputKind` and `HostTouchPhase`, `NativeInputEvent` in `ManagedLayouts`, and the three test exports of the input group; `InputBindingTests` runs them against the library.
 - **S8.2.4** did this: the bindings of version 1.21, `HostSteam.SetToken` and `HostSteam.ClearToken`, and the two test exports of the Steam group. No struct crosses, so `ManagedLayouts` stays as it is; `SteamBindingTests` runs them against the library.
+- **S6.5.4** did this: `HostProcessOptions.WorkingFolder` for the member `working_folder` of version 1.22, which `NativeProcessConfig` and `ManagedLayouts` hold.
 - **Later groups** add their bindings here with their functions, their structs with their measurements in `ManagedLayouts`, and their event kinds.
 
 ## 10. Sources

@@ -1,0 +1,1 @@
+{"program": "proc_end.exe", "arguments": ["start_sweep", "52"], "modes": ["single", "pool"], "children": {"ended": 56}, "timeout_seconds": 300, "exit_code": 0, "expected": "kill_at_start.txt"}

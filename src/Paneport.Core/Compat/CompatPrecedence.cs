@@ -24,6 +24,11 @@ namespace Paneport.Core.Compat;
 /// the merge, which takes checked entries as <see cref="CompatDatabase"/> passes them.
 /// </para>
 /// <para>
+/// The device entry of an imported title names the program that the user chose and nothing else. While a
+/// local title runs a reviewed build, such an entry says only where the program lies, so the reviewed
+/// arguments and working directory still apply to it. A device entry that sets either is taken as it is.
+/// </para>
+/// <para>
 /// The device layer never states the launch path: <c>launch</c> follows from the merged
 /// <c>drm</c> (<see cref="LaunchRule"/>), and the bundled entry's members win. From the device
 /// layer's <c>ceg</c> the merge takes <c>unknown</c>, and for a local title also the user's
@@ -69,7 +74,7 @@ public static class CompatPrecedence
         var reviewed = UseOfReviewedClassification(id, bundled, device);
         var drm = MergeDrm(
             id.Source, reviewed == ReviewedClassificationUse.Used ? bundled?.Drm : null, device);
-        var executable = device?.Executable ?? bundled?.Executable;
+        var executable = MergeExecutable(id, bundled, device);
         var launch = LaunchRule.Decide(id.Source, drm);
         return new EffectiveTitleSettings
         {
@@ -122,10 +127,73 @@ public static class CompatPrecedence
             return reviewedProgram ? ReviewedClassificationUse.Used : ReviewedClassificationUse.OtherProgram;
         }
 
-        var reviewedBuild = device?.Id.ExeSha256 is { Count: > 0 } builds
-            && bundled.Id.ExeSha256 is { } reviewed
-            && builds.All(reviewed.Contains);
-        return reviewedBuild ? ReviewedClassificationUse.Used : ReviewedClassificationUse.UnreviewedBuild;
+        return RunsReviewedBuild(bundled, device)
+            ? ReviewedClassificationUse.Used
+            : ReviewedClassificationUse.UnreviewedBuild;
+    }
+
+    // Whether the device runs a build of a local title that the bundled entry was reviewed for.
+    private static bool RunsReviewedBuild(TitleEntry bundled, TitleEntry? device) =>
+        device?.Id.ExeSha256 is { Count: > 0 } builds
+        && bundled.Id.ExeSha256 is { } reviewed
+        && builds.All(reviewed.Contains);
+
+    // The program that the title starts. The device layer's replaces the bundled entry's as a whole,
+    // except that the entry of an imported title, which names the program alone, keeps the reviewed
+    // arguments and working directory while its build is a reviewed one.
+    private static ExecutableSpec? MergeExecutable(TitleId id, TitleEntry? bundled, TitleEntry? device)
+    {
+        if (device?.Executable is not { } own)
+        {
+            return bundled?.Executable;
+        }
+
+        if (id.Source != TitleSource.Local
+            || bundled?.Executable is not { Path: { } reviewedPath } reviewed
+            || own is not { Path: { } path, WorkingDirectory: null, Arguments: null }
+            || !RunsReviewedBuild(bundled, device))
+        {
+            return own;
+        }
+
+        return own with
+        {
+            Arguments = reviewed.Arguments,
+            WorkingDirectory = reviewed.WorkingDirectory is { } directory
+                ? DirectoryAt(path, reviewedPath, directory)
+                : null,
+        };
+    }
+
+    // Where a reviewed working directory lies on a device whose install folder may be another one than the
+    // reviewed entry's, because the user imported the folder around it or one inside it: for the reviewed
+    // program bin/game.exe, that is Orchard/bin/game.exe or game.exe on the device. Null, the program's
+    // folder, when the two paths do not say so, or when the directory lies outside what was imported.
+    private static string? DirectoryAt(string path, string reviewedPath, string directory)
+    {
+        if (path == reviewedPath)
+        {
+            return directory;
+        }
+
+        if (path.EndsWith("/" + reviewedPath, StringComparison.Ordinal))
+        {
+            var around = path[..^(reviewedPath.Length + 1)];
+            return directory == "." ? around : around + "/" + directory;
+        }
+
+        if (reviewedPath.EndsWith("/" + path, StringComparison.Ordinal))
+        {
+            var outer = reviewedPath[..^path.Length];
+            if (directory + "/" == outer)
+            {
+                return ".";
+            }
+
+            return directory.StartsWith(outer, StringComparison.Ordinal) ? directory[outer.Length..] : null;
+        }
+
+        return null;
     }
 
     // The device layer's ceg counts only as unknown, or, for a local title whose device entry lists

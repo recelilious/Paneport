@@ -39,6 +39,11 @@
       "note": "The Unix side of Wine's opengl32, which wined3d imports (L4 step 8, docs/design/runtime-ios.md section 2)."
     },
     {
+      "name": "wine_crypt32.framework",
+      "required": true,
+      "note": "The Unix side of Wine's crypt32, without which the module does not load (L6, docs/design/runtime-ios.md section 2)."
+    },
+    {
       "name": "wine_winemetal.framework",
       "required": true,
       "note": "The Unix side of DXMT (docs/design/graphics-dxmt.md)."
@@ -68,6 +73,7 @@
         "wineios.drv",
         "ucrtbase.dll",
         "libarm64ecfex.dll",
+        "libwow64fex.dll",
         "d3d10core.dll",
         "d3d11.dll",
         "dxgi.dll",
@@ -78,8 +84,15 @@
     {
       "path": "wine/i386-windows",
       "machines": ["0x014C"],
-      "required": false,
-      "requiredModules": []
+      "required": true,
+      "requiredModules": [
+        "ntdll.dll",
+        "kernel32.dll",
+        "kernelbase.dll",
+        "win32u.dll",
+        "ws2_32.dll",
+        "ucrtbase.dll"
+      ]
     }
   ],
   "requiredFiles": [
@@ -91,7 +104,7 @@
   "testPrograms": {
     "folder": "test-programs",
     "sums": "SHA256SUMS",
-    "machines": ["0x8664"],
+    "machines": ["0x8664", "0x014C"],
     "names": [
       "checksum.exe",
       "console.exe",
@@ -99,13 +112,26 @@
       "d3d11_triangle.exe",
       "file_io.exe",
       "input.exe",
+      "jit.exe",
       "pool.exe",
       "seh.exe",
       "shared_data.exe",
       "smoke.exe",
       "threads.exe",
       "tone.exe",
-      "window.exe"
+      "vectored.exe",
+      "window.exe",
+      "x86_checksum.exe",
+      "x86_controls.exe",
+      "x86_cpu_features.exe",
+      "x86_file_io.exe",
+      "x86_jit.exe",
+      "x86_loader_report.exe",
+      "x86_loader_report_fixed.exe",
+      "x86_pool.exe",
+      "x86_threads.exe",
+      "x86_vectored.exe",
+      "x86_window.exe"
     ]
   },
   "prefixTemplate": {
@@ -132,9 +158,14 @@
     "marker": {
       "file": "paneport-template.json",
       "versionFile": "eng/template-version.txt",
-      "replaceOnUpdate": ["drive_c/windows/"]
+      "replaceOnUpdate": ["drive_c/windows/", "drive_c/Program Files (x86)/"],
+      "registry": [
+        { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" },
+        { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" },
+        { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
+      ]
     },
-    "note": "The template's fixed user name is paneport, which eng/mac/make-template-prefix.sh sets through USER, and its computer name is PANEPORT (S4.4.6). forbiddenStrings holds names that must not appear in any text of the template; the template step adds the values of the machine that made it, such as its host name, through --forbid-file. marker is the version marker of docs/design/runtime-ios.md section 7: its version is the integer in versionFile."
+    "note": "The template's fixed user name is paneport, which eng/mac/make-template-prefix.sh sets through USER, and its computer name is PANEPORT (S4.4.6). forbiddenStrings holds names that must not appear in any text of the template; the template step adds the values of the machine that made it, such as its host name, through --forbid-file. marker is the version marker of docs/design/runtime-ios.md section 7: its version is the integer in versionFile, and an update of an installed prefix replaces the folders of replaceOnUpdate and adds the keys of registry."
   },
   "excludedNote": "The names that C-0009 section 4 keeps out of the app. tools/ScanPackage.cs holds the same names in its class Exclusions, which scans the .ipa; keep the two lists the same. A pattern without a slash matches a file or folder name, and unlessWineBuiltin lets Wine's own build of a module pass.",
   "excluded": [

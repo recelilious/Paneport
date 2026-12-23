@@ -1,12 +1,17 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// The byte emitter of the jit checks: x86-64 instructions and unwind data written one byte at a
-// time into memory that a check generates code in. Every encoding is our own reading of the
-// instruction formats in the Intel SDM volume 2 and the AMD64 manual volume 3 (prefixes, REX,
-// ModRM, SIB, displacements and immediates), and the unwind data follows the UNWIND_INFO and
-// UNWIND_CODE formats of Microsoft Learn's "x64 exception handling". Only the x86-64 build has
-// it: the jit checks have no i686 version before M7.3, and nothing calls the emitter there.
+// The byte emitter of the jit checks: instructions and unwind data written one byte at a time into
+// memory that a check generates code in, x86-64 code in an x86-64 program and 32-bit x86 code in an
+// i686 one. Every encoding is our own reading of the instruction formats in the Intel SDM volume 2
+// and the AMD64 manual volume 3 (prefixes, REX, ModRM, SIB, displacements and immediates), and the
+// unwind data follows the UNWIND_INFO and UNWIND_CODE formats of Microsoft Learn's "x64 exception
+// handling".
+//
+// Most encodings are those of both targets. They differ in the REX prefix, which exists only in
+// x86-64: with it an instruction gets a 64-bit operand or one of the registers R8 to R15. A
+// function whose name says "reg" or "mem" instead of a size works on an operand of the program's
+// width, 64 bits in x86-64 and 32 bits in i686.
 
 #ifndef PP_JIT_EMIT_H
 #define PP_JIT_EMIT_H
@@ -19,9 +24,8 @@
 #include <stdint.h>
 // NOLINTEND(readability-duplicate-include)
 
-#ifdef __x86_64__
-
-// The general registers by their encoding numbers, the numbers that the unwind codes use too.
+// The general registers by their encoding numbers, the numbers that the unwind codes use too. In an
+// i686 program, which has the first eight, the names mean EAX to EDI.
 enum pp_jit_register {
     PP_JIT_RAX = 0,
     PP_JIT_RCX = 1,
@@ -72,12 +76,12 @@ uint8_t *pp_jit_address(const struct pp_jit_emitter *emitter, size_t offset);
 // Fills the bytes up to offset with int3 (CC), so that a stray jump into a gap traps.
 void pp_jit_pad_to(struct pp_jit_emitter *emitter, size_t offset);
 
-// mov r32, imm32 and mov r64, imm64. Each returns the offset of its immediate, which a check
-// patches later.
+// mov r32, imm32, and mov reg, imm with an immediate of the program's width. Each returns the
+// offset of its immediate, which a check patches later.
 size_t pp_jit_mov_r32_imm32(struct pp_jit_emitter *emitter, enum pp_jit_register reg,
                             uint32_t value);
-size_t pp_jit_mov_r64_imm64(struct pp_jit_emitter *emitter, enum pp_jit_register reg,
-                            uint64_t value);
+size_t pp_jit_mov_reg_imm(struct pp_jit_emitter *emitter, enum pp_jit_register reg,
+                          uintptr_t value);
 
 // add r32, r32 and xor r32, r32.
 void pp_jit_add_r32(struct pp_jit_emitter *emitter, enum pp_jit_register target,
@@ -88,58 +92,40 @@ void pp_jit_xor_r32(struct pp_jit_emitter *emitter, enum pp_jit_register target,
 // ret.
 void pp_jit_ret(struct pp_jit_emitter *emitter);
 
-// call rel32 and jmp rel32 to an absolute address. Each returns the offset of its rel32.
+// call rel32 and jmp rel32 to an absolute address, which in an i686 program is always in reach.
+// Each returns the offset of its rel32.
 size_t pp_jit_call_rel32(struct pp_jit_emitter *emitter, uint64_t target);
 size_t pp_jit_jmp_rel32(struct pp_jit_emitter *emitter, uint64_t target);
 
-// call qword [base + displacement].
-void pp_jit_call_memory(struct pp_jit_emitter *emitter, enum pp_jit_register base,
-                        int32_t displacement);
-
-// call qword [rip + disp32], through the 8-byte slot at an absolute address.
+// call [slot], through the pointer at an absolute address: qword [rip + disp32] in x86-64 and
+// dword [disp32] in i686.
 void pp_jit_call_slot(struct pp_jit_emitter *emitter, uint64_t slot);
-
-// jmp qword [rip + 0] followed by the 8-byte absolute target, a jump that reaches anywhere.
-void pp_jit_jmp_absolute(struct pp_jit_emitter *emitter, uint64_t target);
 
 // push and pop of a general register.
 void pp_jit_push(struct pp_jit_emitter *emitter, enum pp_jit_register reg);
 void pp_jit_pop(struct pp_jit_emitter *emitter, enum pp_jit_register reg);
 
-// sub rsp, imm8 and add rsp, imm8, for sizes from 0 to 127.
+// sub rsp, imm8 and add rsp, imm8 (esp in i686), for sizes from 0 to 127.
 void pp_jit_sub_rsp(struct pp_jit_emitter *emitter, uint8_t size);
 void pp_jit_add_rsp(struct pp_jit_emitter *emitter, uint8_t size);
 
-// movq xmm, r64 and punpcklqdq xmm, xmm, with which a check loads 128 bits of a pattern.
-void pp_jit_movq_xmm_r64(struct pp_jit_emitter *emitter, unsigned xmm, enum pp_jit_register reg);
-void pp_jit_punpcklqdq(struct pp_jit_emitter *emitter, unsigned target, unsigned source);
-
-// movaps [base + displacement], xmm; movaps xmm, [base + displacement]; and
 // movdqu [base + displacement], xmm.
-void pp_jit_movaps_store(struct pp_jit_emitter *emitter, enum pp_jit_register base,
-                         int32_t displacement, unsigned xmm);
-void pp_jit_movaps_load(struct pp_jit_emitter *emitter, unsigned xmm, enum pp_jit_register base,
-                        int32_t displacement);
 void pp_jit_movdqu_store(struct pp_jit_emitter *emitter, enum pp_jit_register base,
                          int32_t displacement, unsigned xmm);
 
-// lea r64, [base + displacement].
-void pp_jit_lea(struct pp_jit_emitter *emitter, enum pp_jit_register target,
-                enum pp_jit_register base, int32_t displacement);
-
-// mov [base + displacement], r64; mov [base + displacement], r32; and
-// mov r64, [base + displacement].
-void pp_jit_store_r64(struct pp_jit_emitter *emitter, enum pp_jit_register base,
+// mov [base + displacement], reg; mov [base + displacement], r32; and mov reg, [base +
+// displacement].
+void pp_jit_store_reg(struct pp_jit_emitter *emitter, enum pp_jit_register base,
                       int32_t displacement, enum pp_jit_register source);
 void pp_jit_store_r32(struct pp_jit_emitter *emitter, enum pp_jit_register base,
                       int32_t displacement, enum pp_jit_register source);
-void pp_jit_load_r64(struct pp_jit_emitter *emitter, enum pp_jit_register target,
+void pp_jit_load_reg(struct pp_jit_emitter *emitter, enum pp_jit_register target,
                      enum pp_jit_register base, int32_t displacement);
 
-// inc dword [base + displacement] and inc qword [base + displacement].
+// inc dword [base + displacement] and inc mem [base + displacement].
 void pp_jit_inc_m32(struct pp_jit_emitter *emitter, enum pp_jit_register base,
                     int32_t displacement);
-void pp_jit_inc_m64(struct pp_jit_emitter *emitter, enum pp_jit_register base,
+void pp_jit_inc_mem(struct pp_jit_emitter *emitter, enum pp_jit_register base,
                     int32_t displacement);
 
 // cmp r32, [base + displacement] and cmp dword [base + displacement], imm8.
@@ -148,9 +134,9 @@ void pp_jit_cmp_r32_m32(struct pp_jit_emitter *emitter, enum pp_jit_register reg
 void pp_jit_cmp_m32_imm8(struct pp_jit_emitter *emitter, enum pp_jit_register base,
                          int32_t displacement, int8_t value);
 
-// dec r64, and div qword [base + displacement].
-void pp_jit_dec_r64(struct pp_jit_emitter *emitter, enum pp_jit_register reg);
-void pp_jit_div_m64(struct pp_jit_emitter *emitter, enum pp_jit_register base,
+// dec reg, and div mem [base + displacement].
+void pp_jit_dec_reg(struct pp_jit_emitter *emitter, enum pp_jit_register reg);
+void pp_jit_div_mem(struct pp_jit_emitter *emitter, enum pp_jit_register base,
                     int32_t displacement);
 
 // jcc rel8 and jmp rel8 with the target left open: each returns the offset of its rel8, which
@@ -158,6 +144,29 @@ void pp_jit_div_m64(struct pp_jit_emitter *emitter, enum pp_jit_register base,
 size_t pp_jit_jcc8(struct pp_jit_emitter *emitter, unsigned condition);
 size_t pp_jit_jmp8(struct pp_jit_emitter *emitter);
 void pp_jit_link8(struct pp_jit_emitter *emitter, size_t rel8, size_t target);
+
+#ifdef __x86_64__
+
+// call qword [base + displacement].
+void pp_jit_call_memory(struct pp_jit_emitter *emitter, enum pp_jit_register base,
+                        int32_t displacement);
+
+// jmp qword [rip + 0] followed by the 8-byte absolute target, a jump that reaches anywhere.
+void pp_jit_jmp_absolute(struct pp_jit_emitter *emitter, uint64_t target);
+
+// movq xmm, r64 and punpcklqdq xmm, xmm, with which a check loads 128 bits of a pattern.
+void pp_jit_movq_xmm_r64(struct pp_jit_emitter *emitter, unsigned xmm, enum pp_jit_register reg);
+void pp_jit_punpcklqdq(struct pp_jit_emitter *emitter, unsigned target, unsigned source);
+
+// movaps [base + displacement], xmm and movaps xmm, [base + displacement].
+void pp_jit_movaps_store(struct pp_jit_emitter *emitter, enum pp_jit_register base,
+                         int32_t displacement, unsigned xmm);
+void pp_jit_movaps_load(struct pp_jit_emitter *emitter, unsigned xmm, enum pp_jit_register base,
+                        int32_t displacement);
+
+// lea r64, [base + displacement].
+void pp_jit_lea(struct pp_jit_emitter *emitter, enum pp_jit_register target,
+                enum pp_jit_register base, int32_t displacement);
 
 // The unwind operations that the generated prologues use (UWOP_PUSH_NONVOL, UWOP_ALLOC_SMALL,
 // UWOP_SET_FPREG and UWOP_SAVE_XMM128), and the flag of a termination handler
@@ -200,6 +209,13 @@ void pp_jit_unwind_save_xmm128(struct pp_jit_unwind_codes *codes, size_t offset,
 void pp_jit_unwind_info(struct pp_jit_emitter *emitter, size_t prolog_size, unsigned frame_register,
                         unsigned frame_offset_scaled, unsigned flags,
                         const struct pp_jit_unwind_codes *codes);
+
+#else
+
+// push imm32 and movdqu xmm, [base + displacement], with which a check loads 128 bits of a pattern.
+void pp_jit_push_imm32(struct pp_jit_emitter *emitter, uint32_t value);
+void pp_jit_movdqu_load(struct pp_jit_emitter *emitter, unsigned xmm, enum pp_jit_register base,
+                        int32_t displacement);
 
 #endif
 

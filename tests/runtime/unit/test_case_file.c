@@ -618,6 +618,36 @@ static void frame_rate_cap_follows_dxmt_config(void) {
     pp_case_free(&result);
 }
 
+// A display case whose program paints nothing: the harness waits for its end alone.
+static void ends_itself(void) {
+    pp_case_t result;
+    char error[256] = "";
+    static const char k_display[] = "\"display\": {\"width\": 874, \"height\": 402, \"scale\": 3, "
+                                    "\"refresh_rate\": 120}";
+    static const char k_tail[] = "\"timeout_seconds\": 60, \"exit_code\": 0, "
+                                 "\"expected\": \"a.txt\"}";
+    char text[512];
+    PP_CHECK(snprintf(text, sizeof text, "{\"program\": \"a.exe\", %s, \"ends_itself\": true, %s",
+                      k_display, k_tail) > 0);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.ends_itself);
+    pp_case_free(&result);
+    PP_CHECK(snprintf(text, sizeof text, "{\"program\": \"a.exe\", %s, %s", k_display, k_tail) > 0);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(!result.ends_itself);
+    pp_case_free(&result);
+    PP_CHECK(snprintf(text, sizeof text, "{\"program\": \"a.exe\", \"ends_itself\": true, %s",
+                      k_tail) > 0);
+    refused(text, "\"ends_itself\" needs \"display\"");
+    PP_CHECK(snprintf(text, sizeof text,
+                      "{\"program\": \"a.exe\", %s, \"ends_itself\": true, \"image\": "
+                      "{\"center\": [1, 2, 3], \"corners\": [1, 2, 3]}, %s",
+                      k_display, k_tail) > 0);
+    refused(text, "none of \"resize\", \"image\"");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"ends_itself\": true}",
+            "runs no program");
+}
+
 // The member of the session configuration case: the program starts as a game does.
 static void program_folder(void) {
     pp_case_t result;
@@ -637,6 +667,38 @@ static void program_folder(void) {
             "\"exit_code\": 0, \"expected\": \"a.txt\"}",
             "true or false");
     refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"program_folder\": true}",
+            "runs no program");
+}
+
+// A case may name the folder that its program starts in, which is relative to a program folder.
+static void working_folder(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"program_folder\": true, \"working_folder\": \".\", "
+                   "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_TEXT(result.working_folder, ".");
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"program_folder\": true, \"timeout_seconds\": 60, "
+                   "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.working_folder == NULL);
+    pp_case_free(&result);
+    static const char *const k_heads[] = {
+        "{\"program\": \"a.exe\", \"working_folder\": \".\"",
+        "{\"program\": \"a.exe\", \"program_folder\": false, \"working_folder\": \".\"",
+        "{\"program\": \"a.exe\", \"program_folder\": true, \"working_folder\": \"\"",
+    };
+    for (size_t index = 0; index < sizeof k_heads / sizeof k_heads[0]; index++) {
+        char text[256];
+        PP_CHECK(snprintf(text, sizeof text,
+                          "%s, \"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                          k_heads[index]) > 0);
+        refused(text, "needs \"program_folder\": true and must not be empty");
+    }
+    refused("{\"program\": \"a.exe\", \"program_folder\": true, \"working_folder\": true}",
+            "expected a string");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"working_folder\": \".\"}",
             "runs no program");
 }
 
@@ -958,6 +1020,79 @@ static void device_like(void) {
             "appears twice");
 }
 
+// "architecture": the x86-64 build unless the case asks for "x86", in every mode.
+static void architecture_member(void) {
+    static const struct {
+        const char *text;
+        pp_case_architecture_t architecture;
+    } k_cases[] = {
+        {"{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, PP_CASE_X86_64},
+        {"{\"program\": \"a.exe\", \"architecture\": \"x86_64\", " PP_TAIL_PROGRAM, PP_CASE_X86_64},
+        {"{\"program\": \"a.exe\", \"architecture\": \"x86\", " PP_TAIL_PROGRAM, PP_CASE_X86},
+    };
+    for (size_t index = 0; index < sizeof k_cases / sizeof k_cases[0]; index++) {
+        pp_case_t result;
+        char error[256] = "";
+        PP_CHECK(parse(k_cases[index].text, &result, error, sizeof error));
+        PP_CHECK_EQUAL(result.architecture, k_cases[index].architecture);
+        PP_CHECK_EQUAL(result.taken, PP_CASE_TAKEN_NONE);
+        PP_CHECK(!pp_case_needs_pool(&result) && !pp_case_needs_session(&result));
+        pp_case_free(&result);
+    }
+    refused("{\"program\": \"a.exe\", \"architecture\": \"i686\", " PP_TAIL_PROGRAM,
+            "must be \"x86\" or \"x86_64\"");
+    refused("{\"program\": \"a.exe\", \"architecture\": 32, " PP_TAIL_PROGRAM, "string");
+    refused("{\"program\": \"a.exe\", \"architecture\": \"x86\", \"architecture\": "
+            "\"x86\", " PP_TAIL_PROGRAM,
+            "appears twice");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"architecture\": \"x86\"}",
+            "runs no program");
+}
+
+// "taken_addresses": the exit code is the status of the refused start, the case needs a session,
+// and it names no exit code and no expected output.
+static void taken_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+                   "\"timeout_seconds\": 60}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.taken, PP_CASE_TAKEN_IMAGE_BASE);
+    PP_CHECK_EQUAL(result.exit_code, 0xC0000018U);
+    PP_CHECK(result.expected == NULL);
+    PP_CHECK(pp_case_needs_session(&result) && !pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"taken_addresses\": \"windows\", "
+                   "\"architecture\": \"x86\", \"timeout_seconds\": 60}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.taken, PP_CASE_TAKEN_WINDOWS);
+    PP_CHECK_EQUAL(result.exit_code, 0xC0000017U);
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"all\", \"timeout_seconds\": 60}",
+            "must be \"image_base\" or \"windows\"");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", " PP_TAIL_PROGRAM,
+            "cannot start");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"windows\", \"timeout_seconds\": 60}",
+            "for a program of \"architecture\"");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+            "\"architecture\": \"x86\", \"timeout_seconds\": 60}",
+            "for a program of \"architecture\"");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+            "\"modes\": [\"multi\"], \"timeout_seconds\": 60}",
+            "taken_addresses");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+            "\"second_process\": {\"exit_code\": 0, \"expected\": \"b.txt\"}, "
+            "\"timeout_seconds\": 60}",
+            "\"taken_addresses\" is for a program that cannot start");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+            "\"children\": {\"ended\": 1}, \"timeout_seconds\": 60}",
+            "\"taken_addresses\" is for a program that cannot start");
+    refused("{\"taken_addresses\": \"image_base\", \"timeout_seconds\": 60}", "needs program");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, "
+            "\"taken_addresses\": \"image_base\"}",
+            "runs no program");
+}
+
 #define PP_TOKEN_TAIL                                                                              \
     "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"steam_token.txt\"}"
 
@@ -1085,8 +1220,8 @@ static void error_contains_member(void) {
             "/dev/null");
 }
 
-// The start and the end of a program case's object, which the cases of "modes" and
-// "trap_expected" tests take around the members that they try.
+// The start and the end of a program case's object, which the tests of "modes" and of the members
+// about the session's processes take around the members that they try.
 #define PP_MODES_HEAD "{\"program\": \"a.exe\", "
 #define PP_MODES_TAIL ", \"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}"
 
@@ -1192,58 +1327,67 @@ static void modes_refused(void) {
             "pool mode only");
 }
 
-static void trap_expected_member(void) {
+static void children_member(void) {
     pp_case_t result;
     char error[256] = "";
-    PP_CHECK(parse(PP_MODES_HEAD "\"modes\": [\"single\", \"pool\"], \"trap_expected\": "
-                                 "[\"fork from ntdll.so!spawn_process\"]" PP_MODES_TAIL,
+    PP_CHECK(parse(PP_MODES_HEAD "\"children\": {\"started\": 24, \"ended\": 25, "
+                                 "\"outlives_program\": true}" PP_MODES_TAIL,
                    &result, error, sizeof error));
-    PP_CHECK_EQUAL(result.trap_expected_count, 1);
-    PP_CHECK_TEXT(result.trap_expected[0], "fork from ntdll.so!spawn_process");
+    PP_CHECK_EQUAL(result.children.ended, 25);
+    PP_CHECK(result.children.has_started);
+    PP_CHECK_EQUAL(result.children.started, 24);
+    PP_CHECK(result.children.outlives_program);
     pp_case_free(&result);
-    PP_CHECK_EQUAL(result.trap_expected_count, 0);
-    PP_CHECK(result.trap_expected[0] == NULL);
-
-    PP_CHECK(parse(PP_MODES_HEAD "\"trap_expected\": [\"a\", \"b\", \"c\", \"d\"], "
-                                 "\"modes\": [\"pool\"]" PP_MODES_TAIL,
+    // The two optional members, and a case that names multi mode beside others.
+    PP_CHECK(parse(PP_MODES_HEAD "\"children\": {\"ended\": 2000}, \"modes\": [\"multi\", "
+                                 "\"single\"]" PP_MODES_TAIL,
                    &result, error, sizeof error));
-    PP_CHECK_EQUAL(result.trap_expected_count, 4);
-    PP_CHECK_TEXT(result.trap_expected[3], "d");
+    PP_CHECK_EQUAL(result.children.ended, 2000);
+    PP_CHECK(!result.children.has_started);
+    PP_CHECK(!result.children.outlives_program);
     pp_case_free(&result);
-
-    // Without the member, a case expects no refused call.
-    PP_CHECK(
-        parse(PP_MODES_HEAD "\"modes\": [\"pool\"]" PP_MODES_TAIL, &result, error, sizeof error));
-    PP_CHECK_EQUAL(result.trap_expected_count, 0);
+    PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.children.ended, 0);
     pp_case_free(&result);
 }
 
-static void trap_expected_refused(void) {
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": []" PP_MODES_TAIL,
-            "expected a string");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [\"\"]" PP_MODES_TAIL,
-            "must not be empty");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [1]" PP_MODES_TAIL,
-            "expected a string");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": \"fork\"" PP_MODES_TAIL,
-            "array of strings");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [\"1\", \"2\", \"3\", \"4\", "
-                          "\"5\"]" PP_MODES_TAIL,
-            "at most 4");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [\"a\"], \"trap_expected\": "
-                          "[\"b\"]" PP_MODES_TAIL,
-            "twice");
-    // It needs "modes", which must not name multi mode, which has no trap.
-    refused(PP_MODES_HEAD "\"trap_expected\": [\"fork\"]" PP_MODES_TAIL, "needs \"modes\"");
+static void children_refused(void) {
+    refused(PP_MODES_HEAD "\"children\": 1" PP_MODES_TAIL, "is an object");
+    refused(PP_MODES_HEAD "\"children\": {\"started\": 1}" PP_MODES_TAIL, "needs ended");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 0}" PP_MODES_TAIL, "from 1 to 2000");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 2001}" PP_MODES_TAIL, "from 1 to 2000");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"started\": 2}" PP_MODES_TAIL,
+            "is not above it");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"ended\": 1}" PP_MODES_TAIL, "twice");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"other\": 1}" PP_MODES_TAIL,
+            "has ended, started and outlives_program");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"outlives_program\": 1}" PP_MODES_TAIL,
+            "true or false");
     refused(PP_MODES_HEAD
-            "\"modes\": [\"single\", \"multi\"], \"trap_expected\": [\"fork\"]" PP_MODES_TAIL,
-            "has no trap");
-    refused(PP_MODES_HEAD "\"modes\": [\"multi\"], \"trap_expected\": [\"fork\"]" PP_MODES_TAIL,
-            "has no trap");
-    // A session case runs no program, so it has nothing that the trap could refuse.
-    refused("{\"session\": \"start_stop\", \"modes\": [\"single\"], \"trap_expected\": [\"fork\"], "
-            "\"timeout_seconds\": 5}",
-            "trap_expected");
+            "\"children\": {\"ended\": 1}, \"children\": {\"ended\": 1}" PP_MODES_TAIL,
+            "twice");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1}, \"modes\": [\"multi\"]" PP_MODES_TAIL,
+            "names \"multi\" alone");
+    refused("{\"session\": \"start_stop\", \"children\": {\"ended\": 1}, \"timeout_seconds\": 5}",
+            "runs no program");
+}
+
+static void blocked_programs_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"blocked_programs\": [\"a.exe\", \"tools/b.exe\"], "
+                                 "\"program_folder\": true" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.blocked_program_count, 2);
+    PP_CHECK_TEXT(result.blocked_programs[1], "tools/b.exe");
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(result.blocked_programs[0] == NULL);
+    refused(PP_MODES_HEAD "\"blocked_programs\": [\"a.exe\"]" PP_MODES_TAIL, "program_folder");
+    refused(PP_MODES_HEAD "\"blocked_programs\": [\"\"], \"program_folder\": true" PP_MODES_TAIL,
+            "must not be empty");
+    refused("{\"session\": \"start_stop\", \"blocked_programs\": [\"a\"], \"timeout_seconds\": 5}",
+            "runs no program");
 }
 
 static void dead_names_member(void) {
@@ -1456,7 +1600,9 @@ int main(int argc, char **argv) {
         {"drawable_member", drawable_member},
         {"memory_members", memory_members},
         {"memory_members_refused", memory_members_refused},
+        {"ends_itself", ends_itself},
         {"program_folder", program_folder},
+        {"working_folder", working_folder},
         {"case_sensitive_volume", case_sensitive_volume},
         {"present_count", present_count},
         {"frame_rate_cap", frame_rate_cap},
@@ -1465,11 +1611,14 @@ int main(int argc, char **argv) {
         {"input_member", input_member},
         {"image_regions_member", image_regions_member},
         {"device_like", device_like},
+        {"architecture_member", architecture_member},
+        {"taken_member", taken_member},
         {"steam_token_member", steam_token_member},
         {"modes_member", modes_member},
         {"modes_refused", modes_refused},
-        {"trap_expected_member", trap_expected_member},
-        {"trap_expected_refused", trap_expected_refused},
+        {"children_member", children_member},
+        {"children_refused", children_refused},
+        {"blocked_programs_member", blocked_programs_member},
         {"dead_names_member", dead_names_member},
         {"dead_names_refused", dead_names_refused},
         {"companions_member", companions_member},

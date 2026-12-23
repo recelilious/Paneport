@@ -131,6 +131,78 @@ public sealed class CompatPrecedenceTests
         Assert.Empty(settings.Executable.Arguments!);
     }
 
+    // The entry of an imported title names its program alone. While the build is a reviewed one, the
+    // reviewed arguments and working directory apply to it, wherever the program lies.
+    [Theory]
+    [InlineData("bin/game.exe", ".", "bin/game.exe", ".")]
+    [InlineData("bin/game.exe", "data", "bin/game.exe", "data")]
+    [InlineData("bin/game.exe", null, "bin/game.exe", null)]
+    [InlineData("bin/game.exe", ".", "Orchard/bin/game.exe", "Orchard")]
+    [InlineData("bin/game.exe", "data/en", "a/b/bin/game.exe", "a/b/data/en")]
+    [InlineData("game.exe", ".", "Orchard/game.exe", "Orchard")]
+    [InlineData("Orchard/bin/game.exe", "Orchard", "bin/game.exe", ".")]
+    [InlineData("Orchard/bin/game.exe", "Orchard/data", "bin/game.exe", "data")]
+    [InlineData("Orchard/bin/game.exe", "Orchard/bin", "game.exe", ".")]
+    [InlineData("bin/game.exe", ".", "game.exe", null)]
+    [InlineData("bin/game.exe", "data", "game.exe", null)]
+    [InlineData("bin/game.exe", "bin2", "game.exe", null)]
+    [InlineData("bin/game.exe", ".", "other/game.exe", null)]
+    [InlineData("game.exe", ".", "mygame.exe", null)]
+    public void AnImportedReviewedProgramKeepsTheReviewedArgumentsAndFolder(
+        string reviewedPath, string? reviewedFolder, string path, string? expected)
+    {
+        var settings = MergeLocal(
+            new ExecutableSpec { Path = reviewedPath, WorkingDirectory = reviewedFolder, Arguments = ["-reviewed"] },
+            new ExecutableSpec { Path = path },
+            hash: 'a');
+
+        Assert.Equal(path, settings.Executable!.Path);
+        Assert.Equal(expected, settings.Executable.WorkingDirectory);
+        Assert.Equal(["-reviewed"], settings.Executable.Arguments!);
+    }
+
+    [Fact]
+    public void AnUnreviewedBuildTakesNothingOfTheReviewedProgram()
+    {
+        var settings = MergeLocal(
+            new ExecutableSpec { Path = "bin/game.exe", WorkingDirectory = ".", Arguments = ["-reviewed"] },
+            new ExecutableSpec { Path = "bin/game.exe" },
+            hash: 'b');
+
+        Assert.Null(settings.Executable!.WorkingDirectory);
+        Assert.Empty(settings.Executable.Arguments!);
+    }
+
+    [Fact]
+    public void ADeviceEntryThatSetsArgumentsOrAFolderIsTakenAsItIs()
+    {
+        var reviewed = new ExecutableSpec { Path = "bin/game.exe", WorkingDirectory = ".", Arguments = ["-reviewed"] };
+
+        var arguments = MergeLocal(reviewed, new ExecutableSpec { Path = "bin/game.exe", Arguments = [] }, hash: 'a');
+        var folder = MergeLocal(reviewed, new ExecutableSpec { Path = "bin/game.exe", WorkingDirectory = "bin" }, hash: 'a');
+
+        Assert.Null(arguments.Executable!.WorkingDirectory);
+        Assert.Empty(arguments.Executable.Arguments!);
+        Assert.Equal("bin", folder.Executable!.WorkingDirectory);
+        Assert.Empty(folder.Executable.Arguments!);
+    }
+
+    // The bundled entry lists the hashes of a and c; the device entry has the given one.
+    private static EffectiveTitleSettings MergeLocal(ExecutableSpec reviewed, ExecutableSpec own, char hash)
+    {
+        var entry = new TitleEntry
+        {
+            Id = new TitleEntryId { Slug = "orchard", ExeSha256 = [new string('a', 64), new string('c', 64)] },
+            Executable = reviewed,
+        };
+        var device = new TitleEntry
+        {
+            Id = new TitleEntryId { Slug = "orchard", ExeSha256 = [new string(hash, 64)] },
+            Executable = own,
+        };
+        return CompatPrecedence.Merge(TitleId.Local("orchard"), entry, device);
+    }
+
     [Fact]
     public void GraphicsSettingsMergeMemberByMember()
     {

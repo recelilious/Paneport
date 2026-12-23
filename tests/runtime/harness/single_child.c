@@ -30,6 +30,7 @@
 #include "audio_capture.h"
 #include "case_file.h"
 #include "dxmt_log.h"
+#include "event_log.h"
 #include "expected.h"
 #include "input_script.h"
 #include "layer_host.h"
@@ -65,9 +66,6 @@
 // waits between two counts, in nanoseconds: 50 ms.
 #define PP_CHILD_DEAD_NAMES_SECONDS 5
 #define PP_CHILD_DEAD_NAMES_STEP_NANOSECONDS 50000000L
-
-// How many events a run keeps; a run has three at most.
-#define PP_CHILD_EVENTS 16U
 
 // The longest line that the child writes for a log line, with its prefix and its line feed.
 #define PP_CHILD_LINE_SIZE 1024U
@@ -215,9 +213,7 @@
 // logged them.
 typedef struct child_t {
     pthread_mutex_t mutex;
-    pp_event_t events[PP_CHILD_EVENTS];
-    uint32_t event_count;
-    bool events_lost;
+    pp_event_log_t events;
     bool pool_seen;
     char pool[PP_RESULT_TEXT_SIZE];
     bool icache_seen;
@@ -281,6 +277,9 @@ typedef struct run_t {
     pid_t parent;
     child_t *child;
     pp_run_result_t *result;
+    // The handle of the launched program, 0 before its launch. The processes that it starts have
+    // events of the same kinds, so the waits for its end name it.
+    uint64_t process;
     // The bytes that the small address map made inaccessible, 0 for the process's own map.
     uint64_t blocked;
     // The capture file of a case with audio.
@@ -456,12 +455,7 @@ static bool expect(run_t *run, const char *call, pp_status_t status, pp_status_t
 static void on_event(const pp_event_t *event, void *user_data) {
     child_t *child = user_data;
     (void)pthread_mutex_lock(&child->mutex);
-    if (child->event_count < PP_CHILD_EVENTS) {
-        child->events[child->event_count] = *event;
-        child->event_count++;
-    } else {
-        child->events_lost = true;
-    }
+    pp_event_log_add(&child->events, event);
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
@@ -605,6 +599,9 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
     const uint32_t source = line->struct_size >= source_end ? line->source : PP_LOG_SOURCE_HOST;
     if (source == PP_LOG_SOURCE_GUEST_OUTPUT) {
         write_line(STDOUT_FILENO, "", text);
+        (void)pthread_mutex_lock(&child->mutex);
+        pp_event_log_note_line(&child->events);
+        (void)pthread_mutex_unlock(&child->mutex);
         // By the first line the program's process has loaded the rest of the runtime's images.
         if (!child->images_after_output) {
             child->images_after_output = true;
@@ -681,26 +678,23 @@ static void run_main_loop(const run_t *run, long nanoseconds) {
     }
 }
 
-// Looks for an event of the kind among those so far. The caller holds the mutex.
-static bool find_event(const child_t *child, uint32_t kind, pp_event_t *found) {
-    for (uint32_t index = 0U; index < child->event_count; index++) {
-        if (child->events[index].kind == kind) {
-            *found = child->events[index];
-            return true;
-        }
-    }
-    return false;
+// Looks among the events so far for one of the kind about the launched program, or about the
+// session for its end. The caller holds the mutex.
+static bool find_event(const run_t *run, uint32_t kind, pp_event_t *found) {
+    const uint64_t process = kind == PP_EVENT_SESSION_ENDED ? 0U : run->process;
+    return pp_event_log_find(&run->child->events, kind, process, found);
 }
 
-// Waits for an event of the kind until the run's deadline, or until the harness's parent has
-// gone, so that an orphaned child ends by itself; fails the run when the event did not arrive.
+// Waits for an event of the kind, as find_event looks for it, until the run's deadline, or until
+// the harness's parent has gone, so that an orphaned child ends by itself; fails the run when the
+// event did not arrive.
 static bool wait_for_event(run_t *run, uint32_t kind, const char *name, pp_event_t *found) {
     child_t *child = run->child;
     bool arrived = false;
     bool orphaned = false;
     for (;;) {
         (void)pthread_mutex_lock(&child->mutex);
-        arrived = find_event(child, kind, found);
+        arrived = find_event(run, kind, found);
         (void)pthread_mutex_unlock(&child->mutex);
         orphaned = getppid() != run->parent;
         if (arrived || orphaned || past(&run->deadline)) {
@@ -758,15 +752,26 @@ static char *make_block(char *const strings[], size_t count, bool *failed) {
 }
 
 static pp_status_t start_session(const run_t *run) {
+    bool failed = false;
+    char *blocked =
+        make_block(run->test->blocked_programs, run->test->blocked_program_count, &failed);
+    if (failed) {
+        return PP_E_OUT_OF_MEMORY;
+    }
     const pp_session_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_session_config_t),
-        .architecture = PP_ARCHITECTURE_X86_64,
+        .architecture =
+            run->test->architecture == PP_CASE_X86 ? PP_ARCHITECTURE_I686 : PP_ARCHITECTURE_X86_64,
         .prefix_folder = run->paths->prefix,
         .runtime_folder = run->paths->runtime,
         .environment = run->environment,
         .shader_cache_folder = run->paths->shader_cache,
+        // The session maps the folder of a program with program_folder as D:.
+        .install_folder = blocked == NULL ? NULL : "D:\\",
+        .blocked_programs = blocked,
     };
     const pp_status_t status = pp_session_start(&config);
+    free(blocked);
     // The session loaded the Wine runtime: the list of images names it now.
     write_images(run->paths->logs);
     return status;
@@ -845,6 +850,17 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
     return false;
 }
 
+// Whether the run used the JIT code pool, so that its counters say something: a program ran in pool
+// mode. Wine refuses the program of a case with taken addresses before it maps an image with native
+// code and before the translator starts, so there the pool stays unused. The walk of the address
+// map (check_addresses) covers those cases like the others.
+static bool used_pool(const run_t *run) {
+    if (!run->paths->pool || run->test->taken != PP_CASE_TAKEN_NONE) {
+        return false;
+    }
+    return (run->test->kind == PP_CASE_PROGRAM && run->result->has_exit_code) != 0;
+}
+
 // In pool mode, after a program ran and the host stopped, so that every log line has arrived:
 // puts the pool's counters into the result and checks them. The translator's code came from the
 // pool, at least its dispatcher and one code buffer, no host page outside the pool became
@@ -853,7 +869,7 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
 // simulated regions have the maximum that lets the fork's in-place path run, as an image region's
 // does on a device), no call on the pool's memory was refused, and the case's pool check holds.
 static void check_pool(run_t *run) {
-    if (!run->paths->pool || run->test->kind != PP_CASE_PROGRAM || !run->result->has_exit_code) {
+    if (!used_pool(run)) {
         return;
     }
     char counters[PP_RESULT_TEXT_SIZE];
@@ -1101,6 +1117,32 @@ static bool prepare_address_map(run_t *run) {
     return true;
 }
 
+// Takes the addresses that the case's program needs, before the host can reserve them.
+static bool take_addresses(run_t *run) {
+    char error[PP_RESULT_TEXT_SIZE];
+    if (run->test->taken == PP_CASE_TAKEN_IMAGE_BASE) {
+        bool was_taken = false;
+        if (!pp_address_map_take_image_base(&was_taken, error, sizeof error)) {
+            fail(run, "the image base could not be taken: %s", error);
+            return false;
+        }
+        write_line(s_diagnostics, "paneport_harness: ",
+                   was_taken ? "the image base was taken already" : "took the image base");
+    }
+    if (run->test->taken == PP_CASE_TAKEN_WINDOWS) {
+        uint64_t pages = 0U;
+        if (!pp_address_map_take_windows(&pages, error, sizeof error)) {
+            fail(run, "the windows of 4 GiB could not be taken: %s", error);
+            return false;
+        }
+        char line[PP_RESULT_TEXT_SIZE];
+        (void)snprintf(line, sizeof line, "took a page in each of %llu ranges of 4 GiB",
+                       (unsigned long long)pages);
+        write_line(s_diagnostics, "paneport_harness: ", line);
+    }
+    return true;
+}
+
 // --- The display cases ------------------------------------------------------------------------
 
 // The size of a display case's display, as the host's interface takes it.
@@ -1148,7 +1190,7 @@ static bool wait_for_painted(run_t *run, uint32_t number, pp_layer_color_t *colo
     for (;;) {
         (void)pthread_mutex_lock(&child->mutex);
         arrived = child->painted >= number;
-        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
         *color = child->painted_color;
         (void)pthread_mutex_unlock(&child->mutex);
         if (arrived || ended || getppid() != run->parent || past(&run->deadline)) {
@@ -1176,7 +1218,7 @@ static bool wait_for_activation(run_t *run, bool active, uint32_t count) {
     for (;;) {
         (void)pthread_mutex_lock(&child->mutex);
         arrived = (active ? child->activations : child->deactivations) >= count;
-        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
         (void)pthread_mutex_unlock(&child->mutex);
         if (arrived || ended || getppid() != run->parent || past(&run->deadline)) {
             break;
@@ -1413,8 +1455,8 @@ static bool reattach_display(run_t *run, pp_layer_host_t *layer) {
 // holds the driver's lock, and the harness ends it there. The detach must return all the same.
 static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     (void)expect_image(run, layer, 1U, &run->test->display, PP_CHILD_REPAINTS);
-    (void)expect(run, "pp_process_terminate",
-                 pp_process_terminate(process, (uint32_t)run->test->exit_code), PP_OK);
+    (void)expect(run, "pp_process_terminate", pp_process_terminate(process, run->test->exit_code),
+                 PP_OK);
     pp_event_t exited;
     (void)wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited);
     struct timespec deadline;
@@ -1444,7 +1486,7 @@ static void wait_for_present(run_t *run, uint64_t number) {
     while (presents_counted(run) < number) {
         pp_event_t exited;
         (void)pthread_mutex_lock(&child->mutex);
-        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
         (void)pthread_mutex_unlock(&child->mutex);
         if (ended || getppid() != run->parent || past(&run->deadline)) {
             fail(run, "the program made too few presents before its end");
@@ -1569,7 +1611,7 @@ static bool wait_for_hold(run_t *run) {
     for (;;) {
         (void)pthread_mutex_lock(&child->mutex);
         holding = child->holding;
-        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
         (void)pthread_mutex_unlock(&child->mutex);
         if (holding || ended || getppid() != run->parent || past(&run->deadline)) {
             break;
@@ -1707,7 +1749,7 @@ static bool input_cancelled(void *context) {
     run_t *run = context;
     pp_event_t exited;
     (void)pthread_mutex_lock(&run->child->mutex);
-    const bool gone = find_event(run->child, PP_EVENT_PROCESS_EXITED, &exited);
+    const bool gone = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
     (void)pthread_mutex_unlock(&run->child->mutex);
     if (gone || getppid() != run->parent) {
         return true;
@@ -1870,7 +1912,8 @@ static void accompany_program(run_t *run, pp_layer_host_t *layer, uint64_t proce
         }
         return;
     }
-    if (layer == NULL) {
+    // Without a display, and with a program that ends by itself, there is only the end to wait for.
+    if (layer == NULL || run->test->ends_itself) {
         return;
     }
     if (run->test->has_resize) {
@@ -2069,7 +2112,7 @@ static void allow_late_output(run_t *run) {
         pp_event_t exited;
         (void)pthread_mutex_lock(&run->child->mutex);
         const bool seen = run->child->output_failed_seen;
-        const bool ended = find_event(run->child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
         (void)pthread_mutex_unlock(&run->child->mutex);
         if (seen) {
             break;
@@ -2116,7 +2159,7 @@ static bool wait_for_sound(run_t *run) {
         }
         pp_event_t exited;
         (void)pthread_mutex_lock(&run->child->mutex);
-        const bool ended = find_event(run->child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
         (void)pthread_mutex_unlock(&run->child->mutex);
         if (ended || past(&run->deadline) || getppid() != run->parent) {
             fail(run, "the capture never held half a second of sound: %s", error);
@@ -2212,7 +2255,7 @@ static void check_audio(run_t *run) {
 // Whether the display is still attached when the program of a display case has ended: the cases of
 // the display's own detach it while the program runs.
 static bool is_attached_at_the_end(const pp_case_t *test) {
-    if (test->has_image) {
+    if (test->has_image || test->ends_itself) {
         return true;
     }
     if (test->input == PP_CASE_INPUT_SEQUENCE) {
@@ -2421,10 +2464,14 @@ static void run_program(run_t *run) {
         return;
     }
     // The program is on drive C: of the prefix; a case with program_folder names the host folder
-    // that holds it instead, which the session maps as D:, as it does for a game.
+    // that holds it instead, which the session maps as D:, as it does for a game. One with a
+    // working_folder names the folder above, so that the program lies in a folder of D:.
     char program[PATH_MAX];
     char folder[PATH_MAX];
-    if (test->program_folder) {
+    if (test->working_folder != NULL) {
+        (void)snprintf(folder, sizeof folder, "%s/drive_c", run->paths->prefix);
+        (void)snprintf(program, sizeof program, "paneport-tests/%s", test->program);
+    } else if (test->program_folder) {
         (void)snprintf(folder, sizeof folder, "%s/drive_c/paneport-tests", run->paths->prefix);
         (void)snprintf(program, sizeof program, "%s", test->program);
     } else {
@@ -2436,12 +2483,16 @@ static void run_program(run_t *run) {
         .program_folder = test->program_folder ? folder : NULL,
         .program = program,
         .arguments = arguments,
+        .working_folder = test->working_folder,
     };
     uint64_t process = 0U;
     const uint64_t presents_before = presents_counted(run);
     (void)expect(run, "pp_frames_set_cap", pp_frames_set_cap(test->frame_rate_cap), PP_OK);
     status = launch_program(run, &config, &process);
-    (void)expect(run, "pp_process_launch", status, PP_OK);
+    run->process = process;
+    // A program whose addresses are taken ends before it runs, and the host says so.
+    (void)expect(run, "pp_process_launch", status,
+                 test->taken == PP_CASE_TAKEN_NONE ? PP_OK : PP_E_SYSTEM);
     free(arguments);
     bool ended = false;
     // A process that got its handle reports its end, also after a launch that failed. Its start
@@ -2711,7 +2762,8 @@ static void check_dead_names(run_t *run, uint32_t names_before, uint32_t dead_be
 // Runs the host and the session for a case that was read, stops the host, then makes the child's
 // own check.
 static void run_case(run_t *run) {
-    if (!prepare_address_map(run) || !prepare_capture(run) || !prepare_device_like(run)) {
+    if (!prepare_address_map(run) || !take_addresses(run) || !prepare_capture(run) ||
+        !prepare_device_like(run)) {
         return;
     }
     uint32_t names_before = 0U;
@@ -2763,8 +2815,10 @@ static void run_case(run_t *run) {
             fail(run, "the host did not say that a guest thread got its class of service");
         }
     }
-    if (run->child->events_lost) {
-        fail(run, "more than %u events arrived", PP_CHILD_EVENTS);
+    char reason[PP_RESULT_TEXT_SIZE];
+    if (!pp_event_log_judge(&run->child->events, run->process, &run->test->children, reason,
+                            sizeof reason)) {
+        fail(run, "%s", reason);
     }
     if (counted) {
         check_dead_names(run, names_before, dead_before);
@@ -2817,6 +2871,8 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         run.deadline.tv_sec += (time_t)test.timeout_seconds;
         if (failed) {
             fail(&run, "out of memory");
+        } else if (!pp_event_log_init(&child.events, test.children.ended)) {
+            fail(&run, "out of memory");
         } else if (pthread_mutex_init(&child.mutex, NULL) != 0) {
             fail(&run, "cannot make the lock of the run's events");
         } else {
@@ -2830,6 +2886,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
             }
             (void)pthread_mutex_destroy(&child.mutex);
         }
+        pp_event_log_free(&child.events);
         free(environment);
         pp_case_free(&test);
     } else {

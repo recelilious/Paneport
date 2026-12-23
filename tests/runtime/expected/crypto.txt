@@ -1,0 +1,5 @@
+= crypto: an x86-64 build
+= crypto: crypt32.dll is loaded
+= crypto: the root store opens and holds a certificate: pass
+= crypto: a protected secret comes back, and only with its salt: pass
+= result: pass

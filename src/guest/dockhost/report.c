@@ -15,8 +15,8 @@
 // The most decimal digits of a 64-bit number.
 #define DIGITS_MAX 20U
 
-// The first line, which names the form that the others have.
-#define VERSION_LINE "version 1"
+// The longest ID of the interface record.
+#define ID_MAX 8U
 
 static const char *const fact_names[DOCK_FACTS] = {
     [DOCK_FACT_LIBRARY_SIZE] = "library-size",
@@ -36,6 +36,111 @@ static const char *const fact_names[DOCK_FACTS] = {
     [DOCK_FACT_THREADS_BEFORE] = "threads-before",
     [DOCK_FACT_THREADS_AFTER] = "threads-after",
     [DOCK_FACT_MODULES] = "modules",
+    [DOCK_FACT_GUARD_X1] = "guard-x1",
+    [DOCK_FACT_GUARD_C3] = "guard-c3",
+    [DOCK_FACT_GUARD_C4] = "guard-c4",
+    [DOCK_FACT_GUARD_C5] = "guard-c5",
+    [DOCK_FACT_GUARD_C6] = "guard-c6",
+    [DOCK_FACT_GUARD_C7] = "guard-c7",
+    [DOCK_FACT_ANSWER_C2] = "answer-c2",
+    [DOCK_FACT_ANSWER_C10] = "answer-c10",
+    [DOCK_FACT_ANSWER_C11] = "answer-c11",
+    [DOCK_FACT_ANSWER_C1_OPEN] = "answer-c1-open",
+    [DOCK_FACT_ANSWER_C3] = "answer-c3",
+    [DOCK_FACT_ANSWER_C4] = "answer-c4",
+    [DOCK_FACT_ANSWER_C5] = "answer-c5",
+    [DOCK_FACT_ANSWER_C6] = "answer-c6",
+    [DOCK_FACT_ANSWER_C7] = "answer-c7",
+    [DOCK_FACT_ANSWER_X2] = "answer-x2",
+    [DOCK_FACT_ANSWER_B1] = "answer-b1",
+    [DOCK_FACT_ANSWER_SIZES] = "answer-sizes",
+    [DOCK_FACT_ANSWER_H4] = "answer-h4",
+    [DOCK_FACT_ANSWER_H5] = "answer-h5",
+    [DOCK_FACT_ANSWER_U3] = "answer-u3",
+    [DOCK_FACT_ANSWER_U4] = "answer-u4",
+    [DOCK_FACT_ANSWER_U15] = "answer-u15",
+    [DOCK_FACT_ANSWER_U16] = "answer-u16",
+    [DOCK_FACT_ANSWER_U20] = "answer-u20",
+    [DOCK_FACT_ANSWER_U22] = "answer-u22",
+    [DOCK_FACT_ANSWER_A2] = "answer-a2",
+    [DOCK_FACT_ANSWER_A3] = "answer-a3",
+    [DOCK_FACT_ANSWER_C13] = "answer-c13",
+    [DOCK_FACT_ANSWER_C1_CLOSED] = "answer-c1-closed",
+    [DOCK_FACT_VALUE_H5] = "value-h5",
+    [DOCK_FACT_VALUE_U4] = "value-u4",
+    [DOCK_FACT_VALUE_U5] = "value-u5",
+    [DOCK_FACT_VALUE_U16] = "value-u16",
+    [DOCK_FACT_VALUE_A2] = "value-a2",
+    [DOCK_FACT_LENGTH_A3] = "length-a3",
+    [DOCK_FACT_EVENTS] = "events",
+    [DOCK_FACT_EVENTS_KNOWN] = "events-known",
+    [DOCK_FACT_EVENTS_OWN_USER] = "events-own-user",
+    [DOCK_FACT_EVENTS_E1] = "events-e1",
+    [DOCK_FACT_EVENTS_E2] = "events-e2",
+    [DOCK_FACT_EVENTS_E3] = "events-e3",
+    [DOCK_FACT_SIZE_EVENT] = "size-event",
+    [DOCK_FACT_ENDED_AT] = "ended-at",
+    [DOCK_FACT_SHUTDOWN] = "shutdown",
+    [DOCK_FACT_TIME_SESSION] = "time-session",
+    [DOCK_FACT_TIME_INTERFACES] = "time-interfaces",
+    [DOCK_FACT_TIME_EVENTS] = "time-events",
+    [DOCK_FACT_TIME_ANSWERS] = "time-answers",
+    [DOCK_FACT_TIME_SHUTDOWN] = "time-shutdown",
+};
+
+// The facts of each version, in the order in which the end of a report names the missing ones.
+static const enum dock_fact first_facts[] = {
+    DOCK_FACT_LIBRARY_SIZE,  DOCK_FACT_LIBRARY_SHA256, DOCK_FACT_EXPORT_X1,
+    DOCK_FACT_EXPORT_X2,     DOCK_FACT_EXPORT_X3,      DOCK_FACT_OBJECT,
+    DOCK_FACT_FAILURE_CODE,  DOCK_FACT_GUARD,          DOCK_FACT_CLOSE_BYTE,
+    DOCK_FACT_TIME_LIBRARY,  DOCK_FACT_TIME_EXPORTS,   DOCK_FACT_TIME_OBJECT,
+    DOCK_FACT_TIME_CLOSE,    DOCK_FACT_TIME_WAIT,      DOCK_FACT_THREADS_BEFORE,
+    DOCK_FACT_THREADS_AFTER, DOCK_FACT_MODULES,
+};
+static const enum dock_fact second_facts[] = {
+    DOCK_FACT_LIBRARY_SIZE,     DOCK_FACT_LIBRARY_SHA256, DOCK_FACT_EXPORT_X1,
+    DOCK_FACT_EXPORT_X2,        DOCK_FACT_EXPORT_X3,      DOCK_FACT_OBJECT,
+    DOCK_FACT_FAILURE_CODE,     DOCK_FACT_GUARD_X1,       DOCK_FACT_GUARD_C3,
+    DOCK_FACT_GUARD_C4,         DOCK_FACT_GUARD_C5,       DOCK_FACT_GUARD_C6,
+    DOCK_FACT_GUARD_C7,         DOCK_FACT_ANSWER_C2,      DOCK_FACT_ANSWER_C10,
+    DOCK_FACT_ANSWER_C11,       DOCK_FACT_ANSWER_C1_OPEN, DOCK_FACT_ANSWER_C3,
+    DOCK_FACT_ANSWER_C4,        DOCK_FACT_ANSWER_C5,      DOCK_FACT_ANSWER_C6,
+    DOCK_FACT_ANSWER_C7,        DOCK_FACT_ANSWER_X2,      DOCK_FACT_ANSWER_B1,
+    DOCK_FACT_ANSWER_SIZES,     DOCK_FACT_ANSWER_H4,      DOCK_FACT_ANSWER_H5,
+    DOCK_FACT_ANSWER_U3,        DOCK_FACT_ANSWER_U4,      DOCK_FACT_ANSWER_U15,
+    DOCK_FACT_ANSWER_U16,       DOCK_FACT_ANSWER_U20,     DOCK_FACT_ANSWER_U22,
+    DOCK_FACT_ANSWER_A2,        DOCK_FACT_ANSWER_A3,      DOCK_FACT_ANSWER_C13,
+    DOCK_FACT_ANSWER_C1_CLOSED, DOCK_FACT_VALUE_H5,       DOCK_FACT_VALUE_U4,
+    DOCK_FACT_VALUE_U5,         DOCK_FACT_VALUE_U16,      DOCK_FACT_VALUE_A2,
+    DOCK_FACT_LENGTH_A3,        DOCK_FACT_EVENTS,         DOCK_FACT_EVENTS_KNOWN,
+    DOCK_FACT_EVENTS_OWN_USER,  DOCK_FACT_EVENTS_E1,      DOCK_FACT_EVENTS_E2,
+    DOCK_FACT_EVENTS_E3,        DOCK_FACT_SIZE_EVENT,     DOCK_FACT_ENDED_AT,
+    DOCK_FACT_SHUTDOWN,         DOCK_FACT_TIME_LIBRARY,   DOCK_FACT_TIME_EXPORTS,
+    DOCK_FACT_TIME_OBJECT,      DOCK_FACT_TIME_SESSION,   DOCK_FACT_TIME_INTERFACES,
+    DOCK_FACT_TIME_EVENTS,      DOCK_FACT_TIME_ANSWERS,   DOCK_FACT_TIME_SHUTDOWN,
+    DOCK_FACT_THREADS_BEFORE,   DOCK_FACT_THREADS_AFTER,  DOCK_FACT_MODULES,
+};
+
+struct form {
+    // The first line with its mark, which names the form that the others have.
+    const char *version;
+    const enum dock_fact *facts;
+    size_t count;
+};
+
+static const struct form forms[] = {
+    [DOCK_REPORT_FIRST_ROUND] =
+        {
+            DOCK_REPORT_MARK "version 1",
+            first_facts,
+            sizeof first_facts / sizeof first_facts[0],
+        },
+    [DOCK_REPORT_SECOND_ROUND] =
+        {
+            DOCK_REPORT_MARK "version 2",
+            second_facts,
+            sizeof second_facts / sizeof second_facts[0],
+        },
 };
 
 struct line {
@@ -47,6 +152,7 @@ struct line {
 static SRWLOCK lock = SRWLOCK_INIT;
 static bool reported[DOCK_FACTS];
 static bool has_version;
+static enum dock_report_version version = DOCK_REPORT_FIRST_ROUND;
 
 static void add(struct line *line, const char *text) {
     // One byte stays free for the line feed.
@@ -86,10 +192,8 @@ static void write_line(struct line *line) {
 static void write_words(const char *first, const char *second) {
     struct line line = begin_line();
     add(&line, first);
-    if (second != NULL) {
-        add(&line, " ");
-        add(&line, second);
-    }
+    add(&line, " ");
+    add(&line, second);
     write_line(&line);
 }
 
@@ -103,8 +207,16 @@ static void write_fact(enum dock_fact fact, const char *value) {
 static void write_version(void) {
     if (!has_version) {
         has_version = true;
-        write_words(VERSION_LINE, NULL);
+        struct line line = {.length = 0U};
+        add(&line, forms[version].version);
+        write_line(&line);
     }
+}
+
+void dock_report_choose(enum dock_report_version chosen) {
+    AcquireSRWLockExclusive(&lock);
+    version = chosen;
+    ReleaseSRWLockExclusive(&lock);
 }
 
 void dock_report_begin(void) {
@@ -117,6 +229,47 @@ void dock_report_step(const char *name) {
     AcquireSRWLockExclusive(&lock);
     write_words("step", name);
     ReleaseSRWLockExclusive(&lock);
+}
+
+// An ID of the interface record in lowercase.
+struct id {
+    char text[ID_MAX + 1U];
+};
+
+static struct id lowercase(const char *id) {
+    struct id lower = {""};
+    for (size_t length = 0U; id[length] != '\0' && length < ID_MAX; length++) {
+        const char letter = id[length];
+        lower.text[length] = (char)(letter >= 'A' && letter <= 'Z' ? letter - 'A' + 'a' : letter);
+    }
+    return lower;
+}
+
+void dock_report_call(const char *id) {
+    const struct id lower = lowercase(id);
+    AcquireSRWLockExclusive(&lock);
+    write_words("call", lower.text);
+    ReleaseSRWLockExclusive(&lock);
+}
+
+void dock_report_id(enum dock_fact fact, const char *id) {
+    const struct id lower = lowercase(id);
+    dock_report_word(fact, lower.text);
+}
+
+const char *dock_report_name(enum dock_fact fact) { return fact_names[fact]; }
+
+int64_t dock_report_clock(void) {
+    LARGE_INTEGER ticks = {.QuadPart = 0};
+    LARGE_INTEGER frequency = {.QuadPart = 1};
+    (void)QueryPerformanceCounter(&ticks);
+    (void)QueryPerformanceFrequency(&frequency);
+    return (ticks.QuadPart / frequency.QuadPart * 1000) +
+           (ticks.QuadPart % frequency.QuadPart * 1000 / frequency.QuadPart);
+}
+
+void dock_report_time(enum dock_fact fact, int64_t began) {
+    dock_report_number(fact, (uint64_t)(dock_report_clock() - began));
 }
 
 void dock_report_word(enum dock_fact fact, const char *word) {
@@ -143,12 +296,25 @@ void dock_report_sha256(const uint8_t digest[DOCK_SHA256_SIZE]) {
     dock_report_word(DOCK_FACT_LIBRARY_SHA256, text);
 }
 
-void dock_report_refused_entry(unsigned entry) {
+void dock_report_object(enum dock_fact fact, const struct dock_object_check *check) {
     struct line value = {.length = 0U};
-    add(&value, "entry-");
-    add_number(&value, entry);
+    switch (check->verdict) {
+    case DOCK_OBJECT_PASSED:
+        add(&value, "passed");
+        break;
+    case DOCK_OBJECT_UNREADABLE:
+        add(&value, "object");
+        break;
+    case DOCK_OBJECT_TABLE:
+        add(&value, "table");
+        break;
+    case DOCK_OBJECT_ENTRY:
+        add(&value, "entry-");
+        add_number(&value, check->entry);
+        break;
+    }
     value.text[value.length] = '\0';
-    dock_report_word(DOCK_FACT_GUARD, value.text);
+    dock_report_word(fact, value.text);
 }
 
 static bool is_plain(wchar_t unit) {
@@ -198,8 +364,8 @@ void dock_report_end(enum dock_exit code) {
     }
     // A run whose first watch does not start ends before it reported anything.
     write_version();
-    for (size_t fact = 0; fact < DOCK_FACTS; fact++) {
-        write_fact((enum dock_fact)fact, "unknown");
+    for (size_t index = 0; index < forms[version].count; index++) {
+        write_fact(forms[version].facts[index], "unknown");
     }
     struct line line = begin_line();
     add(&line, "exit ");

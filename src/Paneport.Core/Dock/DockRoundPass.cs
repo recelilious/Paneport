@@ -1,0 +1,111 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Paneport.Core.Downloads;
+using Paneport.Core.Storage;
+
+namespace Paneport.Core.Dock;
+
+// The note that the first round passed, which the second one asks for (docs/design/dock-host.md section 10).
+// Between the two lies a relaunch of the app. It is a small text file of a form of our own, and every line
+// ends in one line feed:
+//
+//   paneport-dock-first-round 1
+//   version <the candidate's version>
+//   packages <SHA-256 of the names, sizes and hashes of the candidate's packages>
+//   library <SHA-256 of the unpacked library>
+//   unpacked-files <SHA-256 of the list of unpacked files>
+//   exit 81
+//   report 1
+//
+// The packages are named so that another candidate is known before anything is unpacked. The two values
+// after it are compared once the unpacking has given them again.
+//
+// Every Windows program can reach the file through Wine's Unix paths, so it proves nothing. It only keeps
+// the page from offering a round too early; what the round loads is checked against the candidate itself.
+internal sealed partial class DockRoundPass(string containerRoot)
+{
+    internal const int MaxBytes = 1024;
+
+    internal string Path { get; } =
+        System.IO.Path.Combine(StorageLayout.PathOf(containerRoot, StorageLayout.Runtime), "dock-try", "first-round.txt");
+
+    public DockRoundPassState Read(ClientBuildPin build) => Find(build).State;
+
+    // Whether the unpacking gave the library and the files with which the first round passed.
+    public bool IsFor(ClientBuildPin build, DockTryClient client) =>
+        Find(build) is (DockRoundPassState.Passed, var library, var list) && library == client.LibrarySha256 && list == client.ListSha256;
+
+    public void Write(ClientBuildPin build, DockTryClient client)
+    {
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+        var unfinished = Path + ".new";
+
+        // Whatever a Windows program may have put under one of the two names goes as itself.
+        SafeTree.DeleteTree(unfinished);
+        File.WriteAllText(unfinished, TextOf(build.Id, PackagesOf(build), client.LibrarySha256, client.ListSha256));
+        SafeTree.DeleteTree(Path);
+        File.Move(unfinished, Path);
+    }
+
+    public void Forget() => SafeTree.DeleteTree(Path);
+
+    internal static string PackagesOf(ClientBuildPin build)
+    {
+        var text = new StringBuilder();
+        foreach (var package in build.Packages)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"{package.Sha256} {package.Size} {package.File}\n");
+        }
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
+    }
+
+    internal static string TextOf(string version, string packages, string library, string list) =>
+        $"paneport-dock-first-round 1\nversion {version}\npackages {packages}\nlibrary {library}\nunpacked-files {list}\nexit 81\nreport 1\n";
+
+    private (DockRoundPassState State, string Library, string List) Find(ClientBuildPin build)
+    {
+        string text;
+        try
+        {
+            if (SafeTree.IsLink(Path) || Directory.Exists(Path))
+            {
+                return (DockRoundPassState.Damaged, string.Empty, string.Empty);
+            }
+
+            if (!File.Exists(Path))
+            {
+                return (DockRoundPassState.Missing, string.Empty, string.Empty);
+            }
+
+            using var stream = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var bytes = new byte[MaxBytes + 1];
+            var count = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+            text = count > MaxBytes ? string.Empty : Encoding.Latin1.GetString(bytes, 0, count);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return (DockRoundPassState.Damaged, string.Empty, string.Empty);
+        }
+
+        if (Form().Match(text) is not { Success: true } match)
+        {
+            return (DockRoundPassState.Damaged, string.Empty, string.Empty);
+        }
+
+        var state = match.Groups["version"].Value == build.Id && match.Groups["packages"].Value == PackagesOf(build)
+            ? DockRoundPassState.Passed
+            : DockRoundPassState.Other;
+        return (state, match.Groups["library"].Value, match.Groups["list"].Value);
+    }
+
+    [GeneratedRegex(
+        @"\Apaneport-dock-first-round 1\nversion (?<version>[A-Za-z0-9._-]{1,128})\npackages (?<packages>[0-9a-f]{64})\nlibrary (?<library>[0-9a-f]{64})\nunpacked-files (?<list>[0-9a-f]{64})\nexit 81\nreport 1\n\z",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex Form();
+}

@@ -166,7 +166,8 @@ static void check_last_line(const char *name, const pp_expected_t *expected) {
     const size_t after = strcmp(name, "launcher_exit_event_single.txt") == 0 ? 1U : 0U;
     PP_CHECK(expected->count >= 2U + after);
     const char *last = expected->lines[expected->count - 1U - after].text;
-    if (strcmp(name, "dockhost_device_try.txt") == 0) {
+    if (strcmp(name, "dockhost_device_try.txt") == 0 ||
+        strcmp(name, "dockhost_device_second_round.txt") == 0) {
         PP_CHECK_TEXT(last, "dock-try: exit 66");
         return;
     }

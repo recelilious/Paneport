@@ -31,10 +31,11 @@ typedef int (*pp_stub_ask_function)(struct pp_stub *stub);
 typedef int (*pp_stub_app_function)(struct pp_stub *stub, uint32_t app);
 typedef void (*pp_stub_do_function)(struct pp_stub *stub);
 
-// For the mode --try the stub has three more exports. pp_stub_interface gives an object for this
-// name, and a failure code for any other. The object starts with the address of a table of
-// functions, of which the entry PP_STUB_END_ENTRY ends the client. The other two say so when they
-// are called, which they never should be.
+// For the modes --try and --second-round the stub has three more exports. pp_stub_interface gives
+// an object for this name, and a failure code for any other. The object starts with the address of
+// a table of functions, of which the entry PP_STUB_END_ENTRY ends the client. The other two give
+// messages of a session (stub_session.h). Without one they say that they are called, which they
+// never should be.
 #define PP_STUB_OBJECT_NAME "PP_STUB_OBJECT_001"
 #define PP_STUB_ENTRIES 60
 #define PP_STUB_END_ENTRY 49
@@ -57,8 +58,10 @@ PP_STUB_EXPORT void pp_stub_sign_off(struct pp_stub *stub);
 PP_STUB_EXPORT int pp_stub_close(struct pp_stub *stub);
 
 PP_STUB_EXPORT void *pp_stub_interface(const char *name, uint32_t *failure);
-PP_STUB_EXPORT void pp_stub_message(void);
-PP_STUB_EXPORT void pp_stub_message_done(void);
+PP_STUB_EXPORT uint64_t pp_stub_message(uint64_t pipe, void *block, uint64_t third,
+                                        uint64_t fourth);
+PP_STUB_EXPORT void pp_stub_message_done(uint64_t pipe, uint64_t second, uint64_t third,
+                                         uint64_t fourth);
 #endif
 
 #endif

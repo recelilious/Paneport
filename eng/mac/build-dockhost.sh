@@ -5,11 +5,12 @@
 # Builds the Dock host of src/guest/dockhost with the pinned llvm-mingw (C-0009 section 3,
 # docs/design/dock-host.md section 7), as C17 with every warning an error (C-0010 section 3):
 #
-#   eng/mac/build-dockhost.sh                 dockhost.exe, its variant with the mode --try, its test
+#   eng/mac/build-dockhost.sh                 dockhost.exe, its variant with the modes --try and
+#                                             --second-round, its test
 #                                             build, the stub client and the unit program of
 #                                             tests/win32/dockhost, and the checks
 #   eng/mac/build-dockhost.sh --product       dockhost.exe alone and its checks, for the main app
-#   eng/mac/build-dockhost.sh --try           the variant with the mode --try alone and its checks,
+#   eng/mac/build-dockhost.sh --try           the variant with these two modes alone and its checks,
 #                                             for the device test flavor (dock-host.md section 10);
 #                                             together with --product it builds both
 #   eng/mac/build-dockhost.sh --check <file>  only the checks of a program that ships
@@ -83,11 +84,13 @@ marker=paneport-dockhost-test-implementation
 image_base=0x200000000
 game_base=0x140000000
 game_size=0x20000000
-# What only the device test build holds: the names of the interface record's first round
-# (docs/design/dock-interfaces.md section 6), and the mark of its report
-# (docs/design/dock-host.md section 7.5).
-try_texts=(CreateInterface Steam_BGetCallback Steam_FreeLastCallback CLIENTENGINE_INTERFACE_VERSION005
-    "dock-try: ")
+# What only the device test build holds: the switches of its two modes, the names of the interface
+# record's first round (docs/design/dock-interfaces.md section 6), the mark of its reports
+# (docs/design/dock-host.md sections 7.5 and 7.6), and a fact and a text of the second round.
+try_texts=(--try --second-round CreateInterface Steam_BGetCallback Steam_FreeLastCallback
+    CLIENTENGINE_INTERFACE_VERSION005 "dock-try: " answer-c2 paneport-second-round)
+# The sources that only the builds with these modes hold.
+try_sources=(try report object_check candidate second_round)
 
 # The flags of eng/mac/build-win32-tests.sh, which says why each is there.
 cflags=(-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wvla
@@ -100,8 +103,8 @@ expected_link_warning="ld.lld: warning: /align specified without /driver; image 
 
 # Checks a program that ships and prints what is wrong with it; false when something is:
 # - it holds nothing of the test implementation;
-# - it has neither the mode --try nor the candidate port and the report of that mode, or, when the
-#   second argument is "try", all of them;
+# - it has neither the modes --try and --second-round nor the candidate port, the position table's
+#   round and the reports of these modes, or, when the second argument is "try", all of them;
 # - it is an x86-64 program that keeps off the game's image base and that Windows can move;
 # - it imports only kernel32 and the C runtime, and no function with which it could write text,
 #   set a variable that a game reads, or start a program, none of which it does, but for the
@@ -172,15 +175,6 @@ check_product() {
         return 1
     fi
     # Without its zero bytes, a UTF-16 string of an argument reads as ASCII.
-    if LC_ALL=C grep -q -a -F -- --try "$searched"; then
-        if [ "$variant" != try ]; then
-            echo "build-dockhost: $name has the mode --try of the device test build." >&2
-            status=1
-        fi
-    elif [ "$variant" = try ]; then
-        echo "build-dockhost: $name lacks the mode --try." >&2
-        status=1
-    fi
     for text in "${try_texts[@]}"; do
         if LC_ALL=C grep -q -a -F -- "$text" "$searched"; then
             if [ "$variant" != try ]; then
@@ -275,11 +269,11 @@ link() {
     [ -z "$unexpected" ] || fail "the link of $(basename "$output") printed: $unexpected"
 }
 
-# The objects that all builds share: every source but main.c and those of the mode --try.
+# The objects that all builds share: every source but main.c and those of the device test build.
 shared=()
 for source in "$source_dir"/*.c; do
     name=$(basename "$source" .c)
-    case $name in main | try | report | candidate | candidate_names) continue ;; esac
+    case " main candidate_names ${try_sources[*]} " in *" $name "*) continue ;; esac
     compile "$name.o" "$source"
     shared+=("$out/objects/$name.o")
 done
@@ -290,18 +284,22 @@ if [ "$product" = true ]; then
     check_objects_are_silent "$out/objects/main.o" "${shared[@]}" || fail "dockhost.exe must not ship like this."
 fi
 if [ "$try" = true ]; then
-    # The device test build: the same program with one more mode, without a record too. Of its objects
+    # The device test build: the same program with two more modes, without a record too. Of its objects
     # only report.o writes, and only with WriteFile.
-    for name in try report candidate candidate_names; do
+    mode=()
+    silent=()
+    for name in "${try_sources[@]}"; do
         compile "$name.o" "$source_dir/$name.c"
+        mode+=("$out/objects/$name.o")
+        [ "$name" = report ] || silent+=("$out/objects/$name.o")
     done
-    mode=("$out/objects/try.o" "$out/objects/report.o" "$out/objects/candidate.o")
+    compile candidate_names.o "$source_dir/candidate_names.c"
     compile main_try.o "$source_dir/main.c" -DPANEPORT_DOCK_TRY
     link "$out/try/dockhost.exe" "${program_ldflags[@]}" "$out/objects/main_try.o" "${mode[@]}" \
         "$out/objects/candidate_names.o" "${shared[@]}"
     check_product "$out/try/dockhost.exe" try || fail "the device test build is not right."
-    check_objects_are_silent "$out/objects/main_try.o" "$out/objects/try.o" \
-        "$out/objects/candidate.o" "$out/objects/candidate_names.o" "${shared[@]}" ||
+    check_objects_are_silent "$out/objects/main_try.o" "${silent[@]}" \
+        "$out/objects/candidate_names.o" "${shared[@]}" ||
         fail "the device test build is not right."
     if writes=$(check_objects_are_silent "$out/objects/report.o" 2>&1) ||
         [ "$writes" != "build-dockhost: report.o writes text with WriteFile" ]; then
@@ -320,12 +318,13 @@ cp "$out/try/dockhost.exe" "$out/x86_64/dockhost_try.exe"
 compile test_output.o "$checks_dir/test_output.c" "${test_cflags[@]}"
 compile stub_part.o "$test_dir/stub_part.c" "${test_cflags[@]}"
 compile stub_client.o "$test_dir/stub_client.c" "${test_cflags[@]}"
+compile stub_session.o "$test_dir/stub_session.c" "${test_cflags[@]}"
 compile stub_client_incomplete.o "$test_dir/stub_client.c" "${test_cflags[@]}" -DPP_STUB_INCOMPLETE
 link "$out/objects/dock_stub_part.dll" -shared "$out/objects/stub_part.o" \
     "-Wl,--out-implib,$out/objects/libdock_stub_part.a"
 for variant in "" _incomplete; do
     link "$out/objects/dock_stub$variant.dll" -shared "$out/objects/stub_client$variant.o" \
-        "$out/objects/test_output.o" "$out/objects/libdock_stub_part.a"
+        "$out/objects/stub_session.o" "$out/objects/test_output.o" "$out/objects/libdock_stub_part.a"
 done
 
 # stub_records.h, from the build machine's own SHA-256.
@@ -375,7 +374,6 @@ expect_refusal() {
 expect_refusal "$out/x86_64/dockhost_test.exe" "holds a test implementation"
 expect_refusal "$out/x86_64/dockhost_test.exe" "imports what it must not use: WriteFile"
 expect_refusal "$out/x86_64/dockhost_unit.exe" "which belongs to the game"
-expect_refusal "$out/x86_64/dockhost_try.exe" "has the mode --try"
 expect_refusal "$out/x86_64/dockhost_try.exe" "imports what it must not use: WriteFile"
 for text in "${try_texts[@]}"; do
     expect_refusal "$out/x86_64/dockhost_try.exe" "holds \"$text\" of the device test build"

@@ -1,0 +1,3 @@
+= proc_list: the parent found its own files while the child listed
+= proc_list: the child found its own files in 500 rounds
+= result: pass

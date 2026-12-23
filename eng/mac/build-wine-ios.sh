@@ -137,6 +137,12 @@ ios=$(sed -n 's/^checking whether the target is iOS\.\.\. //p' configure.log | h
 [ "$ios" = yes ] || fail "the fork's configure did not detect iOS (it answered \"${ios:-nothing}\"): the SDK or the target flags are wrong."
 say "configured in $(($(date +%s) - started)) s"
 
+# S8.1.2: the inline accessor of a process's record stays at its bound for iOS too, as in
+# build-wine.sh. The key of this build follows the check through eng/mac/cache-keys.sh.
+accessor_check="$repo/eng/mac/check-process-accessor.sh"
+"$accessor_check" --self-test "$work" || fail "the check of the accessor misses a planted fault; see above."
+"$accessor_check" "$work" || fail "the accessor of a process's record costs too much; see above."
+
 # Only the Unix libraries, by name, the ones of eng/mac/ios-unix-libraries.txt that Wine builds. No
 # loader, no PE module, no install.
 "$repo/eng/mac/ios-unix-libraries.sh" check || fail "eng/mac/ios-unix-libraries.txt is malformed."

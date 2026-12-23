@@ -1,0 +1,1 @@
+{"program": "thread_churn.exe", "modes": ["single", "pool"], "timeout_seconds": 180, "exit_code": 0, "expected": "thread_churn.txt", "dead_names_max": 64}

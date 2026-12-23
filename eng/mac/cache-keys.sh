@@ -19,19 +19,24 @@
 # is checked here on every run, before any restore: a stale value would keep the key, and the job
 # would restore a Wine built against the old header. Both build scripts run
 # eng/mac/check-pe-modules.sh on what they built and hold its SHA-256 in the same way, so that a
-# build which passed an older check is not restored either.
+# build which passed an older check is not restored either. So does build-wine.sh with
+# eng/mac/check-unix-locks.sh, which it runs on the sources, and eng/mac/check-process-accessor.sh,
+# which it runs on the configured build.
 #
 # The key wine_ios is the Unix side of the Wine fork for iOS (eng/mac/build-wine-ios.sh): the
 # fork's commit, the pins of the forks' builds including the Xcode that holds the iPhoneOS SDK,
-# the script, the list of the libraries that it builds (eng/mac/ios-unix-libraries.txt), and the
-# header of the bridge, which that build includes too. Bash 3.2 (C-0010 section 1).
+# the script, check-process-accessor.sh, which it runs, the list of the libraries that it builds
+# (eng/mac/ios-unix-libraries.txt), and the header of the bridge, which that build includes too.
+# Bash 3.2 (C-0010 section 1).
 #
 # The keys llvm_macos and llvm_ios are the static libraries of LLVM 15 that DXMT links
 # (eng/mac/build-llvm.sh): the pins of LLVM 15 and of the tools that build them, the script, the
 # bootstrap and select-xcode.sh. The key dxmt is DXMT's PE modules and its Unix side for macOS
 # (eng/mac/build-dxmt.sh): the fork's commit, the keys of LLVM for macOS and of Wine's build, the
 # pins of llvm-mingw and Meson, and the script, which also runs check-pe-modules.sh. The key
-# dxmt_ios is the Unix side for iOS, with the keys of LLVM for iOS and of wine_ios instead.
+# dxmt_ios is the Unix side for iOS, with the keys of LLVM for iOS and of wine_ios instead. That
+# build also includes a header of the Wine fork from the install of the key wine. It needs no more
+# of that key than the Wine fork's commit, which both DXMT keys hold.
 #
 # The key template is the template prefix of eng/mac/make-template-prefix.sh (S4.4.6), which the
 # runtime job makes and the ios job embeds: the Wine fork's commit, the template's version in
@@ -59,6 +64,16 @@ for script in eng/mac/build-wine.sh eng/mac/build-fex.sh eng/mac/build-dxmt.sh; 
         exit 1
     fi
 done
+for check in lock_check_sha256:check-unix-locks.sh accessor_check_sha256:check-process-accessor.sh; do
+    name=${check%%:*}
+    script=eng/mac/${check#*:}
+    sum=$(shasum -a 256 "$script" | cut -d ' ' -f 1)
+    if ! grep -qxF "$name=$sum" eng/mac/build-wine.sh; then
+        echo "::error title=Cache keys::$script has changed: update $name in eng/mac/build-wine.sh" \
+            "to its SHA-256, $sum, so that Wine's cache key follows it." >&2
+        exit 1
+    fi
+done
 pins() {
     for tool in "$@"; do
         printf '%s ' "$tool"
@@ -75,7 +90,7 @@ forks=$({ pins macos-runner-image xcode llvm-mingw cmake ninja python bison flex
     cat eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
 wine=$({ echo "$forks"; cat eng/mac/build-wine.sh; } | digest)
 fex=$({ echo "$forks"; cat eng/mac/build-fex.sh; } | digest)
-wine_ios=$({ echo "$forks"; cat eng/mac/build-wine-ios.sh eng/mac/ios-unix-libraries.txt eng/mac/ios-unix-libraries.sh; echo "$bridge"; } | digest)
+wine_ios=$({ echo "$forks"; cat eng/mac/build-wine-ios.sh eng/mac/check-process-accessor.sh eng/mac/ios-unix-libraries.txt eng/mac/ios-unix-libraries.sh; echo "$bridge"; } | digest)
 llvm=$({ pins llvm-15 macos-runner-image xcode cmake ninja python
     cat eng/mac/build-llvm.sh eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
 wine_commit=$(git rev-parse HEAD:external/Paneport-wine)

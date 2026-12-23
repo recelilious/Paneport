@@ -64,19 +64,29 @@ static void check_source(const char *path, const char *name) {
     }
 }
 
-// Checks that a program case names a program and companions of tests/win32 and, unless it is
-// planted, an expected output that exists. Planted cases may name an expected output that
-// eng/mac/run-harness.sh derives from a real one.
+// Checks that an expected output that a case names exists, unless the case is planted. Planted
+// cases may name an expected output that eng/mac/run-harness.sh derives from a real one.
+static void check_output(const char *path, const char *output, bool planted) {
+    char expected[PP_PATH_SIZE];
+    join(expected, "tests/runtime/expected", output);
+    if (!planted && !exists(expected)) {
+        (void)fprintf(stderr, "%s names %s, which does not exist\n", path, output);
+        PP_CHECK(false);
+    }
+}
+
+// Checks the files that a program case names: its program, its companions and its expected output,
+// and the program and the expected output of its second process.
 static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
     check_source(path, test->program);
     for (size_t index = 0U; index < test->companion_count; index++) {
         check_source(path, test->companions[index]);
     }
-    char expected[PP_PATH_SIZE];
-    join(expected, "tests/runtime/expected", test->expected);
-    if (!planted && !exists(expected)) {
-        (void)fprintf(stderr, "%s names %s, which does not exist\n", path, test->expected);
-        PP_CHECK(false);
+    check_output(path, test->expected, planted);
+    if (test->has_second_process) {
+        const pp_case_second_t *second = &test->second_process;
+        check_source(path, second->program == NULL ? test->program : second->program);
+        check_output(path, second->expected, planted);
     }
 }
 
@@ -121,8 +131,8 @@ static void cases_are_valid(void) {
         (1U << (unsigned)PP_CASE_DISPATCHER_CHECK);
     PP_CHECK_EQUAL(kinds, every_kind);
     // The planted cases run a program, whose wrong line, wrong exit code and wrong colors the
-    // runtime job looks for in their lines.
-    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 5);
+    // runtime job looks for in their lines, or a second process with a wrong exit code.
+    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 6);
     PP_CHECK_EQUAL(kinds, 1U << (unsigned)PP_CASE_PROGRAM);
 }
 

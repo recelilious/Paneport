@@ -13,12 +13,25 @@
 //                      finds its own xinput1_3.dll. It goes with every mode, and with
 //                      program_folder, whose folder is the one that the companions are copied into.
 //                      A session case, which runs no program, has none
+//   "second_process"   optional, for a program: a program that the harness's child starts in the
+//                      session of the case's program as well, beside it, with the launch of the
+//                      Wine fork itself, since the host starts one program in a session
+//                      (second_process.h, S8.1.2). An object with "exit_code" and "expected", which
+//                      are for the second process what the case's own are for its program, and
+//                      three optional members: "program", the file name of another program of the
+//                      programs folder, the case's own when it is left out; "arguments", as the
+//                      case's, but none of them empty; and "launches", how many times it is
+//                      started, each time once the last one has ended, from 1 to 200, 1 when it is
+//                      left out. The run passes only when each of them ended with that code and
+//                      printed that output. It does not go with "display", "input", "audio",
+//                      "memory_tier", "device_like" or "program_folder"
 //   "environment"      optional: an object whose members are environment variables, each
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
-//                      underscores, does not start with a digit, and is not WINEPREFIX or
+//                      underscores, does not start with a digit, and is not WINEPREFIX,
 //                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap" or
-//                      "drawable"
+//                      "drawable", or PANEPORT_CHECK_LOCKS, which it sets for every run of single
+//                      and pool mode
 //   "runs"             optional: how many times the program runs, from 1 to 100, 1 when it is
 //                      left out. The case passes only when every run passes, and its runs stop
 //                      at the first that fails
@@ -199,11 +212,18 @@
 //                      strings (pp_run_result_trap_matches). Without the member, any refused call
 //                      fails the run
 //
-// A case with a display, a memory stub, program_folder, audio, input or steam_token needs a
-// session, so multi mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool
-// mode only; the other modes skip it. pool_image_regions does not make a case one of pool mode
-// only. A case with "modes" runs in the modes that it names, and that check comes before the
-// others.
+//   "dead_names_max"   optional: how many Mach names of the harness child's process may become
+//                      dead names over a run, an integer from 0 to 1000000. Single and pool
+//                      mode count the dead names before pp_init and again after pp_shutdown, and
+//                      fail the run when they grew by more (single_child.c): a send right to a
+//                      guest thread's port that the fork does not give back shows as one. Multi
+//                      mode ignores it
+//
+// A case with a display, a memory stub, program_folder, audio, input, steam_token or a second
+// process needs a session, so multi mode skips it. A case with pool_mib, pool_check or memory_tier
+// runs in pool mode only; the other modes skip it. pool_image_regions does not make a case one of
+// pool mode only. A case with "modes" runs in the modes that it names, and that check comes before
+// the others.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -223,8 +243,11 @@
 #define PP_CASE_MAX_CHILDREN 2000
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
+#define PP_CASE_MAX_LAUNCHES 200
 #define PP_CASE_MAX_FRAME_RATE_CAP 240
 #define PP_CASE_MAX_DRAWABLE 16384
+// The largest bound of "dead_names_max".
+#define PP_CASE_MAX_DEAD_NAMES 1000000
 #define PP_CASE_MAX_SIZE ((size_t)64U * 1024U)
 #define PP_CASE_MAX_ENVIRONMENT 4096U
 // The sizes of a JIT code pool, PP_JIT_POOL_MIN_MIB and PP_JIT_POOL_MAX_MIB of paneport/jit.h.
@@ -287,8 +310,8 @@ typedef enum pp_case_audio_t {
     // "late": as "tone", with a capture file whose folder the harness makes only once the driver
     // said that its output did not start.
     PP_CASE_AUDIO_LATE,
-    // "left": the program ends without releasing its stream, whose output must go on until the
-    // harness reports audio inactive after the session, and stop then.
+    // "left": the program ends without releasing its stream, whose output must have ended with the
+    // process once the session has ended.
     PP_CASE_AUDIO_LEFT,
 } pp_case_audio_t;
 
@@ -348,6 +371,18 @@ typedef struct pp_case_children_t {
     bool outlives_program;
 } pp_case_children_t;
 
+// The second process of a case ("second_process").
+typedef struct pp_case_second_t {
+    // The program's file name, or NULL for the case's own program.
+    char *program;
+    char *arguments[PP_CASE_MAX_ARGUMENTS];
+    size_t argument_count;
+    int exit_code;
+    char *expected;
+    // How many times it is started, one after another.
+    unsigned launches;
+} pp_case_second_t;
+
 // One case. The strings are owned by the case and freed by pp_case_free. A session case has no
 // program and no expected output, so both are NULL.
 typedef struct pp_case_t {
@@ -358,6 +393,10 @@ typedef struct pp_case_t {
     // The programs and libraries that the harness copies beside the program ("companions").
     char *companions[PP_CASE_MAX_COMPANIONS];
     size_t companion_count;
+    // The process that the harness's child starts beside the program; has_second_process is false
+    // for a case without one.
+    bool has_second_process;
+    pp_case_second_t second_process;
     // The strings that the error output of each run must hold ("error_contains").
     char *error_contains[PP_CASE_MAX_ERROR_STRINGS];
     size_t error_contains_count;
@@ -421,6 +460,10 @@ typedef struct pp_case_t {
     pp_case_audio_t audio;
     // What the case does with input.
     pp_case_input_t input;
+    // How many dead Mach names the run may leave ("dead_names_max"); has_dead_names_max is false
+    // for a case without the member, which is not checked, since 0 is a bound of its own.
+    bool has_dead_names_max;
+    unsigned dead_names_max;
     // Whether the program starts the way the app starts it on a device.
     pp_case_device_t device_like;
     // Whether the harness gives the host a Steam token before the session.
@@ -434,7 +477,7 @@ typedef struct pp_case_t {
 bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
-// memory stub, program_folder, audio or input.
+// memory stub, program_folder, audio, input, steam_token or a second process.
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Whether a case's "modes" allows a run in the mode, "single", "pool" or "multi"; true for a case
@@ -471,10 +514,11 @@ char **pp_case_environment(const pp_case_t *test, char *const base[], const char
 // that the case sets, which reach the session through its configuration instead, so that no
 // inherited value competes with them. A device-like case also loses WINEDEBUG and
 // WINEDLLOVERRIDES, which eng/mac/run-harness.sh exports for every case and the app does not set.
-// Then added, an entry that the harness gives the child, unless it is NULL; base's entry of the
-// same name is left out. The caller frees the array; the strings stay owned by base and by the
-// caller. Returns NULL when out of memory.
-char **pp_case_inherited_environment(const pp_case_t *test, char *const base[], char *added);
+// Then the entries of added, which the harness gives the child, up to the NULL that ends them;
+// base's entries of the same names are left out. The caller frees the array; the strings stay owned
+// by base and by the caller. Returns NULL when out of memory.
+char **pp_case_inherited_environment(const pp_case_t *test, char *const base[],
+                                     char *const added[]);
 
 // Frees what pp_case_parse put in a case, and clears it.
 void pp_case_free(pp_case_t *value);

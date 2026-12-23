@@ -39,6 +39,12 @@ int fake_fork_guest_qos(void);
 // How often the host called the fake's launch.
 int fake_fork_launches(void);
 
+// Plays a process that the host did not launch, with the handle FAKE_FORK_OTHER_PROCESS, on a
+// thread of its own: it reports its start and its end, with the exit code
+// FAKE_FORK_OTHER_EXIT_CODE. Returns 1 once both reports returned, or 0 when there was no thread or
+// when the report of the start left SIGUSR2 blocked, through which the fork interrupts a thread.
+int fake_fork_other_process(void);
+
 // What the bridge's start_thread returned when the fake's stop asked for a thread in the mode
 // late_thread, or 1 while the stop has not run.
 int fake_fork_late_thread_status(void);

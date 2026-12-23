@@ -473,8 +473,9 @@ static void end_stderr_capture(void) {
 static void *run_session_thread(void *argument) {
     session_thread_t *slot = argument;
     pp_platform_name_thread(slot->name);
-    // The fork starts the wineserver here, and it answers every Win32 call of the guest's threads,
-    // so it gets its class before its body runs (thread_qos.h).
+    // The fork runs the wineserver on such a thread, and it answers every Win32 call of the
+    // guest's threads, so the thread gets its class before its body runs. The fork's other one,
+    // the reaper, gets the same class (thread_qos.h).
     (void)pp_thread_qos_apply(PP_QOS_ROLE_WINESERVER);
     slot->body(slot->argument);
 
@@ -526,7 +527,8 @@ static int32_t bridge_start_thread(const char *name, pp_wine_thread_body_t body,
         slot->joined = false;
         (void)snprintf(slot->name, sizeof slot->name, "%s", name);
         s_session.threads_running++;
-        // The wineserver runs on such a thread, which upstream runs on a process's main thread.
+        // The wineserver runs on such a thread, which upstream runs on a process's main thread, so
+        // each of them gets a main thread's stack.
         pthread_attr_t attributes;
         int created = pthread_attr_init(&attributes);
         if (created == 0) {
@@ -689,14 +691,26 @@ static bool names_the_launched_program(uint64_t process) {
     return process == s_session.launched.record->handle;
 }
 
+// The runtime also reports a process of which the host has no record: one that somebody launched
+// through its own entry point, as the test harness does with a second program
+// (tests/runtime/README.md). No event is about such a process: its start and its end are a line of
+// the log each.
 static void bridge_process_started(uint64_t process) {
     // The process's first thread reports its start here, a guest thread that the runtime's server
     // knows.
     sigset_t previous;
     hold_off_interruption(&previous);
     (void)pthread_mutex_lock(&s_session.mutex);
+    const bool known = pp_process_table_find(&s_session.processes, process) != NULL;
     const bool launched = names_the_launched_program(process);
     (void)pthread_mutex_unlock(&s_session.mutex);
+    if (!known) {
+        (void)pp_log(PP_LOG_INFO,
+                     "A Windows process that the host did not launch started; its handle is %llu.",
+                     (unsigned long long)process);
+        allow_interruption(&previous);
+        return;
+    }
 
     // In single mode ntdll sets up Wine's signal handling on the first thread of the launched
     // program, and no other start sets it up again, so test builds check the dispatcher again here
@@ -770,11 +784,18 @@ static void bridge_process_exited(uint64_t process, uint32_t exit_code) {
     hold_off_interruption(&previous);
     (void)pthread_mutex_lock(&s_session.mutex);
     pp_process_record_t *record = pp_process_table_find(&s_session.processes, process);
-    if (record != NULL && record->state != PP_PROCESS_EXITED) {
+    const bool known = record != NULL;
+    if (known && record->state != PP_PROCESS_EXITED) {
         log_end(record, exit_code);
         record_end(record, exit_code);
     }
     (void)pthread_mutex_unlock(&s_session.mutex);
+    if (!known) {
+        (void)pp_log(exit_code == 0U ? PP_LOG_INFO : PP_LOG_WARNING,
+                     "A Windows process that the host did not launch ended with exit code %u; its "
+                     "handle is %llu.",
+                     (unsigned)exit_code, (unsigned long long)process);
+    }
     allow_interruption(&previous);
 }
 

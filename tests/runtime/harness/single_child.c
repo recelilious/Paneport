@@ -2740,6 +2740,7 @@ static pp_status_t launch_case(run_t *run, const char *arguments) {
         .program = program,
         .arguments = arguments,
         .working_folder = run->test->working_folder,
+        .kind = run->test->dock_host ? (uint32_t)PP_PROGRAM_DOCK_HOST : (uint32_t)PP_PROGRAM_TITLE,
     };
     pp_status_t wanted = PP_OK;
     if (run->test->launch_refused == PP_CASE_REFUSED_LAUNCH) {

@@ -243,10 +243,11 @@ static void second_process_prepared(void) {
     check_second(&folders, "single", "no_program",
                  "{\"program\": \"no.exe\", \"exit_code\": 0, \"expected\": \"second.txt\"}", 2,
                  "ERROR no_program: cannot copy the second program no.exe into the prefix\n");
-    check_second(&folders, "multi", "in_multi_mode", other, 3,
-                 "SKIP in_multi_mode: it has a display, a memory stub, program_folder, audio, "
-                 "input, steam_token, a second process, taken addresses, a refused launch, "
-                 "left_behind or stop_at, which needs a session of single or pool mode\n");
+    check_second(
+        &folders, "multi", "in_multi_mode", other, 3,
+        "SKIP in_multi_mode: it has a display, a memory stub, program_folder, audio, "
+        "input, steam_token, a second process, taken addresses, a refused launch, "
+        "left_behind, stop_at or dock_host, which needs a session of single or pool mode\n");
     char error[512] = "";
     PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
 }

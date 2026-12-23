@@ -662,11 +662,12 @@ static int skip(const options_t *options, const char *name, const pp_case_t *tes
             "only\n",
             name);
     } else if (pp_case_needs_session(test)) {
-        (void)snprintf(summary, sizeof summary,
-                       "SKIP %s: it has a display, a memory stub, program_folder, audio, input, "
-                       "steam_token, a second process, taken addresses, a refused launch, "
-                       "left_behind or stop_at, which needs a session of single or pool mode\n",
-                       name);
+        (void)snprintf(
+            summary, sizeof summary,
+            "SKIP %s: it has a display, a memory stub, program_folder, audio, input, "
+            "steam_token, a second process, taken addresses, a refused launch, "
+            "left_behind, stop_at or dock_host, which needs a session of single or pool mode\n",
+            name);
     } else {
         (void)snprintf(summary, sizeof summary,
                        "SKIP %s: %s is a session case, which runs in single mode only\n", name,

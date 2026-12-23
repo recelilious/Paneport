@@ -1,1 +1,1 @@
-{"program": "dockhost.exe", "arguments": ["--app", "4000000000", "--client", "C:\\paneport-tests\\client"], "steam_token": false, "modes": ["single"], "timeout_seconds": 120, "exit_code": 65, "expected": "dockhost_silent.txt"}
+{"program": "dockhost.exe", "arguments": ["--app", "4000000000", "--client", "C:\\paneport-tests\\client"], "dock_host": true, "steam_token": false, "modes": ["single"], "timeout_seconds": 120, "exit_code": 65, "expected": "dockhost_silent.txt"}

@@ -246,8 +246,14 @@
 //                      none. The case needs a session
 //   "stop_at"          optional, for a program without a display, audio, input or a second process:
 //                      a whole line of its output, at which the harness stops the session while the
-//                      program and its children run, which end with exit code 1 then. The case
-//                      needs a session
+//                      program and its children run, which end with exit code 1 then, but for the
+//                      Dock host of "dock_host". The case needs a session
+//   "dock_host"        optional, for a program: true makes the harness launch it as the app
+//   launches
+//                      dockhost.exe, as PP_PROGRAM_DOCK_HOST in kind of pp_process_config_t: it
+//                      does not keep the session, and one that has asked for the event of the
+//                      session's end gets time after a stop and ends with a code of its own.
+//                      The events of the program must name that role. The case needs a session
 //   "modes"            optional: an array of 1 to 3 distinct strings, each "single", "pool" or
 //                      "multi", the harness's modes (--mode of main.c). The case runs only in the
 //                      modes that it names; any other mode skips it, as it skips a session case in
@@ -264,11 +270,10 @@
 //                      mode ignores it
 //
 // A case with a display, a memory stub, program_folder, audio, input, steam_token, a second
-// process, taken_addresses, launch_refused, left_behind or stop_at needs a session, so multi mode
-// skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other modes
-// skip it.
-// pool_image_regions does not make a case one of pool mode only. A case with "modes" runs in the
-// modes that it names, and that check comes before the others.
+// process, taken_addresses, launch_refused, left_behind, stop_at or dock_host needs a session, so
+// multi mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the
+// other modes skip it. pool_image_regions does not make a case one of pool mode only. A case with
+// "modes" runs in the modes that it names, and that check comes before the others.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -497,6 +502,8 @@ typedef struct pp_case_t {
     unsigned left_behind;
     // The program's line at which the harness stops the session ("stop_at"), or NULL.
     char *stop_at;
+    // Whether the program is the session's Dock host ("dock_host").
+    bool dock_host;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
     // The programs and libraries that the harness copies beside the program ("companions").
@@ -596,7 +603,7 @@ bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
 // memory stub, program_folder, audio, input, steam_token, a second process, taken addresses, a
-// refused launch, left_behind or stop_at.
+// refused launch, left_behind, stop_at or dock_host.
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Whether a case's program never runs, so that it has no output and uses nothing: its addresses are

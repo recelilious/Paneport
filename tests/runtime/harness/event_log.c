@@ -103,12 +103,16 @@ static bool check_parent(const judge_t *judge, size_t index, const char *name) {
 }
 
 // Checks what the event at index says that its process is to the session: the harness launches the
-// title's program, which starts others and helpers, and no Dock host. name is the event's, for the
-// reason.
+// title's program, or the Dock host in a case with dock_host, and the program starts others and
+// helpers. name is the event's, for the reason.
 static bool check_role(const judge_t *judge, size_t index, const char *name) {
     const pp_event_t *event = &judge->log->events[index];
-    if (event->role == PP_PROGRAM_TITLE ||
-        (event->role == PP_PROGRAM_HELPER && event->handle != judge->program)) {
+    if (event->handle == judge->program) {
+        const uint32_t launched = judge->test->dock_host ? PP_PROGRAM_DOCK_HOST : PP_PROGRAM_TITLE;
+        if (event->role == launched) {
+            return true;
+        }
+    } else if (event->role == PP_PROGRAM_TITLE || event->role == PP_PROGRAM_HELPER) {
         return true;
     }
     return refuse(judge, "the %s event of process %llu names the role %u", name,

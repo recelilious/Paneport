@@ -1102,6 +1102,8 @@ Out:
   - **Decided under the delegation of 2026-12-22.**
     - No list of root certificates ships. It would be a component of its own with a row in C-0003, and no title is known to need it.
     - The modules of the group `unix` that do not load stay as they are, because no game imports them.
+  - **Verified.** `crypto` and the four `modules_` cases pass in single and in pool mode on macOS with the phone's Unix libraries (run [51177545731](https://github.com/recelilious/Paneport/actions/runs/51177545731)). Every module of the three groups of games and launchers loads, and each group fits one image region of the pool; [runtime-ios.md](../runtime-ios.md) section 5.7 has the sizes. Not run on the iPhone.
+  - **Left.** The root certificates and HTTPS, as [runtime-ios.md](../runtime-ios.md) section 2 says, and the sizes of a real game.
 - **2026-12-22 (UTC), branch `feat/l6-network-adapters` on [#225](https://github.com/recelilious/Paneport/pull/225), and the Wine fork's branch `paneport/L6-network` on `0ecf5f5`: the network adapters inside the session.** Unity's player and launchers ask for the adapters as they start. `nsi.dll` sent each request to a driver that runs in a process of its own, which single-process mode never starts, so every call failed.
   - **Plan edit.** None.
   - **Done.**

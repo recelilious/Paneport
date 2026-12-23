@@ -98,7 +98,8 @@ if(PANEPORT_TESTS)
         steam_token_member
         error_contains_member modes_member modes_refused
         dead_names_member dead_names_refused
-        children_member children_refused blocked_programs_member
+        children_member children_refused blocked_programs_member helper_programs_member
+        launch_as_member launch_refused_member
         companions_member companions_refused second_process_member second_process_refused
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
@@ -107,7 +108,7 @@ if(PANEPORT_TESTS)
         scaler_is_named)
     paneport_harness_test(test_event_log CASES
         whole_run_passes run_without_children wrong_processes_refused wrong_session_end_refused
-        wrong_counts_refused)
+        wrong_counts_refused helpers_counted wrong_roles_refused refused_launch)
     paneport_harness_test(test_expected CASES
         literal_and_pattern_lines carriage_returns pattern_matches_whole_line
         literal_is_not_a_pattern first_difference_named missing_lines extra_lines
@@ -165,7 +166,8 @@ if(PANEPORT_TESTS)
     add_executable(paneport_harness_fake_child harness/main.c unit/fake_single_child.c)
     target_link_libraries(paneport_harness_fake_child PRIVATE paneport_harness_core)
     paneport_harness_test(test_single_parent CASES
-        whole_exit_code_judged lock_check_judged second_process_prepared)
+        whole_exit_code_judged lock_check_judged second_process_prepared
+        other_name_and_refused_launch)
     target_compile_definitions(test_single_parent PRIVATE
         "PP_FAKE_CHILD_HARNESS=\"$<TARGET_FILE:paneport_harness_fake_child>\"")
     add_dependencies(test_single_parent paneport_harness_fake_child)

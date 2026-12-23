@@ -12,6 +12,8 @@
 //   proc_policy.exe chromium   children of Chromium, which nothing holds back or changes
 //   proc_policy.exe helper     installers of runtimes, which run and do not keep the session: the
 //                              program leaves them running, and the session ends with it
+//   proc_policy.exe named      the same for a program that no list of Paneport's own names, but the
+//                              case's "helper_programs" does, beside one that nothing names
 //   proc_policy.exe exit N     a child: ends with N
 //   proc_policy.exe command    a child: ends with a number made of its command line
 //   proc_policy.exe stay NAME  a child: sets the event of that name, and stays for four minutes
@@ -313,24 +315,42 @@ static bool start_helper(struct pp_test_run *run, const wchar_t *folder, const w
     return runs;
 }
 
-static void run_helper(struct pp_test_run *run) {
-    static const struct {
-        const char *name;
-        const wchar_t *file;
-    } k_helpers[] = {
-        {"vc_redist.x64.exe", L"vc_redist.x64.exe"},
-        {"windowsdesktop-runtime-8.0.11-win-x64.exe", L"windowsdesktop-runtime-8.0.11-win-x64.exe"},
-    };
+// A helper that the program leaves running, by the name of its file.
+struct helper {
+    const char *name;
+    const wchar_t *file;
+};
+
+static void leave_running(struct pp_test_run *run, const struct helper *helpers, size_t count) {
     wchar_t folder[PATH_CAPACITY];
     wchar_t self[PATH_CAPACITY];
     if (!find_self(run, folder, self)) {
         return;
     }
-    for (size_t index = 0U; index < sizeof k_helpers / sizeof k_helpers[0]; index++) {
-        if (start_helper(run, folder, self, k_helpers[index].file)) {
-            pp_test_line(run, PROGRAM ": %s is left running", k_helpers[index].name);
+    for (size_t index = 0U; index < count; index++) {
+        if (start_helper(run, folder, self, helpers[index].file)) {
+            pp_test_line(run, PROGRAM ": %s is left running", helpers[index].name);
         }
     }
+}
+
+static void run_helper(struct pp_test_run *run) {
+    static const struct helper k_helpers[] = {
+        {"vc_redist.x64.exe", L"vc_redist.x64.exe"},
+        {"windowsdesktop-runtime-8.0.11-win-x64.exe", L"windowsdesktop-runtime-8.0.11-win-x64.exe"},
+    };
+    leave_running(run, k_helpers, sizeof k_helpers / sizeof k_helpers[0]);
+}
+
+static void run_named(struct pp_test_run *run) {
+    static const struct start k_starts[] = {
+        {"title_game.exe", L"title_game.exe", RUN_ARGUMENTS, false},
+    };
+    static const struct helper k_helpers[] = {
+        {"title_tool.exe", L"title_tool.exe"},
+    };
+    check_copies(run, k_starts, sizeof k_starts / sizeof k_starts[0]);
+    leave_running(run, k_helpers, sizeof k_helpers / sizeof k_helpers[0]);
 }
 
 // The helper's part: says that it runs, and stays longer than the case may take.
@@ -354,6 +374,7 @@ int main(int argc, char **argv) {
     static const struct role k_roles[] = {
         {"steam", run_steam},     {"reporter", run_reporter}, {"wine", run_wine},
         {"console", run_console}, {"chromium", run_chromium}, {"helper", run_helper},
+        {"named", run_named},
     };
     if (argc == 3 && strcmp(argv[1], "exit") == 0) {
         return (int)strtol(argv[2], NULL, 10);

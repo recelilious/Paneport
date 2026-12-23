@@ -859,8 +859,10 @@ static void read_input(reader_t *reader, pp_case_t *result) {
         result->input = PP_CASE_INPUT_PADS;
     } else if (strcmp(value, "smoke") == 0) {
         result->input = PP_CASE_INPUT_SMOKE;
+    } else if (strcmp(value, "text") == 0) {
+        result->input = PP_CASE_INPUT_TEXT;
     } else {
-        fail_at(reader, "\"input\" must be \"sequence\", \"pads\" or \"smoke\"");
+        fail_at(reader, "\"input\" must be \"sequence\", \"pads\", \"smoke\" or \"text\"");
     }
     free(value);
 }
@@ -1083,17 +1085,21 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
     free(name);
 }
 
-// Whether the members beside "input" go with it. The whole script needs the monitor of a display;
-// its gamepad states alone are for a program without a window, which loads no display driver. The
-// smoke script needs the display and an image, because smoke.exe with --hold waits for the file
-// that the image check makes, and goes with audio and a memory stub too, because smoke.exe makes
-// all of them in one run; the others take none of them.
+// Whether the members beside "input" go with it. The whole script and the text need the monitor of
+// a display; the script's gamepad states alone are for a program without a window, which loads no
+// display driver. The smoke script needs the display and an image, because smoke.exe with --hold
+// waits for the file that the image check makes, and goes with audio and a memory stub too, because
+// smoke.exe makes all of them in one run; the others take none of them.
 static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (!seen->input) {
         return true;
     }
     if (result->input == PP_CASE_INPUT_SEQUENCE && !seen->display) {
         fail_at(reader, "\"input\" as \"sequence\" needs \"display\"");
+        return false;
+    }
+    if (result->input == PP_CASE_INPUT_TEXT && !seen->display) {
+        fail_at(reader, "\"input\" as \"text\" needs \"display\"");
         return false;
     }
     if (result->input == PP_CASE_INPUT_SMOKE) {

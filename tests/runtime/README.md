@@ -141,6 +141,12 @@ The cases of M6.6 hold the settings of a title's entry to the harness ([runtime-
 {"program": "input.exe", "arguments": ["--xinput", "xinput1_3.dll", "--pads-only", "--seconds", "120"], "input": "pads", "timeout_seconds": 300, "exit_code": 0, "expected": "input_pads.txt"}
 ```
 
+`"text"` plays a script of its own in the same file: the key of every printable ASCII character, with Shift where the character needs it, then Tab, Backspace and Return, one character a step. It needs `display` and goes with what `"sequence"` goes with. The case `input_text` runs `input.exe` with `--no-raw`, so that a step makes only the messages of its keys and the `WM_CHAR` between them. `UsKeyboardTests` in [Paneport.Core.Tests](../Paneport.Core.Tests/README.md) reads the rows of that script and compares their keys with the ones that the app presses for the phone's keyboard, so a row keeps its form:
+
+```json
+{"program": "input.exe", "arguments": ["--no-raw", "--seconds", "120"], "input": "text", "display": {"width": 512, "height": 256, "scale": 2, "refresh_rate": 60}, "timeout_seconds": 300, "exit_code": 0, "expected": "input_text.txt"}
+```
+
 The monitor of the display of `input` is 1024 by 512 pixels; the script's positions are the ones that the driver maps exactly to a pixel.
 
 `"smoke"` plays the smoke script of [harness/input_script.c](harness/input_script.c) into `smoke.exe`, the L6 smoke program: 13 states of the gamepad in slot 0, in which the left stick turns the triangle and button A changes its color. It needs `display` and `image`, does not go with `resize`, and goes with `audio` and `memory`, because the program makes a window, a Direct3D 11 image, a tone and a memory report in one run. The program prints other lines before `input: ready` and after the last step, so the child keeps in the input log only the lines that start with `input: `; the expected file still holds every other line, but not the lines that start with `info: `, which the comparison of a case with `image` ignores. The child plays the script, which makes the done file that ends the program's loop, and then waits for the program to keep its last frame and checks the image, as for any case with `image`. The program plays the tone for exactly 2 seconds, which `audio` checks after the session. The display is attached at the end of the run, as for `"sequence"`:

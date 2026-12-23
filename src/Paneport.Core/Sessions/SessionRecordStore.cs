@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Runtime.CompilerServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -22,7 +23,11 @@ public sealed class SessionRecordStore
     /// <summary>The ending of a record's file name.</summary>
     public const string Extension = ".jsonl";
 
+    /// <summary>The file that keeps which record without an end the player was told of: the record's name.</summary>
+    public const string NoticedFileName = "unfinished.noticed";
+
     private const string ExportFolderName = "export";
+    private const string FramesStart = "{\"type\":\"frames\"";
     private const string LogSource = nameof(SessionRecordStore);
 
     // The values of these members are the app's own and are written as they are; every other text is
@@ -40,6 +45,7 @@ public sealed class SessionRecordStore
 
     private readonly string _folder;
     private readonly ILog _log;
+    private bool _lookedForUnfinished;
 
     /// <summary>Creates the store.</summary>
     /// <param name="folder">The folder of the records, below the caches folder.</param>
@@ -80,6 +86,9 @@ public sealed class SessionRecordStore
     public SessionRecorder? Create(SessionHeader header)
     {
         ArgumentNullException.ThrowIfNull(header);
+
+        // From here on the newest record is one of this run.
+        _lookedForUnfinished = true;
         try
         {
             Directory.CreateDirectory(_folder);
@@ -102,6 +111,53 @@ public sealed class SessionRecordStore
     }
 
     /// <summary>
+    /// Looks whether the last session of an earlier run stopped without an end while the app was in
+    /// front, and notes that the player was told, so that no later look gives it again.
+    /// </summary>
+    /// <remarks>
+    /// A player who closes the app with a swipe opens the app switcher first, so such a record ends with
+    /// the app away and gives nothing here. The same holds for an app that iOS ended in the background,
+    /// which looks the same, and for a record of a version that did not note where the app was.
+    /// </remarks>
+    /// <param name="cancellationToken">Cancels the look.</param>
+    /// <returns>What the record's last lines say, or null.</returns>
+    public async Task<UnfinishedSession?> TakeUnfinishedAsync(CancellationToken cancellationToken)
+    {
+        if (_lookedForUnfinished || List() is not [var latest, ..])
+        {
+            return null;
+        }
+
+        UnfinishedSession? unfinished;
+        try
+        {
+            unfinished = await WasNoticedAsync(latest, cancellationToken).ConfigureAwait(false)
+                ? null
+                : await ReadUnfinishedAsync(latest, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Reading the last session record failed with {exception.GetType().Name}.");
+            return null;
+        }
+
+        _lookedForUnfinished = true;
+        if (unfinished is not null)
+        {
+            try
+            {
+                await File.WriteAllTextAsync(NoticedPath, Path.GetFileName(latest), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _log.Write(LogLevel.Warning, LogSource, $"Noting the unfinished session failed with {exception.GetType().Name}.");
+            }
+        }
+
+        return unfinished;
+    }
+
+    /// <summary>
     /// Writes the export of a record: the same lines with the personal data removed from every text
     /// that the app did not make itself. A last line that a crash cut short is left out.
     /// </summary>
@@ -116,7 +172,7 @@ public sealed class SessionRecordStore
         ArgumentNullException.ThrowIfNull(redactor);
 
         var lines = new List<string>();
-        foreach (var line in await ReadLinesAsync(record, cancellationToken).ConfigureAwait(false))
+        await foreach (var line in ReadLinesAsync(record, cancellationToken).ConfigureAwait(false))
         {
             if (ParseLine(line) is { } entry)
             {
@@ -134,18 +190,58 @@ public sealed class SessionRecordStore
     }
 
     // The recorder may still hold the file open: a session that is over waits for its last lines.
-    private static async Task<List<string>> ReadLinesAsync(string record, CancellationToken cancellationToken)
+    private static async IAsyncEnumerable<string> ReadLinesAsync(
+        string record, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         using var reader = new StreamReader(
             new FileStream(record, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-        var lines = new List<string>();
         while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
         {
-            lines.Add(line);
+            yield return line;
+        }
+    }
+
+    private string NoticedPath => Path.Combine(_folder, NoticedFileName);
+
+    private async Task<bool> WasNoticedAsync(string record, CancellationToken cancellationToken) =>
+        File.Exists(NoticedPath)
+        && await File.ReadAllTextAsync(NoticedPath, cancellationToken).ConfigureAwait(false) == Path.GetFileName(record);
+
+    // Null for a record that ends, or whose last word on the app is not that it was in front.
+    private static async Task<UnfinishedSession?> ReadUnfinishedAsync(string record, CancellationToken cancellationToken)
+    {
+        string? presence = null;
+        JsonObject? memory = null;
+        await foreach (var line in ReadLinesAsync(record, cancellationToken).ConfigureAwait(false))
+        {
+            // Most of a long record is frame times, which say nothing here.
+            if (line.StartsWith(FramesStart, StringComparison.Ordinal) || ParseLine(line) is not { } entry)
+            {
+                continue;
+            }
+
+            switch (Value<string>(entry, "type"))
+            {
+                case "app":
+                    presence = Value<string>(entry, "state");
+                    break;
+                case "memory":
+                    memory = entry;
+                    break;
+                case "end":
+                    return null;
+                default:
+                    break;
+            }
         }
 
-        return lines;
+        return presence == "active"
+            ? new UnfinishedSession(Value<long?>(memory, "footprintMiB"), Value<long?>(memory, "limitMiB"))
+            : null;
     }
+
+    private static T? Value<T>(JsonObject? entry, string name) =>
+        entry?[name] is JsonValue value && value.TryGetValue<T>(out var content) ? content : default;
 
     private static JsonObject? ParseLine(string line)
     {

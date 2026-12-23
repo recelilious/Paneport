@@ -110,9 +110,19 @@ Before it asks for JIT, the controller sets the pool size to the title's `jitPoo
 
 **D9, decided by recelilious on 2026-12-04:** option (b) of the brief, a button that ends the app, after which the user opens it again. Asked how the app asks for the relaunch, recelilious answered, in Chinese, with that option: "b: the button ends the app".
 
-Once the session has ended, whether the game quit, exited or crashed, a prompt covers the whole shell. It shows how the session ended and one button, which ends the process with `Environment.Exit(0)`, because iOS has no call for it. What the app keeps is on disk by then: each log line and each tick of the session record is written as it comes. Behind the prompt no launch is offered: `CanLaunch` is false for the rest of the run.
+Once the session has ended, whether the game quit, exited or crashed, a prompt covers the whole shell. It shows how the session ended and one button, which ends the process with `Environment.Exit(0)`, because iOS has no call for it. What the app keeps is on disk by then: each log line and each tick of the session record is written as it comes, and the button first ends a record that still waits for last lines (section 8). Behind the prompt no launch is offered: `CanLaunch` is false for the rest of the run.
 
 **The crash notice.** When the previous launch left a crash record (C-0005 section 2), the host's record or the [managed exception record](managed-exception-record.md), the Library says so once. `crash-record.noticed` beside the records holds the SHA-256 of the announced records' bytes, so a later launch does not repeat it. The records stay on Diagnostics until the user dismisses them.
+
+**A session that was cut off.** When iOS ends the app for its memory, no crash record is left, and the next start would look as if nothing had happened. So the first look at the Library after a start reads the newest session record (`SessionRecordStore.TakeUnfinishedAsync`). If the record has no `end` line and its last `app` line says `active`, the page says once that the last game session stopped without an end, with the footprint and the limit of the last reading, and that the export holds more. It names no cause, because the record holds none. A new crash record's notice takes its place, since it says more. `unfinished.noticed` beside the session records holds the name of the record that was announced.
+
+An ordinary swipe leaves no notice:
+
+- A swipe closes the app from the app switcher, where the scene is inactive, so the last `app` line of such a record says `inactive` or `background`. iOS can also end an app in the background; that looks the same in the record, and the page stays silent.
+- The relaunch prompt shows before the record has its end: `CloseRecord` runs when the host's session-ended event arrives, which is background work of the UI thread, or after 2 seconds without one (section 8). An app that leaves in that time still writes its `app` line, and the prompt's button ends the record first.
+- A record of a version without `app` lines cannot tell a swipe from a kill, so it gives no notice.
+
+One case is left. While `pp_session_start` or `pp_session_stop` holds the UI thread, the app cannot note that it leaves. A player who closes it then sees the notice at the next start.
 
 ### 3.4 The Dock path
 
@@ -252,6 +262,7 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 | The settings, the scan and the download in the record, its export and the table; an export without them | `SessionMonitorTests`, `GameSessionControllerTests`, `SteamFlowTests`, `GamePageTests` |
 | Frame rates, monitor, record, the last lines of a session that failed or stopped, export with planted personal values, summary tool | `tests/Paneport.Core.Tests/Display/` and `Sessions/` |
 | Trips out of the app: outside and inside a measurement, across its end, without a return; an old record | `SessionMonitorTests`, `GamePageTests` |
+| A session that was cut off: with an end, a trip, a cut line, no `app` line, no lines or an unreadable file; said once; the end that the prompt's button writes | `UnfinishedSessionTests`, `GamePageTests` |
 | Menu combination | `tests/Paneport.Core.Tests/Input/` |
 | Import page, declaration, change of the program, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |
 | The frame ring with concurrent writes and reads, and with a writer held up while the ring is lapped, under `asan-ubsan` and `tsan` | `tests/native/test_frames.c` |
@@ -273,7 +284,7 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 - The capture of descriptor 2 in the app that ships (section 8), on a device: what a game that fails leaves in its export, and what Wine's `err` and `fixme` lines cost while a game runs.
 - MetalFX on a device: how the upscaled picture looks beside the layer's own stretch, and the GPU time that it costs.
 - The frame rate cap on a device: that the host's pacing and `DXMT_CONFIG` pace the presents of a game as they should, and whether the screen's `MaximumFramesPerSecond`, which the check divides, still names the rate that the display runs at in every power state, such as Low Power Mode. The display link asks for 80 to 120 Hz and takes what Low Power Mode, heat and accessibility settings leave it ([game-view-and-overlay.md](game-view-and-overlay.md) section 4), so a cap that divides the screen's best rate may not divide the rate that the link gets. The check reads the rate once, when the game starts.
-- Trips out of the app on a device: that a call, Control Center and the background give the lines of section 8, and that no frame time spans one.
+- Trips out of the app on a device: that a call, Control Center and the background give the lines of section 8, that a swipe out of a running game gives no notice at the next start, and that a kill for memory gives one.
 - The render scale on a device: how the stretched picture looks, and what the scale saves in frame time and heat.
 - A copy on a device: that the screen stays on during it, also after a game that ran meanwhile has ended; how much time iOS gives it after the phone is locked; and whether iOS suspends the copy and lets it go on later. .NET takes an advisory lock on each file that it has open, and iOS ends apps that it suspends while they hold certain file locks, so the app may be ended instead. Then the next start must delete what the copy left.
 - Everything on the device.

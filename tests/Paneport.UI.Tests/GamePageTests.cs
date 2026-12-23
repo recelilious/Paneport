@@ -212,6 +212,60 @@ public sealed class GamePageTests
         Assert.NotEqual(CrashRecordStatus.None, game.Fakes.CrashRecords.Current.Status);
     }
 
+    // The session of an earlier run whose record stops while the app was in front. Closing the prompt of a
+    // session that ended leaves nothing to say.
+    [AvaloniaFact]
+    public async Task ASessionThatStoppedWithoutAnEndIsSaidOnce()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        var sessions = Path.Combine(game.Workspace.Root, "sessions");
+        Directory.CreateDirectory(sessions);
+        await File.WriteAllLinesAsync(
+            Path.Combine(sessions, "20250101T000000Z-local-orchard" + SessionRecordStore.Extension),
+            [
+                """{"type":"session","format":1}""",
+                """{"type":"app","s":0,"state":"active"}""",
+                """{"type":"memory","s":1,"footprintMiB":5812,"limitMiB":6144}""",
+            ],
+            CancellationToken.None);
+
+        using (var harness = ShellHarness.Show(game.Fakes))
+        {
+            await harness.StartedAsync();
+            var notice = Find<TextBlock>(harness.Page<LibraryPage>(), "SessionNotice");
+            Assert.True(notice.IsVisible);
+            Assert.Equal(
+                "The last game session stopped without an end. At the last reading Paneport used 5812 of 6144 MB of memory. \"Export the last session\" holds more.",
+                notice.Text);
+            Assert.True(Find<Button>(harness.Page<LibraryPage>(), "ExportSession").IsVisible);
+
+            harness.OpenSection(ShellSection.Library);
+            await harness.SectionOpenedAsync();
+            Assert.False(Find<TextBlock>(harness.Page<LibraryPage>(), "SessionNotice").IsVisible);
+        }
+
+        Assert.Null(await new SessionRecordStore(sessions, game.Fakes.Log).TakeUnfinishedAsync(CancellationToken.None));
+        Assert.Empty(warnings.Entries);
+    }
+
+    // The host reports no end for a session whose stop failed, so the record still waits for one.
+    [AvaloniaFact]
+    public async Task ClosingPaneportFromThePromptEndsTheRecord()
+    {
+        using var game = new GameFixture();
+        using var harness = ShellHarness.Show(game.Fakes);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        game.Controller.Quit();
+        game.Dispatcher.RunPending();
+        harness.Settle();
+        harness.Click(Find<Button>(Find<Control>(harness.View, "Relaunch"), "ClosePaneport"));
+
+        Assert.Equal("EndApp", game.Session.Calls[^1]);
+        var record = Assert.Single(game.Games.Records.List());
+        Assert.Contains("\"type\":\"end\"", await File.ReadAllTextAsync(record, CancellationToken.None), StringComparison.Ordinal);
+    }
+
     [AvaloniaFact]
     public async Task TheMenuButtonAndTheControllerOpenTheMenuWhichHoldsInputBack()
     {

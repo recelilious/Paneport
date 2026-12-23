@@ -499,13 +499,13 @@ jobs:
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/win32/x86_64
 
-      # S7.3.1: the same programs for i686, but pool.exe and shared_data.exe, whose checks are for
-      # 64-bit programs, and seh.exe and console.exe, which run a check that clang cannot compile
-      # for i686-w64-mingw32 (its __try blocks stop the backend); the script says why for each. The
-      # two loader programs, built for both targets, are linked with the options that M7.3 needs:
-      # without dynamicbase, and loader_report_fixed.exe without base relocations. No case runs an
-      # i686 program before S7.3.2 and S7.3.3 have made the runtime load one, so no step below
-      # depends on this one.
+      # S7.3.1: the same programs for i686, but pool.exe, shared_data.exe and jit.exe, whose checks
+      # are for 64-bit programs, and seh.exe and console.exe, which run a check that clang cannot
+      # compile for i686-w64-mingw32 (its __try blocks stop the backend); the script says why for
+      # each. The two loader programs, built for both targets, are linked with the options that
+      # M7.3 needs: without dynamicbase, and loader_report_fixed.exe without base relocations. No
+      # case runs an i686 program before S7.3.2 and S7.3.3 have made the runtime load one, so no
+      # step below depends on this one.
       - name: Build the i686 Win32 test programs (eng/mac/build-win32-tests.sh)
         id: win32-i686
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
@@ -1725,9 +1725,10 @@ jobs:
       # of the device's processes, each call that is ended counted with its 12 s) is bounded to 308 s,
       # 320 s with that last call, so an attempt ends by 1620 s, and its watchdog ends it with KILL
       # at 1980 s (the budget and 360 s, plus up to 7 s for its poll of 5 s and its pause of 2 s) on a
-      # runner too starved for that. Of both attempts: the worst end is 1987 + 50 (the end of the
-      # simulator service between them) + 1987 = 4024 s. The step's 76 minutes (4560 s) leave 536 s (8.9 min) of margin above that, which must stay at least
-      # 8 minutes. A walk that passes takes about 8 minutes, and one that passes at its second attempt
+      # runner too starved for that. Of both attempts: the worst end is 1987 + 100 (the end of the
+      # simulator between them) + 1987 = 4074 s. The step's 76 minutes (4560 s) leave 486 s (8.1 min)
+      # of margin above that, which must stay at least 8 minutes. A walk that passes takes about 8
+      # minutes, and one that passes at its second attempt
       # after a first that used its whole budget about 36. The job's own limit of 130 minutes holds:
       # the job took 43 to 59 minutes with a walk of under 11 minutes (2026-12-17), so the steps
       # before this one take about 50 at most (a cold build), and 50 plus 76 is 126. A walk that uses

@@ -17,12 +17,18 @@ public interface ISecureItemStore
     /// <summary>Reads an item.</summary>
     /// <param name="key">The item's key.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The item's bytes, or null when there is no such item.</returns>
+    /// <returns>
+    /// The item's bytes, or null when there is no such item. The array is the caller's own, which it
+    /// may overwrite; the store keeps no reference to it.
+    /// </returns>
     Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken);
 
     /// <summary>Writes an item, replacing one with the same key.</summary>
     /// <param name="key">The item's key.</param>
-    /// <param name="value">The item's bytes.</param>
+    /// <param name="value">
+    /// The item's bytes, valid until the task completes: the caller may overwrite them then, so the
+    /// store keeps a copy and no reference.
+    /// </param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>A task that completes when the item is stored.</returns>
     Task WriteAsync(string key, ReadOnlyMemory<byte> value, CancellationToken cancellationToken);

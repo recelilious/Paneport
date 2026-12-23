@@ -24,6 +24,9 @@ internal sealed class FakeApps : ISteamApps
 
     public Dictionary<uint, KeyValueNode> Infos { get; } = [];
 
+    // The apps that Steam gives only an address for, from which the information cannot be fetched.
+    public HashSet<uint> NotFetched { get; } = [];
+
     // What the packages hold, by package ID. A package that is not here is one that Steam leaves out.
     public Dictionary<uint, PackageContent> Packages { get; } = [];
 
@@ -108,7 +111,7 @@ internal sealed class FakeApps : ISteamApps
         return Task.FromResult(contents);
     }
 
-    public Task<IReadOnlyDictionary<uint, KeyValueNode>> GetAppInfosAsync(IReadOnlyList<ProductRequest> apps, CancellationToken cancellationToken)
+    public Task<AppInfoBatch> GetAppInfosAsync(IReadOnlyList<ProductRequest> apps, CancellationToken cancellationToken)
     {
         Check(apps.Count);
         lock (_lock)
@@ -116,10 +119,10 @@ internal sealed class FakeApps : ISteamApps
             _appBatches.Add([.. apps]);
         }
 
-        IReadOnlyDictionary<uint, KeyValueNode> infos = apps
+        var infos = apps
             .Where(request => Infos.ContainsKey(request.Id))
             .ToDictionary(request => request.Id, request => Infos[request.Id]);
-        return Task.FromResult(infos);
+        return Task.FromResult(new AppInfoBatch(infos, apps.Select(request => request.Id).Where(NotFetched.Contains).ToHashSet()));
     }
 
     public async Task<DepotKeyResult> GetDepotKeyAsync(uint depotId, uint appId, CancellationToken cancellationToken)

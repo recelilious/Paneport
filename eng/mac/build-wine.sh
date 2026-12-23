@@ -69,7 +69,7 @@ say "$(bison --version | head -n 1); $(flex --version)"
 # side's CROSSCFLAGS (C-0005 section 3). The header's SHA-256 is written here, so that the
 # runtime job's cache key, which covers this script, follows the header.
 bridge_header="$repo/src/native/include/paneport/wine_bridge.h"
-bridge_sha256=5925a730aeb5a87acc6e1a79bbd8749f6aa7ddbcfcc75fc93b7f3806c74c2362
+bridge_sha256=9925a12a6b348f48f8ba6f8091e96e0a32902aaa70714b38c983fa0b03188182
 [ "$(shasum -a 256 "$bridge_header" | cut -d ' ' -f 1)" = "$bridge_sha256" ] \
     || fail "src/native/include/paneport/wine_bridge.h has changed: write its new SHA-256 into \
 bridge_sha256 in this script, so that the cache of the Wine build follows it."

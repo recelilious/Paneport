@@ -47,6 +47,8 @@ A session holds one wineserver, one address space, one JIT code pool and one cop
 
 **Added with S6.6.1.** The lookup cache of the Wine fork's branch `paneport/S6.6.1` is a new file of `ntdll.so`, `dlls/ntdll/unix/lookup_cache.c`, with one file-scope variable, which has one row in appendix A.2 ([file-lookup-cache.md](file-lookup-cache.md) section 3.5). It is Shared, with its own lock: one table for the app, keyed by the folder and not by a process. `ntdll.so` is 263 rows with it.
 
+**Added with stage L6's generated code.** The Wine fork's branch `paneport/L6` adds two file-scope variables to `virtual.c`, the list of the watches of translated code that a system call ended ([runtime-macos-harness.md](runtime-macos-harness.md) section 2.1). Both are Per process: each process's translator takes its own entries from the list, so one list for the app would hand a watch of one process to the translator of another, and S8.1.2 moves the list into the record. `ntdll.so` is 265 rows with them. The change also takes the bit 0x80 of the page protections and the bit 0x8000 of a view's, for the watch.
+
 **What it leaves out.** `winemetal.so` also links DXMT's shader converter, airconv, written in C++, and LLVM 15, both statically. Their state is not listed row by row; it is one per app, Shared, once. The design assumes that it is as safe to use from threads of several processes as from several threads of one: that the converter keeps no state between two conversions, and that LLVM's global registries are filled once. One place already breaks it, between two threads of one process too: `llvm_overwrite` in DXMT's `airconv_context.cpp:67` sets a global `cl::opt` behind a once-flag that a second thread can pass before the value is set. S8.1.2 checks that place and the rest of the assumption, and also that no process's end runs `llvm_shutdown`, which would destroy LLVM's managed statics under the others. The debug channels of each Wine library (`__wine_dbch_*`, `include/wine/debug.h:505-511`) are writable globals that cache the session's `WINEDEBUG` at first use: one family per library, Shared, once, with no rows of their own. win32u's `dibdrv/` folder was not read; its two statics (`dibdrv/dc.c:589-591`, a dummy bitmap) are Shared, and writing them is harmless.
 
 **The server and FEX.** The wineserver's own state is one per session by design, so of the server only the client's side was read: `server/paneport.c`, the requests of sections 7 and 8, and the server's uses of a process's Unix pid. FEX's ARM64EC module is a PE module, per process by construction; it was read for state that it keeps outside its own image and for the host state that it touches. Its Unix library is not built (`eng/mac/build-fex.sh:112` builds only `arm64ecfex`).
@@ -66,7 +68,7 @@ Nothing was saved, cloned or built.
 
 | Library | Rows | Per process | Needs change | Shared | Not built | The main finding |
 |---|---|---|---|---|---|---|
-| `ntdll.so` | 263 | 64 | 28 | 169 | 2 | The process's identity, wineserver connection, descriptor cache, PE entry points, thread count and TEB allocator are globals; a second start re-runs the session's setup (sections 4 and 5) |
+| `ntdll.so` | 265 | 66 | 28 | 169 | 2 | The process's identity, wineserver connection, descriptor cache, PE entry points, thread count and TEB allocator are globals; a second start re-runs the session's setup (sections 4 and 5) |
 | `win32u.so` | 233 | 79 | 27 | 109 | 16 | Most of its per-process setup runs once per app behind `pthread_once`, and nothing ends a process (sections 4.6 and 7.5) |
 | `wineios.so` | 30 | 1 | 5 | 24 | 0 | The swapchain views, the windows and the list of threads carry no process, and a dead process's view can keep the layer (section 7.5) |
 | `winecoreaudio.so` | 9 | 2 | 1 | 5 | 1 | Streams are released only by the program (section 7.5) |
@@ -815,6 +817,7 @@ Files in `dlls/ntdll/unix/` of the Wine fork. The table of `unix_private.h` list
 | logged | 365 | Shared | once |  | Local static: once-only warning in paneport_available_memory |
 | paneport_boundary_timeouts | 504 | Shared | shared |  | Atomic counter. Written paneport_interrupt_thread:864. Read server_process_ended:552-554 |
 | paneport_threads | 595 | Shared | table | yes | Keyed by Unix tid; 4096 slots for all processes together. See section 4 |
+| logged (`paneport_set_thread_class`) | 1231 | Shared | once |  | At `1667b66` (S6.6.4). Local static: which classes a line of the log has named, for all processes together |
 
 **debug.c**
 
@@ -903,6 +906,8 @@ Files in `dlls/ntdll/unix/` of the Wine fork.
 | session_ranges | 3310 | Shared | once |  | Ranges the session reserved (up to 32); |
 | session_range_count | 3311 | Shared | once |  | Number of ranges |
 | session_address_limit | 3312 | Shared | once |  | Guard at 3361 refuses a second call |
+| lost_code_watches | 2779 (at `16aba4d`) | Per process | record |  | The host pages whose watch a write of the Unix side ended, up to 32, after which the translator is told to drop everything; guarded by `virtual_mutex`. A translator takes them all with `__wine_get_lost_code_watch`, so they must be its own process's |
+| lost_code_watch_count | 2780 (at `16aba4d`) | Per process | record | yes | Entries of lost_code_watches. `__wine_watch_code` with a size of 0 gives its address to the translator, which reads it without the lock before each translation and each time native code enters translated code; in the record the address must be the calling process's own and stay valid for the process's life |
 | session_address_stats | 3313 | Shared | once |  | Counters of the window; written 3382, 3429-3430, 3448-3450; read 3470 |
 | ldt_copy | 5581 | Not built | n/a |  | x86 only, not built for ARM64 |
 | ldt_bitmap | 5583 | Not built | n/a |  | x86 only, not built for ARM64 |
@@ -1518,6 +1523,7 @@ Paths of the Wine fork (`dlls/`, `server/`), of the FEX fork (`Source/`, `FEXCor
 | listening | 113 | Shared | shared |  | see master_socket_timeout |
 | registry_saved | 114 | Shared | once |  | registry flushed at end |
 | control_mutex, control_state, control_write_fd | 117-119 | Shared | shared, lock |  | terminate takes one process id (357-366): per process kill already exists |
+| logged (server/thread.c:253, `apply_paneport_priority`) | 253 | Shared | once |  | At `1667b66` (S6.6.4). Local static: which importances a line of the log has named, for all processes together |
 | master_socket_timeout (server/main.c:47, set paneport.c:265 to 0) | 265 | Needs change | shared |  | a launcher that ends before the next process connects ends the whole session; |
 
 **Source/Windows/ARM64EC/Module.cpp**

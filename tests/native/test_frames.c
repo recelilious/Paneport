@@ -358,13 +358,20 @@ static uint64_t clock_ns(void) {
     return ((uint64_t)now.tv_sec * UINT64_C(1000000000)) + (uint64_t)now.tv_nsec;
 }
 
+// One present as the display driver makes it: the wait for its turn, before the drawable, and the
+// report when it goes out.
+static void present_once(void) {
+    pp_frame_pacer_wait();
+    pp_frames_record_present();
+}
+
 // The presents of a program that is always ready come no faster than the cap. The sum over many
 // presents is checked and not each interval: a thread that wakes late goes out late.
 static void cap_spaces_the_presents(void) {
     PP_CHECK_EQUAL(pp_frames_set_cap(100U), PP_OK);
     const uint64_t start = clock_ns();
     for (uint32_t i = 0U; i < 21U; i++) {
-        pp_frames_record_present();
+        present_once();
     }
     PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
     uint64_t times[21] = {0};
@@ -402,7 +409,7 @@ static void lower_of_the_two_caps_counts(void) {
     pp_frame_pacer_set_thermal_cap(100U);
     const uint64_t start = clock_ns();
     for (uint32_t i = 0U; i < 11U; i++) {
-        pp_frames_record_present();
+        present_once();
     }
     pp_frame_pacer_set_thermal_cap(0U);
     PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
@@ -414,9 +421,51 @@ static void lower_of_the_two_caps_counts(void) {
 static void *present_ten_times(void *argument) {
     (void)argument;
     for (uint32_t i = 0U; i < 10U; i++) {
-        pp_frames_record_present();
+        present_once();
     }
     return NULL;
+}
+
+// The report never waits, whatever the cap: the thread holds a drawable when it reports.
+static void report_does_not_wait_for_the_cap(void) {
+    PP_CHECK_EQUAL(pp_frames_set_cap(1U), PP_OK);
+    const uint64_t start = clock_ns();
+    for (uint32_t i = 0U; i < 5U; i++) {
+        pp_frames_record_present();
+    }
+    const uint64_t took = clock_ns() - start;
+    PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
+    // With the wait, five presents at one per second would take four seconds.
+    PP_CHECK(took < UINT64_C(1000000000));
+}
+
+static void *wait_twenty_times(void *argument) {
+    (void)argument;
+    for (uint32_t i = 0U; i < 20U; i++) {
+        pp_frame_pacer_wait();
+    }
+    return NULL;
+}
+
+// A thread may end inside the wait, as when the player quits a game with a cap: nothing stays
+// locked, and the next program gets its turns.
+static void thread_may_end_in_the_wait(void) {
+    PP_CHECK_EQUAL(pp_frames_set_cap(2U), PP_OK);
+    pthread_t thread;
+    PP_CHECK_EQUAL(pthread_create(&thread, NULL, wait_twenty_times, NULL), 0);
+    const struct timespec into_the_wait = {.tv_nsec = 100000000L};
+    (void)nanosleep(&into_the_wait, NULL);
+    const uint64_t start = clock_ns();
+    PP_CHECK_EQUAL(pthread_cancel(thread), 0);
+    PP_CHECK_EQUAL(pthread_join(thread, NULL), 0);
+    // It ended in the wait, which lasts half a second, and not after it.
+    PP_CHECK(clock_ns() - start < UINT64_C(300000000));
+
+    // The turn that the thread had taken is lost, and the next one comes a period after it: about
+    // 900 ms from here, and not later.
+    present_once();
+    PP_CHECK(clock_ns() - start < UINT64_C(1400000000));
+    PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
 }
 
 static void cap_is_shared_by_threads(void) {
@@ -459,6 +508,8 @@ int main(int argc, char **argv) {
         {"pacer_follows_a_new_cap", pacer_follows_a_new_cap},
         {"pacer_lines_up_several_threads", pacer_lines_up_several_threads},
         {"cap_spaces_the_presents", cap_spaces_the_presents},
+        {"report_does_not_wait_for_the_cap", report_does_not_wait_for_the_cap},
+        {"thread_may_end_in_the_wait", thread_may_end_in_the_wait},
         {"cap_is_shared_by_threads", cap_is_shared_by_threads},
         {"lower_of_the_two_caps_counts", lower_of_the_two_caps_counts},
     };

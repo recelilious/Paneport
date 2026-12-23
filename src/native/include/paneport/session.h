@@ -174,6 +174,9 @@ typedef struct pp_process_state_t {
  * ends the session, with the session-ended event carrying the start's status, and another start
  * needs a relaunch.
  *
+ * A start that fails for any reason zeroes the token of pp_steam_set_token(), except that a start
+ * refused because a session is running leaves that session its token.
+ *
  * @param config The settings. Must not be NULL, and struct_size must cover every member up to
  *               environment; shader_cache_folder counts as NULL when it lies past struct_size.
  * @return PP_OK; PP_E_NOT_INITIALIZED; PP_E_WRONG_THREAD; PP_E_JIT_NOT_READY unless the JIT

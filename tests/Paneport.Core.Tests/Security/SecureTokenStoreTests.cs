@@ -26,6 +26,60 @@ public sealed class SecureTokenStoreTests
         Assert.Null(await store.ReadAsync(TestContext.Current.CancellationToken));
     }
 
+    // The first try of the Dock host starts only in a run that never had a secret of a sign-in.
+    [Theory]
+    [InlineData("nothing saved", false)]
+    [InlineData("a saved sign-in", true)]
+    [InlineData("a damaged item", true)]
+    [InlineData("a write", true)]
+    [InlineData("a sign-in that began", true)]
+    public async Task ItRemembersThatThisRunHadASecret(string what, bool had)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var signIn = new SavedSignIn(s_account, new Secret(s_token));
+        var items = new FakeSecureItemStore();
+        var store = new SecureTokenStore(items, new RecordingLog());
+        switch (what)
+        {
+            case "a saved sign-in":
+                await new SecureTokenStore(items, new RecordingLog()).WriteAsync(signIn, token);
+                break;
+            case "a damaged item":
+                items.Plant(SecureTokenStore.ItemKey, Encoding.UTF8.GetBytes("{}"));
+                break;
+            case "a write":
+                await store.WriteAsync(signIn, token);
+                await store.DeleteAsync(token);
+                break;
+            case "a sign-in that began":
+                Assert.True(store.TryBeginSignIn());
+                break;
+        }
+
+        await store.ReadAsync(token);
+        await store.DeleteAsync(token);
+
+        Assert.Equal(had, store.HadSecret);
+    }
+
+    [Fact]
+    public void ASignInThatIsHeldBackLeavesNoTrace()
+    {
+        var store = new SecureTokenStore(new FakeSecureItemStore(), new RecordingLog());
+
+        var changes = new List<bool>();
+        store.AllowsSignInsChanged += (_, _) => changes.Add(store.AllowsSignIns);
+        store.HoldSignInsBack();
+        store.HoldSignInsBack();
+        Assert.Equal([false], changes);
+        Assert.False(store.TryBeginSignIn());
+        Assert.False(store.HadSecret);
+
+        store.AllowSignIns();
+        Assert.True(store.TryBeginSignIn());
+        Assert.True(store.HadSecret);
+    }
+
     [Fact]
     public async Task ASignInRoundTripsUnderItsOneKey()
     {
@@ -106,6 +160,82 @@ public sealed class SecureTokenStoreTests
         Assert.All(texts, text => Assert.DoesNotContain(s_token, text, StringComparison.Ordinal));
         Assert.All(texts, text => Assert.DoesNotContain(s_account, text, StringComparison.Ordinal));
         Assert.Equal("SavedSignIn [redacted]", signIn.ToString());
+    }
+
+    [Fact]
+    public async Task TheBytesOfAnItemAreZeroedAfterAReadAndAWrite()
+    {
+        var items = new BorrowingItemStore();
+        var store = new SecureTokenStore(items, new RecordingLog());
+
+        await store.WriteAsync(new SavedSignIn(s_account, new Secret(s_token)), TestContext.Current.CancellationToken);
+        Assert.Contains(s_token, Encoding.UTF8.GetString(items.Stored!), StringComparison.Ordinal);
+        AssertZeroed(items.Written.ToArray());
+
+        Assert.NotNull(await store.ReadAsync(TestContext.Current.CancellationToken));
+        AssertZeroed(items.Returned);
+
+        // An item that is no sign-in may hold a token all the same.
+        items.Stored = Encoding.UTF8.GetBytes($"not json: {s_token}");
+        Assert.Null(await store.ReadAsync(TestContext.Current.CancellationToken));
+        AssertZeroed(items.Returned);
+    }
+
+    [Fact]
+    public async Task TheBytesOfAnItemAreZeroedAfterAFailedWrite()
+    {
+        var items = new BorrowingItemStore { Failure = new InvalidOperationException("The write failed.") };
+        var store = new SecureTokenStore(items, new RecordingLog());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.WriteAsync(new SavedSignIn(s_account, new Secret(s_token)), TestContext.Current.CancellationToken));
+
+        AssertZeroed(items.Written.ToArray());
+    }
+
+    private static void AssertZeroed(byte[]? bytes)
+    {
+        Assert.NotNull(bytes);
+        Assert.NotEmpty(bytes);
+        Assert.All(bytes, value => Assert.Equal(0, value));
+    }
+
+    // A store that remembers the memory that it was given and the array that it handed out, so that a
+    // test sees what became of them.
+    private sealed class BorrowingItemStore : ISecureItemStore
+    {
+        public byte[]? Stored { get; set; }
+
+        public ReadOnlyMemory<byte> Written { get; private set; }
+
+        public byte[]? Returned { get; private set; }
+
+        public Exception? Failure { get; init; }
+
+        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken)
+        {
+            Returned = Stored?.ToArray();
+            return Task.FromResult(Returned);
+        }
+
+        public async Task WriteAsync(string key, ReadOnlyMemory<byte> value, CancellationToken cancellationToken)
+        {
+            Written = value;
+
+            // The caller may not zero the bytes before the write has completed.
+            await Task.Yield();
+            Stored = value.ToArray();
+            if (Failure is not null)
+            {
+                throw Failure;
+            }
+        }
+
+        public Task DeleteAsync(string key, CancellationToken cancellationToken)
+        {
+            Stored = null;
+            return Task.CompletedTask;
+        }
     }
 
     [Fact]

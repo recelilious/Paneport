@@ -40,6 +40,9 @@ internal sealed class FakeServices
 
     public bool UseSteamLibrary { get; set; }
 
+    // Stands in for the fake Steam library where a test shows the pages over the real one.
+    public SteamLibraryServices? RealSteamLibrary { get; set; }
+
     // The compatibility database that the Steam title page reads, or null for none.
     public CompatDatabase? Compat { get; set; }
 
@@ -110,13 +113,13 @@ internal sealed class FakeServices
         new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices(), About, SaveExporter);
 
     public SteamLibraryServices? ToSteamLibraryServices() =>
-        UseSteamLibrary
+        RealSteamLibrary ?? (UseSteamLibrary
             ? new SteamLibraryServices(SteamLibrary, Dispatcher, Compat, Time)
             {
                 Classification = UseSteamClassification ? SteamClassification : null,
                 Games = UseSteamClassification ? Games : null,
             }
-            : null;
+            : null);
 
     public AppServices ToAppServices() =>
         new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About, SaveExporter = SaveExporter };

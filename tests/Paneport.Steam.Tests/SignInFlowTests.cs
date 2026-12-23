@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Steam;
+using Paneport.Steam.Logging;
 using Paneport.Steam.Session;
 using Paneport.Steam.SignIn;
 using Paneport.Steam.Tests.Fakes;
@@ -214,6 +215,37 @@ public sealed class SignInFlowTests : IDisposable
         await SteamTestKit.UntilStage(second, SignInStage.ShowingQrCode);
         _kit.Authenticator.Qr.Scan();
         Assert.Equal(SignInOutcome.LoggedOn, (await LogOnAsync(second)).Outcome);
+    }
+
+    // The service and the store in front of the keychain's ask that one, which alone knows the answer.
+    [Fact]
+    public void TheServiceAndTheProtectingStorePassTheStoresAnswerOn()
+    {
+        var store = new ProtectingTokenStore(_kit.Store, _kit.Log);
+        var changes = 0;
+        store.AllowsSignInsChanged += (_, _) => changes++;
+        _kit.Service.AllowsSignInChanged += (_, _) => changes++;
+        Assert.True(_kit.Service.TryBeginPasswordInput() && _kit.Service.AllowsSignIn && store.TryBeginSignIn() && store.AllowsSignIns);
+
+        _kit.Store.AllowsSignIns = false;
+
+        Assert.False(_kit.Service.TryBeginPasswordInput() || _kit.Service.AllowsSignIn || store.TryBeginSignIn() || store.AllowsSignIns);
+        Assert.Equal(2, changes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASignInThatTheStoreHoldsBackNeverReachesSteam(bool withPassword)
+    {
+        _kit.Store.AllowsSignIns = false;
+
+        var attempt = withPassword ? StartPasswordSignIn(SignInConfirmation.ApproveInSteamApp) : _kit.Service.StartQrSignIn();
+        var result = await attempt.Completion;
+
+        Assert.Equal(SignInOutcome.Failed, result.Outcome);
+        Assert.Equal("Steam sign-in is off while a test runs. Try again when the test has ended.", result.Problem);
+        Assert.Equal(0, _kit.Connection.Count(FakeConnection.Connect));
     }
 
     private ISignInAttempt StartPasswordSignIn(SignInConfirmation confirmation) =>

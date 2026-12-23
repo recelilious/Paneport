@@ -20,6 +20,7 @@
 #include "paneport/host.h"
 #include "platform.h"
 #include "signals/signals.h"
+#include "steam_token.h"
 #include "thread_role.h"
 #include "uncaught_guard.h"
 #include "wine_session.h"
@@ -167,6 +168,7 @@ PP_EXPORT pp_status_t pp_shutdown(void) {
     // A session that ended by itself may still owe its process's last lines, its process's end
     // and its own, and have threads to join: they come while the event thread still delivers.
     pp_session_collect();
+    pp_steam_token_end();
     pp_input_stop();
 
     (void)pp_log(PP_LOG_INFO, "The native host is stopping.");

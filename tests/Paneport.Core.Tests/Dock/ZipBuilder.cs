@@ -10,6 +10,8 @@ namespace Paneport.Core.Tests.Dock;
 // Makes package zip files in the test, also ones that no well-behaved program would write.
 internal sealed class ZipBuilder
 {
+    private static readonly DateTimeOffset s_written = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
     private readonly List<(string Name, byte[] Content, uint Attributes, CompressionLevel Level)> _entries = [];
 
     public ZipBuilder Add(string name, byte[] content, uint attributes = 0, CompressionLevel level = CompressionLevel.Optimal)
@@ -37,6 +39,10 @@ internal sealed class ZipBuilder
         {
             var entry = archive.CreateEntry(name, level);
             entry.ExternalAttributes = (int)attributes;
+
+            // The zip writer puts the present time into each entry, in steps of two seconds, so the same
+            // content built twice would now and then have two hashes.
+            entry.LastWriteTime = s_written;
             using var output = entry.Open();
             output.Write(content);
         }

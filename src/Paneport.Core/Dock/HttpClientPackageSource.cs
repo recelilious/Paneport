@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Net;
 using System.Net.Http;
 
 namespace Paneport.Core.Dock;
@@ -34,6 +35,11 @@ public sealed class HttpClientPackageSource(HttpClient client) : IClientPackageS
             if (response.RequestMessage?.RequestUri is { } final && final.Scheme != Uri.UriSchemeHttps)
             {
                 throw new IOException("The server redirected to an address that is not https.");
+            }
+
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+            {
+                throw new ClientPackageNotServedException();
             }
 
             if (!response.IsSuccessStatusCode)

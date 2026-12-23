@@ -948,6 +948,34 @@ static void device_like(void) {
             "appears twice");
 }
 
+#define PP_TOKEN_TAIL                                                                              \
+    "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"steam_token.txt\"}"
+
+// "steam_token": off when it is left out; it needs a session, so multi mode has none of it.
+static void steam_token_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(
+        parse("{\"program\": \"steam_token.exe\", " PP_TOKEN_TAIL, &result, error, sizeof error));
+    PP_CHECK(!result.steam_token && !pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"steam_token.exe\", \"steam_token\": true, " PP_TOKEN_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK(result.steam_token && pp_case_needs_session(&result));
+    PP_CHECK(!pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    refused("{\"program\": \"steam_token.exe\", \"steam_token\": 1, " PP_TOKEN_TAIL,
+            "true or false");
+    refused("{\"program\": \"steam_token.exe\", \"steam_token\": true, \"steam_token\": "
+            "true, " PP_TOKEN_TAIL,
+            "appears twice");
+    refused("{\"program\": \"steam_token.exe\", \"steam_token\": true, \"modes\": "
+            "[\"multi\"], " PP_TOKEN_TAIL,
+            "steam_token");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"steam_token\": true}",
+            "runs no program");
+}
+
 // "pool_image_regions": 1 when it is left out, 1 or 2 when given, and no reason for a case to run
 // in pool mode only. Two image regions need a pool of three regions at least, and a session case
 // has no images.
@@ -998,7 +1026,7 @@ static void error_names_the_line(void) {
     PP_CHECK(strncmp(error, "line 3:", 7U) == 0);
 }
 
-// "error_contains" lists the strings that the error output must hold: one to four, none empty,
+// "error_contains" lists the strings that the error output must hold: one to twelve, none empty,
 // for a program case, and not with the device-like start whose error output is /dev/null.
 static void error_contains_member(void) {
     pp_case_t result;
@@ -1016,15 +1044,18 @@ static void error_contains_member(void) {
                    &result, error, sizeof error));
     PP_CHECK_EQUAL(result.error_contains_count, 0);
     pp_case_free(&result);
-    PP_CHECK(parse("{\"program\": \"a.exe\", \"error_contains\": [\"1\", \"2\", \"3\", \"4\"], "
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"error_contains\": [\"1\", \"2\", \"3\", \"4\", "
+                   "\"5\", \"6\", \"7\", \"8\", \"9\", \"10\", \"11\", \"12\"], "
                    "\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}",
                    &result, error, sizeof error));
-    PP_CHECK_EQUAL(result.error_contains_count, 4);
+    PP_CHECK_EQUAL(result.error_contains_count, 12);
+    PP_CHECK_TEXT(result.error_contains[11], "12");
     pp_case_free(&result);
 
-    refused("{\"program\": \"a.exe\", \"error_contains\": [\"1\", \"2\", \"3\", \"4\", \"5\"], "
+    refused("{\"program\": \"a.exe\", \"error_contains\": [\"1\", \"2\", \"3\", \"4\", \"5\", "
+            "\"6\", \"7\", \"8\", \"9\", \"10\", \"11\", \"12\", \"13\"], "
             "\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}",
-            "at most 4");
+            "at most 12");
     refused("{\"program\": \"a.exe\", \"error_contains\": [], \"timeout_seconds\": 5, "
             "\"exit_code\": 0, \"expected\": \"a.txt\"}",
             "expected a string");
@@ -1225,6 +1256,13 @@ static void companions_member(void) {
     PP_CHECK_TEXT(result.companions[3], "e-1_2.exe");
     pp_case_free(&result);
 
+    // A library, for a program that finds it beside itself.
+    PP_CHECK(parse(PP_MODES_HEAD "\"companions\": [\"xinput1_3.dll\"]" PP_MODES_TAIL, &result,
+                   error, sizeof error));
+    PP_CHECK_EQUAL(result.companion_count, 1);
+    PP_CHECK_TEXT(result.companions[0], "xinput1_3.dll");
+    pp_case_free(&result);
+
     // Without the member, a case has no companion; the member goes with program_folder.
     PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
     PP_CHECK_EQUAL(result.companion_count, 0);
@@ -1248,7 +1286,9 @@ static void companions_refused(void) {
             "twice");
     refused(PP_MODES_HEAD "\"companions\": [\"b.exe\", \"b.exe\"]" PP_MODES_TAIL, "appears twice");
     refused(PP_MODES_HEAD "\"companions\": [\"a.exe\"]" PP_MODES_TAIL, "must not be the");
-    refused(PP_MODES_HEAD "\"companions\": [\"b.dll\"]" PP_MODES_TAIL, "ending in .exe");
+    refused(PP_MODES_HEAD "\"companions\": [\"b.txt\"]" PP_MODES_TAIL, "ending in .exe or .dll");
+    refused(PP_MODES_HEAD "\"companions\": [\"dir/b.dll\"]" PP_MODES_TAIL, "ending in .exe");
+    refused(PP_MODES_HEAD "\"companions\": [\".dll\"]" PP_MODES_TAIL, "ending in .exe");
     refused(PP_MODES_HEAD "\"companions\": [\"dir/b.exe\"]" PP_MODES_TAIL, "ending in .exe");
     refused(PP_MODES_HEAD "\"companions\": [\"..\\\\b.exe\"]" PP_MODES_TAIL, "ending in .exe");
     refused(PP_MODES_HEAD "\"companions\": [\".b.exe\"]" PP_MODES_TAIL, "ending in .exe");
@@ -1287,6 +1327,7 @@ int main(int argc, char **argv) {
         {"input_member", input_member},
         {"image_regions_member", image_regions_member},
         {"device_like", device_like},
+        {"steam_token_member", steam_token_member},
         {"modes_member", modes_member},
         {"modes_refused", modes_refused},
         {"trap_expected_member", trap_expected_member},

@@ -20,6 +20,9 @@ public sealed record SteamLibraryState(IReadOnlyList<SteamTitle> Titles, IReadOn
     /// <summary>Gets why the latest sync failed, in plain words, or null.</summary>
     public string? SyncProblem { get; init; }
 
+    /// <summary>Gets what the latest sync could not read although it succeeded, in plain words, or null.</summary>
+    public string? SyncGap { get; init; }
+
     /// <summary>Gets why all downloads wait, such as a running game, or null.</summary>
     public string? HoldReason { get; init; }
 

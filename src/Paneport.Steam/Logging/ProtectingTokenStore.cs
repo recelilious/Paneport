@@ -27,6 +27,16 @@ internal sealed class ProtectingTokenStore : ITokenStore
         _log = log;
     }
 
+    public event EventHandler? AllowsSignInsChanged
+    {
+        add => _inner.AllowsSignInsChanged += value;
+        remove => _inner.AllowsSignInsChanged -= value;
+    }
+
+    public bool AllowsSignIns => _inner.AllowsSignIns;
+
+    public bool TryBeginSignIn() => _inner.TryBeginSignIn();
+
     public async Task<SavedSignIn?> ReadAsync(CancellationToken cancellationToken)
     {
         var signIn = await _inner.ReadAsync(cancellationToken).ConfigureAwait(false);

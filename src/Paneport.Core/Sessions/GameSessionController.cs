@@ -4,6 +4,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Paneport.Core.Compat;
+using Paneport.Core.Dock;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
@@ -90,9 +91,15 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly Dictionary<ulong, long> _exitCodes = [];
     private readonly ISteamLaunchSource? _steam;
     private readonly IValveClientCacheCleaner _valveCache;
+    private readonly LaunchSession _launchSession;
+    private DockRun? _dockRun;
     private string? _sessionPrefixFolder;
     private ulong? _process;
     private bool _screenShown;
+
+    // Whether the launch flow itself started a session, which it then has to stop. SessionUsed is also
+    // true when something else of the app used the launch's one session.
+    private bool _startedSession;
 
     /// <summary>Creates the flow.</summary>
     /// <param name="compat">The compatibility database.</param>
@@ -115,6 +122,13 @@ public sealed partial class GameSessionController : ObservableObject
     /// Deletes the login state that Valve's client may have cached in the session's prefix once the
     /// session has stopped (C-0007 section 3); null where there is none to delete.
     /// </param>
+    /// <param name="dock">
+    /// The Dock path (docs/design/dock-host.md section 4); null refuses every title that needs it.
+    /// </param>
+    /// <param name="launchSession">
+    /// Who has this launch's one session, shared with everything else that can start one; null where only
+    /// games do.
+    /// </param>
     public GameSessionController(
         CompatDatabase compat,
         GameImporter importer,
@@ -129,7 +143,9 @@ public sealed partial class GameSessionController : ObservableObject
         TimeProvider time,
         ILog log,
         ISteamLaunchSource? steam = null,
-        IValveClientCacheCleaner? valveCache = null)
+        IValveClientCacheCleaner? valveCache = null,
+        DockServices? dock = null,
+        LaunchSession? launchSession = null)
     {
         ArgumentNullException.ThrowIfNull(compat);
         ArgumentNullException.ThrowIfNull(importer);
@@ -157,6 +173,14 @@ public sealed partial class GameSessionController : ObservableObject
         _log = log;
         _steam = steam;
         _valveCache = valveCache ?? new NoValveClientCacheCleaner();
+        Dock = dock;
+        _launchSession = launchSession ?? new LaunchSession();
+        SessionUsed = _launchSession.IsUsed;
+        _launchSession.Changed += (_, _) =>
+        {
+            SessionUsed = _launchSession.IsUsed;
+            OnPropertyChanged(nameof(CanLaunch));
+        };
         _host.EventReceived += OnHostEvent;
     }
 
@@ -191,6 +215,12 @@ public sealed partial class GameSessionController : ObservableObject
     /// <summary>Gets the exit code of the game's program, or null while none is known.</summary>
     public long? ExitCode { get; private set; }
 
+    /// <summary>Gets the Dock path, or null in a head that has none. The title page reads it here.</summary>
+    public DockServices? Dock { get; }
+
+    /// <summary>Gets who has this launch's one session. Whatever else starts a session shares this object.</summary>
+    public LaunchSession LaunchSession => _launchSession;
+
     /// <summary>Gets why no game runs in this build, or null.</summary>
     public string? Unavailable => _session.Unavailable;
 
@@ -201,9 +231,10 @@ public sealed partial class GameSessionController : ObservableObject
     public double ScreenRefreshRate => _screen.RefreshRate;
 
     /// <summary>Gets whether a launch may be asked for now.</summary>
-    public bool CanLaunch => !SessionUsed && Unavailable is null && !IsBusy;
+    public bool CanLaunch => !SessionUsed && !_launchSession.IsTakenFor(SessionUser.Game) && Unavailable is null && !IsBusy;
 
-    private bool IsBusy => Phase is GameLaunchPhase.Checking or GameLaunchPhase.Preparing
+    /// <summary>Gets whether a launch or a game of any title is under way.</summary>
+    public bool IsBusy => Phase is GameLaunchPhase.Checking or GameLaunchPhase.Preparing
         or GameLaunchPhase.Starting or GameLaunchPhase.Launching or GameLaunchPhase.Running or GameLaunchPhase.Stopping;
 
     /// <summary>
@@ -216,7 +247,7 @@ public sealed partial class GameSessionController : ObservableObject
     public async Task LaunchAsync(TitleId id, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
-        if (!CanLaunch)
+        if (!CanLaunch || !_launchSession.TryHold(SessionUser.Game))
         {
             return;
         }
@@ -232,13 +263,15 @@ public sealed partial class GameSessionController : ObservableObject
 
             await StartAsync(ready.Config, ready.PrefixFolder);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !_startedSession)
         {
+            await LeaveDockAsync();
             Set(GameLaunchPhase.Idle, string.Empty);
             throw;
         }
         catch (ImportException exception)
         {
+            await LeaveDockAsync();
             Set(GameLaunchPhase.Failed, exception.Message);
         }
         catch (Exception exception)
@@ -246,15 +279,28 @@ public sealed partial class GameSessionController : ObservableObject
             _log.Write(LogLevel.Error, LogSource, $"The launch failed with {exception.GetType().Name}.");
             await EndAfterFailureAsync($"The game could not start ({exception.GetType().Name}).");
         }
+        finally
+        {
+            // Nothing happens here once the session was used.
+            _launchSession.Release(SessionUser.Game);
+        }
     }
 
     /// <summary>
-    /// Quits the running game, as the menu asks: terminates its process, then stops the session.
+    /// Quits the running game, as the menu asks: terminates its process, then stops the session. On the
+    /// Dock path the stop alone ends every process, because the launched one is the Dock host, and the
+    /// title would lose its client first.
     /// </summary>
     public void Quit()
     {
         if (Phase != GameLaunchPhase.Running || _process is not { } process)
         {
+            return;
+        }
+
+        if (_dockRun is { } run)
+        {
+            BeginStop(run.Tracker.Ending(playerStopped: true).Describe());
             return;
         }
 
@@ -282,20 +328,37 @@ public sealed partial class GameSessionController : ObservableObject
         CompatTitle title;
         GameSessionConfig? config;
         string? problem;
+        DockPlan? dockPlan = null;
         if (id is { Source: TitleSource.Steam, SteamAppId: { } appId } && _steam is not null)
         {
-            // A Steam title is classified unless this run scanned its installed content, and starts
-            // only on the Direct path (docs/design/steam-classification.md sections 8 and 9).
+            // A Steam title is classified unless this run scanned its installed content, and starts on
+            // the Direct path (docs/design/steam-classification.md sections 8 and 9) or, where this head
+            // has one, on the Dock path (docs/design/dock-host.md section 4.1).
             var prepared = await _steam.PrepareAsync(appId, cancellationToken);
             title = prepared.Title;
-            if (!prepared.Decision.CanLaunch || prepared.Install is null)
+            if (Dock is { } dock && prepared is { Decision.Verdict: SteamLaunchVerdict.Dock, Install: { } dockInstall })
+            {
+                var readiness = await dock.Readiness.CheckAsync(title.Effective, cancellationToken);
+                if (readiness is not { CanStart: true, BuildId: { } buildId })
+                {
+                    Set(GameLaunchPhase.Refused, readiness.Text);
+                    return null;
+                }
+
+                dockPlan = new DockPlan(dock, dockInstall, buildId);
+                (config, problem) = DockLaunchRequest.Create(
+                    title, dockInstall, dock.HostFolder, locale, _shaderCacheRoot, refreshRate, pixels);
+            }
+            else if (!prepared.Decision.CanLaunch || prepared.Install is null)
             {
                 Set(GameLaunchPhase.Refused, string.Join(Environment.NewLine, LaunchRefusal.Reasons(prepared.Decision)));
                 return null;
             }
-
-            (config, problem) = DirectLaunchRequest.Create(
-                prepared.Decision, title, prepared.Install, locale, _shaderCacheRoot, refreshRate, pixels);
+            else
+            {
+                (config, problem) = DirectLaunchRequest.Create(
+                    prepared.Decision, title, prepared.Install, locale, _shaderCacheRoot, refreshRate, pixels);
+            }
         }
         else
         {
@@ -412,6 +475,8 @@ public sealed partial class GameSessionController : ObservableObject
             }
         }
 
+        // A game needs the memory and the cores, as for the downloads of the library.
+        Dock?.Download.Cancel(DockTexts.DownloadStoppedForGame);
         Set(GameLaunchPhase.Preparing, "Preparing the Windows files.");
         var prefix = await _prefixes.InstallAsync(config.PrefixName, cancellationToken);
         if (!prefix.PrefixExists)
@@ -428,7 +493,162 @@ public sealed partial class GameSessionController : ObservableObject
         {
             config = config with { GameBuild = title.Device.Entry?.Id.ExeSha256 is [var build, ..] ? build : null };
         }
-        return (config, _prefixes.PathOf(config.PrefixName));
+
+        // The session's start publishes every drive letter that the prefix holds, so the drive of an
+        // earlier Dock session goes before every session. One that cannot be removed would show another
+        // title's files to this game, so no game starts with it.
+        var prefixFolder = _prefixes.PathOf(config.PrefixName);
+        if (Dock is { } services && !services.Drive.Remove(prefixFolder))
+        {
+            Set(GameLaunchPhase.Failed, DockTexts.DriveNotRemoved);
+            return null;
+        }
+
+        if (dockPlan is not null && !await PrepareDockAsync(dockPlan, prefixFolder, cancellationToken))
+        {
+            return null;
+        }
+
+        return (config, prefixFolder);
+    }
+
+    // Steps 7 and 8 of docs/design/dock-host.md section 4.1: the client, Valve's cached state and the
+    // library drive, then the sign-off and the token. Once _dockRun is set, every way out goes through
+    // LeaveDockAsync.
+    private async Task<bool> PrepareDockAsync(DockPlan plan, string prefixFolder, CancellationToken cancellationToken)
+    {
+        var dock = plan.Services;
+        Set(GameLaunchPhase.Preparing, DockTexts.PreparingClient);
+        var client = await dock.Client.PrepareAsync(plan.BuildId, prefixFolder, cancellationToken);
+        if (client != DockClientOutcome.Ready)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Preparing Valve's client ended with {client}.");
+            if (client == DockClientOutcome.PackagesUnusable)
+            {
+                // The title page then offers the package that does not match again.
+                await dock.Download.DiscardMismatchesAsync(plan.BuildId, cancellationToken);
+            }
+
+            Set(
+                client == DockClientOutcome.Failed ? GameLaunchPhase.Failed : GameLaunchPhase.Refused,
+                DockTexts.Describe(client));
+
+            return false;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        CleanValveCache(prefixFolder);
+        var run = _dockRun = new DockRun(dock, prefixFolder);
+        try
+        {
+            dock.Drive.Create(prefixFolder, plan.Install);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return await RefuseDockAsync("Making the library drive", exception, DockTexts.DriveNotMade);
+        }
+
+        Set(GameLaunchPhase.Preparing, DockTexts.SigningOff);
+        try
+        {
+            run.Lease = await dock.Handoff.SignOffForDockAsync(cancellationToken);
+        }
+        catch (Exception exception) when (!IsCancel(exception, cancellationToken))
+        {
+            return await RefuseDockAsync("Signing off for the Dock session", exception, DockTexts.SignOffFailed);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        DockTokenHandover handover;
+        try
+        {
+            handover = await dock.Handoff.HandTokenOverAsync(cancellationToken);
+        }
+        catch (Exception exception) when (!IsCancel(exception, cancellationToken))
+        {
+            return await RefuseDockAsync("Handing over the token", exception, DockTexts.TokenNotHandedOver);
+        }
+
+        if (handover != DockTokenHandover.HandedOver)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Handing over the token ended with {handover}.");
+            await LeaveDockAsync();
+            if (handover == DockTokenHandover.NothingSaved)
+            {
+                // The user signed out since the first check.
+                Set(GameLaunchPhase.Refused, DockTexts.NotSignedIn);
+            }
+            else
+            {
+                Set(GameLaunchPhase.Failed, DockTexts.TokenNotHandedOver);
+            }
+
+            return false;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return true;
+    }
+
+    // Whether an exception is the answer to a cancellation that the caller asked for. A time limit deep in
+    // the network code or in a store ends in the same exception, and is a failure like any other.
+    private static bool IsCancel(Exception exception, CancellationToken cancellationToken) =>
+        exception is OperationCanceledException && cancellationToken.IsCancellationRequested;
+
+    private async Task<bool> RefuseDockAsync(string what, Exception exception, string message)
+    {
+        _log.Write(LogLevel.Warning, LogSource, $"{what} failed with {exception.GetType().Name}.");
+        await LeaveDockAsync();
+        Set(GameLaunchPhase.Failed, message);
+        return false;
+    }
+
+    // Undoes what a Dock launch did, once no session runs any more or none started: the host's token, the
+    // library drive and the lease, in this order. It never throws. The part before the lease's own work
+    // runs at once, so a caller that cannot wait need not. The phase must still be a busy one, so that no
+    // other launch starts meanwhile.
+    private async Task LeaveDockAsync()
+    {
+        if (_dockRun is not { } run)
+        {
+            return;
+        }
+
+        _dockRun = null;
+        ClearToken(run);
+        try
+        {
+            _ = run.Services.Drive.Remove(run.PrefixFolder);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Removing the library drive failed with {exception.GetType().Name}.");
+        }
+
+        if (run.Lease is { } lease)
+        {
+            try
+            {
+                await lease.DisposeAsync();
+            }
+            catch (Exception exception)
+            {
+                _log.Write(LogLevel.Warning, LogSource, $"Ending the Dock lease failed with {exception.GetType().Name}.");
+            }
+        }
+    }
+
+    // The channel does not throw; a fault in it must not keep the rest from being undone.
+    private void ClearToken(DockRun run)
+    {
+        try
+        {
+            run.Services.Tokens.Clear();
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Clearing the token failed with {exception.GetType().Name}.");
+        }
     }
 
     private async Task StartAsync(GameSessionConfig config, string prefixFolder)
@@ -447,6 +667,7 @@ public sealed partial class GameSessionController : ObservableObject
         {
             _log.Write(LogLevel.Warning, LogSource, $"Starting the session failed ({exception.Status}).");
             HideScreen();
+            await LeaveDockAsync();
             switch (exception.Status)
             {
                 case JitNotReady:
@@ -454,14 +675,14 @@ public sealed partial class GameSessionController : ObservableObject
                     Set(GameLaunchPhase.NeedsJit, "JIT is not ready. Enable JIT, then start the game again.");
                     break;
                 case SessionExists:
-                    SessionUsed = true;
+                    _launchSession.MarkUsed(SessionUser.Game);
                     Set(GameLaunchPhase.Ended, "A session has already run since Paneport was opened.");
                     break;
                 case { } status when s_refusedBeforeStart.Contains(status):
                     Set(GameLaunchPhase.Failed, $"The Windows session could not start ({status}).");
                     break;
                 default:
-                    SessionUsed = true;
+                    _launchSession.MarkUsed(SessionUser.Game);
                     Set(GameLaunchPhase.Ended, $"The Windows session could not start ({exception.Status}).");
                     break;
             }
@@ -469,8 +690,9 @@ public sealed partial class GameSessionController : ObservableObject
             return;
         }
 
-        SessionUsed = true;
-        Set(GameLaunchPhase.Launching, "Starting the game.");
+        _startedSession = true;
+        _launchSession.MarkUsed(SessionUser.Game);
+        Set(GameLaunchPhase.Launching, _dockRun is null ? "Starting the game." : DockTexts.PreparingGame);
         _exitedEarly.Clear();
         ulong process;
         try
@@ -480,7 +702,9 @@ public sealed partial class GameSessionController : ObservableObject
         catch (NativeHostException exception)
         {
             _log.Write(LogLevel.Warning, LogSource, $"Launching the program failed ({exception.Status}).");
-            await EndAfterFailureAsync($"The game's program could not start ({exception.Status}).");
+            await EndAfterFailureAsync(_dockRun is null
+                ? $"The game's program could not start ({exception.Status})."
+                : DockTexts.Fault);
             return;
         }
 
@@ -491,6 +715,19 @@ public sealed partial class GameSessionController : ObservableObject
         }
 
         _process = process;
+        if (_dockRun is { } run)
+        {
+            run.Tracker.HostProcess = process;
+            Set(GameLaunchPhase.Running, run.Tracker.TitleRan ? string.Empty : DockTexts.PreparingGame);
+            Started?.Invoke(this, config);
+            if (run.Tracker.SessionEnded)
+            {
+                EndDockSession(run);
+            }
+
+            return;
+        }
+
         Set(GameLaunchPhase.Running, string.Empty);
         Started?.Invoke(this, config);
         if (_exitedEarly.Contains(process))
@@ -502,6 +739,12 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void OnHostEvent(object? sender, HostEventInfo hostEvent)
     {
+        if (_dockRun is { } run)
+        {
+            OnDockEvent(run, hostEvent);
+            return;
+        }
+
         switch (hostEvent.Kind)
         {
             case SessionEvents.ProcessExited:
@@ -529,6 +772,40 @@ public sealed partial class GameSessionController : ObservableObject
         }
     }
 
+    // A Dock launch ends with its session, not with the launched program, which is the Dock host. The end
+    // of the session can arrive before the launch call has returned the Dock host's handle; StartAsync
+    // then goes on from here.
+    private void OnDockEvent(DockRun run, HostEventInfo hostEvent)
+    {
+        run.Tracker.Observe(hostEvent);
+        if (Phase != GameLaunchPhase.Running)
+        {
+            return;
+        }
+
+        if (run.Tracker.SessionEnded)
+        {
+            EndDockSession(run);
+        }
+        else if (run.Tracker.TitleRan && Message.Length > 0)
+        {
+            Set(GameLaunchPhase.Running, string.Empty);
+        }
+    }
+
+    private void EndDockSession(DockRun run)
+    {
+        var ending = run.Tracker.Ending(playerStopped: false);
+        _log.Write(
+            LogLevel.Information,
+            LogSource,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"The Dock session ended: a title ran {ending.TitleRan}, Dock host exit {(DockExitCode?)ending.HostExitCode} first {ending.HostEndedFirst}, status {ending.SessionStatus}."));
+        ExitCode = ending.ExitCode;
+        BeginStop(ending.Describe());
+    }
+
     // Shows that the session stops, then stops it once the screen had a chance to draw. A session
     // stops once: the first cause and its message stay when another one arrives, such as a failed
     // launch call after the session ended during it. The phase check is enough because a run has one
@@ -544,19 +821,18 @@ public sealed partial class GameSessionController : ObservableObject
         _dispatcher.PostBackground(() => FinishStop(message));
     }
 
-    private Task EndAfterFailureAsync(string message)
+    private async Task EndAfterFailureAsync(string message)
     {
-        if (SessionUsed)
+        if (_startedSession)
         {
             BeginStop(message);
         }
         else
         {
             HideScreen();
+            await LeaveDockAsync();
             Set(GameLaunchPhase.Failed, message);
         }
-
-        return Task.CompletedTask;
     }
 
     private void FinishStop(string message)
@@ -571,10 +847,25 @@ public sealed partial class GameSessionController : ObservableObject
         {
             _log.Write(LogLevel.Warning, LogSource, $"Stopping the session failed ({exception.Status}).");
         }
+        catch (Exception exception) when (_dockRun is not null)
+        {
+            // The token must go whatever happens here.
+            _log.Write(LogLevel.Warning, LogSource, $"Stopping the session failed with {exception.GetType().Name}.");
+        }
 
         if (stopped)
         {
-            CleanValveCache();
+            CleanValveCache(_sessionPrefixFolder);
+
+            // The lease signs the Steam service on again by itself; nothing here waits for it.
+            _ = LeaveDockAsync();
+        }
+        else if (_dockRun is { } run)
+        {
+            // Valve's client may still be signed in, so Paneport stays signed off and the drive stays; the
+            // next launch of the app removes it.
+            ClearToken(run);
+            message += Environment.NewLine + DockTexts.CloseNow;
         }
 
         _process = null;
@@ -585,11 +876,11 @@ public sealed partial class GameSessionController : ObservableObject
 
     // C-0007 section 3: Valve's cached login state in the session's prefix goes once the session has
     // stopped, never while it runs; a session whose stop failed may still run, so the next launch of the
-    // app cleans it. This runs after every session, a Direct one too, where it finds nothing. A failure
-    // never changes how the session ends.
-    private void CleanValveCache()
+    // app cleans it. This runs after every session, a Direct one too, where it finds nothing, and before a
+    // Dock session. A failure never changes how the session ends.
+    private void CleanValveCache(string? prefixFolder)
     {
-        if (_sessionPrefixFolder is not { } prefixFolder)
+        if (prefixFolder is null)
         {
             return;
         }
@@ -613,7 +904,12 @@ public sealed partial class GameSessionController : ObservableObject
         }
     }
 
-    private static string ExitMessage(long code) => code switch
+    // Whether a failed start of a session with this status leaves the app without one to start.
+    internal static bool StatusUsesSession(string? status) =>
+        status is null || (status != JitNotReady && !s_refusedBeforeStart.Contains(status));
+
+    // Also how a Dock session's title ended.
+    internal static string ExitMessage(long code) => code switch
     {
         0 => "The game ended.",
         > 255 or < 0 => string.Create(
@@ -626,5 +922,21 @@ public sealed partial class GameSessionController : ObservableObject
         Message = message;
         Phase = phase;
         OnPropertyChanged(nameof(CanLaunch));
+    }
+
+    // What a Dock launch goes on with after its checks.
+    private sealed record DockPlan(DockServices Services, SteamInstall Install, string BuildId);
+
+    // A Dock launch from its first change on the disk to the end of its session.
+    private sealed class DockRun(DockServices services, string prefixFolder)
+    {
+        public DockServices Services { get; } = services;
+
+        public string PrefixFolder { get; } = prefixFolder;
+
+        public DockSessionTracker Tracker { get; } = new(services.IsTitleProcess);
+
+        // What Paneport's Steam service gave when it signed off.
+        public IAsyncDisposable? Lease { get; set; }
     }
 }

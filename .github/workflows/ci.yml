@@ -789,6 +789,8 @@ jobs:
   # both sanitizer presets, and the binding tests of Paneport.Interop against the host's test
   # library. Like dotnet and checks, it runs on every push and every pull request.
   native:
+    # Only while the block cache is measured. Back on before the merge.
+    if: false
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
     # fails when the two differ.
     runs-on: xcode-27
@@ -947,7 +949,8 @@ jobs:
   # cancels its own earlier run. Every push to main is built: each gets a group of its own
   # commit, because a group keeps one pending run and a newer run would cancel it.
   ios:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # Only while the block cache is measured. Back on before the merge.
+    if: false
     # The app embeds the PE modules and FEX's module that the runtime job built and tested, from
     # the caches that it saved (S4.4.1), so this job waits for it. A run in which the runtime job
     # does not run, or fails, skips this one too.

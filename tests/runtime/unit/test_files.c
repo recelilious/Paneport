@@ -152,10 +152,15 @@ static void cases_are_valid(void) {
 
 // Every program ends with its result line but two builds of the Dock host: the one that ships
 // prints nothing at all, and the device test build ends its report with the exit code. In the case
-// whose child outlives the program, the child's one line follows the result.
+// whose child outlives the program, the child's one line follows the result. The program of the
+// case that the harness stops gets no further than the line of its "stop_at".
 static void check_last_line(const char *name, const pp_expected_t *expected) {
     if (strcmp(name, "dockhost_silent.txt") == 0) {
         PP_CHECK_EQUAL(expected->count, 0);
+        return;
+    }
+    if (strcmp(name, "session_end_stragglers.txt") == 0) {
+        PP_CHECK_EQUAL(expected->count, 1);
         return;
     }
     const size_t after = strcmp(name, "launcher_exit_event_single.txt") == 0 ? 1U : 0U;

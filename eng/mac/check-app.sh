@@ -20,8 +20,7 @@
 #   secur32 and winemetal (S4.4.2, S5.1.1, S5.2.1, S6.2.1): the identifier derived from D3, arm64
 #   code for iOS with iOS 26.0 as the oldest version, the install name of the framework,
 #   dependencies only on frameworks of the bundle, the one run path @loader_path/.., and no link
-#   from the executable; and
-#   the PE modules and NLS files that a session starts from in wine/.
+#   from the executable; and the PE modules and NLS files that a session starts from in wine/.
 # - Signatures: every one ad hoc, with no team identifier, none merely the linker's, and each
 #   verifies; no provisioning profile in the bundle.
 # - Entitlements: exactly com.apple.developer.kernel.increased-memory-limit, set to the Boolean

@@ -77,10 +77,14 @@ The case holds for a build of `winemetal.dll` without assertions only. `winemeta
 - `"launch"` is for Steam's client, which no session runs (C-0007 section 6). `pp_process_launch` must return `PP_E_UNSUPPORTED`, and the exit code must be 1, which the host gives every launch that the Wine runtime refuses ([session.h](../../src/native/include/paneport/session.h)). There is no process, so the session goes on without a program, and it must still stop.
 - `"start"` is for the rules that hold for every program of a session, the launched one included: the title's own list, and the names of crash reporters (C-0005 section 2). Its first thread ends it, so `pp_process_launch` must return `PP_E_SYSTEM`, the exit code must be 0xC0000022 (`STATUS_ACCESS_DENIED`), and the session ends with it. Every such rule gives that code, so a case names its own in `error_contains`.
 
-The case `policy_launch_steam` launches a copy of a test program under the name of Steam's client, and `policy_launch_blocked` a program that the title's entry blocks:
+The case `policy_launch_steam` launches a copy of a test program under the name of Steam's client, `policy_launch_reporter` one under the name of a crash reporter, and `policy_launch_blocked` launches a program that the title's entry blocks:
 
 ```json
 {"program": "proc_policy.exe", "arguments": ["exit", "41"], "launch_as": "steam.exe", "launch_refused": "launch", "timeout_seconds": 120}
+```
+
+```json
+{"program": "proc_policy.exe", "arguments": ["exit", "41"], "launch_as": "CrashReportClient.exe", "launch_refused": "start", "error_contains": ["may not start CrashReportClient.exe: a crash reporter"], "timeout_seconds": 120}
 ```
 
 ```json

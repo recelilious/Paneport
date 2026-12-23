@@ -596,6 +596,92 @@ No line holds a path, an address, a name of the record or a name of a person.
 
 The page of section 10 reads the report and shows it. `DockTryReportReader` in `src/Paneport.Core/Dock` holds the grammar in the app, and a test compares it with the expression above in both directions and reads the expected outputs of the cases of `--try` with it. The reader also keeps the ranges of the table. So a change of the grammar is a change here, in `report.h` and in the reader.
 
+### 7.6 The second round and its report
+
+The mode `--second-round` of the device test build makes step T4 of the interface record ([dock-interfaces.md](dock-interfaces.md) section 14.3): a session of Valve's client without an account. Nobody signs in, no token is asked for, and none is in the process. The mode is built ahead, so that one sitting can hold both rounds. It runs only after the first round has passed. **Valve's client may contact Valve's servers in it** by itself. The mode is as absent from the program that ships as `--try` is, and `--try` does not change.
+
+**Arguments:** `--second-round --client <folder> --library <size>:<hash>` as for `--try`, and `--build <number>`, the version of the client's build as Valve's manifest names it (section 2.4), a decimal number above 0 of at most 64 bits. The program needs it to judge the answer of H5. All four are required, in any order, and anything else is wrong.
+
+**The order** is that of T4. What a step calls stands in the order of the calls:
+
+| Step | Calls | What it needs to go on |
+|---|---|---|
+| `arguments`, `library`, `exports`, `object` | As in the first round, with X1. The guard then checks the client object | As in the first round |
+| `session` | C2, C10, C11 with 1, C1 with the pipe open | Two numbers that are not 0; yes; a short text that names the public universe; no |
+| `interfaces` | C3, C4, C5, C6, C7, and after each the guard for what it gave | An object that the guard passes |
+| `events` | Five rounds of C9, and then X2 until it says no, with X3 after each message; 15 ms between two rounds | Messages of the form of B1, and events of section 7.3 of the record with their sizes |
+| `answers` | H4, H5, U3, U4, U5, U15, U16, U20, U21, U22, A2, and A3 with folder 0 | See the table of the answers |
+| `shutdown` | C12, C13, C1 | Yes from C13, then yes from C1 |
+
+**The first answer that is not the one of the record ends the round.** The entry is reported, and nothing is called after it but the shutdown C12, C13 and C1. That one runs only when this run has confirmed its entries: C11 supports the positions 0 to 11, so C12 and C13, and the no of C1 with the pipe open confirms C1 itself. So an answer that ends the round in step `session` ends the process without another call. A yes of C1 with the pipe open does too, because the client may be gone then. If C13 says no in the shutdown, C1 is not called.
+
+**The table of positions.** `round_entries.h` lists every function that the round calls, by its ID, its interface and its position, and the round has no other way to a function of an object. A test compares it with the record in both directions: each position is the one of its entry, and none is a position of section 14.5.
+
+**The guard** is that of section 7.5 for every object, by address alone: the object can be read, its table lies in the library, and so do the entries from 0 to the highest position that the round uses. That is 49 for the client object, 33 for the utilities, 173 for the user and 76 for the app manager. The round calls nothing of the app information (C5) and the cloud saves (C6), so of these it checks the object and the place of the table.
+
+**What goes in and what comes out.** Each function of an object gets 0 for the arguments that it does not take, up to the third after the object. A text that the library gives is read only as far as `VirtualQuery` calls the memory readable, and it has to end in a zero within a limit: 64 bytes for C11, 1,024 for a path. The name that U21 sets is a fixed text of ours. The report holds verdicts and small numbers, and never a text of the library.
+
+**Time.** Each call has 60 s, and everything from the step `session` on has 5 minutes together. When a limit is over, the process ends with 82 and nothing else is called. If the round had ended at an answer before, a shutdown that hangs keeps the code of that end. The end of the process is that of section 7.5: the threads and modules, the second watch, and `TerminateProcess`. The 5 seconds after the last call belong to the first round alone.
+
+**Exit codes:** 81 when the whole round went through; **83** (`DOCK_EXIT_TRY_ANSWER`) when an answer ended it; 69 for a missing export, no client object or an object that the guard refuses; 82 for a limit; 64, 66, 67, 68, 77 and 78 as in the first round.
+
+**The report, version 2.** The rules of section 7.5 for its lines hold here too, with these differences: the first line is `dock-try: version 2`, and a report has at most **240 lines**. Every fact stands exactly once in a report that has its last line, and is `unknown` when the round did not get there.
+
+| After `dock-try: ` | Values | Meaning |
+|---|---|---|
+| `version 2` | | The first line |
+| `step <name>` | `arguments`, `library`, `exports`, `object`, `session`, `interfaces`, `events`, `answers`, `shutdown` | The step begins |
+| `call <id>` | An ID of the record in lowercase | The function is called now. The last one in a report without an end is the one that did not come back. In `events` the line comes once in each round for C9, X2 and X3, so there it names the kind of call only |
+| `library-size`, `library-sha256`, `export-x1`, `export-x2`, `export-x3`, `object`, `failure-code`, `threads-before`, `threads-after`, `modules`, `module`, `exit` | As in version 1 | As in version 1 |
+| `guard-x1 <w>`, `guard-c3 <w>` to `guard-c7 <w>` | `passed`, `object`, `table`, `entry-<0 to 173>`, `unknown` | What the guard says of the object that this call gave |
+| `answer-<id> <verdict>` | See below | The verdict on an answer |
+| `value-h5 <n>` | 32 bits without a sign, `other`, `unknown` | The build's number that H5 gave. `other` is one that has more bits or that is an address in use |
+| `value-u4 <n>`, `value-u16 <n>`, `value-a2 <n>` | 0 to 255, `other`, `unknown` | The state of the sign-in, the number of running titles, the number of library folders |
+| `value-u5 <w>` | `yes`, `no`, `unknown` | Whether the client says that it is connected to Steam. The record names no answer for it, so there is no verdict |
+| `length-a3 <w>` | `text`, `text-and-zero`, `other`, `unknown` | Whether the length that A3 gave counts the text, or the text with its zero |
+| `events <n>`, `events-known <n>`, `events-own-user <n>` | 0 to 5,000, `unknown` | How many messages came; how many of them have a number of section 7.3 of the record; how many name the user of this session |
+| `events-e1 <n>`, `events-e2 <n>`, `events-e3 <n>` | As above | How often the client said that it is connected, that connecting failed, and that the connection ended. Their data is not read |
+| `size-event <w>` | `none`, `e1` to `e14`, `unknown` | The event whose size was another one |
+| `ended-at <w>` | `none`, `guard-<id>`, `<id>` as after `answer-`, `unknown` | What ended the round. `none` when it went through; `unknown` when a limit ended it or no answer was judged |
+| `shutdown <w>` | `whole`, `part`, `left-out`, `unknown` | C12, C13 and C1 were called; C13 said no and C1 was not called; nothing was called |
+| `time-library`, `time-exports`, `time-object`, `time-session`, `time-interfaces`, `time-events`, `time-answers`, `time-shutdown` | As in version 1 | How long the step took, in milliseconds |
+
+**The verdicts.** `passed`: the answer that the record knows came. `refuted`: another one came, so the entry is refuted. `expected`: the answer came that the record only expects. `unexpected`: another one came; that ends the round too, but it does not refute the entry by itself, since the expectation may be what is wrong. `open`: the answer settles nothing, and the round goes on.
+
+| `answer-` | Verdicts | The answer that lets the round go on |
+|---|---|---|
+| `c2` | `passed`, `refuted` | Neither number is 0 |
+| `c10` | `expected`, `unexpected` | Yes. The record names no answer; that a user belongs to the pipe that it came with is this section's inference |
+| `c11` | `passed`, `refuted` | Printable ASCII of at most 63 characters that holds "public", in any case of its letters |
+| `c1-open` | `expected`, `unexpected` | No |
+| `c3`, `c4`, `c5`, `c6`, `c7` | `passed`, `refuted` | An address that is not 0 |
+| `x2` | `expected`, `unexpected` | A no after at most 1,000 messages in each round |
+| `b1` | `passed`, `refuted`, `open` | The library writes no more than 24 bytes, and the data can be read in its whole size. `open` when no message came |
+| `sizes` | `passed`, `refuted`, `open` | Every event of the record's table has its size. `open` when none came |
+| `h4` | `passed`, `refuted` | The client folder |
+| `h5` | `expected`, `unexpected` | The number of `--build` |
+| `u3`, `u15` | `passed`, `refuted` | No |
+| `u4` | `passed`, `refuted` | 0 or 1 |
+| `u16` | `passed`, `refuted` | 0 |
+| `u20` | `expected`, `unexpected`, `open` | A folder below the client folder. An empty text is `open` |
+| `u22` | `passed`, `refuted` | The name that U21 set |
+| `a2` | `open`, `unexpected` | A number up to 255, about which the record says nothing. With 0 there is no folder 0, and A3 is not called |
+| `a3` | `expected`, `unexpected` | The client folder |
+| `c13` | `expected`, `unexpected` | Yes |
+| `c1-closed` | `expected`, `unexpected` | Yes |
+
+Two paths are the same when they agree after `/` is read as `\`, without one `\` at the end, and without regard to the case of the letters.
+
+As one regular expression for each line, without its line feed:
+
+```text
+^dock-try: (version 2|step (arguments|library|exports|object|session|interfaces|events|answers|shutdown)|call (x[123]|c([1-7]|9|1[0-3])|h[45]|u([345]|15|16|2[0-2])|a[23])|library-size ([0-9]{1,20}|unknown)|library-sha256 ([0-9a-f]{64}|unknown)|export-x[123] (found|missing|unknown)|object (given|none|unknown)|failure-code ([0-9]{1,10}|unknown)|guard-(x1|c[3-7]) (passed|object|table|entry-[0-9]{1,3}|unknown)|answer-(c2|c10|c11|c1-open|c[3-7]|x2|b1|sizes|h[45]|u3|u4|u15|u16|u20|u22|a[23]|c13|c1-closed) (passed|refuted|expected|unexpected|open|unknown)|value-h5 ([0-9]{1,10}|other|unknown)|value-(u4|u16|a2) ([0-9]{1,3}|other|unknown)|value-u5 (yes|no|unknown)|length-a3 (text|text-and-zero|other|unknown)|events(-known|-own-user|-e[123])? ([0-9]{1,4}|unknown)|size-event (none|e([1-9]|1[0-4])|unknown)|ended-at (none|guard-(x1|c[3-7])|c2|c10|c11|c1-open|c[3-7]|x2|b1|sizes|h[45]|u3|u4|u15|u16|u20|u22|a[23]|c13|c1-closed|unknown)|shutdown (whole|part|left-out|unknown)|time-(library|exports|object|session|interfaces|events|answers|shutdown) ([0-9]{1,20}|unknown)|threads-(before|after) ([0-9]{1,20}|unknown)|modules ([0-9]{1,20}|unknown)|module [A-Za-z0-9._+-]{1,64}|exit [0-9]{1,3})$
+```
+
+No line holds a path, an address, a text of the library or a name of a person. The IDs are those of the record and no names of Valve.
+
+**Who records what** is as in section 7.5: the app the files, the memory and the build, the report the rest, and nobody new registry values and open connections. The prefix of this round is made for it and deleted afterwards by the app, because the client leaves settings in it. The page of section 10 does not read version 2 yet.
+
 ## 8. CEG
 
 CEG is Valve's scheme in which a title's program is built for one user and one computer. C-0007 section 5 allows exactly one way to handle it: Valve's own client prepares the files, as on a PC.

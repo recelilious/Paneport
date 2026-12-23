@@ -192,7 +192,9 @@ public sealed partial class DockTryGrammarTests
     {
         var design = File.ReadAllText(CompatTestFiles.Repository("docs", "design", "dock-host.md")).ReplaceLineEndings("\n");
         var start = design.IndexOf("### 7.5 ", StringComparison.Ordinal);
-        return design[start..design.IndexOf("\n## ", start, StringComparison.Ordinal)];
+
+        // Section 7.6 holds version 2, which this reader refuses.
+        return design[start..design.IndexOf("\n### ", start, StringComparison.Ordinal)];
     }
 
     private static string DesignExpression() => Assert.Single(Expression().Matches(Section())).Value;

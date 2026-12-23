@@ -870,8 +870,10 @@ static void expect_line(FILE *file, const char *want) {
     PP_CHECK_TEXT(line, whole);
 }
 
-// The expected file of a case holds the program's first lines, the script's lines and the result.
-static void expect_gaming_file(const char *name, const char *const *start, size_t count) {
+// The expected file of a case holds the program's first lines, the script's lines, the lists at the
+// end, the two counts of events and the result.
+static void expect_gaming_file(const char *name, const char *const *start, size_t count,
+                               unsigned listed, unsigned calls) {
     char path[1024];
     (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/%s", PP_REPOSITORY_ROOT, name);
     FILE *file = fopen(path, "r");
@@ -890,6 +892,12 @@ static void expect_gaming_file(const char *name, const char *const *start, size_
             expect_line(file, want);
         }
     }
+    char want[128];
+    expect_line(file, "= last lists hold 0 gamepads and 0 raw controllers");
+    (void)snprintf(want, sizeof want, "= added events of gamepads from the first list: %u", listed);
+    expect_line(file, want);
+    (void)snprintf(want, sizeof want, "= calls of a handler that takes itself off: %u", calls);
+    expect_line(file, want);
     expect_line(file, "= result: pass");
     PP_CHECK(fgetc(file) == EOF);
     (void)fclose(file);
@@ -900,15 +908,22 @@ static void gaming_matches_expected_output(void) {
     static const char activation[] = "~ first activation: [0-9]+ ms";
     const char *const empty_start[] = {
         activation,
-        "= lists hold 0 gamepads and 0 raw controllers",
+        "= first lists hold 0 gamepads and 0 raw controllers",
         ready,
     };
-    expect_gaming_file("gaming_input.txt", empty_start, 3U);
+    expect_gaming_file("gaming_input.txt", empty_start, 3U, 0U, 1U);
     expect_case("gaming_input.json", PP_CASE_INPUT_GAMING);
-    // With --late the program is ready before it asks for the interface.
-    const char *const late_start[] = {ready, activation};
-    expect_gaming_file("gaming_input_xinput.txt", late_start, 2U);
+    // With --late the program is ready before it asks for the interface, and finds the gamepad.
+    const char *const late_start[] = {
+        ready,
+        activation,
+        "= first lists hold 1 gamepads and 1 raw controllers",
+    };
+    expect_gaming_file("gaming_input_xinput.txt", late_start, 3U, 1U, 1U);
     expect_case("gaming_input_xinput.json", PP_CASE_INPUT_GAMING);
+    // With --lists it registers no handler.
+    expect_gaming_file("gaming_input_lists.txt", late_start, 3U, 0U, 0U);
+    expect_case("gaming_input_lists.json", PP_CASE_INPUT_GAMING);
 }
 
 // --- The log ------------------------------------------------------------------------------

@@ -1779,7 +1779,7 @@ static bool submit_step(run_t *run, const pp_input_step_t *step) {
     return true;
 }
 
-// Plays the script of input_script.h, all of it, its gamepad states alone or the smoke script:
+// Plays the script of input_script.h that the case names, as script_count and script_step give it:
 // waits for the program's "ready", then submits each step and waits for its lines before the next
 // (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the case
 // and the script goes on from what the program has printed, so that one run names every wrong

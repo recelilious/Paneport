@@ -10,9 +10,11 @@
 // The arguments:
 //
 //   --xinput NAME   also reads the same gamepads with NAME, xinput1_4.dll or xinput1_3.dll, and
-//                   checks at each look that both interfaces give the same state
+//                   checks at each look that both interfaces give the same state, except for a
+//                   gamepad that was not used yet, which reads all zero
 //   --late          needs --xinput: asks for Windows.Gaming.Input only once XInput shows a gamepad
 //                   in slot 0, as a game does that starts with a controller already there
+//   --lists         registers no handler and finds the gamepads in the list alone
 //   --seconds N     ends after N seconds, from 1 to 3600; the default is 60
 //
 // The program also ends when the file C:\paneport-tests\input-done exists. It then prints the
@@ -20,7 +22,10 @@
 //
 // Before it is ready, the program prints how long the first activation took, which a factory that
 // waits for a service would show, and how many controllers the two lists hold; with --late it does
-// so after "ready", and prints no lists, since the gamepad may already be in them.
+// so after "ready", and the lists must hold the gamepad already. It loads the libraries before
+// "ready" in any case, since the harness counts the time from there on. At the end it prints what
+// the lists hold then, how many of the gamepads that were there first gave an added event too, and
+// how often a handler ran that takes itself off.
 //
 // The events come on a thread of the interface. Their handlers hand each one to the main thread and
 // wait until it is done with it. The main thread calls the interface meanwhile, so an
@@ -59,7 +64,7 @@
 // How often it looks at the file that ends the program, in milliseconds.
 #define DONE_MILLISECONDS 20U
 // How long a handler waits for the main thread, in milliseconds.
-#define HANDLER_MILLISECONDS 2000U
+#define HANDLER_MILLISECONDS 10000U
 // The longest that the first activation may take, in milliseconds. A game asks on its main thread.
 #define ACTIVATION_MILLISECONDS 5000U
 
@@ -94,6 +99,7 @@ struct options {
     const char *xinput;
     unsigned seconds;
     bool late;
+    bool lists;
 };
 
 // What the program uses of combase.dll.
@@ -126,6 +132,9 @@ struct pad {
     // Set once XInput shows the slot empty: from then on this controller is gone, and what XInput
     // shows next is another one, whose events may still be to come.
     bool left;
+    // Whether the first list held it, and how many added events came for the gamepad.
+    bool listed;
+    unsigned heard;
     IRawGameController *old_raw;
     IGamepad *old_gamepad;
 };
@@ -145,6 +154,15 @@ struct handler {
     EventRegistrationToken token;
 };
 
+// A handler that takes itself off while it runs, and calls the interface from its own thread.
+struct self_remover {
+    IEventHandler_Gamepad typed;
+    struct program *program;
+    EventRegistrationToken token;
+    volatile LONG calls;
+    volatile LONG failures;
+};
+
 struct program {
     struct pp_test_run *run;
     struct winrt winrt;
@@ -153,7 +171,13 @@ struct program {
     IGamepadStatics *gamepad_statics;
     IGamepadStatics2 *gamepad_statics2;
     struct handler handlers[4];
+    struct self_remover self_remover;
     struct pad pads[PADS];
+    // How many gamepads the program knows, how many of those that the first list held gave an
+    // added event, and whether the list is all that the program asks (--lists).
+    unsigned known;
+    unsigned listed_heard;
+    bool lists_only;
     // The event that a handler hands over: the lock lets one handler in at a time, arrived tells
     // the main thread, answered the handler, and stop ends every wait of a handler.
     SRWLOCK lock;
@@ -225,6 +249,8 @@ static bool parse_options(int argc, char *const *argv, struct options *options) 
             }
         } else if (strcmp(argument, "--late") == 0) {
             options->late = true;
+        } else if (strcmp(argument, "--lists") == 0) {
+            options->lists = true;
         } else {
             return bad_argument("unknown argument", argument);
         }
@@ -299,6 +325,36 @@ static HRESULT STDMETHODCALLTYPE gamepad_handler_invoke(IEventHandler_Gamepad *s
     return hand_over(CONTAINING_RECORD(self, struct handler, typed.gamepad), (IUnknown *)gamepad);
 }
 
+static HRESULT STDMETHODCALLTYPE self_remover_invoke(IEventHandler_Gamepad *self,
+                                                     IInspectable *sender, IGamepad *gamepad) {
+    struct self_remover *handler = CONTAINING_RECORD(self, struct self_remover, typed);
+    struct program *program = handler->program;
+    IVectorView_Gamepad *gamepads = NULL;
+    IGameController *controller = NULL;
+    IRawGameController *raw = NULL;
+    (void)sender;
+    (void)InterlockedIncrement(&handler->calls);
+    HRESULT status = IGamepadStatics_remove_GamepadAdded(program->gamepad_statics, handler->token);
+    keep_failure(&status, IGamepadStatics_get_Gamepads(program->gamepad_statics, &gamepads));
+    if (gamepads != NULL) {
+        (void)IVectorView_Gamepad_Release(gamepads);
+    }
+    keep_failure(&status,
+                 IGamepad_QueryInterface(gamepad, &IID_IGameController, (void **)&controller));
+    if (controller != NULL) {
+        keep_failure(&status, IRawGameControllerStatics_FromGameController(program->raw_statics,
+                                                                           controller, &raw));
+        (void)IGameController_Release(controller);
+    }
+    if (raw == NULL || FAILED(status)) {
+        (void)InterlockedIncrement(&handler->failures);
+    }
+    if (raw != NULL) {
+        (void)IRawGameController_Release(raw);
+    }
+    return S_OK;
+}
+
 static IEventHandler_RawGameControllerVtbl s_raw_handler = {
     raw_handler_query,
     raw_handler_count,
@@ -310,6 +366,12 @@ static IEventHandler_GamepadVtbl s_gamepad_handler = {
     gamepad_handler_count,
     gamepad_handler_count,
     gamepad_handler_invoke,
+};
+static IEventHandler_GamepadVtbl s_self_remover = {
+    gamepad_handler_query,
+    gamepad_handler_count,
+    gamepad_handler_count,
+    self_remover_invoke,
 };
 
 // ---- Readings --------------------------------------------------------------------------------
@@ -533,7 +595,7 @@ static void poll_pad(struct program *program, unsigned number) {
 
 // ---- Controllers that come and go --------------------------------------------------------------
 
-static void say_lists(struct program *program, const char *start) {
+static void say_both_lists(struct program *program, const char *start) {
     IVectorView_RawGameController *raws = NULL;
     IVectorView_Gamepad *gamepads = NULL;
     UINT32 raw_count = 0U;
@@ -550,6 +612,17 @@ static void say_lists(struct program *program, const char *start) {
     (void)pp_test_check(program->run, gamepads != NULL, "Gamepad gives a list");
     pp_test_line(program->run, "%slists hold %u gamepads and %u raw controllers", start,
                  (unsigned)gamepad_count, (unsigned)raw_count);
+}
+
+// Prints the lists after a gamepad came or went. With --lists it prints how many gamepads the
+// program knows, since no handler holds the next change of the lists back meanwhile.
+static void say_lists(struct program *program) {
+    if (program->lists_only) {
+        pp_test_line(program->run, "input: lists hold %u gamepads and %u raw controllers",
+                     program->known, program->known);
+    } else {
+        say_both_lists(program, "input: ");
+    }
 }
 
 // Whether two interface pointers belong to one object.
@@ -701,8 +774,11 @@ static void add_gamepad(struct program *program, IGamepad *gamepad) {
     }
     pad->gamepad = gamepad;
     (void)IGamepad_AddRef(gamepad);
+    pad->listed = false;
+    pad->heard = 0U;
+    program->known++;
     pp_test_line(program->run, "input: pad %u gamepad added", (unsigned)(pad - program->pads));
-    say_lists(program, "input: ");
+    say_lists(program);
     check_vibration(program, gamepad);
     // The other direction finds the same gamepad.
     IGameController *controller = NULL;
@@ -740,8 +816,9 @@ static void remove_gamepad(struct program *program, IGamepad *gamepad) {
         if (!same_object((IUnknown *)pad->gamepad, (IUnknown *)gamepad)) {
             continue;
         }
+        program->known--;
         pp_test_line(program->run, "input: pad %u gamepad removed", number);
-        say_lists(program, "input: ");
+        say_lists(program);
         if (pad->old_gamepad != NULL) {
             (void)IGamepad_Release(pad->old_gamepad);
         }
@@ -751,6 +828,30 @@ static void remove_gamepad(struct program *program, IGamepad *gamepad) {
         return;
     }
     (void)pp_test_check(program->run, false, "a gamepad that leaves was there");
+}
+
+static struct pad *pad_of_gamepad(struct program *program, IGamepad *gamepad) {
+    for (unsigned number = 0U; number < PADS; number++) {
+        if (same_object((IUnknown *)program->pads[number].gamepad, (IUnknown *)gamepad)) {
+            return &program->pads[number];
+        }
+    }
+    return NULL;
+}
+
+// Counts the added event of a gamepad. One that the first list held must give it too, for the same
+// object, and only once.
+static void hear_gamepad(struct program *program, IGamepad *gamepad) {
+    struct pad *pad = pad_of_gamepad(program, gamepad);
+    if (pad == NULL) {
+        return;
+    }
+    pad->heard++;
+    if (pad->heard > 1U) {
+        (void)pp_test_check(program->run, false, "a gamepad is added once");
+    } else if (pad->listed) {
+        program->listed_heard++;
+    }
 }
 
 // Handles the event of a waiting handler. The readings come first, so that the lines of a state
@@ -767,6 +868,7 @@ static void take_event(struct program *program) {
         break;
     case GAMEPAD_ADDED:
         add_gamepad(program, (IGamepad *)object);
+        hear_gamepad(program, (IGamepad *)object);
         break;
     case RAW_REMOVED:
         remove_raw(program, (IRawGameController *)object);
@@ -803,6 +905,11 @@ static bool load_winrt(struct program *program) {
                            "combase.dll exports what the program needs")) {
             return false;
         }
+    }
+    // The activation would load it too. Loading alone asks for no factory and starts nothing.
+    if (!pp_test_check(program->run, LoadLibraryA("windows.gaming.input.dll") != NULL,
+                       "windows.gaming.input.dll loads")) {
+        return false;
     }
     return pp_test_check(program->run, SUCCEEDED(winrt->initialize(RO_INIT_MULTITHREADED)),
                          "RoInitialize works");
@@ -872,26 +979,74 @@ static void add_handlers(struct program *program) {
     keep_failure(&status, IGamepadStatics_add_GamepadRemoved(
                               program->gamepad_statics, &handlers[GAMEPAD_REMOVED].typed.gamepad,
                               &handlers[GAMEPAD_REMOVED].token));
-    (void)pp_test_check(program->run, SUCCEEDED(status), "the four handlers are registered");
+    struct self_remover *self_remover = &program->self_remover;
+    self_remover->typed.lpVtbl = &s_self_remover;
+    self_remover->program = program;
+    keep_failure(&status,
+                 IGamepadStatics_add_GamepadAdded(program->gamepad_statics, &self_remover->typed,
+                                                  &self_remover->token));
+    (void)pp_test_check(program->run, SUCCEEDED(status), "the five handlers are registered");
 }
 
-// Takes the gamepads that the list already holds, whose events may have come before the handlers.
-// An event that still comes for one of them changes nothing.
-static void take_list(struct program *program) {
+static IVectorView_Gamepad *get_list(struct program *program, UINT32 *count) {
     IVectorView_Gamepad *gamepads = NULL;
-    UINT32 count = 0U;
+    *count = 0U;
     if (FAILED(IGamepadStatics_get_Gamepads(program->gamepad_statics, &gamepads))) {
+        return NULL;
+    }
+    (void)IVectorView_Gamepad_get_Size(gamepads, count);
+    return gamepads;
+}
+
+// Takes the gamepads that the list holds. first says that this is the first look, before any added
+// event, which must then come for the same objects.
+static void take_list(struct program *program, bool first) {
+    UINT32 count = 0U;
+    IVectorView_Gamepad *gamepads = get_list(program, &count);
+    if (gamepads == NULL) {
         return;
     }
-    (void)IVectorView_Gamepad_get_Size(gamepads, &count);
     for (UINT32 index = 0U; index < count; index++) {
         IGamepad *gamepad = NULL;
-        if (SUCCEEDED(IVectorView_Gamepad_GetAt(gamepads, index, &gamepad))) {
+        if (FAILED(IVectorView_Gamepad_GetAt(gamepads, index, &gamepad))) {
+            continue;
+        }
+        if (pad_of_gamepad(program, gamepad) == NULL) {
             add_gamepad(program, gamepad);
-            (void)IGamepad_Release(gamepad);
+        }
+        struct pad *pad = pad_of_gamepad(program, gamepad);
+        if (first && pad != NULL) {
+            pad->listed = true;
+        }
+        (void)IGamepad_Release(gamepad);
+    }
+    (void)IVectorView_Gamepad_Release(gamepads);
+}
+
+static bool list_holds(IVectorView_Gamepad *gamepads, IGamepad *gamepad) {
+    UINT32 index = 0U;
+    boolean found = 0;
+    return SUCCEEDED(IVectorView_Gamepad_IndexOf(gamepads, gamepad, &index, &found)) && found != 0;
+}
+
+// What the events do otherwise (--lists): drops the gamepads that the list has no more, after their
+// last readings, and takes the new ones.
+static void look_at_list(struct program *program) {
+    UINT32 count = 0U;
+    IVectorView_Gamepad *gamepads = get_list(program, &count);
+    if (gamepads == NULL) {
+        return;
+    }
+    for (unsigned number = 0U; number < PADS; number++) {
+        const struct pad *pad = &program->pads[number];
+        if (pad->gamepad != NULL && !list_holds(gamepads, pad->gamepad)) {
+            poll_pad(program, number);
+            remove_raw(program, pad->raw);
+            remove_gamepad(program, pad->gamepad);
         }
     }
     (void)IVectorView_Gamepad_Release(gamepads);
+    take_list(program, false);
 }
 
 static void release_all(struct program *program) {
@@ -906,6 +1061,8 @@ static void release_all(struct program *program) {
                                                   handlers[GAMEPAD_ADDED].token);
         (void)IGamepadStatics_remove_GamepadRemoved(program->gamepad_statics,
                                                     handlers[GAMEPAD_REMOVED].token);
+        (void)IGamepadStatics_remove_GamepadAdded(program->gamepad_statics,
+                                                  program->self_remover.token);
     }
     for (unsigned number = 0U; number < PADS; number++) {
         struct pad *pad = &program->pads[number];
@@ -957,6 +1114,9 @@ static void run_until_done(struct program *program, ULONGLONG end) {
         for (unsigned number = 0U; number < PADS; number++) {
             poll_pad(program, number);
         }
+        if (program->lists_only) {
+            look_at_list(program);
+        }
     }
 }
 
@@ -973,6 +1133,9 @@ static void run_program(struct program *program, const struct options *options) 
             return;
         }
     }
+    if (!load_winrt(program)) {
+        return;
+    }
     if (options->late) {
         pp_test_line(program->run, "input: ready");
         if (!pp_test_check(program->run, wait_for_xinput(program, end),
@@ -980,17 +1143,28 @@ static void run_program(struct program *program, const struct options *options) 
             return;
         }
     }
-    if (!load_winrt(program) || !activate(program)) {
+    if (!activate(program)) {
         return;
     }
-    add_handlers(program);
+    // At once, as a game does that looks a single time.
+    say_both_lists(program, "first ");
+    if (!options->lists) {
+        add_handlers(program);
+    }
     if (options->late) {
-        take_list(program);
+        take_list(program, true);
     } else {
-        say_lists(program, "");
         pp_test_line(program->run, "input: ready");
     }
     run_until_done(program, end);
+    say_both_lists(program, "last ");
+    pp_test_line(program->run, "added events of gamepads from the first list: %u",
+                 program->listed_heard);
+    pp_test_line(program->run, "calls of a handler that takes itself off: %ld",
+                 InterlockedCompareExchange(&program->self_remover.calls, 0, 0));
+    (void)pp_test_check(program->run,
+                        InterlockedCompareExchange(&program->self_remover.failures, 0, 0) == 0,
+                        "a handler can take itself off and call the interface");
     (void)pp_test_check(program->run,
                         InterlockedCompareExchange(&program->handler_timed_out, 0, 0) == 0,
                         "the interface can be called while a handler runs");
@@ -1001,7 +1175,7 @@ static void run_program(struct program *program, const struct options *options) 
 }
 
 int main(int argc, char **argv) {
-    struct options options = {NULL, DEFAULT_SECONDS, false};
+    struct options options = {NULL, DEFAULT_SECONDS, false, false};
     if (!parse_options(argc, argv, &options)) {
         return 2;
     }
@@ -1009,6 +1183,7 @@ int main(int argc, char **argv) {
     // The handlers may still run while main returns, so what they use is static.
     static struct program program;
     program.run = &run;
+    program.lists_only = options.lists;
     InitializeSRWLock(&program.lock);
     program.arrived = CreateEventW(NULL, FALSE, FALSE, NULL);
     program.answered = CreateEventW(NULL, FALSE, FALSE, NULL);

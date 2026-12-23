@@ -1,5 +1,5 @@
 ~ first activation: [0-9]+ ms
-= lists hold 0 gamepads and 0 raw controllers
+= first lists hold 0 gamepads and 0 raw controllers
 = input: ready
 = input: pad 0 raw added: 045e:028e, buttons 10, switches 1, axes 6
 = input: pad 0 is "Xbox 360 Controller for Windows", {wgi/nrid/paneport-0}
@@ -169,4 +169,7 @@
 = input: pad 0 raw removed
 = input: pad 0 gamepad removed
 = input: lists hold 0 gamepads and 0 raw controllers
+= last lists hold 0 gamepads and 0 raw controllers
+= added events of gamepads from the first list: 0
+= calls of a handler that takes itself off: 1
 = result: pass

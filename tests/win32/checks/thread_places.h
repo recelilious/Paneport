@@ -88,9 +88,11 @@ enum pp_place {
     PP_PLACE_SLEEP,
     PP_PLACE_SECTION,
     PP_PLACE_MESSAGE,
-    // System calls without a pause, on handles of a file and on windows.
+    // System calls without a pause, on handles of a file, on windows, and to start threads that end
+    // at once.
     PP_PLACE_HANDLES,
     PP_PLACE_WINDOWS,
+    PP_PLACE_THREADS,
     // The program's code again, called back from Wine's Unix side: a window procedure and a hook.
     PP_PLACE_PROCEDURE,
     PP_PLACE_HOOK,

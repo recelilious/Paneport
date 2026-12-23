@@ -259,8 +259,9 @@ struct termination {
     const char *what;
 };
 
-// Without the heap and the exceptions, whose locks belong to the program's own DLLs: a thread that
-// is ended there leaves them locked on Windows as well.
+// Without the places at which a thread leaves something behind on Windows as well: the heap and the
+// exceptions, whose locks belong to the program's own DLLs, and the start of a thread, which
+// CreateThread makes suspended and then resumes.
 static const struct termination k_terminations[] = {
     {PP_PLACE_GUEST, pp_stay_compute, false, 0U, 1U, "computed"},
     {PP_PLACE_GUEST, pp_stay_compute, true, 0U, 1U, "was suspended"},
@@ -348,9 +349,9 @@ static void run_terminate_thread(struct pp_test_run *run, unsigned count) {
 
 // Without the critical section and the queue, from which no thread of these children comes back.
 static const enum pp_place k_matrix_places[] = {
-    PP_PLACE_GUEST,   PP_PLACE_HEAP,    PP_PLACE_EXCEPTION, PP_PLACE_WAIT, PP_PLACE_SLEEP,
-    PP_PLACE_HANDLES, PP_PLACE_WINDOWS, PP_PLACE_PROCEDURE, PP_PLACE_HOOK, PP_PLACE_LOCK,
-    PP_PLACE_NESTED,  PP_PLACE_QUEUE,   PP_PLACE_WORK,
+    PP_PLACE_GUEST,   PP_PLACE_HEAP,    PP_PLACE_EXCEPTION, PP_PLACE_WAIT,      PP_PLACE_SLEEP,
+    PP_PLACE_HANDLES, PP_PLACE_WINDOWS, PP_PLACE_THREADS,   PP_PLACE_PROCEDURE, PP_PLACE_HOOK,
+    PP_PLACE_LOCK,    PP_PLACE_NESTED,  PP_PLACE_QUEUE,     PP_PLACE_WORK,
 };
 
 // The option is the child's number, which picks where its threads go: the first to one place after

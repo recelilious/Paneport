@@ -138,6 +138,20 @@ public sealed class SessionRecorder : IDisposable
         writer.WriteString("state", started ? "start" : "end");
     });
 
+    /// <summary>Notes that the app left the front or came back to it, and how the session began.</summary>
+    /// <param name="seconds">The seconds since the session started.</param>
+    /// <param name="presence">Where the app is from now on.</param>
+    /// <param name="awaySeconds">At a return, how long the app was away; otherwise null.</param>
+    public void App(double seconds, AppPresence presence, double? awaySeconds) => Line("app", writer =>
+    {
+        WriteSeconds(writer, seconds);
+        writer.WriteString("state", NameOf(presence));
+        if (awaySeconds is { } away)
+        {
+            writer.WriteNumber("awaySeconds", Math.Round(away, 3));
+        }
+    });
+
     /// <summary>Adds log lines of the host, up to the record's limits.</summary>
     /// <param name="seconds">The seconds since the session started.</param>
     /// <param name="entries">The lines.</param>

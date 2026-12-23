@@ -285,6 +285,12 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         {
             var length = _monitor.IsMeasuring ? "so far " : "over ";
             lines.Add($"Measured {length}{Clock(_monitor.MeasurementElapsed)}: {Rates(measured)}");
+            if (_monitor.MeasurementInterruptions is > 0 and var trips)
+            {
+                lines.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Interrupted {(trips == 1 ? "once" : $"{trips} times")}: the time out of Paneport does not count"));
+            }
         }
 
         if (_monitor.Limit is { FramesPerSecond: > 0 } limit)

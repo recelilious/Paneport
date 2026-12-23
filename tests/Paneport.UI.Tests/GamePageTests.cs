@@ -269,6 +269,15 @@ public sealed class GamePageTests
         Assert.Contains("Now: 50.0 fps, 1% low 50.0", hud, StringComparison.Ordinal);
         Assert.Contains("Memory: 1024 of 6144 MB", hud, StringComparison.Ordinal);
         Assert.Contains("thermal: nominal", hud, StringComparison.Ordinal);
+        Assert.DoesNotContain("Interrupted", hud, StringComparison.Ordinal);
+
+        game.Monitor.NotePresence(AppPresence.Inactive);
+        game.Monitor.NotePresence(AppPresence.Active);
+        overlay.Settle();
+        Assert.Contains(
+            "Interrupted once: the time out of Paneport does not count",
+            Find<TextBlock>(overlay.View, "HudText").Text,
+            StringComparison.Ordinal);
 
         overlay.Click(Find<Button>(overlay.View, "MenuButton"));
         overlay.Click(Find<Button>(overlay.View, "Quit"));

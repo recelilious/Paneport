@@ -174,7 +174,7 @@ The overlay is a transparent Avalonia view over the game view ([game-view-and-ov
 **The HUD** shows, redrawn at most twice a second because an overlay that animates competes with the game for GPU time (avalonia_ui_layer.md section 3.1):
 
 - the median and 1% low frame rate of about the last five seconds;
-- those of the running or the last measurement;
+- those of the running or the last measurement, and how often leaving the app interrupted it (section 7);
 - the footprint and the memory limit, the Game Mode flag and the thermal state, from `MemoryWatch` of M6.3 ([memory.md](memory.md) section 7).
 
 ## 7. Frame rates
@@ -185,7 +185,11 @@ From the times between presents, over a set of *n* frame times sorted from short
 - **1% low:** 1 divided by the frame time at position ⌈0.99 *n*⌉, the 99th percentile of frame times.
 - **Mean of the slowest 1%:** the number of the slowest ⌈*n*/100⌉ frames divided by the sum of their times. The summary tool reports it beside the 1% low.
 
-`GameFrameRates` computes them in the app and `FrameRates` in `tools/Shared/SessionReport.cs`, because a tool includes only shared files; a test holds the two together. A measurement lasts ten minutes, or until the user stops it or the session ends. The recent rates cover the newest frames whose times add up to about five seconds; once no present has arrived for five seconds, there are none, rather than the rates from before the stall.
+`GameFrameRates` computes them in the app and `FrameRates` in `tools/Shared/SessionReport.cs`, because a tool includes only shared files; a test holds the two together. A measurement lasts ten minutes, or until the user stops it or the session ends.
+
+**Trips out of the app.** The game view's layer is detached while the scene is not active, so a call, Control Center or the background stops the presents. The time from the last present before such a trip to the first one after it is not the time of a frame: `SessionMonitor.NotePresence`, which hears the scene, forgets the last present at each change. A measurement stands still during a trip: neither the time nor a frame that still comes counts, so ten minutes are ten minutes in the app. The HUD and the summary tool say how often a trip interrupted the measurement, because the first frames after a return may be slower, and whether such a run counts for a gate is for the reader to decide.
+
+The recent rates cover the newest frames whose times add up to about five seconds; once no present has arrived for five seconds, there are none, rather than the rates from before the stall.
 
 ## 8. The session record and its export
 
@@ -197,6 +201,7 @@ From the times between presents, over a set of *n* frame times sorted from short
 | `frames` | `ms`: up to 600 times between presents, in milliseconds |
 | `memory` (every second) | `s`, `footprintMiB`, `peakFootprintMiB`, `availableMiB`, `limitMiB`, `thermal`, `pressure`, `gameMode` |
 | `measurement` | `s`, `state`: `start` or `end` |
+| `app` (first as the session begins, then at each change) | `s`, `state`: `active`, `inactive` (a call, Control Center, the app switcher) or `background`; at a return, `awaySeconds` |
 | `log` | `s`, `level`, `from`, `text`, `continuation`, `dropped` |
 | `end` | `s`, `reason`, `exitCode`, `logLinesLeftOut` |
 
@@ -209,7 +214,9 @@ From the times between presents, over a set of *n* frame times sorted from short
 
 `format` stays 1: the older members did not change, and a reader ignores a member that it does not know. An export of an older build has none of the new ones, which the summary tool shows as "unknown".
 
-`s` is the time since the session started, in seconds. A record keeps the first 4000 log lines, which say how the game started, and after that up to 1000 warnings and errors; `end` counts what was left out. A write that fails stops the record, and never the game.
+`s` is the time since the session started, in seconds, on a clock that can stand still while the phone sleeps. `awaySeconds` therefore follows the wall clock, and is never less than the time on the other one. The `app` line of a change is in the file at once, because iOS may suspend or end the app right after it. A record without such lines comes from an older version, and its frame times and its measurement can hold trips that nothing marks; the summary tool then shows the trips as "not recorded".
+
+A record keeps the first 4000 log lines, which say how the game started, and after that up to 1000 warnings and errors; `end` counts what was left out. A write that fails stops the record, and never the game.
 
 **The reason of a failure.** Wine and DXMT print why a program failed to the app's descriptor 2 alone, so a session captures it, in the app that ships too ([native-host.md](native-host.md) section 6). Its lines are `log` lines from `runtime` with the prefix `stderr: `, at the level of a warning. The host hands over at most the first 500 and the last 200 of a session, which together stay below the 1000 warnings that a full record still takes. The last ones come when the session ends, so their `s` is the end's. The start and the stop of a session hold the UI thread, so the lines that they bring reach the app only after the launch flow has ended: the record stays open until the host's session-ended event, which comes after the last line, or for 2 seconds after a start that the host refused before it began, which brings no such event. These lines go into the record and nowhere else: the app's own log file leaves them out, except in the device test flavor, whose Previous run page shows them.
 
@@ -227,7 +234,7 @@ L2's gate texts use the same redactor, line by line (`RedactReport`): the summar
 dotnet run tools/SessionMetrics.cs -- <export.jsonl> --rating playable --evidence docs/evidence/<name>.md
 ```
 
-It prints the metrics table of an evidence record, with the settings of the session and, for a Steam title, the scan and the download when the export holds them, a `reports` entry for the title file (C-0008 section 4), with placeholders where the app cannot know a value, and a summary of the log: the counts of warnings and errors, the first errors, and the **Direct3D device lines**. The frame rates of the table and the entry are those of the last measurement, or of the whole session when there was none, which the table says.
+It prints the metrics table of an evidence record, with the settings of the session and, for a Steam title, the scan and the download when the export holds them, a `reports` entry for the title file (C-0008 section 4), with placeholders where the app cannot know a value, and a summary of the log: the counts of warnings and errors, the first errors, and the **Direct3D device lines**. The frame rates of the table and the entry are those of the last measurement, or of the whole session when there was none, which the table says. The row "Frame times counted" also says when leaving the app interrupted the measurement, and the row "Trips out of the app" counts the trips of the whole session. The `reports` entry has no field for either, so read the table before you use its numbers.
 
 A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  ` or `err:   `, and names `D3D11`, `D3D10`, `D3D_FEATURE_LEVEL` or `DXGI`. On a phone it comes from the runtime with the prefix `stderr: ` (section 8), which the summary leaves out; a line of the program's own output or standard error counts too. The device runs of [L5](../evidence/2026-12-20-l5-one-triangle.md) showed what DXMT writes when a program makes its device: `info:  Maximum supported feature level: D3D_FEATURE_LEVEL_11_1` and `info:  Using feature level D3D_FEATURE_LEVEL_11_0`.
 
@@ -244,6 +251,7 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 | The Dock path: the order of its steps, each refusal, each way out, the drive, the messages, the offer of the packages | `DockLaunchTests` there, `tests/Paneport.Core.Tests/Dock/`, `SteamTitleDockTests` and `SteamTitleDockPageTests` |
 | The settings, the scan and the download in the record, its export and the table; an export without them | `SessionMonitorTests`, `GameSessionControllerTests`, `SteamFlowTests`, `GamePageTests` |
 | Frame rates, monitor, record, the last lines of a session that failed or stopped, export with planted personal values, summary tool | `tests/Paneport.Core.Tests/Display/` and `Sessions/` |
+| Trips out of the app: outside and inside a measurement, across its end, without a return; an old record | `SessionMonitorTests`, `GamePageTests` |
 | Menu combination | `tests/Paneport.Core.Tests/Input/` |
 | Import page, declaration, change of the program, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |
 | The frame ring with concurrent writes and reads, and with a writer held up while the ring is lapped, under `asan-ubsan` and `tsan` | `tests/native/test_frames.c` |
@@ -265,6 +273,7 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 - The capture of descriptor 2 in the app that ships (section 8), on a device: what a game that fails leaves in its export, and what Wine's `err` and `fixme` lines cost while a game runs.
 - MetalFX on a device: how the upscaled picture looks beside the layer's own stretch, and the GPU time that it costs.
 - The frame rate cap on a device: that the host's pacing and `DXMT_CONFIG` pace the presents of a game as they should, and whether the screen's `MaximumFramesPerSecond`, which the check divides, still names the rate that the display runs at in every power state, such as Low Power Mode. The display link asks for 80 to 120 Hz and takes what Low Power Mode, heat and accessibility settings leave it ([game-view-and-overlay.md](game-view-and-overlay.md) section 4), so a cap that divides the screen's best rate may not divide the rate that the link gets. The check reads the rate once, when the game starts.
+- Trips out of the app on a device: that a call, Control Center and the background give the lines of section 8, and that no frame time spans one.
 - The render scale on a device: how the stretched picture looks, and what the scale saves in frame time and heat.
 - A copy on a device: that the screen stays on during it, also after a game that ran meanwhile has ended; how much time iOS gives it after the phone is locked; and whether iOS suspends the copy and lets it go on later. .NET takes an advisory lock on each file that it has open, and iOS ends apps that it suspends while they hold certain file locks, so the app may be ended instead. Then the next start must delete what the copy left.
 - Everything on the device.

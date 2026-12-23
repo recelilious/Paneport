@@ -342,7 +342,7 @@ for source in "${programs[@]}" "${libraries[@]}"; do
     # memory above 2 GiB; x86-64 images are marked that way by default.
     kind=ordinary
     program_ldflags=()
-    wanted_alignment=16384
+    wanted_alignment=4096
     case "$name" in
         xinput1_3) program_ldflags=(-shared -Wl,--kill-at) ;;
         sections | sections_large | game_imports) wanted_alignment=4096 ;;

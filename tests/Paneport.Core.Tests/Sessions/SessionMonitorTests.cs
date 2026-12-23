@@ -158,6 +158,167 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Equal(100, _monitor.Measurement.Value.Frames);
     }
 
+    // Deviation 5 of docs/evidence/2026-12-20-l5-one-triangle.md: the time in the background fell into
+    // the slowest hundredth of the frames.
+    [Fact]
+    public async Task ATripOutOfTheAppIsNoFrameTime()
+    {
+        await RunAsync();
+        _frames.PresentMany(101, 20);
+        Trip(TimeSpan.FromSeconds(137), AppPresence.Background);
+        _frames.Present(137_000);
+        _frames.PresentMany(100, 20);
+        Tick();
+        End(0);
+
+        var report = await ReadReportAsync();
+        Assert.Equal(200, report.All.Frames);
+        Assert.Equal(50, report.All.LowOnePercent!.Value, 3);
+        Assert.Contains(
+            "| Trips out of the app | 1, of which 1 to the background; 0:02:17 away |", report.MetricsTable(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AMeasurementLeavesTheTimeOfItsTripsOut()
+    {
+        await RunAsync();
+        Trip(TimeSpan.FromSeconds(5), AppPresence.Inactive);
+        _monitor.StartMeasurement();
+        _frames.PresentMany(51, 20);
+        _time.Advance(TimeSpan.FromSeconds(30));
+
+        // The layer may go a moment after the app, so frames can still come; they do not count.
+        _monitor.NotePresence(AppPresence.Inactive);
+        _frames.PresentMany(4, 90);
+        _time.Advance(TimeSpan.FromSeconds(40));
+        _monitor.Tick();
+        Assert.Equal(TimeSpan.FromSeconds(30), _monitor.MeasurementElapsed);
+        _monitor.NotePresence(AppPresence.Active);
+        _frames.Present(40_000);
+        _frames.PresentMany(50, 20);
+        Trip(TimeSpan.FromSeconds(20), AppPresence.Background);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        _monitor.StopMeasurement();
+
+        Assert.Equal(TimeSpan.FromSeconds(60), _monitor.MeasurementElapsed);
+        Assert.Equal(2, _monitor.MeasurementInterruptions);
+        Assert.Equal(100, _monitor.Measurement!.Value.Frames);
+        Assert.Equal(50, _monitor.Measurement.Value.LowOnePercentFramesPerSecond!.Value, 6);
+        End(0);
+
+        var report = await ReadReportAsync();
+        Assert.Equal(60, report.MeasurementSeconds!.Value, 3);
+        Assert.Equal(2, report.MeasurementInterruptions);
+        Assert.Equal(3, report.Trips);
+        Assert.Equal(100, report.Measured!.Frames);
+        Assert.Equal(50, report.Measured.LowOnePercent!.Value, 3);
+        var table = report.MetricsTable();
+        Assert.Contains(
+            "| the measurement of 0:01:00, interrupted 2 times by leaving the app; the time away is not counted |", table, StringComparison.Ordinal);
+        Assert.Contains("| Trips out of the app | 3, of which 1 to the background; 0:01:05 away |", table, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ATripAcrossTheEndOfAMeasurementMakesItLastLonger()
+    {
+        await RunAsync();
+        _monitor.StartMeasurement();
+        _time.Advance(SessionMonitor.MeasurementSpan - TimeSpan.FromSeconds(10));
+        Trip(TimeSpan.FromSeconds(60), AppPresence.Background);
+        Tick();
+        Assert.True(_monitor.IsMeasuring);
+
+        _time.Advance(TimeSpan.FromSeconds(10));
+        _monitor.Tick();
+        Assert.False(_monitor.IsMeasuring);
+        Assert.Equal(1, _monitor.MeasurementInterruptions);
+        End(0);
+
+        var report = await ReadReportAsync();
+        Assert.Equal(600.5, report.MeasurementSeconds!.Value, 3);
+
+        // The next measurement starts without the trips of the last.
+        Assert.Equal(1, report.MeasurementInterruptions);
+    }
+
+    [Fact]
+    public async Task ATripWithoutAReturnIsInTheFileAtOnce()
+    {
+        await RunAsync();
+        _monitor.StartMeasurement();
+        _time.Advance(TimeSpan.FromSeconds(30));
+        _monitor.NotePresence(AppPresence.Inactive);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        _monitor.NotePresence(AppPresence.Background);
+
+        var report = await ReadReportAsync();
+        Assert.Null(report.EndReason);
+        Assert.Equal(30, report.MeasurementSeconds!.Value, 3);
+        Assert.Equal(1, report.MeasurementInterruptions);
+        Assert.Contains(
+            "| Trips out of the app | 1, of which 1 to the background; 0:00:00 away, without the last one, which has no return |",
+            report.MetricsTable(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheRecordSaysWhereTheAppIs()
+    {
+        // The scene says that it is active at launch, before any session.
+        _monitor.NotePresence(AppPresence.Active);
+        await RunAsync();
+        _time.Advance(TimeSpan.FromSeconds(2));
+        Trip(TimeSpan.FromSeconds(7), AppPresence.Background);
+        End(0);
+
+        Assert.Equal(
+            [
+                """{"type":"app","s":0,"state":"active"}""",
+                """{"type":"app","s":2,"state":"inactive"}""",
+                """{"type":"app","s":2,"state":"background"}""",
+                """{"type":"app","s":9,"state":"active","awaySeconds":7}""",
+            ],
+            (await ReadExportAsync()).ReplaceLineEndings("\n").Split('\n').Where(line => line.Contains("\"app\"", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task AnAppThatLeavesRightAfterTheSessionLosesNoLastLine()
+    {
+        await RunAsync();
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0xC0000005, 7, 0));
+        _dispatcher.RunPending();
+
+        // The host's last lines come as background work of the UI thread, so the app can leave first.
+        _monitor.NotePresence(AppPresence.Inactive);
+        Assert.Contains("\"state\":\"inactive\"", await ReadExportAsync(), StringComparison.Ordinal);
+        _host.RaiseLines(Captured("wine: Unhandled page fault"));
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+
+        Assert.Contains("wine: Unhandled page fault", await ReadExportAsync(), StringComparison.Ordinal);
+        Assert.NotNull((await ReadReportAsync()).EndReason);
+    }
+
+    // The record of a version that did not note where the app was, as those in the field are.
+    [Fact]
+    public void AnOldRecordSaysThatItsTripsAreNotRecorded()
+    {
+        var report = SessionReport.Read(
+        [
+            """{"type":"session","format":1,"startedUtc":"2026-12-20T10:00:00Z"}""",
+            """{"type":"measurement","s":1,"state":"start"}""",
+            """{"type":"frames","ms":[20,20,137000]}""",
+            """{"type":"measurement","s":601,"state":"end"}""",
+            """{"type":"end","s":602,"reason":"The game was quit."}""",
+        ]);
+
+        Assert.Null(report.Trips);
+        Assert.Equal(600, report.MeasurementSeconds);
+        Assert.Equal(3, report.Measured!.Frames);
+        var table = report.MetricsTable();
+        Assert.Contains("| Frame times counted | the measurement of 0:10:00 |", table, StringComparison.Ordinal);
+        Assert.Contains("| Trips out of the app | not recorded |", table, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task AnExportHoldsNoPersonalDataAndOutlivesTheRelaunch()
     {
@@ -558,6 +719,15 @@ public sealed class SessionMonitorTests : IDisposable
     {
         _time.Advance(SessionMonitor.TickPeriod);
         _monitor.Tick();
+    }
+
+    // The scene reports that it is inactive on the way to the background too.
+    private void Trip(TimeSpan time, AppPresence farthest)
+    {
+        _monitor.NotePresence(AppPresence.Inactive);
+        _monitor.NotePresence(farthest);
+        _time.Advance(time);
+        _monitor.NotePresence(AppPresence.Active);
     }
 
     private void End(long exitCode)

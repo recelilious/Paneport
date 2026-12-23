@@ -105,7 +105,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
             && _services.Games is { } games
             && games.Controller.Phase == GameLaunchPhase.Ended)
         {
-            Relaunch = new RelaunchViewModel(games.Controller.Message, games.Exit);
+            Relaunch = new RelaunchViewModel(games.Controller.Message, games.Monitor, games.Exit);
             _services.Log.Write(LogLevel.Information, nameof(ShellViewModel), "Showed the relaunch prompt.");
         }
     }

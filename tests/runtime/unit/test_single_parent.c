@@ -310,15 +310,16 @@ static void read_text(const char *path, char *text, size_t size) {
     "the output ends after 0 lines, but line 1 should be = fake: the program's only line; "        \
     "exited with 3221225496, not 0 (Windows exit code 0xc0000018)\n"
 
-// The line that a restart prints, up to the number of the runs.
-#define PP_RESTART_HEAD "    restart: run 1 of "
+// How the line that a restart prints starts, before "run <n> of <runs>".
+#define PP_RESTART_HEAD "    restart: "
 
 // Runs the harness in mode on a case of the fake program with these arguments and members, and
-// checks its exit status, that it starts the case starts times, that it prints a restart line when
-// restart is set and no more than one, and that the line after it starts with line.
+// checks its exit status, that it starts the case starts times, that it prints no restart line, or
+// one alone, for the run that restarted names as "run <n> of <runs>", and that the line after it
+// starts with line.
 static void check_restart(const folders_t *folders, const char *mode, const char *name,
                           const char *arguments_text, const char *members, int status,
-                          unsigned starts, bool restart, const char *line) {
+                          unsigned starts, const char *restarted, const char *line) {
     char text[512];
     const int length = snprintf(text, sizeof text,
                                 "{\"program\": \"fake.exe\", \"arguments\": [%s], "
@@ -329,7 +330,16 @@ static void check_restart(const folders_t *folders, const char *mode, const char
     run_harness(folders, mode, name, text, &run);
     const char *output = run.output == NULL ? "" : run.output;
     const char *verdict = output;
-    bool noted = strncmp(output, PP_RESTART_HEAD, sizeof PP_RESTART_HEAD - 1U) == 0;
+    const bool noted = strncmp(output, PP_RESTART_HEAD, sizeof PP_RESTART_HEAD - 1U) == 0;
+    bool wanted = false;
+    if (restarted == NULL) {
+        if (!noted) {
+            wanted = true;
+        }
+    } else if (noted &&
+               strncmp(output + sizeof PP_RESTART_HEAD - 1U, restarted, strlen(restarted)) == 0) {
+        wanted = true;
+    }
     if (noted) {
         const char *end = strchr(output, '\n');
         PP_CHECK(end != NULL);
@@ -354,7 +364,7 @@ static void check_restart(const folders_t *folders, const char *mode, const char
     } else {
         PP_CHECK(access(note_path, F_OK) != 0);
     }
-    if (noted != restart || strncmp(verdict, line, strlen(line)) != 0 ||
+    if (!wanted || strncmp(verdict, line, strlen(line)) != 0 ||
         strstr(verdict, "    restart: ") != NULL || !run.exited || run.exit_code != status ||
         found.st_size != (off_t)starts) {
         (void)fprintf(stderr, "%s: the harness printed \"%s\", exited with %d and started %lld\n",
@@ -372,26 +382,49 @@ static void taken_base_starts_again(void) {
     folders_t folders;
     make_folders(&folders);
     static const char runs_once[] = "\"exit_code\": 0, \"expected\": \"fake.txt\"";
+    static const char three[] = "\"exit_code\": 0, \"expected\": \"fake.txt\", \"runs\": 3";
     static const char taken_once[] = "\"3221225496\", \"base_taken_once\"";
     static const char always[] = "\"3221225496\", \"base_taken_always\"";
-    check_restart(&folders, "single", "once", taken_once, runs_once, 0, 2U, true, "PASS once (");
-    check_restart(&folders, "pool", "once_in_pool_mode", taken_once, runs_once, 0, 2U, true,
+    static const char first[] = "run 1 of 1 ";
+    check_restart(&folders, "single", "once", taken_once, runs_once, 0, 2U, first, "PASS once (");
+    check_restart(&folders, "pool", "once_in_pool_mode", taken_once, runs_once, 0, 2U, first,
                   "PASS once_in_pool_mode (");
-    check_restart(&folders, "single", "twice", always, runs_once, 1, 2U, true,
+    check_restart(&folders, "single", "twice", always, runs_once, 1, 2U, first,
                   "FAIL twice: " PP_REFUSED_REASONS);
-    check_restart(&folders, "pool", "twice_in_pool_mode", always, runs_once, 1, 2U, true,
+    check_restart(&folders, "pool", "twice_in_pool_mode", always, runs_once, 1, 2U, first,
                   "FAIL twice_in_pool_mode: " PP_REFUSED_REASONS);
     check_restart(&folders, "single", "other_fault", "\"3221225496\", \"no_line\"", runs_once, 1,
-                  1U, false, "FAIL other_fault: ");
+                  1U, NULL, "FAIL other_fault: ");
     check_restart(&folders, "pool", "other_fault_in_pool_mode", "\"3221225496\", \"no_line\"",
-                  runs_once, 1, 1U, false, "FAIL other_fault_in_pool_mode: ");
+                  runs_once, 1, 1U, NULL, "FAIL other_fault_in_pool_mode: ");
     check_restart(&folders, "single", "takes_the_base", "\"0\", \"base_taken_always\"",
-                  "\"taken_addresses\": \"image_base\"", 1, 1U, false,
+                  "\"taken_addresses\": \"image_base\"", 1, 1U, NULL,
                   "FAIL takes_the_base: exited with 0, not 3221225496");
     // Three runs after the refused start, which the starts and the case's line both show.
-    check_restart(&folders, "single", "three_runs", taken_once,
-                  "\"exit_code\": 0, \"expected\": \"fake.txt\", \"runs\": 3", 0, 4U, true,
+    check_restart(&folders, "single", "three_runs", taken_once, three, 0, 4U, "run 1 of 3 ",
                   "PASS three_runs (");
+    check_restart(&folders, "single", "second_run", "\"3221225496\", \"base_taken_second\"", three,
+                  0, 4U, "run 2 of 3 ", "PASS second_run (");
+    char error[512] = "";
+    PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
+}
+
+// A refused start that also shows a fault of another kind is not repeated, since the second start
+// would hide it: a refused call, a crash record, a report of the lock check, and a child that ended
+// by a signal after it wrote its result.
+static void other_faults_stay(void) {
+    folders_t folders;
+    make_folders(&folders);
+    static const char *const faults[] = {"base_taken_and_a_call", "base_taken_and_a_crash",
+                                         "base_taken_and_a_lock", "base_taken_and_killed"};
+    for (size_t index = 0U; index < sizeof faults / sizeof faults[0]; index++) {
+        char arguments[96];
+        (void)snprintf(arguments, sizeof arguments, "\"3221225496\", \"%s\"", faults[index]);
+        char line[96];
+        (void)snprintf(line, sizeof line, "FAIL %s: ", faults[index]);
+        check_restart(&folders, "single", faults[index], arguments,
+                      "\"exit_code\": 0, \"expected\": \"fake.txt\"", 1, 1U, NULL, line);
+    }
     char error[512] = "";
     PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
 }
@@ -403,6 +436,7 @@ int main(int argc, char **argv) {
         {"second_process_prepared", second_process_prepared},
         {"other_name_and_refused_launch", other_name_and_refused_launch},
         {"taken_base_starts_again", taken_base_starts_again},
+        {"other_faults_stay", other_faults_stay},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

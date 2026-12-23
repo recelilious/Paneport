@@ -17,7 +17,8 @@
 //                    PP_RESULT_ITEMS; failures_cut says that more were found
 //   failures_cut 1
 //   base_taken 1     the runtime refused the program because its base was taken and the host had
-//                    not reserved it (single_child.c): the parent may start the run again
+//                    not reserved it, while the checks that need no program held
+//                    (single_child.c): the parent may start the run again
 //   pool <text>      in pool mode, the counters of the JIT code pool that the runtime logged when
 //                    the program ended, as names and decimal values in turn: pool_fex_bytes,
 //                    pool_pe_bytes, exec_pages_outside_pool and the others of

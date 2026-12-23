@@ -3303,18 +3303,38 @@ static void check_dead_names(run_t *run, uint32_t names_before, uint32_t dead_be
     }
 }
 
+// Makes the checks of the process after the session, those of the Mach names, for a case that has
+// one and was counted, and of the harness itself. Returns whether they held; past
+// PP_RESULT_ITEMS failures the count no longer tells, and then they did not.
+static bool check_after_session(run_t *run, bool counted, uint32_t names_before,
+                                uint32_t dead_before) {
+    const size_t failures = run->result->failure_count;
+    if (counted) {
+        check_dead_names(run, names_before, dead_before);
+    }
+    check_self(run);
+    if (run->result->failures_cut) {
+        return false;
+    }
+    return run->result->failure_count == failures;
+}
+
 // Tells the parent that the runtime refused the program because its base was taken, when the host
 // could not reserve it: the system had put something there before the host started, and the parent
 // may start the run again. A base that is taken although the host holds the range is a fault of our
-// own, and nothing is recorded. A case that takes the base itself must see the line, which shows in
-// every run that the harness still knows the fork's words.
-static void judge_taken_base(run_t *run) {
+// own, and nothing is recorded. A refused start fails checks of the program by itself, but the
+// host's shutdown, the reports of the processes' ends and the checks after the session hold without
+// a program too: where one of them did not, nothing is recorded either, so that no second start
+// hides it. A case that takes the base itself must see the line, which shows in every run that the
+// harness still knows the fork's words.
+static void judge_taken_base(run_t *run, bool stopped, uint32_t unreported, bool held) {
     (void)pthread_mutex_lock(&run->child->mutex);
     const bool seen = run->child->base_taken_seen;
     (void)pthread_mutex_unlock(&run->child->mutex);
     uint64_t address = 0U;
     uint64_t size = 0U;
-    if (seen && !pp_address_space_reservation(&address, &size)) {
+    if (seen && stopped && unreported == 0U && held &&
+        !pp_address_space_reservation(&address, &size)) {
         run->result->base_taken = true;
     }
     if (!seen && run->test->taken == PP_CASE_TAKEN_IMAGE_BASE) {
@@ -3356,7 +3376,7 @@ static void run_case(run_t *run) {
         check_addresses(run);
     }
     status = pp_shutdown();
-    (void)expect(run, "pp_shutdown", status, PP_OK);
+    const bool stopped = expect(run, "pp_shutdown", status, PP_OK);
     check_pool(run);
     (void)pthread_mutex_lock(&run->child->mutex);
     const bool driver_seen = run->child->driver_seen;
@@ -3364,7 +3384,6 @@ static void run_case(run_t *run) {
     const bool guest_class_seen = run->child->guest_class_seen;
     const uint32_t unreported = run->child->unreported;
     (void)pthread_mutex_unlock(&run->child->mutex);
-    judge_taken_base(run);
     // Every line has arrived by now. A case without a display must run without the driver.
     if (run->test->has_display != driver_seen) {
         fail(run, driver_seen ? "the runtime loaded the display driver without a display"
@@ -3389,10 +3408,8 @@ static void run_case(run_t *run) {
     if (!pp_event_log_judge(&run->child->events, run->process, run->test, reason, sizeof reason)) {
         fail(run, "%s", reason);
     }
-    if (counted) {
-        check_dead_names(run, names_before, dead_before);
-    }
-    check_self(run);
+    const bool held = check_after_session(run, counted, names_before, dead_before);
+    judge_taken_base(run, stopped, unreported, held);
 }
 
 int pp_single_child_run(const pp_single_child_t *paths) {

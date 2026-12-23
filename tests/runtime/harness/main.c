@@ -936,8 +936,10 @@ static void judge_single_run(const single_t *single, const pp_case_t *test,
 
 // Whether a failed run is one that the system caused, so that a new process, which gets another
 // layout, may well run it: the runtime refused the program because its base was taken, which the
-// host had not reserved. A case that takes addresses itself wants the refusal, and a crash or a
-// refused call is a finding that a second start must not hide.
+// host had not reserved. A refused start fails by itself in several ways, so the failures do not
+// tell; what a start without a program cannot explain does. A second start must not hide it: a
+// crash record, a refused call, a child that did not exit by itself or ran out of time, and a
+// report of the lock check. A case that takes addresses itself wants the refusal.
 static bool refused_by_system(const pp_case_t *test, const single_run_t *run) {
     if (!run->result_read || !run->result.base_taken) {
         return false;
@@ -945,7 +947,19 @@ static bool refused_by_system(const pp_case_t *test, const single_run_t *run) {
     if (test->taken != PP_CASE_TAKEN_NONE || run->crash_record[0] != '\0') {
         return false;
     }
-    return run->result.trap_count == 0U;
+    if (run->result.trap_count != 0U) {
+        return false;
+    }
+    const pp_child_result_t *child = &run->child;
+    if (!child->exited || child->timed_out) {
+        return false;
+    }
+    const char *errors = child->errors == NULL ? "" : child->errors;
+    char line[512];
+    if (pp_wine_reported_lock(errors, child->errors_length, line, sizeof line)) {
+        return false;
+    }
+    return true;
 }
 
 // The line of a run that starts again. It starts with four spaces, as a note that

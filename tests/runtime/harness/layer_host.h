@@ -19,12 +19,17 @@
 #ifndef PANEPORT_TESTS_LAYER_HOST_H
 #define PANEPORT_TESTS_LAYER_HOST_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-// The points at which a case reads an image: the center, and one point near each corner, one
-// sixteenth of the width and the height away from the edges.
-#define PP_LAYER_POINTS 5U
+// The points at which the host reads an image: the center; one point near each corner, one
+// sixteenth of the width and the height away from the edges; and one point near the middle of the
+// left, the right, the top and the bottom edge, one thirty-second of the width or the height away
+// from it. A case's "image" names the colors of the first PP_LAYER_IMAGE_POINTS, the center and
+// the corners.
+#define PP_LAYER_POINTS 9U
+#define PP_LAYER_IMAGE_POINTS 5U
 
 // The changes of the layer whose threads the host counts, by their index in pp_layer_threads_t:
 // the calls that add a sublayer, and the setters of the properties that a presenter relies on.
@@ -60,6 +65,19 @@ typedef struct pp_layer_image_t {
     double presented_time;
     pp_layer_color_t colors[PP_LAYER_POINTS];
 } pp_layer_image_t;
+
+// The layer in which the display driver shows the windows above a swapchain's, a sublayer of the
+// host's layer (docs/design/display-driver.md section 6).
+typedef struct pp_layer_box_t {
+    bool shown;
+    // Its place, as shares of the layer's width and height, from the top left.
+    double left;
+    double top;
+    double width;
+    double height;
+    // The color of the pixel in the middle of its image.
+    pp_layer_color_t center;
+} pp_layer_box_t;
 
 // Where the counted calls ran so far: on the process's main thread (pthread_main_np) or on any
 // other. The changes on the main thread include the host's own, when it makes the layer and when
@@ -114,6 +132,9 @@ void pp_layer_point(uint32_t index, uint32_t width, uint32_t height, uint32_t *x
 
 // Reads the last image that was presented.
 void pp_layer_host_read(pp_layer_host_t *host, pp_layer_image_t *image);
+
+// Reads the layer of the windows above a swapchain's. On the main thread.
+void pp_layer_host_read_box(const pp_layer_host_t *host, pp_layer_box_t *box);
 
 // The selector of a change of PP_LAYER_CHANGES, such as "setDrawableSize:", or "?" past the last.
 const char *pp_layer_change_name(uint32_t change);

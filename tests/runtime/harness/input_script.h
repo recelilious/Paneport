@@ -87,6 +87,20 @@ typedef enum pp_input_step_kind_t {
     PP_INPUT_STEP_MOVES,
 } pp_input_step_kind_t;
 
+// The picture that the layer must show once a step's lines arrived (the case "window").
+typedef struct pp_input_picture_t {
+    // The size of the drawable, unless the case names one.
+    uint32_t width;
+    uint32_t height;
+    // One letter for each point of PP_LAYER_POINTS: 'i' for the color of the program's picture,
+    // 'b' for that of its border, 'k' for the black beside it.
+    const char *points;
+    uint8_t inside[3];
+    // Where the program's box lies above the picture, as left, top, width and height in shares of
+    // the layer, or NULL for no box.
+    const double *box;
+} pp_input_picture_t;
+
 // One step. The events end at the first one whose kind is 0, and the lines at the first NULL.
 // A line is the whole line as the program prints it, such as "input: pad 0 connected".
 typedef struct pp_input_step_t {
@@ -94,6 +108,8 @@ typedef struct pp_input_step_t {
     pp_input_step_kind_t kind;
     pp_input_event_t events[PP_INPUT_STEP_MAX_EVENTS];
     const char *lines[PP_INPUT_STEP_MAX_LINES];
+    // NULL when the step checks no picture.
+    const pp_input_picture_t *picture;
 } pp_input_step_t;
 
 // The steps of the sequence, in order.
@@ -119,6 +135,15 @@ size_t pp_input_one_pad_count(void);
 const pp_input_step_t *pp_input_one_pad_step(size_t index);
 size_t pp_input_joysticks_count(void);
 const pp_input_step_t *pp_input_joysticks_step(size_t index);
+
+// The steps of the input "window", in order, for tests/win32/programs/small_window.c, whose window
+// covers only a part of the monitor. Most of them are touches, and each says what the layer shows.
+size_t pp_input_window_count(void);
+const pp_input_step_t *pp_input_window_step(size_t index);
+
+// The colors of the border and of the box of small_window.exe.
+extern const uint8_t pp_input_window_border[3];
+extern const uint8_t pp_input_window_box[3];
 
 // The steps of the case "kill_in_input_drain", in order, for tests/win32/programs/proc_input.c: the
 // keys that the parent waits for, one move for the child that is ended in its window procedure, and

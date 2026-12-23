@@ -20,14 +20,18 @@
 #include "main_loop.h"
 #include "pp_check.h"
 
-// The colors of the center, and of the corners from the top left to the bottom right.
+// The colors of the center, of the corners from the top left to the bottom right, and of the points
+// near the middles of the left, the right, the top and the bottom edge, which lie in the areas of
+// the corners as area_of cuts them.
 static const pp_layer_color_t s_known[PP_LAYER_POINTS] = {
-    {32U, 64U, 128U, 255U}, {255U, 0U, 0U, 255U},    {0U, 255U, 0U, 255U},
-    {0U, 0U, 255U, 255U},   {200U, 150U, 50U, 255U},
+    {32U, 64U, 128U, 255U},  {255U, 0U, 0U, 255U},    {0U, 255U, 0U, 255U},
+    {0U, 0U, 255U, 255U},    {200U, 150U, 50U, 255U}, {0U, 0U, 255U, 255U},
+    {200U, 150U, 50U, 255U}, {0U, 255U, 0U, 255U},    {200U, 150U, 50U, 255U},
 };
 static const pp_layer_color_t s_plain[PP_LAYER_POINTS] = {
     {10U, 200U, 90U, 255U}, {10U, 200U, 90U, 255U}, {10U, 200U, 90U, 255U},
-    {10U, 200U, 90U, 255U}, {10U, 200U, 90U, 255U},
+    {10U, 200U, 90U, 255U}, {10U, 200U, 90U, 255U}, {10U, 200U, 90U, 255U},
+    {10U, 200U, 90U, 255U}, {10U, 200U, 90U, 255U}, {10U, 200U, 90U, 255U},
 };
 
 typedef struct present_t {

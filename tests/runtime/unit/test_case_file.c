@@ -952,7 +952,17 @@ static void input_member(void) {
                    display);
     refused(text, "does not go with \"resize\"");
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
-            "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\" or \"text\"");
+            "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\" or \"window\"");
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"window\", %s\"drawable\": "
+                   "{\"width\": 1024, \"height\": 512}, " PP_TAIL_PROGRAM,
+                   display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_WINDOW);
+    PP_CHECK_EQUAL(result.drawable_width, 1024U);
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"input\": \"window\", " PP_TAIL_PROGRAM,
+            "needs \"display\"");
 }
 
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.

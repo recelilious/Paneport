@@ -6,6 +6,7 @@
 // formed, follows the rules of the host's input queue and the program's format, and equals the
 // expected output of the case; the log and the summary of the delays that the child uses work.
 
+#include <math.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -1366,6 +1367,180 @@ static void drain_moves_stay_on_the_monitor(void) {
     PP_CHECK(furthest + 16 < PP_INPUT_SCRIPT_WIDTH / 2);
 }
 
+// A window above small_window.exe's own, from the corner of that one's client area, or one of no
+// width for none.
+typedef struct {
+    int left;
+    int top;
+    int width;
+    int height;
+} box_t;
+
+static bool in_box(const box_t *box, double x, double y) {
+    return (x >= box->left && x < box->left + box->width && y >= box->top &&
+            y < box->top + box->height) != 0;
+}
+
+// The pixels of small_window.exe's client area that a place on the layer is, by the rule of
+// display-driver.md section 6: the window, and the box that stands out of it to the right and
+// below, as large as fits in a drawable of the layer's shape, which is twice as wide as high, and
+// centered. A place in neither is the nearest pixel of the window, which is nearer than the box in
+// every step.
+static void client_pixel(int width, int height, const box_t *box, const pp_input_event_t *event,
+                         int *x, int *y) {
+    const double shown_width = fmax(width, box->left + box->width);
+    const double shown_height = fmax(height, box->top + box->height);
+    const double canvas_height = fmax(shown_height, shown_width / 2.0);
+    const double canvas_width = canvas_height * 2.0;
+    double pixel_x = ((event->x / 65536.0) * canvas_width) - ((canvas_width - shown_width) / 2.0);
+    double pixel_y =
+        ((event->y / 65536.0) * canvas_height) - ((canvas_height - shown_height) / 2.0);
+    if (!in_box(box, pixel_x, pixel_y)) {
+        pixel_x = fmin(fmax(pixel_x, 0.0), width - 1);
+        pixel_y = fmin(fmax(pixel_y, 0.0), height - 1);
+    }
+    *x = (int)pixel_x;
+    *y = (int)pixel_y;
+}
+
+static void window_is_well_formed(void) {
+    PP_CHECK(pp_input_window_count() >= 1U);
+    PP_CHECK(pp_input_window_step(pp_input_window_count()) == NULL);
+    for (size_t index = 0U; index < pp_input_window_count(); index++) {
+        const pp_input_step_t *step = pp_input_window_step(index);
+        PP_CHECK(step->name != NULL && step->name[0] != '\0');
+        PP_CHECK(step->kind == PP_INPUT_STEP_DEVICE);
+        PP_CHECK(pp_input_step_event_count(step) >= 2U);
+        PP_CHECK(pp_input_step_line_count(step) >= 1U);
+        for (size_t event = 0U; event < pp_input_step_event_count(step); event++) {
+            check_event(&step->events[event]);
+        }
+        for (size_t line = 0U; line < pp_input_step_line_count(step); line++) {
+            PP_CHECK(strncmp(step->lines[line], "input: ", 7U) == 0);
+            PP_CHECK(strlen(step->lines[line]) < PP_INPUT_LOG_LINE_SIZE);
+        }
+        PP_CHECK(step->picture != NULL);
+        if (step->picture == NULL) {
+            continue;
+        }
+        // A letter for each of the nine points of the harness's layer host.
+        PP_CHECK_EQUAL(strlen(step->picture->points), 9U);
+        PP_CHECK_EQUAL(strspn(step->picture->points, "ibk"), 9U);
+        PP_CHECK(step->picture->width == 2U * step->picture->height);
+    }
+}
+
+// Writes the line that small_window.exe prints for the left button at a pixel of its client area.
+static void touch_line(const box_t *box, bool down, int x, int y, char *line, size_t size) {
+    const char *state = down ? "down" : "up";
+    if (in_box(box, x, y)) {
+        (void)snprintf(line, size, "input: box button left %s x=%d y=%d", state, x - box->left,
+                       y - box->top);
+    } else {
+        (void)snprintf(line, size, "input: button left %s x=%d y=%d", state, x, y);
+    }
+}
+
+// Compares the lines of a step's touches with those that the rule gives. A step that starts with a
+// mouse move has its place from the step before, and is left out.
+static void check_touches(const pp_input_step_t *step, int width, int height, const box_t *box) {
+    size_t at = 0U;
+    int x = -1;
+    int y = -1;
+    for (size_t event = 0U; event < pp_input_step_event_count(step); event++) {
+        const pp_input_event_t *sent = &step->events[event];
+        if (sent->kind == PP_INPUT_MOUSE_POSITION) {
+            client_pixel(width, height, box, sent, &x, &y);
+        }
+        if (sent->kind != PP_INPUT_MOUSE_BUTTON || sent->code != PP_MOUSE_LEFT || x < 0) {
+            continue;
+        }
+        char want[160];
+        touch_line(box, sent->state != 0U, x, y, want, sizeof want);
+        PP_CHECK_TEXT(step->lines[at], want);
+        at++;
+    }
+}
+
+// The lines of the touches name the pixels that the rule gives.
+static void window_follows_the_picture(void) {
+    int width = 640;
+    int height = 360;
+    static const box_t k_none = {0, 0, 0, 0};
+    static const box_t k_near = {200, 60, 240, 200};
+    static const box_t k_far = {600, 300, 240, 120};
+    const box_t *box = &k_none;
+    for (size_t index = 0U; index < pp_input_window_count(); index++) {
+        const pp_input_step_t *step = pp_input_window_step(index);
+        const char *line = step->lines[0];
+        if (strcmp(line, "input: window 256x384") == 0) {
+            width = 256;
+            height = 384;
+        } else if (strcmp(line, "input: window 1024x512") == 0) {
+            width = 1024;
+            height = 512;
+        } else if (strcmp(line, "input: window 640x360") == 0) {
+            width = 640;
+            height = 360;
+        } else if (strcmp(line, "input: box shown") == 0) {
+            box = &k_near;
+        } else if (strcmp(line, "input: far box shown") == 0) {
+            box = &k_far;
+        } else if (strcmp(line, "input: box closed") == 0) {
+            box = &k_none;
+        }
+        PP_CHECK(step->picture != NULL && (step->picture->box != NULL) == (box != &k_none));
+        check_touches(step, width, height, box);
+    }
+}
+
+// The cases of small_window.exe have the display that the script assumes, and the files of their
+// expected output hold the ready line, the script's lines and the result.
+static void window_cases_match_script(void) {
+    static const char *const k_cases[] = {
+        "small_window",
+        "small_window_upscaled",
+        "x86_small_window",
+    };
+    for (size_t which = 0U; which < sizeof k_cases / sizeof k_cases[0]; which++) {
+        char path[1024];
+        (void)snprintf(path, sizeof path, "%s/tests/runtime/cases/%s.json", PP_REPOSITORY_ROOT,
+                       k_cases[which]);
+        pp_case_t test;
+        char error[256] = "";
+        PP_CHECK(pp_case_read(path, &test, error, sizeof error));
+        PP_CHECK(test.input == PP_CASE_INPUT_WINDOW);
+        PP_CHECK_EQUAL(test.display.width * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_WIDTH);
+        PP_CHECK_EQUAL(test.display.height * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_HEIGHT);
+        PP_CHECK_TEXT(test.expected, "small_window.txt");
+        pp_case_free(&test);
+    }
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/small_window.txt",
+                   PP_REPOSITORY_ROOT);
+    FILE *file = fopen(path, "r");
+    PP_CHECK(file != NULL);
+    if (file == NULL) {
+        return;
+    }
+    char line[512] = "";
+    char want[512];
+    PP_CHECK(fgets(line, sizeof line, file) != NULL);
+    PP_CHECK_TEXT(line, "= " PP_INPUT_READY_LINE "\n");
+    for (size_t index = 0U; index < pp_input_window_count(); index++) {
+        const pp_input_step_t *step = pp_input_window_step(index);
+        for (size_t at = 0U; at < pp_input_step_line_count(step); at++) {
+            (void)snprintf(want, sizeof want, "= %s\n", step->lines[at]);
+            PP_CHECK(fgets(line, sizeof line, file) != NULL);
+            PP_CHECK_TEXT(line, want);
+        }
+    }
+    PP_CHECK(fgets(line, sizeof line, file) != NULL);
+    PP_CHECK_TEXT(line, "= result: pass\n");
+    PP_CHECK(fgets(line, sizeof line, file) == NULL);
+    (void)fclose(file);
+}
+
 // --- The log ------------------------------------------------------------------------------
 
 typedef struct feeder_t {
@@ -1575,6 +1750,9 @@ int main(int argc, char **argv) {
         {"direct_follows_the_program", direct_follows_the_program},
         {"joysticks_follow_the_program", joysticks_follow_the_program},
         {"direct_matches_expected_output", direct_matches_expected_output},
+        {"window_is_well_formed", window_is_well_formed},
+        {"window_follows_the_picture", window_follows_the_picture},
+        {"window_cases_match_script", window_cases_match_script},
         {"drain_follows_the_program", drain_follows_the_program},
         {"drain_matches_expected_output", drain_matches_expected_output},
         {"drain_case_matches_script", drain_case_matches_script},

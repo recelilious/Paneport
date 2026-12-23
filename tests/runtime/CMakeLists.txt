@@ -133,6 +133,7 @@ if(PANEPORT_TESTS)
         gaming_is_well_formed gaming_follows_the_program gaming_matches_expected_output
         direct_is_well_formed direct_follows_the_program joysticks_follow_the_program
         direct_matches_expected_output
+        window_is_well_formed window_follows_the_picture window_cases_match_script
         drain_follows_the_program drain_matches_expected_output drain_case_matches_script
         drain_moves_stay_on_the_monitor
         log_waits_for_lines log_names_a_wrong_line log_times_out_and_cancels

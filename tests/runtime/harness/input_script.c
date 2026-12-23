@@ -1389,6 +1389,161 @@ const pp_input_step_t *pp_input_text_step(size_t index) {
     return &k_text[index];
 }
 
+// --- The touches of small_window.exe -------------------------------------------------------
+//
+// The driver shows the client area of a window that covers a part of the monitor as large as fits,
+// in its own shape and centered, and takes touches and the pointer by the same picture
+// (docs/design/display-driver.md section 6). On the monitor of 1024x512, whose layer is twice as
+// wide as high:
+//
+//   640x360   in a drawable of 720x360, from x 40 to 680
+//   256x384   in a drawable of 768x384, from x 256 to 512
+//   1024x512  the whole drawable
+//
+// A position p of 65536 across is the pixel p * 720 / 65536 - 40 of the first and
+// p * 768 / 65536 - 256 of the second, cut down to a whole one, and one beside the picture is the
+// nearest pixel of its edge.
+//
+// The points of PP_LAYER_POINTS are the center, those a sixteenth from each corner, and those a
+// thirty-second from the middle of the left, the right, the top and the bottom edge. In the first
+// picture those at the corners are 5 pixels inside, in its border of 8.
+
+const uint8_t pp_input_window_border[3] = {240U, 220U, 40U};
+const uint8_t pp_input_window_box[3] = {40U, 200U, 220U};
+
+// The box is at 200, 60 with 240x200 in the client area of 640x360, which starts at 40 of the 720
+// pixels that the drawable is wide. The far box is at 600, 300 with 240x120, which lies partly
+// outside that drawable, so the layer shows the 840x420 around both. The drawable has the screen's
+// size then, and the program's picture the first 780x439 of it.
+static const double k_box_place[4] = {240.0 / 720.0, 60.0 / 360.0, 240.0 / 720.0, 200.0 / 360.0};
+static const double k_far_box_place[4] = {
+    600.0 / 840.0,
+    300.0 / 420.0,
+    240.0 / 840.0,
+    120.0 / 420.0,
+};
+
+static const pp_input_picture_t k_small = {
+    .width = 720U,
+    .height = 360U,
+    .points = "ibbbbkkii",
+    .inside = {200U, 60U, 40U},
+};
+static const pp_input_picture_t k_small_with_box = {
+    .width = 720U,
+    .height = 360U,
+    .points = "ibbbbkkii",
+    .inside = {200U, 60U, 40U},
+    .box = k_box_place,
+};
+static const pp_input_picture_t k_small_with_far_box = {
+    .width = 1024U,
+    .height = 512U,
+    .points = "iikkkikik",
+    .inside = {200U, 60U, 40U},
+    .box = k_far_box_place,
+};
+static const pp_input_picture_t k_tall = {
+    .width = 768U,
+    .height = 384U,
+    .points = "ikkkkkkii",
+    .inside = {40U, 160U, 90U},
+};
+static const pp_input_picture_t k_full = {
+    .width = 1024U,
+    .height = 512U,
+    .points = "iiiiiiiii",
+    .inside = {60U, 90U, 200U},
+};
+
+#define LEFT_LINES(x, y)                                                                           \
+    "input: button left down x=" x " y=" y, "input: button left up x=" x " y=" y
+#define BOX_LINES(x, y)                                                                            \
+    "input: box button left down x=" x " y=" y, "input: box button left up x=" x " y=" y
+
+// A touch: the pointer goes to the place, and the left button goes down and up there.
+#define TOUCH_STEP(step_name, x_position, y_position, shown, ...)                                  \
+    {.name = (step_name),                                                                          \
+     .kind = PP_INPUT_STEP_DEVICE,                                                                 \
+     .events = {POSITION(x_position, y_position), BUTTON_DOWN(PP_MOUSE_LEFT),                      \
+                BUTTON_UP(PP_MOUSE_LEFT)},                                                         \
+     .lines = LINES(__VA_ARGS__),                                                                  \
+     .picture = (shown)}
+// A click of the right button where the pointer is, which starts the program's next stage.
+#define STAGE_STEP(step_name, shown, line)                                                         \
+    {.name = (step_name),                                                                          \
+     .kind = PP_INPUT_STEP_DEVICE,                                                                 \
+     .events = {BUTTON_DOWN(PP_MOUSE_RIGHT), BUTTON_UP(PP_MOUSE_RIGHT)},                           \
+     .lines = LINES(line),                                                                         \
+     .picture = (shown)}
+
+static const pp_input_step_t k_window[] = {
+    TOUCH_STEP("the middle", 32768, 32768, &k_small, LEFT_LINES("320", "180")),
+    TOUCH_STEP("the top left corner", 4000, 500, &k_small, LEFT_LINES("3", "2")),
+    TOUCH_STEP("the bottom right corner", 61500, 65000, &k_small, LEFT_LINES("635", "357")),
+    TOUCH_STEP("left of the picture", 1000, 16384, &k_small, LEFT_LINES("0", "90")),
+    TOUCH_STEP("right of the picture", 65535, 49152, &k_small, LEFT_LINES("639", "270")),
+    {
+        .name = "a drag that leaves the picture",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events =
+            {
+                POSITION(32768, 32768),
+                BUTTON_DOWN(PP_MOUSE_LEFT),
+                POSITION(100, 32768),
+                BUTTON_UP(PP_MOUSE_LEFT),
+            },
+        .lines =
+            {
+                "input: button left down x=320 y=180",
+                "input: button left up x=0 y=180",
+            },
+        .picture = &k_small,
+    },
+    TOUCH_STEP("near the left edge", 4597, 32768, &k_small, LEFT_LINES("10", "180")),
+    {
+        // The move of a mouse, which has no place in the layer, must not leave the picture either.
+        .name = "a mouse move past the left edge",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {MOVE(-60, 0), BUTTON_DOWN(PP_MOUSE_LEFT), BUTTON_UP(PP_MOUSE_LEFT)},
+        .lines = {LEFT_LINES("0", "180")},
+        .picture = &k_small,
+    },
+    STAGE_STEP("a box above the window", &k_small_with_box, "input: box shown"),
+    TOUCH_STEP("the box", 32768, 32768, &k_small_with_box, BOX_LINES("120", "120")),
+    TOUCH_STEP("beside the box", 4000, 500, &k_small_with_box, LEFT_LINES("3", "2")),
+    STAGE_STEP("the box closes", &k_small, "input: box closed"),
+    STAGE_STEP("a box that stands out", &k_small_with_far_box, "input: far box shown"),
+    TOUCH_STEP("the box that stands out", 56175, 56175, &k_small_with_far_box,
+               BOX_LINES("120", "60")),
+    TOUCH_STEP("the picture beside it", 7841, 7880, &k_small_with_far_box, LEFT_LINES("100", "50")),
+    TOUCH_STEP("between the two", 7841, 62492, &k_small_with_far_box, LEFT_LINES("100", "359")),
+    STAGE_STEP("that box closes", &k_small, "input: box closed"),
+    STAGE_STEP("another size", &k_tall, "input: window 256x384"),
+    TOUCH_STEP("the middle of the tall window", 32768, 32768, &k_tall, LEFT_LINES("128", "192")),
+    TOUCH_STEP("the corner of the tall window", 22059, 597, &k_tall, LEFT_LINES("2", "3")),
+    TOUCH_STEP("left of the tall window", 5000, 32768, &k_tall, LEFT_LINES("0", "192")),
+    STAGE_STEP("the whole monitor", &k_full, "input: window 1024x512"),
+    {
+        .name = "a place on the whole monitor",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {AT(100, 50), BUTTON_DOWN(PP_MOUSE_LEFT), BUTTON_UP(PP_MOUSE_LEFT)},
+        .lines = {LEFT_LINES("100", "50")},
+        .picture = &k_full,
+    },
+    STAGE_STEP("the small window again", &k_small, "input: window 640x360"),
+    TOUCH_STEP("its middle", 32768, 32768, &k_small, LEFT_LINES("320", "180")),
+};
+
+size_t pp_input_window_count(void) { return sizeof k_window / sizeof k_window[0]; }
+
+const pp_input_step_t *pp_input_window_step(size_t index) {
+    if (index >= pp_input_window_count()) {
+        return NULL;
+    }
+    return &k_window[index];
+}
+
 size_t pp_input_smoke_count(void) { return sizeof k_smoke / sizeof k_smoke[0]; }
 
 const pp_input_step_t *pp_input_smoke_step(size_t index) {

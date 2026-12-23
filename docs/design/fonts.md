@@ -30,7 +30,7 @@ This change brings the DirectWrite half. **GDI text still does not appear.** `wi
 | zlib, LZW, bzip2, Brotli, PNG, HarfBuzz, SVG | No | Each adds another project's code or needs it. Compressed bitmap fonts of X11 and WOFF files are not Windows fonts. Color bitmap glyphs stay out as well. |
 | Properties from the environment | No | A variable of the host must not change how a font looks. |
 
-The library has about 0.5 MB of code (503,882 bytes in a build for Linux on x86-64; the Apple builds are not measured yet) and no writable data.
+The library has about 0.5 MB of code (503,882 bytes in a build for Linux on x86-64) and no writable data. In the iOS app `wine_dwrite.framework`, which did not exist before, takes 498,772 bytes, FreeType included, and 255,679 in the .ipa.
 
 ## 3. dwrite.so
 
@@ -40,7 +40,7 @@ The Wine fork's configure takes `--with-freetype=static` with `FREETYPE_CFLAGS` 
 
 ## 4. The fonts
 
-The app carries the fonts that Wine's build makes, in `wine/fonts/`: six TrueType files of 327,708 bytes together, and the bitmap fonts (`.fon`) that `sfnt2fon` makes of the other seven, whose size no build has shown yet. They are Wine's, under the LGPL-2.1-or-later; `eng/release/texts/Wine-fonts.txt` holds the copyright line of each for the notices, and `eng/mac/build-wine.sh` fails when a line is missing. The outlines of its Tahoma and Tahoma Bold are based on Bitstream Vera Sans, whose license the notices carry (C-0003 sections 5 and 6). No font of Microsoft's is in the app.
+The app carries the fonts that Wine's build makes, in `wine/fonts/`: six TrueType files of 327,708 bytes together, and the 50 bitmap fonts (`.fon`) that `sfnt2fon` makes of the other seven, 483,152 bytes. In the .ipa all of them take 325,219 bytes, so text costs the app 1.3 MB installed and 0.6 MB to download, next to a .ipa of 164 MB (the build of [#233](https://github.com/recelilious/Paneport/pull/233), run 51276327220). They are Wine's, under the LGPL-2.1-or-later; `eng/release/texts/Wine-fonts.txt` holds the copyright line of each for the notices, and `eng/mac/build-wine.sh` fails when a line is missing. The outlines of its Tahoma and Tahoma Bold are based on Bitstream Vera Sans, whose license the notices carry (C-0003 sections 5 and 6). No font of Microsoft's is in the app.
 
 **In the prefix.** DirectWrite's system collection holds the files that the registry names under `HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts`, and nothing else; a name without a path is a file of `C:\windows\Fonts`. Wine fills that key from `win32u`, which has no fonts yet. So `eng/mac/make-template-prefix.sh` puts the six TrueType fonts, which have outlines, into `C:\windows\Fonts` and writes their values: Tahoma, Tahoma Bold, Marlett, Symbol, Webdings and Wingdings. The bitmap fonts are for GDI; DirectWrite cannot draw them. Like the PE modules, the fonts are not in the template twice: the marker lists each with its source in the bundle's `wine/fonts/`, and the installer copies it ([runtime-ios.md](runtime-ios.md) section 7).
 
@@ -58,6 +58,7 @@ The case `text_directwrite` runs it in every mode, in single and pool mode from 
 - **A program that looks for a family by name** and takes no fallback finds only the six above.
 - **A prefix that is already installed gets the fonts but not their registry values,** because an update of the template leaves the registry alone ([runtime-ios.md](runtime-ios.md) section 7). Its DirectWrite text stays missing until a rule of the marker can add values.
 - **Not yet verified on device:** all of it. CI proves the macOS build, and that the iOS library links and is in the bundle.
+- **The memory that text takes in a running game is not measured.** The harness reads no footprint of the process, so only the figures of section 3 are known.
 
 ## 7. What is left
 

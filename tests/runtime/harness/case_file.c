@@ -976,9 +976,12 @@ static void read_input(reader_t *reader, pp_case_t *result) {
         result->input = PP_CASE_INPUT_DRAIN;
     } else if (strcmp(value, "text") == 0) {
         result->input = PP_CASE_INPUT_TEXT;
+    } else if (strcmp(value, "window") == 0) {
+        result->input = PP_CASE_INPUT_WINDOW;
     } else {
         fail_at(reader, "\"input\" must be \"sequence\", \"pads\", \"smoke\", \"gaming_input\", "
-                        "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\" or \"text\"");
+                        "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\" or "
+                        "\"window\"");
     }
     free(value);
 }
@@ -1425,7 +1428,8 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
 // a display; the script's gamepad states alone are for a program without a window, which loads no
 // display driver. The smoke script needs the display and an image, because smoke.exe with --hold
 // waits for the file that the image check makes, and goes with audio and a memory stub too, because
-// smoke.exe makes all of them in one run; the others take none of them.
+// smoke.exe makes all of them in one run; the others take none of them. The touches of a small
+// window need the display, and say themselves what the layer shows.
 static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (!seen->input) {
         return true;
@@ -1437,6 +1441,10 @@ static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t 
     }
     if (result->input == PP_CASE_INPUT_TEXT && !seen->display) {
         fail_at(reader, "\"input\" as \"text\" needs \"display\"");
+        return false;
+    }
+    if (result->input == PP_CASE_INPUT_WINDOW && !seen->display) {
+        fail_at(reader, "\"input\" as \"window\" needs \"display\"");
         return false;
     }
     if (result->input == PP_CASE_INPUT_SMOKE) {
@@ -1767,8 +1775,8 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
         fail_at(reader, "\"image\" and \"shader_cache\" need \"display\"");
         return false;
     }
-    if (seen->drawable && !seen->image) {
-        fail_at(reader, "\"drawable\" needs \"image\"");
+    if (seen->drawable && !seen->image && result->input != PP_CASE_INPUT_WINDOW) {
+        fail_at(reader, "\"drawable\" needs \"image\", or \"input\" as \"window\"");
         return false;
     }
     if (seen->present_count && !seen->display) {

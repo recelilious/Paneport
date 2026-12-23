@@ -11,8 +11,6 @@
 
 // A sample whose magnitude is at most this is silence. The tone's amplitude is 0.25.
 #define SILENCE 0.001F
-// The streams that a capture may number; a test program opens one.
-#define MAX_STREAMS 16U
 #define MAX_CHANNELS 8U
 // The frequencies that the tone's check looks at, in Hz.
 #define LOWEST_HZ 20U
@@ -52,7 +50,7 @@ static int next_record(const unsigned char *data, size_t length, size_t *positio
         format = record->is_float == 0U;
     }
     if (record->magic != PP_AUDIO_RECORD_MAGIC || !format || record->output == 0U ||
-        record->output >= MAX_STREAMS || record->channels == 0U ||
+        record->output >= PP_AUDIO_MAX_STREAMS || record->channels == 0U ||
         record->channels > MAX_CHANNELS || record->rate == 0U || record->frames > record->rate) {
         return -1;
     }
@@ -86,29 +84,36 @@ static bool sounds(const record_t *record, const unsigned char *frames) {
     return false;
 }
 
-// What the first pass finds out about the stream with sound.
+// What the first pass finds out about a stream: its frames, its pulls and the time of the last one.
+typedef struct capture_stream_t {
+    size_t frames;
+    size_t pulls;
+    uint64_t last_pull;
+} capture_stream_t;
+
+// What the first pass finds out about the capture, and about the stream with sound.
 typedef struct found_t {
     uint32_t output;
     uint32_t rate;
     uint32_t channels;
-    size_t frames;
-    size_t pulls;
     // The bytes of the records that are whole.
     size_t length;
+    // Every stream, by its number.
+    capture_stream_t streams[PP_AUDIO_MAX_STREAMS];
 } found_t;
 
 static bool find_stream(const unsigned char *data, size_t length, bool partial, found_t *found,
                         char *error, size_t error_size) {
-    size_t frames_of[MAX_STREAMS] = {0U};
-    size_t pulls_of[MAX_STREAMS] = {0U};
     size_t position = 0U;
     record_t record;
     const unsigned char *frames = NULL;
     int read = 0;
     memset(found, 0, sizeof *found);
     while ((read = next_record(data, length, &position, &record, &frames)) > 0) {
-        frames_of[record.output] += record.frames;
-        pulls_of[record.output]++;
+        capture_stream_t *stream = &found->streams[record.output];
+        stream->frames += record.frames;
+        stream->pulls++;
+        stream->last_pull = record.time;
         if (!sounds(&record, frames)) {
             continue;
         }
@@ -132,10 +137,25 @@ static bool find_stream(const unsigned char *data, size_t length, bool partial, 
                        length);
         return false;
     }
-    found->frames = frames_of[found->output];
-    found->pulls = pulls_of[found->output];
     found->length = position;
     return true;
+}
+
+// Notes the streams beside the one with sound, and how long before that one each of them stopped.
+static void note_silent_streams(const found_t *found, pp_audio_signal_t *signal) {
+    const uint64_t last = found->streams[found->output].last_pull;
+    for (uint32_t number = 1U; number < PP_AUDIO_MAX_STREAMS; number++) {
+        const capture_stream_t *stream = &found->streams[number];
+        if (number == found->output || stream->pulls == 0U) {
+            continue;
+        }
+        const uint64_t before = last > stream->last_pull ? last - stream->last_pull : 0U;
+        signal->silent[signal->silent_count] = (pp_audio_silent_t){
+            .stream = number,
+            .ended_before_ms = before / 1000000U,
+        };
+        signal->silent_count++;
+    }
 }
 
 // Finds the first and the last frame that is not silent.
@@ -161,8 +181,9 @@ bool pp_audio_signal_read(const void *data, size_t length, bool partial, pp_audi
     if (!find_stream(data, length, partial, &found, error, error_size)) {
         return false;
     }
-    signal->samples = calloc(found.frames * found.channels, sizeof *signal->samples);
-    signal->pulls = calloc(found.pulls, sizeof *signal->pulls);
+    const capture_stream_t *stream = &found.streams[found.output];
+    signal->samples = calloc(stream->frames * found.channels, sizeof *signal->samples);
+    signal->pulls = calloc(stream->pulls, sizeof *signal->pulls);
     if (signal->samples == NULL || signal->pulls == NULL) {
         (void)snprintf(error, error_size, "out of memory for the capture's samples");
         pp_audio_signal_free(signal);
@@ -170,6 +191,7 @@ bool pp_audio_signal_read(const void *data, size_t length, bool partial, pp_audi
     }
     signal->channels = found.channels;
     signal->rate = found.rate;
+    note_silent_streams(&found, signal);
 
     size_t position = 0U;
     record_t record;
@@ -470,6 +492,36 @@ bool pp_audio_check_pause(const pp_audio_signal_t *signal, char *error, size_t e
         (void)snprintf(error, error_size,
                        "the pulls never paused during the tone: the longest pause was %llu ms",
                        (unsigned long long)signal->longest_pause_ms);
+        return false;
+    }
+    return true;
+}
+
+bool pp_audio_check_children(const pp_audio_signal_t *signal, unsigned count, char *summary,
+                             size_t summary_size, char *error, size_t error_size) {
+    const pp_audio_silent_t *running = NULL;
+    size_t used = 0U;
+    append(summary, summary_size, &used, "streams without sound: %zu", signal->silent_count);
+    for (size_t index = 0U; index < signal->silent_count; index++) {
+        const pp_audio_silent_t *silent = &signal->silent[index];
+        append(summary, summary_size, &used, "; stream %u stopped %llu ms before the tone's",
+               silent->stream, (unsigned long long)silent->ended_before_ms);
+        if (silent->ended_before_ms < PP_AUDIO_ENDED_MS && running == NULL) {
+            running = silent;
+        }
+    }
+    if (signal->silent_count != count) {
+        (void)snprintf(error, error_size,
+                       "the capture holds %zu streams beside the program's, not one for each of "
+                       "%u children",
+                       signal->silent_count, count);
+        return false;
+    }
+    if (running != NULL) {
+        (void)snprintf(error, error_size,
+                       "stream %u of a child that was ended was still pulled %llu ms before the "
+                       "last pull of the program's own",
+                       running->stream, (unsigned long long)running->ended_before_ms);
         return false;
     }
     return true;

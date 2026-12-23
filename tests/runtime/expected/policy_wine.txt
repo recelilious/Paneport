@@ -1,0 +1,10 @@
+= proc_policy: winedbg.exe is refused
+= proc_policy: conhost.exe is refused
+= proc_policy: wineboot.exe is refused
+= proc_policy: services.exe is refused
+= proc_policy: winemenubuilder.exe is refused
+= proc_policy: start.exe with /exec is refused
+= proc_policy: explorer.exe with /desktop is refused
+= proc_policy: cmd.exe runs
+= proc_policy: another winedbg.exe runs
+= result: pass

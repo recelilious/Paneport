@@ -3,7 +3,8 @@
 
 // seh.exe, the structured exception handling program: an access violation, an integer divide
 // by zero and a RaiseException call, each caught by its own handler, then a __finally block
-// during an unwind and the vectored handlers.
+// during an unwind, the vectored handlers, reads whose result nobody uses, and a division
+// whose divisor another thread changes.
 
 #include "seh_check.h"
 #include "test_output.h"

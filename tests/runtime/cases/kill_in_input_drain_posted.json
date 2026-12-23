@@ -1,0 +1,1 @@
+{"program": "proc_input.exe", "arguments": ["kill"], "modes": ["single", "pool", "multi"], "children": {"started": 6, "ended": 6}, "timeout_seconds": 300, "exit_code": 0, "expected": "kill_in_input_drain.txt"}

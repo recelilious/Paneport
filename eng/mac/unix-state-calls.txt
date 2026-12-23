@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+# SPDX-License-Identifier: MIT
+#
+# The calls that act on the app's whole process, and the iOS Unix libraries that may import them,
+# for eng/mac/check-unix-state.sh. All Windows processes of a session share the app's environment,
+# current folder, signal handlers, umask, locale, limits and standard descriptors, and what ends or
+# forks one ends or forks the app (docs/design/pseudo-processes.md section 6).
+#
+# A row has the call, a library that may import it, and the reason: the functions that make the
+# call, and why it does no harm there or until when it stays. A - in place of the library means that
+# no library may. The check fails on a library that imports a call of this list without a row of
+# its own. It does not know a call that has no row here at all.
+#
+# The check sees which library imports a call, and not which function makes it. So a new use of a
+# call that its library may import already is for the review of the fork's change to find.
+#
+# "The program" is wineserver as a program of its own. In a session the server is a library, whose
+# start leaves out main, open_master_socket, init_signals and init_limits.
+
+_Exit                     -                no library may
+_exit                     ntdll.so         spawn_process, fork_and_exec, __wine_unix_spawnvp: in the forked child; abort_process: not in single-process mode
+_exit                     wineserver.so    open_master_socket: the program only
+abort                     ntdll.so         paneport_fatal: a fatal error ends the app by design; paneport_interrupt_entry, append_output: a broken state
+abort                     wineserver.so    paneport_fatal_error: a fatal error ends the app by design; do_sigsegv: the program only
+alarm                     wineserver.so    start_watchdog, stop_watchdog: only ptrace.c calls them, which this build leaves out
+chdir                     ntdll.so         setup_config_dir, server_connect, server_init_process_done: not in single-process mode
+chdir                     wineserver.so    create_server_dir: the program only
+chroot                    -                no library may
+daemon                    -                no library may
+dup2                      ntdll.so         set_stdio_fd: in a forked child; server_drop_process_fds: puts /dev/null on the numbers that an ended process still holds
+dup2                      wineserver.so    open_master_socket: the program only
+execl                     -                no library may
+execle                    -                no library may
+execlp                    -                no library may
+execv                     ntdll.so         preloader_exec, fork_and_exec: in a forked child, or not in single-process mode
+execvP                    -                no library may
+execve                    -                no library may
+execvp                    ntdll.so         __wine_unix_spawnvp: in the forked child
+exit                      ntdll.so         fatal errors: paneport_fatal comes before it in single-process mode; exit_process: abort_process comes before it there; the rest: not in single-process mode
+exit                      wineserver.so    fatal_error: paneport_fatal_error comes before it; close_socket_timeout: returns before it; the rest: the program only
+fchdir                    ntdll.so         spawn_process, fork_and_exec: in the forked child; server_connect: not in single-process mode
+fork                      ntdll.so         spawn_process: not in single-process mode; fork_and_exec, __wine_unix_spawnvp: start a Unix program
+fork                      wineserver.so    open_master_socket: the program only
+kill                      wineserver.so    process_sigkill: its timer never starts in single-process mode; kill_lock_owner: the program only
+killpg                    -                no library may
+nice                      -                no library may
+popen                     -                no library may
+posix_spawn               ntdll.so         build_path_and_exec: starts the server, not in single-process mode; preloader_exec: in a forked child
+posix_spawnp              -                no library may
+putenv                    ntdll.so         spawn_process, exec_wineloader, loader_exec: in a forked child, or not in single-process mode
+quick_exit                -                no library may
+setenv                    ntdll.so         apply_environment, __wine_paneport_session_start: once, at the session's start; pre_exec: not in single-process mode
+setitimer                 -                no library may
+setlocale                 ntdll.so         init_unix_codepage, init_locale: once, at the session's start
+setpgid                   -                no library may
+setpriority               -                no library may
+setprogname               ntdll.so         set_process_name: returns before it in single-process mode
+setrlimit                 ntdll.so         set_max_limit: once, at the session's start
+setrlimit                 wineserver.so    init_limits: the program only
+setsid                    ntdll.so         spawn_process, fork_and_exec: in the forked child
+setsid                    wineserver.so    open_master_socket: the program only
+sigaction                 ntdll.so         init_server_signals, init_paneport_signals: once, at the session's start; signal_init_process: returns before it in single-process mode
+sigaction                 wineserver.so    init_signals: the program only
+signal                    ntdll.so         exec_wineloader, fork_and_exec, __wine_unix_spawnvp: in a forked child
+signal                    wineserver.so    main: the program only
+sigprocmask               wineserver.so    insert_change, remove_change: not in single-process mode
+system                    -                no library may
+task_resume               wineserver.so    write_process_memory: never the app's own task
+task_set_exception_ports  -                no library may: the host's dispatcher has them (C-0005 section 4)
+task_suspend              wineserver.so    write_process_memory: never the app's own task
+task_swap_exception_ports -                no library may: the host's dispatcher has them (C-0005 section 4)
+umask                     ntdll.so         __wine_paneport_session_start: once, to read it; init_files: not in single-process mode
+unsetenv                  ntdll.so         __wine_main, server_init_process: not in single-process mode
+vfork                     -                no library may

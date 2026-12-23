@@ -1,1 +1,1 @@
-{"program": "proc_end.exe", "arguments": ["stack_overflow"], "modes": ["multi"], "timeout_seconds": 180, "exit_code": 0, "expected": "fault_then_start.txt"}
+{"program": "proc_end.exe", "arguments": ["stack_overflow"], "modes": ["single", "pool", "multi"], "children": {"started": 2, "ended": 2}, "timeout_seconds": 180, "exit_code": 0, "expected": "fault_then_start.txt"}

@@ -1,0 +1,60 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:input="using:Paneport.UI.Input"
+             x:Class="Paneport.UI.Views.InputCheckPage"
+             x:DataType="vm:InputCheckViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="16" MaxWidth="560" HorizontalAlignment="Left" Spacing="24">
+      <TextBlock Text="{x:Static vm:InputCheckViewModel.Introduction}" TextWrapping="Wrap" />
+      <TextBlock x:Name="Status" Text="{Binding Status}" TextWrapping="Wrap"
+                 IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+      <StackPanel Spacing="24" IsVisible="{Binding IsReading}">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="section" Text="Controller" />
+          <TextBlock x:Name="Connect" Text="{x:Static vm:InputCheckViewModel.ConnectText}" TextWrapping="Wrap"
+                     IsVisible="{Binding LacksController}" />
+          <ItemsControl x:Name="Pads" ItemsSource="{Binding Pads}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:InputCheckPadViewModel">
+                <StackPanel Spacing="6" Margin="0,0,0,12">
+                  <TextBlock Classes="name" Text="{Binding Title}" TextWrapping="Wrap" />
+                  <!-- The controls are drawn for a picture under them, so the plate is dark in both themes. -->
+                  <Border MaxWidth="480" HorizontalAlignment="Left" CornerRadius="32" Background="#3A3A42" Padding="12,0,12,10">
+                    <input:PadDiagram State="{Binding State}" />
+                  </Border>
+                  <TextBlock Classes="secondary" Text="{Binding StateText}" TextWrapping="Wrap" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="secondary" Text="{x:Static vm:InputCheckViewModel.MenuText}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel Spacing="6">
+          <TextBlock Classes="section" Text="Keyboard" />
+          <TextBlock x:Name="Keyboard" Text="{Binding KeyboardText}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel Spacing="6">
+          <TextBlock Classes="section" Text="Mouse" />
+          <TextBlock x:Name="Mouse" Text="{Binding MouseText}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel Spacing="6">
+          <TextBlock Classes="section" Text="Touch" />
+          <Border x:Name="TouchArea" Classes="card" Height="160" Background="Transparent">
+            <TextBlock Classes="secondary" Text="Touch here with one or more fingers."
+                       HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Border>
+          <TextBlock x:Name="Touches" Text="{Binding TouchText}" TextWrapping="Wrap" />
+        </StackPanel>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -69,7 +69,7 @@ say "$(bison --version | head -n 1); $(flex --version)"
 # side's CROSSCFLAGS (C-0005 section 3). The header's SHA-256 is written here, so that the
 # runtime job's cache key, which covers this script, follows the header.
 bridge_header="$repo/src/native/include/paneport/wine_bridge.h"
-bridge_sha256=562a4a84ca2fb0b73c1fa910e296c90b2c3990db2e3c578dd33e1c5bd33cff3f
+bridge_sha256=0dea87fd7b49cfad3a1538f0ef2428d1808448f4e407090fa0437b2936e65745
 [ "$(shasum -a 256 "$bridge_header" | cut -d ' ' -f 1)" = "$bridge_sha256" ] \
     || fail "src/native/include/paneport/wine_bridge.h has changed: write its new SHA-256 into \
 bridge_sha256 in this script, so that the cache of the Wine build follows it."
@@ -90,6 +90,28 @@ pe_check_sha256=22cb98cb633109352e152e002c94fd3aa3530550431ed0e8497cfc69e9da1598
 [ "$(shasum -a 256 "$pe_check" | cut -d ' ' -f 1)" = "$pe_check_sha256" ] \
     || fail "eng/mac/check-pe-modules.sh has changed: write its new SHA-256 into pe_check_sha256 \
 in this script and in eng/mac/build-fex.sh, so that the caches of the fork builds follow it."
+
+# S8.1.2: in single-process mode several Windows processes share the locks of the Unix libraries,
+# which therefore take each one through a helper that counts it (docs/design/pseudo-processes.md
+# section 10.1). The check reads the sources, before anything is built. Its self-test runs here too
+# and not in a step of the job. Its outcome changes only with the script, whose SHA-256 below
+# changes Wine's cache key, and with the runner's image, whose pin the key holds, so a build that
+# comes from the cache has passed both.
+lock_check="$repo/eng/mac/check-unix-locks.sh"
+lock_check_sha256=1e62bea8b7a672cdcd99e91302b1a240ef285b2a9482a265689889d0219be3b9
+[ "$(shasum -a 256 "$lock_check" | cut -d ' ' -f 1)" = "$lock_check_sha256" ] \
+    || fail "eng/mac/check-unix-locks.sh has changed: write its new SHA-256 into lock_check_sha256 \
+in this script, so that the cache of the Wine build follows it."
+"$lock_check" --self-test || fail "the check of the locks misses a planted fault; see above."
+"$lock_check" "$source" || fail "a Unix library takes a lock that no helper counts; see above."
+
+# The check of what the accessor of a process's record costs, which runs once the build is
+# configured, is a script of its own as well, with its SHA-256 here for the same reason.
+accessor_check="$repo/eng/mac/check-process-accessor.sh"
+accessor_check_sha256=c6e39a1a4fb37c104fa23fc2ca34799fe9ee56bba08e339478f8154c193c3101
+[ "$(shasum -a 256 "$accessor_check" | cut -d ' ' -f 1)" = "$accessor_check_sha256" ] \
+    || fail "eng/mac/check-process-accessor.sh has changed: write its new SHA-256 into \
+accessor_check_sha256 in this script, so that the cache of the Wine build follows it."
 
 stage="$build_dir/wine/stage"
 rm -rf "$work" "$install" "$stage"
@@ -140,6 +162,13 @@ else
 fi
 configured=$(date +%s)
 say "configured in $((configured - started)) s"
+
+# S8.1.2 and S8.1.4: the inline accessor that finds the record of the calling thread's process, which
+# the hot paths of every Unix library run, and the test of an ended thread at the returns to the
+# program stay at their bounds with the compiler and the flags of this build
+# (docs/design/pseudo-processes.md sections 4.2 and 10.1).
+"$accessor_check" --self-test "$work" || fail "the check of the hot paths misses a planted fault; see above."
+"$accessor_check" "$work" || fail "what the processes add to the hot paths is over its bound; see above."
 
 say "building with $jobs jobs"
 if ! make -j"$jobs" > make.log 2>&1; then

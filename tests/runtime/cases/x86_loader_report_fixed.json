@@ -1,0 +1,1 @@
+{"program": "loader_report_fixed.exe", "architecture": "x86", "timeout_seconds": 120, "exit_code": 0, "expected": "x86_loader_report_fixed.txt"}

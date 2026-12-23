@@ -71,7 +71,7 @@ SPDX-License-Identifier: MIT
   </ItemGroup>
 
   <!--
-  The x86-64 Win32 test programs of tests/win32, bundled as test-programs/ with their list of
+  The Win32 test programs of tests/win32, bundled as test-programs/ with their list of
   SHA-256 hashes (C-0009 section 4). eng/mac/stage-test-programs.sh puts them into the folder that
   PaneportTestProgramsDir names, build/test-programs by default, after eng/mac/build-win32-tests.sh
   built them. Only this flavor bundles them; tools/CheckBundle.cs fails a main app that holds any.
@@ -89,6 +89,6 @@ SPDX-License-Identifier: MIT
 
   <Target Name="PaneportRequireTestPrograms" BeforeTargets="BeforeBuild"
           Condition="'$(GITHUB_ACTIONS)' == 'true' And '$(PaneportSimulator)' != 'true' And !Exists('$(PaneportTestProgramsDir)/SHA256SUMS')">
-    <Error Text="The device test flavor bundles the Win32 test programs, and $(PaneportTestProgramsDir) holds none. Run eng/mac/build-win32-tests.sh x86_64 and eng/mac/stage-test-programs.sh first." />
+    <Error Text="The device test flavor bundles the Win32 test programs, and $(PaneportTestProgramsDir) holds none. Run eng/mac/build-win32-tests.sh x86_64, the same with i686, and eng/mac/stage-test-programs.sh first." />
   </Target>
 </Project>

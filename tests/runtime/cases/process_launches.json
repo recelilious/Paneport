@@ -1,0 +1,1 @@
+{"program": "process_identity.exe", "arguments": ["relaunch", "70"], "second_process": {"arguments": ["relaunch", "visitor"], "exit_code": 5, "expected": "process_visitor.txt", "launches": 70}, "timeout_seconds": 600, "exit_code": 3, "expected": "process_launches.txt"}

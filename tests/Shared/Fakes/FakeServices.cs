@@ -5,6 +5,7 @@ using Paneport.Core;
 using Paneport.Core.About;
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Saves;
@@ -99,6 +100,9 @@ internal sealed class FakeServices
     // The exporter of the Game saves section; none by default, as in a head without prefixes.
     public ISaveExporter? SaveExporter { get; set; }
 
+    // What the Input check page reads; none by default, as in a head without input.
+    public IInputCheckSource? InputCheck { get; set; }
+
     // What imports and runs games, for the tests of those pages; none by default.
     public GameServices? Games { get; set; }
 
@@ -110,7 +114,7 @@ internal sealed class FakeServices
 
     // The Settings page over these fakes, with the navigator that opens the JIT setup page.
     public SettingsViewModel ToSettingsViewModel(INavigator navigator) =>
-        new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices(), About, SaveExporter);
+        new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices(), About, SaveExporter, InputCheck);
 
     public SteamLibraryServices? ToSteamLibraryServices() =>
         RealSteamLibrary ?? (UseSteamLibrary
@@ -122,5 +126,5 @@ internal sealed class FakeServices
             : null);
 
     public AppServices ToAppServices() =>
-        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About, SaveExporter = SaveExporter };
+        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About, SaveExporter = SaveExporter, InputCheck = InputCheck };
 }

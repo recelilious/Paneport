@@ -124,6 +124,9 @@ internal sealed class TitleDocument
     {
         [JsonPropertyName("blockedExecutables")]
         public List<string>? BlockedExecutables { get; set; }
+
+        [JsonPropertyName("helperExecutables")]
+        public List<string>? HelperExecutables { get; set; }
     }
 
     internal sealed class ReportDocument

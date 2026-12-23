@@ -231,7 +231,7 @@ S8.2.1 wrote sections 3 to 10. The model is M8.1's ([pseudo-processes.md](pseudo
 | Valve's `steamclient64.dll` | Inside `dockhost.exe` | Everything that decides: sign-in, ownership, CEG, launch | |
 | The game | A process of its own that Valve's library creates, so it needs M8.1 | Runs as on a PC. Its own `steam_api` finds the running client | |
 
-`dockhost.exe` stays for the whole session, because the game's Steam API talks to the client library inside it. It does not keep the session alive: the session ends when the last process ends that is neither a helper nor the Dock host, once such a process has run (pseudo-processes.md section 7.4). If no such process ever ran, it ends when the Dock host ends.
+`dockhost.exe` stays for the whole session, because the game's Steam API talks to the client library inside it. It does not keep the session alive: the session begins to end when the last process ends that is neither a helper nor the Dock host, once such a process has run, or when the player quits (C-0005 section 2, pseudo-processes.md section 7.4). The Dock host is told then and has 5 seconds to sign Valve's client off from Steam (section 4.4). The session has ended once the Dock host has ended too. If no process of the title ever ran, the session ends with the Dock host.
 
 **What the game needs from the client** beyond a loaded library is how its Steam API finds it. Valve's public documentation says that a running Steam client is required, under the same user, with a known app ID and a license, and that the calls go through a pipe between the processes. How the client makes itself known, and which part of that `steamclient64.dll` does without `steam.exe`, is part of the interface record (section 9.2, item 7).
 
@@ -244,7 +244,7 @@ S8.2.1 wrote sections 3 to 10. The model is M8.1's ([pseudo-processes.md](pseudo
 `GameSessionController` runs these steps in this order (S8.0.1). The page of the title makes the checks of steps 2 to 4 too, through the same `DockReadinessCheck`, so the two never disagree. Any refusal before step 8 leaves the app's one session unused, so the player can try again without a relaunch.
 
 1. **The title.** The classification and the launch decision run as for every Steam title ([steam-classification.md](steam-classification.md) section 8). A verdict of Dock takes this path.
-2. **The game's architecture.** It is the `architecture` of the merged entry, which the classifier reads from the main program's header where it knows the main program. Known 32-bit x86 is refused, with a message of its own when the title uses the Steam API, which C-0007 section 6 does not support yet. Many titles have no known main program, and Valve's default launch option may start another one, so an unknown architecture goes on. If the program that Valve's library then starts is one that the session cannot run, its start fails and reads as a failed launch (section 6).
+2. **The game's architecture.** It is the `architecture` of the merged entry, which the classifier reads from the main program's header where it knows the main program. Known 32-bit x86 is refused, with a message of its own when the title uses the Steam API, which C-0007 section 6 does not support yet. A 32-bit title of the Direct path or an import starts without the Dock host ([wow64.md](wow64.md)). Many titles have no known main program, and Valve's default launch option may start another one, so an unknown architecture goes on. If the program that Valve's library then starts is one that the session cannot run, its start fails and reads as a failed launch (section 6).
 3. **The build and the sign-in.** The build that this app version supports is the last one of the pin table. No build means a refusal. It comes before the sign-in, so that nobody is asked to sign in for a game that cannot start then either. Without a saved sign-in the launch is refused.
 4. **The packages.** Packages that are missing are offered as a download, with their total size, and nothing is fetched without the player's tap. Nothing is written into the prefix yet.
 5. **JIT and memory,** as for every launch. The Dock session holds the Dock host with Valve's library beside the game, so the memory check adds an allowance for them. Its size is not known before the first device run, and until then the check uses 512 MiB, a guess that `DockLaunchRequest.MemoryAllowanceMiB` holds. A title whose entry has no estimate gets no check, as on the Direct path, so the allowance changes nothing for it.
@@ -268,7 +268,7 @@ S8.2.1 wrote sections 3 to 10. The model is M8.1's ([pseudo-processes.md](pseudo
 
 Whether Valve's client needs a file that tells it of this library folder, and that file's name and place, are open until the device or a permitted source shows them (item 6). An earlier version of this design named `libraryfolders.vdf`. That name has no basis of its own (section 9.4), so nothing is built on it.
 
-**The helper policy** compares a title's `blockedExecutables` with the install folder "which the session maps as `D:`" (pseudo-processes.md section 10.2). On the Dock path the game lies under `L:\steamapps\common\`, so no entry would match. S8.1.6 has to take the install folder's Windows path from the session's configuration.
+**The helper policy** compares a program with the paths that the title's `helperPolicy` has below the install folder ([pseudo-processes.md](pseudo-processes.md) section 10.2). On the Direct path the session maps that folder as `D:`, and on the Dock path it lies under `L:\steamapps\common\`. So the session's configuration names it: `DockLaunchRequest` sets `GameSessionConfig.InstallFolder` to that path with the folder's name, and the host hands it to the fork as `install_folder` (`pp_session_config_t`).
 
 ### 4.3 In the session
 
@@ -293,24 +293,30 @@ There is no progress report from inside the session. The app shows one text, "St
 
 ### 4.4 After the session
 
-**When it ends.** On the Direct path the end of the launched program ends the session. On the Dock path the launched program is the Dock host, so the app waits for the end of the session, which follows the last process of the title (section 3).
+**When it ends.** The launched program is the Dock host, so its end says nothing of the game, and the app waits for the end of the session. C-0005 section 2 tells two moments apart: a session begins to end, and it has ended when all its processes have. The session-ended event, and with it everything that follows below, comes at the second one.
 
-- **The title quit.** The fork then ends the Dock host as `TerminateProcess` does, so the library gets no chance to sign off, and its connection just closes. Whether Valve's servers count the account as playing for a while after that, and refuse the next start with "in use", shows on the device. A short bounded wait in which the Dock host may sign off is asked of S8.1.4.
+- **The title quit.** Its last process that is no helper has ended, so the session begins to end. A helper that still runs is ended at once. The Dock host is told, and has 5 seconds to sign Valve's client off from Steam and to end by itself.
+- **The player quit.** The menu's Quit begins the end of the session. The title's processes are ended at once, and the Dock host has the same 5 seconds.
 - **The Dock host ended first,** by a crash or otherwise, while the title runs. The game goes on, so that the player can save. It has lost its client, as when Steam closes on a PC, and the app says so when the session ends.
 - **The Dock host ended before any process of the title ran.** That ends the session, and the exit code says why.
+- **The session failed.** Then the Dock host gets no time. A session fails only at its start, when nothing runs yet, or when the launched program fails a check as it starts, and that program is the Dock host itself.
 
-**What follows** is the same in every case:
+**The time to sign off** is 5 seconds. C-0005 section 2 asks for a short, bounded time and leaves its length to this section, and `WINE_PANEPORT_SIGN_OFF_MS` in the Wine fork's `include/wine/paneport.h` is the one place that holds it. It is a first value of ours, like the limits of section 4.3. A Dock host asks for the time with Wine's own call for a process that runs only as long as others do: `NtSetInformationProcess` with `ProcessWineMakeProcessSystem` gives it an event, which is set when the session begins to end. One that has not asked is ended with the other processes. The wait is over as soon as the Dock host has ended, and stopping the session again does not shorten it. A Dock host that still runs after it is ended as `TerminateProcess` does, so the connection of Valve's library just closes. Whether 5 seconds are enough, and whether Valve's servers count the account as playing for a while after a connection that just closed, and refuse the next start with "in use", shows on the device.
+
+`dockhost.exe` does not ask for the event yet, so until M8.2 makes step 8 of section 4.3 wait for it, the Dock host is ended with the other processes. Its own limit for the sign-off and the shutdown of the client together is 10 seconds today (`src/guest/dockhost/steps.c`), and for this end it has to be below the 5 seconds.
+
+**What follows** is the same in every case, once the session has ended:
 
 1. The host overwrites a token that nobody took.
-2. The app deletes Valve's cached state in the session's prefix (section 1.4), and removes the link `l:` and the session's library folder. It removes the link in that folder, never what the link points to.
+2. The app deletes Valve's cached state in the session's prefix (section 1.4), and removes the link `l:` and the session's library folder. It removes the link in that folder, never what the link points to. A Dock host that was left behind (C-0005 section 2) may write such state again after that, which the deletion at the next app launch removes.
 3. The lease ends: Paneport's Steam service signs on again, and the lease's hold on the downloads ends. They still wait until the app closes, because `GameDownloadHold` holds them from the preparation of any launch on ([library-and-downloads.md](library-and-downloads.md) section 12). A launch that is refused before its session lets them go on.
 4. The app shows how it ended (section 6) and asks for the relaunch, as after every session ([session-flow.md](session-flow.md) section 3.3).
 
 If the host's stop call fails, the session may still run with Valve's client signed in. Then steps 2 and 3 do not happen: the lease stays until the app closes, and the app asks the player to close it. The token goes all the same.
 
-**Quit** in the menu stops the session and ends no process by itself first, as it does on the Direct path: the launched program is the Dock host, and the title would lose its client before it ends. The host's stop call ends every process.
+**Quit** in the menu begins the end of the session. Unlike on the Direct path, it ends no process by itself first: the launched program is the Dock host, and the title would lose its client before it ends. The UI thread does not wait for the Dock host's sign-off. `GameSessionController.QuitDock` calls `IGameSession.BeginStop` (`pp_session_begin_stop`), which returns at once, and the phase is Stopping from then on. When the session-ended event comes, the app calls `pp_session_stop`, which then only joins what the session leaves. After 10 seconds without the event (`GameSessionController.QuitBound`) it makes that call all the same, and the call waits for the rest of the end.
 
-**Which processes are the title's** is one function, `DockServices.IsTitleProcess`, which gets the host's event of a started process. A session holds one process today, the Dock host, so the function answers no. S8.1.4 adds the parent's handle to the event and gives the function its rule: a process with a parent that is no helper of S8.1.6.
+**Which processes are the title's** is one function, `DockServices.IsTitleProcess`, which gets the host's event of a started process. The event names the process that started it and what it is to the session (C-0005 section 2, [interop.md](interop.md) section 4), and the function answers yes for one that another process started and that is no helper.
 
 **A launch that never reaches its session** goes the same way back: the token, the link with the library folder, then the lease. The flow takes no other launch before the lease has ended, because a second lease is refused while one is active. The next app launch deletes the cached state, the link and the folder before anything else and signs on as usual, which also covers an app that iOS ended in between.
 
@@ -380,6 +386,7 @@ The refusals that come before the session (section 4.1) have messages of their o
 | Refusal | What the player reads |
 |---|---|
 | A 32-bit title that uses the Steam API | "This is a 32-bit game that needs Steam. Paneport cannot run these yet." |
+| Another 32-bit title | "Paneport cannot start 32-bit games through Steam yet." |
 | Not signed in | "Sign in to Steam to play this game." |
 | No build is pinned | "This game needs Steam's own software to run, and this version of Paneport does not support it yet." |
 | The packages are missing | "This game needs Steam's own software. Download it (size)?" |
@@ -505,7 +512,7 @@ The log holds the build's id, counts and reasons, never a path. After a change t
 | S8.2.3 and S8.2.7, second part | A record for one build of Valve's client | The confirmation of the candidates in [dock-interfaces.md](dock-interfaces.md) on the device (sections 9 and 10) |
 | S8.0.1, second part | A real launch, in which Valve's library creates the game's process | M8.1's S8.1.4 and S8.1.5, a record, a pin |
 
-**What this design asks of M8.1:** the parent's handle in process events (planned in S8.1.4), a short bounded wait before the Dock host is ended (section 4.4, S8.1.4), and the install folder's Windows path for the helper policy (section 4.2, S8.1.6).
+**What this design asked of M8.1** is there: the parent's handle and the role in process events and a short bounded wait before the Dock host is ended (section 4.4, S8.1.4), and the install folder's Windows path for the helper policy (section 4.2, S8.1.6).
 
 ### 7.4 What the first part does and how it is tested
 

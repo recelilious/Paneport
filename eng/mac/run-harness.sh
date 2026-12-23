@@ -7,7 +7,8 @@
 # process, writes a summary, and exits non-zero on any failure.
 #
 #   eng/mac/run-harness.sh [--mode single|pool|multi] [--address-map small|small-unbounded]
-#                          [--template <folder>] [--planted] [--no-build] [<case> ...]
+#                          [--template <folder>] [--planted] [--cases-of-mode] [--no-build]
+#                          [<case> ...]
 #   eng/mac/run-harness.sh --self-test
 #
 #   --mode single  the default: the wineserver as a thread and the program as a group of threads
@@ -20,7 +21,8 @@
 #                  skip, and prints the pool's counters of each program
 #   --mode multi   Wine as upstream runs it, with the wineserver and every Windows process as
 #                  processes of their own and a copy of the template prefix for each case, for
-#                  comparisons; it skips the session cases
+#                  comparisons and for the cases of several processes (M8.1); it skips the
+#                  session cases
 #   --address-map small
 #                  pool mode only: the harness's child maps inaccessible memory over every free
 #                  range from 512 GiB up before it starts the host, and tells the session that
@@ -38,10 +40,17 @@
 #                  build's runtime folder
 #   --planted      run the planted cases of tests/runtime/planted instead: each has one wrong
 #                  expectation, so the run fails and names them, which CI checks
+#   --cases-of-mode
+#                  run the cases whose member modes names the mode of the run, and no others, as
+#                  the runtime job does in multi mode (S8.1.7). It takes no names of cases
 #   --no-build     use what is built, and fail when something is missing
-#   --self-test    run the judgment of the lookup cache's speed (below) on planted figures and
-#                  exit: nothing is built or run
+#   --self-test    run the judgment of the lookup cache's speed (below) on planted figures and the
+#                  choice of the cases of a mode on planted case files, and exit: nothing is built
+#                  or run
 #   <case>         the names of the cases to run, such as console; all of them by default
+#
+# The summary counts the cases that ran, passed, failed and were skipped. A run in which no case
+# ran fails, because it checked nothing.
 #
 # When a run holds both file_lookup_bench and file_lookup_bench_uncached and both passed, the
 # script also judges the lookup cache's speed (S6.6.1): the warm_us of the cached run must be at
@@ -51,8 +60,8 @@
 # case fails with one line; a pair in which a case failed or was skipped prints one "not judged"
 # line. Before it judges, the script runs the judgment and its glue on planted figures and lines.
 #
-# The figures of the cases speed and speed_features_off are printed under their lines, and no one
-# judges them: a runner is as fast as its other tenants let it be.
+# The figures of the cases that run speed.exe and compile.exe are printed under their lines, and no
+# one judges them: a runner is as fast as its other tenants let it be.
 #
 # Build output lives under $PANEPORT_BUILD_DIR, by default build/ in the repository, and the
 # logs under $PANEPORT_BUILD_DIR/runtime/logs. The fork tools come from eng/mac/bootstrap.sh
@@ -76,6 +85,7 @@ mode=single
 template_option=
 address_map=
 planted=false
+cases_of_mode=false
 build=true
 self_test=false
 names=()
@@ -97,11 +107,12 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         --planted) planted=true; shift ;;
+        --cases-of-mode) cases_of_mode=true; shift ;;
         --no-build) build=false; shift ;;
         --self-test)
             [ $# -eq 1 ] && [ "$mode" = single ] && [ -z "$template_option$address_map" ] &&
-                [ "$planted" = false ] && [ "$build" = true ] && [ ${#names[@]} -eq 0 ] ||
-                fail "--self-test takes no other argument."
+                [ "$planted" = false ] && [ "$cases_of_mode" = false ] && [ "$build" = true ] &&
+                [ ${#names[@]} -eq 0 ] || fail "--self-test takes no other argument."
             self_test=true
             shift
             ;;
@@ -131,6 +142,9 @@ if [ -n "$address_map" ]; then
     [ "$mode" = pool ] || fail "--address-map needs --mode pool."
     map_options=(--address-map "$address_map")
 fi
+if [ "$cases_of_mode" = true ] && [ ${#names[@]} -gt 0 ]; then
+    fail "--cases-of-mode chooses the cases itself and takes no names."
+fi
 
 # Prints the value of a counter from a text of names and values in turn, or a dash.
 counter() {
@@ -149,6 +163,7 @@ wine_install="$build_dir/wine/install"
 fex_install="$build_dir/fex/install"
 dxmt_install="$build_dir/dxmt/install"
 programs="$build_dir/win32/x86_64"
+programs_x86="$build_dir/win32/i686"
 dockhost_programs="$build_dir/dockhost/x86_64"
 harness="$build_dir/native/macos-harness/runtime/paneport_harness"
 runtime="$build_dir/runtime"
@@ -292,13 +307,12 @@ figure_text() {
 }
 
 # Judges the two runs of file_lookup_bench from their standard output logs, the cached run $1
-# FAIL (and, for a fail that is under 3 times, a line that names the switch), and create_us of both
-# runs. Returns 0 for a pass and 1 for a fail. Only the first line
-# FAIL, and create_us of both runs. Returns 0 for a pass and 1 for a fail. Only the first line
-# decides. The creates are a printed note on purpose: the figure is the time of 4,000 creates on
-# a shared runner, which varies by more than the cache's cost of one fstatat and one lock for
-# each create, so a limit would fail runs for the runner's noise. The first figures of the job
-# show whether a limit has ground.
+# and the uncached run $2. Prints the verdict on warm_us, which starts with PASS or FAIL (and, for
+# a fail that is under 3 times, a line that names the switch), and create_us of both runs. Returns
+# 0 for a pass and 1 for a fail. Only the first line decides. The creates are a printed note on
+# purpose: the figure is the time of 4,000 creates on a shared runner, which varies by more than
+# the cache's cost of one fstatat and one lock for each create, so a limit would fail runs for the
+# runner's noise. The first figures of the job show whether a limit has ground.
 judge_lookup_speed() {
     local cached_warm uncached_warm cached_create uncached_create
     cached_warm=$(lookup_figure "$1" warm_us)
@@ -581,8 +595,92 @@ lookup_speed_self_test() {
     say "the judgment of the lookup cache's speed passed its self-test on planted figures"
 }
 
+# --- The cases of a mode, and a run's verdict (S8.1.7) ----------------------------------------
+
+# Whether the member modes of the case file $1 names the mode $2. The harness reads the file with
+# its own strict reader (tests/runtime/harness/case_file.c) and has the last word on where a case
+# runs; here the member only chooses the cases of a run. White space goes first, so that every
+# spelling of the array reads the same. No string of the file can be taken for the member, because
+# the quotes inside a JSON string are escaped.
+case_names_mode() {
+    local text modes
+    text=$(tr -d ' \t\r\n' < "$1")
+    case $text in
+        *'"modes":['*) ;;
+        *) return 1 ;;
+    esac
+    modes=${text#*'"modes":['}
+    case ",${modes%%]*}," in
+        *",\"$2\","*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# The verdict of a run of $1 cases that ran, $2 of which failed: it fails when one failed, and
+# when none ran, because a run that skipped every case checked nothing.
+judge_run() {
+    if [ "$1" -eq 0 ]; then
+        printf 'FAIL no_case_ran: no case ran in this run, so it checked nothing\n'
+        return 1
+    fi
+    [ "$2" -eq 0 ]
+}
+
+# Runs case_names_mode on planted case files and judge_run on planted counts, and fails unless each
+# gives the answer that it must.
+case_choice_self_test() {
+    local folder out status=0
+    folder=$(mktemp -d "${TMPDIR:-/tmp}/paneport-case-choice.XXXXXX") || fail "no folder for the self-test."
+    # Expects the modes $2, a list of names with spaces between them, from the case file $1.
+    expect_modes() {
+        local name found=
+        for name in single pool multi; do
+            if case_names_mode "$folder/$1.json" "$name"; then
+                found="$found $name"
+            fi
+        done
+        if [ "${found# }" != "$2" ]; then
+            printf 'self-test: the case file %s names the modes "%s", not "%s"\n' "$1" "${found# }" "$2" >&2
+            status=1
+        fi
+    }
+    # Expects the exit status $3 of a run of $1 cases with $2 failures, and the text $4 in its output.
+    expect_run() {
+        local got=0
+        out=$(judge_run "$1" "$2") || got=$?
+        case "$got:$out" in
+            "$3:"*"$4"*) ;;
+            *)
+                printf 'self-test: a run of %s cases with %s failed gave %s: %s\n' "$1" "$2" "$got" "$out" >&2
+                status=1
+                ;;
+        esac
+    }
+    printf '{"program": "a.exe", "modes": ["multi"], "timeout_seconds": 9}\n' > "$folder/multi.json"
+    printf '{\n  "modes" :\r\n\t[ "single" ,\n    "multi" ],\n  "program": "a.exe"\n}\n' > "$folder/spaced.json"
+    printf '{"program": "a.exe", "modes": ["single", "pool"], "arguments": ["multi"]}\n' > "$folder/in-process.json"
+    printf '{"program": "a.exe", "timeout_seconds": 9}\n' > "$folder/without.json"
+    # The member's text inside a string, whose quotes JSON escapes, and in a member's name.
+    printf '%s\n' '{"program": "a.exe", "arguments": ["\"modes\": [\"multi\"]"], "old_modes": ["multi"]}' \
+        > "$folder/quoted.json"
+    expect_modes multi multi
+    expect_modes spaced "single multi"
+    expect_modes in-process "single pool"
+    expect_modes without ""
+    expect_modes quoted ""
+    expect_run 3 0 0 ""
+    expect_run 3 1 1 ""
+    expect_run 0 0 1 "no case ran"
+    rm -rf "$folder"
+    if [ "$status" -ne 0 ]; then
+        fail "the self-test of the choice of a mode's cases failed."
+    fi
+    say "the choice of a mode's cases passed its self-test on planted case files"
+}
+
 if [ "$self_test" = true ]; then
     lookup_speed_self_test
+    case_choice_self_test
     exit 0
 fi
 
@@ -590,13 +688,15 @@ fi
 
 if [ "$build" = true ]; then
     [ -x "$wine_install/bin/wine" ] || eng/mac/build-wine.sh
-    [ -f "$fex_install/libarm64ecfex.dll" ] || eng/mac/build-fex.sh
-    if [ ! -f "$dxmt_install/aarch64-windows/d3d11.dll" ]; then
+    { [ -f "$fex_install/libarm64ecfex.dll" ] && [ -f "$fex_install/libwow64fex.dll" ]; } ||
+        eng/mac/build-fex.sh
+    if [ ! -f "$dxmt_install/aarch64-windows/d3d11.dll" ] || [ ! -f "$dxmt_install/i386-windows/d3d11.dll" ]; then
         [ -f "$build_dir/llvm/install/macos/lib/libLLVMCore.a" ] || eng/mac/build-llvm.sh --platform macos
         eng/mac/build-dxmt.sh
     fi
     # The test programs and the harness take seconds, so they are always built again.
     eng/mac/build-win32-tests.sh x86_64
+    eng/mac/build-win32-tests.sh i686
     eng/mac/build-dockhost.sh
     # The preset builds into build/native/macos-harness; -B moves that under PANEPORT_BUILD_DIR.
     (cd src/native && cmake --preset macos-harness -B "$build_dir/native/macos-harness" > /dev/null &&
@@ -604,9 +704,14 @@ if [ "$build" = true ]; then
         fail "the harness does not build; run cmake --preset macos-harness -B $build_dir/native/macos-harness in src/native to see why."
 fi
 [ -x "$wine_install/bin/wine" ] || fail "Wine is not built; run eng/mac/build-wine.sh."
-[ -f "$fex_install/libarm64ecfex.dll" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
-[ -f "$dxmt_install/aarch64-windows/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-llvm.sh --platform macos and eng/mac/build-dxmt.sh."
+for module in libarm64ecfex.dll libwow64fex.dll; do
+    [ -f "$fex_install/$module" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
+done
+for folder in aarch64-windows i386-windows; do
+    [ -f "$dxmt_install/$folder/d3d11.dll" ] || fail "DXMT's $folder is not built; run eng/mac/build-llvm.sh --platform macos and eng/mac/build-dxmt.sh."
+done
 [ -f "$programs/console.exe" ] || fail "the test programs are not built; run eng/mac/build-win32-tests.sh x86_64."
+[ -f "$programs_x86/loader_report.exe" ] || fail "the 32-bit test programs are not built; run eng/mac/build-win32-tests.sh i686."
 [ -f "$dockhost_programs/dockhost_test.exe" ] || fail "the Dock host is not built; run eng/mac/build-dockhost.sh."
 [ -x "$harness" ] || fail "the harness is not built; run this script without --no-build, which builds it in $build_dir/native/macos-harness."
 
@@ -615,16 +720,18 @@ mkdir -p "$logs"
 
 # --- The runtime: Wine's install with FEX and DXMT beside its modules -----------------------
 
-# A clone of Wine's install, which APFS makes without copying the data, receives FEX's module
-# among Wine's own PE modules, where Wine's loader finds it by name. Wine's install itself
+# A clone of Wine's install, which APFS makes without copying the data, receives FEX's
+# modules among Wine's own PE modules, where Wine's loader finds it by name. Wine's install itself
 # stays as its build left it. DXMT's modules replace Wine's own d3d11.dll, dxgi.dll and
-# d3d10core.dll, and bring winemetal.dll with its Unix side.
+# d3d10core.dll, for 64-bit and for 32-bit programs, and bring winemetal.dll with its Unix side.
 wine="$runtime/wine"
 rm -rf "$wine"
 mkdir -p "$runtime"
 cp -Rc "$wine_install" "$wine" 2>/dev/null || cp -R "$wine_install" "$wine"
-cp "$fex_install/libarm64ecfex.dll" "$wine/lib/wine/aarch64-windows/libarm64ecfex.dll"
-cp -f "$dxmt_install"/aarch64-windows/*.dll "$wine/lib/wine/aarch64-windows/"
+cp "$fex_install/libarm64ecfex.dll" "$fex_install/libwow64fex.dll" "$wine/lib/wine/aarch64-windows/"
+for folder in aarch64-windows i386-windows; do
+    cp -f "$dxmt_install/$folder"/*.dll "$wine/lib/wine/$folder/"
+done
 cp -f "$dxmt_install"/aarch64-unix/winemetal.so "$wine/lib/wine/aarch64-unix/"
 # The template's marker names the sources of its files as the app's wine/ holds them, the fonts beside
 # the folder of the modules (docs/design/fonts.md section 4), so this runtime holds them there too.
@@ -632,7 +739,7 @@ cp -Rc "$wine/share/wine/fonts" "$wine/lib/wine/fonts" 2> /dev/null ||
     cp -R "$wine/share/wine/fonts" "$wine/lib/wine/fonts"
 loader="$wine/bin/wine"
 server="$wine/bin/wineserver"
-say "$("$loader" --version), with libarm64ecfex.dll $(shasum -a 256 "$fex_install/libarm64ecfex.dll" | cut -c1-12)"
+say "$("$loader" --version), with libarm64ecfex.dll $(shasum -a 256 "$fex_install/libarm64ecfex.dll" | cut -c1-12) and libwow64fex.dll $(shasum -a 256 "$fex_install/libwow64fex.dll" | cut -c1-12)"
 
 # No Mono and no Gecko installers, and no display driver: console programs need none
 # (docs/design/runtime-macos-harness.md).
@@ -748,7 +855,18 @@ else
     expected="$repo/tests/runtime/expected"
 fi
 lookup_scope=part
-if [ ${#names[@]} -eq 0 ]; then
+if [ "$cases_of_mode" = true ]; then
+    # The choice first proves itself on planted case files, so that a case that it misses does not
+    # drop out of the run in silence.
+    case_choice_self_test
+    for file in "$case_folder"/*.json; do
+        if case_names_mode "$file" "$mode"; then
+            names+=("$(basename "$file" .json)")
+        fi
+    done
+    [ ${#names[@]} -gt 0 ] || fail "no case in $case_folder names $mode mode in its member modes."
+    say "${#names[@]} cases name $mode mode: ${names[*]}"
+elif [ ${#names[@]} -eq 0 ]; then
     [ "$planted" = true ] || lookup_scope=full
     for file in "$case_folder"/*.json; do
         names+=("$(basename "$file" .json)")
@@ -776,20 +894,26 @@ fi
 # The console cases console_device_captured and console_device_dev_null run from it as well, as
 # session_bundle_layout does (runtime-ios.md section 5.7).
 #
-# So do crypto and the four cases of modules.exe (L6), which show which modules of Wine load with
+# So do crypto and the five cases of modules.exe (L6), which show which modules of Wine load with
 # the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
 # from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
 # d3d11_calls and d3d11_calls_d3d12_first (L8) ask for Direct3D 11 and 12 with the
-# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4).
+# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4). The x86_ cases below (M7.3,
+# S7.0.4) are the same programs built for 32-bit x86, whose pointers those libraries convert.
 #
 # text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
 # the fonts of the bundle (docs/design/fonts.md).
+#
+# Every case that counts children runs from it (S8.1.4). The images of all its processes share the
+# one image region of pool mode, and with their debug sections those of a single x86-64 console
+# program take 30 MB of its 128 MiB, where the app's modules take 12 MB.
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
 # Whether the case $1 runs from the app's shape of the runtime.
 runs_from_app() {
     [ "$in_process" = true ] && [ "$planted" = false ] || return 1
+    grep -q '"children":' "$case_folder/$1.json" 2> /dev/null && return 0
     case $1 in
         session_bundle_layout | console_device_captured | console_device_dev_null | \
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
@@ -797,8 +921,12 @@ runs_from_app() {
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
             smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
             d3d11_calls | d3d11_calls_d3d12_first | \
-            modules_unity | modules_unreal | modules_launcher | modules_unix | \
-            text_directwrite) return 0 ;;
+            modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
+            sections_large_device | game_imports_device | \
+            text_directwrite | \
+            x86_crypto | x86_adapters | x86_tls | x86_tls_host_roots | \
+            x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \
+            x86_d3d11_triangle) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -838,12 +966,13 @@ for name in "${names[@]}"; do
             say "note: LLVM_MINGW names no llvm-strip, so the app's shape keeps the debug sections of its modules"
         fi
         eng/mac/package-wine-frameworks.sh --platform macos --unix "$runtime/app-unix" \
-            ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --nls "$wine/share/wine/nls" \
+            ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --pe32 "$wine/lib/wine/i386-windows" --nls "$wine/share/wine/nls" \
             --fonts "$wine/share/wine/fonts" \
             --identifier io.github.recelilious.paneport --out "$app" > "$logs/app-shape.log" 2>&1 ||
             { tail -n 30 "$logs/app-shape.log" >&2; fail "the app's shape of the runtime could not be made."; }
         tail -n 3 "$logs/app-shape.log"
-        # The marker names its sources aarch64-windows/<module>, which wine/ of the app holds.
+        # The marker names its sources aarch64-windows/<module> and i386-windows/<module>, which
+        # wine/ of the app holds.
         materialize_template "$app/wine" "$app_template"
         break
     fi
@@ -913,7 +1042,7 @@ for name in "${names[@]}"; do
             case_template=$app_template
         fi
         line=$("$harness" --mode "$mode" --case "$case_file" --programs "$case_programs" \
-            --expected "$expected" --template "$case_template" --prefix "$prefix" \
+            --programs-x86 "$programs_x86" --expected "$expected" --template "$case_template" --prefix "$prefix" \
             --loader "$case_loader" --logs "$logs" ${map_options[@]+"${map_options[@]}"}) || true
         trap - INT TERM
     else
@@ -929,7 +1058,7 @@ for name in "${names[@]}"; do
         trap 'end_case_server; exit 130' INT
         trap 'end_case_server; exit 143' TERM
         line=$("$harness" --mode multi --case "$case_file" --programs "$case_programs" \
-            --expected "$expected" --prefix "$prefix" --loader "$loader" --logs "$logs") || true
+            --programs-x86 "$programs_x86" --expected "$expected" --prefix "$prefix" --loader "$loader" --logs "$logs") || true
         end_case_server
         trap - EXIT INT TERM
     fi
@@ -1001,9 +1130,10 @@ for name in "${names[@]}"; do
             passed=$((passed + 1))
             # The delay from a submitted event to the program, which the case "input" measures.
             sed -n "s/^paneport_harness: input delay/    input delay/p" "$logs/$name/stderr.txt" 2> /dev/null || true
-            # The figures of speed.exe, which nothing judges.
+            # The figures of speed.exe and compile.exe, which nothing judges.
             case "$name" in
                 speed | speed_*) sed -n '/[nu]s$/s/^speed: /    speed: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
+                compile | compile_*) sed -n -E '/ (us|KiB|bytes)$/s/^compile: /    compile: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
             esac
             ;;
         "SKIP "*) skipped=$((skipped + 1)) ;;
@@ -1022,6 +1152,9 @@ for name in "${names[@]}"; do
     esac
 done
 
+# The cases that ran, counted before the judgment below, which counts a failure of its own.
+ran=$((passed + failed))
+
 # S6.6.1: when the run holds both benchmark cases and both passed, the cached run's warm_us must be
 # at least 10 times smaller than the uncached run's. It is judged here, after the cases, because it
 # compares two runs of one runner, so that the runner's speed cancels out, and no case sees both.
@@ -1039,7 +1172,12 @@ if [ "$planted" = false ]; then
         lookup_rows=$(printf '%s\n' "$lookup_text" | sed 's/^/- /')
     fi
 fi
-printf '\n%s passed, %s failed, %s skipped.\n' "$passed" "$failed" "$skipped" >> "$summary"
+verdict=0
+verdict_text=$(judge_run "$ran" "$failed") || verdict=1
+{
+    printf '\n%s ran, %s passed, %s failed, %s skipped.\n' "$ran" "$passed" "$failed" "$skipped"
+    [ -z "$verdict_text" ] || printf '\n%s\n' "$verdict_text"
+} >> "$summary"
 if [ -n "$lookup_rows" ]; then
     {
         printf '\n### The lookup cache\n\n'
@@ -1073,5 +1211,8 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     cat "$summary" >> "$GITHUB_STEP_SUMMARY"
 fi
 
-say "$passed passed, $failed failed, $skipped skipped; the logs are in $logs"
-[ "$failed" -eq 0 ]
+if [ -n "$verdict_text" ]; then
+    printf '%s\n' "$verdict_text"
+fi
+say "$ran ran, $passed passed, $failed failed, $skipped skipped; the logs are in $logs"
+exit "$verdict"

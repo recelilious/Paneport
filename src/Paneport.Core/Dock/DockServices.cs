@@ -37,10 +37,10 @@ public sealed class DockServices
     public required string HostFolder { get; init; }
 
     /// <summary>
-    /// Gets whether the process of a process-started event belongs to the title. Today the answer is
-    /// always no: a session holds one process, the Dock host, and the event names no parent. S8.1.4
-    /// adds the parent's handle to the event and puts its rule here: a process that has a parent and is
-    /// no helper. The launch flow needs nothing else for it.
+    /// Gets whether the process of a process-started event belongs to the title: a process that another one
+    /// started and that is no helper. The Dock host itself has no parent. The launch flow needs nothing
+    /// else for it.
     /// </summary>
-    public Func<HostEventInfo, bool> IsTitleProcess { get; init; } = static _ => false;
+    public Func<HostEventInfo, bool> IsTitleProcess { get; init; } =
+        static hostEvent => hostEvent is { Parent: not 0, Role: ProgramRole.Title };
 }

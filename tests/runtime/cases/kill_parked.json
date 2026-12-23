@@ -1,1 +1,1 @@
-{"program": "proc_end.exe", "arguments": ["parked"], "modes": ["multi"], "timeout_seconds": 180, "exit_code": 0, "expected": "kill_parked.txt"}
+{"program": "proc_end.exe", "arguments": ["parked"], "modes": ["single", "pool", "multi"], "children": {"started": 2, "ended": 2}, "timeout_seconds": 180, "exit_code": 0, "expected": "kill_parked.txt"}

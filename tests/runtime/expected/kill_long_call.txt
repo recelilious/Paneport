@@ -1,0 +1,3 @@
+= proc_stragglers: a child ended at once, and its thread left after the call
+= proc_stragglers: the log named a thread that did not leave, once
+= result: pass

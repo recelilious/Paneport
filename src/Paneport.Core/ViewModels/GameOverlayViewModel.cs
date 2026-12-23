@@ -26,6 +26,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     private readonly GameSessionController _controller;
     private readonly SessionMonitor _monitor;
     private readonly IGameInput _input;
+    private readonly GameKeyboard? _keyboard;
     private int _heatLimit;
     private int _heatNoticeLeft;
 
@@ -33,7 +34,9 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     /// <param name="controller">The launch flow.</param>
     /// <param name="monitor">The session's readings.</param>
     /// <param name="input">The input that goes to the game.</param>
-    public GameOverlayViewModel(GameSessionController controller, SessionMonitor monitor, IGameInput input)
+    /// <param name="keyboard">The phone's keyboard, or null where there is none.</param>
+    public GameOverlayViewModel(
+        GameSessionController controller, SessionMonitor monitor, IGameInput input, GameKeyboard? keyboard = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         ArgumentNullException.ThrowIfNull(monitor);
@@ -41,10 +44,16 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _controller = controller;
         _monitor = monitor;
         _input = input;
+        _keyboard = keyboard;
         _controller.PropertyChanged += OnControllerChanged;
         _monitor.Updated += OnMonitorUpdated;
         _input.MenuRequested += OnMenuRequested;
         _input.OnScreenGamepadChanged += OnGamepadChanged;
+        if (_keyboard is not null)
+        {
+            _keyboard.Changed += OnKeyboardChanged;
+        }
+
         ShowPhase();
         ShowGamepad();
         ShowReadings();
@@ -90,8 +99,11 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(IsTopPanelShown))]
     public partial string NoticeText { get; private set; } = string.Empty;
 
+    /// <summary>Gets why the phone's keyboard refused the last text, or an empty text.</summary>
+    public string KeyboardNoticeText => _keyboard?.Notice ?? string.Empty;
+
     /// <summary>Gets whether the panel at the top has a notice or the HUD to show.</summary>
-    public bool IsTopPanelShown => HudText.Length > 0 || NoticeText.Length > 0;
+    public bool IsTopPanelShown => HudText.Length > 0 || NoticeText.Length > 0 || KeyboardNoticeText.Length > 0;
 
     /// <summary>Gets the label of the measurement's button.</summary>
     [ObservableProperty]
@@ -101,7 +113,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     public string HudButtonText => IsHudShown ? "Hide the performance HUD" : "Show the performance HUD";
 
     /// <summary>
-    /// Gets whether the on-screen gamepad is drawn: the input says it is visible and the game runs.
+    /// Gets whether the on-screen gamepad is drawn: the input says it is visible, the game runs, and the
+    /// phone's keyboard, which would cover its lower half, is closed.
     /// </summary>
     [ObservableProperty]
     public partial bool IsGamepadShown { get; private set; }
@@ -113,6 +126,12 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     public string GamepadButtonText =>
         _input.ShowsOnScreenGamepad ? "Hide the on-screen gamepad" : "Show the on-screen gamepad";
 
+    /// <summary>Gets whether there is a phone's keyboard to type with.</summary>
+    public bool HasKeyboard => _keyboard is not null;
+
+    /// <summary>Gets the label of the keyboard's button.</summary>
+    public string KeyboardButtonText => _keyboard is { IsOpen: true } ? "Hide the keyboard" : "Show the keyboard";
+
     /// <inheritdoc/>
     public void Dispose()
     {
@@ -120,6 +139,12 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _monitor.Updated -= OnMonitorUpdated;
         _input.MenuRequested -= OnMenuRequested;
         _input.OnScreenGamepadChanged -= OnGamepadChanged;
+        if (_keyboard is not null)
+        {
+            _keyboard.Changed -= OnKeyboardChanged;
+            _keyboard.Close();
+        }
+
         Close();
     }
 
@@ -168,6 +193,22 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         }
     }
 
+    // The menu closes first in both cases: the keyboard opens only while the game has the input, and a
+    // player who hides it wants to play on.
+    [RelayCommand]
+    private void ToggleKeyboard()
+    {
+        Close();
+        if (_keyboard is { IsOpen: true })
+        {
+            _keyboard.Close();
+        }
+        else
+        {
+            _keyboard?.Open();
+        }
+    }
+
     [RelayCommand]
     private void ToggleMeasurement()
     {
@@ -192,11 +233,19 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     private void OnGamepadChanged(object? sender, EventArgs e) => ShowGamepad();
 
+    private void OnKeyboardChanged(object? sender, EventArgs e)
+    {
+        OnPropertyChanged(nameof(KeyboardButtonText));
+        OnPropertyChanged(nameof(KeyboardNoticeText));
+        OnPropertyChanged(nameof(IsTopPanelShown));
+        ShowGamepad();
+    }
+
     private void ShowGamepad()
     {
         OnPropertyChanged(nameof(HasGamepad));
         OnPropertyChanged(nameof(GamepadButtonText));
-        IsGamepadShown = IsRunning && _input.IsOnScreenGamepadVisible;
+        IsGamepadShown = IsRunning && _input.IsOnScreenGamepadVisible && _keyboard is not { IsOpen: true };
     }
 
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
@@ -255,7 +304,12 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     {
         ShowLayout();
         IsRunning = _controller.Phase == GameLaunchPhase.Running;
-        IsGamepadShown = IsRunning && _input.IsOnScreenGamepadVisible;
+        if (!IsRunning)
+        {
+            _keyboard?.Close();
+        }
+
+        ShowGamepad();
 
         // A running game has no message, except on the Dock path until a process of the title runs.
         StatusText = _controller.Phase is GameLaunchPhase.Starting or GameLaunchPhase.Launching

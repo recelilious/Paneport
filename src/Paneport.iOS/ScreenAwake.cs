@@ -7,9 +7,9 @@ using UIKit;
 namespace Paneport.IOS;
 
 // The app's one use of UIKit's idle timer switch, which holds for the whole process. A running game
-// (RootViewController), a copy of a game's files (CopyHold) and, in the device test flavor, a run of the
-// Memory page (DeveloperMenu) each take a hold of their own, so that none ends another's. The gate pages
-// of that flavor set the switch themselves.
+// (RootViewController), a copy of a game's files (CopyHold), a reading of the Input check page
+// (DeviceInputCheck) and, in the device test flavor, a run of the Memory page (DeveloperMenu) each take a
+// hold of their own, so that none ends another's. The gate pages of that flavor set the switch themselves.
 internal static class ScreenAwake
 {
     public static KeepAwake Shared { get; } =

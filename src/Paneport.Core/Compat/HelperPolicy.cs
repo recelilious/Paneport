@@ -14,4 +14,11 @@ public sealed record HelperPolicy
     /// performs a license or DRM check (C-0008 section 5).
     /// </summary>
     public IReadOnlyList<string>? BlockedExecutables { get; init; }
+
+    /// <summary>
+    /// Gets the programs that run beside the game and do not keep the session, as paths relative to
+    /// the install folder; null when the entry sets none. The session ends when no other program of
+    /// the title runs any more (docs/design/pseudo-processes.md section 10.2).
+    /// </summary>
+    public IReadOnlyList<string>? HelperExecutables { get; init; }
 }

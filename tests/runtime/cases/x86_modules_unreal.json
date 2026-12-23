@@ -1,0 +1,1 @@
+{"program": "modules.exe", "architecture": "x86", "arguments": ["unreal"], "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "x86_modules_unreal.txt"}

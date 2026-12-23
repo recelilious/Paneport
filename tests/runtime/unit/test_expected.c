@@ -151,6 +151,25 @@ static void unhandled_reported(void) {
     PP_CHECK(pp_wine_reported_unhandled(debugger, strlen(debugger), line, sizeof line));
 }
 
+// A line of the fork's lock check is found, the first of several, also behind what another thread
+// wrote without its line feed. The host's lines about locks are none.
+static void lock_check_reported(void) {
+    char line[256] = "";
+    const char *errors = "0024:fixme:ntdll:NtQuerySystemInformation info_class 0\n"
+                         "lock check: thread 0024 holds 1 locks too many at the end of NtClose "
+                         "(000f)\n"
+                         "lock check: thread 0028 holds 2 locks too many at the start of NtClose "
+                         "(000f)\n";
+    PP_CHECK(pp_wine_reported_lock(errors, strlen(errors), line, sizeof line));
+    PP_CHECK_TEXT(line, "lock check: thread 0024 holds 1 locks too many at the end of NtClose "
+                        "(000f)");
+    const char *behind = "0024:err:ntdll:xlock check: thread 0024 holds 1 locks too many\n";
+    PP_CHECK(pp_wine_reported_lock(behind, strlen(behind), line, sizeof line));
+    const char *quiet = "paneport host: the locks are checked\nlock check\ncheck: 1\n";
+    PP_CHECK(!pp_wine_reported_lock(quiet, strlen(quiet), line, sizeof line));
+    PP_CHECK(!pp_wine_reported_lock("", 0U, line, sizeof line));
+}
+
 // An error output holds a string when it occurs anywhere in it, and an empty string is in none.
 static void errors_contain(void) {
     const char *errors = "0024:fixme:ntdll:x\n[winemetal] _NSArray_object raised the exception "
@@ -194,6 +213,7 @@ int main(int argc, char **argv) {
         {"bad_expected_files", bad_expected_files},
         {"crossed_parentheses_refused", crossed_parentheses_refused},
         {"unhandled_reported", unhandled_reported},
+        {"lock_check_reported", lock_check_reported},
         {"info_lines_ignored", info_lines_ignored},
         {"errors_contain", errors_contain},
         {"graphics_error_reported", graphics_error_reported},

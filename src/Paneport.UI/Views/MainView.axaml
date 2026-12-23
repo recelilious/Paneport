@@ -70,6 +70,10 @@ SPDX-License-Identifier: MIT
       <ScrollViewer VerticalAlignment="Center">
         <StackPanel Margin="24" Spacing="16" MaxWidth="480" DataContext="{Binding Relaunch}" x:DataType="vm:RelaunchViewModel">
           <TextBlock x:Name="RelaunchMessage" Classes="name" Text="{Binding Message}" TextWrapping="Wrap" />
+          <TextBlock x:Name="RelaunchNotice"
+                     Text="{Binding Notice}"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}" />
           <TextBlock Text="{Binding Instruction}" TextWrapping="Wrap" />
           <Button x:Name="ClosePaneport" Content="Close Paneport" Command="{Binding ClosePaneportCommand}" />
         </StackPanel>

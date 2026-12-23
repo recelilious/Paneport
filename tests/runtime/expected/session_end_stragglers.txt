@@ -1,0 +1,1 @@
+= proc_stragglers: the session can stop

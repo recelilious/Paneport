@@ -13,7 +13,8 @@ namespace Paneport.Core.Sessions;
 /// </summary>
 /// <remarks>
 /// iOS may turn the screen late or not at all, so the wait has a bound, and the launch then goes on with
-/// the size that the screen has. The hold stays until <see cref="Release"/>, also after a wait that was
+/// the size that the screen has. A launch waits twice, when its preparation starts and right before the
+/// game screen shows, because the screen can be upright again by then. The hold stays until <see cref="Release"/>, also after a wait that was
 /// cancelled or ran out. Main thread.
 /// </remarks>
 public sealed class LandscapeHold
@@ -50,7 +51,8 @@ public sealed class LandscapeHold
     public bool IsHeld { get; private set; }
 
     /// <summary>
-    /// Asks for landscape and waits until the screen is wider than high, for <see cref="Bound"/> at most.
+    /// Asks for landscape and waits until the screen is wider than high, for <see cref="Bound"/> at most. A
+    /// call while the app is held asks again, since iOS may have refused before.
     /// </summary>
     /// <param name="cancellationToken">Ends the wait, not the hold.</param>
     /// <returns>

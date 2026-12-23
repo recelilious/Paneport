@@ -60,7 +60,7 @@ public interface IGameScreen
 
     /// <summary>
     /// Holds the app in landscape for a game, from here until <see cref="Hide"/>, and waits for the screen to
-    /// turn, for a short time at most (<see cref="LandscapeHold"/>).
+    /// turn, for a short time at most (<see cref="LandscapeHold"/>). A second call asks and waits again.
     /// </summary>
     /// <param name="cancellationToken">Ends the wait. <see cref="Hide"/> ends the hold then too.</param>
     /// <returns>A task that completes once the screen has turned or the time is up.</returns>

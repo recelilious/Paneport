@@ -72,6 +72,26 @@ public sealed class LandscapeHoldTests
         Assert.Contains("1206x2622", line.Message, StringComparison.Ordinal);
     }
 
+    // The second wait of a launch, right before the game screen shows: iOS refused the first time.
+    [Fact]
+    public async Task AHeldScreenThatIsUprightIsAskedToTurnAgain()
+    {
+        var first = _hold.HoldAsync(Token);
+        await PassAsync(first, LandscapeHold.Bound + TimeSpan.FromMilliseconds(50));
+        Assert.True(first.IsCompletedSuccessfully);
+
+        var second = _hold.HoldAsync(Token);
+        await PassAsync(second, TimeSpan.FromMilliseconds(400));
+        Assert.False(second.IsCompleted);
+        _pixels = s_landscape;
+        await PassAsync(second, TimeSpan.FromMilliseconds(100));
+
+        Assert.True(second.IsCompletedSuccessfully);
+        Assert.Single(_log.Lines);
+        _hold.Release();
+        Assert.Equal([true, true, false], _calls);
+    }
+
     [Fact]
     public void AScreenWithoutASizeIsNotWaitedFor()
     {

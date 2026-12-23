@@ -533,6 +533,10 @@ public sealed partial class GameSessionController : ObservableObject
             return null;
         }
 
+        // The size of the screen becomes the game's monitor now. iOS may have refused the first turn, and a
+        // return to the app during the preparation can show the screen upright for a moment.
+        await _screen.HoldLandscapeAsync(cancellationToken);
+
         // The touch mode of the record is read last, right before the game screen reads the same setting,
         // because everything above, a Dock title's client and sign-off too, can take longer than a change
         // of it.

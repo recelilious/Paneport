@@ -182,16 +182,16 @@ internal sealed class RootViewController : UIViewController
 
     // Allows landscape only and asks iOS to turn the scene, or allows the orientations of Info.plist again
     // (docs/design/session-flow.md section 4.1). iOS chooses from the orientations that are both asked for
-    // and supported, so it hears of the supported ones first. It may refuse, and says so in the handler.
+    // and supported, so it hears of the supported ones first. It may refuse, and says so in the handler, so
+    // a repeated call for landscape makes the request again.
     public void SetLandscapeOnly(bool wanted)
     {
-        if (wanted == _landscapeOnly)
+        if (wanted != _landscapeOnly)
         {
-            return;
+            _landscapeOnly = wanted;
+            SetNeedsUpdateOfSupportedInterfaceOrientations();
         }
 
-        _landscapeOnly = wanted;
-        SetNeedsUpdateOfSupportedInterfaceOrientations();
         if (wanted && View?.Window?.WindowScene is { } scene)
         {
             using var landscape = new UIWindowSceneGeometryPreferencesIOS(UIInterfaceOrientationMask.Landscape);

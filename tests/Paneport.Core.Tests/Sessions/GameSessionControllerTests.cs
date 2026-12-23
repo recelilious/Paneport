@@ -358,7 +358,34 @@ public sealed class GameSessionControllerTests : IDisposable
         _dispatcher.RunPending();
 
         Assert.False(_session.HoldsLandscape);
-        Assert.Equal(1, _session.LandscapeHolds);
+    }
+
+    // A return to the app during a long preparation can show the screen upright for a moment, and the size
+    // of that moment must not become the game's monitor.
+    [Fact]
+    public async Task AScreenThatIsUprightAfterThePreparationIsTurnedBeforeTheGameShows()
+    {
+        var id = await PlayableAsync();
+        _session.DuringHold = _ =>
+        {
+            _session.Pixels = new ScreenPixels(2622, 1206);
+            return Task.CompletedTask;
+        };
+        _prefixes.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var launch = _controller.LaunchAsync(id, Token);
+        for (var tries = 0; _prefixes.Installed.Count == 0; tries++)
+        {
+            Assert.True(tries < 1000, "The launch never prepared the prefix.");
+            await Task.Delay(10, Token);
+        }
+
+        _session.Pixels = new ScreenPixels(1206, 2622);
+        _prefixes.Gate.SetResult();
+        await launch;
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(new ScreenPixels(2622, 1206), _session.ShownAt);
+        Assert.Equal(2, _session.LandscapeHolds);
     }
 
     // A launch that ends at a refusal or at the JIT setup leaves the page as the phone is held.
@@ -410,7 +437,7 @@ public sealed class GameSessionControllerTests : IDisposable
         await _controller.LaunchAsync(id, Token);
 
         Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
-        Assert.Equal(1, _session.LandscapeHolds);
+        Assert.Equal(2, _session.LandscapeHolds);
         Assert.False(_session.HoldsLandscape);
         Assert.Single(_session.Calls, "Hide");
     }

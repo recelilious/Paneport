@@ -47,7 +47,7 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
     // The size of the screen when the game screen was shown, which makes the monitor of the game.
     public ScreenPixels ShownAt { get; private set; }
 
-    // Whether the app is held in landscape, and how often it was.
+    // Whether the app is held in landscape, and how often a launch asked for it.
     public bool HoldsLandscape { get; private set; }
 
     public int LandscapeHolds { get; private set; }

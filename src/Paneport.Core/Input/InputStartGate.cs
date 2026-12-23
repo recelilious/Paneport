@@ -14,6 +14,9 @@ namespace Paneport.Core.Input;
 /// A page that is left (<see cref="Cancel"/>) has a newer generation, and the late answer of an older
 /// start does nothing. One question is out at a time: a page that is opened again while it is out waits
 /// for the same one, so that a service that never answers holds one thread and not one for each visit.
+/// That holds for the visits to one page object. Where each visit makes a new one, with a gate of its own,
+/// whoever asks must keep the question, as the source of the Input check page does
+/// (<see cref="IInputCheckSource.PrepareAsync"/>).
 /// Two starts that wait for one answer both get it, and only the newer one goes on.
 /// </remarks>
 public sealed class InputStartGate

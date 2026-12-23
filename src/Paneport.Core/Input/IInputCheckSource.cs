@@ -28,7 +28,8 @@ public interface IInputCheckSource
     bool HasMouse { get; }
 
     /// <summary>
-    /// Asks the system for its devices on another thread, because its first answer can take long.
+    /// Asks the system for its devices on another thread, because its first answer can take long. One
+    /// question is out at a time, whichever page asked it: until it is answered, each call gives its task.
     /// </summary>
     /// <returns>A task that ends when the system answered.</returns>
     Task PrepareAsync();

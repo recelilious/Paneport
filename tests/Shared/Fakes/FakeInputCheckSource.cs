@@ -34,13 +34,20 @@ internal sealed class FakeInputCheckSource : IInputCheckSource
 
     public int Starts { get; private set; }
 
+    public int Questions { get; private set; }
+
     public Exception? StartFailure { get; set; }
 
     public int Listeners => Changed?.GetInvocationList().Length ?? 0;
 
     public Task PrepareAsync()
     {
-        _answer = new TaskCompletionSource();
+        if (Questions == 0 || _answer.Task.IsCompleted)
+        {
+            Questions++;
+            _answer = new TaskCompletionSource();
+        }
+
         return _answer.Task;
     }
 

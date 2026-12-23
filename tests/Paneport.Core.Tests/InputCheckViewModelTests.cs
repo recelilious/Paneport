@@ -186,6 +186,22 @@ public sealed class InputCheckViewModelTests
         Assert.False(page.HoldsKeys);
     }
 
+    // Settings makes a new page at each visit.
+    [Fact]
+    public void PagesThatWereOpenedAndLeftWhileTheSystemIsSilentShareOneQuestionAndOnlyTheLastReads()
+    {
+        var left = Open(answer: false);
+        left.NotifyHidden();
+        var shown = Open(answer: false);
+
+        _source.Answer();
+
+        Assert.Equal(1, _source.Questions);
+        Assert.Equal(1, _source.Starts);
+        Assert.False(left.IsReading);
+        Assert.True(shown.IsReading);
+    }
+
     [Fact]
     public void InTheBackgroundItGivesTheInputBackAndStartsAgainAfterwards()
     {

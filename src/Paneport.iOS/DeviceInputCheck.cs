@@ -19,6 +19,7 @@ internal sealed class DeviceInputCheck : IInputCheckSource
     private readonly DeviceGameInput _game;
     private readonly ILog _log;
     private Reading? _reading;
+    private Task? _asking;
     private bool _inBackground;
 
     public DeviceInputCheck(DeviceGameInput game, AppLifecycle lifecycle, ILog log)
@@ -56,8 +57,17 @@ internal sealed class DeviceInputCheck : IInputCheckSource
     public bool HasMouse => _reading?.Capture.HasMouse ?? false;
 
     // On a thread of the pool, since a slow answer of the system must not hold the UI thread. Prepare
-    // touches no field, so the app's own capture can ask.
-    public Task PrepareAsync() => Task.Run(_game.Capture.Prepare);
+    // touches no field, so the app's own capture can ask. Each visit has a page of its own, so the question
+    // that is out is kept here: a system that never answers holds one thread and not one for each visit.
+    public Task PrepareAsync()
+    {
+        if (_asking is not { IsCompleted: false })
+        {
+            _asking = Task.Run(_game.Capture.Prepare);
+        }
+
+        return _asking;
+    }
 
     public IDisposable Start(IInputSink sink)
     {
@@ -98,15 +108,18 @@ internal sealed class DeviceInputCheck : IInputCheckSource
     private sealed class Reading(DeviceInputCheck owner, GameInputRouter router, GameInputCapture capture) : IDisposable
     {
         private IDisposable? _lease;
+        private IDisposable? _awake;
         private bool _ended;
 
         public GameInputRouter Router { get; } = router;
 
         public GameInputCapture Capture { get; } = capture;
 
-        // The lease is a game's, so that Menu, View and Share reach the page as they reach a game.
+        // The lease is a game's, so that Menu, View and Share reach the page as they reach a game. The
+        // screen stays on as in a game, because iOS's idle timer follows touches and not these devices.
         public void Begin()
         {
+            _awake = ScreenAwake.Shared.Hold();
             Capture.KeyboardConnectionChanged += OnConnectionChanged;
             Capture.MouseConnectionChanged += OnConnectionChanged;
             _lease = Capture.Enable(forGame: true);
@@ -127,6 +140,7 @@ internal sealed class DeviceInputCheck : IInputCheckSource
             Capture.MouseConnectionChanged -= OnConnectionChanged;
             Guard("Letting go of what is held", () => Router.IsActive = false);
             Guard("Giving the sources back", () => _lease?.Dispose());
+            Guard("Letting the screen turn off", () => _awake?.Dispose());
             owner._reading = null;
         }
 

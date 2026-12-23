@@ -335,7 +335,7 @@ static bool start_game(struct launcher *launcher, const char *order) {
 // Pumps until the game has ended, or, when the launcher ends first, until the thread has ended
 // because the game draws.
 static bool wait_for_game(struct launcher *launcher) {
-    const LONGLONG end = pp_ticks_now() + pp_ticks_of_ms(PP_CHILD_LIFE_MS);
+    const LONGLONG end = pp_ticks_now() + pp_ticks_of_ms(PP_SCENE_GAME_MS);
     while (pp_ticks_now() < end) {
         pp_scene_pump_for_a_step();
         if (WaitForSingleObject(launcher->game, 0U) == WAIT_OBJECT_0) {

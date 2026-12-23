@@ -34,9 +34,14 @@
 #define PP_SCENE_GAME_EXIT_NOT_REFUSED 58U
 
 // The exit code of a copy that a session refuses to start and that runs all the same, and how long
-// the helper stays, which is longer than a case may take.
+// the helper stays: twice the deadline of the cases (timeout_seconds), so that a session that waits
+// for it fails.
 #define PP_SCENE_COPY_EXIT 41
-#define PP_SCENE_STAY_MS 240000U
+#define PP_SCENE_STAY_MS 600000U
+
+// How long the launcher waits for the game to end or to draw, in milliseconds. It is below the
+// deadline of the cases, so that the launcher can still say what did not happen.
+#define PP_SCENE_GAME_MS 200000U
 
 // The bounds of one step, of the wait for the harness, and the pause between two looks, in
 // milliseconds.

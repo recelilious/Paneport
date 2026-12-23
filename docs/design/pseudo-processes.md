@@ -24,7 +24,7 @@ The design comes from Wine's, FEX's and DXMT's own source, read through Paneport
   - S8.1.5: tests of what one process does in another, and of what the screen shows after an end (section 8). The forks needed no change for them.
   - S8.1.6, in the Wine fork's commits `4aa72e15` and `bf084637`, and in the schema of the compatibility entries. A session refuses the programs that it has no use for, and it starts the installers of runtimes as helpers (section 10.2).
 - **What is missing.** A thread can still be suspended while it holds a lock that other processes need (section 10.1).
-- **What has run.** S8.1.2 and S8.1.3 have run on macOS. S8.1.4 to S8.1.6 have run only in the fork's Linux x86-64 build, in single and in multi mode, with a stand-in for the app's host. **Nothing of them has run on a Mac or an iPhone.** The build for iOS has not run to its end with S8.1.2 or S8.1.3 either: its first run stopped at a check that macOS's `awk` could not read, which is corrected since.
+- **What has run.** S8.1.2 and S8.1.3 have run on macOS. S8.1.4 to S8.1.6 have passed their cases only in the fork's Linux x86-64 build, in single and in multi mode, with a stand-in for the app's host. **No run of them on a Mac has passed yet, and nothing of them has run on an iPhone.** The first run on macOS (51239061986) is not green. For iOS, Wine's Unix libraries have been built at `e90281ca` (run 51276667646), but the app has not been built with M8.1's changes: the first build, with S8.1.2 and S8.1.3, stopped at a check that macOS's `awk` could not read, which is corrected since.
   - **S8.1.2 and S8.1.3, on macOS,** in CI run 51229533039 of 2026-12-23, with Wine at `631266d0`, FEX at `221e2450` and DXMT at `1b0d942c`. Every case that ran passed: 66 in single mode, 74 with the JIT pool and 17 in multi mode. The cases with several launched programs in one session are among them.
   - **The cases of S8.1.4 to S8.1.6,** at `e90281ca`. 22 of the 23 cases with children that ran passed in single mode, `children_stress`, `remote_alloc` and those of the helper policy among them. `fault_then_start` failed, as it does in this build with upstream's code too. The cases with a display did not run. In multi mode, at `b7bfadbb`, 35 cases passed and `fault_then_start` failed.
   - **Kills.** In 12 rows of tests with 20 to 50 kills each, at `b7bfadbb`, programs were ended while they drew, used OpenGL, looked up names, handled messages or started, and every process went. The last thread had left at most 94 ms after the kill, and in most rows at most 6 ms. Programs that passed bad pointers to system calls could leave a process that never ended, because the OpenGL of the test's system keeps a lock of its own after such a crash; the phone has no OpenGL. The same tests showed a fault of the fork: a reply of the server that could not go to such a pointer ended the thread. The call fails instead since `f55bcc81` (section 10.1). After that 200 such programs without OpenGL were killed, and each went.
@@ -316,7 +316,7 @@ The iOS process has one environment, one current folder, one descriptor table, o
 
 ## 7. Creating a process (S8.1.4)
 
-This section and sections 9.2, 9.3 and 10.1 describe S8.1.4 as it was built: the Wine fork at commit `3700902e`, the DXMT fork at `bafcbc29` and the host's interface 1.23. They name functions without lines. No Mac and no iPhone has run it yet (section 1).
+This section and sections 9.2, 9.3 and 10.1 describe S8.1.4 as it was built: the Wine fork at commit `3700902e`, the DXMT fork at `bafcbc29` and the host's interface 1.23. They name functions without lines. No run on a Mac has passed yet, and no iPhone has run it (section 1).
 
 ### 7.1 Before S8.1.4
 
@@ -472,7 +472,7 @@ The three names are members of the session's configuration (section 7.4). A 0 st
 
 **What the rule does not cover.** A request larger than the share's largest buffer, one aligned to more than 64 KiB, and a fourth buffer that lives at the same time have no range of their own: they get memory that is kept for nobody or are refused. Requests that are no buffers can cut a process's own ranges into parts, so the small range takes them first. The image part has no shares (section 9.3).
 
-**How it was tested.** The functions of `virtual.c` ran alone in a test with random processes, requests and ends. No buffer within a share was refused, and an admission was refused exactly when no four ranges were free. The cases with children passed in the Linux build with a stand-in for the pool, except `children_stress`, which needs more room (section 9.4). Neither the test nor the stand-in is in a repository, and no Mac and no iPhone has run the shares.
+**How it was tested.** The functions of `virtual.c` ran alone in a test with random processes, requests and ends. No buffer within a share was refused, and an admission was refused exactly when no four ranges were free. The cases with children passed in the Linux build with a stand-in for the pool, except `children_stress`, which needs more room (section 9.4). Neither the test nor the stand-in is in a repository. No run on a Mac has passed with the shares yet, and no iPhone has run them (section 1).
 
 ### 9.3 The image part: a copy for each process
 
@@ -587,7 +587,7 @@ In the Linux tests the last thread had left 94 ms after the kill at the latest (
 - **The first end comes before the second.** A parent can see that its child has ended while a thread of the child still finishes a write or a host call that it had begun.
 - **FEX's own locks.** A thread can end in FEX's code while it holds one of them. FEX is a copy for each process, so no other process is touched. But the last steps of the DLLs could then wait for such a lock, and no limit bounds them.
 - **Thread control's own open cases** stay (single-process-wine.md section 7).
-- **Not run on Apple's systems.** The marks, the places and the reaper's interruptions have run only on Linux x86-64, where a plain signal takes the place of thread control's interruption.
+- **Not proven on Apple's systems.** The marks, the places and the reaper's interruptions have passed their cases only on Linux x86-64, where a plain signal takes the place of thread control's interruption (section 1).
 
 The helper policy lowers the risk: a helper program that a title can do without does not run, so a fault in it cannot end the app.
 

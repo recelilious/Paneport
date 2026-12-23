@@ -660,7 +660,39 @@ One function decides which programs a session refuses and which ones are helpers
 
 **What is not supported because of it.** A title that starts its game through a `steam://` address, or through `steam.exe` with `-applaunch`, needs the client that the policy refuses, and is not supported.
 
-**Not known yet.** How real programs go on after a refusal. Whether a launcher on the Chromium Embedded Framework works here as it is, or with `--single-process`, and whether one on Electron or Qt WebEngine honours that switch: Qt's manual lists it for debugging, and Electron's list of supported switches does not have it (section 14). Nothing of ours has tried any of them. M8.4 runs a real launcher (section 14.1).
+**Not known yet.** How real programs go on after a refusal. Whether a launcher on the Chromium Embedded Framework works here as it is, or with `--single-process`, and whether one on Electron or Qt WebEngine honours that switch: Qt's manual lists it for debugging, and Electron's list of supported switches does not have it (section 14). Nothing of ours has tried any of them. M8.4 runs a real launcher (section 14.1). Section 10.3 lists what such a launcher asks for, and what it meets here.
+
+### 10.3 What a launcher on a web engine asks for
+
+Many launchers draw their pages with Chromium: through the Chromium Embedded Framework (CEF), Electron or Qt WebEngine. This is the list for the first real launcher that M8.4 runs. An agent of the stage read the public pages of section 14.3 and the forks at Wine `5ca0f29d` and DXMT `0288a402` on 2026-12-23. **No such launcher has run here,** so the first column of the table is what the makers' pages say, the second is what our source does, and what follows from the two is a conclusion and not a measurement. The most dangerous comes first.
+
+| What it asks for | What it meets here | What probably follows |
+|---|---|---|
+| **Addresses for JavaScript.** With its sandbox, V8 reserves 1 TiB when a process starts it, halves the request while it is refused, and ends the process when not even 8 GiB are free. Without the sandbox it reserves 4 GiB at a multiple of 4 GiB and ends the process when it gets none. Electron has had the sandbox on since version 21; for CEF and Qt WebEngine we found no statement | All processes share the addresses of one app: 512 GiB on the phone of L4's run, and possibly only 63 GiB ([runtime-ios.md](runtime-ios.md) section 5). A program reads 128 TiB as the end of its addresses (`user_space_limit` in `virtual.c`), so V8 does not start with less. What the session's window has no room for comes from the rest of the app's addresses (`map_view`) | The first process with V8 may take half of what is free, or more, the next one again a large part of the rest, until one finds no 8 GiB and ends. The game that starts last needs addresses too |
+| **Several processes:** the browser, at least one renderer, and usually one for the GPU and one for the network, each a program with `--type=` on its command line, in CEF and Qt WebEngine often a file of its own | They start like any child (section 7). Each needs native images in the pool's image part and a share of its code part (sections 9.3 and 9.4) | The third or fourth may find no room, and the game beside them may not either. K = 2 or 3 and a larger pool are the levers |
+| **Memory for the engine's library,** which is large (we measured none) | Every process after the first gets a copy of its own, moved to another address (section 5.2), and FEX's translation of it | The app's memory limit |
+| **DirectComposition** for the window's picture | `DCompositionCreateDevice` and its two successors return `E_NOTIMPL`, and so does DXMT's `CreateSwapChainForComposition` | Chromium is made to go on with an ordinary swap chain. Whether it does here is not known |
+| **Textures shared between processes** (the GPU process, and CEF's drawing without a window when it is accelerated) | DXMT's shared textures are stubs on iOS ([graphics-dxmt.md](graphics-dxmt.md) section 4) | A black page, or a GPU process that ends. After several such ends Chromium falls back to software, and at the end of its list it ends itself |
+| **A picture for a window of another process:** the GPU process presents into the browser's window | The driver shows a swap chain whose window belongs to another process. No case covers it | Not known |
+| **The sandbox:** restricted tokens, integrity levels, job objects, a desktop of its own, mitigation policies, and hooks in the child before it runs | Tokens and policies say yes and restrict nothing. Jobs work, but for their limits on the user interface, which say yes. A suspended child whose memory is written works (`child_suspended`, `remote_alloc`). Desktops are upstream's and have no case | Children run without a sandbox. All three frameworks document `--no-sandbox`, the first thing to try when a child ends at once |
+| **App containers** for some of the service processes | `CreateAppContainerProfile` returns `E_NOTIMPL`, and a creation that asks for one fails with `ERROR_NOT_SUPPORTED` | That child does not start |
+| **Windows services and COM objects in other processes** | There is no service manager and no `rpcss.exe` (section 10.2) | The calls fail. Chromium's own work between processes does not need them |
+| **A crash handler:** `crashpad_handler.exe`, or the launcher's own program with a `--type=` for it | The first is refused by its name. The second starts, because its name is the launcher's | No fault is known |
+| **Pipes, sections, handles passed on, completion ports, waits on addresses** | Work, with cases for most (section 8) | None |
+| **The version of Windows:** 10 for the three | The template reports Windows 10, build 19045 ([single-process-wine.md](single-process-wine.md)) | None |
+
+**The addresses are the first thing to measure,** because no switch of the launcher makes them fewer: `--jitless` takes the generated code away, not the reservation. The smallest repair would be in the fork: a program could read an end of its addresses that fits the app's, since V8 asks for no more than a quarter of what lies below it. That changes what every 64-bit program reads, so it needs a design of its own and recelilious's word, and only after a measurement shows the need.
+
+**What to read in the log of a first run,** in this order:
+
+1. the line `address space:` of the session's start, and the line `process memory:` of each process that ended;
+2. the lines on the pool's shares, and an end with `0xC0000017` (no memory);
+3. which `--type=` ended first, and with what code;
+4. `DCompositionCreateDevice`, and DXMT's `Not implemented`;
+5. `TokenIntegrityLevel stub`, `restricting sids` and `Unhandled attribute`, which are expected and harmless by themselves;
+6. the refusals of the policy (section 10.2).
+
+Chromium's own log helps with the rest: `--enable-logging --v=1` on the command line.
 
 ## 11. The small stages
 
@@ -926,6 +958,16 @@ Paneport's own lists hold a name only when a page of the program's maker has it 
 | The Unreal Engine | `UEPrereqSetup_x64.exe`, `UE4PrereqSetup_x64.exe` (index), `UE3Redist.exe` (index) | [Unreal Game Sync troubleshooting](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-game-sync-troubleshooting), the older page of the same subject, and Epic's page on the prerequisites of a game in its store |
 | PhysX | `PhysX-#-SystemSoftware.exe`, `PhysX_#_SystemSoftware.exe` | NVIDIA's pages of [9.19.0218](https://www.nvidia.com/en-us/drivers/physx/physx-9-19-0218-driver/) and [9.23.1019](https://www.nvidia.com/en-us/drivers/physx/physx-9-23-1019-driver/) |
 | Windows Media Format | `wmfdist#.exe` | [Software redistribution](https://learn.microsoft.com/en-us/windows/win32/wmformat/software-redistribution) |
+
+### 14.3 Launchers on a web engine
+
+For section 10.3, read by an agent of the stage on 2026-12-23:
+
+- V8: [Pointer compression](https://chromium.googlesource.com/v8/v8.git/+/main/docs/heap/pointer-compression.md), [The V8 sandbox](https://v8.dev/blog/sandbox) and [JIT-less V8](https://v8.dev/blog/jitless). The sizes and what follows a refusal are in V8's public source under a BSD license: `src/sandbox/sandbox.cc`, `src/init/isolate-group.cc` and `include/v8-internal.h`. Nothing was copied from it.
+- Chromium: [Process model and site isolation](https://chromium.googlesource.com/chromium/src/+/main/docs/process_model_and_site_isolation.md), [Sandbox](https://chromium.googlesource.com/chromium/src/+/main/docs/design/sandbox.md) and [GPU fallback](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/browser/gpu/fallback.md).
+- CEF: [General usage](https://chromiumembedded.github.io/cef/general_usage), [Sandbox setup](https://chromiumembedded.github.io/cef/sandbox_setup) and [Branches and building](https://chromiumembedded.github.io/cef/branches_and_building).
+- Electron: [V8 memory cage](https://www.electronjs.org/blog/v8-memory-cage), [Process sandboxing](https://www.electronjs.org/docs/latest/tutorial/sandbox), [Command-line switches](https://www.electronjs.org/docs/latest/api/command-line-switches) and the [README](https://github.com/electron/electron/blob/main/README.md) for the version of Windows.
+- Qt WebEngine: [Platform notes](https://doc.qt.io/qt-6/qtwebengine-platform-notes.html), [Debugging](https://doc-snapshots.qt.io/qtwebengine/qtwebengine-debugging.html), [Deploying](https://doc-snapshots.qt.io/qtwebengine/qtwebengine-deploying.html) and [Qt for Windows](https://doc.qt.io/qt-6/windows.html).
 
 ## Appendix A. The inventory
 

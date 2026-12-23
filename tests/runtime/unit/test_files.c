@@ -50,21 +50,30 @@ static void join(char *path, const char *folder, const char *name) {
     PP_CHECK(length > 0 && (size_t)length < PP_PATH_SIZE);
 }
 
-// Checks that a program or library that a case names has its source in tests/win32.
+// Checks that a program or library that a case names has its source in tests/win32, or in the Dock
+// host's build (eng/mac/build-dockhost.sh).
 static void check_source(const char *path, const char *name) {
-    const char *folder =
-        has_suffix(name, ".dll") ? "tests/win32/libraries" : "tests/win32/programs";
     char source[256];
     char file[PP_PATH_SIZE];
     (void)snprintf(source, sizeof source, "%.*s.c", (int)(strlen(name) - 4U), name);
-    join(file, folder, source);
+    if (has_suffix(name, ".dll")) {
+        join(file, "tests/win32/libraries", source);
+    } else if (strcmp(source, "dockhost.c") == 0) {
+        join(file, "src/guest/dockhost", "main.c");
+    } else if (strcmp(source, "dockhost_try.c") == 0) {
+        join(file, "src/guest/dockhost", "try.c");
+    } else if (strncmp(source, "dockhost_", 9U) == 0) {
+        join(file, "tests/win32/dockhost", source);
+    } else {
+        join(file, "tests/win32/programs", source);
+    }
     if (!exists(file)) {
         (void)fprintf(stderr, "%s names %s, but %s does not exist\n", path, name, file);
         PP_CHECK(false);
     }
 }
 
-// Checks that a program case names a program and companions of tests/win32 and, unless it is
+// Checks that a program case names a program and companions that have a source and, unless it is
 // planted, an expected output that exists. The program of a case with taken addresses does not
 // start, so that case has no expected output. Planted cases may name an expected output that
 // eng/mac/run-harness.sh derives from a real one.
@@ -131,6 +140,22 @@ static void cases_are_valid(void) {
     PP_CHECK_EQUAL(kinds, 1U << (unsigned)PP_CASE_PROGRAM);
 }
 
+// Every program ends with its result line but two builds of the Dock host: the one that ships
+// prints nothing at all, and the device test build ends its report with the exit code.
+static void check_last_line(const char *name, const pp_expected_t *expected) {
+    if (strcmp(name, "dockhost_silent.txt") == 0) {
+        PP_CHECK_EQUAL(expected->count, 0);
+        return;
+    }
+    PP_CHECK(expected->count >= 2U);
+    const char *last = expected->lines[expected->count - 1U].text;
+    if (strcmp(name, "dockhost_device_try.txt") == 0) {
+        PP_CHECK_TEXT(last, "dock-try: exit 66");
+        return;
+    }
+    PP_CHECK_TEXT(last, "result: pass");
+}
+
 static void expected_outputs_are_valid(void) {
     char path[PP_PATH_SIZE];
     join(path, "tests/runtime/expected", "");
@@ -149,9 +174,7 @@ static void expected_outputs_are_valid(void) {
             (void)fprintf(stderr, "%s: %s\n", path, error);
             PP_CHECK(false);
         }
-        // Every program ends with its result line.
-        PP_CHECK(expected.count >= 2U);
-        PP_CHECK_TEXT(expected.lines[expected.count - 1U].text, "result: pass");
+        check_last_line(entry->d_name, &expected);
         pp_expected_free(&expected);
         count++;
     }

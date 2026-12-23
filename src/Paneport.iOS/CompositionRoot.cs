@@ -283,7 +283,8 @@ internal static partial class CompositionRoot
             root,
             prefixes,
             tokens,
-            steam.Services);
+            steam.Services,
+            steamLifecycle?.ResumedAtStart);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);

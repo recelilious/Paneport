@@ -298,9 +298,11 @@ jobs:
     concurrency:
       group: runtime-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: false
-    # The list of SHA-256 hashes of the test programs that this job ran, for the ios job.
+    # The lists of SHA-256 hashes of the test programs and of the two Dock hosts that this job ran, for
+    # the ios job.
     outputs:
       test-programs: ${{ steps.program-hashes.outputs.sums }}
+      dockhost: ${{ steps.dockhost-hashes.outputs.sums }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -516,6 +518,22 @@ jobs:
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/win32/i686
 
+      # S8.2.3: the Dock host as it ships, its test build over a stub client of our own, and its unit
+      # program (docs/design/dock-host.md section 7.4). No file of Valve is involved. The script also
+      # checks that the program that ships holds no test implementation, keeps off the game's image
+      # base and imports nothing with which it could write text or start a program, and that these
+      # checks fail on programs that do.
+      - name: Build the Dock host and its stub client (eng/mac/build-dockhost.sh)
+        id: dockhost
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: eng/mac/build-dockhost.sh
+
+      - name: Analyze the Dock host (llvm-mingw's clang-tidy)
+        if: ${{ !cancelled() && steps.dockhost.outcome == 'success' }}
+        run: |
+          PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
+          PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/dockhost/x86_64
+
       # The Wine fork's entry header include/wine/paneport.h, the only header of Wine that the
       # host includes (C-0005 section 3), at the commit that this repository records for the fork,
       # for the builds of the host below that do not check out the fork.
@@ -595,7 +613,7 @@ jobs:
       # copy of it. The runner writes a summary.
       - name: Run the harness's cases from a copy of the template prefix (eng/mac/run-harness.sh --mode single)
         id: cases
-        if: ${{ !cancelled() && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && (steps.dxmt-cache.outputs.cache-hit == 'true' || steps.dxmt.outcome == 'success') && steps.win32.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && (steps.dxmt-cache.outputs.cache-hit == 'true' || steps.dxmt.outcome == 'success') && steps.win32.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
         run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template
 
       # S4.0.3: the hashes of the programs that the cases ran, which the ios job compares with those
@@ -609,6 +627,20 @@ jobs:
           {
             echo 'sums<<PANEPORT_SUMS'
             cat build/test-programs/SHA256SUMS
+            echo 'PANEPORT_SUMS'
+          } >> "$GITHUB_OUTPUT"
+
+      # S8.2.3: the same for the two variants of the Dock host, which the cases ran from
+      # build/dockhost/x86_64 and which the ios job builds again for the two apps.
+      - name: List the SHA-256 hashes of the Dock hosts that the cases ran
+        id: dockhost-hashes
+        if: ${{ !cancelled() && steps.cases.outcome == 'success' }}
+        run: |
+          cd build/dockhost/x86_64
+          sums=$(shasum -a 256 dockhost.exe dockhost_try.exe)
+          {
+            echo 'sums<<PANEPORT_SUMS'
+            printf '%s\n' "$sums"
             echo 'PANEPORT_SUMS'
           } >> "$GITHUB_OUTPUT"
 
@@ -1120,8 +1152,9 @@ jobs:
       # S4.4.1: the app embeds the PE modules and FEX's module from the entries that the runtime
       # job saved, which are the files that its cases ran, and the Unix libraries of the Wine
       # fork that this job builds for iOS: ntdll, the server, win32u, ws2_32, wineios,
-      # winecoreaudio, opengl32 and crypt32, by name, against the tools of the macOS build above. A
-      # missing entry fails the job: the runtime job is its predecessor, so it has saved them.
+      # winecoreaudio, opengl32, crypt32, nsiproxy, secur32 and dwrite, by name, against the tools of
+      # the macOS build above. A missing entry fails the job: the runtime job is its predecessor, so
+      # it has saved them.
       - name: Restore Wine's build from the cache (the runtime job's)
         if: ${{ !cancelled() }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1219,6 +1252,7 @@ jobs:
           eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
             --pe build/wine/install/lib/wine/aarch64-windows \
             --pe32 build/wine/install/lib/wine/i386-windows --nls build/wine/install/share/wine/nls \
+            --fonts build/wine/install/share/wine/fonts \
             --fex build/fex/install/libarm64ecfex.dll --dxmt build/dxmt/install/aarch64-windows \
             --dxmt-unix build/dxmt-ios/unix --identifier io.github.recelilious.paneport \
             --strip "$LLVM_MINGW/bin/llvm-strip" --template build/prefix-template --out build/wine-bundle
@@ -1311,6 +1345,36 @@ jobs:
             exit 1
           fi
           cat build/test-programs/SHA256SUMS
+
+      # S8.2.3: the Dock host, which both flavors bundle as dockhost/dockhost.exe (C-0009 section 4),
+      # with its checks. The main app holds the program that ships, and the device test flavor the
+      # variant with the mode --try (docs/design/dock-host.md section 10). The build fails without them.
+      - name: Build the Dock host for both apps (eng/mac/build-dockhost.sh --product --try)
+        if: ${{ !cancelled() }}
+        run: eng/mac/build-dockhost.sh --product --try
+
+      # S8.2.3: as for the test programs, the two files that the apps bundle are the ones that the
+      # runtime job ran.
+      - name: Check that the Dock hosts are the files that the runtime job ran
+        if: ${{ !cancelled() }}
+        env:
+          RUNTIME_SUMS: ${{ needs.runtime.outputs.dockhost }}
+        run: |
+          if [ -z "$RUNTIME_SUMS" ]; then
+            echo "::error title=Dock host::The runtime job passed no list of hashes."
+            exit 1
+          fi
+          printf '%s\n' "$RUNTIME_SUMS" > "$RUNNER_TEMP/dockhost-runtime-sums"
+          # Under the names that the runtime job ran them by.
+          mkdir "$RUNNER_TEMP/dockhost"
+          cp build/dockhost/product/dockhost.exe "$RUNNER_TEMP/dockhost/dockhost.exe"
+          cp build/dockhost/try/dockhost.exe "$RUNNER_TEMP/dockhost/dockhost_try.exe"
+          (cd "$RUNNER_TEMP/dockhost" && shasum -a 256 dockhost.exe dockhost_try.exe) > "$RUNNER_TEMP/dockhost-sums"
+          if ! diff -u "$RUNNER_TEMP/dockhost-runtime-sums" "$RUNNER_TEMP/dockhost-sums"; then
+            echo "::error title=Dock host::The bundled Dock hosts are not the files that the runtime job ran."
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/dockhost-sums"
 
       # Release with full ahead-of-time compilation and the interpreter off (C-0009 section 3),
       # without signing. The build stamp gets the pull request's head commit, because the job
@@ -1443,19 +1507,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: eng/mac/make-source-archives.sh build/sources
 
-      # C-0003 section 3 (1.12, item 1): beside them, the source release of LLVM that
-      # eng/toolchain.json pins as llvm-15, unchanged, the complete source of the LLVM libraries in
-      # DXMT's winemetal.so. The script downloads it over https into build/sources/, checks its
-      # SHA-256 against the pin, and checks that eng/release/bundle-components.json names it as LLVM
-      # 15.0.7's "release", so that the notices say where it is. The self-test runs on files of its
-      # own, and covers a missing archive and one whose SHA-256 differs.
-      - name: Self-test the staging of LLVM's source (eng/mac/stage-llvm-source.sh)
+      # C-0003 section 3 (1.12, item 1): beside them, the source releases that eng/toolchain.json pins
+      # as llvm-15 and freetype, unchanged, the complete source of the LLVM libraries in DXMT's
+      # winemetal.so and of the FreeType library in the Wine fork's dwrite.so. The script downloads
+      # each over https into build/sources/, checks its SHA-256 against the pin, and checks that
+      # eng/release/bundle-components.json names it as a component's "release", so that the notices
+      # say where it is. The self-test runs on files of its own, and covers a missing archive and one
+      # whose SHA-256 differs.
+      - name: Self-test the staging of the source releases (eng/mac/stage-source-releases.sh)
         if: ${{ !cancelled() }}
-        run: eng/mac/stage-llvm-source.sh --self-test
+        run: eng/mac/stage-source-releases.sh --self-test
 
-      - name: Put LLVM's pinned source release beside the apps (eng/mac/stage-llvm-source.sh)
+      - name: Put the pinned source releases of LLVM and FreeType beside the apps (eng/mac/stage-source-releases.sh)
         if: ${{ !cancelled() }}
-        run: eng/mac/stage-llvm-source.sh build/sources
+        run: eng/mac/stage-source-releases.sh build/sources
 
       # S9.1.1: THIRD_PARTY_NOTICES.md, the license texts and their index in licenses/ at the root
       # of each bundle, before it is signed, so that the signature seals them (C-0003 section 3,
@@ -1539,8 +1604,9 @@ jobs:
       # S4.4.8: each app against eng/bundle-layout.json, which holds only what the bundle holds so
       # far and gets stricter as the runtime lands: architectures and folders of frameworks and PE
       # modules, nothing that C-0009 section 4 excludes, test programs only in the device test
-      # flavor, and a clean template prefix. The size report of each app goes to the job summary.
-      # It goes on with the other flavor after a failure, as the steps above do.
+      # flavor, each flavor's own build of the Dock host, and a clean template prefix. The size
+      # report of each app goes to the job summary. It goes on with the other flavor after a
+      # failure, as the steps above do.
       - name: Check the layout and size of both apps (tools/CheckBundle.cs)
         if: ${{ !cancelled() && (steps.apps.outputs.main != '' || steps.apps.outputs.test != '') }}
         env:
@@ -1657,9 +1723,9 @@ jobs:
       # (C-0009 section 6). Each app's THIRD_PARTY_NOTICES.md says that the archive comes with the CI
       # run that built it. It goes first: an app is uploaded only once its source archive is, so a
       # run that is cancelled or fails between the uploads never offers an app without it.
-      - name: Check LLVM's source release before the upload (eng/mac/stage-llvm-source.sh)
+      - name: Check the source releases before the upload (eng/mac/stage-source-releases.sh)
         if: ${{ success() && (steps.packages.outputs.main != '' || steps.packages.outputs.test != '') }}
-        run: eng/mac/stage-llvm-source.sh --check build/sources
+        run: eng/mac/stage-source-releases.sh --check build/sources
 
       - name: Upload the source archives of the LGPL components
         if: ${{ success() && (steps.packages.outputs.main != '' || steps.packages.outputs.test != '') }}

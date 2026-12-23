@@ -1,5 +1,9 @@
 = cpu_features: an i686 build
-~ cpu_features: vendor [!-~]{12}, features sse sse2( [a-z0-9.]+)*
+~ cpu_features: vendor [!-~]{12}, features sse sse2( [a-z0-9.]+)* pclmulqdq( [a-z0-9.]+)* sse4\.2( [a-z0-9.]+)* aes( [a-z0-9.]+)* sha( [a-z0-9.]+)*
 = cpu_features: IsProcessorFeaturePresent agrees on sse, sse2 and sse3
+= cpu_features: the instructions of sse4.2 compute what they should: pass
+= cpu_features: the instructions of aes compute what they should: pass
+= cpu_features: the instructions of pclmulqdq compute what they should: pass
+= cpu_features: the instructions of sha compute what they should: pass
 = cpu_features: GetLargePageMinimum gives 0 or a power of two
 = result: pass

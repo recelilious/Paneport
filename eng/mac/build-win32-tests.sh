@@ -288,18 +288,24 @@ for source in "${programs[@]}" "${libraries[@]}"; do
     # The compile of this program failed and was reported.
     [ -f "$object" ] || continue
     # Only d3d11_triangle.exe and smoke.exe import Direct3D 11, DXGI and the shader compiler;
-    # dxguid holds the interface IDs they ask for. tone.exe and smoke.exe import COM, with which
+    # dxguid holds the interface IDs they ask for. d3d11_calls.exe imports Direct3D 11 alone. tone.exe and smoke.exe import COM, with which
     # they create the enumerator of the audio endpoints; tone.exe loads XAudio2 itself, and
-    # smoke.exe loads XInput. crypto.exe imports crypt32.dll, whose load is part of what it checks.
-    # sockets.exe imports Winsock. The other programs link none of them. The array may be empty,
+    # smoke.exe loads XInput. crypto.exe imports crypt32.dll, whose load is part of what it checks,
+    # and adapters.exe imports iphlpapi.dll. sockets.exe imports Winsock. tls.exe imports Schannel's
+    # interface, crypt32, winhttp and Winsock. text.exe loads DirectWrite itself, and uuid holds the ID
+    # of IUnknown, which it answers for. The other programs link none of them. The array may be empty,
     # which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
     program_libraries=()
     case "$name" in
         d3d11_triangle) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
         sockets) program_libraries=(-lws2_32) ;;
+        d3d11_calls) program_libraries=(-ld3d11 -ldxguid) ;;
         tone) program_libraries=(-lole32) ;;
         crypto) program_libraries=(-lcrypt32) ;;
+        adapters) program_libraries=(-liphlpapi -lws2_32) ;;
+        tls) program_libraries=(-lsecur32 -lcrypt32 -lwinhttp -lws2_32) ;;
         smoke) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -lole32) ;;
+        text) program_libraries=(-luuid) ;;
     esac
     # The two loader programs (S7.3.1) and fixed_hold.exe (S8.1.7) are linked with options of their
     # own, and every other program but vectored.exe with the linker's defaults. Windows moves an

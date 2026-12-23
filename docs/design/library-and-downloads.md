@@ -147,7 +147,9 @@ A download starts only when
 
 ## 8. The resume state
 
-**`download.json`** holds a format version, the app ID, the name, the install folder's name, the build, the language, the depots with their manifest IDs and sizes, whether it is an install or an update, whether the user started it, its place in the queue, its state, its phase, `downloading` or `committing`, and the progress at the last stop, which is only shown. It is replaced in one step through a temporary file.
+**`download.json`** holds a format version, the app ID, the name, the install folder's name, the build, the language, the depots with their manifest IDs and sizes, whether it is an install or an update, whether the user started it, when it was put into the queue, its place in the queue, its state, its phase, `downloading` or `committing`, and the progress at the last stop, which is only shown. It is replaced in one step through a temporary file. A file of a build that did not write the start time still reads, and the download then has no time.
+
+**How long a download took.** When a download ends, the queue keeps its start and its end for the rest of the run (`SteamTitle.LastDownload`), pauses and restarts of the app included, and the record of a session in the same run holds them ([session-flow.md](session-flow.md) section 8). `download.json` goes with the download's folder, so a later run does not know them. A clock that was set back past the start gives no time.
 
 **The plan.** From the manifests, `InstallPlan` makes the list of files and the list of distinct chunks in a fixed order. A chunk that occurs in several places is fetched once and written to all of them. The same manifests always give the same plan, so a chunk is named by its index.
 

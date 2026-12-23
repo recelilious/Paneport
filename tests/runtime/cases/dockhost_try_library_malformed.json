@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--try", "--client", "C:\\paneport-tests\\client", "--library", "stub:0000000000000000000000000000000000000000000000000000000000000000"], "modes": ["single"], "timeout_seconds": 120, "exit_code": 64, "expected": "dockhost_try_library_malformed.txt"}

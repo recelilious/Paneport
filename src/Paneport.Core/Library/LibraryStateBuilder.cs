@@ -8,7 +8,7 @@ namespace Paneport.Core.Library;
 // Makes the state that the library publishes. A change of the titles builds the list again; a change
 // of progress alone replaces the one title that it concerns, so that a library of thousands of
 // titles is not built four times a second. Not thread-safe; the library calls it one at a time.
-internal sealed class LibraryStateBuilder(OwnedApps owned, InstalledLibrary installed)
+internal sealed class LibraryStateBuilder(OwnedApps owned, InstalledLibrary installed, Func<uint, DownloadTimes?> lastDownloadOf)
 {
     private SteamTitle[] _titles = [];
     private Dictionary<uint, int> _index = [];
@@ -77,6 +77,7 @@ internal sealed class LibraryStateBuilder(OwnedApps owned, InstalledLibrary inst
             IsUpdatePending = isInstalled && (manifest!.UpdateNeeded || view is { IsUpdate: true }),
             Size = isInstalled ? (long)manifest!.SizeOnDisk : facts?.Size,
             InstallProblem = isInstalled || view is not null ? null : facts?.Problem,
+            LastDownload = isInstalled ? lastDownloadOf(appId) : null,
         };
     }
 

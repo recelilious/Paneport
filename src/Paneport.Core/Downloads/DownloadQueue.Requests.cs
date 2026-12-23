@@ -26,6 +26,7 @@ internal sealed partial class DownloadQueue
             record.State = DownloadState.Queued;
             record.Reason = DownloadStopReason.None;
             record.Order = NextOrder(record.StartedByUser);
+            record.StartedUtc = _env.Time.GetUtcNow();
             entry = new QueueEntry(record, new RateWindow(_env.Time)) { Status = EntryStatus.Queued, Reserved = true };
             _entries.Add(entry);
             save = record.Clone();

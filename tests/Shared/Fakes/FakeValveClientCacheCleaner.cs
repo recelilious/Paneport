@@ -18,6 +18,8 @@ internal sealed class FakeValveClientCacheCleaner : IValveClientCacheCleaner
 
     public Exception? Failure { get; set; }
 
+    public ValveCacheCleanResult Result { get; set; }
+
     public ValveCacheCleanResult CleanAllPrefixes() => Record("all");
 
     public ValveCacheCleanResult CleanPrefix(string prefixFolder) => Record("prefix " + prefixFolder);
@@ -26,6 +28,6 @@ internal sealed class FakeValveClientCacheCleaner : IValveClientCacheCleaner
     {
         _calls.Add(call);
         OnCall?.Invoke();
-        return Failure is { } failure ? throw failure : ValveCacheCleanResult.None;
+        return Failure is { } failure ? throw failure : Result;
     }
 }

@@ -38,12 +38,12 @@ public interface IDockSteamHandoff
     Task<IAsyncDisposable> SignOffForDockAsync(CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gives the saved sign-in's refresh token to the Dock host's channel
+    /// Gives the saved sign-in, the account's name with the refresh token, to the Dock host's channel
     /// (<see cref="IDockTokenChannel"/>), while a lease is active and before the session starts. The end
     /// of the lease drops a token that no Dock host took.
     /// </summary>
     /// <param name="cancellationToken">Stops reading the saved sign-in; the channel then gets nothing.</param>
-    /// <returns>How it ended. Nothing in it, in an exception or in the log holds the token.</returns>
+    /// <returns>How it ended. Nothing in it, in an exception or in the log holds the name or the token.</returns>
     /// <exception cref="InvalidOperationException">No lease is active, or it ended meanwhile.</exception>
     Task<DockTokenHandover> HandTokenOverAsync(CancellationToken cancellationToken);
 }

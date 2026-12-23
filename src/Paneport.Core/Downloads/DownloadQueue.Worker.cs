@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Steam;
 
@@ -196,6 +197,12 @@ internal sealed partial class DownloadQueue
             if (finished || delete)
             {
                 _entries.Remove(entry);
+
+                // A clock that was set back meanwhile gives no time.
+                if (finished && entry.Record.StartedUtc is { } started && _env.Time.GetUtcNow() is var now && now >= started)
+                {
+                    _lastDownloads[entry.AppId] = new DownloadTimes(started, now);
+                }
             }
             else if (status is { } next)
             {

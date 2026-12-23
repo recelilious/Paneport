@@ -27,7 +27,7 @@ A session holds one wineserver, one address space, one JIT code pool and one cop
 | The wineserver thread and its state, which already keeps every object, handle table, window and message queue per client | Its own connection to the wineserver: a socket pair, as upstream gives a child (section 7) |
 | The address space: the session's window, the top-down area, the ARM64EC code map, the reservation at `0x140000000`, the shared user data (section 5) | Its views of that address space: its images, heaps, stacks, TEBs and PEB, each owned by it (section 5) |
 | The JIT code pool: its regions, its image part and its code part (section 9) | Its own copy of every PE module it loads, FEX's module among them, in the pool's image part, and FEX's code buffers in the pool's code part, within a budget (section 9) |
-| The code and the shared state of the Unix libraries: `ntdll.so`, `wineserver.so`, `win32u.so`, `ws2_32.so`, `wineios.so`, `winecoreaudio.so`, `opengl32.so`, `crypt32.so` and DXMT's `winemetal.so` | A Unix-side record of its own that holds what those libraries keep for one process today (sections 3 and 4) |
+| The code and the shared state of the Unix libraries: `ntdll.so`, `wineserver.so`, `win32u.so`, `ws2_32.so`, `wineios.so`, `winecoreaudio.so`, `opengl32.so`, `crypt32.so`, `nsiproxy.so`, `secur32.so` and DXMT's `winemetal.so` | A Unix-side record of its own that holds what those libraries keep for one process today (sections 3 and 4) |
 | The screen, the layer, the input queue and the audio route (section 3) | Its windows, classes, GDI objects, audio streams and other objects, which win32u and the drivers keep per process (section 3) |
 | The host's session, its event thread and its crash record | A host handle, so that the host reports its start and end (section 7) |
 
@@ -41,7 +41,7 @@ A session holds one wineserver, one address space, one JIT code pool and one cop
 
 **What counts.** State that a Unix library keeps in its own globals, at file scope or as a static inside a function, and every call that reads or changes the state of the iOS process as a whole: the environment, the current folder, the umask, the locale, limits, signal handlers and masks, `exit`, `kill`, `fork` and `exec`, the descriptors 0 to 2 and mappings at fixed addresses.
 
-**Which libraries.** The eight Unix libraries that `eng/mac/build-wine-ios.sh` builds (the list of `eng/mac/ios-unix-libraries.txt`: `ntdll.so`, `wineserver.so`, `win32u.so`, `ws2_32.so`, `wineios.so`, `winecoreaudio.so`, `opengl32.so` and `crypt32.so`) and DXMT's `winemetal.so` (`eng/mac/build-dxmt.sh`); the iOS build ships no other.
+**Which libraries.** The eleven Unix libraries that `eng/mac/build-wine-ios.sh` builds (the list of `eng/mac/ios-unix-libraries.txt`: `ntdll.so`, `wineserver.so`, `win32u.so`, `ws2_32.so`, `wineios.so`, `winecoreaudio.so`, `opengl32.so`, `crypt32.so`, `nsiproxy.so`, `secur32.so` and `dwrite.so`) and DXMT's `winemetal.so` (`eng/mac/build-dxmt.sh`); the iOS build ships no other.
 
 **Added after the inventory.** `opengl32.so` joined the list at L4 step 8, after the four readers had finished, and was audited afterwards by the same method, with one reader and the sources read through `gh api` at fork commit `6c7ab56d9c9e4552831cf420b3450619cf81aba0`, the pin of main when it was read; its rows are at that commit (appendix A.4), and the line check of step 3 was done by hand for its ten rows, not by script. Its `Makefile.in` builds the library from four files, of which two run on the Unix side: `unix_wgl.c`, which holds all its state, and `unix_thunks.c`, which holds the generated thunks, two constant tables of calls that are not state, and one writable table of null entry points that this library only reads. `thunks.c` and `wgl.c` are the PE side (its `wgl_cs`, handle tables for pbuffers and contexts are per process by construction). It has 10 rows: 2 per process, 4 that need change and 4 Shared. Its process attach stores the callback that the client side passes (and, in a WoW64 process, a mask of address bits); its Vulkan instance, function table and tree of Vulkan devices, and a map of buffer storage, are file-scope state that the library's own process detach destroys, and none of it is guarded against two processes (section 3.2 and appendix A.4). The library calls nothing on the host's state: no environment, signal, `exit` or `fork` call.
 
@@ -50,6 +50,12 @@ A session holds one wineserver, one address space, one JIT code pool and one cop
 **Added with stage L6's generated code.** The Wine fork's branch `paneport/L6` adds two file-scope variables to `virtual.c`, the list of the watches of translated code that a system call ended ([runtime-macos-harness.md](runtime-macos-harness.md) section 2.1). Both are Per process: each process's translator takes its own entries from the list, so one list for the app would hand a watch of one process to the translator of another, and S8.1.2 moves the list into the record. `ntdll.so` is 265 rows with them. The change also takes the bit 0x80 of the page protections and the bit 0x8000 of a view's, for the watch.
 
 **Added with `crypt32.so`.** The library joined the list in stage L6 ([runtime-ios.md](runtime-ios.md) section 2) and was read at fork commit `0fa4fa2`. Its Unix side is one file, `dlls/crypt32/unixlib.c`, built without GnuTLS, whose handle and function pointers are therefore not compiled. What is left is two variables, which are one row in appendix A.4: the list of the host's root certificates and the flag that says that it was read. On iOS the list stays empty.
+
+**Added with `nsiproxy.so`.** The library joined the list in stage L6 too, and was read at fork commit `82e6bcc`. Its state is five rows in appendix A.4. The cache of the host's interfaces and its lock are Shared: every process sees the same host. The rest belongs to the ICMP echo calls and the notifications of the driver `nsiproxy.sys`, which no process of ours runs. A request that comes from `nsi.dll` inside the process reaches only the tables, and it runs with the signals of thread control blocked, so no thread is ended while it holds the lock.
+
+**Added with `secur32.so`.** The library joined the list in stage L8 ([tls.md](tls.md)) and was read at fork commit `2f132fc`. Its Unix side for Apple's systems, `dlls/secur32/schannel_macosx.c`, has no writable variable at file scope: each session is an allocation of its own that the program's handle points to. The question to the host that `a13caa8` adds to `crypt32.so` has none either.
+
+**Added with stage L8's text.** `dwrite.so` joined the list ([fonts.md](fonts.md)), read in full at the fork commit `2e167d61`. Its Unix side is one file, `dlls/dwrite/freetype.c`. In the app's build, with FreeType linked statically, it has no row: it keeps nothing at file scope, each font object owns the FreeType library that it was made with, and the static FreeType has no writable symbol. A process that ends without releasing its font objects leaves them behind, about 28 KB each for Tahoma, and no other process is touched. The two pointers to the loaded library and its functions exist only in upstream's form, which loads FreeType with `dlopen` and which no build here makes.
 
 **What it leaves out.** `winemetal.so` also links DXMT's shader converter, airconv, written in C++, and LLVM 15, both statically. Their state is not listed row by row; it is one per app, Shared, once. The design assumes that it is as safe to use from threads of several processes as from several threads of one: that the converter keeps no state between two conversions, and that LLVM's global registries are filled once. One place already breaks it, between two threads of one process too: `llvm_overwrite` in DXMT's `airconv_context.cpp:67` sets a global `cl::opt` behind a once-flag that a second thread can pass before the value is set. S8.1.2 checks that place and the rest of the assumption, and also that no process's end runs `llvm_shutdown`, which would destroy LLVM's managed statics under the others. The debug channels of each Wine library (`__wine_dbch_*`, `include/wine/debug.h:505-511`) are writable globals that cache the session's `WINEDEBUG` at first use: one family per library, Shared, once, with no rows of their own. win32u's `dibdrv/` folder was not read; its two statics (`dibdrv/dc.c:589-591`, a dummy bitmap) are Shared, and writing them is harmless.
 
@@ -80,6 +86,8 @@ Nothing was saved, cloned or built.
 | `winemetal.so` | 19 | 5 | 2 | 12 | 0 | Its objects have no owner, so a dead process's stay, except its event listeners, which get a slot in the record (section 7.5) |
 | `opengl32.so` | 10 | 2 | 4 | 4 | 0 | One process's detach destroys the Vulkan instance and devices and frees the buffers of every process, and its debug callback is the last attach's (section 7.5, appendix A.4); audited after the others |
 | `crypt32.so` | 1 | 0 | 1 | 0 | 0 | The first process takes the host's root certificates, and the next one finds none; the list is empty on iOS (appendix A.4) |
+| `nsiproxy.so` | 5 | 0 | 0 | 4 | 1 | Nothing per process: the host's interfaces are the same for all |
+| `secur32.so` | 0 | 0 | 0 | 0 | 0 | No state at file scope |
 
 Two rows of win32u are not state: hits in headers that are false positives, and externs counted where they are defined. A few externs appear twice, under the file that declares them and under the file that defines them. Appendix A holds every row, with its line, class, re-index and reason. Where sections 4 to 7 decide otherwise than a reader did, the row says what the section decides: `WINEDLLOVERRIDES` and the debug options stay the session's, the process's identity moves into the record, and FEX's sizing of its buffers needs no change.
 
@@ -1152,7 +1160,7 @@ Files in `dlls/win32u/` of the Wine fork. Only `main.c` is the PE side; every ot
 | quietfixme | 5813 | Shared | shared |  | Local static int to print a FIXME once |
 | wine_font_mutexW | 6737 | Shared | once |  | Never written; the mutex handle is local (6762) |
 
-**freetype.c (all NOT BUILT: SONAME_LIBFREETYPE undefined, guard 73-3911)**
+**freetype.c (all NOT BUILT: SONAME_LIBFREETYPE undefined, guard 73-3911; the static FreeType of [fonts.md](fonts.md) leaves it undefined too)**
 
 | Symbol | Line | Class | Re-index | Hot | What and why |
 |---|---|---|---|---|---|
@@ -1520,6 +1528,16 @@ Paths of the Wine fork (`dlls/`, `server/`), of the FEX fork (`Source/`, `FEXCor
 | Symbol | Line | Class | Re-index | Hot | What and why |
 |---|---|---|---|---|---|
 | root_cert_list, loaded (static in `enum_root_certs`) | 712; 1008 | Needs change | shared, lock |  | the host's root certificates, read once for the app and then handed out one by one, each taken from the list, with no lock; so the first process that opens the store `ROOT` gets all of them, and the next one gets none and deletes from the registry those that the first imported (`sync_trusted_roots_from_known_locations`, `rootstore.c`). On iOS the list is always empty and nothing was imported, so nothing is lost; on the Mac, and once the app has a list, each process needs the whole list |
+
+**dlls/nsiproxy.sys/ndis.c, nsi.c and icmp_echo.c** (lines at fork commit `82e6bcc`; the module tables of `ip.c`, `tcp.c` and `udp.c` and the multicast addresses of `ip.c:1192` are never written)
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| if_list, if_list_lock (ndis.c) | 107-108 | Shared | shared, lock |  | the host's interfaces with the identifier that each got when it was first seen; every process must see the same ones, and every reader takes the lock |
+| queued_notifications, queued_notification_count, sock (nsi.c) | 171-178, 262 | Not built | shared |  | news of changed addresses for the driver's thread; left out on iOS, and on the Mac no request of single-process mode reaches it |
+| icmp_sequence (icmp_echo.c) | 68 | Shared | shared |  | counter of the echo requests, changed atomically; only the driver sends them |
+| listen_lock, socket_list, socket_list_update_pipe, init_once (icmp_echo.c) | 172-175 | Shared | shared, lock |  | the sockets that wait for an echo; only the driver uses them |
+| handle_table, handle_lock, next_free, next_unused (icmp_echo.c) | 178-180 | Shared | shared, lock |  | the echo requests under way; only the driver uses them |
 
 **server/paneport.c**
 

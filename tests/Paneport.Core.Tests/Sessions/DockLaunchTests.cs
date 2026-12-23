@@ -31,6 +31,7 @@ public sealed class DockLaunchTests : IDisposable
     private readonly FakePrefixInstaller _prefixes = new();
     private readonly FakeSettingsStore _settings = new();
     private readonly FakeUiDispatcher _dispatcher = new();
+    private readonly FakeTimeProvider _time = new();
     private readonly FakeSteamLaunchSource _steam = new();
     private readonly FakeValveClientCacheCleaner _valveCache = new();
     private readonly TemporaryFolder _folder = new();
@@ -198,12 +199,53 @@ public sealed class DockLaunchTests : IDisposable
         }
 
         _controller.Quit();
+        _dispatcher.RunPending();
+
+        // The UI thread does not wait for the Dock host, which signs off.
+        Assert.Equal(["Show", "Start", "Launch", "BeginStop"], _session.Calls);
+        Assert.Equal(GameLaunchPhase.Stopping, _controller.Phase);
+        Assert.Equal("The game was quit.", _controller.Message);
+        Assert.True(_dock.LeaseActive);
+
         End(exit: 0);
         _dispatcher.RunPending();
 
-        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+        Assert.Equal(["Show", "Start", "Launch", "BeginStop", "Stop", "Hide"], _session.Calls);
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal(0, _time.ActiveTimers);
         Assert.Equal("The game was quit.", _controller.Message);
         Assert.Null(_controller.ExitCode);
+        ClearedOnce();
+    }
+
+    // The stop comes once whatever happens: when the host does not begin it, and when it never reports the
+    // end of the session.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AQuitWithoutTheEndOfTheSessionStopsItAllTheSame(bool refused)
+    {
+        _session.BeginStopFailure = refused ? "SystemFailure" : null;
+        await LaunchAsync();
+        StartTitle();
+
+        _controller.Quit();
+        if (!refused)
+        {
+            _time.Advance(GameSessionController.QuitBound - TimeSpan.FromSeconds(1));
+            _dispatcher.RunPending();
+            Assert.DoesNotContain("Stop", _session.Calls);
+            _time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        _dispatcher.RunPending();
+        End(exit: 0);
+        _dispatcher.RunPending();
+
+        Assert.Single(_session.Calls, call => call == "Stop");
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The game was quit.", _controller.Message);
+        Assert.Equal(0, _time.ActiveTimers);
         ClearedOnce();
     }
 
@@ -239,6 +281,7 @@ public sealed class DockLaunchTests : IDisposable
         _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0, LeftBehind: 1));
 
         Assert.Equal(GameSessionController.LeftBehindNotice, _controller.Notice);
+        _dispatcher.RunPending();
         Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
     }
 
@@ -706,7 +749,7 @@ public sealed class DockLaunchTests : IDisposable
         _settings,
         Path.Combine(_workspace.Root, "shader-caches"),
         _dispatcher,
-        TimeProvider.System,
+        _time,
         _workspace.Log,
         _steam,
         _valveCache,

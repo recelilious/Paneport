@@ -30,6 +30,9 @@ internal sealed class DeviceGameSession : IGameSession
     // The host paces the presents since interface 1.19 (paneport/frames.h).
     private static readonly HostAbiVersion s_capAddedIn = new(1, 19);
 
+    // The host ends a session without blocking the caller since interface 1.23.
+    private static readonly HostAbiVersion s_beginStopAddedIn = new(1, 23);
+
     // The exit code of a game that the user quits, which the launch flow also names.
     private const uint TerminatedExitCode = GameSessionController.QuitExitCode;
 
@@ -100,6 +103,12 @@ internal sealed class DeviceGameSession : IGameSession
     public void Terminate(ulong process) => Call(() =>
     {
         HostSession.Terminate(process, TerminatedExitCode);
+        return true;
+    });
+
+    public void BeginStop() => Call(s_beginStopAddedIn, () =>
+    {
+        HostSession.BeginStop();
         return true;
     });
 

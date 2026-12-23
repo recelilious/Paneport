@@ -21,6 +21,8 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
 
     public string? LaunchFailure { get; set; }
 
+    public string? BeginStopFailure { get; set; }
+
     public string? StopFailure { get; set; }
 
     // What showing the game screen fails with, such as a view that cannot be made.
@@ -61,6 +63,12 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
     }
 
     public void Terminate(ulong process) => _calls.Add($"Terminate({process})");
+
+    public void BeginStop()
+    {
+        _calls.Add("BeginStop");
+        Fail(BeginStopFailure);
+    }
 
     public void Stop()
     {

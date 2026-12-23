@@ -30,6 +30,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("compile.exe", [], "How long FEX takes to compile a program: 4096 functions called in two passes, the first of which compiles them. It judges no time.", false),
         ("compile.exe", ["--copies", "8"], "The same for a program eight times as large, 18 MB of code, which fills FEX's code buffer.", false),
         ("compile.exe", ["--copies", "2", "--threads", "80"], "The same with 80 threads that start on the way and then wait, and how many addresses a thread takes.", false),
+        ("aligned.exe", [], "Memory at aligned addresses beside small gaps, which must never lie over other memory.", false),
         ("computer_name.exe", ["PANEPORT"], "The computer's name from Windows' calls and from the environment.", false),
         ("seh.exe", [], "Structured exception handling, with vectored handlers.", false),
         ("shared_data.exe", [], "The shared user data at its fixed address, 0x7ffe0000.", false),

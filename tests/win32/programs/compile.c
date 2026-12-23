@@ -38,10 +38,11 @@
 
 // The addresses that one thread may take. An idle one takes about 53 MiB: a stack of 1 MiB from
 // Windows, and from FEX a stack of its own, a stack of return addresses, a lookup cache of 16 MiB
-// and a heap of 32 MiB. The buffers in which it compiled add some tens of MiB until another thread
-// takes them over. FEX's second lookup cache, which is off by default, adds 256 MiB, and a heap
-// that reserves as much as FEX's allocator does by itself adds 1 GiB.
-#define PP_COMPILE_THREAD_ADDRESSES ((uint64_t)128U * 1024U * 1024U)
+// and a heap of 32 MiB. The buffers in which it compiled add up to 27 MiB until another thread
+// takes them over: on a Mac, 80 threads took 59 MiB each, and four of their own buffers 80 MiB. A
+// heap that is reserved twice to align it adds 32 MiB, one that reserves as much as FEX's allocator
+// does by itself 1 GiB, and FEX's second lookup cache, which is off by default, 256 MiB.
+#define PP_COMPILE_THREAD_ADDRESSES ((uint64_t)88U * 1024U * 1024U)
 #define PP_COMPILE_SECOND_CACHE ((uint64_t)256U * 1024U * 1024U)
 
 struct compile_state {
@@ -428,7 +429,7 @@ static void check_threads(struct pp_test_run *run, struct compile_threads *threa
     (void)pp_test_check(run, started, "compile: every thread starts and calls its function");
     const uint64_t second_cache = threads->second_cache ? PP_COMPILE_SECOND_CACHE : 0U;
     (void)pp_test_check(run, each <= PP_COMPILE_THREAD_ADDRESSES + second_cache,
-                        "compile: a thread takes at most 128 MiB of addresses besides the second "
+                        "compile: a thread takes at most 88 MiB of addresses besides the second "
                         "lookup cache");
     (void)pp_test_check(run, each >= second_cache, "compile: the second lookup cache is on");
     const unsigned ended = end_threads(threads);

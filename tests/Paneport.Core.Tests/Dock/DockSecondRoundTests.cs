@@ -281,6 +281,23 @@ public sealed class DockSecondRoundTests : IDisposable
         Assert.True(Try.CanStartSecondRound);
     }
 
+    [Fact]
+    public async Task ALinkInThePlaceOfTheNoteIsNoneAndTheNextPassReplacesItAlone()
+    {
+        var elsewhere = Path.Combine(_phone.Root, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        await File.WriteAllTextAsync(Path.Combine(elsewhere, "game.sav"), "a player's own", Token);
+        Directory.CreateDirectory(Path.GetDirectoryName(_phone.PassFile)!);
+        Assert.True(LinkSupport.TryCreateFolderLink(_phone.PassFile, elsewhere));
+        _phone.Launch();
+        AssertNotOffered(First + " The note that it passed cannot be read.");
+
+        await _phone.PassFirstRoundAsync(Token);
+
+        Assert.True(Try.CanStartSecondRound);
+        Assert.True(File.Exists(Path.Combine(elsewhere, "game.sav")));
+    }
+
     // The note holds what the round needs to know, and nothing else.
     [Fact]
     public async Task TheNoteHoldsTheValuesOfTheCandidateAlone()
@@ -488,6 +505,43 @@ public sealed class DockSecondRoundTests : IDisposable
         AssertNothingIsLeft();
     }
 
+    // The record says so, and no round begins over what is left.
+    [Fact]
+    public async Task ADeletionThatFailsIsSaidAndHoldsTheNextRoundBack()
+    {
+        await _phone.PassFirstRoundAsync(Token);
+        IDisposable? hold = null;
+        _phone.Session.DuringLaunch = () =>
+        {
+            _phone.Write("held/file.txt");
+            hold = Hold(Path.Combine(_phone.ClientFolder, "held"));
+            _phone.End(81, Report("dockhost_second_round"));
+        };
+        try
+        {
+            await FinishAsync(Try.StartSecondRoundAsync);
+
+            Assert.StartsWith(Done, Try.Status, StringComparison.Ordinal);
+            Assert.Matches(@"\nWindows files of the round: not all deleted \([A-Za-z]+\)\. The next launch of Paneport tries again\.\n\z", Try.Record);
+
+            _phone.Launch();
+            await FinishAsync(Try.StartSecondRoundAsync);
+
+            Assert.Matches(@"\AThe files that an earlier round 2 left could not be deleted \([A-Za-z]+\)\.\z", Try.Status);
+            Assert.Empty(_phone.Session.Calls);
+        }
+        finally
+        {
+            hold?.Dispose();
+        }
+
+        _phone.Launch();
+        _phone.Session.DuringLaunch = () => _phone.End(81, Report("dockhost_second_round"));
+        await FinishAsync(Try.StartSecondRoundAsync);
+        Assert.StartsWith(Done, Try.Status, StringComparison.Ordinal);
+        AssertNothingIsLeft();
+    }
+
     [Theory]
     [InlineData("unpacking")]
     [InlineData("fault")]
@@ -655,6 +709,18 @@ public sealed class DockSecondRoundTests : IDisposable
     private static IEnumerable<string> Names(string folder) =>
         Directory.EnumerateFileSystemEntries(folder).Select(path => Path.GetFileName(path)!);
 
+    // Keeps what lies in a folder from being deleted: Windows by an open file, the others by the folder's mode.
+    private static IDisposable Hold(string folder)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return new FileStream(Directory.EnumerateFiles(folder).First(), FileMode.Open, FileAccess.Read, FileShare.None);
+        }
+
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        return new Release(folder);
+    }
+
     private Task FinishAsync(Func<Task> start) => _phone.FinishAsync(start, Token);
 
     private Task SaveSignInAsync() => _phone.SignIns.WriteAsync(new SavedSignIn("made-up", new Secret("made-up-token")), Token);
@@ -681,4 +747,15 @@ public sealed class DockSecondRoundTests : IDisposable
     private void AssertNothingIsLeft() => Assert.DoesNotContain(
         Directory.EnumerateFileSystemEntries(_phone.Root, "*", SearchOption.AllDirectories),
         path => path.Contains(DockRoundPrefix.Name, StringComparison.Ordinal));
+
+    private sealed class Release(string folder) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+    }
 }

@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--try", "--client", "C:\\paneport-tests\\client", "--library", "stub", "--build", "1700000001"], "modes": ["single"], "timeout_seconds": 120, "exit_code": 64, "expected": "dockhost_try_with_build.txt"}

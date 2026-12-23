@@ -45,10 +45,13 @@ enum dock_exit {
     DOCK_EXIT_LICENSE_TIMEOUT = 79,
     // The CEG preparation took too long.
     DOCK_EXIT_PREPARE_TIMEOUT = 80,
-    // Only in the device test build (try.h): the harmless first round went through.
+    // Only in the device test build (try.h): the round went through.
     DOCK_EXIT_TRY_DONE = 81,
-    // Only in the device test build: getting or shutting down a client object did not end in time.
+    // Only in the device test build: a call of the round did not end in time.
     DOCK_EXIT_TRY_TIMEOUT = 82,
+    // Only in the device test build: an answer that is not the one of the interface record ended
+    // the second round (second_round.h).
+    DOCK_EXIT_TRY_ANSWER = 83,
 };
 
 #endif

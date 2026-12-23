@@ -890,6 +890,90 @@ void pp_input_drain_move(size_t index, pp_input_event_t *event) {
     };
 }
 
+// --- The text ------------------------------------------------------------------------------
+//
+// The steps of the case "input_text": one character each, as Paneport types the text of the phone's
+// keyboard (docs/design/input.md section 7.1), with Shift down before the key and up after it. The
+// text is every printable ASCII character in order, then Tab, Backspace and Return. The program
+// runs with --no-raw, so a step makes the messages of its keys and the WM_CHAR alone. The keys go
+// down and up in one batch, as above; the app's own spacing is tested in Paneport.Core.Tests, which
+// also reads the rows below and holds their usages to the app's table, so a row keeps its form: the
+// usage, the virtual key, the scan code and the character.
+
+#define TYPE_STEP(usage, vk, scan, character)                                                      \
+    {                                                                                              \
+        .name = "character " character, .kind = PP_INPUT_STEP_DEVICE, .events = {KEY_TAP(usage)},  \
+        .lines = {KEY_DOWN_LINE(vk, scan), "input: char " character, KEY_UP_LINE(vk, scan)}        \
+    }
+#define TYPE_SHIFTED_STEP(usage, vk, scan, character)                                              \
+    {                                                                                              \
+        .name = "character " character, .kind = PP_INPUT_STEP_DEVICE,                              \
+        .events = {KEY_DOWN(USAGE_LEFT_SHIFT), KEY_TAP(usage), KEY_UP(USAGE_LEFT_SHIFT)},          \
+        .lines = {KEY_DOWN_LINE("10", "02a"), KEY_DOWN_LINE(vk, scan), "input: char " character,   \
+                  KEY_UP_LINE(vk, scan), KEY_UP_LINE("10", "02a")}                                 \
+    }
+
+static const pp_input_step_t k_text[] = {
+    TYPE_STEP(0x2c, "20", "039", "0020"),         TYPE_SHIFTED_STEP(0x1e, "31", "002", "0021"),
+    TYPE_SHIFTED_STEP(0x34, "de", "028", "0022"), TYPE_SHIFTED_STEP(0x20, "33", "004", "0023"),
+    TYPE_SHIFTED_STEP(0x21, "34", "005", "0024"), TYPE_SHIFTED_STEP(0x22, "35", "006", "0025"),
+    TYPE_SHIFTED_STEP(0x24, "37", "008", "0026"), TYPE_STEP(0x34, "de", "028", "0027"),
+    TYPE_SHIFTED_STEP(0x26, "39", "00a", "0028"), TYPE_SHIFTED_STEP(0x27, "30", "00b", "0029"),
+    TYPE_SHIFTED_STEP(0x25, "38", "009", "002a"), TYPE_SHIFTED_STEP(0x2e, "bb", "00d", "002b"),
+    TYPE_STEP(0x36, "bc", "033", "002c"),         TYPE_STEP(0x2d, "bd", "00c", "002d"),
+    TYPE_STEP(0x37, "be", "034", "002e"),         TYPE_STEP(0x38, "bf", "035", "002f"),
+    TYPE_STEP(0x27, "30", "00b", "0030"),         TYPE_STEP(0x1e, "31", "002", "0031"),
+    TYPE_STEP(0x1f, "32", "003", "0032"),         TYPE_STEP(0x20, "33", "004", "0033"),
+    TYPE_STEP(0x21, "34", "005", "0034"),         TYPE_STEP(0x22, "35", "006", "0035"),
+    TYPE_STEP(0x23, "36", "007", "0036"),         TYPE_STEP(0x24, "37", "008", "0037"),
+    TYPE_STEP(0x25, "38", "009", "0038"),         TYPE_STEP(0x26, "39", "00a", "0039"),
+    TYPE_SHIFTED_STEP(0x33, "ba", "027", "003a"), TYPE_STEP(0x33, "ba", "027", "003b"),
+    TYPE_SHIFTED_STEP(0x36, "bc", "033", "003c"), TYPE_STEP(0x2e, "bb", "00d", "003d"),
+    TYPE_SHIFTED_STEP(0x37, "be", "034", "003e"), TYPE_SHIFTED_STEP(0x38, "bf", "035", "003f"),
+    TYPE_SHIFTED_STEP(0x1f, "32", "003", "0040"), TYPE_SHIFTED_STEP(0x04, "41", "01e", "0041"),
+    TYPE_SHIFTED_STEP(0x05, "42", "030", "0042"), TYPE_SHIFTED_STEP(0x06, "43", "02e", "0043"),
+    TYPE_SHIFTED_STEP(0x07, "44", "020", "0044"), TYPE_SHIFTED_STEP(0x08, "45", "012", "0045"),
+    TYPE_SHIFTED_STEP(0x09, "46", "021", "0046"), TYPE_SHIFTED_STEP(0x0a, "47", "022", "0047"),
+    TYPE_SHIFTED_STEP(0x0b, "48", "023", "0048"), TYPE_SHIFTED_STEP(0x0c, "49", "017", "0049"),
+    TYPE_SHIFTED_STEP(0x0d, "4a", "024", "004a"), TYPE_SHIFTED_STEP(0x0e, "4b", "025", "004b"),
+    TYPE_SHIFTED_STEP(0x0f, "4c", "026", "004c"), TYPE_SHIFTED_STEP(0x10, "4d", "032", "004d"),
+    TYPE_SHIFTED_STEP(0x11, "4e", "031", "004e"), TYPE_SHIFTED_STEP(0x12, "4f", "018", "004f"),
+    TYPE_SHIFTED_STEP(0x13, "50", "019", "0050"), TYPE_SHIFTED_STEP(0x14, "51", "010", "0051"),
+    TYPE_SHIFTED_STEP(0x15, "52", "013", "0052"), TYPE_SHIFTED_STEP(0x16, "53", "01f", "0053"),
+    TYPE_SHIFTED_STEP(0x17, "54", "014", "0054"), TYPE_SHIFTED_STEP(0x18, "55", "016", "0055"),
+    TYPE_SHIFTED_STEP(0x19, "56", "02f", "0056"), TYPE_SHIFTED_STEP(0x1a, "57", "011", "0057"),
+    TYPE_SHIFTED_STEP(0x1b, "58", "02d", "0058"), TYPE_SHIFTED_STEP(0x1c, "59", "015", "0059"),
+    TYPE_SHIFTED_STEP(0x1d, "5a", "02c", "005a"), TYPE_STEP(0x2f, "db", "01a", "005b"),
+    TYPE_STEP(0x31, "dc", "02b", "005c"),         TYPE_STEP(0x30, "dd", "01b", "005d"),
+    TYPE_SHIFTED_STEP(0x23, "36", "007", "005e"), TYPE_SHIFTED_STEP(0x2d, "bd", "00c", "005f"),
+    TYPE_STEP(0x35, "c0", "029", "0060"),         TYPE_STEP(0x04, "41", "01e", "0061"),
+    TYPE_STEP(0x05, "42", "030", "0062"),         TYPE_STEP(0x06, "43", "02e", "0063"),
+    TYPE_STEP(0x07, "44", "020", "0064"),         TYPE_STEP(0x08, "45", "012", "0065"),
+    TYPE_STEP(0x09, "46", "021", "0066"),         TYPE_STEP(0x0a, "47", "022", "0067"),
+    TYPE_STEP(0x0b, "48", "023", "0068"),         TYPE_STEP(0x0c, "49", "017", "0069"),
+    TYPE_STEP(0x0d, "4a", "024", "006a"),         TYPE_STEP(0x0e, "4b", "025", "006b"),
+    TYPE_STEP(0x0f, "4c", "026", "006c"),         TYPE_STEP(0x10, "4d", "032", "006d"),
+    TYPE_STEP(0x11, "4e", "031", "006e"),         TYPE_STEP(0x12, "4f", "018", "006f"),
+    TYPE_STEP(0x13, "50", "019", "0070"),         TYPE_STEP(0x14, "51", "010", "0071"),
+    TYPE_STEP(0x15, "52", "013", "0072"),         TYPE_STEP(0x16, "53", "01f", "0073"),
+    TYPE_STEP(0x17, "54", "014", "0074"),         TYPE_STEP(0x18, "55", "016", "0075"),
+    TYPE_STEP(0x19, "56", "02f", "0076"),         TYPE_STEP(0x1a, "57", "011", "0077"),
+    TYPE_STEP(0x1b, "58", "02d", "0078"),         TYPE_STEP(0x1c, "59", "015", "0079"),
+    TYPE_STEP(0x1d, "5a", "02c", "007a"),         TYPE_SHIFTED_STEP(0x2f, "db", "01a", "007b"),
+    TYPE_SHIFTED_STEP(0x31, "dc", "02b", "007c"), TYPE_SHIFTED_STEP(0x30, "dd", "01b", "007d"),
+    TYPE_SHIFTED_STEP(0x35, "c0", "029", "007e"), TYPE_STEP(0x2b, "09", "00f", "0009"),
+    TYPE_STEP(0x2a, "08", "00e", "0008"),         TYPE_STEP(0x28, "0d", "01c", "000d"),
+};
+
+size_t pp_input_text_count(void) { return sizeof k_text / sizeof k_text[0]; }
+
+const pp_input_step_t *pp_input_text_step(size_t index) {
+    if (index >= pp_input_text_count()) {
+        return NULL;
+    }
+    return &k_text[index];
+}
+
 size_t pp_input_smoke_count(void) { return sizeof k_smoke / sizeof k_smoke[0]; }
 
 const pp_input_step_t *pp_input_smoke_step(size_t index) {

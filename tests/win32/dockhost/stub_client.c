@@ -16,6 +16,7 @@
 
 #include "stub_part.h"
 #include "stub_scenario.h"
+#include "stub_session.h"
 #include "test_output.h"
 
 // How many rounds of callbacks come before an answer.
@@ -271,7 +272,7 @@ int pp_stub_close(struct pp_stub *stub) {
     return answer;
 }
 
-// The mode --try. The object holds the address of the table and nothing else.
+// The modes --try and --second-round. The object holds the address of the table and nothing else.
 static uintptr_t table[PP_STUB_ENTRIES];
 static const uintptr_t *object;
 
@@ -303,6 +304,11 @@ static uint64_t end_entry(const void *self, uint64_t first, uint64_t second, uin
     struct pp_test_run run = {"stub", 0U, false};
     pp_test_line(&run, "stub: close, on the object: %s, with zeros: %s",
                  pp_test_verdict(self == (const void *)&object), pp_test_verdict(zeros));
+    if (pp_stub_session_is_open()) {
+        // A client whose pipe is open does not end.
+        say("the pipe is open");
+        return pp_stub_scenario_is(&scenario, "close_open_yes") ? noise + 1U : noise;
+    }
     if (pp_stub_scenario_is(&scenario, "close_blocks")) {
         block();
     }
@@ -324,10 +330,22 @@ static uint64_t end_entry(const void *self, uint64_t first, uint64_t second, uin
 }
 
 #ifndef PP_STUB_INCOMPLETE
-void pp_stub_message_done(void) { say("a function that is only looked for is called"); }
+void pp_stub_message_done(uint64_t pipe, uint64_t second, uint64_t third, uint64_t fourth) {
+    if (pp_stub_session_is_open()) {
+        pp_stub_session_message_done(pipe, second, third, fourth);
+        return;
+    }
+    say("a function that is only looked for is called");
+}
 #endif
 
-void pp_stub_message(void) { say("a function that is only looked for is called"); }
+uint64_t pp_stub_message(uint64_t pipe, void *block, uint64_t third, uint64_t fourth) {
+    if (pp_stub_session_is_open()) {
+        return pp_stub_session_message(pipe, block, third, fourth);
+    }
+    say("a function that is only looked for is called");
+    return 0U;
+}
 
 // Gives the object that the scenario wants. Its table lies inside this library, but in one.
 static void *make_object(const struct pp_stub_scenario *scenario) {
@@ -339,6 +357,7 @@ static void *make_object(const struct pp_stub_scenario *scenario) {
     for (size_t entry = 0; entry < PP_STUB_ENTRIES; entry++) {
         table[entry] = (uintptr_t)other_entry;
     }
+    pp_stub_session_fill(table, (const void *)&object);
     table[PP_STUB_END_ENTRY] = (uintptr_t)end_entry;
     object = table;
     if (pp_stub_scenario_is(scenario, "object_unreadable")) {
@@ -359,6 +378,12 @@ static void *make_object(const struct pp_stub_scenario *scenario) {
         table[PP_STUB_END_ENTRY / 2] = start - 1U;
     } else if (pp_stub_scenario_is(scenario, "entry_last_elsewhere")) {
         table[PP_STUB_END_ENTRY] = start + headers->OptionalHeader.SizeOfImage;
+    }
+    // This library's data in the middle of the table, and behind a table that is one entry shorter.
+    if (pp_stub_scenario_is(scenario, "entry_in_data")) {
+        table[PP_STUB_END_ENTRY / 2] = (uintptr_t)&object;
+    } else if (pp_stub_scenario_is(scenario, "table_short")) {
+        table[PP_STUB_END_ENTRY] = (uintptr_t)table;
     }
     return (void *)&object;
 }

@@ -127,7 +127,7 @@ if(PANEPORT_TESTS)
         odd_sized_record_kept)
     paneport_harness_test(test_input_script CASES
         script_is_well_formed pads_follow_the_program lines_match_expected_output
-        loss_drops_the_releases loss_needs_a_full_queue
+        text_is_well_formed loss_drops_the_releases loss_needs_a_full_queue
         smoke_is_well_formed smoke_follows_the_program smoke_matches_expected_output
         smoke_case_matches_script
         drain_follows_the_program drain_matches_expected_output drain_case_matches_script

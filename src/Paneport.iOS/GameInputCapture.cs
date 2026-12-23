@@ -43,6 +43,9 @@ internal sealed class GameInputCapture
     // Raised when the first mouse connects or the last one goes, on the main thread.
     public event EventHandler? MouseConnectionChanged;
 
+    // Raised while the capture is on, when a keyboard connects or the last one goes, on the main thread.
+    public event EventHandler? KeyboardConnectionChanged;
+
     public bool IsEnabled => _leases > 0;
 
     public int ControllerCount => _pads.Count;
@@ -52,6 +55,9 @@ internal sealed class GameInputCapture
     public int MouseCount => _mice.Count;
 
     public bool HasMouse => _mice.Count > 0;
+
+    // The name of the controller in a player slot as iOS gives it, or null.
+    public string? NameOf(int slot) => _router.ControllerAt(slot) is Pad pad ? pad.Controller.VendorName : null;
 
     // Asks GameController for what Enable would ask for on the main thread, and throws the answers away.
     // GameController probably gets the first answers from the system's controller service (not shown by a
@@ -429,11 +435,17 @@ internal sealed class GameInputCapture
             return;
         }
 
+        var hadKeyboard = HasKeyboard;
         DetachKeyboard();
         if (input is not null)
         {
             input.KeyChangedHandler = _keyHandler;
             _keyboard = input;
+        }
+
+        if (hadKeyboard != HasKeyboard)
+        {
+            KeyboardConnectionChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 

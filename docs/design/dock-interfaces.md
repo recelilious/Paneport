@@ -547,7 +547,7 @@ U10 and U11 lie above all of these. Nothing supports them before T7, whose own a
 
 | Step | What the test build does | What passes | What refutes |
 |---|---|---|---|
-| T4 | C2, C10 and C11. Then C1 with the pipe still open, before any other interface is asked for. Then C3 to C7, a few rounds of the loop, H4, H5, U3 to U5, U15, U16, U20 to U22, A2 and A3. At the end C12, C13 and C1 again. R1 and R2 | Every known answer comes. U3 says no, U4 gives 0 or 1, U15 says no, U16 gives 0. An empty text from U20 is no verdict | Any other answer. The step ends at the first one, and no token enters the process |
+| T4 | C2, C10 and C11. Then C1 with the pipe still open, before any other interface is asked for. Then C3 to C7, a few rounds of the loop, H4, H5, U3 to U5, U15, U16, U20 to U22, A2 and A3. At the end C12, C13 and C1 again. R1 and R2 | Every known answer comes. U3 says no, U4 gives 0 or 1; 2 is unexpected, is written down, and the round goes on. U15 says no, U16 gives 0. An empty text from U20 is no verdict | Any other answer. The step ends at the first one, and no token enters the process |
 | T5 | As T4, with the session's library folder of dock-host.md section 4.2: A12 off, A13, A4 with `L:\`, then A11 until it says no, A6 to A10, A14, A15. R2 | The title is the only app in the folder, its state is 4, its folder is right, no download starts, and no file of the title or of its manifest changes | The title is missing, has another state, or a file changes |
 
 Whether the client looks at library folders before anybody has signed in is not known. If it does not, T5 moves behind T6.

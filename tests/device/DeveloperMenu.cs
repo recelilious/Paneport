@@ -141,14 +141,19 @@ internal static partial class CompositionRoot
             }
         };
 
-        // One try for the life of the app, made when its page first opens.
-        var dockTry = new Lazy<DockTryViewModel>(() => new DockTryViewModel(ComposeDockTry(context, dispatcher), log));
+        // One try for the life of the app, made when its page first opens. What a second round left that did
+        // not come to its end is deleted now, whether or not somebody opens the page.
+        var secondRound = new DockRoundPrefix(context.Prefixes, Path.Combine(context.CachesFolder, "shaders"), log);
+        _ = secondRound.DeleteAsync();
+        // The device's names are asked for here, on the main thread, as for the redactor. The names of files
+        // on this page and on the next one are masked with them.
+        string[] deviceNames = [UIDevice.CurrentDevice.Name, Environment.MachineName];
+        var dockTry = new Lazy<DockTryViewModel>(
+            () => new DockTryViewModel(ComposeDockTry(context, secondRound, dispatcher, redactor, deviceNames), log));
 
         // One page of the prefix's files for the life of the app: armed, it follows a session from behind
         // the game's screen. Its texts lie beside the diagnostics exports' folder, so that neither pushes
-        // the other's files out. The device's names are asked for here, on the main thread, as for the
-        // redactor.
-        string[] deviceNames = [UIDevice.CurrentDevice.Name, Environment.MachineName];
+        // the other's files out.
         var prefixFiles = new Lazy<PrefixFilesViewModel>(() => new PrefixFilesViewModel(
             services.Games?.Controller,
             new PrefixFileLister(TimeProvider.System),
@@ -217,6 +222,10 @@ internal static partial class CompositionRoot
                         "Shows what the host received of controllers, keyboard and mouse: the state of each gamepad slot, and the last 12 events with the count of dropped ones. Not yet verified on device.",
                         () => new InputViewModel(context.Input, log)),
                     new DeveloperEntry(
+                        "Input check",
+                        "Opens the main app's Input check page, which the Settings page opens too.",
+                        () => new InputCheckViewModel(services.InputCheck!, log)),
+                    new DeveloperEntry(
                         "Signal gate",
                         "Runs the signal dispatcher's stress test for four hours, or for ten minutes, and gives the verdict of L2 step 13.",
                         () => signalGate),
@@ -244,7 +253,12 @@ internal static partial class CompositionRoot
 
     // The first try of Valve's client library (docs/design/dock-host.md section 10). It shares the launch
     // flow's Dock host folder and token channel, and asks the launch flow whether a game has the session.
-    private static DockTry ComposeDockTry(DeveloperContext context, AvaloniaUiDispatcher dispatcher)
+    private static DockTry ComposeDockTry(
+        DeveloperContext context,
+        DockRoundPrefix secondRound,
+        AvaloniaUiDispatcher dispatcher,
+        PersonalDataRedactor redactor,
+        IReadOnlyList<string> deviceNames)
     {
         var services = context.Services;
         var controller = services.Games?.Controller ?? throw new InvalidOperationException("This build has no launch flow.");
@@ -271,6 +285,10 @@ internal static partial class CompositionRoot
                 HostFolder = dock.HostFolder,
                 ShaderCacheRoot = Path.Combine(context.CachesFolder, "shaders"),
                 Arguments = DockTryBuild.Arguments,
+                SecondRoundArguments = DockTryBuild.SecondRoundArguments,
+                SecondRoundPrefix = secondRound,
+                Redactor = redactor,
+                DeviceNames = deviceNames,
                 LaunchSession = controller.LaunchSession,
                 Dispatcher = dispatcher,
                 Time = TimeProvider.System,

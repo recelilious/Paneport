@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The candidate port: the first round of the interface record (docs/design/dock-interfaces.md
-// sections 6 and 14.2) as a client port, for the mode --try (try.h) alone. Every fact in it is a
+// sections 6 and 14.2) as a client port, for the modes of try.h alone. Every fact in it is a
 // candidate that no device has confirmed. It holds bind, open and close and nothing else, and
 // dock_run refuses a record whose port is not whole, so no other way leads here. The program that
 // ships does not hold it (eng/mac/build-dockhost.sh checks it).
@@ -23,7 +23,16 @@ struct dock_candidate_names {
 
 extern const struct dock_candidate_names dock_candidate_names;
 
-// - bind finds X1, X2 and X3, and reports each. X2 and X3 are never called.
+// Where bind puts the exported functions in the client's list of functions.
+enum dock_candidate_export {
+    DOCK_CANDIDATE_X1,
+    DOCK_CANDIDATE_X2,
+    DOCK_CANDIDATE_X3,
+    DOCK_CANDIDATE_EXPORTS,
+};
+
+// - bind finds X1, X2 and X3, and reports each. It calls none. The second round
+//   (second_round.h) uses bind and open too, and calls X2 and X3 itself.
 // - open asks X1 for the client object, and reports the answer and the failure code.
 // - close checks the object and calls C1 once. It is true whatever C1 answers, whose lowest byte it
 //   reports, and false when the check refuses the object, and then C1 was not called.

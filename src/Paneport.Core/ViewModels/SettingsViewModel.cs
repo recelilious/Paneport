@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.About;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
@@ -24,6 +25,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly JitFlow _jit;
     private readonly DiagnosticsSources _diagnostics;
     private readonly INavigator _navigator;
+    private readonly IInputCheckSource? _inputCheck;
     private readonly SteamLibraryServices? _steamLibrary;
     private readonly SteamFollower? _follower;
     private AppSettings _settings = AppSettings.Default;
@@ -38,6 +40,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <param name="steamLibrary">The Steam library, which the sign-in and sign-out buttons use, or null where there is none.</param>
     /// <param name="about">What the About section reads; by default a version that is not known and no notices.</param>
     /// <param name="saveExporter">Makes the exports of the Game saves section, or null where the head has none.</param>
+    /// <param name="inputCheck">What the Input check page reads, or null where the head has none.</param>
     public SettingsViewModel(
         ISettingsStore store,
         ISteamService steam,
@@ -47,7 +50,8 @@ public sealed partial class SettingsViewModel : PageViewModel
         ILog log,
         SteamLibraryServices? steamLibrary = null,
         AboutSources? about = null,
-        ISaveExporter? saveExporter = null)
+        ISaveExporter? saveExporter = null,
+        IInputCheckSource? inputCheck = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -61,6 +65,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         _diagnostics = diagnostics;
         _navigator = navigator;
         _steamLibrary = steamLibrary;
+        _inputCheck = inputCheck;
         if (steamLibrary is not null)
         {
             _follower = new SteamFollower(steamLibrary.Dispatcher, ShowSteamAccount);
@@ -107,6 +112,9 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// </summary>
     [ObservableProperty]
     public partial string? SaveError { get; private set; }
+
+    /// <summary>Gets whether the page offers the Input check page.</summary>
+    public bool OffersInputCheck => _inputCheck is not null;
 
     /// <summary>Gets whether the user is signed in to Steam, as text.</summary>
     public string SteamAccountText => _steam.SignInState == SteamSignInState.SignedIn ? "Signed in" : "Signed out";
@@ -214,6 +222,12 @@ public sealed partial class SettingsViewModel : PageViewModel
     [RelayCommand]
     private Task OpenJitSetupAsync(CancellationToken cancellationToken) =>
         _navigator.PushAsync(new JitSetupViewModel(_jit, _diagnostics.Device, _diagnostics.Memory, Log), cancellationToken);
+
+    [RelayCommand]
+    private Task OpenInputCheckAsync(CancellationToken cancellationToken) =>
+        _inputCheck is null
+            ? Task.CompletedTask
+            : _navigator.PushAsync(new InputCheckViewModel(_inputCheck, Log), cancellationToken);
 
     [RelayCommand]
     private Task SignInToSteamAsync(CancellationToken cancellationToken) =>

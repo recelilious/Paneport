@@ -1915,6 +1915,9 @@ static script_t script_of(const pp_case_t *test) {
         script.step = pp_input_drain_step;
         script.step_seconds = PP_INPUT_DRAIN_STEP_SECONDS;
         script.sequence_seconds = PP_INPUT_DRAIN_SEQUENCE_SECONDS;
+    } else if (test->input == PP_CASE_INPUT_TEXT) {
+        script.count = pp_input_text_count;
+        script.step = pp_input_text_step;
     }
     return script;
 }
@@ -2510,7 +2513,7 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
     }
     // The programs of these inputs keep their window until the harness ends them.
     return (test->input == PP_CASE_INPUT_SEQUENCE || test->input == PP_CASE_INPUT_SMOKE ||
-            test->input == PP_CASE_INPUT_DRAIN) != 0;
+            test->input == PP_CASE_INPUT_DRAIN || test->input == PP_CASE_INPUT_TEXT) != 0;
 }
 
 // What a launch from a thread of its own works with.

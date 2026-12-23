@@ -39,6 +39,11 @@ of the gamepad (docs/design/input.md section 8). The code behind moves both clea
                    Text="{Binding NoticeText}"
                    TextWrapping="Wrap"
                    IsVisible="{Binding NoticeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock x:Name="KeyboardNotice"
+                   Foreground="White"
+                   Text="{Binding KeyboardNoticeText}"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding KeyboardNoticeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         <TextBlock x:Name="HudText"
                    Classes="timeline"
                    Foreground="White"
@@ -80,6 +85,12 @@ of the gamepad (docs/design/input.md section 8). The code behind moves both clea
         <ScrollViewer>
           <StackPanel MinWidth="280" Spacing="8">
             <Button x:Name="Resume" Classes="title" Content="Resume" Command="{Binding ResumeCommand}" />
+            <!-- Second, so that it stays above the phone's keyboard, which covers the lower half. -->
+            <Button x:Name="KeyboardToggle"
+                    Classes="title"
+                    Content="{Binding KeyboardButtonText}"
+                    Command="{Binding ToggleKeyboardCommand}"
+                    IsVisible="{Binding HasKeyboard}" />
             <Button x:Name="HudToggle" Classes="title" Content="{Binding HudButtonText}" Command="{Binding ToggleHudCommand}" />
             <Button x:Name="GamepadToggle"
                     Classes="title"

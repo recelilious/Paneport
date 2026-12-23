@@ -32,6 +32,7 @@ public sealed class GameInputRouter : IGameInput
     private PadState _onScreen;
     private bool _isActive;
     private bool _isBlocked;
+    private bool _isTyping;
     private bool _showsOnScreenGamepad = true;
     private bool _menuPending;
     private bool _screenChangedPending;
@@ -71,6 +72,12 @@ public sealed class GameInputRouter : IGameInput
     /// <summary>Raised after <see cref="IsBlocked"/> changed, when the menu opened or closed.</summary>
     public event EventHandler? IsBlockedChanged;
 
+    /// <summary>
+    /// Raised after everything that the game holds was let go of: by <see cref="ReleaseAll"/>, when the
+    /// menu opened, and when no game shows any more.
+    /// </summary>
+    public event EventHandler? Released;
+
     private enum Source
     {
         None,
@@ -101,6 +108,10 @@ public sealed class GameInputRouter : IGameInput
 
             Apply(before);
             Finish();
+            if (!value)
+            {
+                Released?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 
@@ -123,7 +134,39 @@ public sealed class GameInputRouter : IGameInput
 
             UpdateAll();
             Finish();
+            if (value)
+            {
+                Released?.Invoke(this, EventArgs.Empty);
+            }
+
             IsBlockedChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets whether the phone's keyboard types (<see cref="TypeKey"/>). The keys of a hardware
+    /// keyboard are dropped meanwhile, because iOS gives them to the text view as well, and the game would
+    /// get each one twice. A change lets go of what is held, so that nothing stays pressed.
+    /// </summary>
+    public bool IsTyping
+    {
+        get => _isTyping;
+        set
+        {
+            if (value == _isTyping)
+            {
+                return;
+            }
+
+            _isTyping = value;
+            if (value)
+            {
+                ReleaseAll();
+            }
+            else
+            {
+                ReleaseKeys();
+            }
         }
     }
 
@@ -207,6 +250,11 @@ public sealed class GameInputRouter : IGameInput
         Finish();
     }
 
+    /// <summary>Finds the controller of a player slot.</summary>
+    /// <param name="slot">The slot, 0 to 3.</param>
+    /// <returns>The object that stands for it, or null when no controller has the slot.</returns>
+    public object? ControllerAt(int slot) => _slots.KeyOf(slot);
+
     /// <summary>Takes the state of the on-screen gamepad. It counts only while that gamepad is visible.</summary>
     /// <param name="state">The state.</param>
     public void UpdateOnScreen(PadState state)
@@ -222,26 +270,45 @@ public sealed class GameInputRouter : IGameInput
         Finish();
     }
 
-    /// <summary>Takes a key. A key that is already down, or a release of one that is not, is dropped.</summary>
+    /// <summary>
+    /// Takes a key of a hardware keyboard. A key that is already down, a release of one that is not, and
+    /// every key while <see cref="IsTyping"/> is true are dropped.
+    /// </summary>
     /// <param name="usage">The usage on the HID page 7, 1 to 65535.</param>
     /// <param name="down">Whether it went down.</param>
     public void Key(int usage, bool down)
     {
-        if (!Passing || usage is < 1 or > ushort.MaxValue)
+        if (!Passing || _isTyping || usage is < 1 or > ushort.MaxValue)
         {
             return;
         }
 
-        if (down)
+        SetKey(usage, down);
+        Finish();
+    }
+
+    /// <summary>
+    /// Takes a key of the phone's keyboard while <see cref="IsTyping"/> is true. Shift goes down before
+    /// the key and up after it, in one batch with it.
+    /// </summary>
+    /// <param name="key">The key.</param>
+    /// <param name="down">Whether it went down.</param>
+    public void TypeKey(UsKey key, bool down)
+    {
+        if (!Passing || !_isTyping)
         {
-            if (_heldKeys.Add(usage))
-            {
-                Emit(InputEvent.Key(usage, true));
-            }
+            return;
         }
-        else if (_heldKeys.Remove(usage))
+
+        if (down && key.Shift)
         {
-            Emit(InputEvent.Key(usage, false));
+            SetKey(UsKeyboard.LeftShift, true);
+        }
+
+        SetKey(key.Usage, down);
+        if (!down && key.Shift)
+        {
+            SetKey(UsKeyboard.LeftShift, false);
         }
 
         Finish();
@@ -354,6 +421,7 @@ public sealed class GameInputRouter : IGameInput
         }
 
         Finish();
+        Released?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Releases every key that the game holds, for a keyboard that went away.</summary>
@@ -456,6 +524,14 @@ public sealed class GameInputRouter : IGameInput
 
         _sent[slot] = target;
         Emit(target is { } state ? InputEvent.Gamepad(slot, state) : InputEvent.GamepadGone(slot));
+    }
+
+    private void SetKey(int usage, bool down)
+    {
+        if (down ? _heldKeys.Add(usage) : _heldKeys.Remove(usage))
+        {
+            Emit(InputEvent.Key(usage, down));
+        }
     }
 
     private void ReleaseHeld()

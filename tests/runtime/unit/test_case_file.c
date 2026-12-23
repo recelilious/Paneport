@@ -797,8 +797,8 @@ static void audio_member(void) {
             "runs no program");
 }
 
-// S6.1.3 and S6.1.4: the scripted input of a case needs a display, its gamepad states alone must
-// not have one, and neither goes with another check of the layer or of the sound.
+// S6.1.3 and S6.1.4: the scripted input of a case and the text need a display, the script's gamepad
+// states alone must not have one, and none goes with another check of the layer or of the sound.
 static void input_member(void) {
     pp_case_t result;
     char error[256] = "";
@@ -849,6 +849,20 @@ static void input_member(void) {
     refused(text, "does not go with");
     refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"input\": \"sequence\"}",
             "runs no program");
+
+    // The text needs the display and goes with no other check, as the whole script.
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"text\", %s" PP_TAIL_PROGRAM, display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_TEXT);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"input\": \"text\", " PP_TAIL_PROGRAM, "needs \"display\"");
+    (void)snprintf(
+        text, sizeof text,
+        "{\"program\": \"a.exe\", \"input\": \"text\", %s\"audio\": \"tone\", " PP_TAIL_PROGRAM,
+        display);
+    refused(text, "does not go with");
 
     // The smoke script goes with the display, an image, audio and a memory stub, and not with a
     // resize, or without a display or an image.
@@ -901,7 +915,7 @@ static void input_member(void) {
                    display);
     refused(text, "does not go with \"resize\"");
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
-            "must be \"sequence\", \"pads\", \"smoke\" or \"drain\"");
+            "must be \"sequence\", \"pads\", \"smoke\", \"drain\" or \"text\"");
 }
 
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.

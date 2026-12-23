@@ -25,6 +25,7 @@
 static enum dock_exit run(struct dock_token *token, int argc, wchar_t *const *argv) {
     static const struct dock_host host = {
         .take_token = dock_token_take_from_ntdll,
+        .take_session_end = dock_session_end_from_ntdll,
         .records = &dock_product_records,
         .limits = &dock_product_limits,
         .observer = NULL,

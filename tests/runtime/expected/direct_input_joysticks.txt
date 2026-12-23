@@ -1,0 +1,25 @@
+= input: ready
+= joystick 0: 045e:028e, axes 5, buttons 10, flags 37
+= input: joystick 0 found
+= input: joystick 0 x=32768 y=32767 z=32768 r=32767 u=32768 v=0 hat=65535 buttons=000
+= input: joystick 0 x=32768 y=32767 z=32768 r=32767 u=32768 v=0 hat=65535 buttons=3ff
+= input: joystick 0 x=32768 y=32767 z=32768 r=32767 u=32768 v=0 hat=65535 buttons=002
+= input: joystick 0 x=32768 y=32767 z=32768 r=32767 u=32768 v=0 hat=0 buttons=000
+= input: joystick 0 x=32768 y=32767 z=32768 r=32767 u=32768 v=0 hat=31500 buttons=000
+= input: joystick 0 x=32768 y=32767 z=65408 r=32767 u=32768 v=0 hat=65535 buttons=000
+= input: joystick 0 x=32768 y=32767 z=128 r=32767 u=32768 v=0 hat=65535 buttons=000
+= input: joystick 0 x=0 y=65535 z=32768 r=65535 u=0 v=0 hat=65535 buttons=000
+= input: joystick 0 x=65535 y=0 z=32768 r=0 u=65535 v=0 hat=65535 buttons=000
+= input: joystick 0 x=65535 y=32767 z=32768 r=32767 u=32768 v=0 hat=65535 buttons=000
+= input: joystick 0 x=32768 y=65535 z=32768 r=32767 u=32768 v=0 hat=65535 buttons=000
+= input: joystick 0 x=32768 y=32767 z=32768 r=32767 u=65535 v=0 hat=65535 buttons=000
+= input: joystick 0 x=32768 y=32767 z=32768 r=65535 u=32768 v=0 hat=65535 buttons=000
+= joystick 1: 045e:028e, axes 5, buttons 10, flags 37
+= input: joystick 1 found
+= input: joystick 1 x=32768 y=32767 z=32768 r=32767 u=32768 v=0 hat=65535 buttons=001
+= input: joystick 0 gone, code 167
+= input: joystick 0 back
+= input: joystick 0 x=32768 y=32767 z=32768 r=32767 u=32768 v=0 hat=65535 buttons=004
+= input: joystick 1 gone, code 167
+= input: joystick 0 gone, code 167
+= result: pass

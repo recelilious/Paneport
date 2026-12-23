@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <math.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -175,6 +176,10 @@
 #define PP_CHILD_IMAGE_SECONDS 10
 #define PP_CHILD_IMAGE_STEP_NANOSECONDS 20000000L
 
+// How far the place of the box of small_window.exe may be from the wanted one, as a share of the
+// layer: about two pixels of a layer that is 1024 pixels wide.
+#define PP_CHILD_BOX_TOLERANCE 0.002
+
 // The step between two counts of the presents while they settle, in nanoseconds: 50 ms.
 #define PP_CHILD_SETTLE_NANOSECONDS 50000000L
 
@@ -290,9 +295,10 @@ typedef struct child_t {
     // Whether the runtime said that an audio output did not start.
     bool output_failed_seen;
     // The program's lines for a case with input, kept from the start of the session, and
-    // whether the case wants them (set before the callbacks, never changed). The case "smoke" wants
-    // only the lines that start with PP_INPUT_TRANSCRIPT_PREFIX, since its program prints other
-    // lines before the ready line and after the last step.
+    // whether the case wants them (set before the callbacks, never changed). The case "smoke" and
+    // those of Windows.Gaming.Input and DirectInput want only the lines that start with
+    // PP_INPUT_TRANSCRIPT_PREFIX, since their programs print other lines before the ready line and
+    // after the last step.
     bool input_wanted;
     bool input_transcript_only;
     pp_input_log_t input_log;
@@ -1655,14 +1661,14 @@ static void end_capped_program(run_t *run, uint64_t process) {
 }
 
 // The first point of the last image whose color is not within 2 of the case's, as the name of the
-// point, or NULL when all five are. A case's image says one color for the center and one for the
+// point, or NULL when all are. A case's image says one color for the center and one for the
 // four corners.
 static const char *image_mismatch(const pp_layer_image_t *image, const pp_case_image_t *wanted,
                                   size_t *index, const unsigned **expected) {
-    static const char *const k_names[PP_LAYER_POINTS] = {
+    static const char *const k_names[PP_LAYER_IMAGE_POINTS] = {
         "center", "corner 1", "corner 2", "corner 3", "corner 4",
     };
-    for (size_t point = 0U; point < PP_LAYER_POINTS; point++) {
+    for (size_t point = 0U; point < PP_LAYER_IMAGE_POINTS; point++) {
         const unsigned *color = point == 0U ? wanted->center : wanted->corners;
         const pp_layer_color_t *read = &image->colors[point];
         if (abs((int)read->red - (int)color[0]) > 2 || abs((int)read->green - (int)color[1]) > 2 ||
@@ -1910,6 +1916,24 @@ static script_t script_of(const pp_case_t *test) {
     if (test->input == PP_CASE_INPUT_SMOKE) {
         script.count = pp_input_smoke_count;
         script.step = pp_input_smoke_step;
+    } else if (test->input == PP_CASE_INPUT_GAMING) {
+        script.count = pp_input_gaming_count;
+        script.step = pp_input_gaming_step;
+    } else if (test->input == PP_CASE_INPUT_DIRECT) {
+        script.count = pp_input_direct_count;
+        script.step = pp_input_direct_step;
+        script.step_seconds = PP_INPUT_DIRECT_STEP_SECONDS;
+        script.sequence_seconds = PP_INPUT_DIRECT_SEQUENCE_SECONDS;
+    } else if (test->input == PP_CASE_INPUT_ONE_PAD) {
+        script.count = pp_input_one_pad_count;
+        script.step = pp_input_one_pad_step;
+        script.step_seconds = PP_INPUT_DIRECT_STEP_SECONDS;
+        script.sequence_seconds = PP_INPUT_DIRECT_SEQUENCE_SECONDS;
+    } else if (test->input == PP_CASE_INPUT_JOYSTICKS) {
+        script.count = pp_input_joysticks_count;
+        script.step = pp_input_joysticks_step;
+        script.step_seconds = PP_INPUT_DIRECT_STEP_SECONDS;
+        script.sequence_seconds = PP_INPUT_DIRECT_SEQUENCE_SECONDS;
     } else if (test->input == PP_CASE_INPUT_DRAIN) {
         script.count = pp_input_drain_count;
         script.step = pp_input_drain_step;
@@ -1918,13 +1942,38 @@ static script_t script_of(const pp_case_t *test) {
     } else if (test->input == PP_CASE_INPUT_TEXT) {
         script.count = pp_input_text_count;
         script.step = pp_input_text_step;
+    } else if (test->input == PP_CASE_INPUT_WINDOW) {
+        script.count = pp_input_window_count;
+        script.step = pp_input_window_step;
     }
     return script;
+}
+
+// Whether the program of the case prints other lines than those of its script.
+static bool is_transcript_only(pp_case_input_t input) {
+    switch (input) {
+    case PP_CASE_INPUT_SMOKE:
+    case PP_CASE_INPUT_GAMING:
+    case PP_CASE_INPUT_DIRECT:
+    case PP_CASE_INPUT_ONE_PAD:
+    case PP_CASE_INPUT_JOYSTICKS:
+        return true;
+    case PP_CASE_INPUT_NONE:
+    case PP_CASE_INPUT_SEQUENCE:
+    case PP_CASE_INPUT_PADS:
+    case PP_CASE_INPUT_DRAIN:
+    case PP_CASE_INPUT_TEXT:
+    case PP_CASE_INPUT_WINDOW:
+        break;
+    }
+    return false;
 }
 
 // How far a script has come.
 typedef struct playing_t {
     run_t *run;
+    // The layer for the steps that say what it shows, or NULL.
+    pp_layer_host_t *layer;
     script_t script;
     // The number of the program's next line in the log, whose first line is the ready line.
     size_t next_line;
@@ -1935,6 +1984,111 @@ typedef struct playing_t {
     pp_input_latency_t pads;
     pp_input_latency_t devices;
 } playing_t;
+
+// The color that a letter of a step's picture means (pp_input_picture_t).
+static const uint8_t *picture_color(const pp_input_picture_t *picture, char letter) {
+    static const uint8_t k_black[3] = {0U, 0U, 0U};
+    if (letter == 'i') {
+        return picture->inside;
+    }
+    return letter == 'b' ? pp_input_window_border : k_black;
+}
+
+// Whether the last image is a step's picture, and otherwise what differs.
+static bool shows_picture(const pp_input_picture_t *picture, uint32_t width, uint32_t height,
+                          const pp_layer_image_t *image, char *message, size_t size) {
+    static const char *const k_names[PP_LAYER_POINTS] = {
+        "center",
+        "top left corner",
+        "top right corner",
+        "bottom left corner",
+        "bottom right corner",
+        "left edge",
+        "right edge",
+        "top edge",
+        "bottom edge",
+    };
+    if (image->count == 0U || image->width != width || image->height != height) {
+        (void)snprintf(message, size, "the image has %ux%u pixels, not %ux%u", image->width,
+                       image->height, width, height);
+        return false;
+    }
+    for (size_t point = 0U; point < PP_LAYER_POINTS; point++) {
+        const uint8_t *color = picture_color(picture, picture->points[point]);
+        const pp_layer_color_t *read = &image->colors[point];
+        if (!near(read->red, color[0]) || !near(read->green, color[1]) ||
+            !near(read->blue, color[2])) {
+            (void)snprintf(message, size, "the image's %s is %u %u %u, not %u %u %u",
+                           k_names[point], read->red, read->green, read->blue, color[0], color[1],
+                           color[2]);
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether the layer of the windows above the swapchain's is as the step wants it, and otherwise
+// what differs.
+static bool shows_box(const double *place, const pp_layer_box_t *box, char *message, size_t size) {
+    const bool wanted = place != NULL;
+    if (box->shown != wanted) {
+        (void)snprintf(message, size, wanted ? "the box is not shown" : "the box is still shown");
+        return false;
+    }
+    if (!wanted) {
+        return true;
+    }
+    if (fabs(box->left - place[0]) > PP_CHILD_BOX_TOLERANCE ||
+        fabs(box->top - place[1]) > PP_CHILD_BOX_TOLERANCE ||
+        fabs(box->width - place[2]) > PP_CHILD_BOX_TOLERANCE ||
+        fabs(box->height - place[3]) > PP_CHILD_BOX_TOLERANCE) {
+        (void)snprintf(message, size,
+                       "the box is at %.4f, %.4f with %.4f by %.4f of the layer, not at %.4f, "
+                       "%.4f with %.4f by %.4f",
+                       box->left, box->top, box->width, box->height, place[0], place[1], place[2],
+                       place[3]);
+        return false;
+    }
+    const uint8_t *color = pp_input_window_box;
+    if (!near(box->center.red, color[0]) || !near(box->center.green, color[1]) ||
+        !near(box->center.blue, color[2])) {
+        (void)snprintf(message, size, "the box is %u %u %u, not %u %u %u", box->center.red,
+                       box->center.green, box->center.blue, color[0], color[1], color[2]);
+        return false;
+    }
+    return true;
+}
+
+// Reads the layer until it shows the step's picture, for up to PP_CHILD_IMAGE_SECONDS, and fails
+// the run with what it shows instead.
+static void check_picture(run_t *run, pp_layer_host_t *layer, const pp_input_step_t *step) {
+    const pp_input_picture_t *picture = step->picture;
+    if (picture == NULL || layer == NULL) {
+        return;
+    }
+    const bool named = run->test->drawable_width != 0U;
+    const uint32_t width = named ? run->test->drawable_width : picture->width;
+    const uint32_t height = named ? run->test->drawable_height : picture->height;
+    struct timespec deadline;
+    (void)clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += PP_CHILD_IMAGE_SECONDS;
+    char message[PP_RESULT_TEXT_SIZE] = "";
+    for (;;) {
+        pp_layer_image_t image;
+        pp_layer_box_t box;
+        pp_layer_host_read(layer, &image);
+        pp_layer_host_read_box(layer, &box);
+        if (shows_picture(picture, width, height, &image, message, sizeof message) &&
+            shows_box(picture->box, &box, message, sizeof message)) {
+            return;
+        }
+        if (past(&deadline) || input_cancelled(run)) {
+            break;
+        }
+        run_main_loop(run, PP_CHILD_IMAGE_STEP_NANOSECONDS);
+    }
+    fail(run, "step \"%s\": %s", step->name, message);
+}
 
 // Submits a batch for pp_input_play_loss, whose context is the run. A status other than PP_OK fails
 // the run here, where it has a name.
@@ -2017,9 +2171,9 @@ static pp_input_wait_t wait_for_step(playing_t *playing, const pp_input_step_t *
                              message_size);
 }
 
-// Submits a step and waits for its lines. A step whose lines are wrong fails the case, and the
-// script goes on from what the program has printed, so that one run names every wrong step. Returns
-// false when it cannot go on.
+// Submits a step and waits for its lines, after which the layer must show the picture of a step
+// that has one. A step whose lines are wrong fails the case, and the script goes on from what the
+// program has printed, so that one run names every wrong step. Returns false when it cannot go on.
 static bool play_step(playing_t *playing, size_t index) {
     run_t *run = playing->run;
     const pp_input_step_t *step = playing->script.step(index);
@@ -2039,6 +2193,7 @@ static bool play_step(playing_t *playing, size_t index) {
         }
         playing->next_line = show_input_lines(run, playing->next_line);
     }
+    check_picture(run, playing->layer, step);
     const uint64_t delay = first > sent ? first - sent : 0U;
     if (step->kind == PP_INPUT_STEP_PAD) {
         pp_input_latency_add(&playing->pads, delay);
@@ -2065,12 +2220,17 @@ static bool wait_until_ready(run_t *run) {
 // "ready", then submits each step and waits for its lines before the next (S6.1.3, S6.1.4), within
 // the time that the script has. The delay from each lockstep submit to the program's first line is
 // summarized on the error output and judges nothing.
-static void play_script(run_t *run) {
+static void play_script(run_t *run, pp_layer_host_t *layer) {
     if (!wait_until_ready(run)) {
         return;
     }
     const uint64_t start = pp_input_now_nanoseconds();
-    playing_t playing = {.run = run, .script = script_of(run->test), .next_line = 1U};
+    playing_t playing = {
+        .run = run,
+        .layer = layer,
+        .script = script_of(run->test),
+        .next_line = 1U,
+    };
     const bool pads_only = run->test->input == PP_CASE_INPUT_PADS;
     const uint64_t limit = (uint64_t)playing.script.sequence_seconds * UINT64_C(1000000000);
     const size_t count = playing.script.count();
@@ -2101,8 +2261,8 @@ static void play_script(run_t *run) {
 
 // Plays the script and then ends the program by making its file, also after a step that could not
 // go on, so that a failed case does not wait for the program's own time to pass.
-static void play_input(run_t *run) {
-    play_script(run);
+static void play_input(run_t *run, pp_layer_host_t *layer) {
+    play_script(run, layer);
     make_mark(run, PP_INPUT_DONE_FILE);
 }
 
@@ -2112,7 +2272,7 @@ static void play_input(run_t *run) {
 // ends the program's loop, and the program then keeps its last frame for the image.
 static void accompany_program(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     if (run->test->input != PP_CASE_INPUT_NONE) {
-        play_input(run);
+        play_input(run, layer);
         if (run->test->input == PP_CASE_INPUT_SMOKE && run->test->has_image) {
             check_held_image(run, layer);
         }
@@ -2513,7 +2673,8 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
     }
     // The programs of these inputs keep their window until the harness ends them.
     return (test->input == PP_CASE_INPUT_SEQUENCE || test->input == PP_CASE_INPUT_SMOKE ||
-            test->input == PP_CASE_INPUT_DRAIN || test->input == PP_CASE_INPUT_TEXT) != 0;
+            test->input == PP_CASE_INPUT_DRAIN || test->input == PP_CASE_INPUT_TEXT ||
+            test->input == PP_CASE_INPUT_WINDOW) != 0;
 }
 
 // What a launch from a thread of its own works with.
@@ -2740,6 +2901,7 @@ static pp_status_t launch_case(run_t *run, const char *arguments) {
         .program = program,
         .arguments = arguments,
         .working_folder = run->test->working_folder,
+        .kind = run->test->dock_host ? (uint32_t)PP_PROGRAM_DOCK_HOST : (uint32_t)PP_PROGRAM_TITLE,
     };
     pp_status_t wanted = PP_OK;
     if (run->test->launch_refused == PP_CASE_REFUSED_LAUNCH) {
@@ -3252,7 +3414,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         } else {
             child.stop_line = test.stop_at;
             child.input_wanted = test.input != PP_CASE_INPUT_NONE;
-            child.input_transcript_only = test.input == PP_CASE_INPUT_SMOKE;
+            child.input_transcript_only = is_transcript_only(test.input);
             if (pp_input_log_init(&child.input_log)) {
                 run_case(&run);
                 pp_input_log_destroy(&child.input_log);

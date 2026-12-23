@@ -830,6 +830,43 @@ static void input_member(void) {
     refused(text, "does not go with \"display\"");
     refused("{\"program\": \"a.exe\", \"input\": \"pads\", \"audio\": \"tone\", " PP_TAIL_PROGRAM,
             "does not go with");
+    // The gamepad states for Windows.Gaming.Input go by the same rules.
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"input\": \"gaming_input\", " PP_TAIL_PROGRAM,
+                   &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_GAMING);
+    PP_CHECK(!result.has_display);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"gaming_input\", %s" PP_TAIL_PROGRAM,
+                   display);
+    refused(text, "does not go with \"display\"");
+    refused("{\"program\": \"a.exe\", \"input\": \"gaming_input\", \"audio\": "
+            "\"tone\", " PP_TAIL_PROGRAM,
+            "does not go with");
+    // So do those for DirectInput.
+    static const struct {
+        const char *name;
+        pp_case_input_t input;
+    } direct[] = {
+        {"direct_input", PP_CASE_INPUT_DIRECT},
+        {"one_pad", PP_CASE_INPUT_ONE_PAD},
+        {"joysticks", PP_CASE_INPUT_JOYSTICKS},
+    };
+    for (size_t index = 0U; index < sizeof direct / sizeof direct[0]; index++) {
+        (void)snprintf(text, sizeof text,
+                       "{\"program\": \"a.exe\", \"input\": \"%s\", " PP_TAIL_PROGRAM,
+                       direct[index].name);
+        PP_CHECK(parse(text, &result, error, sizeof error));
+        PP_CHECK(result.input == direct[index].input);
+        PP_CHECK(!result.has_display);
+        PP_CHECK(pp_case_needs_session(&result));
+        pp_case_free(&result);
+        (void)snprintf(text, sizeof text,
+                       "{\"program\": \"a.exe\", \"input\": \"%s\", %s" PP_TAIL_PROGRAM,
+                       direct[index].name, display);
+        refused(text, "does not go with \"display\"");
+    }
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM, "\"input\" must be");
     refused("{\"program\": \"a.exe\", \"input\": true, " PP_TAIL_PROGRAM, "expected a string");
     (void)snprintf(text, sizeof text,
@@ -915,7 +952,17 @@ static void input_member(void) {
                    display);
     refused(text, "does not go with \"resize\"");
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
-            "must be \"sequence\", \"pads\", \"smoke\", \"drain\" or \"text\"");
+            "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\" or \"window\"");
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"window\", %s\"drawable\": "
+                   "{\"width\": 1024, \"height\": 512}, " PP_TAIL_PROGRAM,
+                   display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_WINDOW);
+    PP_CHECK_EQUAL(result.drawable_width, 1024U);
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"input\": \"window\", " PP_TAIL_PROGRAM,
+            "needs \"display\"");
 }
 
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.
@@ -1554,6 +1601,34 @@ static void session_end_members(void) {
     pp_case_free(&result);
 }
 
+// dock_host, which launches the program as the session's Dock host.
+static void dock_host(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"dock_host\": true, \"stop_at\": \"b\"" PP_MODES_TAIL, &result,
+                   error, sizeof error));
+    PP_CHECK(result.dock_host && pp_case_needs_session(&result) && !pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    // It needs a session by itself, and a case without it, or with false, launches the title.
+    PP_CHECK(
+        parse(PP_MODES_HEAD "\"dock_host\": true" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.dock_host && pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(
+        parse(PP_MODES_HEAD "\"dock_host\": false" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(!result.dock_host && !pp_case_needs_session(&result));
+    pp_case_free(&result);
+    refused(PP_MODES_HEAD "\"dock_host\": 1" PP_MODES_TAIL, "expected true or false");
+    refused(PP_MODES_HEAD "\"dock_host\": true, \"dock_host\": true" PP_MODES_TAIL, "twice");
+    refused(PP_MODES_HEAD "\"dock_host\": true, \"modes\": [\"multi\"]" PP_MODES_TAIL,
+            "left_behind, stop_at or dock_host");
+    refused("{\"session\": \"start_stop\", \"dock_host\": true, \"timeout_seconds\": 5}",
+            "runs no program");
+    refused("{\"program\": \"a.exe\", \"launch_refused\": \"start\", \"dock_host\": true, "
+            "\"timeout_seconds\": 60}",
+            "are for a program that runs");
+}
+
 static void session_end_members_refused(void) {
     refused(PP_MODES_HEAD "\"left_behind\": 0" PP_MODES_TAIL,
             "\"left_behind\" must be from 1 to 8");
@@ -1566,9 +1641,9 @@ static void session_end_members_refused(void) {
     refused(PP_MODES_HEAD "\"stop_at\": \"b\", \"audio\": \"pattern\"" PP_MODES_TAIL,
             "\"stop_at\" is a line, for a case without display");
     refused(PP_MODES_HEAD "\"left_behind\": 1, \"modes\": [\"multi\"]" PP_MODES_TAIL,
-            "left_behind or stop_at");
+            "left_behind, stop_at or dock_host");
     refused(PP_MODES_HEAD "\"stop_at\": \"b\", \"modes\": [\"multi\"]" PP_MODES_TAIL,
-            "left_behind or stop_at");
+            "left_behind, stop_at or dock_host");
     refused("{\"session\": \"start_stop\", \"left_behind\": 1, \"timeout_seconds\": 5}",
             "runs no program");
     refused("{\"session\": \"start_stop\", \"stop_at\": \"b\", \"timeout_seconds\": 5}",
@@ -1875,6 +1950,7 @@ int main(int argc, char **argv) {
         {"launch_refused_member", launch_refused_member},
         {"session_end_members", session_end_members},
         {"session_end_members_refused", session_end_members_refused},
+        {"dock_host", dock_host},
         {"dead_names_member", dead_names_member},
         {"dead_names_refused", dead_names_refused},
         {"companions_member", companions_member},

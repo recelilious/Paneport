@@ -1,0 +1,7 @@
+~ first activation: [0-9]+ ms
+= first lists hold 0 gamepads and 0 raw controllers
+= input: ready
+= last lists hold 0 gamepads and 0 raw controllers
+= added events of gamepads from the first list: 0
+= calls of a handler that takes itself off: 0
+= result: pass

@@ -82,7 +82,8 @@
 //                      center and of every one of the four corners. Each must be within 2 of that
 //                      per channel. The program then ends by itself, and the comparison of its
 //                      output ignores the lines that start with "info: "
-//   "drawable"         optional, with "image": the size in pixels of that last image, as an object
+//   "drawable"         optional, with "image", or with "input" as "window" for each of its
+//                      pictures: the size in pixels of that last image, as an object
 //                      of the integers width and height, from 1 to 16384. A case whose environment
 //                      makes DXMT upscale the frame to the screen's own pixels says here what must
 //                      reach the layer (S8.4.1). The harness also sets DXMT_LOG_PATH, as for
@@ -171,10 +172,15 @@
 //                      way. None of the three goes with "resize", "image" or "audio". "smoke"
 //                      plays the smoke script of input_script.h into smoke.exe in the same way,
 //                      with "display", and goes with "image", "audio" and "memory" but not with
-//                      "resize". "drain", with "display", plays the script of the case
-//                      kill_in_input_drain into proc_input.exe, whose children are ended while they
-//                      take what the harness sends; it goes with none of "resize", "image" and
-//                      "audio"
+//                      "resize". "gaming_input" plays the script of gamepad states for
+//                      gaming_input.exe, and "direct_input", "one_pad" and "joysticks" those for
+//                      direct_input.exe, under the rules of "pads". "drain", with "display", plays
+//                      the script of the case kill_in_input_drain into proc_input.exe, whose
+//                      children are ended while they take what the harness sends; it goes with none
+//                      of "resize", "image" and "audio". "window", with "display",
+//                      plays touches into small_window.exe and compares the picture in the layer
+//                      after each; with "drawable" every picture has that size, in the place of
+//                      the sizes of the script
 //   "device_like"      optional, for a program, with "program_folder": true, "pool_mib" and
 //                      "runs" of 2 or more, and without "environment": "captured" or "dev_null"
 //                      makes every run start the program as the app on a device does, so far as the
@@ -246,8 +252,14 @@
 //                      none. The case needs a session
 //   "stop_at"          optional, for a program without a display, audio, input or a second process:
 //                      a whole line of its output, at which the harness stops the session while the
-//                      program and its children run, which end with exit code 1 then. The case
-//                      needs a session
+//                      program and its children run, which end with exit code 1 then, but for the
+//                      Dock host of "dock_host". The case needs a session
+//   "dock_host"        optional, for a program: true makes the harness launch it as the app
+//   launches
+//                      dockhost.exe, as PP_PROGRAM_DOCK_HOST in kind of pp_process_config_t: it
+//                      does not keep the session, and one that has asked for the event of the
+//                      session's end gets time after a stop and ends with a code of its own.
+//                      The events of the program must name that role. The case needs a session
 //   "modes"            optional: an array of 1 to 3 distinct strings, each "single", "pool" or
 //                      "multi", the harness's modes (--mode of main.c). The case runs only in the
 //                      modes that it names; any other mode skips it, as it skips a session case in
@@ -264,11 +276,10 @@
 //                      mode ignores it
 //
 // A case with a display, a memory stub, program_folder, audio, input, steam_token, a second
-// process, taken_addresses, launch_refused, left_behind or stop_at needs a session, so multi mode
-// skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other modes
-// skip it.
-// pool_image_regions does not make a case one of pool mode only. A case with "modes" runs in the
-// modes that it names, and that check comes before the others.
+// process, taken_addresses, launch_refused, left_behind, stop_at or dock_host needs a session, so
+// multi mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the
+// other modes skip it. pool_image_regions does not make a case one of pool mode only. A case with
+// "modes" runs in the modes that it names, and that check comes before the others.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -380,11 +391,22 @@ typedef enum pp_case_input_t {
     // "smoke": the smoke script of input_script.h, slot 0 of the gamepad, into smoke.exe, which has
     // a window, an image, a tone and a memory report beside it.
     PP_CASE_INPUT_SMOKE,
+    // "gaming_input": the script of Windows.Gaming.Input of input_script.h, gamepad states alone,
+    // for gaming_input.exe, which has no window.
+    PP_CASE_INPUT_GAMING,
+    // "direct_input", "one_pad" and "joysticks": the scripts of DirectInput of input_script.h,
+    // gamepad states alone, for direct_input.exe, which has no window.
+    PP_CASE_INPUT_DIRECT,
+    PP_CASE_INPUT_ONE_PAD,
+    PP_CASE_INPUT_JOYSTICKS,
     // "drain": the script of input_script.h for proc_input.exe, keys for the program and mouse
     // moves for its children.
     PP_CASE_INPUT_DRAIN,
     // "text": the text script of input_script.h, one character after another, into input.exe.
     PP_CASE_INPUT_TEXT,
+    // "window": the touches of input_script.h into small_window.exe, whose window covers a part of
+    // the monitor, with a check of the picture in the layer after each.
+    PP_CASE_INPUT_WINDOW,
 } pp_case_input_t;
 
 // How a program case copies the app's way of starting a program (docs/design/runtime-ios.md
@@ -496,6 +518,8 @@ typedef struct pp_case_t {
     unsigned left_behind;
     // The program's line at which the harness stops the session ("stop_at"), or NULL.
     char *stop_at;
+    // Whether the program is the session's Dock host ("dock_host").
+    bool dock_host;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
     // The programs and libraries that the harness copies beside the program ("companions").
@@ -595,7 +619,7 @@ bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
 // memory stub, program_folder, audio, input, steam_token, a second process, taken addresses, a
-// refused launch, left_behind or stop_at.
+// refused launch, left_behind, stop_at or dock_host.
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Whether a case's program never runs, so that it has no output and uses nothing: its addresses are

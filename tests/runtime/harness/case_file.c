@@ -449,6 +449,7 @@ typedef struct seen_t {
     bool launch_refused;
     bool left_behind;
     bool stop_at;
+    bool dock_host;
     bool modes;
     bool environment;
     bool runs;
@@ -504,7 +505,8 @@ bool pp_case_needs_pool(const pp_case_t *test) {
 bool pp_case_needs_session(const pp_case_t *test) {
     if (test->has_display || test->program_folder || test->audio != PP_CASE_AUDIO_NONE ||
         test->input != PP_CASE_INPUT_NONE || test->steam_token || test->has_second_process ||
-        pp_case_never_runs(test) || test->left_behind != 0U || test->stop_at != NULL) {
+        pp_case_never_runs(test) || test->left_behind != 0U || test->stop_at != NULL ||
+        test->dock_host) {
         return true;
     }
     return test->has_memory;
@@ -962,13 +964,24 @@ static void read_input(reader_t *reader, pp_case_t *result) {
         result->input = PP_CASE_INPUT_PADS;
     } else if (strcmp(value, "smoke") == 0) {
         result->input = PP_CASE_INPUT_SMOKE;
+    } else if (strcmp(value, "gaming_input") == 0) {
+        result->input = PP_CASE_INPUT_GAMING;
+    } else if (strcmp(value, "direct_input") == 0) {
+        result->input = PP_CASE_INPUT_DIRECT;
+    } else if (strcmp(value, "one_pad") == 0) {
+        result->input = PP_CASE_INPUT_ONE_PAD;
+    } else if (strcmp(value, "joysticks") == 0) {
+        result->input = PP_CASE_INPUT_JOYSTICKS;
     } else if (strcmp(value, "drain") == 0) {
         result->input = PP_CASE_INPUT_DRAIN;
     } else if (strcmp(value, "text") == 0) {
         result->input = PP_CASE_INPUT_TEXT;
+    } else if (strcmp(value, "window") == 0) {
+        result->input = PP_CASE_INPUT_WINDOW;
     } else {
-        fail_at(reader, "\"input\" must be \"sequence\", \"pads\", \"smoke\", \"drain\" or "
-                        "\"text\"");
+        fail_at(reader, "\"input\" must be \"sequence\", \"pads\", \"smoke\", \"gaming_input\", "
+                        "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\" or "
+                        "\"window\"");
     }
     free(value);
 }
@@ -1186,8 +1199,8 @@ static bool read_launch_member(reader_t *reader, const char *name, pp_case_t *re
     return true;
 }
 
-// Reads a member that says how the session ends, when name is one: left_behind or stop_at. Returns
-// whether it was one; a failure shows in reader->failed.
+// Reads a member that says how the session ends, when name is one: left_behind, stop_at or
+// dock_host. Returns whether it was one; a failure shows in reader->failed.
 static bool read_end_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
     long number = 0;
     if (strcmp(name, "left_behind") == 0) {
@@ -1199,6 +1212,10 @@ static bool read_end_member(reader_t *reader, const char *name, pp_case_t *resul
     } else if (strcmp(name, "stop_at") == 0) {
         if (first_time(reader, &seen->stop_at)) {
             result->stop_at = read_string(reader);
+        }
+    } else if (strcmp(name, "dock_host") == 0) {
+        if (first_time(reader, &seen->dock_host)) {
+            (void)read_boolean(reader, &result->dock_host);
         }
     } else {
         return false;
@@ -1240,9 +1257,9 @@ static bool read_environment_member(reader_t *reader, const char *name, pp_case_
 
 // Reads a member that describes the program, when name is one: program, arguments,
 // error_contains, exit_code, expected, launch_as, launch_refused, left_behind, stop_at,
-// program_folder, working_folder, case_sensitive_volume, audio, input, device_like, steam_token,
-// second_process, architecture or taken_addresses. Returns whether it was one; a failure shows in
-// reader->failed.
+// dock_host, program_folder, working_folder, case_sensitive_volume, audio, input, device_like,
+// steam_token, second_process, architecture or taken_addresses. Returns whether it was one; a
+// failure shows in reader->failed.
 static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     if (read_command_member(reader, name, result, seen) ||
@@ -1396,7 +1413,7 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         !read_display_member(reader, name, result, seen)) {
         fail_at(reader,
                 "unknown member; a case has program, arguments, companions, launch_as, "
-                "launch_refused, left_behind, stop_at, second_process, error_contains, "
+                "launch_refused, left_behind, stop_at, dock_host, second_process, error_contains, "
                 "environment, runs, timeout_seconds, exit_code, expected, session, pool_mib, "
                 "pool_check, pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
@@ -1411,7 +1428,8 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
 // a display; the script's gamepad states alone are for a program without a window, which loads no
 // display driver. The smoke script needs the display and an image, because smoke.exe with --hold
 // waits for the file that the image check makes, and goes with audio and a memory stub too, because
-// smoke.exe makes all of them in one run; the others take none of them.
+// smoke.exe makes all of them in one run; the others take none of them. The touches of a small
+// window need the display, and say themselves what the layer shows.
 static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (!seen->input) {
         return true;
@@ -1423,6 +1441,10 @@ static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t 
     }
     if (result->input == PP_CASE_INPUT_TEXT && !seen->display) {
         fail_at(reader, "\"input\" as \"text\" needs \"display\"");
+        return false;
+    }
+    if (result->input == PP_CASE_INPUT_WINDOW && !seen->display) {
+        fail_at(reader, "\"input\" as \"window\" needs \"display\"");
         return false;
     }
     if (result->input == PP_CASE_INPUT_SMOKE) {
@@ -1442,6 +1464,16 @@ static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t 
     }
     if (result->input == PP_CASE_INPUT_PADS && seen->display) {
         fail_at(reader, "\"input\" as \"pads\" does not go with \"display\"");
+        return false;
+    }
+    if (result->input == PP_CASE_INPUT_GAMING && seen->display) {
+        fail_at(reader, "\"input\" as \"gaming_input\" does not go with \"display\"");
+        return false;
+    }
+    if ((result->input == PP_CASE_INPUT_DIRECT || result->input == PP_CASE_INPUT_ONE_PAD ||
+         result->input == PP_CASE_INPUT_JOYSTICKS) &&
+        seen->display) {
+        fail_at(reader, "\"input\" for DirectInput does not go with \"display\"");
         return false;
     }
     if (seen->resize || seen->image || seen->audio) {
@@ -1596,7 +1628,7 @@ static bool has_program_member(const seen_t *seen) {
         seen->working_folder || seen->case_sensitive_volume || seen->audio || seen->input ||
         seen->device_like || seen->steam_token || seen->architecture || seen->taken_addresses ||
         seen->children || seen->blocked_programs || seen->helper_programs || seen->launch_as ||
-        seen->launch_refused || seen->left_behind || seen->stop_at) {
+        seen->launch_refused || seen->left_behind || seen->stop_at || seen->dock_host) {
         return true;
     }
     return false;
@@ -1617,7 +1649,8 @@ static void check_session(reader_t *reader, const seen_t *seen) {
     if (has_program_member(seen) || has_display_or_memory_member(seen)) {
         fail_at(reader,
                 "a session case runs no program, so it has no program, arguments, companions, "
-                "launch_as, launch_refused, left_behind, stop_at, second_process, error_contains, "
+                "launch_as, launch_refused, left_behind, stop_at, dock_host, second_process, "
+                "error_contains, "
                 "exit_code, expected, "
                 "pool_check, pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
@@ -1685,12 +1718,14 @@ static bool check_launch(reader_t *reader, const pp_case_t *result, const seen_t
     return true;
 }
 
-// What a case with "left_behind" and "stop_at" needs: a program that runs, and for the second a
-// line and nothing else that the harness does while the program runs.
+// What a case with "left_behind", "stop_at" and "dock_host" needs: a program that runs, and for the
+// second a line and nothing else that the harness does while the program runs.
 static bool check_end(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
-    if ((seen->left_behind || seen->stop_at) && pp_case_never_runs(result)) {
-        fail_at(reader, "\"left_behind\" and \"stop_at\" are for a program that runs, without "
-                        "taken_addresses and launch_refused");
+    if ((seen->left_behind || seen->stop_at || result->dock_host) && pp_case_never_runs(result)) {
+        fail_at(
+            reader,
+            "\"left_behind\", \"stop_at\" and \"dock_host\" are for a program that runs, without "
+            "taken_addresses and launch_refused");
         return false;
     }
     if (seen->stop_at && (result->stop_at[0] == '\0' || seen->display || seen->audio ||
@@ -1740,8 +1775,8 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
         fail_at(reader, "\"image\" and \"shader_cache\" need \"display\"");
         return false;
     }
-    if (seen->drawable && !seen->image) {
-        fail_at(reader, "\"drawable\" needs \"image\"");
+    if (seen->drawable && !seen->image && result->input != PP_CASE_INPUT_WINDOW) {
+        fail_at(reader, "\"drawable\" needs \"image\", or \"input\" as \"window\"");
         return false;
     }
     if (seen->present_count && !seen->display) {
@@ -1760,9 +1795,11 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
 static bool check_modes(reader_t *reader, const pp_case_t *result) {
     if ((result->modes & PP_CASE_MODE_MULTI) != 0U &&
         (result->kind != PP_CASE_PROGRAM || pp_case_needs_session(result))) {
-        fail_at(reader, "\"modes\" names \"multi\", which skips a session case and a case with a "
-                        "display, a memory stub, program_folder, audio, input, steam_token, a "
-                        "second process, taken_addresses, launch_refused, left_behind or stop_at");
+        fail_at(
+            reader,
+            "\"modes\" names \"multi\", which skips a session case and a case with a "
+            "display, a memory stub, program_folder, audio, input, steam_token, a "
+            "second process, taken_addresses, launch_refused, left_behind, stop_at or dock_host");
         return false;
     }
     if ((result->modes & (PP_CASE_MODE_SINGLE | PP_CASE_MODE_MULTI)) != 0U &&

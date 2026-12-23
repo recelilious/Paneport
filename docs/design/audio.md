@@ -134,6 +134,8 @@ XAudio2 titles use Wine's built-in `xaudio2_*.dll`, which are built on the FAudi
 | `audio_left` | `tone.exe --leave` | The program ends in the middle of the tone without releasing anything. Its stream ends with its process, so no pull comes after the session has ended |
 | `kill_audio` | `proc_audio.exe kill harness` | The program plays the tone while its three children, which play silence, are terminated one after another. The tone's checks hold, and the stream of each child stops with its process, long before the program's own (S8.1.4) |
 
+`x86_audio_wasapi` and `x86_audio_xaudio2` (S7.0.4) are the i686 twins of the cases of those names, with the same checks and expected output.
+
 `audio_late` and `audio_left` show the driver's retry and what the app's end of a session relies on, with the capture back end; neither runs the iOS back end or the app's code.
 
 **The harness's checks** (`tests/runtime/harness/audio_capture.c`) read the one stream of the capture that holds sound. The pattern's check compares the frames from the first that is not zero to the last. The tone's checks: from the first to the last sample that is not silent, the capture is within 50 ms of 2 seconds; its dominant frequency is within 1% of 440 Hz; and no silence in between is longer than 50 ms. The check of `kill_audio` looks at the other streams too: there is one for each child, and its last pull came at least 100 ms before the last pull of the stream with the tone.

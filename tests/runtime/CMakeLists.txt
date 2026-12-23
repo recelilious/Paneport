@@ -101,7 +101,7 @@ if(PANEPORT_TESTS)
         dead_names_member dead_names_refused
         children_member children_refused blocked_programs_member helper_programs_member
         launch_as_member launch_refused_member
-        session_end_members session_end_members_refused
+        session_end_members session_end_members_refused dock_host
         companions_member companions_refused second_process_member second_process_refused
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
@@ -111,7 +111,7 @@ if(PANEPORT_TESTS)
     paneport_harness_test(test_event_log CASES
         whole_run_passes run_without_children wrong_processes_refused wrong_session_end_refused
         left_behind_counted wrong_counts_refused range_of_children helpers_counted
-        wrong_roles_refused refused_launch)
+        wrong_roles_refused dock_host_named refused_launch)
     paneport_harness_test(test_expected CASES
         literal_and_pattern_lines carriage_returns pattern_matches_whole_line
         literal_is_not_a_pattern first_difference_named missing_lines extra_lines
@@ -130,6 +130,10 @@ if(PANEPORT_TESTS)
         text_is_well_formed loss_drops_the_releases loss_needs_a_full_queue
         smoke_is_well_formed smoke_follows_the_program smoke_matches_expected_output
         smoke_case_matches_script
+        gaming_is_well_formed gaming_follows_the_program gaming_matches_expected_output
+        direct_is_well_formed direct_follows_the_program joysticks_follow_the_program
+        direct_matches_expected_output
+        window_is_well_formed window_follows_the_picture window_cases_match_script
         drain_follows_the_program drain_matches_expected_output drain_case_matches_script
         drain_moves_stay_on_the_monitor
         log_waits_for_lines log_names_a_wrong_line log_times_out_and_cancels

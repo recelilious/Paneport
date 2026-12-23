@@ -36,6 +36,9 @@ PP_TEST_IMPLEMENTATION_MARKER;
 // keep the limits of the program that ships, so that a slow machine fails no case.
 #define SHORT_LIMIT 4000U
 
+// What the Wine fork gives the Dock host after the event of the session's end, in milliseconds.
+#define SESSION_END_TIME 5000U
+
 // The wait of the mode --try after its last call.
 #define SHORT_WAIT 200U
 
@@ -57,6 +60,11 @@ static const unsigned char part_file[] = {
 #embed "dock_stub_part.dll"
 };
 #pragma clang diagnostic pop
+
+// When the session ended, for observe_end. A thread of its own notes it, so that neither the stub
+// nor the watch has to.
+static HANDLE session_end;
+static volatile LONG64 session_end_time;
 
 static void observe_step(const char *name) {
     struct pp_test_run run = {"dockhost", 0U, false};
@@ -88,6 +96,14 @@ static void observe_end(enum dock_exit code, const struct dock_token *token) {
     struct pp_test_run run = {"dockhost_test", 0U, false};
     pp_test_line(&run, "test: the name and the token are gone at the end: %s",
                  pp_test_verdict(is_zero(token)));
+    if (session_end != NULL && WaitForSingleObject(session_end, 0U) == WAIT_OBJECT_0) {
+        // The note may not be written yet when the session has ended just now. When Wine ended the
+        // process at its limit, the code would be 1 and this line would not come at all.
+        const LONG64 noted = InterlockedCompareExchange64(&session_end_time, 0, 0);
+        const ULONGLONG passed = noted == 0 ? 0U : GetTickCount64() - (ULONGLONG)noted;
+        pp_test_line(&run, "test: the process ends in the time that Wine gives it: %s",
+                     pp_test_verdict(passed < SESSION_END_TIME));
+    }
     pp_test_line(&run, "dockhost: code %d", (int)code);
     if (code == DOCK_EXIT_ARGUMENTS || code == DOCK_EXIT_NO_TOKEN ||
         code == DOCK_EXIT_CLIENT_MISSING || code == DOCK_EXIT_CLIENT_UNKNOWN ||
@@ -179,6 +195,11 @@ static enum dock_token_result take_test_token(struct dock_token *token) {
         return DOCK_TOKEN_NONE;
     }
     // Also when the way to the token breaks, some of it may be in the buffer.
+    if (pp_stub_scenario_is(&scenario, "end_with_token")) {
+        // The watch overwrites the empty buffer, and only then the token comes.
+        (void)SetEvent(session_end);
+        Sleep(SHORT_WAIT);
+    }
     put_payload(token);
     if (pp_stub_scenario_is(&scenario, "payload_damaged")) {
         token->length--;
@@ -187,6 +208,52 @@ static enum dock_token_result take_test_token(struct dock_token *token) {
         return DOCK_TOKEN_FAILED;
     }
     return DOCK_TOKEN_TAKEN;
+}
+
+static DWORD WINAPI note_session_end(void *parameter) {
+    (void)parameter;
+    if (WaitForSingleObject(session_end, INFINITE) == WAIT_OBJECT_0) {
+        (void)InterlockedExchange64(&session_end_time, (LONG64)GetTickCount64());
+    }
+    return 0U;
+}
+
+// An event of the test's own in place of the Wine fork's, which the stub can set at a chosen
+// moment. In one scenario the harness ends the session, and the event is the fork's, taken as the
+// program that ships takes it.
+static HANDLE take_test_session_end(void) {
+    const struct pp_stub_scenario scenario = pp_stub_scenario_read();
+    if (!pp_stub_scenario_ends(&scenario)) {
+        // As when the call fails: the scenarios without an end run as they did.
+        return NULL;
+    }
+    struct pp_test_run run = {"test", 0U, false};
+    pp_test_line(&run, "test: the event of the session's end is asked for");
+    if (pp_stub_scenario_is(&scenario, "end_by_harness")) {
+        session_end = dock_session_end_from_ntdll();
+    } else {
+        char name[PP_STUB_END_NAME_MAX];
+        pp_stub_end_name(name);
+        session_end = CreateEventA(NULL, TRUE, FALSE, name);
+    }
+    if (session_end == NULL) {
+        return NULL;
+    }
+    if (pp_stub_scenario_is(&scenario, "end_at_once")) {
+        (void)SetEvent(session_end);
+    }
+    HANDLE thread = CreateThread(NULL, 0U, note_session_end, NULL, 0U, NULL);
+    if (thread != NULL) {
+        (void)CloseHandle(thread);
+    }
+    if (pp_stub_scenario_is(&scenario, "end_unusable")) {
+        // A handle that cannot be waited for.
+        HANDLE unusable = NULL;
+        (void)DuplicateHandle(GetCurrentProcess(), session_end, GetCurrentProcess(), &unusable,
+                              EVENT_MODIFY_STATE, FALSE, 0U);
+        return unusable;
+    }
+    return session_end;
 }
 
 static bool is_known(const struct pp_stub_scenario *scenario) {
@@ -367,6 +434,7 @@ enum dock_exit dock_test_run(struct dock_token *token, int argc, wchar_t *const 
     const struct dock_limits limits = limits_for(&scenario);
     const struct dock_host host = {
         take_test_token,
+        take_test_session_end,
         pp_stub_scenario_is(&scenario, "port_partial") ? &partial_table : &table,
         &limits,
         &observer,

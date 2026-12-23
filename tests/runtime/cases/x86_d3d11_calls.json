@@ -1,0 +1,1 @@
+{"program": "d3d11_calls.exe", "architecture": "x86", "modes": ["single", "pool"], "timeout_seconds": 180, "exit_code": 0, "expected": "x86_d3d11_calls.txt"}

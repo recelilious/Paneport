@@ -161,6 +161,7 @@
       "x86_loader_report.exe",
       "x86_loader_report_fixed.exe",
       "x86_pool.exe",
+      "x86_smoke.exe",
       "x86_threads.exe",
       "x86_vectored.exe",
       "x86_window.exe"

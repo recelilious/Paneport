@@ -372,7 +372,8 @@ static bool is_marked(const WCHAR *name, DWORD product) {
 static bool wmi_has(struct program *program, DWORD product, bool say) {
     struct wmi wmi = {NULL, NULL, NULL};
     bool found = false;
-    // Wine fails the query when there is no device at all, which here says the same as an empty list.
+    // Wine fails the query when there is no device at all, which here says the same as an empty
+    // list.
     const bool opened = SUCCEEDED(open_wmi(&wmi));
     while (opened && !found) {
         IWbemClassObject *entity = NULL;

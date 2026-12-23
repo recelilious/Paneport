@@ -51,7 +51,6 @@ nsiproxy.so      icmp_sequence                                     1  shared    
 nsiproxy.so      if_list                                           1  shared       ndis.c: the host's network interfaces, one list for the session under its lock
 nsiproxy.so      if_list_lock                                      1  shared       ndis.c: the host's network interfaces, one list for the session under its lock
 nsiproxy.so      init_once                                         1  shared       icmp_echo.c: echo requests of the driver's process, which this mode does not run
-nsiproxy.so      ipv4_multicast_addresses                          1  shared       ip.c: a table that nothing writes
 nsiproxy.so      ipv4_tables                                       1  shared       ip.c: a table that nothing writes
 nsiproxy.so      ipv6_tables                                       1  shared       ip.c: a table that nothing writes
 nsiproxy.so      listen_lock                                       1  shared       icmp_echo.c: echo requests of the driver's process, which this mode does not run
@@ -467,7 +466,7 @@ wineios.so       cursor_late                                       1  shared    
 wineios.so       cursor_layer                                      1  shared       A.4 cursor_ios.m
 wineios.so       cursor_parent                                     1  shared       cursor_ios.m: the main thread's own, the layer that cursor_layer is in
 wineios.so       cursors                                           1  shared       A.4 cursor.c
-wineios.so       dirty                                             1  shared       cursor_ios.m: the main thread has yet to take the cursor
+wineios.so       dirty                                             2  shared       cursor_ios.m: the main thread has yet to take the cursor; A.5 overlay_ios.m
 wineios.so       display                                           1  shared       A.4 display.c
 wineios.so       display_changed                                   1  shared       A.4 display.c
 wineios.so       drain_wanted                                      1  shared       A.4 input.c
@@ -478,7 +477,7 @@ wineios.so       events_pos                                        1  shared    
 wineios.so       focus_open                                        1  shared       window.c: a process ended, and nobody has looked where the one focus is
 wineios.so       hot_x                                             1  shared       A.4 cursor_ios.m
 wineios.so       hot_y                                             1  shared       A.4 cursor_ios.m
-wineios.so       image                                             1  shared       A.4 cursor_ios.m
+wineios.so       image                                             2  shared       A.4 cursor_ios.m; A.5 overlay_ios.m
 wineios.so       image_height                                      1  shared       A.4 cursor_ios.m
 wineios.so       image_width                                       1  shared       A.4 cursor_ios.m
 wineios.so       inactive_covered                                  1  shared       window.c: whether inactive_window covered the monitor
@@ -488,6 +487,9 @@ wineios.so       iosdrv_init.start_once                            1  shared    
 wineios.so       iosdrv_init_thread.repeat_set                     1  shared       A.4 event.c
 wineios.so       iosdrv_layer_request.last_request                 1  shared       layer_ios.m: numbers the requests
 wineios.so       iosdrv_mutex                                      1  shared       A.4 iosdrv_main.c
+wineios.so       iosdrv_update_picture.last_mode                   1  shared       A.5 display.c
+wineios.so       iosdrv_update_picture.last_screen                 1  shared       A.5 display.c
+wineios.so       iosdrv_update_views.last_serial                   1  shared       A.5 metal_ios.m
 wineios.so       keys_down                                         1  shared       A.4 input.c
 wineios.so       last_height                                       1  shared       A.4 layer_ios.m
 wineios.so       last_number                                       1  shared       metal_ios.m: numbers the drawables that swapchains took
@@ -495,12 +497,16 @@ wineios.so       last_present                                      1  shared    
 wineios.so       last_width                                        1  shared       A.4 layer_ios.m
 wineios.so       layer                                             1  shared       A.4 layer_ios.m
 wineios.so       lock_set                                          1  shared       A.4 iosdrv_main.c
-wineios.so       mode_height                                       1  shared       A.4 cursor_ios.m
 wineios.so       mode_pixels                                       1  shared       A.4 display.c
-wineios.so       mode_width                                        1  shared       A.4 cursor_ios.m
 wineios.so       modes                                             1  shared       display.c: the processes that set a mode
 wineios.so       new_picture                                       1  shared       cursor_ios.m: the picture changed, not only its place
-wineios.so       parent                                            1  shared       A.4 cursor_ios.m
+wineios.so       overlay_layer                                     1  shared       A.5 overlay_ios.m
+wineios.so       overlay_parent                                    1  shared       A.5 overlay_ios.m
+wineios.so       parent                                            2  shared       A.4 cursor_ios.m; A.5 overlay_ios.m
+wineios.so       picture                                           3  shared       A.5 cursor_ios.m, display.c, overlay_ios.m
+wineios.so       picture_frame                                     1  shared       A.5 display.c
+wineios.so       picture_late                                      1  shared       A.5 input.c
+wineios.so       picture_mutex                                     1  shared       A.5 display.c
 wineios.so       pos_x                                             1  shared       A.4 cursor_ios.m
 wineios.so       pos_y                                             1  shared       A.4 cursor_ios.m
 wineios.so       position_serial                                   1  shared       A.4 cursor.c
@@ -509,6 +515,7 @@ wineios.so       presenter_once                                    1  shared    
 wineios.so       presents                                          1  shared       metal_ios.m: the drawables of the one layer, each with its process and thread
 wineios.so       presents_done                                     1  shared       A.4 metal_ios.m
 wineios.so       queue                                             1  shared       A.4 layer_ios.m
+wineios.so       rect                                              1  shared       A.5 overlay_ios.m
 wineios.so       revealed                                          1  shared       A.4 cursor_ios.m
 wineios.so       scheduled                                         1  shared       layer_ios.m: the main thread has a job for the layer
 wineios.so       screen                                            1  shared       A.4 window.c
@@ -517,7 +524,7 @@ wineios.so       shown                                             1  shared    
 wineios.so       shown_process                                     1  shared       cursor.c: whose cursor the layer shows
 wineios.so       shown_size                                        1  shared       A.4 cursor_ios.m
 wineios.so       state                                             1  shared       A.4 layer_ios.m
-wineios.so       taken                                             2  shared       cursor_ios.m, layer_ios.m: the main thread's copies
+wineios.so       taken                                             3  shared       cursor_ios.m, layer_ios.m: the main thread's copies; A.5 overlay_ios.m
 wineios.so       taken_layer                                       1  shared       layer_ios.m: the layer that gets what was taken
 wineios.so       thread_data_key                                   1  shared       A.4 event.c
 wineios.so       thread_data_once                                  1  shared       A.4 event.c
@@ -532,7 +539,38 @@ wineios.so       windows_request                                   1  shared    
 
 winemetal.so     (anonymous)::*                                    *  shared       LLVM and the converter, names without a namespace of their own
 winemetal.so     (none)::*                                         *  shared       LLVM and the converter, statics outside of a namespace
+winemetal.so     ApplyExtTspWithoutProfile                         1  shared       A.5 Transforms/Utils/CodeLayout.cpp
+winemetal.so     AsmMacroMaxNestingDepth                           1  shared       A.5 MC/MCParser/MCAsmParser.cpp
+winemetal.so     DisableBitcodeVersionUpgrade                      1  shared       A.5 Object/IRSymtab.cpp
+winemetal.so     EnableExtTspBlockPlacement                        1  shared       A.5 Transforms/Utils/CodeLayout.cpp
+winemetal.so     EnableVPlanNativePath                             1  shared       A.5 Transforms/Vectorize/LoopVectorize.cpp
+winemetal.so     FSEC                                              1  shared       A.5 Analysis/ModuleSummaryAnalysis.cpp
+winemetal.so     ForceSummaryEdgesCold                             1  shared       A.5 Analysis/ModuleSummaryAnalysis.cpp
+winemetal.so     GenerateMergedBaseProfiles                        1  shared       A.5 ProfileData/SampleProf.cpp
+winemetal.so     InlinerFunctionImportStats                        1  shared       A.5 Analysis/ImportedFunctionsInliningStatistics.cpp
+winemetal.so     IsLLVMDriver                                      1  shared       A.5 Support/Path.cpp
+winemetal.so     MemOPOptMemcmpBcmp                                1  shared       A.5 Transforms/Instrumentation/PGOMemOPSizeOpt.cpp
+winemetal.so     ModuleSummaryDotFile                              1  shared       A.5 Analysis/ModuleSummaryAnalysis.cpp
+winemetal.so     PrintBranchProbFuncName                           1  shared       A.5 Analysis/BranchProbabilityInfo.cpp
+winemetal.so     PrintVPlansInDotFormat                            1  shared       A.5 Transforms/Vectorize/LoopVectorize.cpp
+winemetal.so     ProfileInlineGrowthLimit                          1  shared       A.5 Transforms/IPO/SampleProfile.cpp
+winemetal.so     ProfileInlineLimitMax                             1  shared       A.5 Transforms/IPO/SampleProfile.cpp
+winemetal.so     ProfileInlineLimitMin                             1  shared       A.5 Transforms/IPO/SampleProfile.cpp
+winemetal.so     ProfileSummaryColdCount                           1  shared       A.5 ProfileData/ProfileSummaryBuilder.cpp
+winemetal.so     ProfileSummaryCutoffCold                          1  shared       A.5 ProfileData/ProfileSummaryBuilder.cpp
+winemetal.so     ProfileSummaryCutoffHot                           1  shared       A.5 ProfileData/ProfileSummaryBuilder.cpp
+winemetal.so     ProfileSummaryHotCount                            1  shared       A.5 ProfileData/ProfileSummaryBuilder.cpp
+winemetal.so     ProfileSummaryHugeWorkingSetSizeThreshold         1  shared       A.5 ProfileData/ProfileSummaryBuilder.cpp
+winemetal.so     ProfileSummaryLargeWorkingSetSizeThreshold        1  shared       A.5 ProfileData/ProfileSummaryBuilder.cpp
+winemetal.so     RunSLPVectorization                               1  shared       A.5 Transforms/Vectorize/SLPVectorizer.cpp
+winemetal.so     SampleColdCallSiteThreshold                       1  shared       A.5 Transforms/IPO/SampleProfile.cpp
+winemetal.so     SampleHotCallSiteThreshold                        1  shared       A.5 Transforms/IPO/SampleProfile.cpp
+winemetal.so     ScalePartialSampleProfileWorkingSetSize           1  shared       A.5 Analysis/ProfileSummaryInfo.cpp
+winemetal.so     SortProfiledSCC                                   1  shared       A.5 Transforms/IPO/SampleProfile.cpp
+winemetal.so     UseContextLessSummary                             1  shared       A.5 ProfileData/ProfileSummaryBuilder.cpp
 winemetal.so     _MTLRenderCommandEncoder_encodeCommands.reported   1  shared       winemetal_unix.c: one message
+winemetal.so     _MergedGlobals                                  240  shared       LLVM's joined statics; DXMT's own files are built without joining
+winemetal.so     _OBJC_PROTOCOL_$_*                                *  shared       the records of Objective-C protocols, of which the runtime keeps one of each name
 winemetal.so     _WMTSetMetalShaderCachePath.once                  1  shared       cache.c: Metal has one path for the app, which the first program sets
 winemetal.so     _WMTSetMetalShaderCachePath.placed                1  shared       cache.c: the first program places Metal's cache for all
 winemetal.so     __wine_unix_call_funcs                            1  shared       A.4 winemetal_unix.c
@@ -551,6 +589,7 @@ winemetal.so     iosdrv_metal.looked_up                            2  shared    
 winemetal.so     listeners_mutex                                   1  shared       winemetal_unix.c: guards every process's list of event listeners
 winemetal.so     llvm::*                                           *  shared       LLVM and what the converter adds to it
 winemetal.so     microsoft::*                                      *  shared       the converter's parser
+winemetal.so     nuls                                              1  shared       A.5 Support/regcomp.c
 winemetal.so     set_logic_operation.reported                      1  shared       winemetal_unix.c: one message
 
 ws2_32.so        __wine_dbch_*                                     *  shared       the debug channels, which hold the session's WINEDEBUG

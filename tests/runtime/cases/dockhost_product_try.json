@@ -1,0 +1,1 @@
+{"program": "dockhost.exe", "arguments": ["--try", "--client", "C:\\paneport-tests\\client", "--library", "4096:0000000000000000000000000000000000000000000000000000000000000000"], "modes": ["single"], "timeout_seconds": 120, "exit_code": 64, "expected": "dockhost_silent.txt"}

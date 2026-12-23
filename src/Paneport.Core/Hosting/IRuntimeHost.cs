@@ -54,6 +54,16 @@ public interface IRuntimeHost
     /// <summary>Gets the last event that the host sent, or null when it sent none. UI thread.</summary>
     HostEventInfo? LastEvent { get; }
 
+    /// <summary>
+    /// Hands every line that a Windows program writes from now on to one receiver and to nothing else: not to
+    /// <see cref="LinesReceived"/> and not to the log. It holds until the app ends, and only once, because a
+    /// launch of the app has one session. The receiver runs on the host's event thread, must return quickly,
+    /// and gets each line before the UI thread gets an event that the host sent after it.
+    /// </summary>
+    /// <param name="receiver">Gets the lines, their pieces and the reports of dropped ones.</param>
+    /// <exception cref="InvalidOperationException">The lines already have a receiver.</exception>
+    void TakeProgramLines(Action<HostLogEntry> receiver);
+
     /// <summary>Reads the current memory budget (<c>pp_memory_get_budget</c>). Any thread may call it.</summary>
     /// <returns>The memory figures at the time of the call.</returns>
     MemoryBudget GetMemoryBudget();

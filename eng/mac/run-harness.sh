@@ -146,6 +146,7 @@ wine_install="$build_dir/wine/install"
 fex_install="$build_dir/fex/install"
 dxmt_install="$build_dir/dxmt/install"
 programs="$build_dir/win32/x86_64"
+dockhost_programs="$build_dir/dockhost/x86_64"
 harness="$build_dir/native/macos-harness/runtime/paneport_harness"
 runtime="$build_dir/runtime"
 logs="$runtime/logs"
@@ -593,6 +594,7 @@ if [ "$build" = true ]; then
     fi
     # The test programs and the harness take seconds, so they are always built again.
     eng/mac/build-win32-tests.sh x86_64
+    eng/mac/build-dockhost.sh
     # The preset builds into build/native/macos-harness; -B moves that under PANEPORT_BUILD_DIR.
     (cd src/native && cmake --preset macos-harness -B "$build_dir/native/macos-harness" > /dev/null &&
         cmake --build "$build_dir/native/macos-harness" --parallel > /dev/null) ||
@@ -602,6 +604,7 @@ fi
 [ -f "$fex_install/libarm64ecfex.dll" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
 [ -f "$dxmt_install/aarch64-windows/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-llvm.sh --platform macos and eng/mac/build-dxmt.sh."
 [ -f "$programs/console.exe" ] || fail "the test programs are not built; run eng/mac/build-win32-tests.sh x86_64."
+[ -f "$dockhost_programs/dockhost_test.exe" ] || fail "the Dock host is not built; run eng/mac/build-dockhost.sh."
 [ -x "$harness" ] || fail "the harness is not built; run this script without --no-build, which builds it in $build_dir/native/macos-harness."
 
 rm -rf "$logs"
@@ -769,6 +772,11 @@ fi
 # d3d11_triangle_resize, which resizes its window.
 # The console cases console_device_captured and console_device_dev_null run from it as well, as
 # session_bundle_layout does (runtime-ios.md section 5.7).
+#
+# So do crypto and the four cases of modules.exe (L6), which show which modules of Wine load with
+# the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
+# from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
+#
 # text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
 # the fonts of the bundle (docs/design/fonts.md).
 app="$runtime/app"
@@ -782,7 +790,9 @@ runs_from_app() {
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
             d3d11_triangle_cap | d3d11_triangle_cap_ended | \
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
-            smoke | smoke_pixel_constants | text_directwrite) return 0 ;;
+            smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
+            modules_unity | modules_unreal | modules_launcher | modules_unix | \
+            text_directwrite) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -864,6 +874,12 @@ bench_uncached_line=
 for name in "${names[@]}"; do
     case_file="$case_folder/$name.json"
     [ -f "$case_file" ] || fail "there is no case $name in $case_folder."
+    # The programs of the Dock host come from a build of their own (S8.2.3), which the device test
+    # flavor does not bundle.
+    case_programs=$programs
+    case $name in
+        dockhost_*) case_programs=$dockhost_programs ;;
+    esac
     if [ "$name" = session_bundle_layout ] && [ "$in_process" = false ]; then
         printf 'SKIP %s: the layout of the app is for the modes that run a session\n' "$name"
         printf '| %s | SKIP: the layout of the app is for the modes that run a session |\n' "$name" >> "$summary"
@@ -890,7 +906,7 @@ for name in "${names[@]}"; do
             case_loader="$app/wine/bin/wine"
             case_template=$app_template
         fi
-        line=$("$harness" --mode "$mode" --case "$case_file" --programs "$programs" \
+        line=$("$harness" --mode "$mode" --case "$case_file" --programs "$case_programs" \
             --expected "$expected" --template "$case_template" --prefix "$prefix" \
             --loader "$case_loader" --logs "$logs" ${map_options[@]+"${map_options[@]}"}) || true
         trap - INT TERM
@@ -906,7 +922,7 @@ for name in "${names[@]}"; do
         trap end_case_server EXIT
         trap 'end_case_server; exit 130' INT
         trap 'end_case_server; exit 143' TERM
-        line=$("$harness" --mode multi --case "$case_file" --programs "$programs" \
+        line=$("$harness" --mode multi --case "$case_file" --programs "$case_programs" \
             --expected "$expected" --prefix "$prefix" --loader "$loader" --logs "$logs") || true
         end_case_server
         trap - EXIT INT TERM

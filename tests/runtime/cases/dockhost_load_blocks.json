@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--app", "4000000000", "--client", "C:\\paneport-tests\\client"], "environment": {"PANEPORT_DOCK_SCENARIO": "load_blocks"}, "timeout_seconds": 120, "exit_code": 78, "expected": "dockhost_load_blocks.txt"}

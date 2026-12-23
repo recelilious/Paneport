@@ -94,6 +94,7 @@ public sealed class DockLaunchTests : IDisposable
         Assert.Equal("dockhost.exe", config.Program);
         Assert.Equal(["--app", TestEntries.SteamAppId.ToString(CultureInfo.InvariantCulture), "--client", @"C:\Program Files (x86)\Steam"], config.Arguments);
         Assert.False(config.CapturesOutput);
+        Assert.Null(_host.ProgramLines);
         Assert.Equal("9876", config.GameBuild);
         Assert.Equal(Prefix, _session.PrefixFolder);
         Assert.All(config.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));

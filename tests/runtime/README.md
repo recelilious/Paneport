@@ -11,7 +11,7 @@ The runtime harness: our own C17 code under MIT that runs the Win32 test program
 |---|---|
 | [harness/](harness/) | The harness: the case reader, the log folder of DXMT in a case with a cap, the expected outputs and their comparison, the child process, the prefixes and the result file of single mode, the shader cache folder of a case, the case-sensitive volume of a case, its child role, the small address map of pool mode, the layer host of the display cases, and `main.c` |
 | [trap/](trap/) | The fork and exec trap of single mode, `libpaneport_trap.dylib` |
-| [cases/](cases/) | One JSON file per case |
+| [cases/](cases/) | One JSON file per case. The programs of the cases `dockhost_*` come from `eng/mac/build-dockhost.sh`, those of all others from `eng/mac/build-win32-tests.sh` |
 | [expected/](expected/) | The expected outputs that the cases name |
 | [planted/](planted/) | Five cases that must fail: one with a wrong expected line, one with a wrong exit code, one whose window has another color than its output says, one whose Direct3D 11 image has another center color than the case expects, and one whose expected output of `input.exe` has a wrong button mask in its third line |
 | [unit/](unit/) | The CTest cases of the harness's own parts, and `fake_single_child.c`, a fake of single mode's child role, with which one of them runs the harness's parent role |
@@ -117,7 +117,7 @@ Two optional members make the case a check of the graphics layer's image instead
 {"program": "d3d11_triangle.exe", "arguments": ["--frames", "1000", "--self-check", "--hold"], "runs": 2, "display": {"width": 874, "height": 402, "scale": 3, "refresh_rate": 120}, "image": {"center": [230, 120, 20], "corners": [20, 40, 90]}, "shader_cache": true, "present_count": true, "timeout_seconds": 300, "exit_code": 0, "expected": "d3d11_triangle.txt"}
 ```
 
-In the modes that run a session, the cases `console_device_captured`, `console_device_dev_null`, `d3d11_clear`, `d3d11_triangle`, `d3d11_triangle_half`, `d3d11_triangle_cap`, `d3d11_triangle_cap_ended`, `d3d11_triangle_upscaled`, `d3d11_triangle_resize`, `smoke` and `smoke_pixel_constants` start from the app's shape of the runtime, as `session_bundle_layout` does ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md) section 5.5), so they load the modules that the phone loads.
+In the modes that run a session, the cases `console_device_captured`, `console_device_dev_null`, `d3d11_clear`, `d3d11_triangle`, `d3d11_triangle_half`, `d3d11_triangle_cap`, `d3d11_triangle_cap_ended`, `d3d11_triangle_upscaled`, `d3d11_triangle_resize`, `smoke`, `smoke_pixel_constants`, `crypto`, `adapters`, `tls`, `tls_host_roots` and the four `modules_` cases start from the app's shape of the runtime, as `session_bundle_layout` does ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md) section 5.5), so they load the modules that the phone loads.
 
 The case `d3d11_triangle_resize` runs `d3d11_triangle.exe` with `--resize-to 1311x603`: after 10 frames the program sets its window, which covers the monitor of 2,622 by 1,206 pixels, to the client size of half of it, follows with `ResizeBuffers`, draws the last frame and its self-check at the new size, and checks with `GetDesc` that the buffers have it. The expected output holds the line `resized the swap chain to 1311x603` and `resize = passed`, and the case's image check reads the layer after the resize.
 

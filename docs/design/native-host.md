@@ -162,7 +162,7 @@ The thread becomes known to the .NET runtime when it first runs a managed callba
 
 ### 7.3 The Steam group
 
-`steam_token.c` carries the Steam refresh token from the app to the Dock host, once and in memory only (C-0005 section 2, [steam-service.md](steam-service.md) section 5). It keeps one copy in fixed storage, which one lock guards.
+`steam_token.c` carries the saved Steam sign-in from the app to the Dock host, once and in memory only (C-0005 section 2, [steam-service.md](steam-service.md) section 5). What this section calls the token is one secret of the account's name and the refresh token. The host does not look into it; its form is in [dock-host.md](dock-host.md) section 5. The host keeps one copy in fixed storage, which one lock guards.
 
 - **Setting.** The app calls `pp_steam_set_token` before `pp_session_start`, with 1 to 16384 bytes. The host copies them after it has zeroed the token that was there. A call that it refuses with `PP_E_INVALID_ARGUMENT` leaves the old token in place. The moment that the launch's session begins, the host takes no further token and answers `PP_E_SESSION_EXISTS`, also after that session, because a process runs one.
 - **Clearing.** NULL with size 0 zeroes the token. It works at any time while the host runs and returns `PP_OK` whether or not there was a token. An app that gives up a launch before `pp_session_start` calls it.

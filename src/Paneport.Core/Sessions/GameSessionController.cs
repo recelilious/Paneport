@@ -215,6 +215,12 @@ public sealed partial class GameSessionController : ObservableObject
     /// <summary>Gets the exit code of the game's program, or null while none is known.</summary>
     public long? ExitCode { get; private set; }
 
+    /// <summary>
+    /// Gets what became of the cleanup of the session's prefix. It is set before the phase becomes
+    /// <see cref="GameLaunchPhase.Ended"/>; the cleanup before a Dock session does not count.
+    /// </summary>
+    public SessionCleanup Cleanup { get; private set; }
+
     /// <summary>Gets the Dock path, or null in a head that has none. The title page reads it here.</summary>
     public DockServices? Dock { get; }
 
@@ -537,7 +543,7 @@ public sealed partial class GameSessionController : ObservableObject
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        CleanValveCache(prefixFolder);
+        _ = CleanValveCache(prefixFolder);
         var run = _dockRun = new DockRun(dock, prefixFolder);
         try
         {
@@ -655,6 +661,7 @@ public sealed partial class GameSessionController : ObservableObject
     {
         Config = config;
         ExitCode = null;
+        Cleanup = default;
         _sessionPrefixFolder = prefixFolder;
         Set(GameLaunchPhase.Starting, "Starting the Windows session.");
         _screenShown = true;
@@ -855,7 +862,7 @@ public sealed partial class GameSessionController : ObservableObject
 
         if (stopped)
         {
-            CleanValveCache(_sessionPrefixFolder);
+            Cleanup = CleanValveCache(_sessionPrefixFolder);
 
             // The lease signs the Steam service on again by itself; nothing here waits for it.
             _ = LeaveDockAsync();
@@ -878,20 +885,21 @@ public sealed partial class GameSessionController : ObservableObject
     // stopped, never while it runs; a session whose stop failed may still run, so the next launch of the
     // app cleans it. This runs after every session, a Direct one too, where it finds nothing, and before a
     // Dock session. A failure never changes how the session ends.
-    private void CleanValveCache(string? prefixFolder)
+    private SessionCleanup CleanValveCache(string? prefixFolder)
     {
         if (prefixFolder is null)
         {
-            return;
+            return default;
         }
 
         try
         {
-            _ = _valveCache.CleanPrefix(prefixFolder);
+            return new SessionCleanup(SessionCleanupState.Ran, _valveCache.CleanPrefix(prefixFolder));
         }
         catch (Exception exception)
         {
             _log.Write(LogLevel.Warning, LogSource, $"Cleaning Valve's cached login state failed with {exception.GetType().Name}.");
+            return new SessionCleanup(SessionCleanupState.Threw, default);
         }
     }
 

@@ -8,6 +8,7 @@ using Paneport.Core.Dock;
 using Paneport.Core.Gates;
 using Paneport.Core.Jit;
 using Paneport.Core.Logging;
+using Paneport.Core.Prefixes;
 using Paneport.Core.Sessions;
 using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
@@ -87,6 +88,8 @@ internal static partial class CompositionRoot
         NoteBackgroundTrips(watch);
 
         // One memory page for the life of the app: its run goes on while a game shows (memory.md section 11).
+        // Its hold on the screen is one of several (ScreenAwake), so its end leaves a game's or a copy's alone.
+        IDisposable? memoryAwake = null;
         var memory = new MemoryViewModel(
             new MemoryRunDevice(services.Host, context.CachesFolder),
             new MemoryRecordFile(Path.Combine(context.CachesFolder, MemoryRecordFile.FileName)),
@@ -94,7 +97,11 @@ internal static partial class CompositionRoot
             TimeProvider.System,
             new AvaloniaUiDispatcher(),
             path => new DeviceFileShare(() => AppDelegate.Composition?.Screen).ShareAsync(path),
-            on => UIApplication.SharedApplication.IdleTimerDisabled = on,
+            on =>
+            {
+                memoryAwake?.Dispose();
+                memoryAwake = on ? ScreenAwake.Shared.Hold() : null;
+            },
             () => watch.IsRunning,
             log);
         context.Lifecycle.EnteredBackground += (_, _) => memory.EnteredBackground();
@@ -135,6 +142,24 @@ internal static partial class CompositionRoot
 
         // One try for the life of the app, made when its page first opens.
         var dockTry = new Lazy<DockTryViewModel>(() => new DockTryViewModel(ComposeDockTry(context, dispatcher), log));
+
+        // One page of the prefix's files for the life of the app: armed, it follows a session from behind
+        // the game's screen. Its texts lie beside the diagnostics exports' folder, so that neither pushes
+        // the other's files out. The device's names are asked for here, on the main thread, as for the
+        // redactor.
+        string[] deviceNames = [UIDevice.CurrentDevice.Name, Environment.MachineName];
+        var prefixFiles = new Lazy<PrefixFilesViewModel>(() => new PrefixFilesViewModel(
+            services.Games?.Controller,
+            new PrefixFileLister(TimeProvider.System),
+            Path.GetDirectoryName(context.PrefixFolder)!,
+            redactor,
+            deviceNames,
+            context.Tokens.ReadAccountNameAsync,
+            new EvidenceStore(Path.Combine(context.CachesFolder, "prefix-files"), log),
+            new DeviceFileShare(screen).ShareAsync,
+            services.Diagnostics.Build.Commit,
+            TimeProvider.System,
+            log));
 
         developerPage = navigator =>
         {
@@ -202,6 +227,10 @@ internal static partial class CompositionRoot
                         "Dock first try",
                         "Loads Valve's client library once, without a sign-in, and shows what happened for the evidence record (M8.2). It offers nothing while this build has no candidate.",
                         () => dockTry.Value),
+                    new DeveloperEntry(
+                        "Prefix files",
+                        "Lists which files lie in a prefix while a game's session runs and after its cleanup, by place and name only, for step 8 of the L8 gate.",
+                        () => prefixFiles.Value),
                     new DeveloperEntry(
                         "Overlay gate",
                         "Shows a moving test pattern with an Avalonia overlay over it, for the blend, touch and frame-rate checks of L2 steps 3 to 10.",

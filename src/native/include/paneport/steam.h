@@ -4,9 +4,11 @@
 /**
  * @file
  * The Steam group of the host interface (C-0005 section 2), which version 1.21 added: the app
- * hands the host the Steam refresh token, which the Dock host takes once through the bridge
- * (paneport/wine_bridge.h, take_steam_token). The token stays in memory. It is a secret, so no
- * call here writes it, or its length, to the log or to pp_last_error().
+ * hands the host the saved Steam sign-in, which the Dock host takes once through the bridge
+ * (paneport/wine_bridge.h, take_steam_token). "The token" is here one secret of the account's name
+ * and the refresh token, whose form docs/design/dock-host.md section 5 describes; the host treats
+ * it as opaque bytes. It stays in memory. No call here writes it, or its length, to the log or to
+ * pp_last_error().
  */
 
 #ifndef PP_STEAM_H
@@ -25,8 +27,8 @@ enum {
 };
 
 /**
- * Gives the host the Steam refresh token for the Dock host, or takes it back with NULL and 0. The
- * host keeps one token. It overwrites its copy with zeros when the Dock host has taken it, when a
+ * Gives the host the token for the Dock host, or takes it back with NULL and 0. The host keeps one
+ * token. It overwrites its copy with zeros when the Dock host has taken it, when a
  * later call replaces or clears it, when pp_session_start() fails, when the session ends, and in
  * pp_shutdown().
  *

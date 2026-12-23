@@ -102,6 +102,13 @@ public sealed partial class LibraryViewModel : PageViewModel
     [ObservableProperty]
     public partial string CrashNotice { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// Gets the word that the last session of an earlier run stopped without an end, or an empty text. It
+    /// is said once, and not beside <see cref="CrashNotice"/>, which says more.
+    /// </summary>
+    [ObservableProperty]
+    public partial string SessionNotice { get; private set; } = string.Empty;
+
     /// <summary>Gets what the latest export says, or an empty text.</summary>
     [ObservableProperty]
     public partial string ExportStatus { get; private set; } = string.Empty;
@@ -169,11 +176,27 @@ public sealed partial class LibraryViewModel : PageViewModel
             nameof(LibraryViewModel),
             string.Create(CultureInfo.InvariantCulture, $"Listed {Titles.Count} titles."));
         CanExport = _games?.Records.List().Count > 0;
+
+        // The look counts as the word on that session also when the crash record tells of its end.
+        var unfinished = _games is null ? null : await _games.Records.TakeUnfinishedAsync(cancellationToken);
         if (_crashRecords is { NoticeDue: true })
         {
             CrashNotice = "The previous run of Paneport ended in a crash. Diagnostics shows what it recorded.";
             await _crashRecords.MarkNoticedAsync(cancellationToken);
         }
+        else if (unfinished is not null)
+        {
+            SessionNotice = Describe(unfinished);
+        }
+    }
+
+    // It names no cause, since the record holds none.
+    private static string Describe(UnfinishedSession session)
+    {
+        var memory = session is { FootprintMiB: { } footprint, LimitMiB: { } limit }
+            ? string.Create(CultureInfo.InvariantCulture, $" At the last reading Paneport used {footprint} of {limit} MB of memory.")
+            : string.Empty;
+        return $"The last game session stopped without an end.{memory} \"Export the last session\" holds more.";
     }
 
     // A page that the shell returns to lists the titles again, since one may have been added or

@@ -6,11 +6,15 @@ using System.Globalization;
 namespace Paneport.Core.ViewModels;
 
 /// <summary>
-/// The words and numbers that the Steam pages share: one formatter for sizes, speeds and
+/// The words and numbers that the pages of the library share: one formatter for sizes, speeds and
 /// percentages, so that every page writes them the same way.
 /// </summary>
 public static class LibraryText
 {
+    /// <summary>What the page of a title asks before it removes the title, which also tells what stays.</summary>
+    public const string RemovalQuestion =
+        "Remove this game from this device? Its files are deleted. Saves inside the game's folder go with it. Saves in the Windows files stay.";
+
     private static readonly string[] s_units = ["KB", "MB", "GB", "TB"];
 
     /// <summary>The text for a size in bytes with decimal units, such as <c>12.4 GB</c>.</summary>

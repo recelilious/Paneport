@@ -51,6 +51,9 @@
 # case fails with one line; a pair in which a case failed or was skipped prints one "not judged"
 # line. Before it judges, the script runs the judgment and its glue on planted figures and lines.
 #
+# The figures of the cases speed and speed_features_off are printed under their lines, and no one
+# judges them: a runner is as fast as its other tenants let it be.
+#
 # Build output lives under $PANEPORT_BUILD_DIR, by default build/ in the repository, and the
 # logs under $PANEPORT_BUILD_DIR/runtime/logs. The fork tools come from eng/mac/bootstrap.sh
 # --forks, as for the build scripts. Bash 3.2 (C-0010 section 1).
@@ -292,7 +295,7 @@ figure_text() {
 # FAIL (and, for a fail that is under 3 times, a line that names the switch), and create_us of both
 # runs. Returns 0 for a pass and 1 for a fail. Only the first line
 # FAIL, and create_us of both runs. Returns 0 for a pass and 1 for a fail. Only the first line
-# decides. The creates are a printed note on purpose: the figure is the time of 10,000 creates on
+# decides. The creates are a printed note on purpose: the figure is the time of 4,000 creates on
 # a shared runner, which varies by more than the cache's cost of one fstatat and one lock for
 # each create, so a limit would fail runs for the runner's noise. The first figures of the job
 # show whether a limit has ground.
@@ -411,7 +414,7 @@ lookup_speed_self_test() {
     folder=$(mktemp -d "${TMPDIR:-/tmp}/paneport-lookup-speed.XXXXXX") || fail "no folder for the self-test."
     # Writes the log $1 with a timing line of the given create_us ($2) and warm_us ($3).
     planted_log() {
-        printf 'file_lookup: made 10000 files in one folder\nfile_lookup: timing files=10000 lookups=10000 create_us=%s cold_us=7 warm_us=%s exact_us=9\nfile_lookup: result: pass\n' \
+        printf 'file_lookup: made 4000 files in one folder\nfile_lookup: timing files=4000 lookups=4000 create_us=%s cold_us=7 warm_us=%s exact_us=9\nfile_lookup: result: pass\n' \
             "$2" "$3" > "$1"
     }
     # Writes the log $2 as the log $1 with a carriage return before each line end, and fails the
@@ -776,6 +779,8 @@ fi
 # So do crypto and the four cases of modules.exe (L6), which show which modules of Wine load with
 # the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
 # from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
+# d3d11_calls and d3d11_calls_d3d12_first (L8) ask for Direct3D 11 and 12 with the
+# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4).
 #
 # text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
 # the fonts of the bundle (docs/design/fonts.md).
@@ -791,6 +796,7 @@ runs_from_app() {
             d3d11_triangle_cap | d3d11_triangle_cap_ended | \
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
             smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
+            d3d11_calls | d3d11_calls_d3d12_first | \
             modules_unity | modules_unreal | modules_launcher | modules_unix | \
             text_directwrite) return 0 ;;
         *) return 1 ;;
@@ -995,6 +1001,10 @@ for name in "${names[@]}"; do
             passed=$((passed + 1))
             # The delay from a submitted event to the program, which the case "input" measures.
             sed -n "s/^paneport_harness: input delay/    input delay/p" "$logs/$name/stderr.txt" 2> /dev/null || true
+            # The figures of speed.exe, which nothing judges.
+            case "$name" in
+                speed | speed_*) sed -n '/[nu]s$/s/^speed: /    speed: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
+            esac
             ;;
         "SKIP "*) skipped=$((skipped + 1)) ;;
         *)

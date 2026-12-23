@@ -1,1 +1,1 @@
-{"program": "proc_stragglers.exe", "arguments": ["self_exit_stragglers"], "modes": ["single"], "children": {"started": 3, "ended": 3}, "timeout_seconds": 180, "exit_code": 0, "expected": "self_exit_stragglers.txt", "error_contains": [" threads have not left "]}
+{"program": "proc_stragglers.exe", "arguments": ["self_exit_stragglers"], "modes": ["single"], "children": {"started": 3, "ended": 3}, "timeout_seconds": 180, "exit_code": 0, "expected": "self_exit_stragglers.txt", "error_contains": [": 2 threads have not left ", " ms after its end: "]}

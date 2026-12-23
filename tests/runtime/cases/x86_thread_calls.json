@@ -1,0 +1,1 @@
+{"program": "thread_calls.exe", "architecture": "x86", "modes": ["single", "pool"], "children": {"started": 1, "ended": 1}, "timeout_seconds": 300, "exit_code": 0, "expected": "thread_calls.txt"}

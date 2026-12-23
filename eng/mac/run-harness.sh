@@ -809,6 +809,7 @@ runs_from_app() {
             smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
             d3d11_calls | d3d11_calls_d3d12_first | \
             modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
+            sections_large_device | game_imports_device | \
             text_directwrite | \
             x86_crypto | x86_adapters | x86_tls | x86_tls_host_roots | \
             x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \

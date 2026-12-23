@@ -18,22 +18,27 @@ public sealed class HostEventTests
         Address = 11,
         Parent = 13,
         LeftBehind = 17,
+        Role = 2,
     };
 
     [Fact]
-    public void AnEventCarriesItsParentAndTheNumberLeftBehind()
+    public void AnEventCarriesItsParentTheNumberLeftBehindAndTheRole()
     {
-        Assert.Equal(new HostEvent(3, -5, 7, 11, 13, 17), NativeHost.ReadEvent(Native(48)));
+        Assert.Equal(
+            new HostEvent(3, -5, 7, 11, 13, 17, HostProgramKind.Helper), NativeHost.ReadEvent(Native(48)));
     }
 
     [Theory]
-    [InlineData(32U, 0UL, 0U)]
-    [InlineData(39U, 0UL, 0U)]
-    [InlineData(40U, 13UL, 0U)]
-    [InlineData(43U, 13UL, 0U)]
-    [InlineData(44U, 13UL, 17U)]
-    public void AShorterEventLeavesOutWhatItDoesNotHold(uint size, ulong parent, uint leftBehind)
+    [InlineData(32U, 0UL, 0U, HostProgramKind.Title)]
+    [InlineData(39U, 0UL, 0U, HostProgramKind.Title)]
+    [InlineData(40U, 13UL, 0U, HostProgramKind.Title)]
+    [InlineData(43U, 13UL, 0U, HostProgramKind.Title)]
+    [InlineData(44U, 13UL, 17U, HostProgramKind.Title)]
+    [InlineData(47U, 13UL, 17U, HostProgramKind.Title)]
+    [InlineData(48U, 13UL, 17U, HostProgramKind.Helper)]
+    public void AShorterEventLeavesOutWhatItDoesNotHold(
+        uint size, ulong parent, uint leftBehind, HostProgramKind role)
     {
-        Assert.Equal(new HostEvent(3, -5, 7, 11, parent, leftBehind), NativeHost.ReadEvent(Native(size)));
+        Assert.Equal(new HostEvent(3, -5, 7, 11, parent, leftBehind, role), NativeHost.ReadEvent(Native(size)));
     }
 }

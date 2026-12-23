@@ -26,7 +26,7 @@ public static class LayoutConformance
             .Member("address", (ref NativeEvent value) => ref value.Address)
             .Member("parent", (ref NativeEvent value) => ref value.Parent)
             .Member("left_behind", (ref NativeEvent value) => ref value.LeftBehind)
-            .Member("reserved", (ref NativeEvent value) => ref value.Reserved)
+            .Member("role", (ref NativeEvent value) => ref value.Role)
             .Build(),
         new StructLayoutBuilder<NativeLogLine>("pp_log_line_t")
             .Member("struct_size", (ref NativeLogLine value) => ref value.StructSize)
@@ -99,6 +99,10 @@ public static class LayoutConformance
             .Member("install_folder", (ref NativeSessionConfig value) => ref value.InstallFolder)
             .Member("blocked_programs", (ref NativeSessionConfig value) => ref value.BlockedPrograms)
             .Member("helper_programs", (ref NativeSessionConfig value) => ref value.HelperPrograms)
+            .Member("title_share", (ref NativeSessionConfig value) => ref value.TitleShare)
+            .Member("program_share", (ref NativeSessionConfig value) => ref value.ProgramShare)
+            .Member("helper_share", (ref NativeSessionConfig value) => ref value.HelperShare)
+            .Member("reserved", (ref NativeSessionConfig value) => ref value.Reserved)
             .Build(),
         new StructLayoutBuilder<NativeProcessConfig>("pp_process_config_t")
             .Member("struct_size", (ref NativeProcessConfig value) => ref value.StructSize)
@@ -108,6 +112,7 @@ public static class LayoutConformance
             .Member("arguments", (ref NativeProcessConfig value) => ref value.Arguments)
             .Member("working_folder", (ref NativeProcessConfig value) => ref value.WorkingFolder)
             .Member("kind", (ref NativeProcessConfig value) => ref value.Kind)
+            .Member("reserved", (ref NativeProcessConfig value) => ref value.Reserved)
             .Build(),
         new StructLayoutBuilder<NativeProcessState>("pp_process_state_t")
             .Member("struct_size", (ref NativeProcessState value) => ref value.StructSize)

@@ -21,6 +21,7 @@ public sealed class SessionOptionsTests
         Assert.Equal(3, (int)HostProcessState.Exited);
         Assert.Equal(0, (int)HostProgramKind.Title);
         Assert.Equal(1, (int)HostProgramKind.DockHost);
+        Assert.Equal(2, (int)HostProgramKind.Helper);
         Assert.Equal(2U, HostSession.SessionEndedEvent);
         Assert.Equal(3U, HostSession.ProcessStartedEvent);
         Assert.Equal(4U, HostSession.ProcessExitedEvent);
@@ -119,6 +120,17 @@ public sealed class SessionOptionsTests
         Assert.Equal(HostStatus.NoSession, exception.Status);
         Assert.Equal(0UL, exception.Process);
         Assert.False(string.IsNullOrEmpty(exception.Message));
+    }
+
+    // The launched program is never a helper, which the host says before it looks for a session.
+    [Fact]
+    public void ALaunchOfAHelperIsRefusedByTheHost()
+    {
+        var exception = Assert.Throws<HostException>(() => HostSession.Launch(
+            new HostProcessOptions { Program = "C:\\a.exe", Kind = HostProgramKind.Helper }));
+
+        Assert.Equal(HostStatus.InvalidArgument, exception.Status);
+        Assert.Contains("kind", exception.Message, StringComparison.Ordinal);
     }
 
     // The host checks the folder and the argument block before it looks for a session, so these
@@ -222,6 +234,10 @@ public sealed class SessionOptionsTests
         Assert.Equal(["crash.exe", "tools/report.exe"], blocked);
         Assert.Equal(["redist\\setup.exe"], helpers);
 
+        // The runtime's own shares of the JIT pool, and the reserved member, which must be 0.
+        Assert.Equal((0U, 0U, 0U), (crossed.TitleShare, crossed.ProgramShare, crossed.HelperShare));
+        Assert.Equal(0U, crossed.Reserved);
+
         var without = SessionCrossing(new HostSessionOptions { PrefixFolder = "/p", RuntimeFolder = "/r" }, _ => { });
 
         Assert.Equal(0, without.InstallFolder);
@@ -251,6 +267,7 @@ public sealed class SessionOptionsTests
         Assert.Equal("C:\\a.exe", program);
         Assert.Equal((uint)Marshal.SizeOf<NativeProcessConfig>(), crossed.StructSize);
         Assert.Equal((uint)kind, crossed.Kind);
+        Assert.Equal(0U, crossed.Reserved);
         Assert.Equal(0, crossed.CaptureOutput);
         Assert.Equal(0, crossed.ProgramFolder);
         Assert.Equal(0, crossed.Arguments);

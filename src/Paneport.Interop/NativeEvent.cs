@@ -16,5 +16,5 @@ internal struct NativeEvent
     public ulong Address;
     public ulong Parent;
     public uint LeftBehind;
-    public uint Reserved;
+    public uint Role;
 }

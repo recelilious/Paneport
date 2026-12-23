@@ -107,10 +107,24 @@ public static class HostSession
     public static void Terminate(ulong process, uint exitCode) => SessionCalls.Terminate(process, exitCode);
 
     /// <summary>
-    /// Stops the session (<c>pp_session_stop</c>): terminates its processes, the Dock host only after
-    /// its short time to end by itself, and stops its wineserver. Thread rule: main thread. It blocks
-    /// the main thread, for 30 s or more at worst, so a caller shows that it stops the session before
-    /// the call. The session-ended event follows unless the session had already ended.
+    /// Begins to end the session and returns at once (<c>pp_session_begin_stop</c>). From then on no
+    /// program starts, and every process is terminated but the Dock host, which gets its short time to
+    /// end by itself. <see cref="SessionEndedEvent"/> follows once all have ended, and
+    /// <see cref="Stop"/> then only joins what ended. A call for a session that already ends or has
+    /// ended does nothing. Thread rule: any thread.
+    /// </summary>
+    /// <exception cref="HostException">
+    /// No session has started, or <see cref="Start"/> still runs, after which the call can be repeated
+    /// (<see cref="HostStatus.Busy"/>).
+    /// </exception>
+    public static void BeginStop() => SessionCalls.BeginStop();
+
+    /// <summary>
+    /// Stops the session (<c>pp_session_stop</c>): begins its end unless <see cref="BeginStop"/> did,
+    /// waits for it, and collects what ended. The processes are terminated, the Dock host only after
+    /// its short time to end by itself. Thread rule: main thread. It blocks the main thread, for 30 s or
+    /// more at worst, so a caller shows that it stops the session before the call. The session-ended
+    /// event follows unless the session had already ended.
     /// </summary>
     /// <exception cref="HostException">No session has started.</exception>
     public static void Stop() => SessionCalls.Stop();

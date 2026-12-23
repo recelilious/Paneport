@@ -21,5 +21,17 @@ namespace Paneport.Interop;
 /// ended within a bounded wait, so their memory stays in use until the app restarts. A host older than
 /// version 1.23 reports 0.
 /// </param>
+/// <param name="Role">
+/// For an event about a process, what it is to the session. The game of a session that the Dock host
+/// opened, for instance, is a program of the title whose <paramref name="Parent"/> is not 0. It is
+/// <see cref="HostProgramKind.Title"/>, the value 0, for every other event and from a host older than
+/// version 1.23.
+/// </param>
 public readonly record struct HostEvent(
-    uint Kind, long Code, ulong Handle, ulong Address, ulong Parent = 0, uint LeftBehind = 0);
+    uint Kind,
+    long Code,
+    ulong Handle,
+    ulong Address,
+    ulong Parent = 0,
+    uint LeftBehind = 0,
+    HostProgramKind Role = HostProgramKind.Title);

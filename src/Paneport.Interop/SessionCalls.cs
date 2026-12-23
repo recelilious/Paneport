@@ -18,7 +18,8 @@ internal static unsafe class SessionCalls
 
     // pp_session_start with UTF-8 copies of the folders, which are freed once the call returns, and
     // blocks of the environment and of the two lists of programs, or none for an empty list. A
-    // folder that is null crosses as a null pointer. Main thread only.
+    // folder that is null crosses as a null pointer. The three shares of the JIT pool stay 0, the
+    // runtime's own choice. Main thread only.
     internal static void Start(HostSessionOptions options) =>
         Start(static config => NativeMethods.SessionStart(&config), options);
 
@@ -68,6 +69,9 @@ internal static unsafe class SessionCalls
             Utf8StringMarshaller.Free(install);
         }
     }
+
+    // pp_session_begin_stop. Any thread.
+    internal static void BeginStop() => HostCalls.Check(NativeMethods.SessionBeginStop());
 
     // pp_session_stop. Main thread only.
     internal static void Stop() => HostCalls.Check(NativeMethods.SessionStop());

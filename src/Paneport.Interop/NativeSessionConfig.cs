@@ -18,4 +18,8 @@ internal struct NativeSessionConfig
     public nint InstallFolder;
     public nint BlockedPrograms;
     public nint HelperPrograms;
+    public uint TitleShare;
+    public uint ProgramShare;
+    public uint HelperShare;
+    public uint Reserved;
 }

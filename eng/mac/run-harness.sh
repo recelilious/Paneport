@@ -786,12 +786,12 @@ fi
 # The console cases console_device_captured and console_device_dev_null run from it as well, as
 # session_bundle_layout does (runtime-ios.md section 5.7).
 #
-# So do crypto and the four cases of modules.exe (L6), which show which modules of Wine load with
+# So do crypto and the five cases of modules.exe (L6), which show which modules of Wine load with
 # the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
 # from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
 # d3d11_calls and d3d11_calls_d3d12_first (L8) ask for Direct3D 11 and 12 with the
-# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4). The x86_ cases of the same
-# names (M7.3) do it as 32-bit programs, whose pointers those libraries have to convert.
+# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4). The x86_ cases below (M7.3,
+# S7.0.4) are the same programs built for 32-bit x86, whose pointers those libraries convert.
 #
 # text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
 # the fonts of the bundle (docs/design/fonts.md).

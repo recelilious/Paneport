@@ -1,0 +1,6 @@
+= compile: an x86-64 build
+~ compile: code: [0-9]+ bytes
+~ compile: first pass: [0-9]+ us
+~ compile: second pass: [0-9]+ us
+= compile: 32768 functions give 6908384b
+= result: pass

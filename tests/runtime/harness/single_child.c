@@ -88,6 +88,11 @@
 #define PP_CHILD_POOL_PREFIX "jit pool: "
 #define PP_CHILD_ICACHE_PREFIX "icache_flushes "
 
+// How a line of the runtime's log starts that the Wine fork writes each time the pool hands out a
+// range for generated code. It starts otherwise than the counters, which are the last line of
+// their start.
+#define PP_CHILD_RANGE_PREFIX "jit code: "
+
 // The size of a region of the pool, the host's PP_JIT_REGION_MIB: the room that one image
 // region holds for the spans of images.
 #define PP_CHILD_REGION_BYTES (UINT64_C(128) * 1024U * 1024U)
@@ -213,6 +218,10 @@ typedef struct child_t {
     char pool[PP_RESULT_TEXT_SIZE];
     bool icache_seen;
     char icache[PP_RESULT_TEXT_SIZE];
+    // How many ranges for generated code the runtime said that the pool handed out, and whether
+    // each of those lines had the number after the line before it.
+    uint64_t code_ranges;
+    bool code_ranges_unordered;
     bool window_seen;
     char window[PP_RESULT_TEXT_SIZE];
     // The last image that a display case's program painted, by its number, and whether the
@@ -506,6 +515,19 @@ static void note_holding(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Counts a line about a range that the pool handed out for generated code, from its first name on,
+// and checks that its number follows the line before it.
+static void note_code_range(child_t *child, const char *line) {
+    uint64_t number = 0U;
+    const bool numbered = pp_pool_counter(line, "range", &number);
+    (void)pthread_mutex_lock(&child->mutex);
+    child->code_ranges++;
+    if (!numbered || number != child->code_ranges) {
+        child->code_ranges_unordered = true;
+    }
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // Notes the host's line that says the class of service of the wineserver's thread or of the guest
 // threads.
 static void note_thread_class(child_t *child, const char *text) {
@@ -584,6 +606,42 @@ static void note_tier(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Keeps what the checks of a run read in the runtime's own lines: the pool's counters and those of
+// the instruction cache, the ranges of generated code, the session's window, that the display
+// driver loaded, and that an audio output did not start.
+static void note_runtime_line(child_t *child, const char *text) {
+    const size_t prefix = sizeof PP_CHILD_POOL_PREFIX - 1U;
+    const size_t window = sizeof PP_CHILD_WINDOW_PREFIX - 1U;
+    if (strncmp(text, PP_CHILD_POOL_PREFIX, prefix) == 0) {
+        (void)pthread_mutex_lock(&child->mutex);
+        if (strncmp(text + prefix, PP_CHILD_ICACHE_PREFIX, sizeof PP_CHILD_ICACHE_PREFIX - 1U) ==
+            0) {
+            (void)snprintf(child->icache, sizeof child->icache, "%s", text + prefix);
+            child->icache_seen = true;
+        } else {
+            (void)snprintf(child->pool, sizeof child->pool, "%s", text + prefix);
+            child->pool_seen = true;
+        }
+        (void)pthread_mutex_unlock(&child->mutex);
+    } else if (strncmp(text, PP_CHILD_RANGE_PREFIX, sizeof PP_CHILD_RANGE_PREFIX - 1U) == 0) {
+        note_code_range(child, text + sizeof PP_CHILD_RANGE_PREFIX - 1U);
+    } else if (strncmp(text, PP_CHILD_WINDOW_PREFIX, window) == 0) {
+        (void)pthread_mutex_lock(&child->mutex);
+        (void)snprintf(child->window, sizeof child->window, "%s", text + window);
+        child->window_seen = true;
+        (void)pthread_mutex_unlock(&child->mutex);
+    } else if (strcmp(text, PP_CHILD_DRIVER_LINE) == 0) {
+        (void)pthread_mutex_lock(&child->mutex);
+        child->driver_seen = true;
+        (void)pthread_mutex_unlock(&child->mutex);
+    } else if (strncmp(text, PP_CHILD_OUTPUT_FAILED_PREFIX,
+                       sizeof PP_CHILD_OUTPUT_FAILED_PREFIX - 1U) == 0) {
+        (void)pthread_mutex_lock(&child->mutex);
+        child->output_failed_seen = true;
+        (void)pthread_mutex_unlock(&child->mutex);
+    }
+}
+
 // The program's output goes to standard output, which the parent compares; everything else goes
 // to standard error, the run's error output, where the host's own lines are marked.
 static void on_log(const pp_log_line_t *line, void *user_data) {
@@ -613,35 +671,8 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         note_thread_class(child, text);
     } else {
         write_line(s_diagnostics, "", text);
-        const size_t prefix = sizeof PP_CHILD_POOL_PREFIX - 1U;
-        const size_t window = sizeof PP_CHILD_WINDOW_PREFIX - 1U;
-        if (source == PP_LOG_SOURCE_RUNTIME && strncmp(text, PP_CHILD_POOL_PREFIX, prefix) == 0) {
-            (void)pthread_mutex_lock(&child->mutex);
-            if (strncmp(text + prefix, PP_CHILD_ICACHE_PREFIX,
-                        sizeof PP_CHILD_ICACHE_PREFIX - 1U) == 0) {
-                (void)snprintf(child->icache, sizeof child->icache, "%s", text + prefix);
-                child->icache_seen = true;
-            } else {
-                (void)snprintf(child->pool, sizeof child->pool, "%s", text + prefix);
-                child->pool_seen = true;
-            }
-            (void)pthread_mutex_unlock(&child->mutex);
-        } else if (source == PP_LOG_SOURCE_RUNTIME &&
-                   strncmp(text, PP_CHILD_WINDOW_PREFIX, window) == 0) {
-            (void)pthread_mutex_lock(&child->mutex);
-            (void)snprintf(child->window, sizeof child->window, "%s", text + window);
-            child->window_seen = true;
-            (void)pthread_mutex_unlock(&child->mutex);
-        } else if (source == PP_LOG_SOURCE_RUNTIME && strcmp(text, PP_CHILD_DRIVER_LINE) == 0) {
-            (void)pthread_mutex_lock(&child->mutex);
-            child->driver_seen = true;
-            (void)pthread_mutex_unlock(&child->mutex);
-        } else if (source == PP_LOG_SOURCE_RUNTIME &&
-                   strncmp(text, PP_CHILD_OUTPUT_FAILED_PREFIX,
-                           sizeof PP_CHILD_OUTPUT_FAILED_PREFIX - 1U) == 0) {
-            (void)pthread_mutex_lock(&child->mutex);
-            child->output_failed_seen = true;
-            (void)pthread_mutex_unlock(&child->mutex);
+        if (source == PP_LOG_SOURCE_RUNTIME) {
+            note_runtime_line(child, text);
         }
     }
 }
@@ -833,6 +864,41 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
     return false;
 }
 
+// Checks what the runtime logged about the ranges for generated code that the pool handed out, and
+// that the fork flushed the instruction cache for them. The host has stopped, so every line of the
+// log has arrived.
+static void check_generated_code(run_t *run, uint64_t allocations, uint64_t icache_flushes,
+                                 uint64_t icache_flush_bytes) {
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const uint64_t code_ranges = run->child->code_ranges;
+    const bool code_ranges_unordered = run->child->code_ranges_unordered;
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    // Each range has a line of its own in the log when it is handed out, which is all that the log
+    // of a program holds that never got to its end. Another process of the session may get a range
+    // after the one whose counters these are, so there may be more lines than the counters say.
+    if (code_ranges < allocations || code_ranges_unordered) {
+        fail(run,
+             "the runtime logged %llu ranges for generated code%s, and the pool handed out %llu",
+             (unsigned long long)code_ranges, code_ranges_unordered ? ", out of order" : "",
+             (unsigned long long)allocations);
+    }
+    // Generated code is invalidated in the instruction cache by NtFlushInstructionCache, on its
+    // execute addresses (docs/design/runtime-ios.md section 4.3): FEX calls it for its dispatcher
+    // and for every block. A run in which the pool handed out ranges and the fork flushed nothing
+    // is what the iOS build did until it flushed anything: the cache may have held the code in its
+    // old form while it ran.
+    if (allocations > 0U && icache_flushes == 0U) {
+        fail(run,
+             "the JIT code pool handed out %llu ranges and the fork flushed the instruction "
+             "cache for none of them (icache_flushes 0)",
+             (unsigned long long)allocations);
+    }
+    if (icache_flush_bytes < icache_flushes) {
+        fail(run, "the fork counted %llu bytes in %llu flushes of the instruction cache",
+             (unsigned long long)icache_flush_bytes, (unsigned long long)icache_flushes);
+    }
+}
+
 // In pool mode, after a program ran and the host stopped, so that every log line has arrived:
 // puts the pool's counters into the result and checks them. The translator's code came from the
 // pool, at least its dispatcher and one code buffer, no host page outside the pool became
@@ -943,21 +1009,7 @@ static void check_pool(run_t *run) {
         fail(run, "the JIT code pool handed out %llu ranges, fewer than the translator's two",
              (unsigned long long)allocations);
     }
-    // Generated code is invalidated in the instruction cache by NtFlushInstructionCache, on its
-    // execute addresses (docs/design/runtime-ios.md section 4.3): FEX calls it for its dispatcher
-    // and for every block. A run in which the pool handed out ranges and the fork flushed nothing
-    // is what the iOS build did until it flushed anything: the cache may have held the code in its
-    // old form while it ran.
-    if (allocations > 0U && icache_flushes == 0U) {
-        fail(run,
-             "the JIT code pool handed out %llu ranges and the fork flushed the instruction "
-             "cache for none of them (icache_flushes 0)",
-             (unsigned long long)allocations);
-    }
-    if (icache_flush_bytes < icache_flushes) {
-        fail(run, "the fork counted %llu bytes in %llu flushes of the instruction cache",
-             (unsigned long long)icache_flush_bytes, (unsigned long long)icache_flushes);
-    }
+    check_generated_code(run, allocations, icache_flushes, icache_flush_bytes);
     if (outside != 0U) {
         fail(run, "%llu host pages outside the JIT code pool became executable",
              (unsigned long long)outside);

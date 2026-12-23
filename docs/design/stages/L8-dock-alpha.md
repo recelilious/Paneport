@@ -349,6 +349,11 @@ Back to the [development plan](../development-plan.md).
   - **Verification.** Locally, on Windows without Wine: 53 of the 56 cases and six more pass with `tools/RunDockHostCases.cs`; clang-format and clang-tidy 23 report nothing. Defects planted on purpose, such as an ignored hash, a load before the check, a token that is kept, a library that is unloaded at the end, a missing callback, a wrong order of the steps and four kinds of text output, each fail a case or a check. The other three cases, which take the token from the native host through S8.2.4's export, the cases under Wine and FEX, and the build of the app run only in CI.
   - **Open.** The second part of both stages needs an interface record that the device has confirmed, so the unpacking of the packages, the pin of the library and a real client are still to come.
   - **Not yet verified on device.** The time limits in translated code, and everything about Valve's library.
+- **2026-12-23 (UTC), branch `feat/s8-2-3-second-round`: S8.2.3, the second round of the interface record, built ahead.**
+  - **Done.** The device test build of `dockhost.exe` has the mode `--second-round` beside `--try`: step T4 of [dock-interfaces.md](../dock-interfaces.md), a session of Valve's client without an account and without a token in the process ([dock-host.md](../dock-host.md) section 7.6). `round_entries.h` holds every position that it calls. Each object passes the guard before its first call, the first answer that is not the record's ends the round, and the shutdown runs only when the same run has confirmed its functions. The report has a form of its own, version 2; version 1, `--try` and the program that ships do not change.
+  - **Verification.** Locally, on Windows without Wine: 79 new cases over the stub client, with each verdict, each wrong answer, wrong tables and calls that block, and two runs in which a call crashes. A test compares the table with the record in both directions. The cases under Wine and FEX run only in CI.
+  - **Open.** The page of the device test flavor that starts the round, reads version 2, and makes and deletes the round's prefix.
+  - **Not yet verified on device.** Everything: the round runs only after the first one has passed, and recelilious decides that by running it.
 
 ## M8.3 Compatibility checks and reports
 

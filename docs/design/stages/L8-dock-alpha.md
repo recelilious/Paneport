@@ -647,7 +647,7 @@ Back to the [development plan](../development-plan.md).
   - **Decided under the delegation of 2026-12-22, not approved by recelilious.**
     - An update of a staging resource is ignored and not written, as the plan had it, because Windows ignores it.
     - A command list in a deferred context is executed and not dropped with a line in the log, which the plan allowed too: it took about 60 lines.
-    - `eng/template-version.txt` is 6, because the prefix holds a copy of `d3d11.dll`. [#217](https://github.com/recelilious/Paneport/pull/217) and [#233](https://github.com/recelilious/Paneport/pull/233) need a higher number when they merge after this.
+    - `eng/template-version.txt` is 7, because the prefix holds a copy of `d3d11.dll`. The second join, on the branch of [#233](https://github.com/recelilious/Paneport/pull/233), takes 6; [#217](https://github.com/recelilious/Paneport/pull/217) needs a higher number than 7 when it merges after this.
   - **Verification.** `d3d11_calls.exe` passed on Windows 11 for x86-64 and i686. The changed files of the fork compile for ARM64EC and i686 without a warning. The build of DXMT and the two cases run in CI.
   - **Not verified on a device.** Everything.
   - **Left.** The calls of tiled resources.

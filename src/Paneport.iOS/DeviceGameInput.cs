@@ -31,6 +31,10 @@ internal sealed class DeviceGameInput
         _log = log;
     }
 
+    // Raised at each start, before this capture turns on, so that whoever reads GameController gives it
+    // back first (DeviceInputCheck). IsStarted is true by then.
+    public event EventHandler? Starting;
+
     public GameInputRouter Router { get; }
 
     public GameInputCapture Capture { get; }
@@ -61,6 +65,7 @@ internal sealed class DeviceGameInput
     {
         Stop();
         _root = root;
+        Starting?.Invoke(this, EventArgs.Empty);
         var bounds = root.GameView.Bounds;
         _touch = new GameTouchInput(Router, (double)bounds.Width, (double)bounds.Height, mode, RunLater);
 

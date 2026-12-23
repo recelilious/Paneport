@@ -11,6 +11,7 @@ using Paneport.Core.About;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
@@ -373,6 +374,51 @@ public sealed class PageRenders
         Assert.NotEmpty(Directory.EnumerateFiles(folder, "4*.png"));
     }
 
+    // The Input check page (input.md section 11): its row in Settings, no controller, and two of them
+    // with a keyboard, a mouse and a finger. It has a run of its own for the same reason.
+    [AvaloniaFact]
+    public async Task RendersTheInputCheckPageToPngFilesWhenAFolderIsNamed()
+    {
+        if (Folder is not { } folder)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(folder);
+        await Render(folder, "50-settings-input-check", landscape: false, static (fakes, harness) =>
+        {
+            harness.OpenSection(ShellSection.Settings);
+            SteamPageKit.Named<StackPanel>(harness.Page<SettingsPage>(), "Input").BringIntoView();
+            harness.Settle();
+        });
+        await Render(folder, "51-input-check-no-controller", landscape: false, static (fakes, harness) => InputCheck(fakes, harness, connected: false));
+        await Render(folder, "52-input-check", landscape: false, static (fakes, harness) => InputCheck(fakes, harness, connected: true));
+        await Render(folder, "52-input-check", landscape: true, static (fakes, harness) => InputCheck(fakes, harness, connected: true));
+
+        Assert.NotEmpty(Directory.EnumerateFiles(folder, "5*.png"));
+    }
+
+    private static async Task InputCheck(FakeServices fakes, ShellHarness harness, bool connected)
+    {
+        var source = new FakeInputCheckSource();
+        var page = new InputCheckViewModel(source, fakes.Log);
+        await FromSettings(harness, page);
+        source.Answer();
+        if (connected)
+        {
+            var pad = source.PlugIn("Sample controller");
+            source.PlugIn(null);
+            source.Connect(keyboard: true, mouse: true);
+            source.Press(pad, new PadReading { A = true, DPadLeft = true, LeftX = 0.6f, LeftY = 0.7f, LeftTrigger = 1, RightTrigger = 0.4f, View = true });
+            source.Router.Key(225, true);
+            source.Router.Key(26, true);
+            source.Router.MouseMove(-12, 30);
+            page.Touch(1, TouchPhase.Began, 0.25, 0.5);
+        }
+
+        harness.Settle();
+    }
+
     // Opens a page of the About section from Settings, as its button does.
     private static Task FromSettings(ShellHarness harness, PageViewModel page)
     {
@@ -476,6 +522,7 @@ public sealed class PageRenders
         }
 
         fakes.UseSteamLibrary = true;
+        fakes.InputCheck = new FakeInputCheckSource();
         if (signedIn)
         {
             SteamPageKit.SignIn(fakes);

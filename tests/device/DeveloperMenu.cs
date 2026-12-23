@@ -217,6 +217,10 @@ internal static partial class CompositionRoot
                         "Shows what the host received of controllers, keyboard and mouse: the state of each gamepad slot, and the last 12 events with the count of dropped ones. Not yet verified on device.",
                         () => new InputViewModel(context.Input, log)),
                     new DeveloperEntry(
+                        "Input check",
+                        "Opens the main app's Input check page, which the Settings page opens too.",
+                        () => new InputCheckViewModel(services.InputCheck!, log)),
+                    new DeveloperEntry(
                         "Signal gate",
                         "Runs the signal dispatcher's stress test for four hours, or for ten minutes, and gives the verdict of L2 step 13.",
                         () => signalGate),

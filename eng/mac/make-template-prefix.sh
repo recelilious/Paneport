@@ -31,6 +31,8 @@
 # 2. The registry gets what the harness's template has: FEX's module as the x86-64 emulator and
 #    the null display driver; and a fixed computer name, PANEPORT, in place of the machine's host
 #    name, which Wine writes at its boot.
+#    Wine's fonts that have outlines go into C:\windows\Fonts, with their names in the registry's
+#    list of fonts, which is where DirectWrite looks for the system's fonts (docs/design/fonts.md).
 # 3. What only a session of one process leaves out: dosdevices/ is removed (the session makes
 #    dosdevices/c: itself and maps no drive to the host's root, so the template holds none, and
 #    the app's bundle has no use for links), and .update-timestamp says disable, as M4.3 needs.
@@ -39,9 +41,10 @@
 #    wineboot runs from a clone of Wine's install with FEX's module beside Wine's own and DXMT's
 #    modules in place of Wine's modules of the same names, which wineboot copies into system32 where Wine's ARM64EC loader reads it, and it also copies Wine's
 #    PE modules there, whose debug sections this step strips with llvm-strip from LLVM_MINGW. The
-#    app holds those modules in wine/aarch64-windows already, so each file of the template that
-#    is byte-identical (SHA-256) to one of them, stripped the same way, is removed and listed in
-#    the marker's materialize member, from which the app's installer copies it.
+#    app holds those modules in wine/aarch64-windows already, and Wine's fonts in wine/fonts, so
+#    each file of the template that is byte-identical (SHA-256) to one of them, stripped the same
+#    way, is removed and listed in the marker's materialize member, from which the app's installer
+#    copies it.
 # 4. paneport-template.json: schema 1, the version that eng/template-version.txt holds, the Wine
 #    fork's commit that this repository records, replaceOnUpdate drive_c/windows/, and
 #    materialize: the files that the installer copies, each as a path in the prefix and its
@@ -155,14 +158,16 @@ fi
 
 # The PE modules that the bundle's wine/aarch64-windows holds, as the packaging script makes them
 # from this Wine install, FEX's module and DXMT's modules: copies without their debug sections, in
-# $bundle_wine/aarch64-windows, which stands for the bundle's wine folder. The template must hold
-# none of them, and the marker's sources name them.
+# $bundle_wine/aarch64-windows, and Wine's fonts in $bundle_wine/fonts. $bundle_wine stands for the
+# bundle's wine folder. The template must hold none of them, and the marker's sources name them.
 bundle_wine="$scratch/bundle-wine"
 prepare_modules() {
     [ -d "$bundle_wine/aarch64-windows" ] && return 0
     [ -f "$fex" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
     [ -f "$dxmt/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-dxmt.sh."
+    [ -f "$wine_install/share/wine/fonts/tahoma.ttf" ] || fail "Wine's install has no fonts; run eng/mac/build-wine.sh."
     mkdir -p "$bundle_wine/aarch64-windows"
+    cp -R "$wine_install/share/wine/fonts" "$bundle_wine/fonts"
     local module
     # DXMT's modules come last and replace Wine's modules of the same names.
     for module in "$wine_install"/lib/wine/aarch64-windows/* "$fex" "$dxmt"/*.dll; do
@@ -321,6 +326,23 @@ reg_add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ /d null
 reg_add 'HKLM\System\CurrentControlSet\Control\ComputerName\ComputerName' /v ComputerName /t REG_SZ /d PANEPORT
 reg_add 'HKLM\System\CurrentControlSet\Services\Tcpip\Parameters' /v Hostname /t REG_SZ /d PANEPORT
 reg_add 'HKLM\System\CurrentControlSet\Services\Tcpip\Parameters' /v "NV Hostname" /t REG_SZ /d PANEPORT
+# The fonts of Wine that have outlines, each under the name that Windows gives its file in the list.
+# DirectWrite takes the system's fonts from this list and from nowhere else, and a value without a
+# path is a file of C:\windows\Fonts. The bitmap-only fonts, which DirectWrite cannot draw, are left
+# out, so that a program that asks for one of them gets Tahoma instead of nothing.
+fonts_folder=$(find "$out/drive_c/windows" -maxdepth 1 -type d -iname fonts | head -n 1)
+fonts_folder=${fonts_folder:-$out/drive_c/windows/Fonts}
+mkdir -p "$fonts_folder"
+add_font() {
+    cp "$wine_install/share/wine/fonts/$1" "$fonts_folder/$1" || fail "Wine's install has no font $1."
+    reg_add 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts' /v "$2 (TrueType)" /t REG_SZ /d "$1"
+}
+add_font tahoma.ttf Tahoma
+add_font tahomabd.ttf 'Tahoma Bold'
+add_font marlett.ttf Marlett
+add_font symbol.ttf Symbol
+add_font webdings.ttf Webdings
+add_font wingding.ttf Wingdings
 with_timeout 120 "$server" -w >> "$log" 2>&1 || true
 WINEPREFIX="$out" "$server" -k > /dev/null 2>&1 || true
 prefix_for_server=
@@ -361,15 +383,15 @@ fi
 # SHA-256, to a module of the bundle, after both lost their debug sections the same way, is
 # removed and listed in the marker's materialize member, and the app's installer copies it from
 # the bundle into the prefix. The bundle's modules are the files of the clone's folder, FEX's
-# among them, stripped here as package-wine-frameworks.sh strips its copies.
+# among them, stripped here as package-wine-frameworks.sh strips its copies. The fonts go the same
+# way, from the bundle's wine/fonts.
 prepare_modules
-pe_copies="$bundle_wine/aarch64-windows"
-(cd "$pe_copies" && shasum -a 256 -- *) > "$scratch/module-hashes.txt"
+(cd "$bundle_wine" && shasum -a 256 -- aarch64-windows/* fonts/*) > "$scratch/bundle-hashes.txt"
 find "$out" -type f -exec shasum -a 256 {} + > "$scratch/template-hashes.txt"
-# Each line of the template's hashes is "<64 hex digits>  <path>"; a hash of the modules names the
-# module's file. The output is one tab-separated line for each file: its path in the prefix and its
-# source relative to the bundle's wine folder.
-awk -v root="$out/" -v list="$scratch/module-hashes.txt" '
+# Each line of the template's hashes is "<64 hex digits>  <path>"; a hash of the bundle's files names
+# the file relative to its wine folder. The output is one tab-separated line for each file: its path
+# in the prefix and its source relative to the bundle's wine folder.
+awk -v root="$out/" -v list="$scratch/bundle-hashes.txt" '
     BEGIN {
         while ((getline line < list) > 0) {
             hash = substr(line, 1, 64)
@@ -380,7 +402,7 @@ awk -v root="$out/" -v list="$scratch/module-hashes.txt" '
         hash = substr($0, 1, 64)
         path = substr($0, 67)
         if ((hash in source) && index(path, root) == 1) {
-            printf "%s\t%s\n", substr(path, length(root) + 1), "aarch64-windows/" source[hash]
+            printf "%s\t%s\n", substr(path, length(root) + 1), source[hash]
         }
     }' "$scratch/template-hashes.txt" | LC_ALL=C sort > "$scratch/materialize.tsv"
 materialized=$(wc -l < "$scratch/materialize.tsv" | tr -d ' ')
@@ -392,10 +414,14 @@ while IFS="$(printf '\t')" read -r path from; do
     duplicated_bytes=$((duplicated_bytes + $(wc -c < "$out/$path")))
     rm -f "$out/$path"
 done < "$scratch/materialize.tsv"
-say "$materialized files are byte-identical to a module of the bundle ($((duplicated_bytes / 1024)) KiB) and are listed in the marker instead"
+say "$materialized files are byte-identical to a module or a font of the bundle ($((duplicated_bytes / 1024)) KiB) and are listed in the marker instead"
 if [ "$materialized" -eq 0 ]; then
     fail "no file of the template is identical to a module of the bundle; the comparison is wrong, or the stripping differs."
 fi
+for font in tahoma.ttf tahomabd.ttf; do
+    awk -F'\t' -v from="fonts/$font" '$2 == from { found = 1 } END { exit !found }' \
+        "$scratch/materialize.tsv" || fail "the marker does not list $font."
+done
 materialize_json=$(awk -F'\t' 'BEGIN { printf "[" }
     { printf "%s{ \"path\": \"%s\", \"from\": \"%s\" }", (NR > 1 ? ", " : ""), $1, $2 }
     END { printf "]" }' "$scratch/materialize.tsv")

@@ -24,6 +24,7 @@ public sealed class DownloadRecordTests
         ],
         Kind = DownloadKind.Update,
         StartedByUser = true,
+        StartedUtc = new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero),
         Order = 4_000_000_000_000,
         State = DownloadState.Failed,
         Reason = DownloadStopReason.NoSpace,
@@ -43,6 +44,8 @@ public sealed class DownloadRecordTests
         Assert.Equal("english", read.Language);
         Assert.Equal(DownloadKind.Update, read.Kind);
         Assert.True(read.StartedByUser);
+        Assert.Equal(Sample().StartedUtc, read.StartedUtc);
+        Assert.Equal(Sample().StartedUtc, read.Clone().StartedUtc);
         Assert.Equal(4_000_000_000_000, read.Order);
         Assert.Equal(DownloadState.Failed, read.State);
         Assert.Equal(DownloadStopReason.NoSpace, read.Reason);
@@ -106,5 +109,6 @@ public sealed class DownloadRecordTests
         Assert.NotNull(read);
         Assert.Equal(5u, read.AppId);
         Assert.Equal(DownloadState.Queued, read.State);
+        Assert.Null(read.StartedUtc);
     }
 }

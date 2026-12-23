@@ -42,7 +42,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("tone.exe", ["--xaudio2"], "The same tone through XAudio2.", false),
         ("tone.exe", ["--seconds", "30"], "A tone of 30 seconds, for a check of an interruption.", false),
         ("smoke.exe", [], "The L6 smoke program: its memory status, then a turning Direct3D 11 triangle with a steady 440 Hz tone for 60 seconds. With a controller, the left stick changes the turn and the bottom face button the color.", true),
-        ("smoke.exe", ["--seconds", "600"], "The same smoke program for 10 minutes, the run of the L6 gate: an interruption while the tone plays, and the end with \"End program\" in the status line.", true),
+        ("smoke.exe", ["--seconds", "600"], "The same smoke program for 10 minutes, the run of the L6 gate: the controller, an interruption while the tone plays, and the end with \"End program\" in the status line.", true),
         ("smoke.exe", ["--pixel-constants", "--seconds", "20"], "The smoke program for 20 seconds with its pixel shader reading the triangle's color from the constant buffer, a draw that the macOS harness loses. A turning triangle means that the phone draws it; at the end the console shows the check of the last frame and a scan of the whole frame.", true),
         ("loader_report.exe", [], "Where the loader mapped the program and where it was linked to load: the machine type, the image base, the relocation directory and whether it loaded at its preferred base.", false),
         ("loader_report_fixed.exe", [], "The same report for a program linked at a fixed base without relocations, which loads at its preferred base or not at all.", false),

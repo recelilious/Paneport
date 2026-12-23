@@ -62,6 +62,6 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
 
         var title = await _compat.LoadAsync(TitleId.Steam(appId), cancellationToken).ConfigureAwait(false);
         var decision = SteamLaunchDecision.Decide(install is not null, updatePending, title, scan);
-        return new SteamLaunchPreparation(decision, title, install);
+        return new SteamLaunchPreparation(decision, title, install) { ScanCost = scan?.Cost, LastDownload = state?.LastDownload };
     }
 }

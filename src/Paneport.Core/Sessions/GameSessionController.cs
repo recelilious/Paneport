@@ -87,12 +87,11 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly IUiDispatcher _dispatcher;
     private readonly TimeProvider _time;
     private readonly ILog _log;
-    private readonly HashSet<ulong> _exitedEarly = [];
-    private readonly Dictionary<ulong, long> _exitCodes = [];
     private readonly ISteamLaunchSource? _steam;
     private readonly IValveClientCacheCleaner _valveCache;
     private readonly LaunchSession _launchSession;
     private DockRun? _dockRun;
+    private GameProcessTracker _processes = new();
     private string? _sessionPrefixFolder;
     private ulong? _process;
     private bool _screenShown;
@@ -212,7 +211,10 @@ public sealed partial class GameSessionController : ObservableObject
     /// <summary>Gets what the latest launch that reached the session started with, or null.</summary>
     public GameSessionConfig? Config { get; private set; }
 
-    /// <summary>Gets the exit code of the game's program, or null while none is known.</summary>
+    /// <summary>
+    /// Gets the exit code that says how the game ended, or null while none is known: the launched program's,
+    /// or, when that is 0 and it started others, the one of the title's program that ended last.
+    /// </summary>
     public long? ExitCode { get; private set; }
 
     /// <summary>Gets the Dock path, or null in a head that has none. The title page reads it here.</summary>
@@ -287,9 +289,9 @@ public sealed partial class GameSessionController : ObservableObject
     }
 
     /// <summary>
-    /// Quits the running game, as the menu asks: terminates its process, then stops the session. On the
-    /// Dock path the stop alone ends every process, because the launched one is the Dock host, and the
-    /// title would lose its client first.
+    /// Quits the running game, as the menu asks: terminates the launched program if it still runs, then
+    /// stops the session, which ends every program that it started. On the Dock path the stop alone ends
+    /// every process, because the launched one is the Dock host, and the title would lose its client first.
     /// </summary>
     public void Quit()
     {
@@ -304,13 +306,16 @@ public sealed partial class GameSessionController : ObservableObject
             return;
         }
 
-        try
+        if (_processes.ProgramExitCode is null)
         {
-            _session.Terminate(process);
-        }
-        catch (NativeHostException exception)
-        {
-            _log.Write(LogLevel.Warning, LogSource, $"Terminating the game failed ({exception.Status}).");
+            try
+            {
+                _session.Terminate(process);
+            }
+            catch (NativeHostException exception)
+            {
+                _log.Write(LogLevel.Warning, LogSource, $"Terminating the game failed ({exception.Status}).");
+            }
         }
 
         BeginStop("The game was quit.");
@@ -693,7 +698,7 @@ public sealed partial class GameSessionController : ObservableObject
         _startedSession = true;
         _launchSession.MarkUsed(SessionUser.Game);
         Set(GameLaunchPhase.Launching, _dockRun is null ? "Starting the game." : DockTexts.PreparingGame);
-        _exitedEarly.Clear();
+        _processes = new GameProcessTracker();
         ulong process;
         try
         {
@@ -730,11 +735,9 @@ public sealed partial class GameSessionController : ObservableObject
 
         Set(GameLaunchPhase.Running, string.Empty);
         Started?.Invoke(this, config);
-        if (_exitedEarly.Contains(process))
-        {
-            ExitCode = _exitCodes[process];
-            BeginStop(ExitMessage(_exitCodes[process]));
-        }
+
+        // A program can exit before the call that launched it returns here.
+        EndWithTheProgram();
     }
 
     private void OnHostEvent(object? sender, HostEventInfo hostEvent)
@@ -745,30 +748,39 @@ public sealed partial class GameSessionController : ObservableObject
             return;
         }
 
+        _processes.Observe(hostEvent);
         switch (hostEvent.Kind)
         {
-            case SessionEvents.ProcessExited:
-                // A program can exit before the call that launched it returns here.
-                _exitedEarly.Add(hostEvent.Handle);
-                _exitCodes[hostEvent.Handle] = hostEvent.Code;
-                if (Phase == GameLaunchPhase.Running && hostEvent.Handle == _process)
-                {
-                    ExitCode = hostEvent.Code;
-                    BeginStop(ExitMessage(hostEvent.Code));
-                }
-
+            case SessionEvents.ProcessExited when Phase == GameLaunchPhase.Running:
+                EndWithTheProgram();
                 break;
-            case SessionEvents.SessionEnded:
-                if (Phase is GameLaunchPhase.Launching or GameLaunchPhase.Running)
+            case SessionEvents.SessionEnded when Phase is GameLaunchPhase.Launching or GameLaunchPhase.Running:
+                // A launch that fails reports an exit of the program too, which says nothing of a game. The
+                // exit code counts once the launch has returned, or once the program ran.
+                if (Phase == GameLaunchPhase.Running || _processes.ProgramStarted)
                 {
-                    BeginStop(hostEvent.Code == 0
-                        ? "The Windows session ended."
-                        : string.Create(CultureInfo.InvariantCulture, $"The Windows session ended with status {hostEvent.Code}."));
+                    ExitCode = _processes.ExitCode;
                 }
 
+                BeginStop(hostEvent.Code != 0
+                    ? string.Create(CultureInfo.InvariantCulture, $"The Windows session ended with status {hostEvent.Code}.")
+                    : ExitCode is { } code ? ExitMessage(code)
+                    : "The Windows session ended.");
                 break;
             default:
                 break;
+        }
+    }
+
+    // The end of the launched program ends the session, unless one of its programs started another one: a
+    // launcher ends once its game runs. The session then goes on until the host says that it has ended
+    // (C-0005 section 2). A program that another one starts is known before that other one's end is.
+    private void EndWithTheProgram()
+    {
+        if (_processes is { HasChildren: false, ProgramExitCode: { } code })
+        {
+            ExitCode = code;
+            BeginStop(ExitMessage(code));
         }
     }
 

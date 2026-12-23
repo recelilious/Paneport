@@ -121,6 +121,21 @@ public sealed class DockLaunchTests : IDisposable
         Assert.Equal(3, _controller.ExitCode);
     }
 
+    // Neither the Dock host's own start nor that of a helper which it started is the title's.
+    [Fact]
+    public async Task OnlyAProcessOfTheTitleEndsThePreparation()
+    {
+        await LaunchAsync();
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, Host, 0, Role: ProgramRole.DockHost));
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, 9, 0, Parent: Host, Role: ProgramRole.Helper));
+        Assert.Equal(DockTexts.PreparingGame, _controller.Message);
+
+        StartTitle();
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Empty(_controller.Message);
+    }
+
     // The events can arrive before the launch call has returned here.
     [Fact]
     public async Task ADockHostThatEndedDuringItsLaunchIsStillTold()
@@ -588,9 +603,11 @@ public sealed class DockLaunchTests : IDisposable
     private Task LaunchAsync() => _controller.LaunchAsync(TestEntries.SteamId, Token);
 
     private void StartTitle() =>
-        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, Title, FakeDock.TitleAddress));
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, Title, 0, Parent: Host));
 
-    private void Exit(ulong process, long code) => _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, code, process, 0));
+    private void Exit(ulong process, long code) => _host.Raise(process == Host
+        ? new HostEventInfo(SessionEvents.ProcessExited, code, Host, 0, Role: ProgramRole.DockHost)
+        : new HostEventInfo(SessionEvents.ProcessExited, code, process, 0, Parent: Host));
 
     private void EndSession() => _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
 

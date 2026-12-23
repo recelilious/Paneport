@@ -1,0 +1,11 @@
+~ thread_calls: an (x86-64|i686) build
+~ info: [0-9]+ stops of all threads in [0-9]+ calls
+= thread_calls: 4 threads that a collector stops in their calls: pass
+= thread_calls: a thread that is stopped again before its call is over, 500 times: pass
+~ info: [0-9]+ of 200 changed registers came through the call
+= thread_calls: a register that changes during a call, 200 times: pass
+= thread_calls: 200 of 200 APCs ran that came while their thread was stopped: pass
+= thread_calls: a thread that stops itself, 100 times: pass
+= thread_calls: a thread whose call goes back into the program, 500 times: pass
+= thread_calls: memory for a process whose only thread reads from a pipe: pass
+= result: pass

@@ -251,8 +251,8 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
 
     // Whether a reviewed entry would let the title start directly and only a computed marker is in the
     // way. The marker may be older than the files, when the app ended between an update and its scan, or
-    // than the entry, when the scan knew no main program. Such a title's page offers no start, so no
-    // launch would ever scan it again.
+    // than the entry, when the scan knew no main program. While the Dock path cannot start a title, its
+    // page offers no start, so no launch would scan it again.
     private static bool OnlyMarkersCloseDirect(CompatTitle title) =>
         title.Effective is { Launch: LaunchDecision.Dock, Executable: not null, ReviewedClassification: ReviewedClassificationUse.Used }
         && title.Bundled.Entry?.Drm is { Ceg: CegStatus.No, SteamApi: not true, SteamStub: not true };

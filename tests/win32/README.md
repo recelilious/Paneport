@@ -54,7 +54,7 @@ Small Windows console programs of our own, in C17 under MIT, that the runtime ru
 
 The other programs' checks live in [checks/](checks/), one file per area, and the programs share them: `console.exe` runs the basic form of four of them.
 
-`dockhost/` holds what the Dock host's tests add to its sources: the test build's token and limits, the stub client that stands in for Valve's library, the payloads that the C# tests read too (`payload_vectors.h`), and `dockhost_unit.exe`. `eng/mac/build-dockhost.sh` builds them, not the script below ([src/guest/dockhost](../../src/guest/dockhost/README.md)).
+`dockhost/` holds what the Dock host's tests add to its sources: the test build's token and limits, the stub client that stands in for Valve's library, with its session for the second round (`stub_session.c`), the payloads that the C# tests read too (`payload_vectors.h`), and `dockhost_unit.exe`. `eng/mac/build-dockhost.sh` builds them, not the script below ([src/guest/dockhost](../../src/guest/dockhost/README.md)).
 
 [libraries/](libraries/) holds the libraries that a case puts beside its program with `companions`. There is one: `xinput1_3.dll` ([libraries/xinput1_3.c](libraries/xinput1_3.c)), our stand-in for the XInput library that some games bring. Its `XInputGetState` gives a fixed state for slot 0 that no gamepad of the host can have, and it exports nothing else and has no version information, so Wine prefers it to its own library unless the session says otherwise ([input.md](../../docs/design/input.md) section 5).
 

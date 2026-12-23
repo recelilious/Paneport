@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 // dockhost_unit.exe: the parts of the Dock host that decide something without a client: its
-// SHA-256, its arguments, its limits, the empty table of the program that ships, and the port to
-// the token.
+// SHA-256, its arguments, its limits, the guard of an object, the empty table of the program that
+// ships, and the port to the token.
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -12,6 +12,7 @@
 
 #include "arguments.h"
 #include "library.h"
+#include "object_check.h"
 #include "payload.h"
 #include "records.h"
 #include "report.h"
@@ -22,7 +23,7 @@
 #include "try.h"
 
 // The most arguments of a case, with the program's name.
-#define ARGUMENTS_MAX 8
+#define ARGUMENTS_MAX 9
 
 static bool is_false(bool value) {
     if (value) {
@@ -91,6 +92,7 @@ struct argument_case {
 };
 
 #define FOLDER L"C:\\Client"
+#define MODE L"--second-round"
 // A hash without its first digit, which is 0: the bytes 0x07, 0x0f, 0x17 and so on up to 0xff.
 #define HASH_REST L"70f171f272f373f474f575f676f777f878f979fa7afb7bfc7cfd7dfe7eff7ff"
 
@@ -287,16 +289,101 @@ static void check_try_arguments(struct pp_test_run *run) {
                  pp_test_verdict(run->failures == before));
 }
 
+// The arguments of the second round, which are those of the first one and the build's number.
+static void check_second_round_arguments(struct pp_test_run *run) {
+    static const struct argument_case cases[] = {
+        {
+            "the four that are needed",
+            {MODE, L"--client", FOLDER, L"--library", library, L"--build", L"1700000001"},
+            true,
+        },
+        {
+            "another order",
+            {L"--build", L"1", L"--library", library, L"--client", FOLDER, MODE},
+            true,
+        },
+        {"no build", {MODE, L"--client", FOLDER, L"--library", library}, false},
+        {"no folder", {MODE, L"--library", library, L"--build", L"1"}, false},
+        {"no library", {MODE, L"--client", FOLDER, L"--build", L"1"}, false},
+        {
+            "no mode",
+            {L"--client", FOLDER, L"--library", library, L"--build", L"1"},
+            false,
+        },
+        {
+            "a build for the first round",
+            {L"--try", L"--client", FOLDER, L"--library", library, L"--build", L"1"},
+            false,
+        },
+        {
+            "both modes",
+            {MODE, L"--client", FOLDER, L"--library", library, L"--build", L"1", L"--try"},
+            false,
+        },
+        {
+            "the mode twice",
+            {MODE, L"--client", FOLDER, L"--library", library, L"--build", L"1", MODE},
+            false,
+        },
+        {
+            "a build without a value",
+            {MODE, L"--client", FOLDER, L"--library", library, L"--build"},
+            false,
+        },
+    };
+    static const struct {
+        const wchar_t *text;
+        uint64_t number;
+    } builds[] = {
+        {L"1", 1U},
+        {L"18446744073709551615", UINT64_MAX},
+        // These are none.
+        {L"18446744073709551616", 0U},
+        {L"0", 0U},
+        {L"01", 0U},
+        {L"-1", 0U},
+        {L"1 ", 0U},
+        {L"1a", 0U},
+        {L"", 0U},
+    };
+    const unsigned before = run->failures;
+    struct dock_try_arguments arguments;
+    wchar_t *argv[ARGUMENTS_MAX + 1];
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        const int argc = fill(argv, cases[index].arguments);
+        (void)pp_test_check(run, dock_try_read(argc, argv, &arguments) == cases[index].accepted,
+                            cases[index].what);
+        if (cases[index].accepted) {
+            (void)pp_test_check(run, arguments.second_round, "the mode is the second round");
+        }
+    }
+    for (size_t index = 0; index < sizeof builds / sizeof builds[0]; index++) {
+        const wchar_t *const texts[ARGUMENTS_MAX] = {
+            MODE, L"--client", FOLDER, L"--library", library, L"--build", builds[index].text,
+        };
+        const int argc = fill(argv, texts);
+        const bool accepted = dock_try_read(argc, argv, &arguments);
+        const bool is_number = builds[index].number != 0U;
+        (void)pp_test_check(run, accepted == is_number, "a build's number");
+        if (accepted) {
+            (void)pp_test_check(run, arguments.build == builds[index].number,
+                                "the build is what was given");
+        }
+    }
+    pp_test_line(run, "dockhost_unit: arguments of the second round: %s",
+                 pp_test_verdict(run->failures == before));
+}
+
 // The limits of docs/design/dock-host.md section 4.3.
 static void check_limits(struct pp_test_run *run) {
     const struct dock_limits *limits = &dock_product_limits;
     pp_test_line(run,
                  "dockhost_unit: limits in seconds: library %lu, sign-in %lu, license %lu, "
-                 "prepare %lu, launch %lu, sign-off %lu, first round %lu, "
-                 "wait %lu",
+                 "prepare %lu, launch %lu, sign-off %lu, a call of a round %lu, "
+                 "second round %lu, wait %lu",
                  limits->library / 1000U, limits->sign_in / 1000U, limits->license / 1000U,
                  limits->prepare / 1000U, limits->launch / 1000U, limits->sign_off / 1000U,
-                 limits->try_round / 1000U, limits->try_wait / 1000U);
+                 limits->try_round / 1000U, limits->second_round / 1000U, limits->try_wait / 1000U);
 }
 
 // Whether a file can be opened with an access right, by somebody who shares everything.
@@ -447,6 +534,104 @@ static void check_payload(struct pp_test_run *run) {
                  pp_test_verdict(run->failures == before));
 }
 
+// Four pages in the place of a loaded library: its header, code, data, and a last one that belongs
+// to it and cannot be read. The object and its table of two entries lie in the data.
+#define FAKE_PAGE ((size_t)4096U)
+#define FAKE_SIZE (4U * FAKE_PAGE)
+#define FAKE_ENTRIES 2U
+
+struct fake {
+    IMAGE_DOS_HEADER dos;
+    IMAGE_NT_HEADERS64 headers;
+    IMAGE_SECTION_HEADER sections[2];
+};
+
+struct fake_data {
+    const uintptr_t *table;
+    uintptr_t entries[FAKE_ENTRIES];
+};
+
+static void make_fake(char *image) {
+    DWORD before = 0U;
+    (void)VirtualProtect(image, FAKE_SIZE, PAGE_READWRITE, &before);
+    memset(image, 0, FAKE_SIZE);
+    struct fake *fake = (struct fake *)image;
+    fake->dos.e_magic = IMAGE_DOS_SIGNATURE;
+    fake->dos.e_lfanew = (LONG)offsetof(struct fake, headers);
+    fake->headers.Signature = IMAGE_NT_SIGNATURE;
+    fake->headers.FileHeader.NumberOfSections = 2U;
+    fake->headers.FileHeader.SizeOfOptionalHeader = sizeof fake->headers.OptionalHeader;
+    fake->headers.OptionalHeader.SizeOfImage = (DWORD)FAKE_SIZE;
+    fake->sections[0].VirtualAddress = (DWORD)(2U * FAKE_PAGE);
+    fake->sections[0].Misc.VirtualSize = (DWORD)FAKE_PAGE;
+    fake->sections[0].Characteristics = IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
+    fake->sections[1].VirtualAddress = (DWORD)FAKE_PAGE;
+    fake->sections[1].Misc.VirtualSize = 0x100U;
+    fake->sections[1].Characteristics = IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE;
+    struct fake_data *data = (struct fake_data *)(image + (2U * FAKE_PAGE));
+    data->table = data->entries;
+    data->entries[0] = (uintptr_t)image + FAKE_PAGE;
+    data->entries[1] = (uintptr_t)image + FAKE_PAGE + 0xFFU;
+    (void)VirtualProtect(image + (3U * FAKE_PAGE), FAKE_PAGE, PAGE_NOACCESS, &before);
+}
+
+static bool fake_gives(char *image, enum dock_object_verdict verdict, unsigned entry) {
+    const struct dock_object_check check =
+        dock_object_check((HMODULE)(void *)image, image + (2U * FAKE_PAGE), FAKE_ENTRIES);
+    if (check.verdict != verdict) {
+        return false;
+    }
+    return check.entry == entry;
+}
+
+// The guard's rule for an entry, and a header whose sections are not where it may look. The memory
+// is never executable, because only the header says what is code.
+static void check_guard(struct pp_test_run *run) {
+    const unsigned before = run->failures;
+    char *image = VirtualAlloc(NULL, FAKE_SIZE, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    (void)pp_test_check(run, image != NULL, "memory for an image");
+    if (image == NULL) {
+        return;
+    }
+    struct fake *fake = (struct fake *)image;
+    struct fake_data *data = (struct fake_data *)(image + (2U * FAKE_PAGE));
+    make_fake(image);
+    (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_PASSED, 0U), "two entries in the code");
+    data->entries[1] = (uintptr_t)image + FAKE_PAGE + 0x100U;
+    (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_ENTRY, 1U), "one right behind the code");
+    data->entries[1] = (uintptr_t)data;
+    (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_ENTRY, 1U), "one in the data");
+    data->entries[1] = (uintptr_t)image;
+    (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_ENTRY, 1U), "one in the header");
+    make_fake(image);
+    fake->headers.FileHeader.NumberOfSections = 0U;
+    (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_ENTRY, 0U), "an image without sections");
+    make_fake(image);
+    fake->headers.FileHeader.NumberOfSections = UINT16_MAX;
+    (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_TABLE, 0U),
+                        "sections that reach beyond the image");
+    // A table whose second section, the code, lies right behind the end of the image, in memory
+    // that can be read. Who reads it there finds the entries in code.
+    make_fake(image);
+    const size_t place = (2U * FAKE_PAGE) + (FAKE_PAGE / 2U);
+    memcpy(image + place, fake->sections, sizeof fake->sections);
+    fake->headers.FileHeader.SizeOfOptionalHeader =
+        (WORD)(place - offsetof(struct fake, headers.OptionalHeader));
+    fake->headers.OptionalHeader.SizeOfImage = (DWORD)(place + sizeof fake->sections);
+    (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_PASSED, 0U),
+                        "sections that end with the image");
+    fake->headers.OptionalHeader.SizeOfImage = (DWORD)(place + sizeof fake->sections[0]);
+    (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_TABLE, 0U),
+                        "a section behind the end of the image");
+    make_fake(image);
+    fake->headers.FileHeader.SizeOfOptionalHeader = (WORD)(3U * FAKE_PAGE);
+    (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_TABLE, 0U),
+                        "sections that cannot be read");
+    (void)VirtualFree(image, 0U, MEM_RELEASE);
+    pp_test_line(run, "dockhost_unit: the guard of an object: %s",
+                 pp_test_verdict(run->failures == before));
+}
+
 // A run whose first watch does not start ends before dock_report_begin. Its report has to be whole
 // all the same: the expected output holds every line. Nothing can be reported after it.
 static void check_report_without_begin(void) { dock_report_end(DOCK_EXIT_INTERNAL); }
@@ -456,10 +641,12 @@ int main(void) {
     check_sha256(&run);
     check_arguments(&run);
     check_try_arguments(&run);
+    check_second_round_arguments(&run);
     check_limits(&run);
     check_product_table(&run);
     check_token_port(&run);
     check_payload(&run);
+    check_guard(&run);
     check_report_without_begin();
     return pp_test_finish(&run, 0);
 }

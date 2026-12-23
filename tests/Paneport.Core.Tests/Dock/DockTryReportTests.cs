@@ -289,6 +289,10 @@ public sealed class DockTryReportTests
         Lines(Version, Mark + "step library", Mark + "step object");
 
         Assert.Equal(said, _reader.Read().Describe(process).ElementAt(1));
+
+        // Text of the library before the report's mark on one line.
+        Lines("robin" + Mark + "step close");
+        Assert.Equal(said + " A line of the report was damaged or lost, so the last step is uncertain.", _reader.Read().Describe(process).ElementAt(1));
     }
 
     // The report goes to the standard output alone.

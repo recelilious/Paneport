@@ -14,7 +14,7 @@ Back to the [development plan](../development-plan.md).
 | S7.0.1 | Desktop download check | Small | Planned | | |
 | S7.0.2 | Save backup notice and export | Small | Done | `feat/s7-0-2-save-export` | 2026-12-17 |
 | S7.0.3 | Compatibility entries for the test titles | Small | Planned | | |
-| S7.0.4 | 32-bit Direct3D 11 path | Small | In progress | `feat/s7-0-4-32-bit-d3d11` | 2026-12-22 |
+| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236) | 2026-12-23 |
 | M7.1 | Sign-in, library and downloads | Medium | Done | `feat/m7-1-library-and-downloads`, `feat/m7-1-pages` | 2026-12-17 |
 | S7.1.1 | Library sync | Small | Done | | |
 | S7.1.2 | Download queue, free-space check and resume state | Small | Done | | |
@@ -183,7 +183,8 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
     - `window.exe` as an i686 program, in a forced window with pages of 16 KiB. It hung before the change in Wine and passes with it, on the null display driver.
     - `d3d11_triangle.exe` as an i686 program with DXMT's i386 modules, in the same window, against a stand-in for `winemetal.so` that has no Metal: it uses the fork's `caller_pointer.h` and its 32-bit entries of the shader converter, and reads what the calls point to. 30 frames, 2,398 commands, no bad pointer. The same run without a window passes too. No pixel was drawn, so this says nothing of the picture.
     - The Objective-C changes were compared for syntax with stand-in headers, since no Apple SDK is here.
-  - **Left.** The `runtime` job on a Mac: the first compile of the Unix side with Apple's SDK, the i386 build there, and the two cases. A 32-bit game on the iPhone (not yet verified on device).
+  - **The run on a Mac** ([51183381223](https://github.com/recelilious/Paneport/actions/runs/51183381223), at `077de50b`): both halves of DXMT built with Apple's SDK, and `x86_d3d11_triangle` passed in single and in pool mode, twice in each, with the pixels, the cache and the count of presents that the x86-64 program must have. So did `x86_window`. The job as a whole failed in three cases of [#217](https://github.com/recelilious/Paneport/pull/217) whose setup was wrong (session log of M7.3 below), so the `ios` job has not packed the i386 modules yet.
+  - **Left.** The `ios` job, with the bundle check of the i386 modules. A 32-bit game on the iPhone (not yet verified on device).
 
 ## M7.1 Sign-in, library and downloads
 

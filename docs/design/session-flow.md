@@ -203,7 +203,7 @@ From the times between presents, over a set of *n* frame times sorted from short
 **The settings and the Steam values.** They are here so that a tester can fill in an evidence record from the export.
 
 - `graphics` is what the session applies (section 4), not what was asked for: a limit that does not divide the refresh rate is left out, and so is MetalFX on a screen whose size is not known. No `frameRateCap` means no limit.
-- `touchMode` is `direct`, `trackpad` or `off`, read when the Windows files are ready, right before the game screen reads the same setting ([input.md](input.md) section 9).
+- `touchMode` is `direct`, `trackpad` or `off`, read last, once everything else is ready and right before the game screen reads the same setting ([input.md](input.md) section 9).
 - `scan` is the cost of this run's scan of the title's folder ([steam-classification.md](steam-classification.md) section 6). A title that the user brought in has none: its files are read again at each launch, and nothing measures that.
 - `download` gives when the title was put into the queue and when its files were in the library, pauses included ([library-and-downloads.md](library-and-downloads.md) section 8). It is there only when the download, or the latest update, ended in the same run of the app as the session, because nothing keeps the times after that. A record without it says nothing about the download.
 

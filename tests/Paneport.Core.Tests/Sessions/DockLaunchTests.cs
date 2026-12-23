@@ -5,9 +5,11 @@ using System.Globalization;
 using Paneport.Core.Compat;
 using Paneport.Core.Dock;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Launch;
 using Paneport.Core.Sessions;
+using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 using Paneport.Core.Tests.Compat;
 using Paneport.Core.Tests.Library;
@@ -27,6 +29,7 @@ public sealed class DockLaunchTests : IDisposable
     private readonly FakeRuntimeHost _host = new() { JitStatus = new JitStatus { State = JitState.Ready } };
     private readonly FakeGameSession _session = new() { Process = Host };
     private readonly FakePrefixInstaller _prefixes = new();
+    private readonly FakeSettingsStore _settings = new();
     private readonly FakeUiDispatcher _dispatcher = new();
     private readonly FakeSteamLaunchSource _steam = new();
     private readonly FakeValveClientCacheCleaner _valveCache = new();
@@ -97,6 +100,37 @@ public sealed class DockLaunchTests : IDisposable
         Assert.Equal("9876", config.GameBuild);
         Assert.Equal(Prefix, _session.PrefixFolder);
         Assert.All(config.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));
+    }
+
+    // The game screen reads the touch mode after the client's preparation and the sign-off, so the record
+    // takes the mode of that time too.
+    [Theory]
+    [InlineData("Client")]
+    [InlineData("HandOver")]
+    public async Task ATouchModeChangedDuringTheDockStepsIsTheOneOfTheSession(string step)
+    {
+        _dock.During[step] = () => _settings.Saved = AppSettings.Default with { TouchMouseMode = TouchMouseMode.Off };
+
+        await LaunchAsync();
+
+        Assert.Equal(TouchMouseMode.Off, _session.Config!.TouchMode);
+    }
+
+    [Fact]
+    public async Task ACancellationWhileTheTouchModeIsReadLeavesNothingBehind()
+    {
+        using var stop = new CancellationTokenSource();
+        _dock.During["HandOver"] = () => _settings.LoadGate = new TaskCompletionSource();
+
+        var launch = _controller.LaunchAsync(TestEntries.SteamId, stop.Token);
+        Assert.False(launch.IsCompleted);
+        Assert.True(_dock.HostHasToken);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => launch);
+
+        Assert.Equal(GameLaunchPhase.Idle, _controller.Phase);
+        NothingStarted();
+        ClearedOnce();
     }
 
     // Section 6: once a process of the title ran, its exit counts, and the program that was launched is
@@ -634,7 +668,7 @@ public sealed class DockLaunchTests : IDisposable
         _prefixes,
         _session,
         _session,
-        new FakeSettingsStore(),
+        _settings,
         Path.Combine(_workspace.Root, "shader-caches"),
         _dispatcher,
         TimeProvider.System,

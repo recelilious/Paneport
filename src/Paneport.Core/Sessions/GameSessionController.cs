@@ -495,11 +495,9 @@ public sealed partial class GameSessionController : ObservableObject
             config = config with { GameBuild = title.Device.Entry?.Id.ExeSha256 is [var build, ..] ? build : null };
         }
 
-        // What the session record says besides the settings in the configuration. The touch mode is read
-        // again, because the preparation above can take longer than a change of the setting.
+        // What the session record says besides the settings in the configuration.
         config = config with
         {
-            TouchMode = (await _settings.LoadAsync(cancellationToken)).TouchMouseMode,
             ScanCost = steam?.ScanCost,
             LastDownload = steam?.LastDownload,
         };
@@ -519,7 +517,11 @@ public sealed partial class GameSessionController : ObservableObject
             return null;
         }
 
-        return (config, prefixFolder);
+        // The touch mode of the record is read last, right before the game screen reads the same setting,
+        // because everything above, a Dock title's client and sign-off too, can take longer than a change
+        // of it.
+        var touchMode = (await _settings.LoadAsync(cancellationToken)).TouchMouseMode;
+        return (config with { TouchMode = touchMode }, prefixFolder);
     }
 
     // Steps 7 and 8 of docs/design/dock-host.md section 4.1: the client, Valve's cached state and the

@@ -55,12 +55,12 @@ bool pp_event_log_find(const pp_event_log_t *log, uint32_t kind, uint64_t proces
 // names a parent that had started before, and is the title's or a helper, the same at its start and
 // at its end; the session ends at most once, after every event of a process, with every process
 // that started ended, and leaves as many behind as the case says, none for a case that says
-// nothing. Then as many children ended, reported their start and
-// are helpers as the case expects, none for a case that expects none; for a case whose children
-// outlive the program, a child ended, and a line of the program's output arrived, after the
-// program's own end; and for a case whose launch is refused, the program did not start. Returns
-// false with the first thing that is wrong in reason. That the program and the session ended at all
-// is for the caller to check.
+// nothing. Then as many children ended, reported their start and are helpers as the case expects,
+// which may be a range, and none for a case that expects none; for a case whose children outlive
+// the program, a child ended, and a line of the program's output arrived, after the program's own
+// end; and for a case whose launch is refused, the program did not start. Returns false with the
+// first thing that is wrong in reason. That the program and the session ended at all is for the
+// caller to check.
 bool pp_event_log_judge(const pp_event_log_t *log, uint64_t program, const pp_case_t *test,
                         char *reason, size_t reason_size);
 

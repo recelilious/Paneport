@@ -216,6 +216,39 @@ static void wrong_counts_refused(void) {
     judged(&log, &k_children, "no line of the program's output arrived after");
 }
 
+// A case whose number of children is luck says the least and the most.
+static void range_of_children(void) {
+    pp_event_log_t log;
+    const pp_case_children_t fits[] = {
+        {.ended = 1U, .ended_max = 2U, .has_started = true, .started = 1U},
+        {.ended = 2U, .ended_max = 3U, .has_started = true, .started = 2U},
+        {.ended = 1U, .ended_max = 9U, .outlives_program = true},
+    };
+    for (size_t index = 0U; index < sizeof fits / sizeof fits[0]; index++) {
+        fill(&log);
+        judged(&log, &fits[index], NULL);
+    }
+    const struct {
+        pp_case_children_t children;
+        const char *part;
+    } misses[] = {
+        {{.ended = 3U, .ended_max = 5U}, "2 children ended, and the case expects 3 to 5"},
+        {{.ended = 0U, .ended_max = 1U}, "2 children ended, and the case expects 0 to 1"},
+        {
+            {.ended = 1U, .ended_max = 4U, .has_started = true, .started = 3U},
+            "2 children reported their start, and the case expects 3 or more",
+        },
+        {
+            {.ended = 1U, .ended_max = 4U, .helpers = 1U},
+            "0 children were helpers, and the case expects 1",
+        },
+    };
+    for (size_t index = 0U; index < sizeof misses / sizeof misses[0]; index++) {
+        fill(&log);
+        judged(&log, &misses[index].children, misses[index].part);
+    }
+}
+
 // Gives the process's events the role.
 static void set_role(pp_event_log_t *log, uint64_t process, uint32_t role) {
     for (size_t index = 0U; index < log->count; index++) {
@@ -299,6 +332,7 @@ int main(int argc, char **argv) {
         {"wrong_session_end_refused", wrong_session_end_refused},
         {"left_behind_counted", left_behind_counted},
         {"wrong_counts_refused", wrong_counts_refused},
+        {"range_of_children", range_of_children},
         {"helpers_counted", helpers_counted},
         {"wrong_roles_refused", wrong_roles_refused},
         {"refused_launch", refused_launch},

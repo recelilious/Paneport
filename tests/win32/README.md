@@ -119,10 +119,13 @@ The checks of the other areas carry i686 code paths, such as the `fastcall` targ
 **What the harness adds.** The cases need a display, audio or input, so they need a session, and multi mode skips them. Their expected outputs were written by hand. The harness checks what no Windows program can see:
 
 - Whether the record of each child is freed, and whether all its threads have left, such as the timer thread of its stream. The host says at the session's end how many processes it left behind, which are those of which a thread or a part of the memory stays, and every run of the harness fails unless there is none ([tests/runtime/README.md](../runtime/README.md), `children`).
+- In `kill_d3d_device`, whether the layer shows the parent's last frame, for which the program waits at its end.
 - In `kill_audio`, whether the tone was whole, and whether the device that played a child's stream stopped with the child. The capture file of the audio driver shows both.
 - In `kill_in_input_drain`, whether each line comes as the answer to the input that the harness sent for the line before it. Its child plays a script for the program ([tests/runtime/README.md](../runtime/README.md), `input`).
 
-The case `kill_d3d_device` is not there yet; S8.1.4 adds it. `proc_input.exe` without `harness` needs no display and no input: the case `kill_in_input_drain_posted` runs it in every mode, with the expected output of `kill_in_input_drain`.
+The case `kill_d3d_device` runs `proc_d3d11.exe` with a `<count>` of 5. How many children that takes is luck: at least 19, which are the first one, the five that end themselves, five for a creation, five for a release and the three that present, and at most 149, since the program gives up after 70 attempts at either step. The case says both numbers (`ended_max`).
+
+`proc_input.exe` without `harness` needs no display and no input: the case `kill_in_input_drain_posted` runs it in every mode, with the expected output of `kill_in_input_drain`.
 
 On 2026-12-22 (UTC) the three programs of a local build with llvm-mingw 20261104 ran natively on Windows 11 without `harness`, ten times for each target, and printed the expected outputs each time.
 

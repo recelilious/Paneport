@@ -110,8 +110,8 @@ if(PANEPORT_TESTS)
         scaler_is_named)
     paneport_harness_test(test_event_log CASES
         whole_run_passes run_without_children wrong_processes_refused wrong_session_end_refused
-        left_behind_counted wrong_counts_refused helpers_counted wrong_roles_refused
-        refused_launch)
+        left_behind_counted wrong_counts_refused range_of_children helpers_counted
+        wrong_roles_refused refused_launch)
     paneport_harness_test(test_expected CASES
         literal_and_pattern_lines carriage_returns pattern_matches_whole_line
         literal_is_not_a_pattern first_difference_named missing_lines extra_lines

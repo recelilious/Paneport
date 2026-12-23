@@ -222,14 +222,21 @@ for source in "${checks[@]}" "${programs[@]}" "${libraries[@]}"; do
 done
 printf '\n]\n' >> "$database"
 
+# end_cases.c and thread_places.c need user32 and gdi32, which every program that links them loads,
+# so only the two programs that use them do (S8.1.4).
 shared_objects=()
+end_objects=()
 for source in "${checks[@]}"; do
     relative=${source#"$repo"/}
-    shared_objects+=("$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')")
+    object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
+    case "$relative" in
+        */end_cases.c | */thread_places.c) end_objects+=("$object") ;;
+        *) shared_objects+=("$object") ;;
+    esac
 done
 
-# Every program links every check, so none links while a check is missing.
-for object in "${shared_objects[@]}"; do
+# Every program links every other check, so none links while a check is missing.
+for object in "${shared_objects[@]}" "${end_objects[@]}"; do
     if [ ! -f "$object" ]; then
         printf 'build-win32-tests: the problems found (%d):\n%s' "$problems" "$problem_list" >&2
         fail "no program was linked, because a check did not compile."
@@ -281,6 +288,7 @@ for source in "${programs[@]}" "${libraries[@]}"; do
             image="$name.dll"
             objects=()
             ;;
+        */proc_states.c | */proc_stragglers.c) objects+=("${end_objects[@]}") ;;
     esac
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"

@@ -1,0 +1,1 @@
+{"program": "proc_states.exe", "arguments": ["kill_in_callback"], "modes": ["single"], "children": {"started": 8, "ended": 8}, "timeout_seconds": 180, "exit_code": 0, "expected": "kill_in_callback.txt"}

@@ -113,6 +113,7 @@ The i386 modules link the toolchain's own start-up objects and keep their sectio
 - The harness cases `d3d11_calls` and `d3d11_calls_d3d12_first` (L8) make the calls of section 4 and compare the bytes that come back, and ask for Direct3D 12 first.
 - The harness case `x86_d3d11_triangle` (S7.0.4) is `d3d11_triangle` with the i686 build of the program: the same frames, colors, cache and count of presents.
 - The harness case `smoke` (S6.0.1) reads the layer's center and corners in the same way for `smoke.exe`, whose turning triangle has the color that the case's gamepad script chose, while the program keeps its last frame.
+- The harness case `kill_d3d_device` (S8.1.4) reads them for `proc_d3d11.exe`, which presents while it ends other processes that own a device: while they draw, in the middle of the creation or the release of devices, while they present in front of it, and by their own `ExitProcess`. The session may leave none of them behind, which it does when a thread of DXMT does not end with its process ([tests/win32/README.md](../../tests/win32/README.md#the-end-cases-with-a-device-audio-and-input)).
 
 ## 8. Open points
 

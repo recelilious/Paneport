@@ -3144,7 +3144,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         run.environment = environment;
         (void)clock_gettime(CLOCK_MONOTONIC, &run.deadline);
         run.deadline.tv_sec += (time_t)test.timeout_seconds;
-        if (failed || !pp_event_log_init(&child.events, test.children.ended)) {
+        if (failed || !pp_event_log_init(&child.events, pp_case_most_children(&test))) {
             fail(&run, "out of memory");
         } else if (pthread_mutex_init(&child.mutex, NULL) != 0) {
             fail(&run, "cannot make the lock of the run's events");

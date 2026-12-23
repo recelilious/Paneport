@@ -521,6 +521,11 @@ const char *pp_case_launch_name(const pp_case_t *test) {
     return test->launch_as == NULL ? test->program : test->launch_as;
 }
 
+unsigned pp_case_most_children(const pp_case_t *test) {
+    const pp_case_children_t *children = &test->children;
+    return children->ended_max != 0U ? children->ended_max : children->ended;
+}
+
 const char *pp_case_kind_name(pp_case_kind_t kind) {
     for (size_t index = 0; index < PP_SESSION_KIND_COUNT; index++) {
         if (k_session_kinds[index].kind == kind) {
@@ -820,14 +825,26 @@ static bool read_boolean(reader_t *reader, bool *value) {
     return true;
 }
 
-// Reads the value of "children": an object with ended and, optionally, started, helpers and
-// outlives_program.
+// Checks the numbers of a "children" that is read to its end.
+static void check_children(reader_t *reader, const pp_case_children_t *children, bool has_max) {
+    if (children->ended == 0U || children->started > children->ended ||
+        children->helpers > children->ended) {
+        fail_at(reader, "\"children\" needs ended, and neither started nor helpers is above it");
+    } else if (has_max && children->ended_max <= children->ended) {
+        fail_at(reader, "\"ended_max\" of \"children\" must be above ended");
+    }
+}
+
+// Reads the value of "children": an object with ended and, optionally, ended_max, started, helpers
+// and outlives_program.
 static void read_children(reader_t *reader, pp_case_children_t *children) {
     bool ended = false;
+    bool ended_max = false;
     bool helpers = false;
     bool outlives = false;
     if (!take(reader, '{',
-              "\"children\" is an object of ended, started, helpers and outlives_program")) {
+              "\"children\" is an object of ended, ended_max, started, helpers and "
+              "outlives_program")) {
         return;
     }
     while (!reader->failed) {
@@ -841,6 +858,10 @@ static void read_children(reader_t *reader, pp_case_children_t *children) {
             read_bounded(reader, 1, PP_CASE_MAX_CHILDREN, &number,
                          "\"ended\" must be from 1 to 2000");
             children->ended = (unsigned)number;
+        } else if (strcmp(name, "ended_max") == 0 && first_time(reader, &ended_max)) {
+            read_bounded(reader, 1, PP_CASE_MAX_CHILDREN, &number,
+                         "\"ended_max\" must be from 1 to 2000");
+            children->ended_max = (unsigned)number;
         } else if (strcmp(name, "started") == 0 && first_time(reader, &children->has_started)) {
             read_bounded(reader, 0, PP_CASE_MAX_CHILDREN, &number,
                          "\"started\" must be from 0 to 2000");
@@ -852,7 +873,8 @@ static void read_children(reader_t *reader, pp_case_children_t *children) {
         } else if (strcmp(name, "outlives_program") == 0 && first_time(reader, &outlives)) {
             (void)read_boolean(reader, &children->outlives_program);
         } else if (!reader->failed) {
-            fail_at(reader, "\"children\" has ended, started, helpers and outlives_program");
+            fail_at(reader,
+                    "\"children\" has ended, ended_max, started, helpers and outlives_program");
         }
         free(name);
         if (reader->failed) {
@@ -860,11 +882,7 @@ static void read_children(reader_t *reader, pp_case_children_t *children) {
         }
         if (at(reader, '}')) {
             reader->position++;
-            if (!ended || children->started > children->ended ||
-                children->helpers > children->ended) {
-                fail_at(reader,
-                        "\"children\" needs ended, and neither started nor helpers is above it");
-            }
+            check_children(reader, children, ended_max);
             return;
         }
         (void)take(reader, ',', "expected , or } after a member of \"children\"");
@@ -1700,9 +1718,10 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
                         "does not see the session's processes");
         return false;
     }
-    if (result->audio == PP_CASE_AUDIO_CHILDREN && !seen->children) {
-        fail_at(reader, "\"audio\" as \"children\" needs \"children\", which says how many "
-                        "streams there are");
+    if (result->audio == PP_CASE_AUDIO_CHILDREN &&
+        (!seen->children || result->children.ended_max != 0U)) {
+        fail_at(reader, "\"audio\" as \"children\" needs \"children\" without ended_max, which "
+                        "says how many streams there are");
         return false;
     }
     if ((seen->blocked_programs || seen->helper_programs) && !result->program_folder) {

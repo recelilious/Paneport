@@ -209,6 +209,9 @@
 //                      "ended", an integer from 1 to 2000, how many they are, each of which reports
 //                      its end once; "started", optional, from 0 to "ended", how many of them
 //                      report their start, left out where a child may be ended before that;
+//                      "ended_max", optional, above "ended" and up to 2000, for a program that
+//                      starts children until it has met a moment of theirs often enough, which
+//                      makes this the most that they are, and "ended" and "started" the least;
 //                      "helpers", optional, from 0 to "ended", how many of them are helpers, which
 //                      do not keep the session, none without it; and "outlives_program", optional:
 //                      true says that a child ends, and that a line of the program's output
@@ -450,8 +453,10 @@ typedef struct pp_case_image_t {
 
 // What a case says of the processes that its program and their children start ("children").
 typedef struct pp_case_children_t {
-    // How many they are, 0 for a case without the member.
+    // How many they are, 0 for a case without the member. When the case says the most that they are
+    // as well, in ended_max, ended and started are the least; otherwise ended_max is 0.
     unsigned ended;
+    unsigned ended_max;
     // How many of them report their start; has_started is false when the case does not say it.
     bool has_started;
     unsigned started;
@@ -596,6 +601,9 @@ bool pp_case_never_runs(const pp_case_t *test);
 
 // The file name under which a case's program lies in the prefix: that of "launch_as", or its own.
 const char *pp_case_launch_name(const pp_case_t *test);
+
+// The most children that a run of the case may have.
+unsigned pp_case_most_children(const pp_case_t *test);
 
 // Whether a case's "modes" allows a run in the mode, "single", "pool" or "multi"; true for a case
 // without "modes", and false for any other name when it has them.

@@ -199,6 +199,37 @@ static unsigned count_children(const judge_t *judge, uint32_t kind, uint32_t rol
     return count;
 }
 
+// Checks how many children ended and how many reported their start against numbers of which the
+// case says the least and the most.
+static bool check_range(const judge_t *judge, const pp_case_children_t *expected, unsigned ended,
+                        unsigned started) {
+    if (ended < expected->ended || ended > expected->ended_max) {
+        return refuse(judge, "%u children ended, and the case expects %u to %u", ended,
+                      expected->ended, expected->ended_max);
+    }
+    if (expected->has_started && started < expected->started) {
+        return refuse(judge, "%u children reported their start, and the case expects %u or more",
+                      started, expected->started);
+    }
+    return true;
+}
+
+// The same against the numbers of any case, which are exact unless it says the most.
+static bool check_numbers(const judge_t *judge, const pp_case_children_t *expected, unsigned ended,
+                          unsigned started) {
+    if (expected->ended_max != 0U) {
+        return check_range(judge, expected, ended, started);
+    }
+    if (ended != expected->ended) {
+        return refuse(judge, "%u children ended, and the case expects %u", ended, expected->ended);
+    }
+    if (expected->has_started && started != expected->started) {
+        return refuse(judge, "%u children reported their start, and the case expects %u", started,
+                      expected->started);
+    }
+    return true;
+}
+
 // Checks how many children the run had, and how many of them were helpers, against what the case
 // expects.
 static bool check_counts(const judge_t *judge, const pp_case_children_t *expected) {
@@ -209,12 +240,8 @@ static bool check_counts(const judge_t *judge, const pp_case_children_t *expecte
     const unsigned started =
         count_children(judge, PP_EVENT_PROCESS_STARTED, (uint32_t)PP_PROGRAM_HELPER) +
         count_children(judge, PP_EVENT_PROCESS_STARTED, (uint32_t)PP_PROGRAM_TITLE);
-    if (ended != expected->ended) {
-        return refuse(judge, "%u children ended, and the case expects %u", ended, expected->ended);
-    }
-    if (expected->has_started && started != expected->started) {
-        return refuse(judge, "%u children reported their start, and the case expects %u", started,
-                      expected->started);
+    if (!check_numbers(judge, expected, ended, started)) {
+        return false;
     }
     if (helpers != expected->helpers) {
         return refuse(judge, "%u children were helpers, and the case expects %u", helpers,

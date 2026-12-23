@@ -790,6 +790,9 @@ static void audio_member(void) {
     // The number of streams that must have stopped is the number of children.
     refused("{\"program\": \"a.exe\", \"audio\": \"children\", " PP_TAIL_PROGRAM,
             "\"audio\" as \"children\" needs \"children\"");
+    refused("{\"program\": \"a.exe\", \"audio\": \"children\", \"children\": {\"ended\": 1, "
+            "\"ended_max\": 2}, " PP_TAIL_PROGRAM,
+            "\"audio\" as \"children\" needs \"children\" without ended_max");
     refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"audio\": \"tone\"}",
             "runs no program");
 }
@@ -1386,9 +1389,22 @@ static void children_member(void) {
     PP_CHECK(parse(PP_MODES_HEAD "\"children\": {\"helpers\": 2, \"ended\": 2}" PP_MODES_TAIL,
                    &result, error, sizeof error));
     PP_CHECK_EQUAL(result.children.helpers, 2);
+    PP_CHECK_EQUAL(result.children.ended_max, 0);
+    PP_CHECK_EQUAL(pp_case_most_children(&result), 2);
+    pp_case_free(&result);
+    // A number that is luck: the least and the most.
+    PP_CHECK(
+        parse(PP_MODES_HEAD
+              "\"children\": {\"ended_max\": 2000, \"started\": 5, \"ended\": 7}" PP_MODES_TAIL,
+              &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.children.ended, 7);
+    PP_CHECK_EQUAL(result.children.ended_max, 2000);
+    PP_CHECK_EQUAL(result.children.started, 5);
+    PP_CHECK_EQUAL(pp_case_most_children(&result), 2000);
     pp_case_free(&result);
     PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
     PP_CHECK_EQUAL(result.children.ended, 0);
+    PP_CHECK_EQUAL(pp_case_most_children(&result), 0);
     pp_case_free(&result);
 }
 
@@ -1406,7 +1422,20 @@ static void children_refused(void) {
     refused(PP_MODES_HEAD "\"children\": {\"helpers\": 1, \"helpers\": 1}" PP_MODES_TAIL, "twice");
     refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"ended\": 1}" PP_MODES_TAIL, "twice");
     refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"other\": 1}" PP_MODES_TAIL,
-            "has ended, started, helpers and outlives_program");
+            "has ended, ended_max, started, helpers and outlives_program");
+    refused(PP_MODES_HEAD "\"children\": {\"ended_max\": 1}" PP_MODES_TAIL, "needs ended");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"ended_max\": 1}" PP_MODES_TAIL,
+            "must be above ended");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"ended_max\": 0}" PP_MODES_TAIL,
+            "\"ended_max\" must be from 1 to 2000");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"ended_max\": 2001}" PP_MODES_TAIL,
+            "\"ended_max\" must be from 1 to 2000");
+    refused(PP_MODES_HEAD
+            "\"children\": {\"ended_max\": 2, \"ended_max\": 2, \"ended\": 1}" PP_MODES_TAIL,
+            "twice");
+    refused(PP_MODES_HEAD
+            "\"children\": {\"ended\": 1, \"ended_max\": 3, \"started\": 2}" PP_MODES_TAIL,
+            "neither started nor helpers is above it");
     refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"outlives_program\": 1}" PP_MODES_TAIL,
             "true or false");
     refused(PP_MODES_HEAD

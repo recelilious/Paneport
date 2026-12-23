@@ -117,8 +117,13 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
             Assert.True(candidate.Build.IsCandidate);
             Assert.Same(candidate.Build, Assert.Single(candidate.Table.Builds));
 
-            // The page offers it, and nothing is asked for before a tap.
-            Assert.StartsWith("Download ", Create(candidate).StartLabel, StringComparison.Ordinal);
+            // The page offers its first round alone, and nothing is asked for before a tap.
+            var run = Create(candidate);
+            Assert.StartsWith("Download ", run.StartLabel, StringComparison.Ordinal);
+            Assert.True(run.CanStart);
+            Assert.False(run.IsSecondRoundOffered);
+            Assert.False(run.CanStartSecondRound);
+            Assert.Empty(run.SecondRoundLabel);
             Assert.Empty(_calls);
         }
     }

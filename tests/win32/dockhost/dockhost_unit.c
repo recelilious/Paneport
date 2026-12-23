@@ -578,7 +578,10 @@ static void make_fake(char *image) {
 static bool fake_gives(char *image, enum dock_object_verdict verdict, unsigned entry) {
     const struct dock_object_check check =
         dock_object_check((HMODULE)(void *)image, image + (2U * FAKE_PAGE), FAKE_ENTRIES);
-    return check.verdict == verdict && check.entry == entry;
+    if (check.verdict != verdict) {
+        return false;
+    }
+    return check.entry == entry;
 }
 
 // The guard's rule for an entry, and a header whose sections are not where it may look. The memory
@@ -607,6 +610,19 @@ static void check_guard(struct pp_test_run *run) {
     fake->headers.FileHeader.NumberOfSections = UINT16_MAX;
     (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_TABLE, 0U),
                         "sections that reach beyond the image");
+    // A table whose second section, the code, lies right behind the end of the image, in memory
+    // that can be read. Who reads it there finds the entries in code.
+    make_fake(image);
+    const size_t place = (2U * FAKE_PAGE) + (FAKE_PAGE / 2U);
+    memcpy(image + place, fake->sections, sizeof fake->sections);
+    fake->headers.FileHeader.SizeOfOptionalHeader =
+        (WORD)(place - offsetof(struct fake, headers.OptionalHeader));
+    fake->headers.OptionalHeader.SizeOfImage = (DWORD)(place + sizeof fake->sections);
+    (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_PASSED, 0U),
+                        "sections that end with the image");
+    fake->headers.OptionalHeader.SizeOfImage = (DWORD)(place + sizeof fake->sections[0]);
+    (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_TABLE, 0U),
+                        "a section behind the end of the image");
     make_fake(image);
     fake->headers.FileHeader.SizeOfOptionalHeader = (WORD)(3U * FAKE_PAGE);
     (void)pp_test_check(run, fake_gives(image, DOCK_OBJECT_TABLE, 0U),

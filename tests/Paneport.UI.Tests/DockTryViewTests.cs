@@ -65,6 +65,7 @@ public sealed class DockTryViewTests
         children = ((StackPanel)view.Content!).Children;
         var consent = Assert.IsType<TextBlock>(children[children.IndexOf(second) - 1]);
         Assert.Equal(DockTryViewModel.SecondRoundConsent, consent.Text);
+        Assert.Contains("Valve's client may contact Valve's servers in it by itself.", consent.Text, StringComparison.Ordinal);
         Assert.True(consent.IsEffectivelyVisible);
         Assert.InRange(second.Bounds.Top - consent.Bounds.Bottom, 0, 20);
         Assert.InRange(consent.Bounds.Height, 40, 300);

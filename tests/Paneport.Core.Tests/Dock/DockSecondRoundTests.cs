@@ -172,6 +172,23 @@ public sealed class DockSecondRoundTests : IDisposable
     }
 
     // A first round that ended in any other way than whole, with 81 and the known report, gives no pass.
+    // A candidate is set and no first round has passed: no way starts the second one, also not one that leaves
+    // the button out and calls its command or the round itself.
+    [Fact]
+    public async Task WithoutAPassedFirstRoundNothingStartsTheSecond()
+    {
+        var page = new DockTryViewModel(Try, _phone.Log);
+        Assert.True(page.StartCommand.CanExecute(null));
+        Assert.False(page.StartSecondRoundCommand.CanExecute(null));
+
+        await FinishAsync(Try.StartSecondRoundAsync);
+        await FinishAsync(() => page.StartSecondRoundCommand.ExecuteAsync(null));
+
+        AssertNotOffered(First);
+        AssertNothingStarted();
+        Assert.Empty(Try.Record);
+    }
+
     [Theory]
     [InlineData(81, 0, 25, "- exit 81")]
     [InlineData(81, 1, 26, "- version 1")]

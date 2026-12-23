@@ -1,0 +1,1 @@
+{"program": "proc_end.exe", "arguments": ["launcher", "2000"], "modes": ["single", "pool"], "children": {"started": 1, "ended": 1, "outlives_program": true}, "timeout_seconds": 180, "exit_code": 0, "expected": "launcher_exit_event_single.txt"}

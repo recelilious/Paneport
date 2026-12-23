@@ -1,0 +1,5 @@
+= proc_waiters: every set of an auto-reset event reaches a thread that is left: pass
+= proc_waiters: every count of a semaphore reaches a thread that is left: pass
+= proc_waiters: a mutex whose owner ended reaches every thread that is left: pass
+= proc_waiters: every count of two semaphores at once reaches a thread that is left: pass
+= result: pass

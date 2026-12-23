@@ -244,9 +244,9 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           eng/mac/build-wine-ios.sh --tools "$RUNNER_TEMP/wine"
 
-      # S5.2.1: DXMT's ARM64X modules, which take the place of Wine's, and its Unix side for iOS, as
-      # in the ios job, from the entries that the runtime and ios jobs saved. Where one is missing it
-      # is built here, with the static libraries of LLVM 15 from the runtime job's cache, or built
+      # S5.2.1 and S7.0.4: DXMT's ARM64X and i386 modules, which take the place of Wine's, and its
+      # Unix side for iOS, as in the ios job, from the entries that the runtime and ios jobs saved.
+      # Where one is missing it is built here, with the static libraries of LLVM 15 from the runtime job's cache, or built
       # here too when that has none: LLVM for macOS before LLVM for iOS, whose build runs a tool of
       # the macOS build.
       - name: Restore DXMT's build from the cache
@@ -321,7 +321,9 @@ jobs:
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' }}
         run: |
           eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
-            --pe build/wine/install/lib/wine/aarch64-windows --nls build/wine/install/share/wine/nls \
+            --pe build/wine/install/lib/wine/aarch64-windows \
+            --pe32 build/wine/install/lib/wine/i386-windows --nls build/wine/install/share/wine/nls \
+            --fonts build/wine/install/share/wine/fonts \
             --fex build/fex/install/libarm64ecfex.dll --dxmt build/dxmt/install/aarch64-windows \
             --dxmt-unix build/dxmt-ios/unix --identifier io.github.recelilious.paneport \
             --strip "$LLVM_MINGW/bin/llvm-strip" --template build/prefix-template --out build/wine-bundle
@@ -516,15 +518,15 @@ jobs:
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         run: eng/mac/make-source-archives.sh build/release/assets
 
-      # C-0003 section 3 (1.12): the source release of LLVM that eng/toolchain.json pins as llvm-15,
-      # unchanged, beside the archives above, as the ios job puts it into Paneport-lgpl-sources; the
-      # notices of LLVM 15.0.7 say that a release carries it among its assets. The checksums below
-      # cover it.
-      - name: Put LLVM's pinned source release into the assets (eng/mac/stage-llvm-source.sh)
+      # C-0003 section 3 (1.12): the source releases that eng/toolchain.json pins as llvm-15 and
+      # freetype, unchanged, beside the archives above, as the ios job puts them into
+      # Paneport-lgpl-sources; the notices of both components say that a release carries them among
+      # its assets. The checksums below cover them.
+      - name: Put the pinned source releases of LLVM and FreeType into the assets (eng/mac/stage-source-releases.sh)
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         run: |
-          eng/mac/stage-llvm-source.sh --self-test
-          eng/mac/stage-llvm-source.sh build/release/assets
+          eng/mac/stage-source-releases.sh --self-test
+          eng/mac/stage-source-releases.sh build/release/assets
 
       # S9.1.2: this repository at the tag and every submodule at its recorded revision, each
       # fetched without credentials in release mode, with the source list for the notes.
@@ -550,7 +552,7 @@ jobs:
       - name: Compute the checksums of the assets
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         run: |
-          eng/mac/stage-llvm-source.sh --check build/release/assets
+          eng/mac/stage-source-releases.sh --check build/release/assets
           (cd build/release/assets && find . -maxdepth 1 -type f ! -name SHA256SUMS -print | sed 's|^\./||' | LC_ALL=C sort \
             | while IFS= read -r file; do shasum -a 256 "$file" || exit 1; done) > build/release/SHA256SUMS
           cp build/release/SHA256SUMS build/release/assets/SHA256SUMS

@@ -268,12 +268,71 @@ static void streams_and_bad_data(void) {
     free(capture.data);
 }
 
+// A capture whose tone goes on for this many pulls, of 20 ms each, after the last pull of the
+// silent stream 2.
+static capture_t ended_capture(unsigned pulls) {
+    capture_t capture = capture_new();
+    uint64_t position = 0U;
+    append_silence(&capture, 2U, 1U);
+    append_until(&capture, TONE, 440.0, &position, (uint64_t)PERIOD * pulls);
+    return capture;
+}
+
+static bool children_pass(const capture_t *capture, unsigned count, char *summary, char *error,
+                          size_t size) {
+    pp_audio_signal_t signal;
+    PP_CHECK(read_signal(capture, &signal, error, size));
+    const bool passed = pp_audio_check_children(&signal, count, summary, size, error, size);
+    pp_audio_signal_free(&signal);
+    return passed;
+}
+
+// kill_audio: the streams of children that were ended have stopped long before the program's own.
+static void streams_of_children(void) {
+    char error[256] = "";
+    char summary[256] = "";
+    capture_t capture = capture_new();
+    uint64_t position = 0U;
+    for (uint32_t child = 1U; child <= 3U; child++) {
+        append_silence(&capture, child + 1U, 2U);
+        append_until(&capture, TONE, 440.0, &position, (uint64_t)PERIOD * 10U * child);
+    }
+    PP_CHECK(children_pass(&capture, 3U, summary, error, sizeof error));
+    PP_CHECK_TEXT(summary, "streams without sound: 3; stream 2 stopped 680 ms before the tone's; "
+                           "stream 3 stopped 440 ms before the tone's; stream 4 stopped 200 ms "
+                           "before the tone's");
+
+    // The number of children must be right, or a stream that never was would pass unseen.
+    PP_CHECK(!children_pass(&capture, 4U, summary, error, sizeof error));
+    PP_CHECK(
+        strstr(error, "holds 3 streams beside the program's, not one for each of 4 children") !=
+        NULL);
+    PP_CHECK(!children_pass(&capture, 2U, summary, error, sizeof error));
+    PP_CHECK(strstr(error, "of 2 children") != NULL);
+
+    // A device that goes on is pulled beside the program's own, or after it.
+    append_silence(&capture, 3U, 1U);
+    PP_CHECK(!children_pass(&capture, 3U, summary, error, sizeof error));
+    PP_CHECK(strstr(error, "stream 3 of a child that was ended was still pulled 0 ms before") !=
+             NULL);
+    free(capture.data);
+
+    capture = ended_capture(5U);
+    PP_CHECK(children_pass(&capture, 1U, summary, error, sizeof error));
+    free(capture.data);
+    capture = ended_capture(4U);
+    PP_CHECK(!children_pass(&capture, 1U, summary, error, sizeof error));
+    PP_CHECK(strstr(error, "still pulled 80 ms before the last pull of the program's own") != NULL);
+    free(capture.data);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"pattern", pattern},
         {"tone", tone},
         {"pauses", pauses},
         {"streams_and_bad_data", streams_and_bad_data},
+        {"streams_of_children", streams_of_children},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

@@ -212,13 +212,14 @@ internal static class Scanner
     // declared size in others, so that the data alone cannot tell the two cases apart.
     internal const long MaxEntryBytes = 256L * 1024 * 1024;
 
-    // Scans the packages in turn without options.
+    // Scans the packages without options.
     internal static int ScanPackages(
         IReadOnlyList<string> paths, Func<string, Stream> open, TextWriter output, TextWriter error) =>
         ScanAll(new Settings { Packages = paths }, open, output, error);
 
-    // Scans the packages and then the texts in turn. One that cannot be read is reported and the
-    // scan goes on with the next, so that one run shows every package; the result is then 2,
+    // Scans the packages at the same time and then the texts in turn, and reports each in the order
+    // of the arguments, as a scan of one after the other would. One that cannot be read is reported
+    // and the scan goes on with the next, so that one run shows every package; the result is then 2,
     // otherwise 1 for findings that the allow-list does not excuse, or for a stale entry of it with
     // --strict-allow-list, and 0 for none. An entry is stale when its file was scanned in this run
     // and it excused nothing in any package or text of the run.
@@ -247,14 +248,24 @@ internal static class Scanner
             }
         }
 
-        foreach (var path in settings.Packages)
+        // The scans share only the options, which none of them changes. The allow-list, which keeps
+        // what it excused, is applied below, by one thread.
+        Task<PackageReport>[] scans =
+        [
+            .. settings.Packages.Select(path => Task.Run(() =>
+            {
+                using var stream = open(path);
+                return Scan(stream, settings.Options);
+            })),
+        ];
+        foreach (var (path, scan) in settings.Packages.Zip(scans))
         {
             var package = Path.GetFileName(path);
             PackageReport report;
             try
             {
-                using var stream = open(path);
-                report = Scan(stream, settings.Options);
+                // Throws what the scan threw, and not an AggregateException around it.
+                report = scan.GetAwaiter().GetResult();
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
             {
@@ -3087,6 +3098,7 @@ internal static class SelfTest
         // directory, which does not depend on how far the .NET that runs it reads a stored entry.
         CheckStoredEntries();
         ExpectTheScanGoesOn();
+        CheckTwoPackages();
         CheckContent();
         CheckSignatures();
         CheckSignatureStrings();
@@ -3269,6 +3281,106 @@ internal static class SelfTest
         }
 
         Pass(name);
+    }
+
+    // Two packages in one run, in both orders of finishing: the output is that of each package alone,
+    // one after the other, the result is the worse of the two, and an exception that no scan expects
+    // ends the run.
+    private static void CheckTwoPackages()
+    {
+        var clean = CleanPackage();
+        var flagged = Files(("embedded.mobileprovision", [0x30]), ("licenses/NOTES.md", Notes($"Contact: {Email}")));
+        var broken = "not a package"u8.ToArray();
+        ExpectTheOutputInOrder("two clean packages pass", clean, clean, 0);
+        ExpectTheOutputInOrder("findings in the first of two packages fail", flagged, clean, 1);
+        ExpectTheOutputInOrder("findings in the second of two packages fail", clean, flagged, 1);
+        ExpectTheOutputInOrder("findings in both of two packages fail", flagged, flagged, 1);
+        ExpectTheOutputInOrder("the first of two packages cannot be read", broken, flagged, 2);
+        ExpectTheOutputInOrder("the second of two packages cannot be read", flagged, broken, 2);
+
+        var alone = RunOf(path => new MemoryStream(flagged), "first.ipa").Output;
+        ExpectTheExceptionOf("first.ipa", flagged, string.Empty);
+        ExpectTheExceptionOf("second.ipa", flagged, alone);
+    }
+
+    // Scans two packages, once with each held back until the scan of the other has closed its file,
+    // which for the first package never happens when the packages are scanned in turn.
+    private static void ExpectTheOutputInOrder(string name, byte[] first, byte[] second, int exit)
+    {
+        var one = RunOf(path => new MemoryStream(first), "first.ipa");
+        var two = RunOf(path => new MemoryStream(second), "second.ipa");
+        foreach (var held in new[] { "first.ipa", "second.ipa" })
+        {
+            var check = $"{name}, reported in order when {held} is the last to finish";
+            var closed = new TaskCompletionSource();
+            Stream open(string path)
+            {
+                var bytes = path == "first.ipa" ? first : second;
+                if (path != held)
+                {
+                    return new ClosingStream(bytes, () => closed.TrySetResult());
+                }
+
+                return closed.Task.Wait(TimeSpan.FromSeconds(30))
+                    ? new MemoryStream(bytes)
+                    : throw new InvalidOperationException("the packages are scanned in turn");
+            }
+
+            try
+            {
+                var both = RunOf(open, "first.ipa", "second.ipa");
+                Check(check,
+                    both == (Math.Max(one.Result, two.Result), one.Output + two.Output, one.Error + two.Error)
+                        && both.Result == exit,
+                    $"exit {both.Result}, output [{both.Output}], errors [{both.Error}]");
+            }
+            catch (InvalidOperationException exception)
+            {
+                Fail(check, exception.Message);
+            }
+        }
+    }
+
+    // Scans two packages of which one throws an exception that no scan expects: the run ends with
+    // that exception itself, after the report of a package before it.
+    private static void ExpectTheExceptionOf(string failing, byte[] package, string shows)
+    {
+        var name = $"an unexpected exception of {failing} of two packages ends the run";
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        try
+        {
+            var result = Scanner.ScanPackages(
+                ["first.ipa", "second.ipa"],
+                path => path == failing ? throw new InvalidOperationException(failing) : new MemoryStream(package),
+                output,
+                error);
+            Fail(name, $"exit {result}");
+        }
+        catch (Exception exception)
+        {
+            Check(name,
+                exception is InvalidOperationException && exception.Message == failing && output.ToString() == shows,
+                $"the scan threw {exception.GetType().Name}, output [{output}]");
+        }
+    }
+
+    private static (int Result, string Output, string Error) RunOf(Func<string, Stream> open, params string[] packages)
+    {
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        var result = Scanner.ScanPackages(packages, open, output, error);
+        return (result, output.ToString(), error.ToString());
+    }
+
+    // A package that tells when its scan has closed it.
+    private sealed class ClosingStream(byte[] bytes, Action closed) : MemoryStream(bytes, writable: false)
+    {
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            closed();
+        }
     }
 
     // The content rules of C-0009 section 6 in each kind of file that a package holds.

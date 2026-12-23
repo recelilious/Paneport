@@ -9,8 +9,7 @@
 // same through the unhandled-exception filter, and so does an exception that cannot be continued.
 // A worker that ends before its check returned is a failure as well. A check that makes no
 // progress within its bound becomes a failure line too; its threads are left running, and the next
-// checks run beside them, so that one run measures every check. Only the x86-64 build has the
-// guard: the jit checks have no i686 version before M7.3.
+// checks run beside them, so that one run measures every check.
 
 #ifndef PP_JIT_GUARD_H
 #define PP_JIT_GUARD_H
@@ -58,8 +57,6 @@ typedef long (*pp_jit_fault_hook)(void *pointers, void *context);
 
 // The body of a helper thread, which returns its exit code.
 typedef unsigned long (*pp_jit_thread_function)(void *argument);
-
-#ifdef __x86_64__
 
 // Formats a failure detail like printf and prints "<area>: check failed: <name>: <detail>",
 // counted as a failed check. The detail holds only values that the check chose, never an address.
@@ -130,9 +127,23 @@ bool pp_jit_wait(bool (*ready)(void *context), void *context, unsigned long mill
 // The memory at an address that a context or an exception record gives as a number.
 void *pp_jit_pointer(uint64_t address);
 
-// The general register of a CONTEXT by its encoding number, 0 (RAX) to 15 (R15), which CONTEXT
-// keeps in that order.
+// A general register of a CONTEXT by its encoding number: 0 (RAX) to 15 (R15) in an x86-64 program,
+// 0 (EAX) to 7 (EDI) in an i686 one. A register that the program does not have reads as 0.
 uint64_t pp_jit_context_register(const void *context, unsigned reg);
+void pp_jit_context_set_register(void *context, unsigned reg, uint64_t value);
+
+// The instruction pointer of a CONTEXT, Rip or Eip, and its name for a failure line.
+#ifdef __x86_64__
+#define PP_JIT_PC_NAME "Rip"
+#else
+#define PP_JIT_PC_NAME "Eip"
+#endif
+uint64_t pp_jit_context_pc(const void *context);
+void pp_jit_context_set_pc(void *context, uint64_t address);
+
+// The low and the high half of an XMM register, 0 to 7, of a CONTEXT that holds the XMM registers.
+// They read as 0 from one of an i686 program without CONTEXT_EXTENDED_REGISTERS.
+void pp_jit_context_xmm(const void *context, unsigned xmm, uint64_t halves[2]);
 
 // Formats like printf into a buffer of size bytes; a format that fails leaves it empty.
 void pp_jit_format(char *buffer, size_t size, const char *format, ...)
@@ -142,7 +153,5 @@ void pp_jit_format(char *buffer, size_t size, const char *format, ...)
 // address of the pointer and its size. ISO C has no conversion from an object pointer to a
 // function pointer, so the address is copied.
 void pp_jit_function(void *function, size_t size, const uint8_t *code);
-
-#endif
 
 #endif

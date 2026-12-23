@@ -1,0 +1,4 @@
+= proc_window: the window came back after a child that ended itself
+= proc_window: the window came back after a child that was terminated
+= proc_window: the window came back after a child that was terminated while it drew
+= result: pass

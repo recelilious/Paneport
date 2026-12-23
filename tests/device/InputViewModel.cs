@@ -32,7 +32,8 @@ internal sealed partial class InputViewModel : PageViewModel
 
     private readonly DeviceGameInput _input;
     private readonly InputEventLog _events = new();
-    private readonly (uint Packet, InputEvent State)[] _slots = new (uint, InputEvent)[PlayerSlots.Count];
+    private readonly InputState _state = new();
+    private readonly uint[] _packets = new uint[PlayerSlots.Count];
     private readonly HostInputEvent[] _read = new HostInputEvent[ReadBatch];
     private readonly InputStartGate _gate;
     private IDisposable? _timer;
@@ -62,7 +63,7 @@ internal sealed partial class InputViewModel : PageViewModel
 
     public static string Description =>
         "Shows what the host receives while this page is open: each of the four gamepad slots with its packet "
-            + "number, buttons, triggers and sticks, and the last 12 key and mouse events. Connect a "
+            + "number, buttons, triggers and sticks, the keys and mouse buttons held now, and the last 12 key and mouse events. Connect a "
             + "controller, a keyboard or a mouse, press and move things, and compare. The dropped count must "
             + "stay 0. Touches on this page are not shown.";
 
@@ -91,6 +92,7 @@ internal sealed partial class InputViewModel : PageViewModel
     {
         Stop();
         _events.Clear();
+        _state.Clear();
         if (_input.IsStarted)
         {
             Text = InputText.Busy;
@@ -217,21 +219,30 @@ internal sealed partial class InputViewModel : PageViewModel
     {
         try
         {
-            for (var slot = 0; slot < _slots.Length; slot++)
+            for (var slot = 0; slot < _packets.Length; slot++)
             {
                 var (packet, state) = HostTestExports.ReadGamepad((uint)slot);
-                _slots[slot] = (packet, ToEvent(in state));
+                _packets[slot] = packet;
+                _state.Apply(ToEvent(in state));
             }
 
             var (count, lost) = HostTestExports.ReadInput(_read);
             for (var index = 0; index < count; index++)
             {
-                _events.Add(ToEvent(in _read[index]));
+                var inputEvent = ToEvent(in _read[index]);
+                _events.Add(inputEvent);
+                _state.Apply(in inputEvent);
             }
 
-            _events.AddDropped(lost);
+            // Among the lost events may be a release, so nothing counts as held, as in the fork's driver.
+            if (lost > 0)
+            {
+                _events.AddDropped(lost);
+                _state.ReleaseHeld();
+            }
+
             var capture = _input.Capture;
-            Text = InputText.Page(InputText.Sources(capture.ControllerCount, capture.HasKeyboard, capture.MouseCount), _slots, _events);
+            Text = InputText.Page(InputText.Sources(capture.ControllerCount, capture.HasKeyboard, capture.MouseCount), _packets, _state, _events);
             return true;
         }
         catch (HostException exception) when (exception.Status == HostStatus.Busy)

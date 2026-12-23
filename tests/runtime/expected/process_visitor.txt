@@ -1,0 +1,10 @@
+= identity: nothing of an earlier process is there
+= identity: the process ids and the thread ids differ
+= identity: both processes run in one address space
+= identity: PEB, TEBs, heap, images and variables have addresses of their own
+= identity: the environment is its own
+= identity: the current folder is its own
+= identity: the loaded modules are its own
+= identity: the open files are its own
+= identity: the variables and the memory are its own
+= result: pass

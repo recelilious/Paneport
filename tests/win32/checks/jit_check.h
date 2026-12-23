@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 // Code that a program generates, patches and faults in at run time, as games with a JIT compiler
-// (Mono, .NET, script engines) do. Under the runtime their x86-64 code runs through FEX inside
-// Wine's ARM64EC environment, where a stale translation, a missed invalidation or wrong unwind
-// data shows as a crash that nobody can explain on a phone; each check here shows one such
-// behaviour on one line and names exactly what failed. The checks are, in their order: patch-flush,
-// patch-noflush, patch-call, page-span, protect-cycle, exec-fault, span-fault, cross-thread-flush,
-// cross-thread-noflush, fault-context, table-add, table-callback, table-growable,
-// suspend-context, reserve-commit and near-alloc; tests/win32/README.md describes them. They
-// generate x86-64 code and have no i686 version before M7.3.
+// (Mono, .NET, script engines) do. Under the runtime their code runs through FEX, x86-64 code
+// inside Wine's ARM64EC environment and 32-bit code in its WoW64 one, where a stale translation, a
+// missed invalidation or wrong unwind data shows as a crash that nobody can explain on a phone;
+// each check here shows one such behaviour on one line and names exactly what failed. The checks
+// are, in their order: patch-flush, patch-noflush, patch-call, page-span, protect-cycle,
+// exec-fault, span-fault, cross-thread-flush, cross-thread-noflush, fault-context, table-add,
+// table-callback, table-growable, suspend-context, reserve-commit, near-alloc, syscall-write and
+// apc-write; tests/win32/README.md describes them. An i686 program has all but the three table
+// checks and near-alloc, which mean nothing in 32 bits.
 
 #ifndef PP_JIT_CHECK_H
 #define PP_JIT_CHECK_H

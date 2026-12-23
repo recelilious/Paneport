@@ -1,0 +1,6 @@
+= proc_audio: the parent and three children play
+= proc_audio: child 1 was terminated, and the other streams went on
+= proc_audio: child 2 was terminated, and the other streams went on
+= proc_audio: child 3 was terminated, and the other streams went on
+= proc_audio: the parent played to its end, and its calls stayed quick
+= result: pass

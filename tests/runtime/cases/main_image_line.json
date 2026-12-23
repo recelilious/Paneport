@@ -1,0 +1,1 @@
+{"program": "loader_report_fixed.exe", "modes": ["single", "pool"], "error_contains": ["main image: mapped at 0x140000000, wants 0x140000000, without relocations"], "timeout_seconds": 120, "exit_code": 0, "expected": "loader_report_fixed.txt"}

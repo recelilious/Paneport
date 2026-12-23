@@ -22,6 +22,15 @@
 #define PP_EXPECTED_MAX_LINE 1024U
 #define PP_COMPARISON_MESSAGE_SIZE 2560U
 
+// The environment variable that makes a session of the Wine fork check the locks of its Unix
+// libraries, when its value is 1 as the session starts. The harness gives it to the child of single
+// and pool mode. The app never sets it.
+#define PP_LOCK_CHECK_VARIABLE "PANEPORT_CHECK_LOCKS"
+
+// What the Wine fork logs at the start of a session that checks the locks. A run without the text
+// fails, because a check that is off finds nothing either.
+#define PP_LOCK_CHECK_LINE "the locks are checked at each system call"
+
 typedef enum pp_expected_kind_t {
     PP_EXPECTED_LITERAL,
     PP_EXPECTED_PATTERN,
@@ -75,6 +84,10 @@ void pp_expected_compare_ignoring(const pp_expected_t *expected, const char *out
 // "wine: Unhandled page fault on write access to ...", copied into line, or false when there
 // is none.
 bool pp_wine_reported_unhandled(const char *errors, size_t length, char *line, size_t line_size);
+
+// The same for the lock check of the Wine fork (PP_LOCK_CHECK_VARIABLE): a line with "lock check: "
+// names a thread and the system call at whose start or end the thread still held a lock.
+bool pp_wine_reported_lock(const char *errors, size_t length, char *line, size_t line_size);
 
 // Whether the error output, length bytes, holds text, which is not empty, anywhere in it: the
 // check of a case's "error_contains" strings. NUL bytes in the output are ordinary bytes to the

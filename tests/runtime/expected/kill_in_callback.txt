@@ -1,0 +1,9 @@
+= proc_states: the parent went on after a thread that computed in a window procedure
+= proc_states: the parent went on after a thread that waited in a window procedure
+= proc_states: the parent went on after a thread that computed in a hook
+= proc_states: the parent went on after a thread that made system calls in a hook
+= proc_states: the parent went on after a thread that computed in a callback under a lock
+= proc_states: the parent went on after a thread that computed in one inside a window procedure
+= proc_states: the parent went on after a thread that waited in one inside a window procedure
+= proc_states: the parent went on after a thread that made system calls in one inside a window procedure
+= result: pass

@@ -1,0 +1,7 @@
+= proc_d3d11: a child with a live device was terminated
+= proc_d3d11: children ended themselves with a live device, without a wait of 2 s
+= proc_d3d11: children were terminated during a device's creation
+= proc_d3d11: children were terminated during a device's release
+= proc_d3d11: a child that presents was terminated three times
+= proc_d3d11: the parent presented after every end, and its calls stayed quick
+= result: pass

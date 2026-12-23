@@ -1,0 +1,1 @@
+{"program": "loader_report.exe", "architecture": "x86", "taken_addresses": "windows", "error_contains": ["wow64 window: no room"], "timeout_seconds": 120}

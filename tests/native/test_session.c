@@ -6,15 +6,18 @@
 // it loads the fork. The fake receives the bridge, the events arrive on the host event thread in
 // their order, a program's output arrives line by line before its exit event however it is
 // chunked, and the session's rules hold: the JIT state, one session per launch, the check of the
-// signal dispatcher, one process per session, termination and the stop.
+// signal dispatcher, one launched program per session, termination and the stop. A process that the
+// host did not launch changes nothing (S8.1.2).
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <pthread.h>
 #include <pthread/qos.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -42,13 +45,22 @@
 #error "CMake passes the path of the fake fork's module as FAKE_FORK_PATH."
 #endif
 
-enum { MAX_EVENTS = 16, MAX_LINES = 64, LINE_SIZE = 512, MAX_CLASS_LINES = 8 };
+enum {
+    MAX_EVENTS = 16,
+    MAX_LINES = 64,
+    LINE_SIZE = 512,
+    MAX_CLASS_LINES = 8,
+    MAX_OTHER_LINES = 8,
+};
 
 // How the host's lines about the classes of service of its threads start (thread_qos.c), and the
 // two lines that a session with a process makes.
 #define CLASS_LINE_PREFIX "The thread class of "
 #define WINESERVER_CLASS_LINE "The thread class of the wineserver is user-interactive."
 #define GUEST_CLASS_LINE "The thread class of the guest threads is user-initiated."
+
+// How the host's lines about a process that it did not launch start (session.c).
+#define OTHER_PROCESS_PREFIX "A Windows process that the host did not launch "
 
 // The kind of the marker event with which settle() waits for the events posted before it.
 #define MARKER_EVENT 99U
@@ -79,6 +91,9 @@ static struct {
     // they arrived.
     char class_lines[MAX_CLASS_LINES][LINE_SIZE];
     uint32_t class_line_count;
+    // The host's lines about processes that it did not launch, whole, in the order they arrived.
+    char other_lines[MAX_OTHER_LINES][LINE_SIZE];
+    uint32_t other_line_count;
 } s_seen = {
     .mutex = PTHREAD_MUTEX_INITIALIZER,
     .changed = PTHREAD_COND_INITIALIZER,
@@ -120,6 +135,12 @@ static void record_line(const pp_log_line_t *line, void *user_data) {
         s_seen.class_line_count < (uint32_t)MAX_CLASS_LINES) {
         (void)snprintf(s_seen.class_lines[s_seen.class_line_count], LINE_SIZE, "%s", line->text);
         s_seen.class_line_count++;
+    }
+    if (line->source == PP_LOG_SOURCE_HOST &&
+        strncmp(line->text, OTHER_PROCESS_PREFIX, sizeof OTHER_PROCESS_PREFIX - 1U) == 0 &&
+        s_seen.other_line_count < (uint32_t)MAX_OTHER_LINES) {
+        (void)snprintf(s_seen.other_lines[s_seen.other_line_count], LINE_SIZE, "%s", line->text);
+        s_seen.other_line_count++;
     }
     if (strcmp(line->text, FAKE_FORK_FLOOD_TEXT) == 0) {
         if (line->source == PP_LOG_SOURCE_GUEST_OUTPUT) {
@@ -622,6 +643,137 @@ static void launch_needs_a_session(void) {
     stop_host();
 }
 
+// The working folder that the fake's launch received, or - for none (fake_wine_fork.c).
+static void check_working_folder_of_launch(const fixture_t *fixture, const char *expected) {
+    void *module = dlopen(fixture->library, RTLD_NOW | RTLD_NOLOAD);
+    PP_CHECK(module != NULL);
+    void *symbol = dlsym(module, "fake_fork_launch_report");
+    PP_CHECK(symbol != NULL);
+    const char *(*function)(void) = NULL;
+    memcpy((void *)&function, (const void *)&symbol, sizeof function);
+    PP_CHECK_TEXT(function(), expected);
+    PP_CHECK_EQUAL(dlclose(module), 0);
+}
+
+// A game of an install folder that holds bin/ and data/en/, with a file and two links beside them:
+// one that stays in the folder and one that leaves it. The caller's text receives its path.
+static void make_game_folder(char *folder, size_t size) {
+    pp_make_folder(folder, size);
+    static const char *const k_folders[] = {"bin", "data", "data/en"};
+    make_folders(folder, k_folders, sizeof k_folders / sizeof k_folders[0]);
+    char path[PATH_MAX];
+    PP_CHECK(snprintf(path, sizeof path, "%s/file", folder) > 0);
+    const int file = open(path, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+    PP_CHECK(file >= 0);
+    PP_CHECK_EQUAL(close(file), 0);
+    PP_CHECK(snprintf(path, sizeof path, "%s/inside", folder) > 0);
+    PP_CHECK_EQUAL(symlink("data/en", path), 0);
+    PP_CHECK(snprintf(path, sizeof path, "%s/outside", folder) > 0);
+    PP_CHECK_EQUAL(symlink("/", path), 0);
+}
+
+static void launch_in(const fixture_t *fixture, const char *folder, const char *working_folder) {
+    start_host();
+    start_session(fixture, "FAKE_FORK_MODE=wait\0");
+    pp_process_config_t config = process_config(0U);
+    config.program_folder = folder;
+    config.program = "bin/fake.exe";
+    config.working_folder = working_folder;
+    uint64_t process = 0U;
+    PP_CHECK_EQUAL(pp_process_launch(&config, &process), PP_OK);
+    check_working_folder_of_launch(fixture, working_folder);
+    PP_CHECK_EQUAL(pp_process_terminate(process, 0U), PP_OK);
+    (void)wait_for_event(PP_EVENT_SESSION_ENDED);
+    stop_host();
+}
+
+static void working_folder_is_the_install_folder(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    char folder[PATH_MAX];
+    make_game_folder(folder, sizeof folder);
+    launch_in(&fixture, folder, ".");
+}
+
+static void working_folder_takes_both_slashes(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    char folder[PATH_MAX];
+    make_game_folder(folder, sizeof folder);
+    launch_in(&fixture, folder, "data\\en");
+}
+
+static void working_folder_follows_a_link_inside(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    char folder[PATH_MAX];
+    make_game_folder(folder, sizeof folder);
+    launch_in(&fixture, folder, "inside");
+}
+
+// A working folder that is not a folder of the program folder is refused before the runtime hears
+// of the launch, and a caller of an older version, whose struct ends before the member, still
+// launches: what lies past its struct is not read.
+static void working_folder_is_checked(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    char folder[PATH_MAX];
+    make_game_folder(folder, sizeof folder);
+    start_host();
+    start_session(&fixture, "FAKE_FORK_MODE=wait\0");
+
+    pp_process_config_t config = process_config(0U);
+    config.program_folder = folder;
+    config.program = "bin/fake.exe";
+    char too_long[300];
+    memset(too_long, 'a', sizeof too_long - 1U);
+    too_long[sizeof too_long - 1U] = '\0';
+    // Bytes that are no UTF-8 take room too, one unit each.
+    char no_text[300];
+    memset(no_text, 0x80, sizeof no_text - 1U);
+    no_text[sizeof no_text - 1U] = '\0';
+    const char *const refused[] = {
+        "",       "/",          "/bin",  "bin/",    "data//en", "..",
+        "../bin", "data/../..", "bin/.", "./bin",   "C:",       "C:\\bin",
+        "\\bin",  "data\\..",   "file",  "missing", "outside",  "outside/tmp",
+        too_long, no_text,      "bin.",  "bin ",    "bin./x",   "bin?",
+        "b*",     "a|b",        "a<b",   "a>b",     "a\"b",     "a\tb",
+    };
+    uint64_t process = 0U;
+    for (size_t index = 0U; index < sizeof refused / sizeof refused[0]; index++) {
+        config.working_folder = refused[index];
+        PP_CHECK_EQUAL(pp_process_launch(&config, &process), PP_E_INVALID_ARGUMENT);
+        PP_CHECK(strstr(pp_last_error(), "working_folder") != NULL);
+    }
+    // Without a program folder there is nothing that it could be relative to.
+    pp_process_config_t on_drive = process_config(0U);
+    on_drive.working_folder = ".";
+    PP_CHECK_EQUAL(pp_process_launch(&on_drive, &process), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_launches"), 0);
+
+    // The program's own folder has to fit too, unless the program starts in another one.
+    char deep[320];
+    (void)snprintf(deep, sizeof deep, "%s/fake.exe", too_long);
+    config.program = deep;
+    config.working_folder = NULL;
+    PP_CHECK_EQUAL(pp_process_launch(&config, &process), PP_E_INVALID_ARGUMENT);
+    PP_CHECK(strstr(pp_last_error(), "a program in a folder with a shorter path") != NULL);
+    (void)snprintf(deep, sizeof deep, "C:\\%s\\fake.exe", too_long);
+    on_drive.program = deep;
+    on_drive.working_folder = NULL;
+    PP_CHECK_EQUAL(pp_process_launch(&on_drive, &process), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_launches"), 0);
+
+    config.program = "bin/fake.exe";
+    config.struct_size = (uint32_t)offsetof(pp_process_config_t, working_folder);
+    config.working_folder = "missing";
+    PP_CHECK_EQUAL(pp_process_launch(&config, &process), PP_OK);
+    check_working_folder_of_launch(&fixture, "-");
+    PP_CHECK_EQUAL(pp_process_terminate(process, 0U), PP_OK);
+    (void)wait_for_event(PP_EVENT_SESSION_ENDED);
+    stop_host();
+}
+
 // Termination gives the process the exit code it names, and the session ends after it.
 static void terminate_sets_the_exit_code(void) {
     fixture_t fixture;
@@ -1065,6 +1217,56 @@ static void late_start_check_ends_the_process(void) {
     stop_host();
 }
 
+// The log's two lines about a process that the host did not launch, from the given one on. The
+// caller holds the mutex of s_seen.
+static void check_other_lines(uint32_t first) {
+    char started[LINE_SIZE];
+    char ended[LINE_SIZE];
+    PP_CHECK(snprintf(started, sizeof started, OTHER_PROCESS_PREFIX "started; its handle is %u.",
+                      FAKE_FORK_OTHER_PROCESS) > 0);
+    PP_CHECK(snprintf(ended, sizeof ended,
+                      OTHER_PROCESS_PREFIX "ended with exit code %u; its handle is %u.",
+                      FAKE_FORK_OTHER_EXIT_CODE, FAKE_FORK_OTHER_PROCESS) > 0);
+    PP_CHECK_TEXT(s_seen.other_lines[first], started);
+    PP_CHECK_TEXT(s_seen.other_lines[first + 1U], ended);
+}
+
+// A process that somebody launched through the fork's own entry point, as the test harness does
+// with a second program (S8.1.2), before the host's own process and while that one runs. No event
+// is about it, its handle names nothing, the host's process goes on, and the session ends as
+// without it. The log has a line for its start and one for its end.
+static void other_process_changes_nothing(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    start_session(&fixture, "FAKE_FORK_MODE=wait\0");
+    PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_other_process"), 1);
+    const uint64_t process = launch(0U, PP_OK);
+    PP_CHECK(process != FAKE_FORK_OTHER_PROCESS);
+    PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_other_process"), 1);
+    check_state(process, PP_PROCESS_RUNNING, 0U);
+    pp_process_state_t state = {.struct_size = (uint32_t)sizeof(pp_process_state_t)};
+    PP_CHECK_EQUAL(pp_process_get_state(FAKE_FORK_OTHER_PROCESS, &state), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_process_terminate(FAKE_FORK_OTHER_PROCESS, 1U), PP_E_INVALID_ARGUMENT);
+
+    PP_CHECK_EQUAL(pp_session_stop(), PP_OK);
+    PP_CHECK_EQUAL(wait_for_event(PP_EVENT_SESSION_ENDED).code, PP_OK);
+    settle();
+    (void)pthread_mutex_lock(&s_seen.mutex);
+    PP_CHECK_EQUAL(s_seen.event_count, 3U);
+    PP_CHECK_EQUAL(s_seen.events[0].kind, PP_EVENT_PROCESS_STARTED);
+    PP_CHECK_EQUAL(s_seen.events[0].handle, process);
+    PP_CHECK_EQUAL(s_seen.events[1].kind, PP_EVENT_PROCESS_EXITED);
+    PP_CHECK_EQUAL(s_seen.events[1].handle, process);
+    PP_CHECK_EQUAL(s_seen.events[1].code, FAKE_FORK_STOPPED_EXIT_CODE);
+    PP_CHECK_EQUAL(s_seen.events[2].kind, PP_EVENT_SESSION_ENDED);
+    PP_CHECK_EQUAL(s_seen.other_line_count, 4U);
+    check_other_lines(0U);
+    check_other_lines(2U);
+    (void)pthread_mutex_unlock(&s_seen.mutex);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
 // Reads the JIT state until it is the one given, for up to a minute.
 static void wait_for_jit_state(pp_jit_state_t expected) {
     pp_jit_status_t status = {.struct_size = (uint32_t)sizeof(pp_jit_status_t)};
@@ -1354,8 +1556,8 @@ static void configuration_checks(void) {
     config.struct_size = 4U;
     PP_CHECK_EQUAL(pp_session_start(&config), PP_E_INVALID_ARGUMENT);
     config = session_config(&fixture, NULL);
-    config.architecture = PP_ARCHITECTURE_I686;
-    PP_CHECK_EQUAL(pp_session_start(&config), PP_E_UNSUPPORTED);
+    config.architecture = 0U;
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_E_INVALID_ARGUMENT);
     config.architecture = 7U;
     PP_CHECK_EQUAL(pp_session_start(&config), PP_E_INVALID_ARGUMENT);
     config = session_config(&fixture, NULL);
@@ -1541,7 +1743,22 @@ static void install_layout_names_no_folder(void) {
     start_session(&fixture, NULL);
     char report[2048];
     fake_report(&fixture, report, sizeof report);
-    PP_CHECK(strcmp(report, "layout=0 pe=- unix=- nls=-") == 0);
+    PP_CHECK(strcmp(report, "layout=0 arch=1 pe=- unix=- nls=-") == 0);
+    stop_host();
+}
+
+// A session of 32-bit programs starts as any other, and the fork hears of the architecture.
+static void architecture_reaches_the_runtime(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    PP_CHECK_EQUAL(pp_test_jit_set_ready(1U), PP_OK);
+    pp_session_config_t config = session_config(&fixture, NULL);
+    config.architecture = PP_ARCHITECTURE_I686;
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_OK);
+    char report[2048];
+    fake_report(&fixture, report, sizeof report);
+    PP_CHECK(strcmp(report, "layout=0 arch=2 pe=- unix=- nls=-") == 0);
     stop_host();
 }
 
@@ -1556,8 +1773,9 @@ static void framework_layout_names_the_folders(void) {
     char report[2048];
     fake_report(&fixture, report, sizeof report);
     char expected[2048];
-    PP_CHECK(snprintf(expected, sizeof expected, "layout=1 pe=%s unix=%s/Frameworks nls=%s/nls",
-                      fixture.runtime, fixture.root, fixture.runtime) > 0);
+    PP_CHECK(snprintf(expected, sizeof expected,
+                      "layout=1 arch=1 pe=%s unix=%s/Frameworks nls=%s/nls", fixture.runtime,
+                      fixture.root, fixture.runtime) > 0);
     PP_CHECK(strcmp(report, expected) == 0);
     stop_host();
 }
@@ -1576,8 +1794,9 @@ static void runtime_folder_may_end_in_slashes(void) {
     char report[2048];
     fake_report(&fixture, report, sizeof report);
     char expected[2048];
-    PP_CHECK(snprintf(expected, sizeof expected, "layout=1 pe=%s unix=%s/Frameworks nls=%s/nls",
-                      fixture.runtime, fixture.root, fixture.runtime) > 0);
+    PP_CHECK(snprintf(expected, sizeof expected,
+                      "layout=1 arch=1 pe=%s unix=%s/Frameworks nls=%s/nls", fixture.runtime,
+                      fixture.root, fixture.runtime) > 0);
     PP_CHECK(strcmp(report, expected) == 0);
     stop_host();
 }
@@ -1670,6 +1889,10 @@ int main(int argc, char **argv) {
         {"stop_wakes_a_reader_without_an_end", stop_wakes_a_reader_without_an_end},
         {"failed_start_is_reported", failed_start_is_reported},
         {"launch_refusal_is_reported", launch_refusal_is_reported},
+        {"working_folder_is_the_install_folder", working_folder_is_the_install_folder},
+        {"working_folder_takes_both_slashes", working_folder_takes_both_slashes},
+        {"working_folder_follows_a_link_inside", working_folder_follows_a_link_inside},
+        {"working_folder_is_checked", working_folder_is_checked},
         {"refusal_overrides_a_reported_exit", refusal_overrides_a_reported_exit},
         {"refusal_overrides_a_reported_exit_captured", refusal_overrides_a_reported_exit_captured},
         {"shutdown_refused_while_a_launch_runs", shutdown_refused_while_a_launch_runs},
@@ -1681,6 +1904,7 @@ int main(int argc, char **argv) {
         {"stopping_session_gets_no_thread", stopping_session_gets_no_thread},
         {"unfinished_start_fails_the_launch", unfinished_start_fails_the_launch},
         {"late_start_check_ends_the_process", late_start_check_ends_the_process},
+        {"other_process_changes_nothing", other_process_changes_nothing},
         {"start_accepts_the_providers_ready_state", start_accepts_the_providers_ready_state},
         {"session_fixes_the_memory_it_reports", session_fixes_the_memory_it_reports},
         {"fork_reads_the_memory_it_reports", fork_reads_the_memory_it_reports},
@@ -1701,6 +1925,7 @@ int main(int argc, char **argv) {
         {"session_drops_the_callers_shader_variables", session_drops_the_callers_shader_variables},
         {"session_refuses_a_bad_shader_cache_folder", session_refuses_a_bad_shader_cache_folder},
         {"install_layout_names_no_folder", install_layout_names_no_folder},
+        {"architecture_reaches_the_runtime", architecture_reaches_the_runtime},
         {"framework_layout_names_the_folders", framework_layout_names_the_folders},
         {"runtime_folder_may_end_in_slashes", runtime_folder_may_end_in_slashes},
         {"threads_get_their_classes", threads_get_their_classes},

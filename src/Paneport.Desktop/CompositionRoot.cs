@@ -87,6 +87,7 @@ internal static class CompositionRoot
             // The desktop build is never shipped and carries no notices, so its licenses screen shows
             // a placeholder, and its About section links to the repository without a button.
             About = new AboutSources(new AppVersion("Desktop build", string.Empty), null, null),
+            InputCheck = new SampleInputCheck(),
             SteamLibrary = library is null
                 ? null
                 : new SteamLibraryServices(library.Library, new AvaloniaUiDispatcher(), library.Compat, TimeProvider.System),
@@ -103,7 +104,8 @@ internal static class CompositionRoot
         var shell = new ShellViewModel(
             services,
             _ => steamGate ??= new SteamGateViewModel(
-                steam.Service, steam.Gate, SteamTokenKept, DesktopBuild, device, memory, redactor, new AvaloniaUiDispatcher(), log));
+                steam.Service, steam.Gate, SteamTokenKept, DesktopBuild, device, memory, redactor, new AvaloniaUiDispatcher(), log,
+                lifecycle?.ResumedAtStart));
 
         var window = new Window
         {

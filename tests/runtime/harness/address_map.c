@@ -43,7 +43,8 @@ static void next_region(vm_address_t address, vm_address_t end, vm_address_t *st
     }
 }
 
-bool pp_address_map_block(uint64_t limit, uint64_t *blocked, char *error, size_t error_size) {
+// Finds where the task's map ends, which must be above limit.
+static bool map_end(uint64_t limit, vm_address_t *end, char *error, size_t error_size) {
     task_vm_info_data_t task;
     mach_msg_type_number_t task_count = TASK_VM_INFO_COUNT;
     memset(&task, 0, sizeof task);
@@ -55,18 +56,78 @@ bool pp_address_map_block(uint64_t limit, uint64_t *blocked, char *error, size_t
                        (unsigned long long)limit);
         return false;
     }
-    const vm_address_t end = (vm_address_t)task.max_address;
+    *end = (vm_address_t)task.max_address;
+    return true;
+}
+
+// Maps size bytes at address, with no access and none to gain, where nothing is mapped.
+static kern_return_t map_inaccessible(vm_address_t address, vm_size_t size) {
+    return vm_map(mach_task_self(), &address, size, 0U, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL, 0U,
+                  FALSE, VM_PROT_NONE, VM_PROT_NONE, VM_INHERIT_NONE);
+}
+
+bool pp_address_map_take_image_base(bool *was_taken, char *error, size_t error_size) {
+    const kern_return_t result =
+        map_inaccessible((vm_address_t)PP_ADDRESS_MAP_IMAGE_BASE, vm_page_size);
+    *was_taken = result == KERN_NO_SPACE;
+    if (result != KERN_SUCCESS && !*was_taken) {
+        (void)snprintf(error, error_size, "the page at %llx could not be mapped (%d)",
+                       (unsigned long long)PP_ADDRESS_MAP_IMAGE_BASE, (int)result);
+        return false;
+    }
+    return true;
+}
+
+bool pp_address_map_take_windows(uint64_t *pages, char *error, size_t error_size) {
+    vm_address_t end = 0U;
+    if (!map_end(PP_ADDRESS_MAP_WINDOW_SIZE, &end, error, error_size)) {
+        return false;
+    }
+    vm_address_t window = (vm_address_t)PP_ADDRESS_MAP_WINDOW_SIZE;
+    vm_address_t address = window;
+    while (address < end) {
+        vm_address_t region = 0U;
+        vm_size_t size = 0U;
+        next_region(address, end, &region, &size);
+        if (region > address) {
+            const kern_return_t result = map_inaccessible(address, vm_page_size);
+            // The map does not reach to the page: macOS moves the map's start up with the
+            // executable, which leaves the first pages above 4 GiB out. Nobody can map them, so no
+            // program can have this window either.
+            const bool outside = result == KERN_INVALID_ADDRESS;
+            if (result != KERN_SUCCESS && !outside) {
+                (void)snprintf(error, error_size, "the free page at %llx could not be mapped (%d)",
+                               (unsigned long long)address, (int)result);
+                return false;
+            }
+            if (!outside) {
+                (*pages)++;
+            }
+            // One page is enough for this window.
+            window += (vm_address_t)PP_ADDRESS_MAP_WINDOW_SIZE;
+            address = window;
+        } else {
+            address = region + size;
+            while (address >= window + (vm_address_t)PP_ADDRESS_MAP_WINDOW_SIZE) {
+                window += (vm_address_t)PP_ADDRESS_MAP_WINDOW_SIZE;
+            }
+        }
+    }
+    return true;
+}
+
+bool pp_address_map_block(uint64_t limit, uint64_t *blocked, char *error, size_t error_size) {
+    vm_address_t end = 0U;
+    if (!map_end(limit, &end, error, error_size)) {
+        return false;
+    }
     vm_address_t address = (vm_address_t)limit;
     while (address < end) {
         vm_address_t region = 0U;
         vm_size_t size = 0U;
         next_region(address, end, &region, &size);
         if (region > address) {
-            // A fixed mapping that replaces nothing, with no access and none to gain.
-            vm_address_t hole = address;
-            const kern_return_t result =
-                vm_map(mach_task_self(), &hole, (vm_size_t)(region - address), 0U, VM_FLAGS_FIXED,
-                       MEMORY_OBJECT_NULL, 0U, FALSE, VM_PROT_NONE, VM_PROT_NONE, VM_INHERIT_NONE);
+            const kern_return_t result = map_inaccessible(address, (vm_size_t)(region - address));
             if (result != KERN_SUCCESS) {
                 (void)snprintf(error, error_size,
                                "the free range %llx-%llx could not be mapped inaccessible (%d)",

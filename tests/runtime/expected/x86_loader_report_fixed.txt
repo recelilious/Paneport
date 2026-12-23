@@ -1,0 +1,10 @@
+= loader_report_fixed: an i686 build
+= loader: machine: i686 (0x014C)
+= loader: image base: 0x400000
+= loader: relocation directory: none
+= loader: loaded at its preferred base: yes
+= loader: large address aware: yes
+= loader: the headers of the file and of the image agree with the build: pass
+= loader: the pointers in the image's data hold the addresses of their objects: pass
+= loader: two blocks of 1 MiB above 2 GiB, written, read in four forms of address, queried, protected, copied and filled by ReadFile: pass
+= result: pass

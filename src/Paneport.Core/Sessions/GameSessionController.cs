@@ -65,6 +65,16 @@ public sealed partial class GameSessionController : ObservableObject
     /// <summary>The exit code of a game that the user quits from the menu.</summary>
     public const uint QuitExitCode = 0;
 
+    /// <summary>What <see cref="Notice"/> says of a session that left a process behind (C-0005 section 2).</summary>
+    public const string LeftBehindNotice =
+        "A program of this game did not end cleanly. Restarting Paneport frees its memory.";
+
+    /// <summary>
+    /// How long Quit on the Dock path waits for the end of the session, before it stops the session all the
+    /// same: the 5 s that the Dock host has to sign off and the runtime's wait for threads, with room.
+    /// </summary>
+    public static readonly TimeSpan QuitBound = TimeSpan.FromSeconds(10);
+
     private const string LogSource = nameof(GameSessionController);
     private const string JitNotReady = nameof(JitNotReady);
     private const string SessionExists = nameof(SessionExists);
@@ -87,15 +97,20 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly IUiDispatcher _dispatcher;
     private readonly TimeProvider _time;
     private readonly ILog _log;
-    private readonly HashSet<ulong> _exitedEarly = [];
-    private readonly Dictionary<ulong, long> _exitCodes = [];
     private readonly ISteamLaunchSource? _steam;
     private readonly IValveClientCacheCleaner _valveCache;
     private readonly LaunchSession _launchSession;
     private DockRun? _dockRun;
+    private GameProcessTracker _processes;
     private string? _sessionPrefixFolder;
     private ulong? _process;
-    private bool _screenShown;
+
+    // Whether the screen is held in landscape for a launch or shows its game, so that it has to be hidden.
+    private bool _screenHeld;
+
+    // The message of a Quit on the Dock path that waits for the end of the session, and its bound.
+    private string? _quitMessage;
+    private ITimer? _quitTimer;
 
     // Whether the launch flow itself started a session, which it then has to stop. SessionUsed is also
     // true when something else of the app used the launch's one session.
@@ -170,6 +185,7 @@ public sealed partial class GameSessionController : ObservableObject
         _shaderCacheRoot = shaderCacheRoot;
         _dispatcher = dispatcher;
         _time = time;
+        _processes = new GameProcessTracker(time);
         _log = log;
         _steam = steam;
         _valveCache = valveCache ?? new NoValveClientCacheCleaner();
@@ -198,6 +214,14 @@ public sealed partial class GameSessionController : ObservableObject
     [ObservableProperty]
     public partial string Message { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// Gets what else to tell the user of the session that this launch ran, or null. It comes with the
+    /// session's end, which the host may report only after <see cref="Phase"/> became
+    /// <see cref="GameLaunchPhase.Ended"/>.
+    /// </summary>
+    [ObservableProperty]
+    public partial string? Notice { get; private set; }
+
     /// <summary>Gets the title of the latest launch.</summary>
     [ObservableProperty]
     public partial TitleId? Title { get; private set; }
@@ -212,7 +236,10 @@ public sealed partial class GameSessionController : ObservableObject
     /// <summary>Gets what the latest launch that reached the session started with, or null.</summary>
     public GameSessionConfig? Config { get; private set; }
 
-    /// <summary>Gets the exit code of the game's program, or null while none is known.</summary>
+    /// <summary>
+    /// Gets the exit code that says how the game ended, or null while none is known: the launched program's,
+    /// or, when that is 0 and it started others, the one of the title's program that ended last.
+    /// </summary>
     public long? ExitCode { get; private set; }
 
     /// <summary>
@@ -289,13 +316,17 @@ public sealed partial class GameSessionController : ObservableObject
         {
             // Nothing happens here once the session was used.
             _launchSession.Release(SessionUser.Game);
+            if (!_startedSession)
+            {
+                HideScreen();
+            }
         }
     }
 
     /// <summary>
-    /// Quits the running game, as the menu asks: terminates its process, then stops the session. On the
-    /// Dock path the stop alone ends every process, because the launched one is the Dock host, and the
-    /// title would lose its client first.
+    /// Quits the running game, as the menu asks: terminates the launched program if it still runs, then
+    /// stops the session, which ends every program that it started. On the Dock path the stop alone ends
+    /// every process, because the launched one is the Dock host, and the title would lose its client first.
     /// </summary>
     public void Quit()
     {
@@ -306,20 +337,54 @@ public sealed partial class GameSessionController : ObservableObject
 
         if (_dockRun is { } run)
         {
-            BeginStop(run.Tracker.Ending(playerStopped: true).Describe());
+            QuitDock(run);
             return;
         }
 
-        try
+        if (_processes.ProgramExitCode is null)
         {
-            _session.Terminate(process);
-        }
-        catch (NativeHostException exception)
-        {
-            _log.Write(LogLevel.Warning, LogSource, $"Terminating the game failed ({exception.Status}).");
+            try
+            {
+                _session.Terminate(process);
+            }
+            catch (NativeHostException exception)
+            {
+                _log.Write(LogLevel.Warning, LogSource, $"Terminating the game failed ({exception.Status}).");
+            }
         }
 
         BeginStop("The game was quit.");
+    }
+
+    // The Dock host gets its time to sign off, and the UI thread does not wait for it: the host only begins to
+    // end the session, and its session-ended event, or the end of the bound, brings the stop that joins it.
+    private void QuitDock(DockRun run)
+    {
+        _quitMessage = run.Tracker.Ending(playerStopped: true).Describe();
+        _quitTimer = _time.CreateTimer(_ => _dispatcher.Post(FinishQuit), null, QuitBound, Timeout.InfiniteTimeSpan);
+        Set(GameLaunchPhase.Stopping, _quitMessage);
+        try
+        {
+            _session.BeginStop();
+        }
+        catch (NativeHostException exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Beginning to stop the session failed ({exception.Status}).");
+            FinishQuit();
+        }
+    }
+
+    private void FinishQuit()
+    {
+        if (_quitMessage is not { } message)
+        {
+            return;
+        }
+
+        _quitMessage = null;
+        _quitTimer?.Dispose();
+        _quitTimer = null;
+        _dispatcher.PostBackground(() => FinishStop(message));
     }
 
     private async Task<(GameSessionConfig Config, string PrefixFolder)?> PrepareAsync(
@@ -330,17 +395,20 @@ public sealed partial class GameSessionController : ObservableObject
         // Read once, so that the check of the cap and the warning that says why a cap was left out
         // look at the same rate.
         var refreshRate = _screen.RefreshRate;
-        var pixels = _screen.Pixels;
+
+        // A game is always landscape. The screen turns only after the checks, when the launch is prepared.
+        var pixels = _screen.Pixels.ToLandscape();
         CompatTitle title;
         GameSessionConfig? config;
         string? problem;
+        SteamLaunchPreparation? steam = null;
         DockPlan? dockPlan = null;
         if (id is { Source: TitleSource.Steam, SteamAppId: { } appId } && _steam is not null)
         {
             // A Steam title is classified unless this run scanned its installed content, and starts on
             // the Direct path (docs/design/steam-classification.md sections 8 and 9) or, where this head
             // has one, on the Dock path (docs/design/dock-host.md section 4.1).
-            var prepared = await _steam.PrepareAsync(appId, cancellationToken);
+            var prepared = steam = await _steam.PrepareAsync(appId, cancellationToken);
             title = prepared.Title;
             if (Dock is { } dock && prepared is { Decision.Verdict: SteamLaunchVerdict.Dock, Install: { } dockInstall })
             {
@@ -484,6 +552,8 @@ public sealed partial class GameSessionController : ObservableObject
         // A game needs the memory and the cores, as for the downloads of the library.
         Dock?.Download.Cancel(DockTexts.DownloadStoppedForGame);
         Set(GameLaunchPhase.Preparing, "Preparing the Windows files.");
+        _screenHeld = true;
+        await _screen.HoldLandscapeAsync(cancellationToken);
         var prefix = await _prefixes.InstallAsync(config.PrefixName, cancellationToken);
         if (!prefix.PrefixExists)
         {
@@ -500,6 +570,13 @@ public sealed partial class GameSessionController : ObservableObject
             config = config with { GameBuild = title.Device.Entry?.Id.ExeSha256 is [var build, ..] ? build : null };
         }
 
+        // What the session record says besides the settings in the configuration.
+        config = config with
+        {
+            ScanCost = steam?.ScanCost,
+            LastDownload = steam?.LastDownload,
+        };
+
         // The session's start publishes every drive letter that the prefix holds, so the drive of an
         // earlier Dock session goes before every session. One that cannot be removed would show another
         // title's files to this game, so no game starts with it.
@@ -515,7 +592,15 @@ public sealed partial class GameSessionController : ObservableObject
             return null;
         }
 
-        return (config, prefixFolder);
+        // The size of the screen becomes the game's monitor now. iOS may have refused the first turn, and a
+        // return to the app during the preparation can show the screen upright for a moment.
+        await _screen.HoldLandscapeAsync(cancellationToken);
+
+        // The touch mode of the record is read last, right before the game screen reads the same setting,
+        // because everything above, a Dock title's client and sign-off too, can take longer than a change
+        // of it.
+        var touchMode = (await _settings.LoadAsync(cancellationToken)).TouchMouseMode;
+        return (config with { TouchMode = touchMode }, prefixFolder);
     }
 
     // Steps 7 and 8 of docs/design/dock-host.md section 4.1: the client, Valve's cached state and the
@@ -664,7 +749,6 @@ public sealed partial class GameSessionController : ObservableObject
         Cleanup = default;
         _sessionPrefixFolder = prefixFolder;
         Set(GameLaunchPhase.Starting, "Starting the Windows session.");
-        _screenShown = true;
         await _screen.ShowAsync(config.Graphics);
         try
         {
@@ -700,7 +784,7 @@ public sealed partial class GameSessionController : ObservableObject
         _startedSession = true;
         _launchSession.MarkUsed(SessionUser.Game);
         Set(GameLaunchPhase.Launching, _dockRun is null ? "Starting the game." : DockTexts.PreparingGame);
-        _exitedEarly.Clear();
+        _processes = new GameProcessTracker(_time);
         ulong process;
         try
         {
@@ -737,45 +821,62 @@ public sealed partial class GameSessionController : ObservableObject
 
         Set(GameLaunchPhase.Running, string.Empty);
         Started?.Invoke(this, config);
-        if (_exitedEarly.Contains(process))
-        {
-            ExitCode = _exitCodes[process];
-            BeginStop(ExitMessage(_exitCodes[process]));
-        }
+
+        // A program can exit before the call that launched it returns here.
+        EndWithTheProgram();
     }
 
     private void OnHostEvent(object? sender, HostEventInfo hostEvent)
     {
+        // In every phase: when the app stops the session, this event arrives after the stop has returned.
+        if (hostEvent is { Kind: SessionEvents.SessionEnded, LeftBehind: > 0 } && _startedSession)
+        {
+            _log.Write(
+                LogLevel.Warning,
+                LogSource,
+                string.Create(CultureInfo.InvariantCulture, $"Processes that the session left behind: {hostEvent.LeftBehind}."));
+            Notice = LeftBehindNotice;
+        }
+
         if (_dockRun is { } run)
         {
             OnDockEvent(run, hostEvent);
             return;
         }
 
+        _processes.Observe(hostEvent);
         switch (hostEvent.Kind)
         {
-            case SessionEvents.ProcessExited:
-                // A program can exit before the call that launched it returns here.
-                _exitedEarly.Add(hostEvent.Handle);
-                _exitCodes[hostEvent.Handle] = hostEvent.Code;
-                if (Phase == GameLaunchPhase.Running && hostEvent.Handle == _process)
-                {
-                    ExitCode = hostEvent.Code;
-                    BeginStop(ExitMessage(hostEvent.Code));
-                }
-
+            case SessionEvents.ProcessExited when Phase == GameLaunchPhase.Running:
+                EndWithTheProgram();
                 break;
-            case SessionEvents.SessionEnded:
-                if (Phase is GameLaunchPhase.Launching or GameLaunchPhase.Running)
+            case SessionEvents.SessionEnded when Phase is GameLaunchPhase.Launching or GameLaunchPhase.Running:
+                // A launch that fails reports an exit of the program too, which says nothing of a game. The
+                // exit code counts once the launch has returned, or once the program ran.
+                if (Phase == GameLaunchPhase.Running || _processes.ProgramStarted)
                 {
-                    BeginStop(hostEvent.Code == 0
-                        ? "The Windows session ended."
-                        : string.Create(CultureInfo.InvariantCulture, $"The Windows session ended with status {hostEvent.Code}."));
+                    ExitCode = _processes.ExitCode;
                 }
 
+                BeginStop(hostEvent.Code != 0
+                    ? string.Create(CultureInfo.InvariantCulture, $"The Windows session ended with status {hostEvent.Code}.")
+                    : ExitCode is { } code ? ExitMessage(code)
+                    : "The Windows session ended.");
                 break;
             default:
                 break;
+        }
+    }
+
+    // The end of the launched program ends the session, unless one of its programs started another one: a
+    // launcher ends once its game runs. The session then goes on until the host says that it has ended
+    // (C-0005 section 2). A program that another one starts is known before that other one's end is.
+    private void EndWithTheProgram()
+    {
+        if (_processes is { HasChildren: false, ProgramExitCode: { } code })
+        {
+            ExitCode = code;
+            BeginStop(ExitMessage(code));
         }
     }
 
@@ -785,6 +886,11 @@ public sealed partial class GameSessionController : ObservableObject
     private void OnDockEvent(DockRun run, HostEventInfo hostEvent)
     {
         run.Tracker.Observe(hostEvent);
+        if (run.Tracker.SessionEnded)
+        {
+            FinishQuit();
+        }
+
         if (Phase != GameLaunchPhase.Running)
         {
             return;
@@ -905,9 +1011,9 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void HideScreen()
     {
-        if (_screenShown)
+        if (_screenHeld)
         {
-            _screenShown = false;
+            _screenHeld = false;
             _screen.Hide();
         }
     }

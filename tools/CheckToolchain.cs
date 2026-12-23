@@ -355,10 +355,10 @@ internal static partial class Probes
 
 // Pins of source releases. No installed program answers for them: a build script downloads the
 // archive, checks its SHA-256 against the pin and builds it, as eng/mac/build-llvm.sh does for
-// llvm-15. What is left to check is that the version and the download name the same release.
+// llvm-15 and eng/mac/build-freetype.sh for freetype. What is left to check is that the version and the download name the same release.
 internal static class SourceReleases
 {
-    public static readonly string[] Tools = ["llvm-15"];
+    public static readonly string[] Tools = ["freetype", "llvm-15"];
 
     public static List<string> Check(IEnumerable<ToolPin> pins) => pins
         .Where(pin => Tools.Contains(pin.Name)

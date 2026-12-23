@@ -1,0 +1,9 @@
+= compile: an i686 build
+~ compile: code: [0-9]+ bytes
+~ compile: first pass: [0-9]+ us
+~ compile: second pass: [0-9]+ us
+= compile: 8192 functions give 91d066b7
+~ compile: start of the threads: [0-9]+ us
+~ compile: addresses for each thread: [0-9]+ KiB
+= compile: 80 threads started, waited and ended
+= result: pass

@@ -33,7 +33,8 @@ public sealed partial class TitleSchemaTests
     {
         // C-0008 section 2, in its order, then touchLayout, which C-0008 section 2 leaves to the design
         // document for on-screen controls (docs/design/input.md section 10), and section 4 for the
-        // reports.
+        // reports. helperExecutables is an optional field that S8.1.6 added by the rule of C-0008
+        // section 5 (docs/design/pseudo-processes.md section 10.2).
         Assert.Equal(
             [
                 "schemaVersion", "id", "name", "executable", "architecture", "drm", "launch", "graphicsApi",
@@ -45,7 +46,7 @@ public sealed partial class TitleSchemaTests
         Assert.Equal(["path", "workingDirectory", "arguments"], PropertyNames(Definition("executable")));
         Assert.Equal(["steamApi", "steamStub", "steamAppIdFile", "ceg"], PropertyNames(Definition("drm")));
         Assert.Equal(["renderScale", "metalFx", "frameRateCap"], PropertyNames(Definition("graphics")));
-        Assert.Equal(["blockedExecutables"], PropertyNames(Definition("helperPolicy")));
+        Assert.Equal(["blockedExecutables", "helperExecutables"], PropertyNames(Definition("helperPolicy")));
         Assert.Equal(
             [
                 "date", "device", "iosVersion", "paneportVersion", "gameBuild", "rating", "evidence", "fpsMedian",
@@ -274,6 +275,7 @@ public sealed partial class TitleSchemaTests
             Properties["reports"]!,
             Definition("executable")["properties"]!["arguments"]!,
             Definition("helperPolicy")["properties"]!["blockedExecutables"]!,
+            Definition("helperPolicy")["properties"]!["helperExecutables"]!,
         ];
         Assert.All(lists, list => Assert.Empty(list["default"]!.AsArray()));
         Assert.Empty(Properties["translator"]!["default"]!.AsObject());
@@ -282,6 +284,7 @@ public sealed partial class TitleSchemaTests
         Assert.Empty(defaults.Runtimes);
         Assert.Empty(defaults.Reports);
         Assert.Empty(defaults.BlockedExecutables);
+        Assert.Empty(defaults.HelperExecutables);
         Assert.Empty(defaults.Translator);
         Assert.Empty(defaults.Environment);
         Assert.Empty(CompatPrecedence.Merge(TestEntries.LocalId, TestEntries.Local(), null).Executable!.Arguments!);
@@ -451,7 +454,7 @@ public sealed partial class TitleSchemaTests
         Translator = new Dictionary<string, string>(),
         Graphics = new GraphicsSettings { RenderScale = 0.5, MetalFx = MetalFxMode.Spatial, FrameRateCap = 30 },
         Environment = new Dictionary<string, string>(),
-        HelperPolicy = new HelperPolicy { BlockedExecutables = ["Reporter.exe"] },
+        HelperPolicy = new HelperPolicy { BlockedExecutables = ["Reporter.exe"], HelperExecutables = ["Updater.exe"] },
         Prefix = PrefixMode.Isolated,
         TouchLayout = PadLayout.StandardName,
         Rating = CompatRating.Runs,

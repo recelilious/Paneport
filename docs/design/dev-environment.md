@@ -31,6 +31,7 @@ C-0009 section 2 pins every tool of the iOS build. The pins form one chain: the 
 | CMake | 4.4.5 | `eng/toolchain.json`, as `cmake`, with the SHA-256 of its macOS download | `cmake --version` (`--cmake`) |
 | clang-format and clang-tidy | LLVM 23.1.5 | `eng/toolchain.json`, as `llvm`, with the SHA-256 of its macOS download | `clang-format --version` and `clang-tidy --version` (`--llvm`) |
 | Build tools of the forks | Ninja 1.13.2, llvm-mingw 20261104, Meson 1.12.1, Python 3.14.10, GNU Bison 3.8.2 and flex 2.6.4 | `eng/toolchain.json`, one entry each; all but flex, which comes with Xcode, with the SHA-256 of a download | Each program's version (`--fork-tools`), as [forks.md](forks.md) section 6 says |
+| FreeType | 2.15.0 | `eng/toolchain.json`, as `freetype`, a source release that `eng/mac/build-freetype.sh` builds, with its SHA-256 | The script checks the archive ([fonts.md](fonts.md)) |
 
 CMake, the LLVM release and the build tools of the forks stand apart from that chain: they build and check the native host, whose compiler is Apple's clang from the pinned Xcode, and the forks, and each moves on its own, in a reviewed change ([repository-checks.md](repository-checks.md) section 5). The bootstrap installs them outside the repository (section 4).
 

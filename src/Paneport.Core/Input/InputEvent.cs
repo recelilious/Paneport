@@ -102,4 +102,19 @@ public readonly record struct InputEvent
     /// <param name="y">The wheel, 120 for one notch, away from the user positive.</param>
     /// <returns>The event.</returns>
     public static InputEvent MouseWheel(int x, int y) => new() { Kind = InputEventKind.MouseWheel, X = x, Y = y };
+
+    /// <summary>Makes a touch event.</summary>
+    /// <param name="id">The number of the finger.</param>
+    /// <param name="phase">The phase.</param>
+    /// <param name="x">From 0 at the left edge of the view to 65535 at the right edge.</param>
+    /// <param name="y">From 0 at the top edge to 65535 at the bottom edge.</param>
+    /// <returns>The event.</returns>
+    public static InputEvent Touch(uint id, TouchPhase phase, int x, int y) => new()
+    {
+        Kind = InputEventKind.Touch,
+        Id = id,
+        State = (uint)phase + 1,
+        X = x,
+        Y = y,
+    };
 }

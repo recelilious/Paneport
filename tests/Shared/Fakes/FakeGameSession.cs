@@ -21,6 +21,8 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
 
     public string? LaunchFailure { get; set; }
 
+    public string? BeginStopFailure { get; set; }
+
     public string? StopFailure { get; set; }
 
     // What showing the game screen fails with, such as a view that cannot be made.
@@ -44,6 +46,17 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
     // The graphics settings that the game screen was shown with, or null before it was shown.
     public GameGraphics? ShownWith { get; private set; }
 
+    // The size of the screen when the game screen was shown, which makes the monitor of the game.
+    public ScreenPixels ShownAt { get; private set; }
+
+    // Whether the app is held in landscape, and how often a launch asked for it.
+    public bool HoldsLandscape { get; private set; }
+
+    public int LandscapeHolds { get; private set; }
+
+    // Runs while a launch waits for the screen to turn, such as to turn it.
+    public Func<CancellationToken, Task>? DuringHold { get; set; }
+
     public void Start(GameSessionConfig config, string prefixFolder)
     {
         _calls.Add("Start");
@@ -62,20 +75,38 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
 
     public void Terminate(ulong process) => _calls.Add($"Terminate({process})");
 
+    public void BeginStop()
+    {
+        _calls.Add("BeginStop");
+        Fail(BeginStopFailure);
+    }
+
     public void Stop()
     {
         _calls.Add("Stop");
         Fail(StopFailure);
     }
 
+    public Task HoldLandscapeAsync(CancellationToken cancellationToken)
+    {
+        HoldsLandscape = true;
+        LandscapeHolds++;
+        return DuringHold?.Invoke(cancellationToken) ?? Task.CompletedTask;
+    }
+
     public Task ShowAsync(GameGraphics graphics)
     {
         _calls.Add("Show");
         ShownWith = graphics;
+        ShownAt = Pixels;
         return ShowFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
     }
 
-    public void Hide() => _calls.Add("Hide");
+    public void Hide()
+    {
+        _calls.Add("Hide");
+        HoldsLandscape = false;
+    }
 
     public void EndApp() => _calls.Add("EndApp");
 

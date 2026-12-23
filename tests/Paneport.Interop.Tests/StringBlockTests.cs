@@ -16,6 +16,7 @@ public sealed class StringBlockTests
     {
         Assert.Null(StringBlock.Environment([]));
         Assert.Null(StringBlock.Arguments([]));
+        Assert.Null(StringBlock.Programs([], "programs"));
     }
 
     [Fact]
@@ -32,6 +33,14 @@ public sealed class StringBlockTests
         var block = StringBlock.Arguments(["-a", "two words"]);
 
         Assert.Equal("-a\0two words\0\0"u8.ToArray(), block);
+    }
+
+    [Fact]
+    public void TheBlockOfProgramsEndsWithAnEmptyString()
+    {
+        var block = StringBlock.Programs(["crash.exe", "tools/report.exe"], "programs");
+
+        Assert.Equal("crash.exe\0tools/report.exe\0\0"u8.ToArray(), block);
     }
 
     [Fact]

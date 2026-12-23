@@ -1817,6 +1817,47 @@ static void companions_refused(void) {
             "companions");
 }
 
+// The build of the companions: that of the program without the member, and either build with it.
+static void companions_architecture_member(void) {
+    static const struct {
+        const char *members;
+        pp_case_architecture_t program;
+        pp_case_architecture_t companions;
+    } k_cases[] = {
+        {"", PP_CASE_X86_64, PP_CASE_X86_64},
+        {"\"architecture\": \"x86\", ", PP_CASE_X86, PP_CASE_X86},
+        {
+            "\"architecture\": \"x86\", \"companions_architecture\": \"x86_64\", ",
+            PP_CASE_X86,
+            PP_CASE_X86_64,
+        },
+        {"\"companions_architecture\": \"x86\", ", PP_CASE_X86_64, PP_CASE_X86},
+    };
+    for (size_t index = 0U; index < sizeof k_cases / sizeof k_cases[0]; index++) {
+        char text[512];
+        PP_CHECK((size_t)snprintf(
+                     text, sizeof text, "%s%s\"companions\": [\"b.exe\"], \"modes\": [\"multi\"]%s",
+                     PP_MODES_HEAD, k_cases[index].members, PP_MODES_TAIL) < sizeof text);
+        pp_case_t result;
+        char error[256] = "";
+        PP_CHECK(parse(text, &result, error, sizeof error));
+        PP_CHECK_EQUAL(result.architecture, k_cases[index].program);
+        PP_CHECK_EQUAL(result.companions_architecture, k_cases[index].companions);
+        pp_case_free(&result);
+    }
+    refused(PP_MODES_HEAD "\"companions_architecture\": \"x86\"" PP_MODES_TAIL,
+            "needs \"companions\"");
+    refused(PP_MODES_HEAD "\"companions\": [\"b.exe\"], "
+                          "\"companions_architecture\": \"i686\"" PP_MODES_TAIL,
+            "\"companions_architecture\" must be");
+    refused(PP_MODES_HEAD "\"companions\": [\"b.exe\"], \"companions_architecture\": \"x86\", "
+                          "\"companions_architecture\": \"x86\"" PP_MODES_TAIL,
+            "twice");
+    refused("{\"session\": \"start_stop\", \"companions_architecture\": \"x86\", "
+            "\"timeout_seconds\": 5}",
+            "companions_architecture");
+}
+
 // The second process of a case: its program, which may be the case's own, its arguments, exit code
 // and expected output, and how often it is started. It needs a session, so it rules multi mode out.
 static void second_process_member(void) {
@@ -1955,6 +1996,7 @@ int main(int argc, char **argv) {
         {"dead_names_refused", dead_names_refused},
         {"companions_member", companions_member},
         {"companions_refused", companions_refused},
+        {"companions_architecture_member", companions_architecture_member},
         {"second_process_member", second_process_member},
         {"second_process_refused", second_process_refused},
         {"malformed", malformed},

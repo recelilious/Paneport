@@ -68,7 +68,8 @@ extern char **environ;
 typedef struct options_t {
     const char *case_path;
     const char *programs;
-    // The folder of the i686 build, which a case with "architecture" as "x86" needs.
+    // The folder of the i686 build, which a case with "architecture" or "companions_architecture"
+    // as "x86" needs.
     const char *programs_x86;
     const char *expected;
     const char *prefix;
@@ -297,9 +298,16 @@ static bool stage_program(const options_t *options, const pp_case_t *test, char 
     if (!stage_file(programs, test->program, folder, pp_case_launch_name(test), "", error)) {
         return false;
     }
+    const char *companion_programs =
+        test->companions_architecture == PP_CASE_X86 ? options->programs_x86 : options->programs;
+    if (test->companion_count > 0U && companion_programs == NULL) {
+        (void)snprintf(error, PP_HARNESS_ERROR_SIZE,
+                       "the case has a 32-bit companion, which needs --programs-x86");
+        return false;
+    }
     for (size_t index = 0; index < test->companion_count; index++) {
         const char *name = test->companions[index];
-        if (!stage_file(programs, name, folder, name, "the companion ", error)) {
+        if (!stage_file(companion_programs, name, folder, name, "the companion ", error)) {
             return false;
         }
     }

@@ -1120,13 +1120,32 @@ Out:
     - No `dnsapi.so` for iOS, no notifications of a change and no ICMP echo in single-process mode. Each fails at once with an error.
   - **The review** of the change before its first push found two medium and seven low points. Both medium ones are fixed: the loopback and every tunnel showed a gateway that they do not have, and the program did not check the sockets, the neighbours or the loopback's IPv6 address. The low ones are fixed too. One of them was worse than it looked: the review said that the 32-bit way was untested, and it would have failed in the window of a 32-bit program, because `wow64.dll` does not convert the two addresses inside the request.
   - **Left.** The case `x86_adapters`, the i686 build of `adapters.exe`, once [#217](https://github.com/recelilious/Paneport/pull/217) is on `main` and a case can name its architecture. Until then no 32-bit program has made such a call.
-- **2026-12-23 (UTC), branch `feat/l6-cpu-features` on [#237](https://github.com/recelilious/Paneport/pull/237), and the Wine fork's branch `paneport/L6-cpu` on `914fd09`: programs and FEX learn what the machine is.** No row of the status table changes.
+- **2026-12-23 (UTC), branch `feat/l6-cpu-features` on [#233](https://github.com/recelilious/Paneport/pull/233), and the Wine fork's branch `paneport/L6-cpu` on `9be11f1`: programs and FEX learn what the machine is.** No row of the status table changes.
   - **Plan edit.** None.
   - **Found.** Outside Linux, Wine's `get_core_id_regs_arm64` was a stub, and FEX takes the processor's features from the registry values that Wine makes of its answer. So FEX used no feature that is optional in Arm's first 64-bit architecture: exclusive loops for every locked instruction, `ldar` and `stlr` for every ordered access, and an x86 processor that has AVX2 and lacks SSE4.2, AES and PCLMULQDQ. The phone ran the stub too: its message stands in [the record of 2026-12-18](../../evidence/2026-12-18-l4-first-program.md). `GetComputerNameW` failed and `COMPUTERNAME` was missing, because only `wineboot` makes the key that both read, and a session starts without it.
   - **Done.**
-    - The fork, two commits: `e8227fc` asks the system for ten features and fills two ID registers with the answers; `619a57c` gives the computer its name at the start of a session, and `USERDOMAIN` and `LOGONSERVER` with it. [single-process-wine.md](../single-process-wine.md) section 9 has both.
+    - The fork, three commits: `e8227fc` asks the system for ten features and fills two ID registers with the answers; `619a57c` gives the computer its name at the start of a session, and `USERDOMAIN` and `LOGONSERVER` with it; `ad8c0a1` shortens a name of more than 15 characters. The pull request pins `5153ca7`, which joins them with the text rendering of #233. [single-process-wine.md](../single-process-wine.md) section 9 has both.
     - `cpu_features.exe` runs the instructions of four sets against known answers, and its case fails when one of the sets is missing.
     - `speed.exe` with the cases `speed` and `speed_features_off`, and `computer_name.exe` with its case. Both programs are in the test app's list.
   - **Decided under the delegation of 2026-12-22.**
     - The features that FEX could use and that are not among the ten, such as DotProd, I8MM, FCMA, FRINTTS and CSSC, wait for a figure that asks for them.
     - `speed_features_off` stays in the job, so that every run compares both on one machine.
+  - **The review** of the change before its first push found nothing high or medium and four low points. Three are fixed: a computer name that is too long gave none at all, `speed.exe` freed memory that a thread might still use after a wait ran out, and a sentence of the harness's document had become wrong. The fourth is under Left.
+  - **Verified.** On macOS, in single and in pool mode, `cpu_features`, `speed`, `speed_features_off` and `computer_name` pass with the pinned Wine (run [51239740456](https://github.com/recelilious/Paneport/actions/runs/51239740456) of [#246](https://github.com/recelilious/Paneport/pull/246), which carries this change). Before that, all program cases that allow an environment passed in pool mode with the six features switched on by `FEX_HOSTFEATURES` and the old Wine, 58 of them (run [51232455412](https://github.com/recelilious/Paneport/actions/runs/51232455412), on a virtual Apple M1).
+  - **Figures.** Both runs compare the features off and on, each in single and in pool mode, which gives four pairs. Times are for one operation.
+
+    | Operation | Off | On | Change |
+    |---|---|---|---|
+    | Addition of 256 bits with carries | 1.01 to 1.29 ns | 0.65 to 0.71 ns | 35 to 47 % less |
+    | Comparison of two doubles | 0.58 to 0.74 ns, once 1.73 ns | 0.48 to 0.53 ns | 17 to 28 % less, without the outlier |
+    | Load, load and store along a chain | 1.62 to 1.76 ns | 1.47 to 1.55 ns | 5 to 12 % less |
+    | Locked addition, one thread | 6.80 to 7.86 ns | 7.54 to 7.74 ns | none that is clear |
+    | Locked compare and exchange, one thread | 5.84 to 6.66 ns | 7.75 to 8.88 ns | 21 to 46 % more |
+    | Locked addition, four threads | 12.05 to 17.40 ns | 16.99 to 25.46 ns | 41 to 72 % more |
+    | Locked compare and exchange, four threads | 10.43 to 16.57 ns | 17.28 to 41.12 ns | 1.7 to 2.9 times |
+
+    The other loads and stores show no change, and the calls to the wineserver differ more from run to run than between the two settings.
+  - **Found with the figures.** LSE does not make locked instructions faster on this processor, as had been expected, but slower. With LSE alone, a compare and exchange of one thread took 8.82 and 8.65 ns against 5.90 and 6.66 ns, so the cause is that feature and none of the others. For four threads a likely reason is that an exclusive loop lets one core keep the line for several rounds, which this test rewards and which is not fair to the other threads; that is not measured. The phone's processor is five generations newer, so its figures decide.
+  - **Left.**
+    - Whether LSE stays on: the phone's figures, with it and without it. Step 20 gives only the first half, because the app has no way to switch a feature off.
+    - 32-bit programs are told that they have VAES and no AVX, because FEX derives the one before it takes away the other. The fix, `5465f2e` on the FEX fork's branch `paneport/L6`, is not built yet and comes with the next pin of that fork.

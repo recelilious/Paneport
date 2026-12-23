@@ -811,9 +811,11 @@ static void gaming_follows_the_program(void) {
     PP_CHECK_EQUAL(model.connected, 0U);
 }
 
+typedef const pp_input_step_t *(*pp_step_function_t)(size_t index);
+
 // The script has every button alone, each end and the rest of every axis, all four slots at once,
 // and a slot whose pad comes back.
-static void gaming_is_well_formed(void) {
+static void check_pad_script(size_t count, pp_step_function_t step_at) {
     uint32_t alone = 0U;
     unsigned low = 0U;
     unsigned high = 0U;
@@ -821,9 +823,9 @@ static void gaming_is_well_formed(void) {
     unsigned most = 0U;
     unsigned connections = 0U;
     bool present[PP_INPUT_GAMEPAD_SLOTS] = {false};
-    PP_CHECK(pp_input_gaming_step(pp_input_gaming_count()) == NULL);
-    for (size_t index = 0U; index < pp_input_gaming_count(); index++) {
-        const pp_input_step_t *step = pp_input_gaming_step(index);
+    PP_CHECK(step_at(count) == NULL);
+    for (size_t index = 0U; index < count; index++) {
+        const pp_input_step_t *step = step_at(index);
         PP_CHECK(step->name != NULL && step->name[0] != '\0');
         PP_CHECK(step->kind == PP_INPUT_STEP_PAD);
         PP_CHECK_EQUAL(pp_input_step_event_count(step), 1U);
@@ -860,6 +862,10 @@ static void gaming_is_well_formed(void) {
     PP_CHECK_EQUAL(high, 0x3fU);
     PP_CHECK_EQUAL(most, (unsigned)PP_INPUT_GAMEPAD_SLOTS);
     PP_CHECK(connections > (unsigned)PP_INPUT_GAMEPAD_SLOTS);
+}
+
+static void gaming_is_well_formed(void) {
+    check_pad_script(pp_input_gaming_count(), pp_input_gaming_step);
 }
 
 static void expect_line(FILE *file, const char *want) {
@@ -924,6 +930,237 @@ static void gaming_matches_expected_output(void) {
     // With --lists it registers no handler.
     expect_gaming_file("gaming_input_lists.txt", late_start, 3U, 0U, 0U);
     expect_case("gaming_input_lists.json", PP_CASE_INPUT_GAMING);
+}
+
+// --- The scripts of DirectInput -------------------------------------------------------------
+
+// What the program knows of each slot, and the lines that it must print for the events so far.
+typedef struct direct_model_t {
+    pp_input_event_t last[PP_INPUT_GAMEPAD_SLOTS];
+    bool known[PP_INPUT_GAMEPAD_SLOTS];
+    bool here[PP_INPUT_GAMEPAD_SLOTS];
+    unsigned connected;
+    size_t count;
+    char lines[GAMING_LINES][160];
+} direct_model_t;
+
+static char *next_direct_line(direct_model_t *model) {
+    PP_CHECK(model->count < GAMING_LINES);
+    return model->lines[model->count < GAMING_LINES ? model->count++ : GAMING_LINES - 1U];
+}
+
+// The left stick's X as an axis from -1000 to 1000 with a dead zone of 2000 and a saturation of
+// 8000, both in ten thousandths of the way from the center, as Microsoft documents them.
+static int scaled_axis(int32_t value) {
+    const double way = stick(value);
+    const double length = way < 0.0 ? -way : way;
+    if (length <= 0.2) {
+        return 0;
+    }
+    const int size = length >= 0.8 ? 1000 : (int)(((length - 0.2) * 1000.0 / 0.6) + 0.5);
+    return way < 0.0 ? -size : size;
+}
+
+// A hat in hundredths of a degree, clockwise from up, and -1 in the middle.
+static int hat_of(const pp_input_event_t *event) {
+    const unsigned position = gaming_switch(event);
+    return position == 0U ? -1 : (int)(position - 1U) * 4500;
+}
+
+static int trigger_axis(const pp_input_event_t *event) {
+    return 32768 + (((int)event->left_trigger - (int)event->right_trigger) * 128);
+}
+
+static void add_direct_state(direct_model_t *model, const pp_input_event_t *event) {
+    char buttons[GAMING_BUTTONS + 1U] = "";
+    for (size_t index = 0U; index < GAMING_BUTTONS; index++) {
+        buttons[index] = is_down(event, k_gaming_buttons[index].xinput) ? '1' : '0';
+    }
+    (void)snprintf(next_direct_line(model), 160,
+                   "input: pad %u x=%d y=%d z=%d rx=%d ry=%d hat=%d buttons=%s scaled=%d",
+                   event->id, 32768 + event->x, 32767 - event->y, trigger_axis(event),
+                   32768 + event->right_x, 32767 - event->right_y, hat_of(event), buttons,
+                   scaled_axis(event->x));
+}
+
+static void add_direct_event(direct_model_t *model, const pp_input_event_t *event) {
+    const unsigned slot = event->id;
+    const pp_input_event_t rest = {.code = 0U};
+    const bool here = event->state != 0U;
+    if (here != model->here[slot]) {
+        const char *what = here ? "back" : "lost";
+        if (here && !model->known[slot]) {
+            what = "added: 045e:028e, axes 5, buttons 10, hats 1";
+        }
+        model->here[slot] = here;
+        model->known[slot] = true;
+        model->last[slot] = rest;
+        model->connected = here ? model->connected + 1U : model->connected - 1U;
+        (void)snprintf(next_direct_line(model), 160, "input: pad %u %s", slot, what);
+        (void)snprintf(next_direct_line(model), 160, "input: a game counts %u gamepads",
+                       model->connected);
+    }
+    if (here && !same_pad(event, &model->last[slot])) {
+        add_direct_state(model, event);
+    }
+    model->last[slot] = *event;
+}
+
+static void check_lines(const pp_input_step_t *step, const char lines[][160], size_t from,
+                        size_t to) {
+    PP_CHECK_EQUAL(to - from, pp_input_step_line_count(step));
+    for (size_t line = 0U; line < pp_input_step_line_count(step); line++) {
+        PP_CHECK_TEXT(from + line < to ? lines[from + line] : "nothing", step->lines[line]);
+    }
+}
+
+static void check_direct_script(size_t count, pp_step_function_t step_at, unsigned left) {
+    static direct_model_t model;
+    memset(&model, 0, sizeof model);
+    for (size_t index = 0U; index < count; index++) {
+        const size_t from = model.count;
+        add_direct_event(&model, &step_at(index)->events[0]);
+        check_lines(step_at(index), model.lines, from, model.count);
+    }
+    PP_CHECK_EQUAL(model.connected, left);
+}
+
+// The lines of each step are those that follow from its event. The script of the count ends with
+// one gamepad.
+static void direct_follows_the_program(void) {
+    check_direct_script(pp_input_direct_count(), pp_input_direct_step, 0U);
+    check_direct_script(pp_input_one_pad_count(), pp_input_one_pad_step, 1U);
+}
+
+// Besides what every script of gamepad states has: the hat's eight directions, the middle by two
+// opposite ones, and every button at once.
+static void direct_is_well_formed(void) {
+    check_pad_script(pp_input_direct_count(), pp_input_direct_step);
+    PP_CHECK(pp_input_one_pad_step(pp_input_one_pad_count()) == NULL);
+    unsigned directions = 0U;
+    bool every_button = false;
+    for (size_t index = 0U; index < pp_input_direct_count(); index++) {
+        const pp_input_event_t *event = &pp_input_direct_step(index)->events[0];
+        if (hat_of(event) >= 0) {
+            directions |= 1U << (unsigned)(hat_of(event) / 4500);
+        }
+        // Every button but the four of the d-pad.
+        if (event->code == 0xf3f0U) {
+            every_button = true;
+        }
+    }
+    PP_CHECK_EQUAL(directions, 0xffU);
+    PP_CHECK(every_button);
+}
+
+static void joysticks_follow_the_program(void) {
+    static char lines[GAMING_LINES][160];
+    bool known[PP_INPUT_GAMEPAD_SLOTS] = {false};
+    bool here[PP_INPUT_GAMEPAD_SLOTS] = {false};
+    PP_CHECK(pp_input_joysticks_step(pp_input_joysticks_count()) == NULL);
+    for (size_t index = 0U; index < pp_input_joysticks_count(); index++) {
+        const pp_input_step_t *step = pp_input_joysticks_step(index);
+        const pp_input_event_t *event = &step->events[0];
+        size_t count = 0U;
+        check_event(event);
+        if (event->state == 0U) {
+            // 167 is JOYERR_UNPLUGGED.
+            (void)snprintf(lines[count++], 160, "input: joystick %u gone, code 167", event->id);
+            here[event->id] = false;
+            check_lines(step, lines, 0U, count);
+            continue;
+        }
+        if (!here[event->id]) {
+            (void)snprintf(lines[count++], 160, "input: joystick %u %s", event->id,
+                           known[event->id] ? "back" : "found");
+        }
+        here[event->id] = true;
+        known[event->id] = true;
+        unsigned buttons = 0U;
+        for (size_t button = 0U; button < GAMING_BUTTONS; button++) {
+            buttons |= is_down(event, k_gaming_buttons[button].xinput) ? 1U << button : 0U;
+        }
+        (void)snprintf(lines[count++], 160,
+                       "input: joystick %u x=%d y=%d z=%d r=%d u=%d v=0 hat=%d buttons=%03x",
+                       event->id, 32768 + event->x, 32767 - event->y, trigger_axis(event),
+                       32767 - event->right_y, 32768 + event->right_x,
+                       hat_of(event) < 0 ? 65535 : hat_of(event), buttons);
+        check_lines(step, lines, 0U, count);
+    }
+}
+
+// The lines of the transcript in an expected file are the ready line and those of the script, and
+// the file ends with the wanted line and the result.
+static void expect_direct_file(const char *name, pp_case_input_t input, size_t count,
+                               pp_step_function_t step_at, const char *last) {
+    static const char prefix[] = "= " PP_INPUT_TRANSCRIPT_PREFIX;
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s.json", name);
+    expect_case(path, input);
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/%s.txt", PP_REPOSITORY_ROOT, name);
+    FILE *file = fopen(path, "r");
+    PP_CHECK(file != NULL);
+    if (file == NULL) {
+        return;
+    }
+    char before[512] = "";
+    char line[512] = "";
+    size_t step = 0U;
+    size_t place = 0U;
+    bool ready = false;
+    while (fgets(line, sizeof line, file) != NULL) {
+        char *end = strchr(line, '\n');
+        if (end != NULL) {
+            *end = '\0';
+        }
+        if (strncmp(line, prefix, strlen(prefix)) == 0) {
+            if (!ready) {
+                PP_CHECK_TEXT(line + 2U, PP_INPUT_READY_LINE);
+                ready = true;
+            } else {
+                PP_CHECK(step < count);
+                PP_CHECK_TEXT(line + 2U, step < count ? step_at(step)->lines[place] : "nothing");
+                place++;
+                if (step < count && place == pp_input_step_line_count(step_at(step))) {
+                    step++;
+                    place = 0U;
+                }
+            }
+        }
+        if (strcmp(line, "= result: pass") != 0) {
+            (void)snprintf(before, sizeof before, "%s", line);
+        }
+    }
+    PP_CHECK_TEXT(line, "= result: pass");
+    PP_CHECK_EQUAL(step, count);
+    if (last != NULL) {
+        PP_CHECK_TEXT(before, last);
+    }
+    (void)fclose(file);
+}
+
+static void direct_matches_expected_output(void) {
+    static const char *const names[] = {
+        "direct_input",
+        "direct_input_xinput_first",
+        "direct_input_old",
+    };
+    for (size_t index = 0U; index < sizeof names / sizeof names[0]; index++) {
+        expect_direct_file(names[index], PP_CASE_INPUT_DIRECT, pp_input_direct_count(),
+                           pp_input_direct_step, "= at the end a game counts 0 gamepads by wmi");
+    }
+    static const char *const ways[] = {"wmi", "setup", "raw", "path", "ids"};
+    for (size_t index = 0U; index < sizeof ways / sizeof ways[0]; index++) {
+        char name[64];
+        char last[64];
+        (void)snprintf(name, sizeof name, "direct_input_by_%s", ways[index]);
+        (void)snprintf(last, sizeof last, "= at the end a game counts 1 gamepads by %s",
+                       ways[index]);
+        expect_direct_file(name, PP_CASE_INPUT_ONE_PAD, pp_input_one_pad_count(),
+                           pp_input_one_pad_step, last);
+    }
+    expect_direct_file("direct_input_joysticks", PP_CASE_INPUT_JOYSTICKS,
+                       pp_input_joysticks_count(), pp_input_joysticks_step, NULL);
 }
 
 // --- The log ------------------------------------------------------------------------------
@@ -1130,6 +1367,10 @@ int main(int argc, char **argv) {
         {"gaming_is_well_formed", gaming_is_well_formed},
         {"gaming_follows_the_program", gaming_follows_the_program},
         {"gaming_matches_expected_output", gaming_matches_expected_output},
+        {"direct_is_well_formed", direct_is_well_formed},
+        {"direct_follows_the_program", direct_follows_the_program},
+        {"joysticks_follow_the_program", joysticks_follow_the_program},
+        {"direct_matches_expected_output", direct_matches_expected_output},
         {"log_waits_for_lines", log_waits_for_lines},
         {"log_names_a_wrong_line", log_names_a_wrong_line},
         {"log_times_out_and_cancels", log_times_out_and_cancels},

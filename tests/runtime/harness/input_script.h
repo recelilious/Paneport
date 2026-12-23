@@ -90,9 +90,19 @@ const pp_input_step_t *pp_input_smoke_step(size_t index);
 size_t pp_input_gaming_count(void);
 const pp_input_step_t *pp_input_gaming_step(size_t index);
 
-// The start of every line that the case "smoke" and those of Windows.Gaming.Input collect in the
-// log. Their programs print other lines before the ready line and after the last step, which the
-// log leaves out.
+// The steps of the cases of DirectInput, in order: gamepad states alone, in all four slots for its
+// devices, in two for the count of a game that reads XInput too, which ends with one gamepad, and
+// in two for the joysticks of winmm.dll. All are for tests/win32/programs/direct_input.c.
+size_t pp_input_direct_count(void);
+const pp_input_step_t *pp_input_direct_step(size_t index);
+size_t pp_input_one_pad_count(void);
+const pp_input_step_t *pp_input_one_pad_step(size_t index);
+size_t pp_input_joysticks_count(void);
+const pp_input_step_t *pp_input_joysticks_step(size_t index);
+
+// The start of every line that the case "smoke" and those of Windows.Gaming.Input and DirectInput
+// collect in the log. Their programs print other lines before the ready line and after the last
+// step, which the log leaves out.
 #define PP_INPUT_TRANSCRIPT_PREFIX "input: "
 
 // How many events and lines a step has.

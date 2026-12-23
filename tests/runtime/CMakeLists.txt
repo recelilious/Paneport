@@ -114,6 +114,8 @@ if(PANEPORT_TESTS)
         smoke_is_well_formed smoke_follows_the_program smoke_matches_expected_output
         smoke_case_matches_script
         gaming_is_well_formed gaming_follows_the_program gaming_matches_expected_output
+        direct_is_well_formed direct_follows_the_program joysticks_follow_the_program
+        direct_matches_expected_output
         log_waits_for_lines log_names_a_wrong_line log_times_out_and_cancels
         log_wait_hands_time_to_idle log_keeps_what_it_can
         latency_summary)

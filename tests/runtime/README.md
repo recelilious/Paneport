@@ -184,6 +184,8 @@ It copies the program into the prefix at `C:\paneport-tests` and runs it there w
 {"program": "gaming_input.exe", "arguments": ["--seconds", "120"], "input": "gaming_input", "timeout_seconds": 300, "exit_code": 0, "expected": "gaming_input.txt"}
 ```
 
+`"direct_input"`, `"one_pad"` and `"joysticks"` play three more scripts under the same rules into `direct_input.exe`. The first has gamepad states of all four slots for the devices of DirectInput, in `direct_input`, `direct_input_xinput_first` and `direct_input_old`. The second is short and ends with one gamepad: the five cases `direct_input_by_wmi`, `_by_setup`, `_by_raw`, `_by_path` and `_by_ids` each count the gamepads of a game that asks XInput and DirectInput, by one way of telling that both serve the same one ([input.md](../../docs/design/input.md) section 5). The third is for `joyGetPosEx` of winmm, in `direct_input_joysticks`, whose steps take up to 2 seconds each because winmm looks for new and returned joysticks no more often. `direct_input_no_pad` has no `input`.
+
 ## Tests of the harness
 
 The CTest presets `asan-ubsan` and `tsan` of `src/native` build the harness and run the cases of `unit/` with the native host's tests:

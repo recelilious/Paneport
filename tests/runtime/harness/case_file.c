@@ -861,8 +861,15 @@ static void read_input(reader_t *reader, pp_case_t *result) {
         result->input = PP_CASE_INPUT_SMOKE;
     } else if (strcmp(value, "gaming_input") == 0) {
         result->input = PP_CASE_INPUT_GAMING;
+    } else if (strcmp(value, "direct_input") == 0) {
+        result->input = PP_CASE_INPUT_DIRECT;
+    } else if (strcmp(value, "one_pad") == 0) {
+        result->input = PP_CASE_INPUT_ONE_PAD;
+    } else if (strcmp(value, "joysticks") == 0) {
+        result->input = PP_CASE_INPUT_JOYSTICKS;
     } else {
-        fail_at(reader, "\"input\" must be \"sequence\", \"pads\", \"smoke\" or \"gaming_input\"");
+        fail_at(reader, "\"input\" must be \"sequence\", \"pads\", \"smoke\", \"gaming_input\", "
+                        "\"direct_input\", \"one_pad\" or \"joysticks\"");
     }
     free(value);
 }
@@ -1119,6 +1126,12 @@ static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t 
     }
     if (result->input == PP_CASE_INPUT_GAMING && seen->display) {
         fail_at(reader, "\"input\" as \"gaming_input\" does not go with \"display\"");
+        return false;
+    }
+    if ((result->input == PP_CASE_INPUT_DIRECT || result->input == PP_CASE_INPUT_ONE_PAD ||
+         result->input == PP_CASE_INPUT_JOYSTICKS) &&
+        seen->display) {
+        fail_at(reader, "\"input\" for DirectInput does not go with \"display\"");
         return false;
     }
     if (seen->resize || seen->image || seen->audio) {

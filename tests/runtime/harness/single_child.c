@@ -255,8 +255,9 @@ typedef struct child_t {
     bool output_failed_seen;
     // The program's lines for a case with input, kept from the start of the session, and
     // whether the case wants them (set before the callbacks, never changed). The case "smoke" and
-    // those of Windows.Gaming.Input want only the lines that start with PP_INPUT_TRANSCRIPT_PREFIX,
-    // since their programs print other lines before the ready line and after the last step.
+    // those of Windows.Gaming.Input and DirectInput want only the lines that start with
+    // PP_INPUT_TRANSCRIPT_PREFIX, since their programs print other lines before the ready line and
+    // after the last step.
     bool input_wanted;
     bool input_transcript_only;
     pp_input_log_t input_log;
@@ -1725,21 +1726,41 @@ static size_t show_input_lines(run_t *run, size_t first) {
 
 // The number of steps of the script that the case plays, and one of its steps.
 static size_t script_count(const run_t *run) {
-    if (run->test->input == PP_CASE_INPUT_SMOKE) {
+    switch (run->test->input) {
+    case PP_CASE_INPUT_SMOKE:
         return pp_input_smoke_count();
-    }
-    if (run->test->input == PP_CASE_INPUT_GAMING) {
+    case PP_CASE_INPUT_GAMING:
         return pp_input_gaming_count();
+    case PP_CASE_INPUT_DIRECT:
+        return pp_input_direct_count();
+    case PP_CASE_INPUT_ONE_PAD:
+        return pp_input_one_pad_count();
+    case PP_CASE_INPUT_JOYSTICKS:
+        return pp_input_joysticks_count();
+    case PP_CASE_INPUT_NONE:
+    case PP_CASE_INPUT_SEQUENCE:
+    case PP_CASE_INPUT_PADS:
+        break;
     }
     return pp_input_script_count();
 }
 
 static const pp_input_step_t *script_step(const run_t *run, size_t index) {
-    if (run->test->input == PP_CASE_INPUT_SMOKE) {
+    switch (run->test->input) {
+    case PP_CASE_INPUT_SMOKE:
         return pp_input_smoke_step(index);
-    }
-    if (run->test->input == PP_CASE_INPUT_GAMING) {
+    case PP_CASE_INPUT_GAMING:
         return pp_input_gaming_step(index);
+    case PP_CASE_INPUT_DIRECT:
+        return pp_input_direct_step(index);
+    case PP_CASE_INPUT_ONE_PAD:
+        return pp_input_one_pad_step(index);
+    case PP_CASE_INPUT_JOYSTICKS:
+        return pp_input_joysticks_step(index);
+    case PP_CASE_INPUT_NONE:
+    case PP_CASE_INPUT_SEQUENCE:
+    case PP_CASE_INPUT_PADS:
+        break;
     }
     return pp_input_script_step(index);
 }
@@ -2676,9 +2697,9 @@ int pp_single_child_run(const pp_single_child_t *paths) {
             fail(&run, "cannot make the lock of the run's events");
         } else {
             child.input_wanted = test.input != PP_CASE_INPUT_NONE;
-            if (test.input == PP_CASE_INPUT_SMOKE || test.input == PP_CASE_INPUT_GAMING) {
-                child.input_transcript_only = true;
-            }
+            child.input_transcript_only = child.input_wanted &&
+                                          test.input != PP_CASE_INPUT_SEQUENCE &&
+                                          test.input != PP_CASE_INPUT_PADS;
             if (pp_input_log_init(&child.input_log)) {
                 run_case(&run);
                 pp_input_log_destroy(&child.input_log);

@@ -1,0 +1,5 @@
+= first look: 0 game controllers
+= input: ready
+= at the end the lists have a gamepad: wmi no, setup no, raw no
+= at the end a game counts 0 gamepads by wmi
+= result: pass

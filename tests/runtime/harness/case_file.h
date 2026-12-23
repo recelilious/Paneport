@@ -147,6 +147,7 @@
 //                      script of input_script.h into smoke.exe in the same way, with "display",
 //                      and goes with "image", "audio" and "memory" but not with "resize".
 //                      "gaming_input" plays the script of gamepad states for gaming_input.exe,
+//                      and "direct_input", "one_pad" and "joysticks" those for direct_input.exe,
 //                      under the rules of "pads"
 //   "device_like"      optional, for a program, with "program_folder": true, "pool_mib" and
 //                      "runs" of 2 or more, and without "environment": "captured" or "dev_null"
@@ -294,6 +295,12 @@ typedef enum pp_case_input_t {
     // "gaming_input": the script of Windows.Gaming.Input of input_script.h, gamepad states alone,
     // for gaming_input.exe, which has no window.
     PP_CASE_INPUT_GAMING,
+    // "direct_input", "one_pad" and "joysticks": the scripts of DirectInput of input_script.h,
+    // gamepad
+    // states alone, for direct_input.exe, which has no window.
+    PP_CASE_INPUT_DIRECT,
+    PP_CASE_INPUT_ONE_PAD,
+    PP_CASE_INPUT_JOYSTICKS,
 } pp_case_input_t;
 
 // How a program case copies the app's way of starting a program (docs/design/runtime-ios.md

@@ -1037,6 +1037,200 @@ static const pp_input_step_t k_gaming[] = {
     PAD_GONE_STEP("pad 0 leaves again", 0, PAD_GOES(0, "0")),
 };
 
+// --- The scripts of DirectInput ----------------------------------------------------------------
+//
+// The lines are those of tests/win32/programs/direct_input.c. The values follow from the fork's
+// dlls/dinput/joystick_bridge.c: an axis runs from 0 to 65535 with its rest at 32768, or at 32767
+// where the direction is turned around.
+
+#define DIRECT_STATE(slot, x, y, z, rx, ry, hat, buttons, scaled)                                  \
+    "input: pad " #slot " x=" x " y=" y " z=" z " rx=" rx " ry=" ry " hat=" hat                    \
+    " buttons=" buttons " scaled=" scaled
+#define DIRECT_AXES(slot, x, y, z, rx, ry, scaled)                                                 \
+    DIRECT_STATE(slot, x, y, z, rx, ry, "-1", "0000000000", scaled)
+#define DIRECT_BUTTONS(slot, buttons)                                                              \
+    DIRECT_STATE(slot, "32768", "32767", "32768", "32768", "32767", "-1", buttons, "0")
+#define DIRECT_HAT(slot, hat)                                                                      \
+    DIRECT_STATE(slot, "32768", "32767", "32768", "32768", "32767", hat, "0000000000", "0")
+// A pad that comes, goes or comes back, with the number of pads that a game then counts which reads
+// XInput too.
+#define DIRECT_COUNT(count) "input: a game counts " count " gamepads"
+#define DIRECT_COMES(slot, count)                                                                  \
+    "input: pad " #slot " added: 045e:028e, axes 5, buttons 10, hats 1", DIRECT_COUNT(count)
+#define DIRECT_LOST(slot, count) "input: pad " #slot " lost", DIRECT_COUNT(count)
+#define DIRECT_BACK(slot, count) "input: pad " #slot " back", DIRECT_COUNT(count)
+
+static const pp_input_step_t k_direct[] = {
+    // Slot 0: every button alone, in DirectInput's order.
+    PAD_STEP("pad 0 connects", 0, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_COMES(0, "1")),
+    PAD_STEP("pad 0 button a", 0, 0x1000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "1000000000")),
+    PAD_STEP("pad 0 button b", 0, 0x2000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0100000000")),
+    PAD_STEP("pad 0 button x", 0, 0x4000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0010000000")),
+    PAD_STEP("pad 0 button y", 0, 0x8000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0001000000")),
+    PAD_STEP("pad 0 button left shoulder", 0, 0x0100, 0, 0, 0, 0, 0, 0,
+             DIRECT_BUTTONS(0, "0000100000")),
+    PAD_STEP("pad 0 button right shoulder", 0, 0x0200, 0, 0, 0, 0, 0, 0,
+             DIRECT_BUTTONS(0, "0000010000")),
+    PAD_STEP("pad 0 button back", 0, 0x0020, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0000001000")),
+    PAD_STEP("pad 0 button start", 0, 0x0010, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0000000100")),
+    PAD_STEP("pad 0 button left thumb", 0, 0x0040, 0, 0, 0, 0, 0, 0,
+             DIRECT_BUTTONS(0, "0000000010")),
+    PAD_STEP("pad 0 button right thumb", 0, 0x0080, 0, 0, 0, 0, 0, 0,
+             DIRECT_BUTTONS(0, "0000000001")),
+    // The hat's eight directions. Two opposite ones cancel each other, and the middle is -1.
+    PAD_STEP("pad 0 up", 0, 0x0001, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "0")),
+    PAD_STEP("pad 0 up and right", 0, 0x0009, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "4500")),
+    PAD_STEP("pad 0 right", 0, 0x0008, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "9000")),
+    PAD_STEP("pad 0 right and down", 0, 0x000a, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "13500")),
+    PAD_STEP("pad 0 down", 0, 0x0002, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "18000")),
+    PAD_STEP("pad 0 down and left", 0, 0x0006, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "22500")),
+    PAD_STEP("pad 0 left", 0, 0x0004, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "27000")),
+    PAD_STEP("pad 0 left and up", 0, 0x0005, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "31500")),
+    PAD_STEP("pad 0 up and down", 0, 0x0003, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "-1")),
+    PAD_STEP("pad 0 up, down and right", 0, 0x000b, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "9000")),
+    // Every button at once fills the buffer that is too small.
+    PAD_STEP("pad 0 every button", 0, 0xf3f0, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "1111111111")),
+    // The triggers share an axis: the left one raises it, the right one lowers it, and both leave
+    // it.
+    PAD_STEP("pad 0 left trigger", 0, 0x0000, 255, 0, 0, 0, 0, 0,
+             DIRECT_AXES(0, "32768", "32767", "65408", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left trigger, the smallest pull", 0, 0x0000, 1, 0, 0, 0, 0, 0,
+             DIRECT_AXES(0, "32768", "32767", "32896", "32768", "32767", "0")),
+    PAD_STEP("pad 0 right trigger", 0, 0x0000, 0, 255, 0, 0, 0, 0,
+             DIRECT_AXES(0, "32768", "32767", "128", "32768", "32767", "0")),
+    PAD_STEP("pad 0 right trigger, the smallest pull", 0, 0x0000, 0, 1, 0, 0, 0, 0,
+             DIRECT_AXES(0, "32768", "32767", "32640", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left trigger more than the right one", 0, 0x0000, 128, 64, 0, 0, 0, 0,
+             DIRECT_AXES(0, "32768", "32767", "40960", "32768", "32767", "0")),
+    PAD_STEP("pad 0 both triggers", 0, 0x0000, 255, 255, 0, 0, 0, 0,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32768", "32767", "0")),
+    // Each stick axis at both ends and one step beside its rest. Y grows downward. The device with
+    // a
+    // range from -1000 to 1000, a dead zone of 20% and a saturation of 80% has the last value.
+    PAD_STEP("pad 0 left stick x at its low end", 0, 0x0000, 0, 0, -32768, 0, 0, 0,
+             DIRECT_AXES(0, "0", "32767", "32768", "32768", "32767", "-1000")),
+    PAD_STEP("pad 0 left stick x at its high end", 0, 0x0000, 0, 0, 32767, 0, 0, 0,
+             DIRECT_AXES(0, "65535", "32767", "32768", "32768", "32767", "1000")),
+    PAD_STEP("pad 0 left stick x half way", 0, 0x0000, 0, 0, 16384, 0, 0, 0,
+             DIRECT_AXES(0, "49152", "32767", "32768", "32768", "32767", "500")),
+    PAD_STEP("pad 0 left stick x half way back", 0, 0x0000, 0, 0, -16384, 0, 0, 0,
+             DIRECT_AXES(0, "16384", "32767", "32768", "32768", "32767", "-500")),
+    PAD_STEP("pad 0 left stick x at its saturation", 0, 0x0000, 0, 0, 26300, 0, 0, 0,
+             DIRECT_AXES(0, "59068", "32767", "32768", "32768", "32767", "1000")),
+    PAD_STEP("pad 0 left stick x in its dead zone", 0, 0x0000, 0, 0, 6000, 0, 0, 0,
+             DIRECT_AXES(0, "38768", "32767", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left stick x one step above rest", 0, 0x0000, 0, 0, 1, 0, 0, 0,
+             DIRECT_AXES(0, "32769", "32767", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left stick x one step below rest", 0, 0x0000, 0, 0, -1, 0, 0, 0,
+             DIRECT_AXES(0, "32767", "32767", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left stick y at its low end", 0, 0x0000, 0, 0, 0, -32768, 0, 0,
+             DIRECT_AXES(0, "32768", "65535", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left stick y at its high end", 0, 0x0000, 0, 0, 0, 32767, 0, 0,
+             DIRECT_AXES(0, "32768", "0", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left stick y one step above rest", 0, 0x0000, 0, 0, 0, 1, 0, 0,
+             DIRECT_AXES(0, "32768", "32766", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left stick y one step below rest", 0, 0x0000, 0, 0, 0, -1, 0, 0,
+             DIRECT_AXES(0, "32768", "32768", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 right stick x at its low end", 0, 0x0000, 0, 0, 0, 0, -32768, 0,
+             DIRECT_AXES(0, "32768", "32767", "32768", "0", "32767", "0")),
+    PAD_STEP("pad 0 right stick x at its high end", 0, 0x0000, 0, 0, 0, 0, 32767, 0,
+             DIRECT_AXES(0, "32768", "32767", "32768", "65535", "32767", "0")),
+    PAD_STEP("pad 0 right stick x one step above rest", 0, 0x0000, 0, 0, 0, 0, 1, 0,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32769", "32767", "0")),
+    PAD_STEP("pad 0 right stick x one step below rest", 0, 0x0000, 0, 0, 0, 0, -1, 0,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32767", "32767", "0")),
+    PAD_STEP("pad 0 right stick y at its low end", 0, 0x0000, 0, 0, 0, 0, 0, -32768,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32768", "65535", "0")),
+    PAD_STEP("pad 0 right stick y at its high end", 0, 0x0000, 0, 0, 0, 0, 0, 32767,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32768", "0", "0")),
+    PAD_STEP("pad 0 right stick y one step above rest", 0, 0x0000, 0, 0, 0, 0, 0, 1,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32768", "32766", "0")),
+    PAD_STEP("pad 0 right stick y one step below rest", 0, 0x0000, 0, 0, 0, 0, 0, -1,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32768", "32768", "0")),
+    PAD_STEP("pad 0 at rest", 0, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0000000000")),
+    // Two pads at once: neither shows the state of the other.
+    PAD_STEP("pad 0 holds y", 0, 0x8000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0001000000")),
+    PAD_STEP("pad 1 connects", 1, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_COMES(1, "2")),
+    PAD_STEP("pad 1 button x", 1, 0x4000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(1, "0010000000")),
+    PAD_STEP("pad 0 lets go of y", 0, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0000000000")),
+    // All four slots.
+    PAD_STEP("pad 2 connects", 2, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_COMES(2, "3")),
+    PAD_STEP("pad 3 connects", 3, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_COMES(3, "4")),
+    PAD_STEP("pad 3 button b", 3, 0x2000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(3, "0100000000")),
+    PAD_STEP("pad 2 button a", 2, 0x1000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(2, "1000000000")),
+    // Pad 1 leaves with X held and comes back with A held: the objects that the program kept find
+    // it
+    // again and show its state at once.
+    PAD_GONE_STEP("pad 1 leaves with x held", 1, DIRECT_LOST(1, "3")),
+    PAD_STEP("pad 1 comes back with a held", 1, 0x1000, 0, 0, 0, 0, 0, 0, DIRECT_BACK(1, "4"),
+             DIRECT_BUTTONS(1, "1000000000")),
+    PAD_STEP("pad 1 no button", 1, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(1, "0000000000")),
+    // Every pad leaves, and one comes back to the empty lists.
+    PAD_STEP("pad 3 no button", 3, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(3, "0000000000")),
+    PAD_STEP("pad 2 no button", 2, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(2, "0000000000")),
+    PAD_GONE_STEP("pad 3 leaves", 3, DIRECT_LOST(3, "3")),
+    PAD_GONE_STEP("pad 0 leaves", 0, DIRECT_LOST(0, "2")),
+    PAD_GONE_STEP("pad 2 leaves", 2, DIRECT_LOST(2, "1")),
+    PAD_GONE_STEP("pad 1 leaves", 1, DIRECT_LOST(1, "0")),
+    PAD_STEP("pad 0 comes back", 0, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BACK(0, "1")),
+    PAD_STEP("pad 0 button a again", 0, 0x1000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "1000000000")),
+    PAD_STEP("pad 0 no button again", 0, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0000000000")),
+    PAD_GONE_STEP("pad 0 leaves again", 0, DIRECT_LOST(0, "0")),
+};
+
+// A gamepad that a game sees through XInput and through DirectInput, a second one that comes and
+// goes, and one that is left at the end. Every way to tell that they are the same plays it.
+static const pp_input_step_t k_one_pad[] = {
+    PAD_STEP("pad 0 connects", 0, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_COMES(0, "1")),
+    PAD_STEP("pad 1 connects", 1, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_COMES(1, "2")),
+    PAD_GONE_STEP("pad 1 leaves", 1, DIRECT_LOST(1, "1")),
+    PAD_STEP("pad 1 comes back", 1, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BACK(1, "2")),
+    PAD_GONE_STEP("pad 1 leaves again", 1, DIRECT_LOST(1, "1")),
+    PAD_STEP("pad 0 button a", 0, 0x1000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "1000000000")),
+};
+
+// joyGetPosEx of winmm.dll, which stands on DirectInput: R is the right stick's Y and U its X.
+#define JOYSTICK(slot, x, y, z, r, u, hat, buttons)                                                \
+    "input: joystick " #slot " x=" x " y=" y " z=" z " r=" r " u=" u " v=0 hat=" hat               \
+    " buttons=" buttons
+
+static const pp_input_step_t k_joysticks[] = {
+    PAD_STEP("joystick 0 connects", 0, 0x0000, 0, 0, 0, 0, 0, 0, "input: joystick 0 found",
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "32768", "65535", "000")),
+    PAD_STEP("joystick 0 every button", 0, 0xf3f0, 0, 0, 0, 0, 0, 0,
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "32768", "65535", "3ff")),
+    PAD_STEP("joystick 0 button b", 0, 0x2000, 0, 0, 0, 0, 0, 0,
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "32768", "65535", "002")),
+    PAD_STEP("joystick 0 up", 0, 0x0001, 0, 0, 0, 0, 0, 0,
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "32768", "0", "000")),
+    PAD_STEP("joystick 0 left and up", 0, 0x0005, 0, 0, 0, 0, 0, 0,
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "32768", "31500", "000")),
+    PAD_STEP("joystick 0 left trigger", 0, 0x0000, 255, 0, 0, 0, 0, 0,
+             JOYSTICK(0, "32768", "32767", "65408", "32767", "32768", "65535", "000")),
+    PAD_STEP("joystick 0 right trigger", 0, 0x0000, 0, 255, 0, 0, 0, 0,
+             JOYSTICK(0, "32768", "32767", "128", "32767", "32768", "65535", "000")),
+    PAD_STEP("joystick 0 every axis at its low end", 0, 0x0000, 0, 0, -32768, -32768, -32768,
+             -32768, JOYSTICK(0, "0", "65535", "32768", "65535", "0", "65535", "000")),
+    PAD_STEP("joystick 0 every axis at its high end", 0, 0x0000, 0, 0, 32767, 32767, 32767, 32767,
+             JOYSTICK(0, "65535", "0", "32768", "0", "65535", "65535", "000")),
+    PAD_STEP("joystick 0 left stick to the right", 0, 0x0000, 0, 0, 32767, 0, 0, 0,
+             JOYSTICK(0, "65535", "32767", "32768", "32767", "32768", "65535", "000")),
+    PAD_STEP("joystick 0 left stick down", 0, 0x0000, 0, 0, 0, -32768, 0, 0,
+             JOYSTICK(0, "32768", "65535", "32768", "32767", "32768", "65535", "000")),
+    PAD_STEP("joystick 0 right stick to the right", 0, 0x0000, 0, 0, 0, 0, 32767, 0,
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "65535", "65535", "000")),
+    PAD_STEP("joystick 0 right stick down", 0, 0x0000, 0, 0, 0, 0, 0, -32768,
+             JOYSTICK(0, "32768", "32767", "32768", "65535", "32768", "65535", "000")),
+    PAD_STEP("joystick 1 connects with a held", 1, 0x1000, 0, 0, 0, 0, 0, 0,
+             "input: joystick 1 found",
+             JOYSTICK(1, "32768", "32767", "32768", "32767", "32768", "65535", "001")),
+    PAD_GONE_STEP("joystick 0 leaves", 0, "input: joystick 0 gone, code 167"),
+    PAD_STEP("joystick 0 comes back", 0, 0x4000, 0, 0, 0, 0, 0, 0, "input: joystick 0 back",
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "32768", "65535", "004")),
+    PAD_GONE_STEP("joystick 1 leaves", 1, "input: joystick 1 gone, code 167"),
+    PAD_GONE_STEP("joystick 0 leaves again", 0, "input: joystick 0 gone, code 167"),
+};
+
 size_t pp_input_smoke_count(void) { return sizeof k_smoke / sizeof k_smoke[0]; }
 
 const pp_input_step_t *pp_input_smoke_step(size_t index) {
@@ -1053,6 +1247,33 @@ const pp_input_step_t *pp_input_gaming_step(size_t index) {
         return NULL;
     }
     return &k_gaming[index];
+}
+
+size_t pp_input_direct_count(void) { return sizeof k_direct / sizeof k_direct[0]; }
+
+const pp_input_step_t *pp_input_direct_step(size_t index) {
+    if (index >= pp_input_direct_count()) {
+        return NULL;
+    }
+    return &k_direct[index];
+}
+
+size_t pp_input_one_pad_count(void) { return sizeof k_one_pad / sizeof k_one_pad[0]; }
+
+const pp_input_step_t *pp_input_one_pad_step(size_t index) {
+    if (index >= pp_input_one_pad_count()) {
+        return NULL;
+    }
+    return &k_one_pad[index];
+}
+
+size_t pp_input_joysticks_count(void) { return sizeof k_joysticks / sizeof k_joysticks[0]; }
+
+const pp_input_step_t *pp_input_joysticks_step(size_t index) {
+    if (index >= pp_input_joysticks_count()) {
+        return NULL;
+    }
+    return &k_joysticks[index];
 }
 
 size_t pp_input_script_count(void) { return sizeof k_script / sizeof k_script[0]; }

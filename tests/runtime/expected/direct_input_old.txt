@@ -1,0 +1,136 @@
+= first look: 0 game controllers
+= input: ready
+= capabilities: flags 5, type 010404
+= object "X Axis": offset 0, type 00000002, flags 100, usage 1:30
+= object "Y Axis": offset 4, type 00000102, flags 100, usage 1:31
+= object "X Rotation": offset 8, type 00000302, flags 100, usage 1:33
+= object "Y Rotation": offset 12, type 00000402, flags 100, usage 1:34
+= object "Z Axis": offset 16, type 00000202, flags 100, usage 1:32
+= object "Hat Switch": offset 20, type 00000010, flags 0, usage 1:39
+= object "Button 0": offset 24, type 00000004, flags 0, usage 9:1
+= object "Button 1": offset 25, type 00000104, flags 0, usage 9:2
+= object "Button 2": offset 26, type 00000204, flags 0, usage 9:3
+= object "Button 3": offset 27, type 00000304, flags 0, usage 9:4
+= object "Button 4": offset 28, type 00000404, flags 0, usage 9:5
+= object "Button 5": offset 29, type 00000504, flags 0, usage 9:6
+= object "Button 6": offset 30, type 00000604, flags 0, usage 9:7
+= object "Button 7": offset 31, type 00000704, flags 0, usage 9:8
+= object "Button 8": offset 32, type 00000804, flags 0, usage 9:9
+= object "Button 9": offset 33, type 00000904, flags 0, usage 9:a
+= object "Collection 0 - Unknown 0": offset 0, type 000000c0, flags 0, usage 1:5
+= object "Collection 1 - Unknown 1": offset 0, type 000001c0, flags 0, usage 1:0
+= object "Collection 2 - Unknown 2": offset 0, type 000002c0, flags 0, usage 1:0
+= object "Collection 3 - Unknown 3": offset 0, type 000003c0, flags 0, usage 1:0
+= axis: range 0 to 65535, dead zone 0, saturation 10000, granularity 1, calibration mode 0
+= device: buffer 0, joystick ID 0, gain 10000
+= name: "Controller (XBOX 360 For Windows)"
+= listed: 1 among all, 1 as controllers, 1 by type, 0 by another type
+= version 3 A: 1 joysticks, type 010404
+= version 3 W: 1 joysticks, type 010404
+= version 5 A: 1 joysticks, type 010404
+= version 5 W: 1 joysticks, type 010404
+= version 7 A: 1 joysticks, type 010404
+= version 7 W: 1 joysticks, type 010404
+= instance: 8f0e6c52-3b7a-4d0c-9a51-6d2f4be1c300
+= WMI: "HID\VID_045E&PID_028E&IG_00\0", name "HID-compliant game controller", caption "HID-compliant game controller"
+= by wmi XInput serves it: yes
+= SetupDi: "\\?\HID#VID_045E&PID_028E&IG_00#0#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+= SetupDi property 0: "HID-compliant game controller"
+= SetupDi property 1: "HID\VID_045E&PID_028E&IG_00"
+= SetupDi property 7: "HIDClass"
+= SetupDi property 8: "{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+= SetupDi property 22: "HID"
+= by setup XInput serves it: yes
+= raw input: "\\?\HID#VID_045E&PID_028E&IG_00#0#{4d1e55b2-f16f-11cf-88cb-001111000030}", version 0, usage 1:5
+= by raw XInput serves it: yes
+= path: "\\?\hid#vid_045e&pid_028e&ig_00#0#{4d1e55b2-f16f-11cf-88cb-001111000030}", which does not open
+= by path XInput serves it: yes
+= IDs: 0000:0000
+= by ids XInput serves it: no
+= input: pad 0 added: 045e:028e, axes 5, buttons 10, hats 1
+= input: a game counts 1 gamepads
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=1000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0100000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0010000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0001000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000100000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000010000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000001000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000100 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000010 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000001 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=0 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=4500 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=9000 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=13500 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=18000 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=22500 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=27000 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=31500 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=9000 buttons=0000000000 scaled=0
+= buffer of 4: 3 waiting, 3 read, code 0, then 0 read, code 0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=1111111111 scaled=0
+= input: pad 0 x=32768 y=32767 z=65408 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32896 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=128 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32640 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=40960 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=0 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=-1000
+= input: pad 0 x=65535 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=1000
+= input: pad 0 x=49152 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=500
+= input: pad 0 x=16384 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=-500
+= input: pad 0 x=59068 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=1000
+= input: pad 0 x=38768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32769 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32767 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=65535 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=0 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32766 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32768 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=0 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=65535 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32769 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32767 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=65535 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=0 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32766 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32768 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0001000000 scaled=0
+= input: pad 1 added: 045e:028e, axes 5, buttons 10, hats 1
+= input: a game counts 2 gamepads
+= input: pad 1 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0010000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 2 added: 045e:028e, axes 5, buttons 10, hats 1
+= input: a game counts 3 gamepads
+= input: pad 3 added: 045e:028e, axes 5, buttons 10, hats 1
+= input: a game counts 4 gamepads
+= input: pad 3 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0100000000 scaled=0
+= input: pad 2 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=1000000000 scaled=0
+= input: pad 1 lost
+= input: a game counts 3 gamepads
+= input: pad 1 back
+= input: a game counts 4 gamepads
+= input: pad 1 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=1000000000 scaled=0
+= input: pad 1 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 3 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 2 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 3 lost
+= input: a game counts 3 gamepads
+= input: pad 0 lost
+= input: a game counts 2 gamepads
+= input: pad 2 lost
+= input: a game counts 1 gamepads
+= input: pad 1 lost
+= input: a game counts 0 gamepads
+= input: pad 0 back
+= input: a game counts 1 gamepads
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=1000000000 scaled=0
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=0000000000 scaled=0
+= input: pad 0 lost
+= input: a game counts 0 gamepads
+= at the end the lists have a gamepad: wmi no, setup no, raw no
+= at the end a game counts 0 gamepads by wmi
+= result: pass

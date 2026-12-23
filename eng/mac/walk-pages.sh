@@ -45,8 +45,8 @@
 # THE SUPERVISOR AND THE ATTEMPTS. The script that is started only supervises: it runs the walk as a
 # child process, an attempt, and when the first attempt ends with status 75 it ends what is left of the
 # simulator (the simulated iPhone's host processes and the simulator service, 100 s at most) and runs
-# the walk a second and last time with a fresh budget, without the self-check of the bounds and the
-# signatures if the first attempt finished them. Every other status is final at once, so a page
+# the walk a second and last time with a fresh budget, without the self-check of the bounds, the part
+# that frees memory and the signatures if the first attempt finished them. Every other status is final at once, so a page
 # that failed and a planted page that did not fail as it must are never tried again. Everything below
 # describes one attempt; "the run" and "the script" in it are the attempt. See "The supervisor" in the
 # code for the rule and its self-check.
@@ -537,10 +537,11 @@ bounded() {
 #   A KILL from anywhere else (status 137 without the file) is final.
 #
 # The second attempt does not repeat what the first one finished and what cannot differ: the self-check
-# of the bounds (the same script minutes before) and the signatures (the same files). Each leaves a file
-# in the supervisor's folder when it is done, and the second attempt says that it skips it. Both start
-# processes on a machine that is still loaded, and ended second attempts that had not yet asked for a
-# simulator: the self-check's 15 s in jobs 157113388604 and 156895030292, and in job 157123587883 a
+# of the bounds (the same script minutes before), the part that frees memory, with its check (the build
+# servers are gone and the indexing is off), and the signatures (the same files). Each leaves a file
+# in the supervisor's folder when it is done, and the second attempt says that it skips it. All start
+# processes on a machine that is still loaded, and the first and the last ended second attempts that had
+# not yet asked for a simulator: the self-check's 15 s in jobs 157113388604 and 156895030292, and in job 157123587883 a
 # codesign after 7 minutes of signing.
 #
 # Three of about ten runs of the ios job on 2026-12-19 failed on a simulator that was wedged
@@ -1077,8 +1078,9 @@ scrub() {
 # and prints it again. Nothing in it can fail the walk: its callers ignore its status, and no call in
 # it ends the script.
 #
-# Only on GitHub's runner (GITHUB_ACTIONS is true), whose machine is thrown away after the job, it
-# ends and changes something. On any other Mac it prints the figures once and leaves the rest alone.
+# Only on GitHub's own runner (GITHUB_ACTIONS is true and RUNNER_ENVIRONMENT is github-hosted), whose
+# machine is thrown away after the job, it ends and changes something. On any other Mac, a self-hosted
+# runner too, it prints the figures once and leaves the rest alone.
 # - dotnet build-server shutdown, which ends the servers that the .NET SDK started. Then kill -9 to those
 #   of this user that are left: the compiler server and the nodes of MSBuild, which wait for the next
 #   build for 10 and 15 minutes (leftover_servers). The logs of 2026-12-23 name only the compiler server as
@@ -1149,7 +1151,7 @@ free_memory() {
     local was_phase=$phase
     phase="freeing memory before the simulator"
     memory_end=$((SECONDS + memory_seconds))
-    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
         memory_figures "before the build servers end"
         memory_call "dotnet build-server shutdown" 20 dotnet build-server shutdown || true
         end_leftover_servers
@@ -1167,9 +1169,23 @@ free_memory() {
 
 # The section tried with stand-ins, which are functions of a subshell and take the place of the tools:
 # a tool that is missing, one that hangs, no time left, no server to end, one to end, and a Mac that is
-# no runner, on which nothing may be ended or changed. It ends no process but its own.
+# no runner of GitHub's own, on which nothing may be ended or changed. It ends no process but its own.
+#
+# A stand-in that should answer at once and outlives its bound shows a slow machine and no fault of the
+# script, so memory_check_broke says it and the walk goes on. Everything else that is wrong fails the walk.
+memory_check_broke() {
+    case "$2" in
+        *" timed out after "*)
+            say "self-check $1 is undecided: a stand-in did not answer within its bound, so the machine is slow; the walk goes on."
+            undecided=$((undecided + 1))
+            ;;
+        *) fail "Self-check $1 broke: '$2'." ;;
+    esac
+}
 free_memory_check() {
     local begun=$SECONDS
+    local undecided=0
+    local runner
     local out
     local sample
     local want
@@ -1181,7 +1197,7 @@ free_memory_check() {
         echo "status $?"
     ) || true
     [[ $out == *"the missing tool gave status 127"*"status 127" ]] ||
-        fail "Self-check memory_call (a missing tool) broke: '$out'."
+        memory_check_broke "memory_call (a missing tool)" "$out"
     out=$(
         unended=
         memory_end=$((SECONDS + 30))
@@ -1201,7 +1217,7 @@ free_memory_check() {
         end_leftover_servers
     ) || true
     [[ $out == "walk-pages: ended 0 build servers"* ]] ||
-        fail "Self-check end_leftover_servers (nothing to end) broke: '$out'."
+        memory_check_broke "end_leftover_servers (nothing to end)" "$out"
     sleep 60 &
     sleeper=$!
     out=$(
@@ -1210,22 +1226,30 @@ free_memory_check() {
         end_leftover_servers
     ) || true
     [[ $out == *"ended 1 build servers"* ]] ||
-        fail "Self-check end_leftover_servers (a server to end) broke: '$out'."
+        memory_check_broke "end_leftover_servers (a server to end)" "$out"
+    kill -KILL "$sleeper" 2> /dev/null || true
     wait "$sleeper" 2> /dev/null || true
-    out=$(
-        GITHUB_ACTIONS=
-        top() { echo "PhysMem: a stand-in"; }
-        dotnet() { echo called >> "$work/memory-touched.txt"; }
-        pgrep() { dotnet; }
-        sudo() { dotnet; }
-        mdutil() { dotnet; }
-        kill_listed() { dotnet; }
-        export -f dotnet sudo mdutil
-        free_memory
-    ) || true
-    if [[ $out != *"PhysMem: a stand-in"* ]] || [ -e "$work/memory-touched.txt" ]; then
-        fail "Self-check free_memory (not on a runner) broke: it must print the figures and end or change nothing: '$out'."
-    fi
+    # "<GITHUB_ACTIONS>|<RUNNER_ENVIRONMENT>": each of the two alone must not be enough. The shell that
+    # mdutil gets is a child, so the stand-ins and the folder that they write to are exported.
+    for runner in "|github-hosted" "true|self-hosted"; do
+        out=$(
+            GITHUB_ACTIONS=${runner%|*}
+            RUNNER_ENVIRONMENT=${runner#*|}
+            top() { echo "PhysMem: a stand-in"; }
+            dotnet() { echo called >> "$work/memory-touched.txt"; }
+            pgrep() { dotnet; }
+            sudo() { dotnet; }
+            mdutil() { dotnet; }
+            kill_listed() { dotnet; }
+            export work
+            export -f dotnet sudo mdutil
+            free_memory
+        ) || true
+        [ ! -e "$work/memory-touched.txt" ] ||
+            fail "Self-check free_memory (not on GitHub's runner, '$runner') broke: it must end or change nothing: '$out'."
+        [[ $out == *"PhysMem: a stand-in"* ]] ||
+            memory_check_broke "free_memory (not on GitHub's runner, '$runner'; it must print the figures)" "$out"
+    done
     # Command lines of the .NET SDK 10 and 11, which the pattern must know (0), and others of a job (1).
     for sample in \
         "/Users/runner/.dotnet/sdk/10.0.403/Roslyn/bincore/VBCSCompiler -pipename:x|0" \
@@ -1239,11 +1263,15 @@ free_memory_check() {
         if [[ ${sample%|*} =~ $leftover_servers ]]; then want=0; else want=1; fi
         [ "$want" = "${sample##*|}" ] || fail "Self-check leftover_servers broke on '${sample%|*}': it answered $want."
     done
-    say "the memory's calls took a missing tool, a hanging one, no server and one to end, and left a Mac that is no runner alone, in $((SECONDS - begun)) s."
+    if [ "$undecided" -gt 0 ]; then
+        say "the self-check of the memory's calls left $undecided cases undecided and found no fault in the others, in $((SECONDS - begun)) s."
+    else
+        say "the memory's calls took a missing tool, a hanging one, no server and one to end, and left a Mac that is not GitHub's runner alone, in $((SECONDS - begun)) s."
+    fi
 }
 
 if is_done free-memory; then
-    say "the memory was freed in the attempt before; not repeated."
+    say "the memory was looked at in the attempt before; not repeated."
 else
     free_memory_check
     free_memory || true

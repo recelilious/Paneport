@@ -354,6 +354,11 @@ Back to the [development plan](../development-plan.md).
   - **Verification.** Locally, on Windows without Wine: 79 new cases over the stub client, with each verdict, each wrong answer, wrong tables and calls that block, and two runs in which a call crashes. A test compares the table with the record in both directions. The cases under Wine and FEX run only in CI.
   - **Open.** The page of the device test flavor that starts the round, reads version 2, and makes and deletes the round's prefix.
   - **Not yet verified on device.** Everything: the round runs only after the first one has passed, and recelilious decides that by running it.
+- **2026-12-23 (UTC), branch `feat/s8-2-3-sign-off-at-end`: S8.2.3, the sign-off when the session ends.** Not to be merged before M8.1's Wine is pinned.
+  - **Done.** `dockhost.exe` asks the Wine fork once for an event that is set when the session begins to end. It then overwrites the token at once, starts no further step, signs off and closes the client object as far as either is due, and ends within 4 s with the code 0. The same 4 s replace the 10 s of every other sign-off ([dock-host.md](../dock-host.md) section 7.4).
+  - **Found.** The Wine that is pinned today has the same call with another meaning, under which a session of the Dock host alone would end at once, so this lands together with M8.1's Wine or after it.
+  - **Verification.** Locally, on Windows without Wine: 24 new cases, in which the stub client ends the session at a chosen moment, and a check of the watch in `dockhost_unit.exe`. The cases under Wine and FEX run only in CI, and none of them shows the call to the fork that ships.
+  - **Not yet verified on device.** Whether 4 s are enough for a sign-off of Valve's client in translated code.
 
 ## M8.3 Compatibility checks and reports
 

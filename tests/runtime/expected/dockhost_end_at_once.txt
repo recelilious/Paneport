@@ -1,0 +1,6 @@
+= dockhost: step arguments
+= test: the event of the session's end is asked for
+= test: the name and the token are gone at the end: pass
+= test: the process ends in the time that Wine gives it: pass
+= dockhost: code 0
+= result: pass

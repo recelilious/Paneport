@@ -20,7 +20,9 @@
 // The caller owns the watch and keeps it, the token and the observer until the process ends.
 struct dock_watch {
     SRWLOCK lock;
-    CONDITION_VARIABLE changed;
+    CONDITION_VARIABLE started;
+    // Wakes the thread, so that it looks at the deadline again.
+    HANDLE wake;
     HANDLE thread;
     struct dock_token *token;
     // NULL in the program that ships.
@@ -30,11 +32,18 @@ struct dock_watch {
     enum dock_exit code;
     bool running;
     bool armed;
+    // The event of session_end.h, or NULL, and how long the process may take after it.
+    HANDLE session_end;
+    DWORD end_limit;
+    // The session ends. From then on the deadline and the code stand.
+    bool ending;
+    // The code was decided by dock_watch_leave, and the last calls have their limit.
+    bool leaving;
 };
 
 // Starts the thread, unarmed, and waits until it runs: a new thread needs the loader's lock before
 // its first line, and a library that blocks in its load holds that lock. False when Windows gives
-// no thread.
+// no thread or no event for it.
 bool dock_watch_start(struct dock_watch *watch, struct dock_token *token,
                       const struct dock_observer *observer);
 
@@ -45,6 +54,21 @@ bool dock_watch_start(struct dock_watch *watch, struct dock_token *token,
 void dock_watch_arm(struct dock_watch *watch, DWORD milliseconds, enum dock_exit code);
 
 void dock_watch_disarm(struct dock_watch *watch);
+
+// Follows the event of session_end.h, which may be set already. Once it is set, the token is
+// overwritten at once, whatever the main thread does, and the process ends within milliseconds.
+// dock_watch_arm and dock_watch_disarm change nothing after that. Its code is DOCK_EXIT_OK, unless
+// dock_watch_leave decided another one before. Without an event nothing changes.
+void dock_watch_follow(struct dock_watch *watch, HANDLE session_end, DWORD milliseconds);
+
+// Pauses for milliseconds, or until the session ends. True when it ends, and then the token was
+// overwritten.
+bool dock_watch_pause(struct dock_watch *watch, DWORD milliseconds);
+
+// Decides the code of the process, before its last calls into the library, which get milliseconds
+// together. Returns the code that stands: DOCK_EXIT_OK when the session ends already, whose limit
+// then goes on, and otherwise the one that was given, also when the session ends later.
+enum dock_exit dock_watch_leave(struct dock_watch *watch, DWORD milliseconds, enum dock_exit code);
 
 // Ends the process with code from the calling thread, as the watch does when a limit is over: the
 // token is overwritten, the observer hears of the end, and TerminateProcess follows. It is the only

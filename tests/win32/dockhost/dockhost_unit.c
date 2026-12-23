@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 // dockhost_unit.exe: the parts of the Dock host that decide something without a client: its
-// SHA-256, its arguments, its limits, the empty table of the program that ships, and the port to
-// the token.
+// SHA-256, its arguments, its limits, its watch, the empty table of the program that ships, and the
+// port to the token.
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -20,6 +20,7 @@
 #include "test_output.h"
 #include "token.h"
 #include "try.h"
+#include "watch.h"
 
 // The most arguments of a case, with the program's name.
 #define ARGUMENTS_MAX 9
@@ -379,10 +380,47 @@ static void check_limits(struct pp_test_run *run) {
     pp_test_line(run,
                  "dockhost_unit: limits in seconds: library %lu, sign-in %lu, license %lu, "
                  "prepare %lu, launch %lu, sign-off %lu, a call of a round %lu, "
-                 "second round %lu, wait %lu",
+                 "end of a round %lu, second round %lu, wait %lu",
                  limits->library / 1000U, limits->sign_in / 1000U, limits->license / 1000U,
                  limits->prepare / 1000U, limits->launch / 1000U, limits->sign_off / 1000U,
-                 limits->try_round / 1000U, limits->second_round / 1000U, limits->try_wait / 1000U);
+                 limits->try_round / 1000U, limits->try_end / 1000U, limits->second_round / 1000U,
+                 limits->try_wait / 1000U);
+}
+
+// Long enough that no limit of this check runs out.
+#define WATCH_LONG 600000U
+#define WATCH_LONGER 900000U
+
+// The limit and the code of a session's end stand, whatever the steps ask for after it.
+static void check_watch(struct pp_test_run *run) {
+    static struct dock_watch watch;
+    static struct dock_token token;
+    const unsigned before = run->failures;
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!pp_test_check(run, event != NULL, "the event") ||
+        !pp_test_check(run, dock_watch_start(&watch, &token, NULL), "the watch starts")) {
+        return;
+    }
+    dock_watch_follow(&watch, event, WATCH_LONG);
+    dock_watch_arm(&watch, WATCH_LONGER, DOCK_EXIT_LICENSE_TIMEOUT);
+    (void)pp_test_check(run, is_false(dock_watch_pause(&watch, 1U)), "the session goes on");
+    token.bytes[0] = 'x';
+    (void)SetEvent(event);
+    (void)pp_test_check(run, dock_watch_pause(&watch, WATCH_LONG), "the session ends");
+    (void)pp_test_check(run, token.bytes[0] == '\0', "the token is gone when the pause is over");
+    const ULONGLONG deadline = watch.deadline;
+    (void)pp_test_check(run, deadline <= GetTickCount64() + WATCH_LONG, "the limit of the end");
+    dock_watch_arm(&watch, WATCH_LONGER, DOCK_EXIT_LICENSE_TIMEOUT);
+    dock_watch_disarm(&watch);
+    (void)SetEvent(event);
+    (void)pp_test_check(run, dock_watch_pause(&watch, WATCH_LONG), "the session still ends");
+    (void)pp_test_check(
+        run, dock_watch_leave(&watch, WATCH_LONGER, DOCK_EXIT_NO_LICENSE) == DOCK_EXIT_OK,
+        "the code of the end");
+    (void)pp_test_check(run, watch.armed, "the limit is not taken away");
+    (void)pp_test_check(run, watch.deadline == deadline, "the limit is not moved");
+    pp_test_line(run, "dockhost_unit: the watch at the session's end: %s",
+                 pp_test_verdict(run->failures == before));
 }
 
 // Whether a file can be opened with an access right, by somebody who shares everything.
@@ -544,6 +582,7 @@ int main(void) {
     check_try_arguments(&run);
     check_second_round_arguments(&run);
     check_limits(&run);
+    check_watch(&run);
     check_product_table(&run);
     check_token_port(&run);
     check_payload(&run);

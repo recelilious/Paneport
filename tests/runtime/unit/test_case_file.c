@@ -1220,8 +1220,8 @@ static void error_contains_member(void) {
             "/dev/null");
 }
 
-// The start and the end of a program case's object, which the cases of "modes" and
-// "trap_expected" tests take around the members that they try.
+// The start and the end of a program case's object, which the tests of "modes" and of the members
+// about the session's processes take around the members that they try.
 #define PP_MODES_HEAD "{\"program\": \"a.exe\", "
 #define PP_MODES_TAIL ", \"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}"
 
@@ -1325,60 +1325,6 @@ static void modes_refused(void) {
     refused(PP_MODES_HEAD
             "\"modes\": [\"single\", \"pool\"], \"memory_tier\": \"on\"" PP_MODES_TAIL,
             "pool mode only");
-}
-
-static void trap_expected_member(void) {
-    pp_case_t result;
-    char error[256] = "";
-    PP_CHECK(parse(PP_MODES_HEAD "\"modes\": [\"single\", \"pool\"], \"trap_expected\": "
-                                 "[\"fork from ntdll.so!spawn_process\"]" PP_MODES_TAIL,
-                   &result, error, sizeof error));
-    PP_CHECK_EQUAL(result.trap_expected_count, 1);
-    PP_CHECK_TEXT(result.trap_expected[0], "fork from ntdll.so!spawn_process");
-    pp_case_free(&result);
-    PP_CHECK_EQUAL(result.trap_expected_count, 0);
-    PP_CHECK(result.trap_expected[0] == NULL);
-
-    PP_CHECK(parse(PP_MODES_HEAD "\"trap_expected\": [\"a\", \"b\", \"c\", \"d\"], "
-                                 "\"modes\": [\"pool\"]" PP_MODES_TAIL,
-                   &result, error, sizeof error));
-    PP_CHECK_EQUAL(result.trap_expected_count, 4);
-    PP_CHECK_TEXT(result.trap_expected[3], "d");
-    pp_case_free(&result);
-
-    // Without the member, a case expects no refused call.
-    PP_CHECK(
-        parse(PP_MODES_HEAD "\"modes\": [\"pool\"]" PP_MODES_TAIL, &result, error, sizeof error));
-    PP_CHECK_EQUAL(result.trap_expected_count, 0);
-    pp_case_free(&result);
-}
-
-static void trap_expected_refused(void) {
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": []" PP_MODES_TAIL,
-            "expected a string");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [\"\"]" PP_MODES_TAIL,
-            "must not be empty");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [1]" PP_MODES_TAIL,
-            "expected a string");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": \"fork\"" PP_MODES_TAIL,
-            "array of strings");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [\"1\", \"2\", \"3\", \"4\", "
-                          "\"5\"]" PP_MODES_TAIL,
-            "at most 4");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [\"a\"], \"trap_expected\": "
-                          "[\"b\"]" PP_MODES_TAIL,
-            "twice");
-    // It needs "modes", which must not name multi mode, which has no trap.
-    refused(PP_MODES_HEAD "\"trap_expected\": [\"fork\"]" PP_MODES_TAIL, "needs \"modes\"");
-    refused(PP_MODES_HEAD
-            "\"modes\": [\"single\", \"multi\"], \"trap_expected\": [\"fork\"]" PP_MODES_TAIL,
-            "has no trap");
-    refused(PP_MODES_HEAD "\"modes\": [\"multi\"], \"trap_expected\": [\"fork\"]" PP_MODES_TAIL,
-            "has no trap");
-    // A session case runs no program, so it has nothing that the trap could refuse.
-    refused("{\"session\": \"start_stop\", \"modes\": [\"single\"], \"trap_expected\": [\"fork\"], "
-            "\"timeout_seconds\": 5}",
-            "trap_expected");
 }
 
 static void children_member(void) {
@@ -1670,8 +1616,6 @@ int main(int argc, char **argv) {
         {"steam_token_member", steam_token_member},
         {"modes_member", modes_member},
         {"modes_refused", modes_refused},
-        {"trap_expected_member", trap_expected_member},
-        {"trap_expected_refused", trap_expected_refused},
         {"children_member", children_member},
         {"children_refused", children_refused},
         {"blocked_programs_member", blocked_programs_member},

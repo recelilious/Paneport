@@ -210,8 +210,7 @@
 //                      mode does not see the processes, so the member does not go with "modes" that
 //                      names "multi" alone
 //   "blocked_programs" optional, for a program with "program_folder": true: an array of 1 to 4
-//   paths
-//                      below the program's folder, which the session refuses to start
+//                      paths below the program's folder, which the session refuses to start
 //                      (blocked_programs of pp_session_config_t, with D:\ as install_folder)
 //   "modes"            optional: an array of 1 to 3 distinct strings, each "single", "pool" or
 //                      "multi", the harness's modes (--mode of main.c). The case runs only in the
@@ -221,17 +220,6 @@
 //                      pool mode. The reader refuses a list that names a mode which the other
 //                      members rule out: "multi" for a session case or a case that needs a session,
 //                      "single" or "multi" for a case that runs in pool mode only
-//   "trap_expected"    optional, for a program, with "modes", which must not name "multi", since
-//                      multi mode has no trap: an array of 1 to 4 non-empty strings, each the start
-//                      of a report of the fork and exec trap (trap.h), such as "fork from
-//                      ntdll.so!spawn_process". It is for a case whose program calls CreateProcess
-//                      while single-process mode cannot start a second process: the armed trap
-//                      refuses Wine's fork, CreateProcess fails and the program goes on. The run
-//                      passes the trap's part only when the trap refused at least one call, every
-//                      refused call has its report kept, and every report starts with one of the
-//                      strings (pp_run_result_trap_matches). Without the member, any refused call
-//                      fails the run
-//
 //   "dead_names_max"   optional: how many Mach names of the harness child's process may become
 //                      dead names over a run, an integer from 0 to 1000000. Single and pool
 //                      mode count the dead names before pp_init and again after pp_shutdown, and
@@ -259,7 +247,6 @@
 #define PP_CASE_MAX_ARGUMENTS 16U
 #define PP_CASE_MAX_COMPANIONS 4U
 #define PP_CASE_MAX_ERROR_STRINGS 12U
-#define PP_CASE_MAX_TRAP_STRINGS 4U
 #define PP_CASE_MAX_BLOCKED 4U
 #define PP_CASE_MAX_CHILDREN 2000
 #define PP_CASE_MAX_VARIABLES 16U
@@ -443,9 +430,6 @@ typedef struct pp_case_t {
     // The strings that the error output of each run must hold ("error_contains").
     char *error_contains[PP_CASE_MAX_ERROR_STRINGS];
     size_t error_contains_count;
-    // The starts of the reports that the trap may give ("trap_expected").
-    char *trap_expected[PP_CASE_MAX_TRAP_STRINGS];
-    size_t trap_expected_count;
     // What the case expects of the processes that its program starts.
     pp_case_children_t children;
     // The programs that the session refuses to start ("blocked_programs").

@@ -192,8 +192,8 @@ static bool read_arguments(reader_t *reader, char **arguments, size_t *count) {
 }
 
 // Reads the value of a member that is an array of at least 1 and at most max strings, none empty,
-// since an empty string is in every text: "error_contains" and "trap_expected". The strings go into
-// items, which the case frees, and count counts them.
+// since an empty string is in every text and names no program: "error_contains" and
+// "blocked_programs". The strings go into items, which the case frees, and count counts them.
 static bool read_text_list(reader_t *reader, const char *member, char **items, size_t *count,
                            size_t max) {
     char message[128];
@@ -441,7 +441,6 @@ typedef struct seen_t {
     bool companions;
     bool second_process;
     bool error_contains;
-    bool trap_expected;
     bool children;
     bool blocked_programs;
     bool modes;
@@ -1195,18 +1194,13 @@ static bool read_run_member(reader_t *reader, const char *name, pp_case_t *resul
     return true;
 }
 
-// Reads a member that says where the case runs, what its trap may report and what it expects of
-// the session's processes, when name is one: modes, trap_expected, children or blocked_programs.
-// Returns whether it was one; a failure shows in reader->failed.
+// Reads a member that says where the case runs and what it expects of the session's processes, when
+// name is one: modes, children or blocked_programs. Returns whether it was one; a failure shows in
+// reader->failed.
 static bool read_place_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
     if (strcmp(name, "modes") == 0) {
         if (first_time(reader, &seen->modes)) {
             (void)read_modes(reader, result);
-        }
-    } else if (strcmp(name, "trap_expected") == 0) {
-        if (first_time(reader, &seen->trap_expected)) {
-            (void)read_text_list(reader, "trap_expected", result->trap_expected,
-                                 &result->trap_expected_count, PP_CASE_MAX_TRAP_STRINGS);
         }
     } else if (strcmp(name, "children") == 0) {
         if (first_time(reader, &seen->children)) {
@@ -1291,8 +1285,8 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
                 "case_sensitive_volume, memory, memory_tier, audio, input, device_like, "
-                "steam_token, architecture, taken_addresses, children, blocked_programs, modes, "
-                "trap_expected and dead_names_max");
+                "steam_token, architecture, taken_addresses, children, blocked_programs, modes "
+                "and dead_names_max");
     }
     free(name);
 }
@@ -1477,10 +1471,10 @@ static bool check_device_like(reader_t *reader, const pp_case_t *result, const s
 // of the command and of the program's environment.
 static bool has_program_member(const seen_t *seen) {
     if (seen->program || seen->arguments || seen->companions || seen->second_process ||
-        seen->error_contains || seen->trap_expected || seen->exit_code || seen->expected ||
-        seen->program_folder || seen->working_folder || seen->case_sensitive_volume ||
-        seen->audio || seen->input || seen->device_like || seen->steam_token ||
-        seen->architecture || seen->taken_addresses || seen->children || seen->blocked_programs) {
+        seen->error_contains || seen->exit_code || seen->expected || seen->program_folder ||
+        seen->working_folder || seen->case_sensitive_volume || seen->audio || seen->input ||
+        seen->device_like || seen->steam_token || seen->architecture || seen->taken_addresses ||
+        seen->children || seen->blocked_programs) {
         return true;
     }
     return false;
@@ -1501,7 +1495,7 @@ static void check_session(reader_t *reader, const seen_t *seen) {
     if (has_program_member(seen) || has_display_or_memory_member(seen)) {
         fail_at(reader,
                 "a session case runs no program, so it has no program, arguments, companions, "
-                "second_process, error_contains, trap_expected, exit_code, expected, pool_check, "
+                "second_process, error_contains, exit_code, expected, pool_check, "
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
                 "case_sensitive_volume, memory, memory_tier, audio, input, device_like, "
@@ -1593,19 +1587,9 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
     return true;
 }
 
-// Checks "modes" and "trap_expected" against each other and against what rules a mode out: multi
-// mode has no session API and no trap, and the other modes have no pool of the case's size.
-static bool check_modes(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
-    if (seen->trap_expected && !seen->modes) {
-        fail_at(reader, "\"trap_expected\" needs \"modes\", since a case that expects a refused "
-                        "call cannot run in every mode");
-        return false;
-    }
-    if (seen->trap_expected && (result->modes & PP_CASE_MODE_MULTI) != 0U) {
-        fail_at(reader, "\"trap_expected\" does not go with \"modes\" that names \"multi\", which "
-                        "has no trap");
-        return false;
-    }
+// Checks "modes" against what rules a mode out: multi mode has no session API, and the other modes
+// have no pool of the case's size.
+static bool check_modes(reader_t *reader, const pp_case_t *result) {
     if ((result->modes & PP_CASE_MODE_MULTI) != 0U &&
         (result->kind != PP_CASE_PROGRAM || pp_case_needs_session(result))) {
         fail_at(reader, "\"modes\" names \"multi\", which skips a session case and a case with a "
@@ -1683,11 +1667,11 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
     if (seen->session) {
         check_session(reader, seen);
         if (!reader->failed) {
-            (void)check_modes(reader, result, seen);
+            (void)check_modes(reader, result);
         }
         return;
     }
-    if (!check_modes(reader, result, seen) || !check_needs(reader, result, seen)) {
+    if (!check_modes(reader, result) || !check_needs(reader, result, seen)) {
         return;
     }
     check_frame_rate_cap(reader, result, seen);
@@ -1943,9 +1927,6 @@ void pp_case_free(pp_case_t *value) {
     free(value->second_process.expected);
     for (size_t index = 0; index < value->error_contains_count; index++) {
         free(value->error_contains[index]);
-    }
-    for (size_t index = 0; index < value->trap_expected_count; index++) {
-        free(value->trap_expected[index]);
     }
     for (size_t index = 0; index < value->blocked_program_count; index++) {
         free(value->blocked_programs[index]);

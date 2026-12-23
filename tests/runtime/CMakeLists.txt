@@ -96,7 +96,7 @@ if(PANEPORT_TESTS)
         case_sensitive_volume audio_member input_member image_regions_member device_like
         architecture_member taken_member
         steam_token_member
-        error_contains_member modes_member modes_refused trap_expected_member trap_expected_refused
+        error_contains_member modes_member modes_refused
         dead_names_member dead_names_refused
         children_member children_refused blocked_programs_member
         companions_member companions_refused second_process_member second_process_refused
@@ -151,8 +151,7 @@ if(PANEPORT_TESTS)
         failed_attach_that_stays_mounted_keeps_the_image)
     paneport_harness_test(test_run_result CASES
         round_trip exit_codes texts_stay_on_their_lines failed_write_changes_nothing
-        exit_code_compared_whole missing_file_named malformed_files_refused
-        trap_matches_expected)
+        exit_code_compared_whole missing_file_named malformed_files_refused)
     paneport_harness_test(test_second_process CASES
         launches_in_turn output_starts_empty wrong_exit_code_named wrong_output_named
         refused_launch_named failed_query_named end_of_the_wait_named slot_given_out_again

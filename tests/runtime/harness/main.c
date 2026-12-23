@@ -449,13 +449,7 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
         add_list(reasons, "the harness child found: ", result->failures, result->failure_count,
                  tail);
     }
-    if (test->trap_expected_count > 0U) {
-        char trap_reason[PP_HARNESS_REASONS_SIZE];
-        if (!pp_run_result_trap_matches(result, test->trap_expected, test->trap_expected_count,
-                                        trap_reason, sizeof trap_reason)) {
-            add_reason(reasons, trap_reason);
-        }
-    } else if (result->trap_count > 0U) {
+    if (result->trap_count > 0U) {
         char head[64];
         (void)snprintf(head, sizeof head,
                        "the trap refused %u call%s: ", (unsigned)result->trap_count,
@@ -463,8 +457,7 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
         add_list(reasons, head, result->traps, result->trap_lines,
                  result->trap_count > result->trap_lines ? "; and more" : "");
     }
-    // A refused call explains the child's exit with 1, an expected one too: the child exits with 1
-    // whenever the trap refused a call (single_child.c), and the trap's part has judged it above.
+    // A refused call explains the child's exit with 1 as well (single_child.c).
     const bool explained = (result->failure_count + result->trap_count) > 0U;
     if (child->exited && child->exit_code != 0 && !explained) {
         (void)snprintf(reason, sizeof reason, "the harness child exited with %d", child->exit_code);

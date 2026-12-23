@@ -66,13 +66,13 @@ A session holds one wineserver, one address space, one JIT code pool and one cop
 
 **Added with `crypt32.so`.** The library joined the list in stage L6 ([runtime-ios.md](runtime-ios.md) section 2) and was read at fork commit `0fa4fa2`. Its Unix side is one file, `dlls/crypt32/unixlib.c`, built without GnuTLS, whose handle and function pointers are therefore not compiled. What is left is two variables, which are one row in appendix A.4: the list of the host's root certificates and the flag that says that it was read. Both are in the process's record since the fork's `4310e75`, so each process gets the whole list. On iOS the list stays empty.
 
-**Added with S8.1.4.** S8.1.4 and S8.1.6 brought variables of their own, all Shared, and S8.1.4 took twelve variables out of win32u. The fork also holds the Unix sides of `nsiproxy.sys`, `secur32` and `dwrite`, which other stages prepare for the app. They are not on the list of the app's libraries yet. What they keep for one process is in the record. All of this is in appendix A.5.
-
-**Added with `nsiproxy.so`.** The library joined the list in stage L6 too, and was read at fork commit `82e6bcc`. Its state is five rows in appendix A.4. The cache of the host's interfaces and its lock are Shared: every process sees the same host. The rest belongs to the ICMP echo calls and the notifications of the driver `nsiproxy.sys`, which no process of ours runs. A request that comes from `nsi.dll` inside the process reaches only the tables, and it runs with the signals of thread control blocked, so no thread is ended while it holds the lock.
+**Added with `nsiproxy.so`.** The library joined the list in stage L6 too, and was read at fork commit `82e6bcc`. Its state is five rows in appendix A.4. The cache of the host's interfaces and its lock are Shared: every process sees the same host. The rest belongs to the ICMP echo calls and the notifications of the driver `nsiproxy.sys`, which no process of ours runs. A request that comes from `nsi.dll` inside the process reaches only the tables, and it runs with the signals of thread control blocked, so no thread is ended while it holds the lock. Since the fork's `93b551d` the lock is counted too (section 10.1).
 
 **Added with `secur32.so`.** The library joined the list in stage L8 ([tls.md](tls.md)) and was read at fork commit `2f132fc`. Its Unix side for Apple's systems, `dlls/secur32/schannel_macosx.c`, has no writable variable at file scope: each session is an allocation of its own that the program's handle points to. The question to the host that `a13caa8` adds to `crypt32.so` has none either.
 
-**Added with stage L8's text.** `dwrite.so` joined the list ([fonts.md](fonts.md)), read in full at the fork commit `2e167d61`. Its Unix side is one file, `dlls/dwrite/freetype.c`. In the app's build, with FreeType linked statically, it has no row: it keeps nothing at file scope, each font object owns the FreeType library that it was made with, and the static FreeType has no writable symbol. A process that ends without releasing its font objects leaves them behind, about 28 KB each for Tahoma, and no other process is touched. The two pointers to the loaded library and its functions exist only in upstream's form, which loads FreeType with `dlopen` and which no build here makes.
+**Added with stage L8's text.** `dwrite.so` joined the list ([fonts.md](fonts.md)), read in full at the fork commit `2e167d61`. Its Unix side is one file, `dlls/dwrite/freetype.c`. In the app's build, with FreeType linked statically, it has no row: it keeps nothing at file scope, each font object owns the FreeType library that it was made with, and the static FreeType has no writable symbol. Until the fork's `1abf8fa`, a process that ended without releasing its font objects left them behind, about 28 KB each for Tahoma. Now its record lists them, and the reaper frees them. The two pointers to the loaded library and its functions exist only in upstream's form, which loads FreeType with `dlopen` and which no build here makes.
+
+**Added with S8.1.4.** S8.1.4 and S8.1.6 brought variables of their own, all Shared, and S8.1.4 took twelve variables out of win32u. What crypt32, secur32 and dwrite keep for one process is in its record, and the reaper frees what the process leaves of it. Appendix A.5 lists all of this.
 
 **What it leaves out.** `winemetal.so` also links DXMT's shader converter, airconv, written in C++, and LLVM 15, both statically. Their state is not listed row by row; it is one per app, Shared, once. The design assumes that it is as safe to use from threads of several processes as from several threads of one: that the converter keeps no state between two conversions, and that LLVM's global registries are filled once. One place already breaks it, between two threads of one process too: `llvm_overwrite` in DXMT's `airconv_context.cpp:67` sets a global `cl::opt` behind a once-flag that a second thread can pass before the value is set. S8.1.2 checks that place and the rest of the assumption, and also that no process's end runs `llvm_shutdown`, which would destroy LLVM's managed statics under the others. The debug channels of each Wine library (`__wine_dbch_*`, `include/wine/debug.h:505-511`) are writable globals that cache the session's `WINEDEBUG` at first use: one family per library, Shared, once, with no rows of their own. win32u's `dibdrv/` folder was not read; its two statics (`dibdrv/dc.c:589-591`, a dummy bitmap) are Shared, and writing them is harmless.
 
@@ -1873,7 +1873,7 @@ Paths of the Wine fork (`dlls/`, `server/`), of the FEX fork (`Source/`, `FEXCor
 
 ### A.5 What the check of section 3.3 added
 
-These variables had no row when the check first read the libraries, on 2026-12-22, or came later. In a table without the column **Class** all of them are Shared. The lines of the first two tables are at Wine `41e6ba52aeb663bd1a2916e8434be079a73b7674` and DXMT `391350dc208b485c922d07c8487f2ff9790e03ce`, and those of the other two at Wine `21c0de2c9e9e5d09c175bcd09ca87adb38872e88` and DXMT `28ac1bc249d25343e68b3c9be2fa1dec49d02703`, not at the revisions of section 1.
+These variables had no row when the check first read the libraries, on 2026-12-22, or came later. In a table without the column **Class** all of them are Shared. The lines of the first two tables are at Wine `41e6ba52aeb663bd1a2916e8434be079a73b7674` and DXMT `391350dc208b485c922d07c8487f2ff9790e03ce`, and those of the other two at Wine `278bcb35a5ba69c983200e87c743da0b0d4d6d6e` and DXMT `28ac1bc249d25343e68b3c9be2fa1dec49d02703`, not at the revisions of section 1.
 
 **Missed by the readers.** They were there before S8.1.2.
 
@@ -1942,10 +1942,10 @@ airconv has arrays of the last kind too, `air_msad`, `air_samplepos` and `air_te
 
 | File | Symbol | Line | Re-index | Hot | What and why |
 |---|---|---|---|---|---|
-| `unix_process.c` | program_folder, blocked_programs, helper_programs | 492-494 | once |  | The title's folder and the two lists of programs of the session's configuration (section 10.2). The session's start copies them before the first process, and nothing changes them after that |
-| `unix_process.c` | refusals | 599 | shared |  | Atomic: how many programs each rule has refused |
-| `unix_process.c` | title_class, program_class, helper_class | 1791-1793 | once |  | The three shares of the JIT pool that the session's configuration names (section 9.2) |
-| `unix_process.c` | paneport_spawn_process: `loader_name` | 1937 | once |  | The first argument of every child. Nobody changes it |
+| `unix_process.c` | program_folder, blocked_programs, helper_programs | 495-497 | once |  | The title's folder and the two lists of programs of the session's configuration (section 10.2). The session's start copies them before the first process, and nothing changes them after that |
+| `unix_process.c` | refusals | 602 | shared |  | Atomic: how many programs each rule has refused |
+| `unix_process.c` | title_class, program_class, helper_class | 1801-1803 | once |  | The three shares of the JIT pool that the session's configuration names (section 9.2) |
+| `unix_process.c` | paneport_spawn_process: `loader_name` | 1947 | once |  | The first argument of every child. Nobody changes it |
 | `virtual.c` | init_virtual_mutex: `done` | 293 | once |  | Guard of virtual_mutex, which the JIT pool needs before the first process starts |
 | `paneport.c` | interrupt_mutex | 640 | shared, lock |  | The server's thread or the reaper holds it to interrupt a thread (section 10.1). No thread of a program takes it |
 | `server.c` | server_drop_process_fds: `null_fd` | 1748 | once |  | The descriptor of `/dev/null` that takes the place of an ended process's descriptors. Only the reaper uses it |
@@ -1958,17 +1958,16 @@ airconv has arrays of the last kind too, `air_msad`, `air_samplepos` and `air_te
 | `wineios.drv/window.c` | focus_open | 61 | shared, lock |  | A process ended, and no thread has looked yet whether the focus went with it |
 | `src/winemetal/unix/cache.c` | _WMTSetMetalShaderCachePath: `once` | 250 | once |  | Guard of `placed`, which every later program reads now |
 
-**New with other stages, in the same fork.** The window of a 32-bit program ([wow64.md](wow64.md) section 2), and the libraries that section 3.1 names last.
+Builds for the harness have three more in `unix_process.c`, for the call that only tests make (section 11): `harness_mutex`, `harness_turned_back` and `harness_late_ends`. Builds for iOS have neither the call nor the three.
+
+**New in the process's record, for what other stages brought.** The window of a 32-bit program ([wow64.md](wow64.md) section 2), and what three libraries keep for one process. None of it is a variable of its own, so the list of section 3.3 does not have it.
 
 | File | Symbol | Line | Class | Re-index | Hot | What and why |
 |---|---|---|---|---|---|---|
 | `unix_private.h`, `wow64_window.c` | wow_base, wow_reservation (`struct ntdll_process`) | 206-207 | Per process | record | yes | Where the window lies, and its handle in the host's table of reservations. The window goes back when the process has ended |
 | `crypt32/unixlib.c` | root_certs, root_certs_loaded (`struct crypt32_process`) | 717-718 | Per process | record |  | What A.4 calls root_cert_list and `loaded`. The reaper frees what the process did not take |
 | `secur32/schannel_macosx.c` | mutex, sessions, credentials (`struct schannel_process`) | 78-80 | Per process | record |  | Each session is a TLS context with its keys. The reaper frees those that the process leaves |
-| `dwrite/freetype.c` | mutex, fonts (`struct dwrite_process`) | 106-107 | Per process | record |  | Each font has a FreeType library of its own, which the reaper frees with it. Where FreeType is not linked statically, `ft_handle` and the function pointers stay at file scope, and every process writes the same values there |
-| `nsiproxy.sys/ndis.c` | if_list, if_list_lock | 109-110 | Shared | shared, lock |  | The host's network interfaces, one list for the session |
-| `nsiproxy.sys/icmp_echo.c` | icmp_sequence, listen_lock, socket_list, socket_list_update_pipe, init_once, handle_table, handle_lock, next_free, next_unused | 68, 172-180 | Shared | shared, lock |  | The echo requests of the driver's process, which single-process mode does not have |
-| `nsiproxy.sys/ip.c`, `tcp.c`, `udp.c` | ipv4_multicast_addresses, ipv4_tables, ipv6_tables; tcp_tables; udp_tables | 1192, 1898, 1972; 427; 290 | Shared | once |  | Tables that nothing writes |
+| `dwrite/freetype.c` | mutex, fonts (`struct dwrite_process`) | 106-107 | Per process | record |  | Each font has a FreeType library of its own, which the reaper frees with it |
 
 **Gone since the readers' tables.** These rows of A.3 name variables that `win32u.so` does not have any more. In S8.1.4 all but the last moved into the process's record (`struct win32u_process`), so that a thread that stops under one of the locks stops no other process:
 

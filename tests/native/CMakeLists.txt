@@ -255,7 +255,8 @@ add_dependencies(test_session fake_wine_fork)
 paneport_native_test(test_processes CASES
     child_has_a_handle_and_a_parent events_carry_the_role child_that_never_starts
     needless_reports_change_nothing
-    state_of_a_child_asks_the_fork terminate_reaches_a_child full_table_refuses
+    state_of_a_child_asks_the_fork terminate_reaches_a_child terminate_meets_an_end
+    terminate_asks_again terminate_gives_up full_table_refuses
     launched_program_stays_known
     launcher_waits_for_a_starting_child launcher_waits_for_a_failing_child
     launcher_ends_before_its_child first_child_after_the_launchers_end stop_ends_every_process

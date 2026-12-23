@@ -148,6 +148,11 @@ int fake_fork_start_process(uint64_t process);
 int fake_fork_end_process(uint64_t process, uint32_t exit_code);
 int fake_fork_leave_process(uint64_t process);
 
+// In the modes of a launcher: has the next calls of process_terminate, as many as calls says,
+// answer that the runtime does not know the process, and returns 1. With ended, the process of the
+// first of them ends by itself before that, with the exit code FAKE_FORK_OWN_EXIT_CODE.
+int fake_fork_refuse_ends(uint32_t calls, int ended);
+
 // In the modes of a launcher: waits up to a minute until the launched process has reported its end;
 // 1 when it has, else 0.
 int fake_fork_launched_ended(void);

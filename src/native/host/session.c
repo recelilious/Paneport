@@ -149,6 +149,10 @@ enum {
 #define PP_LAUNCH_WAIT_SECONDS 120
 #define PP_STOP_WAIT_SECONDS 30
 
+// How often pp_process_terminate asks for the end of a process that the runtime does not know, with
+// a pause of 1 ms between two calls.
+#define PP_TERMINATE_TRIES 100U
+
 // A thread that the host created for the fork.
 typedef struct session_thread_t {
     pthread_t thread;
@@ -690,8 +694,7 @@ static bool dispatcher_kept(int32_t *replaced) {
 
 // Ends a process whose start failed the check after pp_process_launch had stopped waiting for
 // it, so that no launch fails for it: the error names the signal, and the process ends with exit
-// code 1. The runtime's terminate only posts a request to its server's thread, which then ends
-// the process. Called without the mutex.
+// code 1. Called without the mutex, because the runtime's terminate may wait for a lock of its own.
 static void end_unawaited_process(uint64_t process, int32_t replaced,
                                   wine_paneport_process_terminate_t terminate) {
     (void)pp_log(PP_LOG_ERROR,
@@ -2247,6 +2250,36 @@ PP_EXPORT pp_status_t pp_process_get_state(uint64_t process, pp_process_state_t 
     return PP_OK;
 }
 
+// Whether the host's record says that a process has ended. One that is gone belonged to a process
+// that ended too.
+static bool has_ended(uint64_t process) {
+    pp_process_record_t record;
+    (void)pthread_mutex_lock(&s_session.mutex);
+    const bool known = read_record(process, &record);
+    (void)pthread_mutex_unlock(&s_session.mutex);
+    if (!known) {
+        return true;
+    }
+    return record.state == PP_PROCESS_EXITED;
+}
+
+// Asks the runtime to end a process, and for a moment again while the runtime does not know it:
+// the host makes a process's record before the runtime has the handle. Called without the mutex,
+// because the runtime's terminate may wait for a lock of its own.
+static int32_t ask_for_end(wine_paneport_process_terminate_t terminate, uint64_t process,
+                           uint32_t exit_code) {
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 1000000L};
+    int32_t status = terminate(process, exit_code);
+    for (uint32_t tries = 1U; tries < PP_TERMINATE_TRIES; tries++) {
+        if (status != PP_WINE_E_INVALID_ARGUMENT || has_ended(process)) {
+            break;
+        }
+        (void)nanosleep(&pause, NULL);
+        status = terminate(process, exit_code);
+    }
+    return status;
+}
+
 PP_EXPORT pp_status_t pp_process_terminate(uint64_t process, uint32_t exit_code) {
     pp_error_clear();
     pp_process_record_t record;
@@ -2260,8 +2293,9 @@ PP_EXPORT pp_status_t pp_process_terminate(uint64_t process, uint32_t exit_code)
     if (record.state == PP_PROCESS_EXITED || terminate == NULL) {
         return PP_OK;
     }
-    const int32_t status = terminate(process, exit_code);
-    if (status != PP_WINE_OK) {
+    const int32_t status = ask_for_end(terminate, process, exit_code);
+    // The runtime also refuses a process that has ended since the look at its record above.
+    if (status != PP_WINE_OK && !has_ended(process)) {
         return pp_error_set(PP_E_SYSTEM, "The Wine runtime refused to terminate the process (%d).",
                             status);
     }

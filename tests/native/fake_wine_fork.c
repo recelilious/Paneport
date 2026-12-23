@@ -194,6 +194,10 @@ static struct {
     // launch said of its own.
     char policy[2048];
     uint32_t launch_kind;
+    // How many calls of process_terminate the fake still answers as fake_fork_refuse_ends has it,
+    // and whether the process of the next one ends by itself first.
+    uint32_t refused_ends;
+    bool ends_first;
 } s_fake = {
     .mutex = PTHREAD_MUTEX_INITIALIZER,
     .changed = PTHREAD_COND_INITIALIZER,
@@ -708,9 +712,29 @@ FAKE_EXPORT int32_t __wine_paneport_process_launch(const struct wine_paneport_la
     return PP_WINE_OK;
 }
 
+// Whether the fake answers a call of process_terminate as if it did not know the process.
+static bool refuses_end(uint64_t process) {
+    bool ends = false;
+    (void)pthread_mutex_lock(&s_fake.mutex);
+    const bool refuses = s_fake.refused_ends > 0U;
+    if (refuses) {
+        ends = s_fake.ends_first;
+        s_fake.refused_ends--;
+        s_fake.ends_first = false;
+    }
+    (void)pthread_mutex_unlock(&s_fake.mutex);
+    if (ends) {
+        (void)end_process(process, FAKE_FORK_OWN_EXIT_CODE);
+    }
+    return refuses;
+}
+
 // Terminates the running process; a process that ended is no longer the server's to terminate.
 FAKE_EXPORT int32_t __wine_paneport_process_terminate(uint64_t process, uint32_t exit_code) {
     int32_t status = PP_WINE_E_INVALID_ARGUMENT;
+    if (refuses_end(process)) {
+        return status;
+    }
     (void)pthread_mutex_lock(&s_fake.mutex);
     if (process == s_fake.process && s_fake.process_running) {
         s_fake.terminate = true;
@@ -1000,6 +1024,14 @@ FAKE_EXPORT int fake_fork_end_process(uint64_t process, uint32_t exit_code) {
     // A report that the fork never makes.
     s_fake.bridge->process_exited(process, exit_code);
     return 0;
+}
+
+FAKE_EXPORT int fake_fork_refuse_ends(uint32_t calls, int ended) {
+    (void)pthread_mutex_lock(&s_fake.mutex);
+    s_fake.refused_ends = calls;
+    s_fake.ends_first = ended != 0;
+    (void)pthread_mutex_unlock(&s_fake.mutex);
+    return 1;
 }
 
 FAKE_EXPORT int fake_fork_leave_process(uint64_t process) {

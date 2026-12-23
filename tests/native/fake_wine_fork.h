@@ -22,6 +22,10 @@
 #define FAKE_FORK_STOPPED_EXIT_CODE 9U
 #define FAKE_FORK_SIGN_OFF_EXIT_CODE 11U
 
+// The exit code of a process that ends by itself just before process_terminate answers, as
+// fake_fork_refuse_ends has it.
+#define FAKE_FORK_OWN_EXIT_CODE 13U
+
 // The exit code that the query reports in the mode query_exited, which the bridge never reports.
 #define FAKE_FORK_QUERY_EXIT_CODE 42U
 

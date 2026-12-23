@@ -1,0 +1,1 @@
+{"program": "speed.exe", "environment": {"FEX_HOSTFEATURES": "disablecrypto,disableatomics,disablelrcpc,disablelrcpc2,disableflagm,disableflagm2"}, "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "speed.txt"}

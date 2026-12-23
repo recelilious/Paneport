@@ -10,6 +10,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include "instruction_check.h"
+
 // The registers that CPUID returns, in the order EAX, EBX, ECX, EDX.
 struct cpuid_result {
     uint32_t eax;
@@ -212,6 +214,30 @@ bool pp_cpu_compare_with_windows(struct pp_test_run *run, const char *area) {
         pp_test_line(run, "%s: IsProcessorFeaturePresent agrees on sse, sse2 and sse3", area);
     }
     return passed;
+}
+
+bool pp_cpu_check_instructions(struct pp_test_run *run, const char *area) {
+    static const struct {
+        const char *name;
+        bool (*works)(void);
+    } k_checks[] = {
+        {"sse4.2", pp_instruction_crc32_works},
+        {"aes", pp_instruction_aes_works},
+        {"pclmulqdq", pp_instruction_pclmulqdq_works},
+        {"sha", pp_instruction_sha_works},
+    };
+    struct cpu_view view = read_cpu();
+    unsigned failures = run->failures;
+    for (size_t index = 0; index < sizeof k_checks / sizeof k_checks[0]; index++) {
+        const char *result = "not reported";
+        if (has_named_feature(&view, k_checks[index].name)) {
+            bool works = pp_test_check(run, k_checks[index].works(), k_checks[index].name);
+            result = pp_test_verdict(works);
+        }
+        pp_test_line(run, "%s: the instructions of %s compute what they should: %s", area,
+                     k_checks[index].name, result);
+    }
+    return run->failures == failures;
 }
 
 bool pp_cpu_check_large_pages(struct pp_test_run *run, const char *area) {

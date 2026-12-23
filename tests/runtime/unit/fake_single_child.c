@@ -10,9 +10,11 @@
 // fork's line that says so into its error output, for every case but "jit_not_ready", whose
 // session never reaches the fork. A second argument changes that: with "lock" the program is one
 // whose system call leaves a lock held, which the fake then reports as the fork does, and with
-// "unchecked" the fork ignored the variable and says nothing. For a case with a second process the
-// fake checks what the parent prepares for one: its program beside the case's, and the folder that
-// holds its expected output. The fake writes its result as the real child does (run_result.h),
+// "unchecked" the fork ignored the variable and says nothing. The program of a refused launch
+// prints no line, but with "line" as its second argument. The fake checks that the parent put the
+// program into the prefix, under the name that it is started by and no other, and, for a case with
+// a second process, what the parent prepares for one: its program beside the case's, and the folder
+// that holds its expected output. The fake writes its result as the real child does (run_result.h),
 // with no refused call, and exits with 0, or with 1 when the result names a failure.
 
 #include <errno.h>
@@ -94,23 +96,51 @@ static void check_locks(const pp_case_t *test, pp_run_result_t *result) {
 
 // Does what the real child does for a program, as far as the parent can see it.
 static void run_program(const pp_case_t *test, pp_run_result_t *result) {
-    write_text(STDOUT_FILENO, PP_FAKE_CHILD_LINE, result);
+    if (!test->launch_refused || has_second_argument(test, "line")) {
+        write_text(STDOUT_FILENO, PP_FAKE_CHILD_LINE, result);
+    }
     if ((test->argument_count != 1U && !has_second_argument(test, "lock") &&
-         !has_second_argument(test, "unchecked")) ||
+         !has_second_argument(test, "unchecked") && !has_second_argument(test, "line")) ||
         !read_exit_code(test->arguments[0], &result->exit_code)) {
-        pp_run_result_add_failure(result, "the fake child needs the exit code as its argument, "
-                                          "alone, with \"lock\" or with \"unchecked\"");
+        pp_run_result_add_failure(result,
+                                  "the fake child needs the exit code as its argument, alone or "
+                                  "with \"lock\", \"unchecked\" or \"line\"");
         return;
     }
     result->has_exit_code = true;
 }
 
-// Checks that a file is there which the parent prepares for the second process of a case.
-static void expect_file(const char *folder, const char *name, pp_run_result_t *result) {
+// Whether the folder has a file of the name.
+static bool has_file(const char *folder, const char *name) {
     char path[PATH_MAX];
     const int length = snprintf(path, sizeof path, "%s/%s", folder, name);
-    if (length <= 0 || (size_t)length >= sizeof path || access(path, R_OK) != 0) {
+    if (length <= 0 || (size_t)length >= sizeof path) {
+        return false;
+    }
+    return access(path, R_OK) == 0;
+}
+
+// Checks that a file is there which the parent prepares for a case.
+static void expect_file(const char *folder, const char *name, pp_run_result_t *result) {
+    if (!has_file(folder, name)) {
         pp_run_result_add_failure(result, "the fake child does not find %s", name);
+    }
+}
+
+// The folder of the run's prefix that the parent puts the programs into.
+static void find_programs(const pp_single_child_t *paths, char *folder, size_t size) {
+    (void)snprintf(folder, size, "%s/drive_c/paneport-tests", paths->prefix);
+}
+
+// Checks that the case's program lies in the prefix under the name that it is started by alone.
+static void check_program(const pp_single_child_t *paths, const pp_case_t *test,
+                          pp_run_result_t *result) {
+    char folder[PATH_MAX];
+    find_programs(paths, folder, sizeof folder);
+    expect_file(folder, pp_case_launch_name(test), result);
+    if (test->launch_as != NULL && has_file(folder, test->program)) {
+        pp_run_result_add_failure(result, "the parent put %s into the prefix beside %s",
+                                  test->program, test->launch_as);
     }
 }
 
@@ -130,7 +160,7 @@ static void check_second_process(const pp_single_child_t *paths, const pp_case_t
     }
     expect_file(paths->expected, test->second_process.expected, result);
     char folder[PATH_MAX];
-    (void)snprintf(folder, sizeof folder, "%s/drive_c/paneport-tests", paths->prefix);
+    find_programs(paths, folder, sizeof folder);
     expect_file(folder,
                 test->second_process.program == NULL ? test->program : test->second_process.program,
                 result);
@@ -144,6 +174,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
     if (pp_case_read(paths->case_path, &test, error, sizeof error)) {
         check_locks(&test, &result);
         if (test.kind == PP_CASE_PROGRAM) {
+            check_program(paths, &test, &result);
             run_program(&test, &result);
         }
         check_second_process(paths, &test, &result);

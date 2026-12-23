@@ -101,6 +101,19 @@ static bool check_parent(const judge_t *judge, size_t index, const char *name) {
     return true;
 }
 
+// Checks what the event at index says that its process is to the session: the harness launches the
+// title's program, which starts others and helpers, and no Dock host. name is the event's, for the
+// reason.
+static bool check_role(const judge_t *judge, size_t index, const char *name) {
+    const pp_event_t *event = &judge->log->events[index];
+    if (event->role == PP_PROGRAM_TITLE ||
+        (event->role == PP_PROGRAM_HELPER && event->handle != judge->program)) {
+        return true;
+    }
+    return refuse(judge, "the %s event of process %llu names the role %u", name,
+                  (unsigned long long)event->handle, (unsigned)event->role);
+}
+
 static bool check_started(const judge_t *judge, size_t index) {
     const uint64_t process = judge->log->events[index].handle;
     if (came_before(judge, index, PP_EVENT_PROCESS_STARTED, process)) {
@@ -109,7 +122,25 @@ static bool check_started(const judge_t *judge, size_t index) {
     if (came_before(judge, index, PP_EVENT_PROCESS_EXITED, process)) {
         return refuse(judge, "process %llu started after its end", (unsigned long long)process);
     }
-    return check_parent(judge, index, "process-started");
+    if (!check_parent(judge, index, "process-started")) {
+        return false;
+    }
+    return check_role(judge, index, "process-started");
+}
+
+// Checks the event of a process's end against that of its start.
+static bool check_same_process(const judge_t *judge, const pp_event_t *start,
+                               const pp_event_t *end) {
+    const unsigned long long process = (unsigned long long)end->handle;
+    if (start->parent != end->parent) {
+        return refuse(judge, "process %llu names the parent %llu at its start and %llu at its end",
+                      process, (unsigned long long)start->parent, (unsigned long long)end->parent);
+    }
+    if (start->role != end->role) {
+        return refuse(judge, "process %llu names the role %u at its start and %u at its end",
+                      process, (unsigned)start->role, (unsigned)end->role);
+    }
+    return true;
 }
 
 static bool check_ended(const judge_t *judge, size_t index) {
@@ -118,13 +149,13 @@ static bool check_ended(const judge_t *judge, size_t index) {
         return refuse(judge, "process %llu ended twice", (unsigned long long)event->handle);
     }
     const size_t start = find_index(judge->log, index, PP_EVENT_PROCESS_STARTED, event->handle);
-    if (start < index && judge->log->events[start].parent != event->parent) {
-        return refuse(judge, "process %llu names the parent %llu at its start and %llu at its end",
-                      (unsigned long long)event->handle,
-                      (unsigned long long)judge->log->events[start].parent,
-                      (unsigned long long)event->parent);
+    if (start < index && !check_same_process(judge, &judge->log->events[start], event)) {
+        return false;
     }
-    return check_parent(judge, index, "process-exited");
+    if (!check_parent(judge, index, "process-exited")) {
+        return false;
+    }
+    return check_role(judge, index, "process-exited");
 }
 
 // Checks the session-ended event at index against every other event of the run.
@@ -154,16 +185,40 @@ static bool check_session_end(const judge_t *judge, size_t index) {
     return true;
 }
 
-// How many processes besides the launched program have an event of the kind.
-static unsigned count_children(const judge_t *judge, uint32_t kind) {
+// How many processes besides the launched program have an event of the kind, with the role.
+static unsigned count_children(const judge_t *judge, uint32_t kind, uint32_t role) {
     unsigned count = 0U;
     for (size_t index = 0U; index < judge->log->count; index++) {
         const pp_event_t *event = &judge->log->events[index];
-        if (event->kind == kind && event->handle != judge->program) {
+        if (event->kind == kind && event->role == role && event->handle != judge->program) {
             count++;
         }
     }
     return count;
+}
+
+// Checks how many children the run had, and how many of them were helpers, against what the case
+// expects.
+static bool check_counts(const judge_t *judge, const pp_case_children_t *expected) {
+    const unsigned helpers =
+        count_children(judge, PP_EVENT_PROCESS_EXITED, (uint32_t)PP_PROGRAM_HELPER);
+    const unsigned ended =
+        helpers + count_children(judge, PP_EVENT_PROCESS_EXITED, (uint32_t)PP_PROGRAM_TITLE);
+    const unsigned started =
+        count_children(judge, PP_EVENT_PROCESS_STARTED, (uint32_t)PP_PROGRAM_HELPER) +
+        count_children(judge, PP_EVENT_PROCESS_STARTED, (uint32_t)PP_PROGRAM_TITLE);
+    if (ended != expected->ended) {
+        return refuse(judge, "%u children ended, and the case expects %u", ended, expected->ended);
+    }
+    if (expected->has_started && started != expected->started) {
+        return refuse(judge, "%u children reported their start, and the case expects %u", started,
+                      expected->started);
+    }
+    if (helpers != expected->helpers) {
+        return refuse(judge, "%u children were helpers, and the case expects %u", helpers,
+                      expected->helpers);
+    }
+    return true;
 }
 
 // Checks that a child ended, and that a line of the program's output arrived, after the program's
@@ -187,8 +242,8 @@ static bool check_outlived(const judge_t *judge) {
     return true;
 }
 
-bool pp_event_log_judge(const pp_event_log_t *log, uint64_t program,
-                        const pp_case_children_t *expected, char *reason, size_t reason_size) {
+bool pp_event_log_judge(const pp_event_log_t *log, uint64_t program, const pp_case_t *test,
+                        char *reason, size_t reason_size) {
     const judge_t judge = {log, program, reason, reason_size};
     if (log->lost) {
         return refuse(&judge, "more than %zu events arrived", log->room);
@@ -207,16 +262,14 @@ bool pp_event_log_judge(const pp_event_log_t *log, uint64_t program,
             return false;
         }
     }
-    const unsigned started = count_children(&judge, PP_EVENT_PROCESS_STARTED);
-    const unsigned ended = count_children(&judge, PP_EVENT_PROCESS_EXITED);
-    if (ended != expected->ended) {
-        return refuse(&judge, "%u children ended, and the case expects %u", ended, expected->ended);
+    if (!check_counts(&judge, &test->children)) {
+        return false;
     }
-    if (expected->has_started && started != expected->started) {
-        return refuse(&judge, "%u children reported their start, and the case expects %u", started,
-                      expected->started);
+    if (test->launch_refused &&
+        came_before(&judge, log->count, PP_EVENT_PROCESS_STARTED, program)) {
+        return refuse(&judge, "the launched program started, although its launch was refused");
     }
-    if (expected->outlives_program) {
+    if (test->children.outlives_program) {
         return check_outlived(&judge);
     }
     return true;

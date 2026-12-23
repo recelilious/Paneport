@@ -408,7 +408,8 @@ PP_EXPORT pp_status_t pp_session_stop(void);
  *         unknown kind, or a reserved member that is not 0. With *process set: PP_E_SYSTEM or
  *         PP_E_OUT_OF_MEMORY when the host cannot set up the capture of the output, and, when the
  *         runtime refuses the launch, its own negative status, a PP_WINE_E_ code of
- *         paneport/wine_bridge.h such as PP_E_OUT_OF_MEMORY or PP_E_IO, or PP_E_SYSTEM for any
+ *         paneport/wine_bridge.h such as PP_E_OUT_OF_MEMORY or PP_E_IO, with PP_E_UNSUPPORTED for
+ *         a program that no session runs, Steam's client (C-0007 section 6), or PP_E_SYSTEM for any
  *         other answer; the process then counts as ended with exit code 1, also when the runtime
  *         reported an end of the process with a code of its own during the refused launch, since
  *         the host holds the process-exited event while the runtime's launch runs. PP_E_SYSTEM when

@@ -17,7 +17,8 @@
 // that a machine was slow. Time is read from QueryPerformanceCounter, whose ticks all processes
 // share, and not from the tick count, which Wine reads from data that the wineserver writes and
 // which can come late on a loaded machine. What was measured appears only in the lines of a
-// failure, so that a passing run prints the same lines every time.
+// failure and in those that start with "info: ", so that a passing run prints the same other lines
+// every time.
 //
 // A loaded machine can also stall a single call for longer than any call should take. So one slow
 // call fails nothing, and more than PP_CHILD_SLOW_CALLS do: a call that waits for what an ended

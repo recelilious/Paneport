@@ -9,8 +9,8 @@
 // In single-process mode a process is gone only when its last thread has left Wine's Unix side,
 // which is later than the end that its parent sees. The harness's call of the Wine fork
 // (thread_places.h) counts what is left, and a parent looks at the counts before it starts a child
-// and after its end. Outside of that mode there is nothing to count, and the checks of the counts
-// pass.
+// and after its end. In multi mode the call counts nothing, which fails the first check of the
+// counts.
 
 #ifndef PP_END_CASES_H
 #define PP_END_CASES_H
@@ -46,7 +46,7 @@ bool pp_work_goes_on(struct pp_test_run *run);
 
 // ---- what is left after an end ----
 
-// Reads the counts, and checks that this Wine has the harness's call.
+// Reads the counts, and checks that this Wine has the harness's call and counts.
 bool pp_end_counts(struct pp_test_run *run, struct pp_harness_call *counts);
 
 // Waits until every process that has ended is gone, within PP_CHILD_END_BOUND_MS, and reads the

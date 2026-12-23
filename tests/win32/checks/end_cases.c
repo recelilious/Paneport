@@ -147,8 +147,11 @@ bool pp_work_goes_on(struct pp_test_run *run) {
 // ---- what is left after an end ----
 
 bool pp_end_counts(struct pp_test_run *run, struct pp_harness_call *counts) {
-    return pp_test_check(run, pp_harness_count(counts, false),
-                         "this Wine has the call for the harness");
+    // This thread is one of those that it counts.
+    return (pp_test_check(run, pp_harness_count(counts, false),
+                          "this Wine has the call for the harness") &&
+            pp_test_check(run, counts->threads != 0U,
+                          "the call counts the threads, as it does in single-process mode")) != 0;
 }
 
 bool pp_end_wait(struct pp_test_run *run, struct pp_harness_call *counts) {
@@ -178,9 +181,6 @@ bool pp_end_check(struct pp_test_run *run, const struct pp_harness_call *before,
     struct pp_harness_call now;
     if (!pp_end_wait(run, &now)) {
         return false;
-    }
-    if (now.threads == 0U) {
-        return true;
     }
     const bool turned = check_count(run, "the callbacks under the lock are turned back",
                                     now.turned_back - before->turned_back, change->turned_back);

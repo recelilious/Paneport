@@ -1,2 +1,4 @@
+~ info: [0-9]+ of 100 children ended before they were ready
+~ info: [0-9]+ descriptors and [0-9]+ KiB after 16 children, [0-9]+ and [0-9]+ KiB after 100
 = proc_states: nothing was left of any child
 = result: pass

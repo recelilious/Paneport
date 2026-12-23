@@ -5,7 +5,8 @@
 // process ends, because it works in Wine's Unix side where nothing can take it out (S8.1.4,
 // docs/design/pseudo-processes.md section 11). The call that works there for as long as it is told
 // is made for the harness (checks/thread_places.h), and only the harness's builds of Paneport's
-// Wine fork have it, so the program fails on Windows and as a build for i686.
+// Wine fork have it. It also counts what an end has left, but not in multi mode. So the program
+// fails on Windows, in multi mode and as a build for i686.
 //
 // The first argument is a role, which the case of that name runs. A parent role starts children by
 // running its own path with a child role. Children print nothing, every wait is bounded, and every
@@ -21,8 +22,7 @@
 //                           which the loader's shutdown must wait for; and one with a thread in a
 //                           call that goes on, which must end after 2 seconds without the shutdown.
 //   output_exit             Ends while a thread of its own is in a call that lasts longer than the
-//   case
-//                           may take. The harness must see the end of its output nevertheless.
+//                           case may take. The harness must see the end of its output nevertheless.
 //   session_end_stragglers  Starts a child with a thread in such a call, says that the session can
 //                           stop, and goes on until the harness stops it.
 
@@ -148,7 +148,7 @@ static bool wait_for_log(struct pp_test_run *run, const struct pp_harness_call *
     const LONGLONG end = pp_ticks_now() + pp_ticks_of_ms(PP_CHILD_END_BOUND_MS);
     struct pp_harness_call now;
     while (pp_end_counts(run, &now)) {
-        if (now.threads == 0U || now.late_ends != before->late_ends) {
+        if (now.late_ends != before->late_ends) {
             return true;
         }
         if (pp_ticks_now() >= end) {
@@ -318,9 +318,8 @@ static bool self_exit(struct pp_test_run *run, size_t row) {
     if (!pp_end_counts(run, &before) || !pp_child_start_row(run, &child, "self-exit-child", row)) {
         return false;
     }
-    // Only single-process mode waits for the threads.
-    const bool good = (pp_child_ends_with(run, &child, EXIT_CODE) &&
-                       (before.threads == 0U || check_way_out(run, way, child.page))) != 0;
+    const bool good =
+        (pp_child_ends_with(run, &child, EXIT_CODE) && check_way_out(run, way, child.page)) != 0;
     // At once, before the log gets a line for this end too.
     let_go(child.page);
     const bool clean = (good && pp_end_check(run, &before, &way->change) &&

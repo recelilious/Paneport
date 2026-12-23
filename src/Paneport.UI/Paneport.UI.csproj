@@ -31,4 +31,11 @@ SPDX-License-Identifier: MIT
   <ItemGroup>
     <ProjectReference Include="..\Paneport.Core\Paneport.Core.csproj" />
   </ItemGroup>
+
+  <!--
+  The tests see the internals, and use them only where no public path reaches what they check.
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Paneport.UI.Tests" />
+  </ItemGroup>
 </Project>

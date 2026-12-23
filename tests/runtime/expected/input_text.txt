@@ -1,0 +1,390 @@
+= input: ready
+= input: key down vk=20 scan=039
+= input: char 0020
+= input: key up vk=20 scan=039
+= input: key down vk=10 scan=02a
+= input: key down vk=31 scan=002
+= input: char 0021
+= input: key up vk=31 scan=002
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=de scan=028
+= input: char 0022
+= input: key up vk=de scan=028
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=33 scan=004
+= input: char 0023
+= input: key up vk=33 scan=004
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=34 scan=005
+= input: char 0024
+= input: key up vk=34 scan=005
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=35 scan=006
+= input: char 0025
+= input: key up vk=35 scan=006
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=37 scan=008
+= input: char 0026
+= input: key up vk=37 scan=008
+= input: key up vk=10 scan=02a
+= input: key down vk=de scan=028
+= input: char 0027
+= input: key up vk=de scan=028
+= input: key down vk=10 scan=02a
+= input: key down vk=39 scan=00a
+= input: char 0028
+= input: key up vk=39 scan=00a
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=30 scan=00b
+= input: char 0029
+= input: key up vk=30 scan=00b
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=38 scan=009
+= input: char 002a
+= input: key up vk=38 scan=009
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=bb scan=00d
+= input: char 002b
+= input: key up vk=bb scan=00d
+= input: key up vk=10 scan=02a
+= input: key down vk=bc scan=033
+= input: char 002c
+= input: key up vk=bc scan=033
+= input: key down vk=bd scan=00c
+= input: char 002d
+= input: key up vk=bd scan=00c
+= input: key down vk=be scan=034
+= input: char 002e
+= input: key up vk=be scan=034
+= input: key down vk=bf scan=035
+= input: char 002f
+= input: key up vk=bf scan=035
+= input: key down vk=30 scan=00b
+= input: char 0030
+= input: key up vk=30 scan=00b
+= input: key down vk=31 scan=002
+= input: char 0031
+= input: key up vk=31 scan=002
+= input: key down vk=32 scan=003
+= input: char 0032
+= input: key up vk=32 scan=003
+= input: key down vk=33 scan=004
+= input: char 0033
+= input: key up vk=33 scan=004
+= input: key down vk=34 scan=005
+= input: char 0034
+= input: key up vk=34 scan=005
+= input: key down vk=35 scan=006
+= input: char 0035
+= input: key up vk=35 scan=006
+= input: key down vk=36 scan=007
+= input: char 0036
+= input: key up vk=36 scan=007
+= input: key down vk=37 scan=008
+= input: char 0037
+= input: key up vk=37 scan=008
+= input: key down vk=38 scan=009
+= input: char 0038
+= input: key up vk=38 scan=009
+= input: key down vk=39 scan=00a
+= input: char 0039
+= input: key up vk=39 scan=00a
+= input: key down vk=10 scan=02a
+= input: key down vk=ba scan=027
+= input: char 003a
+= input: key up vk=ba scan=027
+= input: key up vk=10 scan=02a
+= input: key down vk=ba scan=027
+= input: char 003b
+= input: key up vk=ba scan=027
+= input: key down vk=10 scan=02a
+= input: key down vk=bc scan=033
+= input: char 003c
+= input: key up vk=bc scan=033
+= input: key up vk=10 scan=02a
+= input: key down vk=bb scan=00d
+= input: char 003d
+= input: key up vk=bb scan=00d
+= input: key down vk=10 scan=02a
+= input: key down vk=be scan=034
+= input: char 003e
+= input: key up vk=be scan=034
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=bf scan=035
+= input: char 003f
+= input: key up vk=bf scan=035
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=32 scan=003
+= input: char 0040
+= input: key up vk=32 scan=003
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=41 scan=01e
+= input: char 0041
+= input: key up vk=41 scan=01e
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=42 scan=030
+= input: char 0042
+= input: key up vk=42 scan=030
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=43 scan=02e
+= input: char 0043
+= input: key up vk=43 scan=02e
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=44 scan=020
+= input: char 0044
+= input: key up vk=44 scan=020
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=45 scan=012
+= input: char 0045
+= input: key up vk=45 scan=012
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=46 scan=021
+= input: char 0046
+= input: key up vk=46 scan=021
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=47 scan=022
+= input: char 0047
+= input: key up vk=47 scan=022
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=48 scan=023
+= input: char 0048
+= input: key up vk=48 scan=023
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=49 scan=017
+= input: char 0049
+= input: key up vk=49 scan=017
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=4a scan=024
+= input: char 004a
+= input: key up vk=4a scan=024
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=4b scan=025
+= input: char 004b
+= input: key up vk=4b scan=025
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=4c scan=026
+= input: char 004c
+= input: key up vk=4c scan=026
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=4d scan=032
+= input: char 004d
+= input: key up vk=4d scan=032
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=4e scan=031
+= input: char 004e
+= input: key up vk=4e scan=031
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=4f scan=018
+= input: char 004f
+= input: key up vk=4f scan=018
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=50 scan=019
+= input: char 0050
+= input: key up vk=50 scan=019
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=51 scan=010
+= input: char 0051
+= input: key up vk=51 scan=010
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=52 scan=013
+= input: char 0052
+= input: key up vk=52 scan=013
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=53 scan=01f
+= input: char 0053
+= input: key up vk=53 scan=01f
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=54 scan=014
+= input: char 0054
+= input: key up vk=54 scan=014
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=55 scan=016
+= input: char 0055
+= input: key up vk=55 scan=016
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=56 scan=02f
+= input: char 0056
+= input: key up vk=56 scan=02f
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=57 scan=011
+= input: char 0057
+= input: key up vk=57 scan=011
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=58 scan=02d
+= input: char 0058
+= input: key up vk=58 scan=02d
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=59 scan=015
+= input: char 0059
+= input: key up vk=59 scan=015
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=5a scan=02c
+= input: char 005a
+= input: key up vk=5a scan=02c
+= input: key up vk=10 scan=02a
+= input: key down vk=db scan=01a
+= input: char 005b
+= input: key up vk=db scan=01a
+= input: key down vk=dc scan=02b
+= input: char 005c
+= input: key up vk=dc scan=02b
+= input: key down vk=dd scan=01b
+= input: char 005d
+= input: key up vk=dd scan=01b
+= input: key down vk=10 scan=02a
+= input: key down vk=36 scan=007
+= input: char 005e
+= input: key up vk=36 scan=007
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=bd scan=00c
+= input: char 005f
+= input: key up vk=bd scan=00c
+= input: key up vk=10 scan=02a
+= input: key down vk=c0 scan=029
+= input: char 0060
+= input: key up vk=c0 scan=029
+= input: key down vk=41 scan=01e
+= input: char 0061
+= input: key up vk=41 scan=01e
+= input: key down vk=42 scan=030
+= input: char 0062
+= input: key up vk=42 scan=030
+= input: key down vk=43 scan=02e
+= input: char 0063
+= input: key up vk=43 scan=02e
+= input: key down vk=44 scan=020
+= input: char 0064
+= input: key up vk=44 scan=020
+= input: key down vk=45 scan=012
+= input: char 0065
+= input: key up vk=45 scan=012
+= input: key down vk=46 scan=021
+= input: char 0066
+= input: key up vk=46 scan=021
+= input: key down vk=47 scan=022
+= input: char 0067
+= input: key up vk=47 scan=022
+= input: key down vk=48 scan=023
+= input: char 0068
+= input: key up vk=48 scan=023
+= input: key down vk=49 scan=017
+= input: char 0069
+= input: key up vk=49 scan=017
+= input: key down vk=4a scan=024
+= input: char 006a
+= input: key up vk=4a scan=024
+= input: key down vk=4b scan=025
+= input: char 006b
+= input: key up vk=4b scan=025
+= input: key down vk=4c scan=026
+= input: char 006c
+= input: key up vk=4c scan=026
+= input: key down vk=4d scan=032
+= input: char 006d
+= input: key up vk=4d scan=032
+= input: key down vk=4e scan=031
+= input: char 006e
+= input: key up vk=4e scan=031
+= input: key down vk=4f scan=018
+= input: char 006f
+= input: key up vk=4f scan=018
+= input: key down vk=50 scan=019
+= input: char 0070
+= input: key up vk=50 scan=019
+= input: key down vk=51 scan=010
+= input: char 0071
+= input: key up vk=51 scan=010
+= input: key down vk=52 scan=013
+= input: char 0072
+= input: key up vk=52 scan=013
+= input: key down vk=53 scan=01f
+= input: char 0073
+= input: key up vk=53 scan=01f
+= input: key down vk=54 scan=014
+= input: char 0074
+= input: key up vk=54 scan=014
+= input: key down vk=55 scan=016
+= input: char 0075
+= input: key up vk=55 scan=016
+= input: key down vk=56 scan=02f
+= input: char 0076
+= input: key up vk=56 scan=02f
+= input: key down vk=57 scan=011
+= input: char 0077
+= input: key up vk=57 scan=011
+= input: key down vk=58 scan=02d
+= input: char 0078
+= input: key up vk=58 scan=02d
+= input: key down vk=59 scan=015
+= input: char 0079
+= input: key up vk=59 scan=015
+= input: key down vk=5a scan=02c
+= input: char 007a
+= input: key up vk=5a scan=02c
+= input: key down vk=10 scan=02a
+= input: key down vk=db scan=01a
+= input: char 007b
+= input: key up vk=db scan=01a
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=dc scan=02b
+= input: char 007c
+= input: key up vk=dc scan=02b
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=dd scan=01b
+= input: char 007d
+= input: key up vk=dd scan=01b
+= input: key up vk=10 scan=02a
+= input: key down vk=10 scan=02a
+= input: key down vk=c0 scan=029
+= input: char 007e
+= input: key up vk=c0 scan=029
+= input: key up vk=10 scan=02a
+= input: key down vk=09 scan=00f
+= input: char 0009
+= input: key up vk=09 scan=00f
+= input: key down vk=08 scan=00e
+= input: char 0008
+= input: key up vk=08 scan=00e
+= input: key down vk=0d scan=01c
+= input: char 000d
+= input: key up vk=0d scan=01c
+= result: pass

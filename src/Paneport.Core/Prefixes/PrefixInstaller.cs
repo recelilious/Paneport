@@ -18,8 +18,10 @@ namespace Paneport.Core.Prefixes;
 /// </remarks>
 public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
 {
+    // In front of the name of a prefix whose first install is not finished.
+    internal const string StagingPrefix = ".staging-";
+
     private const string LogSource = nameof(PrefixInstaller);
-    private const string StagingPrefix = ".staging-";
     private const string TemporarySuffix = ".paneport-tmp";
 
     private readonly string _containerRoot;

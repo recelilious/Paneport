@@ -30,6 +30,21 @@ internal static class DockTryTexts
 
     public const string Stopped = "The try was stopped.";
 
+    // What stands before the button of the second round.
+    public const string FirstRoundFirst = "Round 1 first: round 2 is offered only after the first try has passed with exactly this candidate.";
+
+    public const string FirstRoundDamaged = FirstRoundFirst + " The note that it passed cannot be read.";
+
+    public const string FirstRoundOther = FirstRoundFirst + " The note that it passed belongs to another candidate.";
+
+    public const string FirstRoundPassed = "The first try has passed with this candidate.";
+
+    public const string FirstRoundPassedRelaunch =
+        FirstRoundPassed + " Each round needs a new launch: close Paneport in the app switcher, open it again and come back to this page first.";
+
+    public const string FilesDiffer =
+        "Round 1 first: the unpacked files are not those with which the first try passed. Run the first try again.";
+
     public static string DescribeExit(long code) => code switch
     {
         Done => "The library loaded and gave a client object, and the call that ends the client came back. The report has its answer (close-byte).",

@@ -225,10 +225,14 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         // Of the shipped assemblies this project reaches only this one. The iOS head and the test flavor
         // compile only in CI, and the arguments stand in tests/device. String literals are UTF-16 in an assembly's user string heap.
         var core = File.ReadAllBytes(typeof(DockTry).Assembly.Location);
+        var client = new DockTryClient("two.zip", 1234, LibrarySha, ListSha, []);
 
         Assert.True(core.AsSpan().IndexOf(Encoding.Unicode.GetBytes("--client")) >= 0);
-        Assert.True(core.AsSpan().IndexOf(Encoding.Unicode.GetBytes("--try")) < 0);
-        Assert.True(core.AsSpan().IndexOf(Encoding.Unicode.GetBytes("--library")) < 0);
+        Assert.All(
+            DockTryBuild.Arguments(client).Concat(DockTryBuild.SecondRoundArguments(_try.Candidate!.Build, client))
+                .Where(argument => argument.StartsWith("--", StringComparison.Ordinal) && argument != "--client")
+                .Concat(["--try", "--second-round", "--library", "--build"]),
+            argument => Assert.True(core.AsSpan().IndexOf(Encoding.Unicode.GetBytes(argument)) < 0, argument));
     }
 
     [Fact]
@@ -589,6 +593,8 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         HostFolder = Path.Combine(_folder.Path, "bundle", "dockhost"),
         ShaderCacheRoot = Path.Combine(_folder.Path, "shaders"),
         Arguments = DockTryBuild.Arguments,
+        SecondRoundArguments = DockTryBuild.SecondRoundArguments,
+        SecondRoundPrefix = new DockRoundPrefix(_prefixes, Path.Combine(_folder.Path, "shaders"), _log),
         LaunchSession = _launchSession,
         Dispatcher = _dispatcher,
         Time = _time,

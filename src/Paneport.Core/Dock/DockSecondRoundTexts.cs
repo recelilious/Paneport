@@ -76,6 +76,23 @@ internal static class DockSecondRoundTexts
         var at => $"step {report.LastStep(withShutdown: at is "c13" or "c1-closed")}, at {DockSecondRoundReport.NameOf(at)}",
     };
 
+    // The lines of the record that come before the report itself.
+    public static IEnumerable<string> DescribeRound(DockSecondRoundReport report)
+    {
+        if (report.State != DockTryReportState.Valid)
+        {
+            yield break;
+        }
+
+        yield return $"Where the round ended: {DescribeEnd(report)}";
+        yield return $"Last call: {report.LastCall ?? "none"}{(report.ExitCode is null ? " (the report has no last line, so this call did not come back)" : string.Empty)}";
+        yield return $"Connected to Steam, as the client says (value-u5): {Known(report, "value-u5")}. "
+            + $"Events: connected (events-e1) {Known(report, "events-e1")}, connecting failed (events-e2) {Known(report, "events-e2")}, connection ended (events-e3) {Known(report, "events-e3")}.";
+    }
+
+    private static string Known(DockSecondRoundReport report, string name) =>
+        report.Fact(name) is var value && value == DockSecondRoundReport.Unknown ? "not known" : value;
+
     private static string Describe(DockSecondRoundReport report, int code) => code switch
     {
         DockTryTexts.Done => "The whole round went through: no answer ended it, and the client was shut down.",

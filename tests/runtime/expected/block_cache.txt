@@ -1,0 +1,6 @@
+= block_cache: an x86-64 build
+= block_cache: 256 functions give 71a3cc93
+= block_cache: a changed program: pass
+= block_cache: code written over older code: pass
+~ block_cache: run [1-9], [a-z ]+: the index had [0-9]+ bytes and has [0-9]+
+= result: pass

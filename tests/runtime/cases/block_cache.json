@@ -1,0 +1,1 @@
+{"program": "block_cache.exe", "arguments": ["C:\\paneport-block-cache"], "environment": {"FEX_DISKCACHE": "1", "FEX_DISKCACHEPATH": "C:/paneport-block-cache/"}, "runs": 9, "keep_prefix": true, "timeout_seconds": 300, "exit_code": 0, "expected": "block_cache.txt"}

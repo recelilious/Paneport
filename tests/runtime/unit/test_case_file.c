@@ -1463,6 +1463,55 @@ static void launch_as_member(void) {
             "runs no program");
 }
 
+// left_behind and stop_at, which say how the session of a program ends.
+static void session_end_members(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"left_behind\": 1, \"stop_at\": \"a: the session can stop\", "
+                                 "\"modes\": [\"single\", \"pool\"]" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.left_behind, 1);
+    PP_CHECK_TEXT(result.stop_at, "a: the session can stop");
+    PP_CHECK(pp_case_needs_session(&result) && !pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(result.stop_at == NULL);
+    // Each of the two alone needs a session, and a case without them leaves nothing behind.
+    PP_CHECK(parse(PP_MODES_HEAD "\"left_behind\": 8" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.left_behind == 8U && result.stop_at == NULL);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse(PP_MODES_HEAD "\"stop_at\": \"b\"" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.left_behind == 0U && pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.left_behind == 0U && result.stop_at == NULL && !pp_case_needs_session(&result));
+    pp_case_free(&result);
+}
+
+static void session_end_members_refused(void) {
+    refused(PP_MODES_HEAD "\"left_behind\": 0" PP_MODES_TAIL,
+            "\"left_behind\" must be from 1 to 8");
+    refused(PP_MODES_HEAD "\"left_behind\": 9" PP_MODES_TAIL,
+            "\"left_behind\" must be from 1 to 8");
+    refused(PP_MODES_HEAD "\"left_behind\": 1, \"left_behind\": 1" PP_MODES_TAIL, "twice");
+    refused(PP_MODES_HEAD "\"stop_at\": 1" PP_MODES_TAIL, "expected a string");
+    refused(PP_MODES_HEAD "\"stop_at\": \"\"" PP_MODES_TAIL, "\"stop_at\" is a line");
+    refused(PP_MODES_HEAD "\"stop_at\": \"b\", \"stop_at\": \"b\"" PP_MODES_TAIL, "twice");
+    refused(PP_MODES_HEAD "\"stop_at\": \"b\", \"audio\": \"pattern\"" PP_MODES_TAIL,
+            "\"stop_at\" is a line, for a case without display");
+    refused(PP_MODES_HEAD "\"left_behind\": 1, \"modes\": [\"multi\"]" PP_MODES_TAIL,
+            "left_behind or stop_at");
+    refused(PP_MODES_HEAD "\"stop_at\": \"b\", \"modes\": [\"multi\"]" PP_MODES_TAIL,
+            "left_behind or stop_at");
+    refused("{\"session\": \"start_stop\", \"left_behind\": 1, \"timeout_seconds\": 5}",
+            "runs no program");
+    refused("{\"session\": \"start_stop\", \"stop_at\": \"b\", \"timeout_seconds\": 5}",
+            "runs no program");
+    refused("{\"program\": \"a.exe\", \"launch_refused\": true, \"left_behind\": 1, "
+            "\"timeout_seconds\": 60}",
+            "are for a program that runs");
+}
+
 #define PP_REFUSED_HEAD "{\"program\": \"a.exe\", \"launch_refused\": true, "
 #define PP_REFUSED_TAIL ", \"timeout_seconds\": 60}"
 
@@ -1750,6 +1799,8 @@ int main(int argc, char **argv) {
         {"helper_programs_member", helper_programs_member},
         {"launch_as_member", launch_as_member},
         {"launch_refused_member", launch_refused_member},
+        {"session_end_members", session_end_members},
+        {"session_end_members_refused", session_end_members_refused},
         {"dead_names_member", dead_names_member},
         {"dead_names_refused", dead_names_refused},
         {"companions_member", companions_member},

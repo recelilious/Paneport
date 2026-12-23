@@ -224,6 +224,14 @@
 //                      launch that the runtime refuses (paneport/session.h), and the session must
 //                      still stop as one without a program does. The program prints nothing, so the
 //                      case has no exit_code and no expected. The case needs a session
+//   "left_behind"      optional, for a program: an integer from 1 to 8, how many processes the
+//                      session must leave behind when it ends, because a thread of each is held in
+//                      the runtime (left_behind of pp_event_t). Without the member it may leave
+//                      none. The case needs a session
+//   "stop_at"          optional, for a program without a display, audio, input or a second process:
+//                      a whole line of its output, at which the harness stops the session while the
+//                      program and its children run, which end with exit code 1 then. The case
+//                      needs a session
 //   "modes"            optional: an array of 1 to 3 distinct strings, each "single", "pool" or
 //                      "multi", the harness's modes (--mode of main.c). The case runs only in the
 //                      modes that it names; any other mode skips it, as it skips a session case in
@@ -240,8 +248,9 @@
 //                      mode ignores it
 //
 // A case with a display, a memory stub, program_folder, audio, input, steam_token, a second
-// process, taken_addresses or launch_refused needs a session, so multi mode skips it. A case with
-// pool_mib, pool_check or memory_tier runs in pool mode only; the other modes skip it.
+// process, taken_addresses, launch_refused, left_behind or stop_at needs a session, so multi mode
+// skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other modes
+// skip it.
 // pool_image_regions does not make a case one of pool mode only. A case with "modes" runs in the
 // modes that it names, and that check comes before the others.
 //
@@ -262,6 +271,7 @@
 #define PP_CASE_MAX_BLOCKED 4U
 #define PP_CASE_MAX_HELPERS 4U
 #define PP_CASE_MAX_CHILDREN 2000
+#define PP_CASE_MAX_LEFT_BEHIND 8
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
 #define PP_CASE_MAX_LAUNCHES 200
@@ -443,6 +453,10 @@ typedef struct pp_case_t {
     char *launch_as;
     // Whether the session refuses to launch the program ("launch_refused").
     bool launch_refused;
+    // How many processes the session leaves behind ("left_behind"), 0 for a case without it.
+    unsigned left_behind;
+    // The program's line at which the harness stops the session ("stop_at"), or NULL.
+    char *stop_at;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
     // The programs and libraries that the harness copies beside the program ("companions").
@@ -541,8 +555,8 @@ typedef struct pp_case_t {
 bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
-// memory stub, program_folder, audio, input, steam_token, a second process, taken addresses or a
-// refused launch.
+// memory stub, program_folder, audio, input, steam_token, a second process, taken addresses, a
+// refused launch, left_behind or stop_at.
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Whether a case's program never runs, so that it has no output and uses nothing: its addresses are

@@ -447,6 +447,8 @@ typedef struct seen_t {
     bool helper_programs;
     bool launch_as;
     bool launch_refused;
+    bool left_behind;
+    bool stop_at;
     bool modes;
     bool environment;
     bool runs;
@@ -502,7 +504,7 @@ bool pp_case_needs_pool(const pp_case_t *test) {
 bool pp_case_needs_session(const pp_case_t *test) {
     if (test->has_display || test->program_folder || test->audio != PP_CASE_AUDIO_NONE ||
         test->input != PP_CASE_INPUT_NONE || test->steam_token || test->has_second_process ||
-        pp_case_never_runs(test)) {
+        pp_case_never_runs(test) || test->left_behind != 0U || test->stop_at != NULL) {
         return true;
     }
     return test->has_memory;
@@ -1143,6 +1145,26 @@ static bool read_launch_member(reader_t *reader, const char *name, pp_case_t *re
     return true;
 }
 
+// Reads a member that says how the session ends, when name is one: left_behind or stop_at. Returns
+// whether it was one; a failure shows in reader->failed.
+static bool read_end_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
+    long number = 0;
+    if (strcmp(name, "left_behind") == 0) {
+        if (first_time(reader, &seen->left_behind)) {
+            read_bounded(reader, 1, PP_CASE_MAX_LEFT_BEHIND, &number,
+                         "\"left_behind\" must be from 1 to 8");
+            result->left_behind = (unsigned)number;
+        }
+    } else if (strcmp(name, "stop_at") == 0) {
+        if (first_time(reader, &seen->stop_at)) {
+            result->stop_at = read_string(reader);
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
 // Reads a member that describes what the program is given or does, when name is one: audio,
 // input, device_like, steam_token or second_process. Returns whether it was one; a failure shows in
 // reader->failed.
@@ -1176,13 +1198,15 @@ static bool read_environment_member(reader_t *reader, const char *name, pp_case_
 }
 
 // Reads a member that describes the program, when name is one: program, arguments,
-// error_contains, exit_code, expected, launch_as, launch_refused, program_folder, working_folder,
-// case_sensitive_volume, audio, input, device_like, steam_token, second_process, architecture or
-// taken_addresses. Returns whether it was one; a failure shows in reader->failed.
+// error_contains, exit_code, expected, launch_as, launch_refused, left_behind, stop_at,
+// program_folder, working_folder, case_sensitive_volume, audio, input, device_like, steam_token,
+// second_process, architecture or taken_addresses. Returns whether it was one; a failure shows in
+// reader->failed.
 static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     if (read_command_member(reader, name, result, seen) ||
         read_launch_member(reader, name, result, seen) ||
+        read_end_member(reader, name, result, seen) ||
         read_environment_member(reader, name, result, seen) ||
         read_address_member(reader, name, result, seen)) {
         return true;
@@ -1331,9 +1355,9 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         !read_display_member(reader, name, result, seen)) {
         fail_at(reader,
                 "unknown member; a case has program, arguments, companions, launch_as, "
-                "launch_refused, second_process, error_contains, environment, runs, "
-                "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
-                "pool_image_regions, display, resize, image, drawable, shader_cache, "
+                "launch_refused, left_behind, stop_at, second_process, error_contains, "
+                "environment, runs, timeout_seconds, exit_code, expected, session, pool_mib, "
+                "pool_check, pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
                 "case_sensitive_volume, memory, memory_tier, audio, input, device_like, "
                 "steam_token, architecture, taken_addresses, children, blocked_programs, "
@@ -1526,7 +1550,7 @@ static bool has_program_member(const seen_t *seen) {
         seen->working_folder || seen->case_sensitive_volume || seen->audio || seen->input ||
         seen->device_like || seen->steam_token || seen->architecture || seen->taken_addresses ||
         seen->children || seen->blocked_programs || seen->helper_programs || seen->launch_as ||
-        seen->launch_refused) {
+        seen->launch_refused || seen->left_behind || seen->stop_at) {
         return true;
     }
     return false;
@@ -1547,7 +1571,8 @@ static void check_session(reader_t *reader, const seen_t *seen) {
     if (has_program_member(seen) || has_display_or_memory_member(seen)) {
         fail_at(reader,
                 "a session case runs no program, so it has no program, arguments, companions, "
-                "launch_as, launch_refused, second_process, error_contains, exit_code, expected, "
+                "launch_as, launch_refused, left_behind, stop_at, second_process, error_contains, "
+                "exit_code, expected, "
                 "pool_check, pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
                 "case_sensitive_volume, memory, memory_tier, audio, input, device_like, "
@@ -1614,6 +1639,23 @@ static bool check_launch(reader_t *reader, const pp_case_t *result, const seen_t
     return true;
 }
 
+// What a case with "left_behind" and "stop_at" needs: a program that runs, and for the second a
+// line and nothing else that the harness does while the program runs.
+static bool check_end(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if ((seen->left_behind || seen->stop_at) && pp_case_never_runs(result)) {
+        fail_at(reader, "\"left_behind\" and \"stop_at\" are for a program that runs, without "
+                        "taken_addresses and launch_refused");
+        return false;
+    }
+    if (seen->stop_at && (result->stop_at[0] == '\0' || seen->display || seen->audio ||
+                          seen->input || seen->second_process)) {
+        fail_at(reader, "\"stop_at\" is a line, for a case without display, audio, input and "
+                        "second_process");
+        return false;
+    }
+    return true;
+}
+
 // Checks the members that need another one, or do not go with another one. Returns whether
 // they are fine.
 static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
@@ -1668,7 +1710,7 @@ static bool check_modes(reader_t *reader, const pp_case_t *result) {
         (result->kind != PP_CASE_PROGRAM || pp_case_needs_session(result))) {
         fail_at(reader, "\"modes\" names \"multi\", which skips a session case and a case with a "
                         "display, a memory stub, program_folder, audio, input, steam_token, a "
-                        "second process, taken_addresses or launch_refused");
+                        "second process, taken_addresses, launch_refused, left_behind or stop_at");
         return false;
     }
     if ((result->modes & (PP_CASE_MODE_SINGLE | PP_CASE_MODE_MULTI)) != 0U &&
@@ -1760,7 +1802,7 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
     if (!check_input(reader, result, seen) || !check_device_like(reader, result, seen) ||
         !check_second_process(reader, result, seen) ||
         !check_working_folder(reader, result, seen) || !check_taken(reader, result, seen) ||
-        !check_launch(reader, result, seen)) {
+        !check_launch(reader, result, seen) || !check_end(reader, result, seen)) {
         return;
     }
     // Two image regions leave at least one region of generated code, so the pool has three.
@@ -1991,6 +2033,7 @@ bool pp_case_read(const char *path, pp_case_t *result, char *error, size_t error
 void pp_case_free(pp_case_t *value) {
     free(value->program);
     free(value->launch_as);
+    free(value->stop_at);
     for (size_t index = 0; index < value->argument_count; index++) {
         free(value->arguments[index]);
     }

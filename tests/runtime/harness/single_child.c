@@ -256,6 +256,10 @@ typedef struct child_t {
     // How many frames the program said that it drew, once it did.
     bool frames_seen;
     uint64_t frames_drawn;
+    // The line of a case with stop_at, or NULL, set before the session starts; and whether the
+    // program printed it.
+    const char *stop_line;
+    bool stop_seen;
     // Whether the runtime said that an audio output did not start.
     bool output_failed_seen;
     // The program's lines for a case with input, kept from the start of the session, and
@@ -546,6 +550,16 @@ static void note_frames(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Notes the program's line at which a case with stop_at stops the session.
+static void note_stop_line(child_t *child, const char *text) {
+    if (child->stop_line == NULL || strcmp(text, child->stop_line) != 0) {
+        return;
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    child->stop_seen = true;
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // Reads the tier's counters at the tier allocation program's three lines, and then makes the file
 // of PP_CHILD_TIER_FILE, for which the program waits before it goes on.
 static void note_tier(child_t *child, const char *text) {
@@ -612,6 +626,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         note_activation(child, text);
         note_tier(child, text);
         note_frames(child, text);
+        note_stop_line(child, text);
         if (child->input_wanted && (!child->input_transcript_only ||
                                     strncmp(text, PP_INPUT_TRANSCRIPT_PREFIX,
                                             sizeof PP_INPUT_TRANSCRIPT_PREFIX - 1U) == 0)) {
@@ -2527,8 +2542,37 @@ static void run_refused_launch(run_t *run) {
     expect_session_end(run, PP_OK);
 }
 
+// Stops the session of a case with stop_at once the program has printed the line, while its
+// processes run. Fails the run when the program ends before, and when the line does not come in
+// time.
+static void stop_at_line(run_t *run) {
+    child_t *child = run->child;
+    if (child->stop_line == NULL) {
+        return;
+    }
+    bool seen = false;
+    bool ended = false;
+    for (;;) {
+        pp_event_t event;
+        (void)pthread_mutex_lock(&child->mutex);
+        seen = child->stop_seen;
+        ended = find_event(run, PP_EVENT_PROCESS_EXITED, &event);
+        (void)pthread_mutex_unlock(&child->mutex);
+        if (seen || ended || getppid() != run->parent || past(&run->deadline)) {
+            break;
+        }
+        run_main_loop(run, PP_CHILD_WAIT_STEP_NANOSECONDS);
+    }
+    if (ended) {
+        fail(run, "the program ended before the harness could stop the session at its line");
+    } else if (!seen) {
+        fail(run, "the line of \"stop_at\" did not arrive within %u s", run->test->timeout_seconds);
+    }
+    (void)expect(run, "pp_session_stop", pp_session_stop(), PP_OK);
+}
+
 // A program case: the session starts, the program runs in it with its output captured, and the
-// session ends after the end of the program and of a second process.
+// session ends after the end of the program and of a second process, or when the harness stops it.
 static void run_program(run_t *run) {
     const pp_case_t *test = run->test;
     char *arguments = NULL;
@@ -2576,6 +2620,7 @@ static void run_program(run_t *run) {
         accompany_program(run, layer, process);
         allow_late_output(run);
         interrupt_audio(run);
+        stop_at_line(run);
         pp_event_t exited;
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
             ended = true;
@@ -2951,6 +2996,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         } else if (pthread_mutex_init(&child.mutex, NULL) != 0) {
             fail(&run, "cannot make the lock of the run's events");
         } else {
+            child.stop_line = test.stop_at;
             child.input_wanted = test.input != PP_CASE_INPUT_NONE;
             child.input_transcript_only = test.input == PP_CASE_INPUT_SMOKE;
             if (pp_input_log_init(&child.input_log)) {

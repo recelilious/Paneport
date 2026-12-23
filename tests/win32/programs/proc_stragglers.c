@@ -205,10 +205,11 @@ static void run_kill_long_call(struct pp_test_run *run, unsigned count) {
 
 // ---- self_exit_stragglers ----
 
-// A thread in each place. The first has the harness's lock, for which those after it wait that need
-// it too.
+// A thread in each place. The first has the harness's lock and is sure to be there at the end, in a
+// callback inside a window procedure. No other one may call back under the lock: whether it had
+// come as far as the lock by then would depend on the machine, and with it how many are turned
+// back.
 static const struct pp_thread k_everywhere[] = {
-    {.place = PP_PLACE_LOCK, .stay = pp_stay_compute},
     {.place = PP_PLACE_NESTED, .stay = pp_stay_compute},
     {.place = PP_PLACE_QUEUE, .stay = pp_stay_wait},
     {.place = PP_PLACE_GUEST, .stay = pp_stay_compute},
@@ -226,8 +227,8 @@ static const struct pp_thread k_everywhere[] = {
     {.place = PP_PLACE_HOOK, .stay = pp_stay_call},
 };
 
-// The two of them that call back under the lock, the second when it gets the lock.
-#define TURNED_BACK_EVERYWHERE 2U
+// The first of them.
+#define TURNED_BACK_EVERYWHERE 1U
 
 static struct pp_thread g_threads[COUNT_OF(k_everywhere)];
 
@@ -238,7 +239,7 @@ static bool start_everywhere(void) {
             !pp_thread_wait(&g_threads[index], PP_THREAD_ON_ITS_WAY)) {
             return false;
         }
-        // Only the first is sure to arrive, because the others may have to wait for its lock.
+        // The others need not arrive: the end may find them on their way as well.
         if (index == 0U && !pp_thread_arrive(&g_threads[index])) {
             return false;
         }

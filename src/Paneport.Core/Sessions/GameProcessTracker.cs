@@ -9,9 +9,13 @@ namespace Paneport.Core.Sessions;
 // the app launched started others, which keep the session when it ends (C-0005 section 2), and which exit
 // code says how the game ended. The launched program is the one process without a parent, so its events need
 // no handle, which the launch call can return only after them.
-internal sealed class GameProcessTracker
+internal sealed class GameProcessTracker(TimeProvider time)
 {
+    // How soon after its game a launcher that waited for it has ended.
+    public static readonly TimeSpan WaitSpan = TimeSpan.FromSeconds(10);
+
     private long? _lastExitCode;
+    private long _lastExitAt;
 
     // Whether the launched program ran. A launch that failed reports an exit without a start.
     public bool ProgramStarted { get; private set; }
@@ -23,11 +27,11 @@ internal sealed class GameProcessTracker
     public bool HasChildren { get; private set; }
 
     // How the game ended, as far as an exit code can say it. A launcher ends with 0 once its game runs or
-    // has ended, so the title's program that ended last then speaks for the game. When that is the launcher
-    // itself, because it waited for its game, a crash of the program that ended last before it counts, but no
-    // other code, which a tool that the game started can have left long ago. Any other code of the launched
-    // program counts, because a crash reporter that it started can end after it, with 0. A helper's code
-    // never counts, since the session ends a helper.
+    // has ended, so the title's program that ended last then speaks for the game. When that is the launched
+    // program itself, it can be a launcher that waited for its game, so a crash that came just before its end
+    // counts. An earlier crash, or another code, can be that of a tool of the game, and does not. Any other
+    // code of the launched program counts, because a crash reporter that it started can end after it, with 0.
+    // A helper's code never counts, since the session ends a helper.
     public long? ExitCode => HasChildren && ProgramExitCode is null or 0 ? _lastExitCode : ProgramExitCode;
 
     public void Observe(HostEventInfo hostEvent)
@@ -43,10 +47,13 @@ internal sealed class GameProcessTracker
                     ProgramExitCode = hostEvent.Code;
                 }
 
-                var waitedForACrash = hostEvent is { Parent: 0, Code: 0 } && IsError(_lastExitCode);
+                var waitedForACrash = hostEvent is { Parent: 0, Code: 0 }
+                    && IsError(_lastExitCode)
+                    && time.GetElapsedTime(_lastExitAt) <= WaitSpan;
                 if (hostEvent.Role != ProgramRole.Helper && !waitedForACrash)
                 {
                     _lastExitCode = hostEvent.Code;
+                    _lastExitAt = time.GetTimestamp();
                 }
 
                 break;

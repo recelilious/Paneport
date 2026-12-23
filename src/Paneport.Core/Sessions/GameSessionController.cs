@@ -95,7 +95,7 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly IValveClientCacheCleaner _valveCache;
     private readonly LaunchSession _launchSession;
     private DockRun? _dockRun;
-    private GameProcessTracker _processes = new();
+    private GameProcessTracker _processes;
     private string? _sessionPrefixFolder;
     private ulong? _process;
     private bool _screenShown;
@@ -173,6 +173,7 @@ public sealed partial class GameSessionController : ObservableObject
         _shaderCacheRoot = shaderCacheRoot;
         _dispatcher = dispatcher;
         _time = time;
+        _processes = new GameProcessTracker(time);
         _log = log;
         _steam = steam;
         _valveCache = valveCache ?? new NoValveClientCacheCleaner();
@@ -729,7 +730,7 @@ public sealed partial class GameSessionController : ObservableObject
         _startedSession = true;
         _launchSession.MarkUsed(SessionUser.Game);
         Set(GameLaunchPhase.Launching, _dockRun is null ? "Starting the game." : DockTexts.PreparingGame);
-        _processes = new GameProcessTracker();
+        _processes = new GameProcessTracker(_time);
         ulong process;
         try
         {

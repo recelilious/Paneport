@@ -69,6 +69,12 @@ public sealed partial class GameSessionController : ObservableObject
     public const string LeftBehindNotice =
         "A program of this game did not end cleanly. Restarting Paneport frees its memory.";
 
+    /// <summary>
+    /// How long Quit on the Dock path waits for the end of the session, before it stops the session all the
+    /// same: the 5 s that the Dock host has to sign off and the runtime's wait for threads, with room.
+    /// </summary>
+    public static readonly TimeSpan QuitBound = TimeSpan.FromSeconds(10);
+
     private const string LogSource = nameof(GameSessionController);
     private const string JitNotReady = nameof(JitNotReady);
     private const string SessionExists = nameof(SessionExists);
@@ -95,10 +101,14 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly IValveClientCacheCleaner _valveCache;
     private readonly LaunchSession _launchSession;
     private DockRun? _dockRun;
-    private GameProcessTracker _processes = new();
+    private GameProcessTracker _processes;
     private string? _sessionPrefixFolder;
     private ulong? _process;
     private bool _screenShown;
+
+    // The message of a Quit on the Dock path that waits for the end of the session, and its bound.
+    private string? _quitMessage;
+    private ITimer? _quitTimer;
 
     // Whether the launch flow itself started a session, which it then has to stop. SessionUsed is also
     // true when something else of the app used the launch's one session.
@@ -173,6 +183,7 @@ public sealed partial class GameSessionController : ObservableObject
         _shaderCacheRoot = shaderCacheRoot;
         _dispatcher = dispatcher;
         _time = time;
+        _processes = new GameProcessTracker(time);
         _log = log;
         _steam = steam;
         _valveCache = valveCache ?? new NoValveClientCacheCleaner();
@@ -320,7 +331,7 @@ public sealed partial class GameSessionController : ObservableObject
 
         if (_dockRun is { } run)
         {
-            BeginStop(run.Tracker.Ending(playerStopped: true).Describe());
+            QuitDock(run);
             return;
         }
 
@@ -337,6 +348,37 @@ public sealed partial class GameSessionController : ObservableObject
         }
 
         BeginStop("The game was quit.");
+    }
+
+    // The Dock host gets its time to sign off, and the UI thread does not wait for it: the host only begins to
+    // end the session, and its session-ended event, or the end of the bound, brings the stop that joins it.
+    private void QuitDock(DockRun run)
+    {
+        _quitMessage = run.Tracker.Ending(playerStopped: true).Describe();
+        _quitTimer = _time.CreateTimer(_ => _dispatcher.Post(FinishQuit), null, QuitBound, Timeout.InfiniteTimeSpan);
+        Set(GameLaunchPhase.Stopping, _quitMessage);
+        try
+        {
+            _session.BeginStop();
+        }
+        catch (NativeHostException exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Beginning to stop the session failed ({exception.Status}).");
+            FinishQuit();
+        }
+    }
+
+    private void FinishQuit()
+    {
+        if (_quitMessage is not { } message)
+        {
+            return;
+        }
+
+        _quitMessage = null;
+        _quitTimer?.Dispose();
+        _quitTimer = null;
+        _dispatcher.PostBackground(() => FinishStop(message));
     }
 
     private async Task<(GameSessionConfig Config, string PrefixFolder)?> PrepareAsync(
@@ -729,7 +771,7 @@ public sealed partial class GameSessionController : ObservableObject
         _startedSession = true;
         _launchSession.MarkUsed(SessionUser.Game);
         Set(GameLaunchPhase.Launching, _dockRun is null ? "Starting the game." : DockTexts.PreparingGame);
-        _processes = new GameProcessTracker();
+        _processes = new GameProcessTracker(_time);
         ulong process;
         try
         {
@@ -831,6 +873,11 @@ public sealed partial class GameSessionController : ObservableObject
     private void OnDockEvent(DockRun run, HostEventInfo hostEvent)
     {
         run.Tracker.Observe(hostEvent);
+        if (run.Tracker.SessionEnded)
+        {
+            FinishQuit();
+        }
+
         if (Phase != GameLaunchPhase.Running)
         {
             return;

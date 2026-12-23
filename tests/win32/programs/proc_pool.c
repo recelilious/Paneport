@@ -190,6 +190,9 @@ static void run_parent(struct pp_test_run *run, unsigned least, unsigned starts)
     if (good && all_run(run, &children)) {
         pp_test_line(run, "%s: the others went on", run->program);
     }
+    // At least one child has to take the place of another, or the next line would say nothing.
+    good = (good && pp_test_check(run, children.started < starts,
+                                  "a start is left for a child that takes a place")) != 0;
     while (good && children.started < starts) {
         good = replace_oldest(run, &children);
     }

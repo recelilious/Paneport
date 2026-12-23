@@ -3,6 +3,7 @@
 
 using Paneport.Core.Hosting;
 using Paneport.Core.Sessions;
+using Paneport.Tests.Fakes;
 using Xunit;
 
 namespace Paneport.Core.Tests.Sessions;
@@ -13,7 +14,10 @@ public sealed class GameProcessTrackerTests
     private const ulong Program = 1;
     private const long Crash = 0xC0000005;
 
-    private readonly GameProcessTracker _tracker = new();
+    private readonly FakeTimeProvider _time = new();
+    private readonly GameProcessTracker _tracker;
+
+    public GameProcessTrackerTests() => _tracker = new GameProcessTracker(_time);
 
     [Fact]
     public void BeforeAnyEventNothingIsKnown()
@@ -83,6 +87,26 @@ public sealed class GameProcessTrackerTests
 
         Assert.Equal(0, _tracker.ProgramExitCode);
         Assert.Equal(Crash, _tracker.ExitCode);
+    }
+
+    // A launcher that waits for its game ends right after it, with 0. It hides no crash of the game. A tool
+    // of the game that ended with a code of its own, or that crashed long before the end, says nothing of it.
+    [Theory]
+    [InlineData(Crash, 0, Crash)]
+    [InlineData(Crash, 10, Crash)]
+    [InlineData(Crash, 11, 0)]
+    [InlineData(4, 0, 0)]
+    [InlineData(0, 0, 0)]
+    public void AfterALauncherThatWaitedOnlyACrashJustBeforeCounts(long last, int seconds, long expected)
+    {
+        Start(Program);
+        Start(2, Program);
+        Exit(2, last, Program);
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+        Exit(Program, 0);
+
+        Assert.Equal(0, _tracker.ProgramExitCode);
+        Assert.Equal(expected, _tracker.ExitCode);
     }
 
     // A crash reporter ends after the game that crashed, with 0.

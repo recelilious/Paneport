@@ -40,6 +40,7 @@ public sealed partial class DockTry : ObservableObject
     private readonly ClientPackageDownloader? _packages;
     private readonly DockClientDownload? _download;
     private readonly DockRoundPass _pass;
+    private DockTryRound _round;
     private CancellationTokenSource? _stop;
     private bool _sessionLeft;
 
@@ -112,6 +113,7 @@ public sealed partial class DockTry : ObservableObject
             return;
         }
 
+        _round = round;
         IsRunning = true;
         var record = new DockTryRecord(candidate.Build, round);
         using var stop = new CancellationTokenSource();
@@ -515,7 +517,9 @@ public sealed partial class DockTry : ObservableObject
     {
         if (_download is { IsRunning: true } download)
         {
-            Status = $"Downloading {LibraryText.Size(download.ReceivedBytes)} of {LibraryText.Size(download.TotalBytes)}.";
+            Status = _round == DockTryRound.Second && download.TotalBytes == 0
+                ? "Checking the downloaded packages."
+                : $"Downloading {LibraryText.Size(download.ReceivedBytes)} of {LibraryText.Size(download.TotalBytes)}.";
         }
     }
 

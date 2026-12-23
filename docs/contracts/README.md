@@ -19,7 +19,7 @@ Contracts are the binding documents of this project. Contracts come first; imple
 | [C-0003](C-0003-licensing.md) | Open-source licensing | Accepted | 1.15 | 2026-12-23 |
 | [C-0004](C-0004-architecture-and-layout.md) | Architecture, components and layout | Accepted | 1.7 | 2026-12-23 |
 | [C-0005](C-0005-native-host-interface.md) | Native runtime host interface | Accepted | 1.7 | 2026-12-23 |
-| [C-0006](C-0006-jit-request-protocol.md) | JIT request protocol | Accepted | 1.3 | 2026-12-10 |
+| [C-0006](C-0006-jit-request-protocol.md) | JIT request protocol | Accepted | 1.4 | 2026-12-23 |
 | [C-0007](C-0007-steam-integration.md) | Steam integration | Accepted | 1.5 | 2026-12-22 |
 | [C-0008](C-0008-compatibility-database.md) | Compatibility database | Accepted | 1.2 | 2026-12-05 |
 | [C-0009](C-0009-build-signing-release.md) | Build, signing and release | Accepted | 1.7 | 2026-12-18 |

@@ -1,0 +1,13 @@
+= game_imports: 20 imports of 20 modules are bound
+~ sections: base [0-9A-Fa-fx]+, alignment 4096, image [0-9]+ bytes
+~ sections: .text at 00001000, [0-9]+ bytes, protection 20
+~ sections: .rdata at [0-9a-f]{8}, [0-9]+ bytes, protection 2
+~ sections: .data at [0-9a-f]{8}, [0-9]+ bytes, protection [48]
+~ sections: .pdata at [0-9a-f]{8}, [0-9]+ bytes, protection 2
+~ sections: .tls at [0-9a-f]{8}, [0-9]+ bytes, protection [48]
+~ sections: .reloc at [0-9a-f]{8}, [0-9]+ bytes, protection 2
+~ sections: [3-5] shares a host page with the one before
+= sections: data beside constants: pass
+= sections: relocated pointers: pass
+= sections: thread-local data: pass
+= result: pass

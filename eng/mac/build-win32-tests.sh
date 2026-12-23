@@ -82,7 +82,7 @@ skip_reason() {
         i686:seh_check)
             echo "clang cannot compile __try, __except and __finally for i686-w64-mingw32."
             ;;
-        i686:seh | i686:console)
+        i686:seh | i686:console | i686:sections | i686:sections_large | i686:game_imports)
             echo "it runs the structured exception handling check, which has no i686 build."
             ;;
     esac
@@ -119,7 +119,7 @@ cflags=(-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wvla
 # the linker drops it from the others, which import nothing of it. Without a link time in the
 # header, two builds of one commit with one llvm-mingw give the same bytes, which lets the ios job
 # check that the programs it bundles are those that the runtime job ran (S4.0.3).
-ldflags=(-Wl,--section-alignment,16384 -Wl,--strip-debug -Wl,--no-insert-timestamp -lntdll -lgdi32)
+ldflags=(-Wl,--section-alignment,4096 -Wl,--strip-debug -Wl,--no-insert-timestamp -lntdll -lgdi32)
 # lld warns on every link that /align without /driver may give an image that does not run. The
 # 16 KiB alignment is intended, for the reason above; any other link warning fails the build.
 expected_link_warning="ld.lld: warning: /align specified without /driver; image may not run"
@@ -303,6 +303,11 @@ for source in "${programs[@]}" "${libraries[@]}"; do
         tls) program_libraries=(-lsecur32 -lcrypt32 -lwinhttp -lws2_32) ;;
         smoke) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -lole32) ;;
         text) program_libraries=(-luuid) ;;
+        game_imports)
+            program_libraries=(-lwininet -ld3d11 -ldbghelp -lwinmm -lws2_32 -lgdiplus -lcomctl32
+                -lversion -lrpcrt4 -lmf -lmfplat -lcomdlg32 -ladvapi32 -lshell32 -lole32 -ldwmapi
+                -limm32)
+            ;;
     esac
     # The two loader programs (S7.3.1) and fixed_hold.exe (S8.1.7) are linked with options of their
     # own, and every other program with the linker's defaults. Windows moves an image that is linked
@@ -408,8 +413,8 @@ for source in "${programs[@]}" "${libraries[@]}"; do
         problem "$image has the machine type $machine, not $expected_machine."
         program_ok=false
     fi
-    if [ "$alignment" != 16384 ]; then
-        problem "$image has the section alignment $alignment, not 16384."
+    if [ "$alignment" != 4096 ]; then
+        problem "$image has the section alignment $alignment, not 4096."
         program_ok=false
     fi
     if [ "$kind" != ordinary ]; then

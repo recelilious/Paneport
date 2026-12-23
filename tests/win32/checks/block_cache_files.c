@@ -13,6 +13,10 @@
 #define PP_INDEX_END "_idx.foz"
 #define PP_DATA_END ".foz"
 
+// The index holds at least 100 bytes for each block, and the start of a process alone runs hundreds
+// of blocks.
+#define PP_KEPT_INDEX_MIN ((uint64_t)16384)
+
 #define PP_SETTLE_STEP_MS 50U
 #define PP_SETTLE_QUIET_STEPS 10U
 #define PP_SETTLE_STEPS 1200U
@@ -148,4 +152,48 @@ bool pp_kept_notes_write(const void *notes, size_t size) {
         complete = false;
     }
     return complete;
+}
+
+const char *pp_kept_cache_argument(int *argc, char *const *argv) {
+    if (*argc < 3 || strcmp(argv[*argc - 2], "--kept") != 0) {
+        return NULL;
+    }
+    *argc -= 2;
+    return argv[*argc + 1];
+}
+
+bool pp_kept_cache_begin(struct pp_test_run *run, const char *folder, struct pp_kept_cache *cache) {
+    if (folder == NULL) {
+        return false;
+    }
+    if (!pp_test_check(run, pp_kept_notes_read(&cache->notes, sizeof cache->notes),
+                       "cache: the notes of the run before") ||
+        !pp_test_check(run, pp_block_cache_find(folder, &cache->files),
+                       "cache: FEX has its files in the folder")) {
+        return false;
+    }
+    cache->index_at_start = pp_block_cache_size(cache->files.index);
+    (void)pp_test_check(run, cache->index_at_start >= cache->notes.index_size,
+                        "cache: what the run before left is still there");
+    return true;
+}
+
+void pp_kept_cache_end(struct pp_test_run *run, struct pp_kept_cache *cache) {
+    (void)pp_test_check(run, pp_block_cache_settle(&cache->files),
+                        "cache: FEX writes its blocks within a minute");
+    const uint64_t index = pp_block_cache_size(cache->files.index);
+    const uint64_t grown = index - cache->index_at_start;
+    bool right = grown >= PP_KEPT_INDEX_MIN;
+    if (cache->notes.runs != 0U) {
+        right = grown < cache->notes.index_size / 2U;
+    }
+    if (!pp_test_check(run, right,
+                       "cache: the first run fills it, and a later one finds its blocks there")) {
+        pp_test_line(run, "cache: the index had %llu bytes and has %llu",
+                     (unsigned long long)cache->index_at_start, (unsigned long long)index);
+    }
+    cache->notes.runs++;
+    cache->notes.index_size = (uint32_t)index;
+    (void)pp_test_check(run, pp_kept_notes_write(&cache->notes, sizeof cache->notes),
+                        "cache: the notes for the next run");
 }

@@ -97,7 +97,8 @@ static void observe_end(enum dock_exit code, const struct dock_token *token) {
     pp_test_line(&run, "test: the name and the token are gone at the end: %s",
                  pp_test_verdict(is_zero(token)));
     if (session_end != NULL && WaitForSingleObject(session_end, 0U) == WAIT_OBJECT_0) {
-        // The note may not be written yet when the session has ended just now.
+        // The note may not be written yet when the session has ended just now. When Wine ended the
+        // process at its limit, the code would be 1 and this line would not come at all.
         const LONG64 noted = InterlockedCompareExchange64(&session_end_time, 0, 0);
         const ULONGLONG passed = noted == 0 ? 0U : GetTickCount64() - (ULONGLONG)noted;
         pp_test_line(&run, "test: the process ends in the time that Wine gives it: %s",

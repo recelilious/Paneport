@@ -92,7 +92,8 @@ foreach (var file in Directory.EnumerateFiles(cases, "dockhost*.json").Order(Str
     var test = document.RootElement;
     if (test.TryGetProperty("steam_token", out _) || test.TryGetProperty("dock_host", out _))
     {
-        // Only the Wine fork's ntdll has the export that such a case is about.
+        // Only the Wine fork's ntdll has the token's export and the event of the session's end, and only the
+        // harness has a session with a Dock host.
         Console.WriteLine($"SKIP {name}: it needs a session of the native host");
         skipped++;
         continue;

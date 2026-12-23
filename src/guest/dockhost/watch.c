@@ -46,6 +46,14 @@ static void begin_end(struct dock_watch *watch) {
     }
 }
 
+// Called with the lock held. Whether the session has ended and nobody has seen it yet.
+static bool has_ended(const struct dock_watch *watch) {
+    if (watch->ending || watch->session_end == NULL) {
+        return false;
+    }
+    return WaitForSingleObject(watch->session_end, 0U) == WAIT_OBJECT_0;
+}
+
 static DWORD WINAPI run_watch(void *parameter) {
     struct dock_watch *watch = parameter;
     AcquireSRWLockExclusive(&watch->lock);
@@ -54,6 +62,11 @@ static DWORD WINAPI run_watch(void *parameter) {
     for (;;) {
         const DWORD left = remaining(watch);
         if (left == 0U) {
+            // The session may have ended in the same moment, and then the program still signs off.
+            if (has_ended(watch)) {
+                begin_end(watch);
+                continue;
+            }
             end_process(watch, watch->code);
         }
         const HANDLE events[] = {watch->wake, watch->session_end};

@@ -391,8 +391,84 @@ static void check_limits(struct pp_test_run *run) {
 // Long enough that no limit of this check runs out.
 #define WATCH_LONG 600000U
 #define WATCH_LONGER 900000U
+// How often the checks of the watch look for what its thread does, a millisecond or more apart.
+#define WATCH_ROUNDS 5000U
 
 // The limit and the code of a session's end stand, whatever the steps ask for after it.
+// A code that was decided before the session ended stands, and so does its limit.
+static void check_decided_code(struct pp_test_run *run) {
+    static struct dock_watch watch;
+    static struct dock_token token;
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!pp_test_check(run, event != NULL, "the event of the decided code") ||
+        !pp_test_check(run, dock_watch_start(&watch, &token, NULL), "its watch starts")) {
+        return;
+    }
+    dock_watch_follow(&watch, event, WATCH_LONG);
+    (void)pp_test_check(
+        run, dock_watch_leave(&watch, WATCH_LONGER, DOCK_EXIT_NO_LICENSE) == DOCK_EXIT_NO_LICENSE,
+        "the decided code");
+    const ULONGLONG deadline = watch.deadline;
+    (void)SetEvent(event);
+    (void)pp_test_check(run, dock_watch_pause(&watch, WATCH_LONG), "the session ends after it");
+    (void)pp_test_check(run, watch.code == DOCK_EXIT_NO_LICENSE, "the decided code stands");
+    (void)pp_test_check(run, watch.deadline == deadline, "its limit stands");
+}
+
+// The session ends in the moment in which the limit of a step is over: the watch must not end the
+// process with the code of the step, which would end this program too.
+static void check_end_at_a_limit(struct pp_test_run *run) {
+    static struct dock_watch watch;
+    static struct dock_token token;
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!pp_test_check(run, event != NULL, "the event at a limit") ||
+        !pp_test_check(run, dock_watch_start(&watch, &token, NULL), "its watch starts")) {
+        return;
+    }
+    dock_watch_follow(&watch, event, WATCH_LONG);
+    // With the lock held the thread gets no further than its wait, which "wake" ends first.
+    AcquireSRWLockExclusive(&watch.lock);
+    watch.code = DOCK_EXIT_LICENSE_TIMEOUT;
+    watch.deadline = 0U;
+    watch.armed = true;
+    (void)SetEvent(watch.wake);
+    (void)SetEvent(event);
+    ReleaseSRWLockExclusive(&watch.lock);
+    bool ending = false;
+    for (unsigned round = 0U; round < WATCH_ROUNDS && !ending; round++) {
+        Sleep(1U);
+        AcquireSRWLockExclusive(&watch.lock);
+        ending = watch.ending;
+        ReleaseSRWLockExclusive(&watch.lock);
+    }
+    (void)pp_test_check(run, ending, "the watch sees the end at a limit");
+    (void)pp_test_check(run, watch.code == DOCK_EXIT_OK, "the code of an end at a limit");
+}
+
+// An event that cannot be waited for is dropped. The thread would else never sleep again.
+static void check_unusable_event(struct pp_test_run *run) {
+    static struct dock_watch watch;
+    static struct dock_token token;
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    HANDLE unusable = NULL;
+    if (!pp_test_check(run,
+                       DuplicateHandle(GetCurrentProcess(), event, GetCurrentProcess(), &unusable,
+                                       EVENT_MODIFY_STATE, FALSE, 0U) != 0,
+                       "the unusable event") ||
+        !pp_test_check(run, dock_watch_start(&watch, &token, NULL), "its watch starts")) {
+        return;
+    }
+    dock_watch_follow(&watch, unusable, WATCH_LONG);
+    bool dropped = false;
+    for (unsigned round = 0U; round < WATCH_ROUNDS && !dropped; round++) {
+        Sleep(1U);
+        AcquireSRWLockExclusive(&watch.lock);
+        dropped = watch.session_end == NULL;
+        ReleaseSRWLockExclusive(&watch.lock);
+    }
+    (void)pp_test_check(run, dropped, "an unusable event is dropped");
+}
+
 static void check_watch(struct pp_test_run *run) {
     static struct dock_watch watch;
     static struct dock_token token;
@@ -420,6 +496,9 @@ static void check_watch(struct pp_test_run *run) {
         "the code of the end");
     (void)pp_test_check(run, watch.armed, "the limit is not taken away");
     (void)pp_test_check(run, watch.deadline == deadline, "the limit is not moved");
+    check_decided_code(run);
+    check_end_at_a_limit(run);
+    check_unusable_event(run);
     pp_test_line(run, "dockhost_unit: the watch at the session's end: %s",
                  pp_test_verdict(run->failures == before));
 }

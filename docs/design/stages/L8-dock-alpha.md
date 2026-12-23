@@ -354,6 +354,7 @@ Back to the [development plan](../development-plan.md).
   - **Verification.** Locally, on Windows without Wine: 79 new cases over the stub client, with each verdict, each wrong answer, wrong tables and calls that block, and two runs in which a call crashes. A test compares the table with the record in both directions. The cases under Wine and FEX run only in CI.
   - **Open.** The page of the device test flavor that starts the round, reads version 2, and makes and deletes the round's prefix.
   - **Not yet verified on device.** Everything: the round runs only after the first one has passed, and recelilious decides that by running it.
+- **2026-12-23 (UTC), branch `feat/s8-2-3-second-round-page`: S8.2.3, that page.** "Dock first try" offers round 2 after round 1 has passed with the same candidate, with the text that says what the tap allows, and reads version 2 of the report ([dock-host.md](../dock-host.md) sections 7.6 and 10); tested over fakes and on the expected outputs of the harness, and nothing of it has run on a device.
 
 ## M8.3 Compatibility checks and reports
 

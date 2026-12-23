@@ -58,6 +58,10 @@
 //                      then detaches the display. A case with "frame_rate_cap" runs
 //                      d3d11_triangle.exe with --until-ended instead: the harness ends it between
 //                      two presents, and the detach may take 1.5 seconds (single_child.c)
+//   "ends_itself"      optional, with "display" and without "resize", "image", "input" and
+//                      "frame_rate_cap": true for a program that paints no image for the harness
+//                      and ends by itself, such as one that shows a dialog. The harness then
+//                      waits for its end and looks at no picture
 //   "image"            optional, with "display" and without "resize": what the harness reads from
 //                      the last image of its layer while the program keeps its last frame (--hold
 //                      of d3d11_triangle.exe): an object with "center" and "corners", each
@@ -403,6 +407,8 @@ typedef struct pp_case_t {
     // The size of that image in pixels; both are 0 for a case without one.
     unsigned drawable_width;
     unsigned drawable_height;
+    // Whether a program with a display paints nothing for the harness and ends by itself.
+    bool ends_itself;
     // Whether the runs share a temporary shader cache folder.
     bool shader_cache;
     // The memory stub that the harness plants before the session starts, in MiB; has_memory is

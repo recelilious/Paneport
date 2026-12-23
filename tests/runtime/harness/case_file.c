@@ -451,6 +451,7 @@ typedef struct seen_t {
     bool image;
     bool drawable;
     bool shader_cache;
+    bool ends_itself;
     bool memory;
     bool memory_tier;
     bool program_folder;
@@ -1099,6 +1100,10 @@ static bool read_display_member(reader_t *reader, const char *name, pp_case_t *r
         if (first_time(reader, &seen->shader_cache)) {
             (void)read_boolean(reader, &result->shader_cache);
         }
+    } else if (strcmp(name, "ends_itself") == 0) {
+        if (first_time(reader, &seen->ends_itself)) {
+            (void)read_boolean(reader, &result->ends_itself);
+        }
     } else if (strcmp(name, "present_count") == 0) {
         if (first_time(reader, &seen->present_count)) {
             (void)read_boolean(reader, &result->present_count);
@@ -1132,6 +1137,7 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
                 "environment, runs, "
                 "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
+                "ends_itself, "
                 "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
                 "memory_tier, audio, input, device_like, steam_token, architecture, "
                 "taken_addresses, modes and trap_expected");
@@ -1330,8 +1336,8 @@ static bool has_program_member(const seen_t *seen) {
 // Whether a session case has a member that describes what a program shows or keeps in memory.
 static bool has_display_or_memory_member(const seen_t *seen) {
     if (seen->pool_check || seen->pool_image_regions || seen->display || seen->resize ||
-        seen->image || seen->drawable || seen->shader_cache || seen->present_count ||
-        seen->frame_rate_cap || seen->memory || seen->memory_tier) {
+        seen->image || seen->drawable || seen->shader_cache || seen->ends_itself ||
+        seen->present_count || seen->frame_rate_cap || seen->memory || seen->memory_tier) {
         return true;
     }
     return false;
@@ -1344,6 +1350,7 @@ static void check_session(reader_t *reader, const seen_t *seen) {
                 "a session case runs no program, so it has no program, arguments, companions, "
                 "error_contains, trap_expected, exit_code, expected, pool_check, "
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
+                "ends_itself, "
                 "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
                 "memory_tier, audio, input, device_like, steam_token, architecture or "
                 "taken_addresses");
@@ -1376,6 +1383,12 @@ static bool check_taken(reader_t *reader, const pp_case_t *result, const seen_t 
 // Checks the members that need another one, or do not go with another one. Returns whether
 // they are fine.
 static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (seen->ends_itself &&
+        (!seen->display || seen->resize || seen->image || seen->input || seen->frame_rate_cap)) {
+        fail_at(reader, "\"ends_itself\" needs \"display\", and none of \"resize\", \"image\", "
+                        "\"input\" and \"frame_rate_cap\"");
+        return false;
+    }
     if (seen->resize && !seen->display) {
         fail_at(reader, "\"resize\" needs \"display\"");
         return false;

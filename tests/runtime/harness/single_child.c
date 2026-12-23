@@ -1896,7 +1896,8 @@ static void accompany_program(run_t *run, pp_layer_host_t *layer, uint64_t proce
         }
         return;
     }
-    if (layer == NULL) {
+    // Without a display, and with a program that ends by itself, there is only the end to wait for.
+    if (layer == NULL || run->test->ends_itself) {
         return;
     }
     if (run->test->has_resize) {
@@ -2246,7 +2247,7 @@ static void check_audio(run_t *run) {
 // Whether the display is still attached when the program of a display case has ended: the cases of
 // the display's own detach it while the program runs.
 static bool is_attached_at_the_end(const pp_case_t *test) {
-    if (test->has_image) {
+    if (test->has_image || test->ends_itself) {
         return true;
     }
     if (test->input == PP_CASE_INPUT_SEQUENCE) {

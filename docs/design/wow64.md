@@ -103,7 +103,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | No room for a window | `x86_no_window` |
 | Direct3D 11 through DXMT's i386 modules, with the layer's pixels read back | `x86_d3d11_triangle` |
 | A 32-bit program that starts 32-bit programs, in every mode since S8.1.4 | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
-| A program that changes code which its 32-bit child has already run, in every mode since S8.1.4 | `x86_child_code`, and `child_code` for 64-bit programs |
+| A program that changes code which its 32-bit child has already run, in single and in pool mode. In multi mode the server cannot write to a page whose write permission the watch of the child's translator took | `x86_child_code`, and `child_code` for 64-bit programs |
 | The lines of the host's log about the program's address and its window | `main_image_line`, `x86_main_image_line` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 

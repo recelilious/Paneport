@@ -13,6 +13,7 @@
 // What a judgment works with.
 typedef struct judge_t {
     const pp_event_log_t *log;
+    const pp_case_t *test;
     uint64_t program;
     char *reason;
     size_t reason_size;
@@ -164,9 +165,10 @@ static bool check_session_end(const judge_t *judge, size_t index) {
     if (came_before(judge, index, PP_EVENT_SESSION_ENDED, 0U)) {
         return refuse(judge, "the session ended twice");
     }
-    if (log->events[index].left_behind != 0U) {
-        return refuse(judge, "the session left %u processes behind",
-                      (unsigned)log->events[index].left_behind);
+    const unsigned left_behind = (unsigned)log->events[index].left_behind;
+    if (left_behind != judge->test->left_behind) {
+        return refuse(judge, "the session left %u processes behind, and the case expects %u",
+                      left_behind, judge->test->left_behind);
     }
     for (size_t other = 0U; other < log->count; other++) {
         const pp_event_t *event = &log->events[other];
@@ -244,7 +246,7 @@ static bool check_outlived(const judge_t *judge) {
 
 bool pp_event_log_judge(const pp_event_log_t *log, uint64_t program, const pp_case_t *test,
                         char *reason, size_t reason_size) {
-    const judge_t judge = {log, program, reason, reason_size};
+    const judge_t judge = {log, test, program, reason, reason_size};
     if (log->lost) {
         return refuse(&judge, "more than %zu events arrived", log->room);
     }

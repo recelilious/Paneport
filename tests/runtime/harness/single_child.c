@@ -135,6 +135,15 @@
 #define PP_CHILD_WINESERVER_CLASS_LINE "The thread class of the wineserver is user-interactive."
 #define PP_CHILD_GUEST_CLASS_LINE "The thread class of the guest threads is user-initiated."
 
+// How the host's line ends that says it made up the end of a process, with exit code 1, because the
+// runtime stopped without a report of it (end_unreported_processes of src/native/host/session.c).
+#define PP_CHILD_UNREPORTED_TEXT "the Wine runtime stopped without reporting its end."
+
+// The most that pp_session_stop may take while processes run (stop_at). The fork gives up on the
+// threads that do not leave after 2 s and on the Dock host after 5 s, and the host stops waiting
+// for the fork only after 30 s, a stop that no case may need.
+#define PP_CHILD_STOP_MS 15000.0
+
 // The check of a case with frame_rate_cap (S6.6.3, S8.4.2). It leaves out the first presents, for
 // the shader compiles and the first frames, and needs at least this many presents in all; the
 // program of the case draws more, as its arguments say. DXMT passes the cap to Metal as the least
@@ -238,6 +247,8 @@ typedef struct child_t {
     // threads.
     bool wineserver_class_seen;
     bool guest_class_seen;
+    // How many processes counted as ended although the runtime never reported their end.
+    uint32_t unreported;
     // The case's log folder, for the list of images, and whether the list was written again
     // once the program printed its first line. Only the host's event thread reads the flag.
     const char *logs;
@@ -260,6 +271,10 @@ typedef struct child_t {
     // How many frames the program said that it drew, once it did.
     bool frames_seen;
     uint64_t frames_drawn;
+    // The line of a case with stop_at, or NULL, set before the session starts; and whether the
+    // program printed it.
+    const char *stop_line;
+    bool stop_seen;
     // Whether the runtime said that an audio output did not start.
     bool output_failed_seen;
     // The program's lines for a case with input, kept from the start of the session, and
@@ -533,6 +548,16 @@ static void note_thread_class(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Counts the host's lines about a process whose end the runtime did not report.
+static void note_unreported(child_t *child, const char *text) {
+    if (strstr(text, PP_CHILD_UNREPORTED_TEXT) == NULL) {
+        return;
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    child->unreported++;
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // Takes the number of frames from the program's line that says how many it drew.
 static void note_frames(child_t *child, const char *text) {
     const size_t prefix = sizeof PP_CHILD_FRAMES_PREFIX - 1U;
@@ -547,6 +572,16 @@ static void note_frames(child_t *child, const char *text) {
     (void)pthread_mutex_lock(&child->mutex);
     child->frames_drawn = (uint64_t)frames;
     child->frames_seen = true;
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
+// Notes the program's line at which a case with stop_at stops the session.
+static void note_stop_line(child_t *child, const char *text) {
+    if (child->stop_line == NULL || strcmp(text, child->stop_line) != 0) {
+        return;
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    child->stop_seen = true;
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
@@ -616,6 +651,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         note_activation(child, text);
         note_tier(child, text);
         note_frames(child, text);
+        note_stop_line(child, text);
         if (child->input_wanted && (!child->input_transcript_only ||
                                     strncmp(text, PP_INPUT_TRANSCRIPT_PREFIX,
                                             sizeof PP_INPUT_TRANSCRIPT_PREFIX - 1U) == 0)) {
@@ -624,6 +660,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
     } else if (source == PP_LOG_SOURCE_HOST) {
         write_line(s_diagnostics, "paneport host: ", text);
         note_thread_class(child, text);
+        note_unreported(child, text);
     } else {
         write_line(s_diagnostics, "", text);
         const size_t prefix = sizeof PP_CHILD_POOL_PREFIX - 1U;
@@ -2640,8 +2677,50 @@ static void run_refused_launch(run_t *run) {
     expect_session_end(run, PP_OK);
 }
 
+// Stops the session of a case with stop_at once the program has printed the line, while its
+// processes run. Fails the run when the program ends before, and when the line does not come in
+// time.
+static void stop_at_line(run_t *run) {
+    child_t *child = run->child;
+    if (child->stop_line == NULL) {
+        return;
+    }
+    bool seen = false;
+    bool ended = false;
+    for (;;) {
+        pp_event_t event;
+        (void)pthread_mutex_lock(&child->mutex);
+        seen = child->stop_seen;
+        ended = find_event(run, PP_EVENT_PROCESS_EXITED, &event);
+        (void)pthread_mutex_unlock(&child->mutex);
+        if (seen || ended || getppid() != run->parent || past(&run->deadline)) {
+            break;
+        }
+        run_main_loop(run, PP_CHILD_WAIT_STEP_NANOSECONDS);
+    }
+    if (ended) {
+        fail(run, "the program ended before the harness could stop the session at its line");
+    } else if (!seen) {
+        fail(run, "the line of \"stop_at\" did not arrive within %u s", run->test->timeout_seconds);
+    }
+    struct timespec before;
+    struct timespec after;
+    (void)clock_gettime(CLOCK_MONOTONIC, &before);
+    (void)expect(run, "pp_session_stop", pp_session_stop(), PP_OK);
+    (void)clock_gettime(CLOCK_MONOTONIC, &after);
+    const double took_ms = ((double)(after.tv_sec - before.tv_sec) * 1.0e3) +
+                           ((double)(after.tv_nsec - before.tv_nsec) / 1.0e6);
+    char summary[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(summary, sizeof summary, "the stop at the program's line took %.0f ms", took_ms);
+    write_line(s_diagnostics, "paneport harness: ", summary);
+    if (took_ms > PP_CHILD_STOP_MS) {
+        fail(run, "pp_session_stop took %.0f ms while the program ran, not %.0f or less", took_ms,
+             PP_CHILD_STOP_MS);
+    }
+}
+
 // A program case: the session starts, the program runs in it with its output captured, and the
-// session ends after the end of the program and of a second process.
+// session ends after the end of the program and of a second process, or when the harness stops it.
 static void run_program(run_t *run) {
     const pp_case_t *test = run->test;
     char *arguments = NULL;
@@ -2689,6 +2768,7 @@ static void run_program(run_t *run) {
         accompany_program(run, layer, process);
         allow_late_output(run);
         interrupt_audio(run);
+        stop_at_line(run);
         pp_event_t exited;
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
             ended = true;
@@ -2989,6 +3069,7 @@ static void run_case(run_t *run) {
     const bool driver_seen = run->child->driver_seen;
     const bool wineserver_class_seen = run->child->wineserver_class_seen;
     const bool guest_class_seen = run->child->guest_class_seen;
+    const uint32_t unreported = run->child->unreported;
     (void)pthread_mutex_unlock(&run->child->mutex);
     // Every line has arrived by now. A case without a display must run without the driver.
     if (run->test->has_display != driver_seen) {
@@ -3005,6 +3086,10 @@ static void run_case(run_t *run) {
         if (!guest_class_seen && run->test->launch_refused != PP_CASE_REFUSED_LAUNCH) {
             fail(run, "the host did not say that a guest thread got its class of service");
         }
+    }
+    // The host makes up an end that the runtime does not report, so its events look right.
+    if (unreported != 0U) {
+        fail(run, "the runtime did not report the end of %u processes", (unsigned)unreported);
     }
     char reason[PP_RESULT_TEXT_SIZE];
     if (!pp_event_log_judge(&run->child->events, run->process, run->test, reason, sizeof reason)) {
@@ -3064,6 +3149,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         } else if (pthread_mutex_init(&child.mutex, NULL) != 0) {
             fail(&run, "cannot make the lock of the run's events");
         } else {
+            child.stop_line = test.stop_at;
             child.input_wanted = test.input != PP_CASE_INPUT_NONE;
             child.input_transcript_only = test.input == PP_CASE_INPUT_SMOKE;
             if (pp_input_log_init(&child.input_log)) {

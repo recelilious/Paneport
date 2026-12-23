@@ -1,0 +1,2 @@
+= proc_states: nothing was left of any child
+= result: pass

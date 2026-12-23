@@ -54,7 +54,8 @@ bool pp_event_log_find(const pp_event_log_t *log, uint32_t kind, uint64_t proces
 // after its end; the launched program has no parent and is the title's, and every other process
 // names a parent that had started before, and is the title's or a helper, the same at its start and
 // at its end; the session ends at most once, after every event of a process, with every process
-// that started ended and none left behind. Then as many children ended, reported their start and
+// that started ended, and leaves as many behind as the case says, none for a case that says
+// nothing. Then as many children ended, reported their start and
 // are helpers as the case expects, none for a case that expects none; for a case whose children
 // outlive the program, a child ended, and a line of the program's output arrived, after the
 // program's own end; and for a case whose launch is refused, the program did not start. Returns

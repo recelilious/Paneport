@@ -64,6 +64,8 @@ internal sealed class GameProcessTracker(TimeProvider time)
         HasChildren |= hostEvent.Parent != 0;
     }
 
-    // Whether the code is a status of severity error, as Windows gives a program that crashed.
-    private static bool IsError(long? code) => code is >= 0xC0000000 and <= 0xFFFFFFFF;
+    // Whether the code is one that Windows gives a program that crashed: a breakpoint, or a status of severity
+    // error, with those of C++ and .NET exceptions (0xE...). The codes above are the negative numbers with which
+    // programs end themselves and each other, as -1 of .NET's Process.Kill.
+    private static bool IsError(long? code) => code is 0x80000003 or (>= 0xC0000000 and < 0xF0000000);
 }

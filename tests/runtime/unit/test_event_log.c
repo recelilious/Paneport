@@ -165,7 +165,7 @@ static void wrong_session_end_refused(void) {
     pp_event_log_t log;
     fill(&log);
     log.events[6].left_behind = 1U;
-    judged(&log, &k_children, "left 1 processes behind");
+    judged(&log, &k_children, "the session left 1 processes behind, and the case expects 0");
     fill(&log);
     const pp_event_t end = event_of(PP_EVENT_SESSION_ENDED, 0U, 0U);
     pp_event_log_add(&log, &end);
@@ -178,6 +178,20 @@ static void wrong_session_end_refused(void) {
     const pp_event_t late = event_of(PP_EVENT_PROCESS_STARTED, 4U, PP_CHILD);
     pp_event_log_add(&log, &late);
     judged(&log, &k_children, "process 4 arrived after the session's end");
+}
+
+// A case with left_behind passes with that number of processes left behind, and with no other.
+static void left_behind_counted(void) {
+    const pp_case_t test = {.children = k_children, .left_behind = 2U};
+    pp_event_log_t log;
+    fill(&log);
+    log.events[6].left_behind = 2U;
+    judged_for(&log, &test, NULL);
+    fill(&log);
+    log.events[6].left_behind = 1U;
+    judged_for(&log, &test, "the session left 1 processes behind, and the case expects 2");
+    fill(&log);
+    judged_for(&log, &test, "the session left 0 processes behind, and the case expects 2");
 }
 
 static void wrong_counts_refused(void) {
@@ -283,6 +297,7 @@ int main(int argc, char **argv) {
         {"run_without_children", run_without_children},
         {"wrong_processes_refused", wrong_processes_refused},
         {"wrong_session_end_refused", wrong_session_end_refused},
+        {"left_behind_counted", left_behind_counted},
         {"wrong_counts_refused", wrong_counts_refused},
         {"helpers_counted", helpers_counted},
         {"wrong_roles_refused", wrong_roles_refused},

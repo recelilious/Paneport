@@ -1,0 +1,1 @@
+{"program": "proc_states.exe", "arguments": ["exit_in_callback"], "modes": ["single"], "children": {"started": 3, "ended": 3}, "timeout_seconds": 180, "exit_code": 0, "expected": "exit_in_callback.txt"}

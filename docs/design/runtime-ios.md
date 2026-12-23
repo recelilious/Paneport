@@ -185,13 +185,13 @@ After a program ended, the child reads the counters from the log, keeps them in 
 
 ### 4.7 FEX's cache of translated blocks (L6)
 
-FEX can keep the blocks that it compiled in a file, and take them from there when the program starts again (the option `DiskCache`, mechanism A of [the study](../research/fex_code_cache_and_jit_pool.md)). It is off by default, and no session of the app turns it on. This section says what the fork changed so that it can be measured, and what keeps old or damaged files from giving a program wrong code.
+FEX can keep the blocks that it compiled in a file, and take them from there when the program starts again (the option `DiskCache`, mechanism A of [the study](../research/fex_code_cache_and_jit_pool.md)). It is off by default, and no session of the released app turns it on. The page "Block cache" of the device test flavor turns it on for the console's next session, until the app ends, so that it can be measured on a device. This section says what the fork changed so that it can be measured, and what keeps old or damaged files from giving a program wrong code.
 
 **Which rules it meets.** A block from the file is copied into the code buffer like a new one, through the write address (section 4.3), so no file is ever executable.
 
 **What a block is known by.** The folder is named after a hash of the format's version, the processor's features and, since the fork's `11cd881`, the commit that FEX was built from. The file is named after a hash of the process's bitness and of every option that changes the generated code. In the file, a block has the address in its module with the module's name, time stamp and size, or a hash of its first 64 bytes when it belongs to no file. None of this says that the code is still the same, so every hit also compares a hash of the program's code as it is in memory now with the one that was stored.
 
-**What the fork adds.** The branch `paneport/L6` of the FEX fork, up to `ce72eea`:
+**What the fork adds.** The branch `paneport/L6` of the FEX fork, up to `0ace8e1`, which joins it with the 32-bit branch of `main`:
 
 - **A checksum of each stored block** (`5e6cb53`). Nothing noticed a damaged file: a changed byte in the stored code ran, and one in the list of the addresses to patch could write outside the block. The checksum covers all that a hit takes from the data file, and the key of the block, so that a damaged index cannot lead to the sound code of another block. A block that fails is compiled again.
 - **An empty cache after an update** (`11cd881`). The version of the format has to be raised by hand with each change to the generated code. The commit in the folder's name does not depend on that.
@@ -209,7 +209,7 @@ FEX can keep the blocks that it compiled in a file, and take them from there whe
 
 **The option `DiskCacheMemorySize` stays 0.** It keeps blocks in memory too, and copies them from the wrong place at the pin.
 
-**Not decided.** Whether a session turns the cache on, where its files lie, how large they may get and whether a title can choose are questions of C-0004 section 4 and C-0008. The cases of [runtime-macos-harness.md](runtime-macos-harness.md) section 5.7 measure what the cache saves and hold it to right output.
+**Not decided.** Whether a session of the released app turns the cache on, where its files lie, how large they may get and whether a title can choose are questions of C-0004 section 4 and C-0008. The cases of [runtime-macos-harness.md](runtime-macos-harness.md) section 5.7 measure what the cache saves and hold it to right output.
 
 ## 5. PE code pages in the pool (S4.4.4)
 

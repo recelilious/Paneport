@@ -114,6 +114,7 @@ internal static partial class CompositionRoot
         var lateNavigator = new LateNavigator();
         Func<RootViewController?> screen = () => AppDelegate.Composition?.Screen;
         var evidence = new EvidenceStore(context.CachesFolder, log);
+        var blockCache = new BlockCacheSwitch(context.PrefixFolder);
         ConsoleViewModel? console = null;
         var consoleScreen = new ConsoleScreen(screen, () => new RunStatusViewModel(watch, console!), context.Input, log);
         consoleScreen.Failed += (_, text) => watch.NoteMoment(text);
@@ -123,6 +124,7 @@ internal static partial class CompositionRoot
                 NSBundle.MainBundle.BundlePath,
                 context.PrefixFolder,
                 Path.Combine(context.CachesFolder, "shaders"),
+                blockCache,
                 context.PrefixInstall,
                 context.Audio),
             services,
@@ -177,6 +179,10 @@ internal static partial class CompositionRoot
                         "Console",
                         "Runs a Windows test program in the launch's one session, shows its output or its picture, and exports the run's diagnostics, for L4 and L5.",
                         () => console),
+                    new DeveloperEntry(
+                        "Block cache",
+                        "Keeps the code that FEX translated for the console's next session, to measure what a second start saves (L6). Off at each launch of the app. Not yet verified on device.",
+                        () => blockCache.CreatePage(log)),
                     new DeveloperEntry(
                         "Interface conformance",
                         "Compares every struct of the host interface between the host and Paneport.Interop (C-0005 section 5).",

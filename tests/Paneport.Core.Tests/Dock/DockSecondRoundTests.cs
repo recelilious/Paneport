@@ -336,6 +336,25 @@ public sealed class DockSecondRoundTests : IDisposable
         Assert.True(File.Exists(Path.Combine(elsewhere, "game.sav")));
     }
 
+    // The file behind the link is the right note, so only the look at the link itself refuses it.
+    [Fact]
+    public async Task ALinkToARightNoteIsNone()
+    {
+        await _phone.PassFirstRoundAsync(Token);
+        var elsewhere = Path.Combine(_phone.Root, "elsewhere.txt");
+        File.Move(_phone.PassFile, elsewhere);
+        if (!LinkSupport.TryCreateFileLink(_phone.PassFile, elsewhere))
+        {
+            Assert.Skip("This machine does not let a test create a symbolic link to a file.");
+        }
+
+        _phone.Launch();
+
+        AssertNotOffered(First + " The note that it passed cannot be read.");
+        await FinishAsync(Try.StartSecondRoundAsync);
+        AssertNothingStarted();
+    }
+
     // The note holds what the round needs to know, and nothing else.
     [Fact]
     public async Task TheNoteHoldsTheValuesOfTheCandidateAlone()

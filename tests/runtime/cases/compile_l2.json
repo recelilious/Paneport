@@ -1,1 +1,1 @@
-{"program": "compile.exe", "arguments": ["--copies", "2"], "environment": {"FEX_DISABLEL2CACHE": "0", "FEX_MAXCODEBUFFERSIZE": "1024"}, "pool_mib": 256, "pool_check": "evict", "timeout_seconds": 300, "exit_code": 0, "expected": "compile_l2.txt"}
+{"program": "compile.exe", "arguments": ["--copies", "2", "--threads", "4", "--second-cache"], "environment": {"FEX_DISABLEL2CACHE": "0", "FEX_MAXCODEBUFFERSIZE": "1024"}, "pool_mib": 256, "pool_check": "evict", "timeout_seconds": 300, "exit_code": 0, "expected": "compile_l2.txt"}

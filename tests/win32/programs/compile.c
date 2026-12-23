@@ -14,6 +14,9 @@
 //                 and then waits until the end, as the idle threads of a game do, so that each
 //                 keeps the code buffer of FEX that was the newest when it started. The program
 //                 also measures how many addresses a thread takes, FEX's own for it among them.
+//   --second-cache
+//                 with --threads: FEX's second lookup cache must be on, which the addresses of a
+//                 thread show. Without it that cache must be off, as FEX has it by default.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -33,10 +36,13 @@
 #define PP_COMPILE_THREADS_MAX 512UL
 #define PP_COMPILE_COPIES_MAX 32UL
 
-// The addresses that one thread may take. Windows gives it a stack of 1 MiB; FEX adds a stack of
-// its own, a stack of return addresses and a lookup cache, 20 MiB and a little. FEX's second
-// lookup cache, which is off by default, would add 256 MiB.
-#define PP_COMPILE_THREAD_ADDRESSES ((uint64_t)64U * 1024U * 1024U)
+// The addresses that one thread may take. An idle one takes about 53 MiB: a stack of 1 MiB from
+// Windows, and from FEX a stack of its own, a stack of return addresses, a lookup cache of 16 MiB
+// and a heap of 32 MiB. The buffers in which it compiled add some tens of MiB until another thread
+// takes them over. FEX's second lookup cache, which is off by default, adds 256 MiB, and a heap
+// that reserves as much as FEX's allocator does by itself adds 1 GiB.
+#define PP_COMPILE_THREAD_ADDRESSES ((uint64_t)128U * 1024U * 1024U)
+#define PP_COMPILE_SECOND_CACHE ((uint64_t)256U * 1024U * 1024U)
 
 struct compile_state {
     uint32_t words[PP_COMPILE_WORDS];
@@ -59,6 +65,7 @@ struct compile_threads {
     unsigned count;
     unsigned started;
     LONGLONG ticks; // the time that their starts took
+    bool second_cache;
 };
 
 // The modules whose functions the passes call: the program itself, or its copies.
@@ -73,6 +80,7 @@ struct compile_modules {
 struct compile_request {
     unsigned long copies;
     unsigned long threads;
+    bool second_cache;
 };
 
 static uint32_t rotate(uint32_t value, uint32_t distance) {
@@ -272,7 +280,10 @@ static bool start_thread(struct compile_threads *threads, compile_function funct
 
 // A function of the program as it lies in a module, which is the program or a copy of it: at the
 // same distance from the module's base. The functions reach nothing but their arguments, their own
-// constants and shared_step, so a copy needs no imports.
+// constants and shared_step, so a copy needs no imports. Wine does not relocate a copy, because it
+// is a program and not a library. The x86-64 build has no address in its code that would need it.
+// The code of an i686 build has: its copies read the constants where the program was linked to
+// lie, which holds as long as the program itself lies there.
 static compile_function function_in(HMODULE module, size_t index) {
     const uintptr_t distance = (uintptr_t)k_functions[index] - (uintptr_t)GetModuleHandleW(NULL);
     const uint8_t *code = (const uint8_t *)module + distance;
@@ -415,8 +426,11 @@ static void check_threads(struct pp_test_run *run, struct compile_threads *threa
         started = false;
     }
     (void)pp_test_check(run, started, "compile: every thread starts and calls its function");
-    (void)pp_test_check(run, each <= PP_COMPILE_THREAD_ADDRESSES,
-                        "compile: a thread takes at most 64 MiB of addresses");
+    const uint64_t second_cache = threads->second_cache ? PP_COMPILE_SECOND_CACHE : 0U;
+    (void)pp_test_check(run, each <= PP_COMPILE_THREAD_ADDRESSES + second_cache,
+                        "compile: a thread takes at most 128 MiB of addresses besides the second "
+                        "lookup cache");
+    (void)pp_test_check(run, each >= second_cache, "compile: the second lookup cache is on");
     const unsigned ended = end_threads(threads);
     (void)pp_test_check(run, ended == threads->count, "compile: every thread ends");
     pp_test_line(run, "compile: %u threads started, waited and ended", ended);
@@ -454,6 +468,11 @@ static unsigned long number_argument(const char *text, unsigned long limit) {
 // Reads the arguments, and returns whether they are understood.
 static bool read_request(struct compile_request *request, int argc, char *const *argv) {
     for (int index = 1; index < argc; index += 2) {
+        if (strcmp(argv[index], "--second-cache") == 0) {
+            request->second_cache = true;
+            index--; // it has no number
+            continue;
+        }
         const char *text = index + 1 < argc ? argv[index + 1] : "";
         unsigned long *number = NULL;
         if (strcmp(argv[index], "--copies") == 0) {
@@ -467,19 +486,24 @@ static bool read_request(struct compile_request *request, int argc, char *const 
             return false;
         }
     }
-    return true;
+    bool understood = true;
+    if (request->second_cache && request->threads == 0UL) {
+        understood = false;
+    }
+    return understood;
 }
 
 int main(int argc, char **argv) {
     struct pp_test_run run = {"compile", 0U, false};
     pp_test_line(&run, "compile: an %s build", PP_TEST_ARCHITECTURE);
-    struct compile_request request = {0UL, 0UL};
+    struct compile_request request = {0UL, 0UL, false};
     if (!pp_test_check(&run, read_request(&request, argc, argv),
-                       "compile: the arguments are --copies and --threads, each with a number")) {
+                       "compile: the arguments are --copies and --threads, each with a number, and "
+                       "with --threads also --second-cache")) {
         return pp_test_finish(&run, 0);
     }
     static struct compile_modules modules;
-    struct compile_threads threads = {NULL, 0U, 0U, 0};
+    struct compile_threads threads = {NULL, 0U, 0U, 0, request.second_cache};
     bool prepared = pp_test_check(&run, load_modules(&modules, (unsigned)request.copies),
                                   "compile: the copies of the program load");
     if (prepared && request.threads != 0UL) {

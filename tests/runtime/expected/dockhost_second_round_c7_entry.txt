@@ -1,0 +1,114 @@
+= dock-try: version 2
+= dock-try: step arguments
+= dock-try: step library
+~ dock-try: threads-before [0-9]+
+= stub: loaded
+~ dock-try: time-library [0-9]+
+~ dock-try: library-size [0-9]+
+~ dock-try: library-sha256 [0-9a-f]{64}
+= dock-try: step exports
+= dock-try: export-x1 found
+= dock-try: export-x2 found
+= dock-try: export-x3 found
+~ dock-try: time-exports [0-9]+
+= dock-try: step object
+= dock-try: call x1
+= stub: open
+= dock-try: object given
+= dock-try: failure-code 0
+= dock-try: guard-x1 passed
+~ dock-try: time-object [0-9]+
+= dock-try: step session
+= dock-try: call c2
+= stub: c2, on the object: pass, with zeros: pass
+= dock-try: answer-c2 passed
+= dock-try: call c10
+= stub: c10, on the object: pass, with zeros: pass
+= stub: its numbers are those of the session: pass
+= dock-try: answer-c10 expected
+= dock-try: call c11
+= stub: c11, on the object: pass, with zeros: pass
+= dock-try: answer-c11 passed
+= dock-try: call c1
+= stub: close, on the object: pass, with zeros: pass
+= stub: the pipe is open
+= dock-try: answer-c1-open expected
+~ dock-try: time-session [0-9]+
+= dock-try: step interfaces
+= dock-try: call c3
+= stub: c3, on the object: pass, with zeros: pass
+= stub: its numbers are those of the session: pass
+= dock-try: answer-c3 passed
+= dock-try: guard-c3 passed
+= dock-try: call c4
+= stub: c4, on the object: pass, with zeros: pass
+= stub: its numbers are those of the session: pass
+= dock-try: answer-c4 passed
+= dock-try: guard-c4 passed
+= dock-try: call c5
+= stub: c5, on the object: pass, with zeros: pass
+= stub: its numbers are those of the session: pass
+= dock-try: answer-c5 passed
+= dock-try: guard-c5 passed
+= dock-try: call c6
+= stub: c6, on the object: pass, with zeros: pass
+= stub: its numbers are those of the session: pass
+= dock-try: answer-c6 passed
+= dock-try: guard-c6 passed
+= dock-try: call c7
+= stub: c7, on the object: pass, with zeros: pass
+= stub: its numbers are those of the session: pass
+= dock-try: answer-c7 passed
+= dock-try: guard-c7 entry-76
+= dock-try: ended-at guard-c7
+~ dock-try: time-interfaces [0-9]+
+= dock-try: step shutdown
+= dock-try: call c12
+= stub: c12, on the object: pass, with zeros: pass
+= stub: its numbers are those of the session: pass
+= stub: messages given 0, given back 0
+= dock-try: call c13
+= stub: c13, on the object: pass, with zeros: pass
+= stub: its numbers are those of the session: pass
+= dock-try: answer-c13 expected
+= dock-try: call c1
+= stub: close, on the object: pass, with zeros: pass
+= dock-try: shutdown whole
+= dock-try: answer-c1-closed expected
+~ dock-try: time-shutdown [0-9]+
+~ dock-try: threads-after [0-9]+
+~ dock-try: modules [0-9]+
+= dock-try: module steamclient64.dll
+= dock-try: module dock_stub_part.dll
+= dock-try: answer-x2 unknown
+= dock-try: answer-b1 unknown
+= dock-try: answer-sizes unknown
+= dock-try: answer-h4 unknown
+= dock-try: answer-h5 unknown
+= dock-try: answer-u3 unknown
+= dock-try: answer-u4 unknown
+= dock-try: answer-u15 unknown
+= dock-try: answer-u16 unknown
+= dock-try: answer-u20 unknown
+= dock-try: answer-u22 unknown
+= dock-try: answer-a2 unknown
+= dock-try: answer-a3 unknown
+= dock-try: value-h5 unknown
+= dock-try: value-u4 unknown
+= dock-try: value-u5 unknown
+= dock-try: value-u16 unknown
+= dock-try: value-a2 unknown
+= dock-try: length-a3 unknown
+= dock-try: events unknown
+= dock-try: events-known unknown
+= dock-try: events-own-user unknown
+= dock-try: events-e1 unknown
+= dock-try: events-e2 unknown
+= dock-try: events-e3 unknown
+= dock-try: size-event unknown
+= dock-try: time-events unknown
+= dock-try: time-answers unknown
+= dock-try: exit 69
+= test: the name and the token are gone at the end: pass
+= dockhost: code 69
+= result: pass

@@ -14,8 +14,14 @@ internal sealed class FakeSecureItemStore : ISecureItemStore
 
     public int Deletions { get; private set; }
 
-    public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken) =>
-        Task.FromResult(_items.TryGetValue(key, out var value) ? value.ToArray() : null);
+    // Runs with each read, before it gives an answer.
+    public Action? OnRead { get; set; }
+
+    public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken)
+    {
+        OnRead?.Invoke();
+        return Task.FromResult(_items.TryGetValue(key, out var value) ? value.ToArray() : null);
+    }
 
     public Task WriteAsync(string key, ReadOnlyMemory<byte> value, CancellationToken cancellationToken)
     {

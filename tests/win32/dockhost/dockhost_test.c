@@ -73,8 +73,8 @@ static bool is_zero(const struct dock_token *token) {
     return true;
 }
 
-// The modules of our own that the mode --try names in a case. Those of Windows differ from system
-// to system, and only their number is in the output.
+// The modules of our own that the modes of try.h name in a case. Those of Windows differ from
+// system to system, and only their number is in the output.
 static bool names_module(const wchar_t *name) {
     if (wcscmp(name, DOCK_LIBRARY_NAME) == 0) {
         return true;
@@ -211,7 +211,10 @@ static struct dock_limits limits_for(const struct pp_stub_scenario *scenario) {
         {"output_filled_aside", &limits.try_round}, {"sign_in_silent", &limits.sign_in},
         {"sign_in_blocks", &limits.sign_in},        {"license_silent", &limits.license},
         {"prepare_silent", &limits.prepare},        {"launch_silent", &limits.launch},
-        {"sign_off_blocks", &limits.sign_off},
+        {"sign_off_blocks", &limits.sign_off},      {"c2_blocks", &limits.try_round},
+        {"x2_blocks", &limits.try_round},           {"x3_blocks", &limits.try_round},
+        {"u22_blocks", &limits.try_round},          {"c13_blocks", &limits.try_round},
+        {"u3_yes_c13_blocks", &limits.try_round},   {"c10_blocks_total", &limits.second_round},
     };
     for (size_t index = 0; index < sizeof shortened / sizeof shortened[0]; index++) {
         if (pp_stub_scenario_is(scenario, shortened[index].scenario)) {

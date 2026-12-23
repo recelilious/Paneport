@@ -1,0 +1,1 @@
+{"program": "proc_states.exe", "arguments": ["kill_matrix", "1000"], "modes": ["single"], "children": {"ended": 1000}, "timeout_seconds": 900, "exit_code": 0, "expected": "kill_matrix.txt"}

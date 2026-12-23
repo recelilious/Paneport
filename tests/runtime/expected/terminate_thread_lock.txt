@@ -1,0 +1,16 @@
+= proc_states: the process went on after a thread that computed
+= proc_states: the process went on after a thread that was suspended
+= proc_states: the process went on after a thread that made system calls
+= proc_states: the process went on after a thread that waited for an object
+= proc_states: the process went on after a thread that slept
+= proc_states: the process went on after a thread that waited for a critical section
+= proc_states: the process went on after a thread that waited for a message
+= proc_states: the process went on after a thread that opened and closed handles
+= proc_states: the process went on after a thread that made and moved windows
+= proc_states: the process went on after a thread that computed in a window procedure
+= proc_states: the process went on after a thread that waited in a window procedure
+= proc_states: the process went on after a thread that made system calls in a hook
+= proc_states: the process went on after a thread that computed in a callback under a lock
+= proc_states: the process went on after a thread that waited in one inside a window procedure
+= proc_states: the process went on after a thread that worked in short calls of the Unix side
+= result: pass

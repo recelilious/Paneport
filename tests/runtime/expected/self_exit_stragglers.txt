@@ -1,0 +1,4 @@
+= proc_stragglers: a child with a thread in each place ended itself
+= proc_stragglers: the loader's shutdown waited for a thread in a short call
+= proc_stragglers: a child whose thread did not leave ended without the loader's shutdown
+= result: pass

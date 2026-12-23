@@ -229,6 +229,7 @@ typedef struct fixture_t {
     int (*start_process)(uint64_t process);
     int (*end_process)(uint64_t process, uint32_t exit_code);
     int (*leave_process)(uint64_t process);
+    int (*refuse_ends)(uint32_t calls, int ended);
     int (*launched_ended)(void);
     int (*end_session)(void);
     int (*write_output)(const char *text);
@@ -296,6 +297,7 @@ static void start_session(fixture_t *fixture, const pp_session_config_t *config)
     find_function(module, "fake_fork_start_process", (void *)&fixture->start_process);
     find_function(module, "fake_fork_end_process", (void *)&fixture->end_process);
     find_function(module, "fake_fork_leave_process", (void *)&fixture->leave_process);
+    find_function(module, "fake_fork_refuse_ends", (void *)&fixture->refuse_ends);
     find_function(module, "fake_fork_launched_ended", (void *)&fixture->launched_ended);
     find_function(module, "fake_fork_end_session", (void *)&fixture->end_session);
     find_function(module, "fake_fork_write_output", (void *)&fixture->write_output);
@@ -506,6 +508,49 @@ static void terminate_reaches_a_child(void) {
     PP_CHECK_EQUAL(pp_process_terminate(child, 78U), PP_OK);
     settle_at(4U);
     check_state(child, PP_PROCESS_EXITED, 77U);
+    finish();
+}
+
+// A child ends by itself after the host has looked at its record, and when the runtime is asked for
+// the end, nothing is left of it: that is no failure, and the child keeps its own exit code.
+static void terminate_meets_an_end(void) {
+    fixture_t fixture;
+    begin(&fixture, LAUNCHER, 0U);
+    const uint64_t child = start_child(&fixture, fixture.launched);
+    PP_CHECK_EQUAL(fixture.refuse_ends(1U, 1), 1);
+    PP_CHECK_EQUAL(pp_process_terminate(child, 77U), PP_OK);
+    settle_at(3U);
+    check_event(2U, PP_EVENT_PROCESS_EXITED, child, fixture.launched, (int)FAKE_FORK_OWN_EXIT_CODE);
+    check_state(child, PP_PROCESS_EXITED, FAKE_FORK_OWN_EXIT_CODE);
+    finish();
+}
+
+// The host has made the record of a child, but the runtime does not have its handle yet: the host
+// asks for the end again until the runtime knows the child.
+static void terminate_asks_again(void) {
+    fixture_t fixture;
+    begin(&fixture, LAUNCHER, 0U);
+    const uint64_t child = register_child(&fixture, fixture.launched);
+    PP_CHECK_EQUAL(fixture.refuse_ends(3U, 0), 1);
+    PP_CHECK_EQUAL(pp_process_terminate(child, 77U), PP_OK);
+    settle_at(2U);
+    check_event(1U, PP_EVENT_PROCESS_EXITED, child, fixture.launched, 77);
+    check_state(child, PP_PROCESS_EXITED, 77U);
+    finish();
+}
+
+// A runtime that never gets to know the child: the host gives up after a moment, says so, and the
+// child goes on.
+static void terminate_gives_up(void) {
+    fixture_t fixture;
+    begin(&fixture, LAUNCHER, 0U);
+    const uint64_t child = start_child(&fixture, fixture.launched);
+    PP_CHECK_EQUAL(fixture.refuse_ends(UINT32_MAX, 0), 1);
+    PP_CHECK_EQUAL(pp_process_terminate(child, 77U), PP_E_SYSTEM);
+    PP_CHECK(strstr(pp_last_error(), "refused to terminate the process") != NULL);
+    settle_at(2U);
+    check_state(child, PP_PROCESS_RUNNING, 0U);
+    PP_CHECK_EQUAL(fixture.refuse_ends(0U, 0), 1);
     finish();
 }
 
@@ -1385,6 +1430,9 @@ int main(int argc, char **argv) {
         {"needless_reports_change_nothing", needless_reports_change_nothing},
         {"state_of_a_child_asks_the_fork", state_of_a_child_asks_the_fork},
         {"terminate_reaches_a_child", terminate_reaches_a_child},
+        {"terminate_meets_an_end", terminate_meets_an_end},
+        {"terminate_asks_again", terminate_asks_again},
+        {"terminate_gives_up", terminate_gives_up},
         {"full_table_refuses", full_table_refuses},
         {"launched_program_stays_known", launched_program_stays_known},
         {"launcher_waits_for_a_starting_child", launcher_waits_for_a_starting_child},

@@ -483,8 +483,8 @@ static bool ask_utilities(struct round *round) {
         return false;
     }
     const uint64_t build = call(round, ENTRY_H5, 0U, 0U, 0U);
-    // Only the number that the app gave is written out, because any other may be anything, such as a
-    // part of an address. One from the seconds of 2001 to 2033 looks like the version of a build.
+    // Only the number that the app gave is written out, because any other may be anything, such as
+    // a part of an address. One from the seconds of 2001 to 2033 looks like the version of a build.
     if (build == round->build && build <= UINT32_MAX) {
         dock_report_number(DOCK_FACT_VALUE_H5, build);
     } else if (build >= BUILD_FIRST && build <= BUILD_LAST) {

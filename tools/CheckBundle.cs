@@ -2080,7 +2080,7 @@ internal static class SelfTest
         string[] rows =
         [
             "| Frameworks/paneport_host.framework | 1 |", "| wine/aarch64-windows | 2 |", "| wine/prefix-template | 6 |",
-            "| test-programs | 28 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
+            "| test-programs | 29 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
         ];
         Check("the size report has a row for each part of the bundle",
             rows.All(row => table.Contains(row, StringComparison.Ordinal)), table);
@@ -2147,7 +2147,7 @@ internal static class SelfTest
     private static readonly string[] s_allTestPrograms =
     [
         "checksum.exe", "console.exe", "cpu_features.exe", "d3d11_triangle.exe", "file_io.exe", "input.exe", "jit.exe", "pool.exe", "seh.exe", "shared_data.exe", "smoke.exe", "threads.exe", "tone.exe", "vectored.exe", "window.exe",
-        "x86_checksum.exe", "x86_controls.exe", "x86_cpu_features.exe", "x86_d3d11_triangle.exe", "x86_file_io.exe", "x86_jit.exe", "x86_loader_report.exe", "x86_loader_report_fixed.exe", "x86_pool.exe", "x86_threads.exe", "x86_vectored.exe", "x86_window.exe",
+        "x86_checksum.exe", "x86_controls.exe", "x86_cpu_features.exe", "x86_d3d11_triangle.exe", "x86_file_io.exe", "x86_jit.exe", "x86_loader_report.exe", "x86_loader_report_fixed.exe", "x86_pool.exe", "x86_smoke.exe", "x86_threads.exe", "x86_vectored.exe", "x86_window.exe",
     ];
 
     // Writes the programs and lists every .exe of the folder in the hash list, those from earlier calls included.

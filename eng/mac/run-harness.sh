@@ -972,7 +972,9 @@ runs_from_app() {
             text_directwrite | \
             x86_crypto | x86_adapters | x86_tls | x86_tls_host_roots | \
             x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \
-            x86_d3d11_triangle) return 0 ;;
+            x86_d3d11_triangle | x86_d3d11_triangle_resize | \
+            x86_d3d11_calls | x86_d3d11_calls_d3d12_first | \
+            x86_smoke | x86_text_directwrite) return 0 ;;
         *) return 1 ;;
     esac
 }

@@ -1,0 +1,7 @@
+= x87_fault: an i686 build
+= x87_fault: two held values over an integer load: pass
+= x87_fault: the handler finds both, the last one first: pass
+= x87_fault: an addition from the page: pass
+= x87_fault: a store after an exchange: pass
+= x87_fault: an MMX value over an integer load: pass
+= result: pass

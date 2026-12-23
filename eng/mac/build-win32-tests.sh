@@ -85,7 +85,7 @@ skip_reason() {
         i686:seh_check)
             echo "clang cannot compile __try, __except and __finally for i686-w64-mingw32."
             ;;
-        i686:seh | i686:console | i686:sections | i686:sections_large)
+        i686:seh | i686:console | i686:sections_large)
             echo "it runs the structured exception handling check, which has no i686 build."
             ;;
         i686:game_imports)

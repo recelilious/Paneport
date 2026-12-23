@@ -38,8 +38,9 @@
 //                   code 3), so the exit code is always the termination code. Then three
 //                   children terminated while they create threads in a loop, and then a child
 //                   that creates a message-only window and exits with code 5. The case passes
-//                   N = 100 in multi mode, where every start costs real time; S8.1.4's case of
-//                   500 needs only a different argument. Case kill_at_start.
+//                   N = 100 in multi mode, where every start costs real time, and 52, two rounds
+//                   of the delays, in single and pool mode. Cases kill_at_start and
+//                   kill_at_start_short.
 //   stack_overflow  A child whose main thread grows its stack past the last page (frames
 //                   of 1 KiB each, called one from the next) and ends with STATUS_STACK_OVERFLOW
 //                   0xC00000FD as its exit code; then a second child that runs normally. No
@@ -56,7 +57,7 @@
 //                   it prints its line and ends. The child then waits for the parent's end on
 //                   that handle (at most 60 seconds), waits ms milliseconds more (5000 when the
 //                   argument is left out), writes one line to its standard output and exits.
-//                   Case launcher_exit_event; see below.
+//                   Cases launcher_exit_event and launcher_exit_event_single; see below.
 //
 // What the harness does with the launcher's child in multi mode (tests/runtime/harness/child.c,
 // collect): it waits for the program's own process to end, reads the output for
@@ -66,18 +67,17 @@
 // how fast the runner wakes it. The default delay of 5000 ms puts the line past the drain, so in
 // multi mode the output is exactly the parent's lines, whichever way the runner is loaded. The
 // expected file of the case is that output. The check of the host's exit event (Q8 (c), section
-// 7.4 of the design) is for single mode and S8.1.4: there the case runs with the argument 0, and
-// its expected file gains the line "proc_end: the launcher's child ran after the launcher ended"
-// after the result line, which is what the child writes.
+// 7.4 of the design) is for single and pool mode, where the case launcher_exit_event_single runs
+// with the argument 2000, which leaves the host the time to report the launcher's end before the
+// child writes. Its expected file has one more line after the result line, "proc_end: the
+// launcher's child ran after the launcher ended", which is what the child writes.
 //
-// What this program leaves to S8.1.4, because a Windows program cannot see it: the reaper's line
-// ("the record reaped within 1 s"), every record reaped, no thread left in read, the host's test
-// hooks (the guest fault handler's count of callers read as 0 after the stack overflow, and
-// setting the handler again within a bound), the test pause points before init_first_thread,
-// get_startup_info and init_process_done, the kill during the session's first init_user, the run
-// that delays the server's read, and the host's exit event of the launcher case. This program
-// checks what the parent sees: the waits return, the exit codes are right, and the next child
-// starts.
+// This program checks what the parent sees: the waits return, the exit codes are right, and the
+// next child starts. What a Windows program cannot see, the harness reads in single and pool mode
+// from the host's events: each child is reported once, no process is left behind, and the
+// launcher's exit event comes before its child's line. No case sees how long the reaper takes, nor
+// ends a child at a chosen moment of its start: start_sweep meets such moments by luck
+// (docs/design/pseudo-processes.md section 11).
 
 #include <stdarg.h>
 #include <stdbool.h>

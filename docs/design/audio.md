@@ -87,7 +87,7 @@ If sound crackles under load on the device, the buffers grow (the brief's fallba
 
 **Failures.** A unit that cannot be made or started does not fail the program's stream: the program gets it, without sound, the driver logs the reason once through the bridge, and it tries again when it next looks and at each change to active. Until then the stream's buffer does not drain, as during an interruption. If the app cannot activate the audio session, as during a call, it logs it, reports audio inactive and starts the game anyway. It tries again when an interruption ends or the app becomes active, and the sound starts once that succeeds.
 
-**A program that ends without releasing its audio**, as most games do through `ExitProcess`, and as every program does that `pp_session_stop` or `TerminateProcess` ends. In single-process mode nothing releases its streams: only the release of its `IAudioClient` does. Nothing unmaps its memory either, since the Wine server drops only its own records of a process's views. So each such stream's unit keeps pulling its buffer, safely, and plays silence once the buffer is empty. The app stops these units when the Windows session has stopped, by reporting audio inactive (section 5). Until then they run on, also those of a launcher that ended before its game. M6.2 does not release them.
+**A program that ends without releasing its audio**, as most games do through `ExitProcess`, and as every program does that `pp_session_stop` or `TerminateProcess` ends. In single-process mode the session's reaper releases its streams since S8.1.2 ([pseudo-processes.md](pseudo-processes.md) section 5.4). It stops their units when the process has ended for Windows, and frees the streams and their buffers when the process's last thread has left. So a launcher that ended before its game plays nothing on. If a thread never leaves, the streams stay, stopped. Before S8.1.2 such a unit went on pulling its buffer until the app reported audio inactive.
 
 ## 5. The audio session
 
@@ -96,7 +96,7 @@ The app configures the session when a game session or a console session starts, 
 - the category `playback`, mode `default`, with the option `mixWithOthers`: the game's sound mixes with the music or podcasts of other apps and does not stop them, and it plays although the Ring/Silent switch is on;
 - the preferred sample rate and I/O buffer duration of section 3.
 
-After the session stopped, the app first reports audio inactive, which stops every unit, and then deactivates it: iOS does not deactivate a session whose I/O runs, and a program may have left a unit running (section 4). The next session's start reports the state anew.
+After the session stopped, the app first reports audio inactive, which stops every unit, and then deactivates it: iOS does not deactivate a session whose I/O runs. The units of an ended program have stopped by then (section 4); this is for one whose stop failed. The next session's start reports the state anew.
 
 **Audio focus.** recelilious decided on 2026-12-05 that the game's sound mixes with other apps' audio rather than stop it. Their answer was "与其混音" ("mix with it"). Interruptions such as a call, Siri or an alarm still pause and resume the game's sound (section 4).
 
@@ -131,11 +131,12 @@ XAudio2 titles use Wine's built-in `xaudio2_*.dll`, which are built on the FAudi
 | `audio_interrupted` | `tone.exe` | Once the capture holds half a second of sound, the harness reports audio inactive and, a second later, active; the tone's checks hold, and the pulls paused for at least 900 ms |
 | `audio_late` | `tone.exe` | The output cannot start at first, because the folder of the capture file does not exist. The harness makes it once the driver logged the failure; the program gets its stream anyway, and the tone's checks hold |
 | `smoke` | `smoke.exe --tone-seconds 2` | The tone's checks, in one session with the image, the gamepad script and the memory report (S6.0.1) |
-| `audio_left` | `tone.exe --leave` | The program ends in the middle of the tone without releasing anything. After the session has ended its stream is still pulled, and after the harness reported audio inactive, as the app does at the end of a session, no pull comes |
+| `audio_left` | `tone.exe --leave` | The program ends in the middle of the tone without releasing anything. Its stream ends with its process, so no pull comes after the session has ended |
+| `kill_audio` | `proc_audio.exe kill harness` | The program plays the tone while its three children, which play silence, are terminated one after another. The tone's checks hold, and the stream of each child stops with its process, long before the program's own (S8.1.4) |
 
-These two cases show the driver's retry and what the app's end of a session relies on, with the capture back end; neither runs the iOS back end or the app's code.
+`audio_late` and `audio_left` show the driver's retry and what the app's end of a session relies on, with the capture back end; neither runs the iOS back end or the app's code.
 
-**The harness's checks** (`tests/runtime/harness/audio_capture.c`) read the one stream of the capture that holds sound. The pattern's check compares the frames from the first that is not zero to the last. The tone's checks: from the first to the last sample that is not silent, the capture is within 50 ms of 2 seconds; its dominant frequency is within 1% of 440 Hz; and no silence in between is longer than 50 ms.
+**The harness's checks** (`tests/runtime/harness/audio_capture.c`) read the one stream of the capture that holds sound. The pattern's check compares the frames from the first that is not zero to the last. The tone's checks: from the first to the last sample that is not silent, the capture is within 50 ms of 2 seconds; its dominant frequency is within 1% of 440 Hz; and no silence in between is longer than 50 ms. The check of `kill_audio` looks at the other streams too: there is one for each child, and its last pull came at least 100 ms before the last pull of the stream with the tone.
 
 **The host's test** (`tests/native/test_audio.c`) runs under `asan-ubsan` and `tsan` with a fake output as the handler: inactive stops it, active starts it again, repeated calls change nothing, and the calls that the rules refuse are refused.
 

@@ -1,0 +1,1 @@
+{"program": "proc_stragglers.exe", "arguments": ["output_exit"], "modes": ["single"], "left_behind": 1, "timeout_seconds": 120, "exit_code": 0, "expected": "output_exit.txt", "error_contains": ["was left behind: one of its threads did not end"]}

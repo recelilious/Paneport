@@ -1,0 +1,7 @@
+~ info: child [0-9]+ ended with 0xc0000(017|135|142)
+~ info: ([89]|10) children were ready before that
+= proc_pool: the children got ready until one found no room
+= proc_pool: the others went on
+= proc_pool: children started in the places of those that ended
+= proc_pool: every child ended with its own code
+= result: pass

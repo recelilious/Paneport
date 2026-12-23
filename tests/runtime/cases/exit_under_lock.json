@@ -1,1 +1,1 @@
-{"program": "proc_leftovers.exe", "arguments": ["under_lock"], "modes": ["multi"], "timeout_seconds": 300, "exit_code": 0, "expected": "exit_under_lock.txt"}
+{"program": "proc_leftovers.exe", "arguments": ["under_lock"], "modes": ["single", "pool", "multi"], "children": {"started": 10, "ended": 10}, "timeout_seconds": 300, "exit_code": 0, "expected": "exit_under_lock.txt"}

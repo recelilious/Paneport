@@ -430,11 +430,21 @@
       }
     },
     "helperPolicy": {
-      "description": "Helper programs the session refuses to start, such as crash reporters. Never a program that performs a license or DRM check (C-0008 section 5).",
+      "description": "What the session does with the title's helper programs (C-0008 section 2, docs/design/pseudo-processes.md section 10.2).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "blockedExecutables": {
+          "description": "Helper programs the session refuses to start, such as crash reporters. Never a program that performs a license or DRM check (C-0008 section 5).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/relativePath"
+          },
+          "uniqueItems": true,
+          "default": []
+        },
+        "helperExecutables": {
+          "description": "Programs that run beside the game and do not keep the session: when no other program of the title runs any more, the session ends, and they end with it. For an updater or a tray program that stays after the game. Not for the game or its launcher.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/relativePath"

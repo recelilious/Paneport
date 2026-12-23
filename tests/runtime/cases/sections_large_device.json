@@ -1,0 +1,1 @@
+{"program": "sections_large.exe", "program_folder": true, "device_like": "captured", "pool_mib": 512, "runs": 2, "timeout_seconds": 300, "exit_code": 0, "expected": "sections.txt"}

@@ -80,7 +80,7 @@ public static unsafe class NativeHost
     /// <summary>
     /// Stops the host (<c>pp_shutdown</c>). Once it returns, no handler runs again. Main thread only.
     /// </summary>
-    /// <exception cref="HostException">The host is not running, or this is not the main thread, or a Wine session is starting, running or stopping, or a process launch is still inside the Wine runtime (<see cref="HostStatus.Busy"/>): stop the session first and let the launch return.</exception>
+    /// <exception cref="HostException">The host is not running, or this is not the main thread, or a Wine session is starting, running or ending, or a process launch is still inside the Wine runtime (<see cref="HostStatus.Busy"/>): stop the session first and let the launch return.</exception>
     public static void Shutdown()
     {
         HostCalls.Check(NativeMethods.Shutdown());
@@ -375,13 +375,31 @@ public static unsafe class NativeHost
         try
         {
             var handler = (Action<HostEvent>?)GCHandle.FromIntPtr((nint)userData).Target;
-            handler?.Invoke(new HostEvent(nativeEvent->Kind, nativeEvent->Code, nativeEvent->Handle, nativeEvent->Address));
+            handler?.Invoke(ReadEvent(in *nativeEvent));
         }
         catch (Exception exception)
         {
             ReportCallbackFailure(exception);
         }
     }
+
+    // Where the members that version 1.23 appended to pp_event_t end. The conformance test checks
+    // the offsets that they rest on, 32 for parent, 40 for left_behind and 44 for role.
+    private const uint ParentEnd = 40;
+    private const uint LeftBehindEnd = 44;
+    private const uint RoleEnd = 48;
+
+    // An event as its handler gets it. A host older than version 1.23 sends a shorter one, without
+    // the parent, the count and the role, whose members then lie past the host's struct and are not
+    // read.
+    internal static HostEvent ReadEvent(in NativeEvent nativeEvent) => new(
+        nativeEvent.Kind,
+        nativeEvent.Code,
+        nativeEvent.Handle,
+        nativeEvent.Address,
+        nativeEvent.StructSize >= ParentEnd ? nativeEvent.Parent : 0,
+        nativeEvent.StructSize >= LeftBehindEnd ? nativeEvent.LeftBehind : 0,
+        nativeEvent.StructSize >= RoleEnd ? (HostProgramKind)nativeEvent.Role : HostProgramKind.Title);
 
     // Where the members that version 1.4 appended to pp_log_line_t end. The conformance test
     // checks the offsets that they rest on, 24 for source and 32 for process.

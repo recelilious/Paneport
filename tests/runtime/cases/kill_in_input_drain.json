@@ -1,0 +1,1 @@
+{"program": "proc_input.exe", "arguments": ["kill", "harness"], "modes": ["single"], "input": "drain", "display": {"width": 512, "height": 256, "scale": 2, "refresh_rate": 60}, "children": {"started": 6, "ended": 6}, "timeout_seconds": 300, "exit_code": 0, "expected": "kill_in_input_drain.txt"}

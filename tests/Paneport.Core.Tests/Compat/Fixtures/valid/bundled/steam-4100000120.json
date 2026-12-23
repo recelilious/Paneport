@@ -40,6 +40,9 @@
   "helperPolicy": {
     "blockedExecutables": [
       "Engine/CrashReporter/Reporter.exe"
+    ],
+    "helperExecutables": [
+      "Engine/Updater.exe"
     ]
   },
   "prefix": "isolated",

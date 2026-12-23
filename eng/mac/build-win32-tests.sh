@@ -85,8 +85,11 @@ skip_reason() {
         i686:seh_check)
             echo "clang cannot compile __try, __except and __finally for i686-w64-mingw32."
             ;;
-        i686:seh | i686:console)
+        i686:seh | i686:console | i686:sections | i686:sections_large)
             echo "it runs the structured exception handling check, which has no i686 build."
+            ;;
+        i686:game_imports)
+            echo "it names its imports as x86-64 programs do."
             ;;
     esac
 }
@@ -114,6 +117,8 @@ mkdir -p "$out/objects"
 # headers under "llvm-mingw". A check after the link fails on any path of a home or temporary
 # folder (C-0009 section 6). Sections are aligned to 16 KiB, the page size of Apple silicon, so
 # that no host page holds both code and writable data (docs/design/runtime-macos-harness.md).
+# sections.exe, sections_large.exe and game_imports.exe (L6) have the 4 KiB of the programs that
+# players run, because what lies together in a host page then is what they test.
 cflags=(-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wvla
     -D__USE_MINGW_ANSI_STDIO=0 "-ffile-prefix-map=$repo=." "-ffile-prefix-map=$LLVM_MINGW=llvm-mingw"
     -I "$repo/tests/win32/checks")
@@ -122,9 +127,9 @@ cflags=(-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wvla
 # the linker drops it from the others, which import nothing of it. Without a link time in the
 # header, two builds of one commit with one llvm-mingw give the same bytes, which lets the ios job
 # check that the programs it bundles are those that the runtime job ran (S4.0.3).
-ldflags=(-Wl,--section-alignment,16384 -Wl,--strip-debug -Wl,--no-insert-timestamp -lntdll -lgdi32)
+ldflags=(-Wl,--strip-debug -Wl,--no-insert-timestamp -lntdll -lgdi32)
 # lld warns on every link that /align without /driver may give an image that does not run. The
-# 16 KiB alignment is intended, for the reason above; any other link warning fails the build.
+# alignment is intended, for the reason above; any other link warning fails the build.
 expected_link_warning="ld.lld: warning: /align specified without /driver; image may not run"
 
 # The paths of this machine that no program may hold. HOME may be unset or empty, as in a
@@ -222,14 +227,21 @@ for source in "${checks[@]}" "${programs[@]}" "${libraries[@]}"; do
 done
 printf '\n]\n' >> "$database"
 
+# end_cases.c and thread_places.c need user32 and gdi32, which every program that links them loads,
+# so only the two programs that use them do (S8.1.4).
 shared_objects=()
+end_objects=()
 for source in "${checks[@]}"; do
     relative=${source#"$repo"/}
-    shared_objects+=("$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')")
+    object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
+    case "$relative" in
+        */end_cases.c | */thread_places.c) end_objects+=("$object") ;;
+        *) shared_objects+=("$object") ;;
+    esac
 done
 
-# Every program links every check, so none links while a check is missing.
-for object in "${shared_objects[@]}"; do
+# Every program links every other check, so none links while a check is missing.
+for object in "${shared_objects[@]}" "${end_objects[@]}"; do
     if [ ! -f "$object" ]; then
         printf 'build-win32-tests: the problems found (%d):\n%s' "$problems" "$problem_list" >&2
         fail "no program was linked, because a check did not compile."
@@ -281,12 +293,16 @@ for source in "${programs[@]}" "${libraries[@]}"; do
             image="$name.dll"
             objects=()
             ;;
+        */proc_states.c | */proc_stragglers.c) objects+=("${end_objects[@]}") ;;
     esac
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
     link_log="$out/$name.link.txt"
     # The compile of this program failed and was reported.
     [ -f "$object" ] || continue
+    # Of the end programs of S8.1.7, proc_d3d11.exe imports Direct3D 11 and the interface IDs of
+    # dxguid, and proc_audio.exe imports COM for the enumerator of the audio endpoints. Of the rest:
+    #
     # Only d3d11_triangle.exe and smoke.exe import Direct3D 11, DXGI and the shader compiler;
     # dxguid holds the interface IDs they ask for. d3d11_calls.exe imports Direct3D 11 alone. tone.exe and smoke.exe import COM, with which
     # they create the enumerator of the audio endpoints; tone.exe loads XAudio2 itself, and
@@ -297,6 +313,8 @@ for source in "${programs[@]}" "${libraries[@]}"; do
     # which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
     program_libraries=()
     case "$name" in
+        proc_d3d11) program_libraries=(-ld3d11 -ldxguid) ;;
+        proc_audio) program_libraries=(-lole32) ;;
         d3d11_triangle) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
         sockets) program_libraries=(-lws2_32) ;;
         d3d11_calls) program_libraries=(-ld3d11 -ldxguid) ;;
@@ -306,6 +324,11 @@ for source in "${programs[@]}" "${libraries[@]}"; do
         tls) program_libraries=(-lsecur32 -lcrypt32 -lwinhttp -lws2_32) ;;
         smoke) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -lole32) ;;
         text) program_libraries=(-luuid) ;;
+        game_imports)
+            program_libraries=(-lwininet -ld3d11 -ldbghelp -lwinmm -lws2_32 -lgdiplus -lcomctl32
+                -lversion -lrpcrt4 -lmf -lmfplat -lcomdlg32 -ladvapi32 -lshell32 -lole32 -ldwmapi
+                -limm32)
+            ;;
     esac
     # The two loader programs (S7.3.1) and fixed_hold.exe (S8.1.7) are linked with options of their
     # own, and every other program but vectored.exe with the linker's defaults. Windows moves an
@@ -319,8 +342,10 @@ for source in "${programs[@]}" "${libraries[@]}"; do
     # memory above 2 GiB; x86-64 images are marked that way by default.
     kind=ordinary
     program_ldflags=()
+    wanted_alignment=16384
     case "$name" in
         xinput1_3) program_ldflags=(-shared -Wl,--kill-at) ;;
+        sections | sections_large | game_imports) wanted_alignment=4096 ;;
         loader_report)
             kind=relocatable
             program_ldflags=(-Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va)
@@ -340,7 +365,8 @@ for source in "${programs[@]}" "${libraries[@]}"; do
     if [ "$kind" != ordinary ] && [ "$target" = i686 ]; then
         program_ldflags+=(-Wl,--large-address-aware)
     fi
-    if ! "$compiler" "${ldflags[@]}" ${program_ldflags[@]+"${program_ldflags[@]}"} \
+    if ! "$compiler" "${ldflags[@]}" "-Wl,--section-alignment,$wanted_alignment" \
+        ${program_ldflags[@]+"${program_ldflags[@]}"} \
         "-Wl,-Map=$out/$name.map" -o "$out/$image" \
         "$object" ${objects[@]+"${objects[@]}"} ${program_libraries[@]+"${program_libraries[@]}"} \
         2> "$link_log"; then
@@ -417,8 +443,8 @@ for source in "${programs[@]}" "${libraries[@]}"; do
         problem "$image has the machine type $machine, not $expected_machine."
         program_ok=false
     fi
-    if [ "$alignment" != 16384 ]; then
-        problem "$image has the section alignment $alignment, not 16384."
+    if [ "$alignment" != "$wanted_alignment" ]; then
+        problem "$image has the section alignment $alignment, not $wanted_alignment."
         program_ok=false
     fi
     if [ "$kind" != ordinary ]; then

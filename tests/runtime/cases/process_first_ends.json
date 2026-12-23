@@ -1,0 +1,1 @@
+{"program": "process_identity.exe", "arguments": ["first-leaves", "first"], "second_process": {"arguments": ["first-leaves", "second"], "exit_code": 5, "expected": "process_second_stays.txt"}, "timeout_seconds": 180, "exit_code": 3, "expected": "process_identity_first.txt"}

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Dock;
+using Paneport.Core.Prefixes;
+using Paneport.Core.Sessions;
 using Xunit;
 
 namespace Paneport.Core.Tests.Dock;
@@ -135,9 +137,9 @@ public sealed class DockClientPreparerTests : IDisposable
         Assert.Equal(Hash(await File.ReadAllBytesAsync(workspace.ListOf("17"), Token)), client.ListSha256);
 
         // Nothing that the installer wrote counts as left over, its marker included, and other files do.
-        Assert.Empty(DockTryLeftovers.Find(workspace.Client, client.Files));
+        Assert.Empty(DockTryLeftovers.Find(workspace.Client, client.Files, new PersonalDataRedactor([]), PrefixKnownNames.None));
         workspace.WriteInClient("logs/new.txt", "new");
-        Assert.Equal(["logs/new.txt"], DockTryLeftovers.Find(workspace.Client, client.Files));
+        Assert.Equal(["logs/new.txt"], DockTryLeftovers.Find(workspace.Client, client.Files, new PersonalDataRedactor([]), PrefixKnownNames.None));
     }
 
     [Fact]

@@ -4,26 +4,28 @@
 // create_process.exe: a program that tries to start a second program, twice, and goes on.
 //
 // Why it exists: a title may call CreateProcess (a launcher, a crash reporter, a program that
-// starts its own updater), and today a session cannot start a second process. L6 wants to know
-// that such a title survives the refusal: the call must fail with an error code, not end the
-// program, and everything after it must work. This program shows that, and with it that a
-// failed call leaves the process able to start a thread and to wait for it.
+// starts its own updater), and a session refuses some programs. Such a title must survive the
+// refusal: the call must fail with an error code, not end the program, and everything after it
+// must work. This program shows that, and with it that a failed call leaves the process able to
+// start a thread and to wait for it.
 //
-// In single mode the attempt fails with error 8, ERROR_NOT_ENOUGH_MEMORY. Wine's
-// NtCreateUserProcess reaches spawn_process in dlls/ntdll/unix/process.c, whose fork the
-// harness's trap refuses with EPERM, as iOS refuses it; spawn_process then returns
-// STATUS_NO_MEMORY, which CreateProcessW turns into ERROR_NOT_ENOUGH_MEMORY, 8. The case
-// create_process_refused expects that and lists the trapped fork. On Windows, and once S8.1.4
-// gives single mode a CreateProcess path, the attempt starts the child, so that either outcome
-// passes and each prints its own line.
+// The case create_process_blocked puts the program that this one starts on the list of programs
+// that the session refuses to start, as a title's entry can name one (C-0008 section 2). Both
+// attempts then fail with error 5, ERROR_ACCESS_DENIED. Without such a list the attempt starts the
+// child, so that either outcome passes and each prints its own line.
 //
-// With the single argument "child" it exits with 7 and prints nothing: a child's standard output
-// may be the parent's, and its lines would mix into the parent's. With no argument it makes two
-// attempts, one line each, then starts a thread that adds the numbers 1 to 1000, checks the
-// sum 500500, and prints that it went on.
+//   create_process.exe         starts this program itself
+//   create_process.exe NAME    copies this program into its own folder under the file name NAME,
+//                              and starts the copy, so that a list can name the child alone
+//   create_process.exe child   the child: exits with 7 and prints nothing, because its standard
+//                              output may be the parent's, whose lines it would mix with its own
+//
+// The parent makes two attempts, one line each, then starts a thread that adds the numbers 1 to
+// 1000, checks the sum 500500, and prints that it went on.
 
 #include <stdbool.h>
 #include <string.h>
+#include <wchar.h>
 
 #include "test_output.h"
 
@@ -55,23 +57,49 @@ static DWORD WINAPI sum_numbers(LPVOID parameter) {
     return 0;
 }
 
-// Writes "<own path>" child as the command line, in a buffer that CreateProcessW may change.
-static bool build_command(struct pp_test_run *run, wchar_t *command, size_t capacity) {
+// Writes the path of the program to start into path, which holds PP_CREATE_PROCESS_PATH_MAX
+// characters: this program's own, or, with a name, that of the copy that it makes of itself under
+// the name in its own folder.
+static bool choose_program(struct pp_test_run *run, const char *name, wchar_t *path) {
     wchar_t self[PP_CREATE_PROCESS_PATH_MAX];
     const DWORD length = GetModuleFileNameW(NULL, self, PP_CREATE_PROCESS_PATH_MAX);
     const bool path_read = (length > 0U && length < PP_CREATE_PROCESS_PATH_MAX) != 0;
     if (!pp_test_check(run, path_read, "the program's own path is read")) {
         return false;
     }
+    memcpy(path, self, ((size_t)length + 1U) * sizeof *self);
+    if (name == NULL) {
+        return true;
+    }
+    const wchar_t *end = wcsrchr(self, L'\\');
+    if (end == NULL) {
+        return pp_test_check(run, false, "the program's path has a folder");
+    }
+    size_t used = (size_t)(end - self) + 1U;
+    if (!pp_test_check(run, used + strlen(name) < PP_CREATE_PROCESS_PATH_MAX,
+                       "the copy's path fits")) {
+        return false;
+    }
+    for (size_t index = 0U; name[index] != '\0'; index++) {
+        path[used++] = (wchar_t)(unsigned char)name[index];
+    }
+    path[used] = L'\0';
+    return pp_test_check(run, CopyFileW(self, path, FALSE) != FALSE, "the program is copied");
+}
+
+// Writes "<program>" child as the command line, in a buffer that CreateProcessW may change.
+static bool build_command(struct pp_test_run *run, const wchar_t *program, wchar_t *command,
+                          size_t capacity) {
+    const size_t length = wcslen(program);
     static const char k_child[] = " " PP_CREATE_PROCESS_CHILD_ARGUMENT;
-    const size_t needed = (size_t)length + 2U + sizeof k_child;
+    const size_t needed = length + 2U + sizeof k_child;
     if (!pp_test_check(run, needed <= capacity, "the command line fits")) {
         return false;
     }
     size_t used = 0U;
     command[used++] = L'"';
     for (size_t index = 0U; index < length; index++) {
-        command[used++] = self[index];
+        command[used++] = program[index];
     }
     command[used++] = L'"';
     for (size_t index = 0U; k_child[index] != '\0'; index++) {
@@ -82,9 +110,9 @@ static bool build_command(struct pp_test_run *run, wchar_t *command, size_t capa
 }
 
 // One attempt to start the child. The call fails or the child runs; each gives its line.
-static void attempt(struct pp_test_run *run, unsigned number) {
+static void attempt(struct pp_test_run *run, const wchar_t *program, unsigned number) {
     wchar_t command[PP_CREATE_PROCESS_COMMAND_MAX];
-    if (!build_command(run, command, PP_CREATE_PROCESS_COMMAND_MAX)) {
+    if (!build_command(run, program, command, PP_CREATE_PROCESS_COMMAND_MAX)) {
         return;
     }
     STARTUPINFOW startup;
@@ -133,9 +161,11 @@ int main(int argc, char **argv) {
         return PP_CREATE_PROCESS_CHILD_EXIT_CODE;
     }
     struct pp_test_run run = {"create_process", 0U, false};
-    if (pp_test_check(&run, argc == 1, "the program takes no argument")) {
+    wchar_t program[PP_CREATE_PROCESS_PATH_MAX];
+    if (pp_test_check(&run, argc <= 2, "the program takes at most one argument") &&
+        choose_program(&run, argc == 2 ? argv[1] : NULL, program)) {
         for (unsigned number = 1U; number <= PP_CREATE_PROCESS_ATTEMPTS; number++) {
-            attempt(&run, number);
+            attempt(&run, program, number);
         }
         go_on(&run);
     }

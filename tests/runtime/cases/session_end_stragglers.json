@@ -1,0 +1,1 @@
+{"program": "proc_stragglers.exe", "arguments": ["session_end_stragglers"], "modes": ["single"], "children": {"started": 1, "ended": 1}, "left_behind": 1, "stop_at": "proc_stragglers: the session can stop", "timeout_seconds": 120, "exit_code": 1, "expected": "session_end_stragglers.txt", "error_contains": ["was left behind: one of its threads did not end"]}

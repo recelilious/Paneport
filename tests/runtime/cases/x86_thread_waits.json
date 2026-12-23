@@ -1,0 +1,1 @@
+{"program": "thread_waits.exe", "architecture": "x86", "modes": ["single", "pool", "multi"], "timeout_seconds": 300, "exit_code": 0, "expected": "thread_waits.txt"}

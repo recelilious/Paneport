@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--second-round", "--client", "C:\\paneport-tests\\client", "--library", "stub"], "modes": ["single"], "timeout_seconds": 120, "exit_code": 64, "expected": "dockhost_second_round_without_build.txt"}

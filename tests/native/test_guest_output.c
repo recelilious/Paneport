@@ -3,7 +3,8 @@
 
 // S4.3.8: the splitter of a Windows program's output (guest_output.h) gives the same lines
 // however the bytes arrive: whole, in chunks of every size, or cut at random; and the reader of
-// a program's pipes, which ends when it is woken although a write end stays open.
+// a program's pipes, which ends when it is woken although a write end stays open. S8.1.4: the
+// reader's drain, which queues what the pipes hold and reads on.
 
 #include <fcntl.h>
 #include <pthread.h>
@@ -19,6 +20,7 @@
 #include "fake_wine_fork.h"
 #include "guest_output.h"
 #include "paneport/host.h"
+#include "paneport/session.h"
 #include "pp_check.h"
 #include "test_support.h"
 
@@ -201,6 +203,72 @@ static void empty_lines_and_the_end(void) {
     free(lines);
 }
 
+// A flush hands out the beginning of a line, and what follows is its continuation, also when a
+// character or a carriage return was split there. A line feed right after it adds no line.
+static void a_flush_hands_out_the_beginning_of_a_line(void) {
+    lines_t *lines = calloc(1U, sizeof *lines);
+    PP_CHECK(lines != NULL);
+    pp_line_splitter_t splitter;
+    pp_line_splitter_init(&splitter);
+    // With nothing buffered, and at the start of a line, it hands out nothing.
+    pp_line_splitter_flush(&splitter, collect, lines);
+    pp_line_splitter_feed(&splitter, "whole\n", 6U, collect, lines);
+    pp_line_splitter_flush(&splitter, collect, lines);
+    PP_CHECK_EQUAL(lines->count, 1U);
+
+    pp_line_splitter_feed(&splitter, "abc", 3U, collect, lines);
+    pp_line_splitter_flush(&splitter, collect, lines);
+    PP_CHECK_EQUAL(lines->count, 2U);
+    pp_line_splitter_feed(&splitter, "def\nnext\n", 9U, collect, lines);
+    PP_CHECK_EQUAL(lines->count, 4U);
+    check_line(lines, 1U, "abc");
+    PP_CHECK(!lines->continuation[1]);
+    check_line(lines, 2U, "def");
+    PP_CHECK(lines->continuation[2]);
+    check_line(lines, 3U, "next");
+    PP_CHECK(!lines->continuation[3]);
+
+    // All of the line went out, so its end adds nothing, with a carriage return before the flush
+    // or without one, and the empty line after it is a line of its own.
+    pp_line_splitter_feed(&splitter, "x\r", 2U, collect, lines);
+    pp_line_splitter_flush(&splitter, collect, lines);
+    pp_line_splitter_feed(&splitter, "\ny", 2U, collect, lines);
+    pp_line_splitter_flush(&splitter, collect, lines);
+    pp_line_splitter_feed(&splitter, "\n\n", 2U, collect, lines);
+    PP_CHECK_EQUAL(lines->count, 7U);
+    check_line(lines, 4U, "x");
+    check_line(lines, 5U, "y");
+    PP_CHECK(!lines->continuation[5]);
+    PP_CHECK_EQUAL(lines->length[6], 0U);
+    PP_CHECK(!lines->continuation[6]);
+
+    // The carriage return is part of the line when no line feed follows it.
+    pp_line_splitter_feed(&splitter, "p\r", 2U, collect, lines);
+    pp_line_splitter_flush(&splitter, collect, lines);
+    pp_line_splitter_feed(&splitter, "q\n", 2U, collect, lines);
+    PP_CHECK_EQUAL(lines->count, 9U);
+    check_line(lines, 7U, "p");
+    check_line(lines, 8U, "\rq");
+
+    // A character that is not whole yet stays, and goes whole with the next piece.
+    pp_line_splitter_feed(&splitter, "a\xc3", 2U, collect, lines);
+    pp_line_splitter_flush(&splitter, collect, lines);
+    pp_line_splitter_flush(&splitter, collect, lines);
+    PP_CHECK_EQUAL(lines->count, 10U);
+    check_line(lines, 9U, "a");
+    pp_line_splitter_feed(&splitter,
+                          "\xa9"
+                          "b",
+                          2U, collect, lines);
+    pp_line_splitter_finish(&splitter, collect, lines);
+    PP_CHECK_EQUAL(lines->count, 11U);
+    check_line(lines, 10U,
+               "\xc3\xa9"
+               "b");
+    PP_CHECK(lines->continuation[10]);
+    free(lines);
+}
+
 // What the log callback saw of a reader's lines, in a context of the case.
 typedef struct guest_lines_t {
     pthread_mutex_t mutex;
@@ -226,11 +294,53 @@ static void record_guest_line(const pp_log_line_t *line, void *user_data) {
     (void)pthread_mutex_unlock(&lines->mutex);
 }
 
-// The handle that the reader's end named: on_end takes no context, so this is the program's one
-// record of it.
+// The handle that the reader's end named, and how many drains it reported before: the reports take
+// no context, so these are the program's one record of them.
 static _Atomic(uint64_t) s_ended_process;
+static _Atomic(uint64_t) s_drains;
 
 static void note_end(uint64_t process) { atomic_store(&s_ended_process, process); }
+
+// Notes a drain and posts an event, which arrives after every line queued before it.
+static void note_drained(uint64_t process) {
+    PP_CHECK_EQUAL(process, 5U);
+    PP_CHECK_EQUAL(atomic_load(&s_ended_process), 0U);
+    (void)atomic_fetch_add(&s_drains, 1U);
+    const pp_event_t event = {
+        .struct_size = (uint32_t)sizeof(pp_event_t),
+        .kind = PP_EVENT_PROCESS_EXITED,
+        .handle = process,
+    };
+    PP_CHECK_EQUAL(pp_event_thread_post_event(&event), PP_OK);
+}
+
+static const pp_guest_output_reports_t k_reports = {
+    .on_drained = note_drained,
+    .on_end = note_end,
+};
+
+// What a counter held when the event of a drain arrived, one more than that, so that 0 says that
+// none arrived yet.
+typedef struct drain_mark_t {
+    _Atomic(uint64_t) *counter;
+    _Atomic(uint64_t) seen;
+} drain_mark_t;
+
+static void mark_drain(const pp_event_t *event, void *user_data) {
+    if (event->kind == PP_EVENT_PROCESS_EXITED) {
+        drain_mark_t *mark = user_data;
+        atomic_store(&mark->seen, atomic_load(mark->counter) + 1U);
+    }
+}
+
+// Returns what the counter held when the drain's event arrived.
+static uint64_t wait_for_drain(drain_mark_t *mark) {
+    for (int round = 0; round < 30000 && atomic_load(&mark->seen) == 0U; round++) {
+        pp_sleep_milliseconds(1);
+    }
+    PP_CHECK(atomic_load(&mark->seen) != 0U);
+    return atomic_load(&mark->seen) - 1U;
+}
 
 // Starts the host with the callback and a reader of two pipes for process 5, whose write ends go
 // to writers.
@@ -244,7 +354,7 @@ static pp_guest_output_t *start_reader(guest_lines_t *lines, int writers[2]) {
     PP_CHECK_EQUAL(pipe(output), 0);
     PP_CHECK_EQUAL(pipe(errors), 0);
     pp_guest_output_t *reader = NULL;
-    PP_CHECK_EQUAL(pp_guest_output_start(output[0], errors[0], 5U, note_end, &reader), PP_OK);
+    PP_CHECK_EQUAL(pp_guest_output_start(output[0], errors[0], 5U, &k_reports, &reader), PP_OK);
     writers[0] = output[1];
     writers[1] = errors[1];
     return reader;
@@ -293,15 +403,120 @@ static void wake_ends_a_reader_whose_pipes_stay_open(void) {
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
-// How much the writer of woken_reader_takes_at_most_64_kib adds to the pipe each time it is asked.
+// Checks that the lines from first on hold the text once, from the source and with the flags, and
+// returns where.
+static size_t find_line(const guest_lines_t *lines, size_t first, const char *text, uint32_t source,
+                        uint32_t flags) {
+    size_t found = MAX_LINES;
+    for (size_t index = first; index < atomic_load(&lines->count); index++) {
+        if (strcmp(lines->text[index], text) == 0) {
+            PP_CHECK_EQUAL(found, (size_t)MAX_LINES);
+            found = index;
+        }
+    }
+    PP_CHECK(found < (size_t)MAX_LINES);
+    PP_CHECK_EQUAL(lines->source[found], source);
+    PP_CHECK_EQUAL(lines->flags[found], flags);
+    return found;
+}
+
+// A drain queues what both pipes hold, the beginning of a line too, before it is reported, though
+// the write ends stay open; the reader then reads on, and what follows of the line is its
+// continuation. The end comes once, when the pipes end, and a drain asked for after it changes
+// nothing.
+static void a_drain_takes_what_the_pipes_hold(void) {
+    guest_lines_t lines;
+    int writers[2];
+    pp_guest_output_t *reader = start_reader(&lines, writers);
+    drain_mark_t mark = {.counter = &lines.count};
+    PP_CHECK_EQUAL(pp_set_event_callback(mark_drain, &mark), PP_OK);
+    write_all(writers[0], "whole line\nbeg", 14U);
+    write_all(writers[1], "an error\nerr", 12U);
+    pp_guest_output_drain(reader);
+    PP_CHECK_EQUAL(wait_for_drain(&mark), 4U);
+    const uint32_t output = PP_LOG_SOURCE_GUEST_OUTPUT;
+    const uint32_t errors = PP_LOG_SOURCE_GUEST_ERRORS;
+    PP_CHECK(find_line(&lines, 0U, "whole line", output, 0U) <
+             find_line(&lines, 0U, "beg", output, 0U));
+    PP_CHECK(find_line(&lines, 0U, "an error", errors, 0U) <
+             find_line(&lines, 0U, "err", errors, 0U));
+
+    write_all(writers[0], "inning\nafter\n", 13U);
+    write_all(writers[1], "\nmore errors\n", 13U);
+    pp_wait_for_count(&lines.count, 7U);
+    const uint32_t continuation = (uint32_t)PP_LOG_FLAG_CONTINUATION;
+    PP_CHECK(find_line(&lines, 4U, "inning", output, continuation) <
+             find_line(&lines, 4U, "after", output, 0U));
+    (void)find_line(&lines, 4U, "more errors", errors, 0U);
+
+    PP_CHECK_EQUAL(atomic_load(&s_ended_process), 0U);
+    (void)close(writers[0]);
+    (void)close(writers[1]);
+    for (int round = 0; round < 30000 && atomic_load(&s_ended_process) == 0U; round++) {
+        pp_sleep_milliseconds(1);
+    }
+    PP_CHECK_EQUAL(atomic_load(&s_ended_process), 5U);
+    pp_guest_output_drain(reader);
+    pp_guest_output_drain(NULL);
+    pp_guest_output_join(reader);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+    PP_CHECK_EQUAL(atomic_load(&s_drains), 1U);
+    PP_CHECK_EQUAL(atomic_load(&lines.count), 7U);
+}
+
+// Holds the reader's first post until the test lets it go.
+typedef struct held_post_t {
+    pthread_t test_thread;
+    _Atomic(bool) held;
+    _Atomic(bool) release;
+} held_post_t;
+
+static void hold_first_post(void *argument) {
+    held_post_t *hold = argument;
+    if (pthread_equal(pthread_self(), hold->test_thread) != 0) {
+        return;
+    }
+    if (!atomic_exchange(&hold->held, true)) {
+        pp_wait_for_flag(&hold->release);
+    }
+}
+
+// A drain that reaches the reader when the pipes have ended, which the reader has not seen yet,
+// is reported, with what the pipes still held before it, and then the end.
+static void a_drain_at_the_end_is_reported_first(void) {
+    guest_lines_t lines;
+    int writers[2];
+    pp_guest_output_t *reader = start_reader(&lines, writers);
+    drain_mark_t mark = {.counter = &lines.count};
+    PP_CHECK_EQUAL(pp_set_event_callback(mark_drain, &mark), PP_OK);
+    held_post_t hold = {.test_thread = pthread_self()};
+    pp_event_thread_set_post_hook(hold_first_post, &hold);
+    write_all(writers[0], "first\n", 6U);
+    pp_wait_for_flag(&hold.held);
+    write_all(writers[0], "second\nlast", 11U);
+    (void)close(writers[0]);
+    (void)close(writers[1]);
+    pp_guest_output_drain(reader);
+    atomic_store(&hold.release, true);
+    pp_guest_output_join(reader);
+    pp_event_thread_set_post_hook(NULL, NULL);
+    PP_CHECK_EQUAL(atomic_load(&s_ended_process), 5U);
+    PP_CHECK_EQUAL(atomic_load(&s_drains), 1U);
+    PP_CHECK_EQUAL(wait_for_drain(&mark), 3U);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+    PP_CHECK_EQUAL(atomic_load(&lines.count), 3U);
+    PP_CHECK_TEXT(lines.text[2], "last");
+}
+
+// How much the writer of takes_at_most_64_kib adds to the pipe each time it is asked.
 enum { FILL_SIZE = 600 };
 
-// What woken_reader_takes_at_most_64_kib watches. A writer thread keeps the output pipe from
-// running dry while the woken reader takes from it, as a program that keeps writing would: the
-// post hook asks it for FILL_SIZE more bytes before each post of the reader and waits for them,
-// so that every read of the reader finds bytes, which are x's. The hook holds the reader's first
-// post, of the one line written before the wake, until the test woke the reader, and the log
-// callback adds up the length of the pieces of x's that arrive.
+// What takes_at_most_64_kib watches. A writer thread keeps the output pipe from running dry while
+// the reader takes from it, as a program that keeps writing would: the post hook asks it for
+// FILL_SIZE more bytes before each post of the reader and waits for them, so that every read of
+// the reader finds bytes, which are x's. The hook holds the reader's first post, of the one line
+// written before the request, until the test made its request, and the log callback adds up the
+// length of the pieces of x's that arrive.
 typedef struct filled_pipe_t {
     pthread_mutex_t mutex;
     pthread_cond_t changed;
@@ -370,10 +585,10 @@ static void count_taken(const pp_log_line_t *line, void *user_data) {
     }
 }
 
-// A reader that is woken while a writer keeps its pipe from running dry, as the runtime's
-// process may after the stop's wait, ends within a bound, after it took exactly 64 KiB of that
-// stream: the limit bounds the join of pp_session_stop.
-static void woken_reader_takes_at_most_64_kib(void) {
+// Makes the request of a reader whose pipe a writer keeps from running dry, and checks that the
+// reader reports it as done after it took exactly 64 KiB of that stream. A reader that was only
+// drained is woken afterwards.
+static void takes_at_most_64_kib(void (*request)(pp_guest_output_t *reader), bool ends) {
     filled_pipe_t filled = {.test_thread = pthread_self(), .requested = 0U, .filled = 0U};
     PP_CHECK_EQUAL(pthread_mutex_init(&filled.mutex, NULL), 0);
     PP_CHECK_EQUAL(pthread_cond_init(&filled.changed, NULL), 0);
@@ -383,6 +598,8 @@ static void woken_reader_takes_at_most_64_kib(void) {
     atomic_init(&filled.other_lines, 0U);
     pp_start_host(NULL);
     PP_CHECK_EQUAL(pp_set_log_callback(count_taken, &filled), PP_OK);
+    drain_mark_t mark = {.counter = &filled.taken};
+    PP_CHECK_EQUAL(pp_set_event_callback(mark_drain, &mark), PP_OK);
     int output[2];
     int errors[2];
     PP_CHECK_EQUAL(pipe(output), 0);
@@ -394,12 +611,16 @@ static void woken_reader_takes_at_most_64_kib(void) {
     pp_event_thread_set_post_hook(fill_before_a_post, &filled);
     const pthread_t writer = pp_start_thread(fill_on_request, &filled);
     pp_guest_output_t *reader = NULL;
-    PP_CHECK_EQUAL(pp_guest_output_start(output[0], errors[0], 5U, note_end, &reader), PP_OK);
+    PP_CHECK_EQUAL(pp_guest_output_start(output[0], errors[0], 5U, &k_reports, &reader), PP_OK);
 
     write_all(output[1], "first\n", 6U);
     pp_wait_for_flag(&filled.in_hook);
-    pp_guest_output_wake(reader);
+    request(reader);
     atomic_store(&filled.release, true);
+    if (!ends) {
+        PP_CHECK_EQUAL(wait_for_drain(&mark), 64U * 1024U);
+        pp_guest_output_wake(reader);
+    }
     for (int round = 0; round < 30000 && atomic_load(&s_ended_process) == 0U; round++) {
         pp_sleep_milliseconds(1);
     }
@@ -415,10 +636,26 @@ static void woken_reader_takes_at_most_64_kib(void) {
     (void)close(output[1]);
     (void)close(errors[1]);
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
-    PP_CHECK_EQUAL(atomic_load(&filled.taken), 64U * 1024U);
+    if (ends) {
+        PP_CHECK_EQUAL(atomic_load(&filled.taken), 64U * 1024U);
+    }
+    PP_CHECK_EQUAL(atomic_load(&s_drains), ends ? 0U : 1U);
     PP_CHECK_EQUAL(atomic_load(&filled.other_lines), 1U);
     (void)pthread_cond_destroy(&filled.changed);
     (void)pthread_mutex_destroy(&filled.mutex);
+}
+
+// A reader that is woken while a writer keeps its pipe from running dry, as the runtime's
+// process may after the stop's wait, ends within a bound, after it took exactly 64 KiB of that
+// stream: the limit bounds the join of pp_session_stop.
+static void woken_reader_takes_at_most_64_kib(void) {
+    takes_at_most_64_kib(pp_guest_output_wake, true);
+}
+
+// The same bound holds for a drain, which the exit event of the launched program waits for while
+// a program that it started may keep writing.
+static void a_drain_takes_at_most_64_kib(void) {
+    takes_at_most_64_kib(pp_guest_output_drain, false);
 }
 
 // A NUL byte of a program's output becomes U+FFFD, so the rest of its line still arrives, and a
@@ -576,7 +813,7 @@ static pp_guest_output_t *start_sequence_reader(sequence_t *sequence, int writer
     PP_CHECK_EQUAL(pipe(output), 0);
     PP_CHECK_EQUAL(pipe(errors), 0);
     pp_guest_output_t *reader = NULL;
-    PP_CHECK_EQUAL(pp_guest_output_start(output[0], errors[0], 5U, note_end, &reader), PP_OK);
+    PP_CHECK_EQUAL(pp_guest_output_start(output[0], errors[0], 5U, &k_reports, &reader), PP_OK);
     writers[0] = output[1];
     writers[1] = errors[1];
     return reader;
@@ -658,8 +895,12 @@ int main(int argc, char **argv) {
         {"piece_ends_at_a_character", piece_ends_at_a_character},
         {"carriage_returns", carriage_returns},
         {"empty_lines_and_the_end", empty_lines_and_the_end},
+        {"a_flush_hands_out_the_beginning_of_a_line", a_flush_hands_out_the_beginning_of_a_line},
         {"wake_ends_a_reader_whose_pipes_stay_open", wake_ends_a_reader_whose_pipes_stay_open},
+        {"a_drain_takes_what_the_pipes_hold", a_drain_takes_what_the_pipes_hold},
+        {"a_drain_at_the_end_is_reported_first", a_drain_at_the_end_is_reported_first},
         {"woken_reader_takes_at_most_64_kib", woken_reader_takes_at_most_64_kib},
+        {"a_drain_takes_at_most_64_kib", a_drain_takes_at_most_64_kib},
         {"nul_bytes_become_replacements", nul_bytes_become_replacements},
         {"a_long_line_splits_into_marked_pieces", a_long_line_splits_into_marked_pieces},
         {"long_line_pieces_reach_the_callback_marked", long_line_pieces_reach_the_callback_marked},

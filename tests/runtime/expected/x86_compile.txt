@@ -1,0 +1,6 @@
+= compile: an i686 build
+~ compile: code: [0-9]+ bytes
+~ compile: first pass: [0-9]+ us
+~ compile: second pass: [0-9]+ us
+= compile: 4096 functions give 6f5cf5f9
+= result: pass

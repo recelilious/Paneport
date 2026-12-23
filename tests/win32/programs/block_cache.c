@@ -276,7 +276,20 @@ static bool call_copy(const char *path, uint32_t *result) {
     return FreeLibrary(module) != FALSE;
 }
 
-// Writes a copy of the program with another version of the code under the one name, and calls it.
+// The path of the changed copy, which is the same in every run of a prefix. The program's own
+// folder may be read-only.
+static bool changed_path(char path[PP_BLOCK_CACHE_PATH_MAX]) {
+    const DWORD length = GetTempPathA(PP_BLOCK_CACHE_PATH_MAX, path);
+    if (length == 0U || length + sizeof PP_CHANGED_FILE > PP_BLOCK_CACHE_PATH_MAX) {
+        return false;
+    }
+    memcpy(path + length, PP_CHANGED_FILE, sizeof PP_CHANGED_FILE);
+    return true;
+}
+
+// Writes a copy of the program with another version of the code under the one name, calls it and
+// deletes it. FEX's cache knows a file by its name and by the time stamp and size in its headers,
+// which are the same in every copy.
 static bool run_changed_file(struct pp_test_run *run, uint8_t *program, DWORD size,
                              uint32_t version) {
     char path[PP_BLOCK_CACHE_PATH_MAX];
@@ -286,9 +299,13 @@ static bool run_changed_file(struct pp_test_run *run, uint8_t *program, DWORD si
     }
     write_version(program + place, version);
     uint32_t result = 0;
-    if (!pp_beside_program(PP_CHANGED_FILE, path) || !write_file(path, program, size, true) ||
+    if (!changed_path(path) || !write_file(path, program, size, true) ||
         !call_copy(path, &result)) {
         return pp_test_check(run, false, "block_cache: a copy of the program loads");
+    }
+    if (!pp_test_check(run, DeleteFileA(path) != FALSE,
+                       "block_cache: the copy of the program can be deleted")) {
+        return false;
     }
     return pp_test_check(run, result == result_of_version(version),
                          "block_cache: a changed program gives the result of its new code");
@@ -372,7 +389,7 @@ static bool cut_file(const char *path, unsigned part) {
     if (bytes == NULL) {
         return false;
     }
-    // The odd number of bytes leaves the last entry incomplete, whose parts are all even.
+    // The parts of the index are all even, so an odd number of bytes cuts one of its entries.
     const bool written = write_file(path, bytes, part == 0U ? 0U : (size / part) | 1U, true);
     free(bytes);
     return written;

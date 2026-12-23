@@ -79,7 +79,11 @@
 #define PP_LEFTOVERS_COMMAND_MAX 2048U
 #define PP_LEFTOVERS_NAME_MAX 160U
 #define PP_LEFTOVERS_PAGE 4096U
-#define PP_LEFTOVERS_GUARD_BYTES ((size_t)PP_LEFTOVERS_PAGE * 2U)
+// The two guarded pages lie apart by the allocation granularity, which is a multiple of every page
+// size that a host of the runtime has. A page that shares a page of the host with a guarded one
+// faults as long as that one is guarded, and two such pages would fault for ever.
+#define PP_LEFTOVERS_GUARD_STRIDE 65536U
+#define PP_LEFTOVERS_GUARD_BYTES ((size_t)PP_LEFTOVERS_GUARD_STRIDE + PP_LEFTOVERS_PAGE)
 #define PP_LEFTOVERS_KILL_CODE 9U
 #define PP_LEFTOVERS_EXIT_CODE 77U
 #define PP_LEFTOVERS_WORK_CODE_BASE 20U
@@ -354,6 +358,11 @@ static bool delete_file_again(const char *name) {
 // the other one again, so that every later touch of the pair faults once as well.
 static unsigned char *volatile g_guard_base;
 
+static bool guard_page(unsigned char *page) {
+    DWORD old = 0U;
+    return VirtualProtect(page, PP_LEFTOVERS_PAGE, PAGE_READWRITE | PAGE_GUARD, &old) != FALSE;
+}
+
 static LONG WINAPI leftovers_handler(PEXCEPTION_POINTERS information) {
     const EXCEPTION_RECORD *record = information->ExceptionRecord;
     if (record->ExceptionCode == PP_LEFTOVERS_RAISE_CODE) {
@@ -365,10 +374,8 @@ static LONG WINAPI leftovers_handler(PEXCEPTION_POINTERS information) {
         const uintptr_t address = (uintptr_t)record->ExceptionInformation[1];
         const uintptr_t start = (uintptr_t)base;
         if (address >= start && address < start + PP_LEFTOVERS_GUARD_BYTES) {
-            const size_t touched = (size_t)((address - start) / PP_LEFTOVERS_PAGE);
-            DWORD old = 0U;
-            (void)VirtualProtect(base + ((1U - touched) * PP_LEFTOVERS_PAGE), PP_LEFTOVERS_PAGE,
-                                 PAGE_READWRITE | PAGE_GUARD, &old);
+            const size_t touched = (size_t)((address - start) / PP_LEFTOVERS_GUARD_STRIDE);
+            (void)guard_page(base + ((1U - touched) * PP_LEFTOVERS_GUARD_STRIDE));
             return EXCEPTION_CONTINUE_EXECUTION;
         }
     }
@@ -385,9 +392,7 @@ static bool install_guard_pages(void) {
     if (base == NULL) {
         return false;
     }
-    DWORD old = 0U;
-    if (VirtualProtect(base, PP_LEFTOVERS_GUARD_BYTES, PAGE_READWRITE | PAGE_GUARD, &old) ==
-        FALSE) {
+    if (!guard_page(base) || !guard_page(base + PP_LEFTOVERS_GUARD_STRIDE)) {
         return false;
     }
     g_guard_base = base;
@@ -398,7 +403,7 @@ static bool install_guard_pages(void) {
 static void touch_guard_pages(void) {
     volatile unsigned char *base = g_guard_base;
     base[0] = 1U;
-    base[PP_LEFTOVERS_PAGE] = 1U;
+    base[PP_LEFTOVERS_GUARD_STRIDE] = 1U;
 }
 
 // ---- exceptions ----

@@ -109,7 +109,7 @@ static bool make_file(const struct listing *listing, unsigned index) {
         return false;
     }
     const DWORD attributes = index == HIDDEN_FILE ? FILE_ATTRIBUTE_HIDDEN : FILE_ATTRIBUTE_NORMAL;
-    const HANDLE file = CreateFileW(path, GENERIC_WRITE, 0U, NULL, CREATE_NEW, attributes, NULL);
+    HANDLE file = CreateFileW(path, GENERIC_WRITE, 0U, NULL, CREATE_NEW, attributes, NULL);
     if (file == INVALID_HANDLE_VALUE) {
         return false;
     }
@@ -119,7 +119,7 @@ static bool make_file(const struct listing *listing, unsigned index) {
     DWORD written = 0U;
     const bool good =
         (WriteFile(file, bytes, size, &written, NULL) != FALSE && written == size) != 0;
-    return CloseHandle(file) != FALSE && good;
+    return (CloseHandle(file) != FALSE && good) != 0;
 }
 
 static bool make_folder(struct pp_test_run *run, struct listing *listing, enum owner owner) {
@@ -169,7 +169,8 @@ static const char *check_entry(const struct listing *listing, const WIN32_FIND_D
             return "a file has the size of another";
         }
         const bool hidden = (entry->dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0U;
-        return hidden == (index == HIDDEN_FILE) ? NULL : "a file has the wrong attributes";
+        const bool expected = index == HIDDEN_FILE;
+        return hidden == expected ? NULL : "a file has the wrong attributes";
     }
     return "a file is listed that is not in the folder";
 }
@@ -184,7 +185,7 @@ static const char *check_folder(const struct listing *listing) {
     if (!make_file_path(listing, pattern, L"*")) {
         return "the pattern is too long";
     }
-    const HANDLE search = FindFirstFileW(pattern, &entry);
+    HANDLE search = FindFirstFileW(pattern, &entry);
     if (search == INVALID_HANDLE_VALUE) {
         return "the listing does not start";
     }

@@ -1,0 +1,1 @@
+{"program": "pool.exe", "architecture": "x86", "arguments": ["requests"], "timeout_seconds": 300, "exit_code": 0, "expected": "x86_pool_requests.txt"}

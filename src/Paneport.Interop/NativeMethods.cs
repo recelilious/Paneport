@@ -71,6 +71,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_session_start")]
     internal static partial int SessionStart(NativeSessionConfig* config);
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_session_begin_stop")]
+    internal static partial int SessionBeginStop();
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_session_stop")]
     internal static partial int SessionStop();
 

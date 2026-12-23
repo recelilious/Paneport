@@ -60,6 +60,7 @@
     "bison": "GNU Bison",
     "cmake": "CMake",
     "flex": "flex",
+    "freetype": "FreeType",
     "gitleaks": "gitleaks (command-line tool)",
     "ios-workload-set": ".NET for iOS (dotnet/macios)",
     "llvm": "clang-format, clang-tidy",

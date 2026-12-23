@@ -333,19 +333,28 @@ static void signals_refused_while_armed(void) {
 // trap missed would end that child, never the group in which CTest runs the test.
 static void armed_group_signal_is_refused(void) {
     int ends[2];
+    int answer[2];
     PP_CHECK_EQUAL(pipe(ends), 0);
+    PP_CHECK_EQUAL(pipe(answer), 0);
     const pid_t child = fork();
     PP_CHECK(child >= 0);
     if (child == 0) {
         (void)close(ends[1]);
-        (void)setpgid(0, 0);
+        (void)close(answer[0]);
+        const int failure = setpgid(0, 0) == 0 ? 0 : errno;
+        (void)write(answer[1], &failure, sizeof failure);
         char byte = 0;
         (void)read(ends[0], &byte, sizeof byte);
         _exit(0);
     }
     PP_CHECK_EQUAL(close(ends[0]), 0);
-    // The parent makes the group too, so that it exists whichever of the two runs first.
-    PP_CHECK_EQUAL(setpgid(child, child), 0);
+    PP_CHECK_EQUAL(close(answer[1]), 0);
+    // The child alone makes the group and says so. The parent used to make it as well, and that
+    // call failed once on a Mac, most likely because the two met.
+    int failure = -1;
+    PP_CHECK_EQUAL(read(answer[0], &failure, sizeof failure), (ssize_t)sizeof failure);
+    PP_CHECK_EQUAL(close(answer[0]), 0);
+    PP_CHECK_EQUAL(failure, 0);
     pp_trap_arm();
     errno = 0;
     const int result = killpg(child, SIGUSR1);

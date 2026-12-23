@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
 using Paneport.Core.Jit;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
+using Paneport.Core.Settings;
 using Paneport.Core.Tests.Library;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -27,6 +31,7 @@ public sealed class SessionMonitorTests : IDisposable
     private readonly FakeUiDispatcher _dispatcher = new();
     private readonly FakeTimeProvider _time = new();
     private readonly FakeFrameSource _frames = new();
+    private readonly FakeSettingsStore _settings = new();
     private readonly GameSessionController _controller;
     private readonly SessionMonitor _monitor;
     private readonly SessionRecordStore _records;
@@ -44,7 +49,7 @@ public sealed class SessionMonitorTests : IDisposable
             new FakePrefixInstaller(),
             _session,
             _session,
-            new FakeSettingsStore(),
+            _settings,
             Path.Combine(_workspace.Root, "shader-caches"),
             _dispatcher,
             TimeProvider.System,
@@ -153,6 +158,167 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Equal(100, _monitor.Measurement.Value.Frames);
     }
 
+    // Deviation 5 of docs/evidence/2026-12-20-l5-one-triangle.md: the time in the background fell into
+    // the slowest hundredth of the frames.
+    [Fact]
+    public async Task ATripOutOfTheAppIsNoFrameTime()
+    {
+        await RunAsync();
+        _frames.PresentMany(101, 20);
+        Trip(TimeSpan.FromSeconds(137), AppPresence.Background);
+        _frames.Present(137_000);
+        _frames.PresentMany(100, 20);
+        Tick();
+        End(0);
+
+        var report = await ReadReportAsync();
+        Assert.Equal(200, report.All.Frames);
+        Assert.Equal(50, report.All.LowOnePercent!.Value, 3);
+        Assert.Contains(
+            "| Trips out of the app | 1, of which 1 to the background; 0:02:17 away |", report.MetricsTable(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AMeasurementLeavesTheTimeOfItsTripsOut()
+    {
+        await RunAsync();
+        Trip(TimeSpan.FromSeconds(5), AppPresence.Inactive);
+        _monitor.StartMeasurement();
+        _frames.PresentMany(51, 20);
+        _time.Advance(TimeSpan.FromSeconds(30));
+
+        // The layer may go a moment after the app, so frames can still come; they do not count.
+        _monitor.NotePresence(AppPresence.Inactive);
+        _frames.PresentMany(4, 90);
+        _time.Advance(TimeSpan.FromSeconds(40));
+        _monitor.Tick();
+        Assert.Equal(TimeSpan.FromSeconds(30), _monitor.MeasurementElapsed);
+        _monitor.NotePresence(AppPresence.Active);
+        _frames.Present(40_000);
+        _frames.PresentMany(50, 20);
+        Trip(TimeSpan.FromSeconds(20), AppPresence.Background);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        _monitor.StopMeasurement();
+
+        Assert.Equal(TimeSpan.FromSeconds(60), _monitor.MeasurementElapsed);
+        Assert.Equal(2, _monitor.MeasurementInterruptions);
+        Assert.Equal(100, _monitor.Measurement!.Value.Frames);
+        Assert.Equal(50, _monitor.Measurement.Value.LowOnePercentFramesPerSecond!.Value, 6);
+        End(0);
+
+        var report = await ReadReportAsync();
+        Assert.Equal(60, report.MeasurementSeconds!.Value, 3);
+        Assert.Equal(2, report.MeasurementInterruptions);
+        Assert.Equal(3, report.Trips);
+        Assert.Equal(100, report.Measured!.Frames);
+        Assert.Equal(50, report.Measured.LowOnePercent!.Value, 3);
+        var table = report.MetricsTable();
+        Assert.Contains(
+            "| the measurement of 0:01:00, interrupted 2 times by leaving the app; the time away is not counted |", table, StringComparison.Ordinal);
+        Assert.Contains("| Trips out of the app | 3, of which 1 to the background; 0:01:05 away |", table, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ATripAcrossTheEndOfAMeasurementMakesItLastLonger()
+    {
+        await RunAsync();
+        _monitor.StartMeasurement();
+        _time.Advance(SessionMonitor.MeasurementSpan - TimeSpan.FromSeconds(10));
+        Trip(TimeSpan.FromSeconds(60), AppPresence.Background);
+        Tick();
+        Assert.True(_monitor.IsMeasuring);
+
+        _time.Advance(TimeSpan.FromSeconds(10));
+        _monitor.Tick();
+        Assert.False(_monitor.IsMeasuring);
+        Assert.Equal(1, _monitor.MeasurementInterruptions);
+        End(0);
+
+        var report = await ReadReportAsync();
+        Assert.Equal(600.5, report.MeasurementSeconds!.Value, 3);
+
+        // The next measurement starts without the trips of the last.
+        Assert.Equal(1, report.MeasurementInterruptions);
+    }
+
+    [Fact]
+    public async Task ATripWithoutAReturnIsInTheFileAtOnce()
+    {
+        await RunAsync();
+        _monitor.StartMeasurement();
+        _time.Advance(TimeSpan.FromSeconds(30));
+        _monitor.NotePresence(AppPresence.Inactive);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        _monitor.NotePresence(AppPresence.Background);
+
+        var report = await ReadReportAsync();
+        Assert.Null(report.EndReason);
+        Assert.Equal(30, report.MeasurementSeconds!.Value, 3);
+        Assert.Equal(1, report.MeasurementInterruptions);
+        Assert.Contains(
+            "| Trips out of the app | 1, of which 1 to the background; 0:00:00 away, without the last one, which has no return |",
+            report.MetricsTable(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheRecordSaysWhereTheAppIs()
+    {
+        // The scene says that it is active at launch, before any session.
+        _monitor.NotePresence(AppPresence.Active);
+        await RunAsync();
+        _time.Advance(TimeSpan.FromSeconds(2));
+        Trip(TimeSpan.FromSeconds(7), AppPresence.Background);
+        End(0);
+
+        Assert.Equal(
+            [
+                """{"type":"app","s":0,"state":"active"}""",
+                """{"type":"app","s":2,"state":"inactive"}""",
+                """{"type":"app","s":2,"state":"background"}""",
+                """{"type":"app","s":9,"state":"active","awaySeconds":7}""",
+            ],
+            (await ReadExportAsync()).ReplaceLineEndings("\n").Split('\n').Where(line => line.Contains("\"app\"", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task AnAppThatLeavesRightAfterTheSessionLosesNoLastLine()
+    {
+        await RunAsync();
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0xC0000005, 7, 0));
+        _dispatcher.RunPending();
+
+        // The host's last lines come as background work of the UI thread, so the app can leave first.
+        _monitor.NotePresence(AppPresence.Inactive);
+        Assert.Contains("\"state\":\"inactive\"", await ReadExportAsync(), StringComparison.Ordinal);
+        _host.RaiseLines(Captured("wine: Unhandled page fault"));
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+
+        Assert.Contains("wine: Unhandled page fault", await ReadExportAsync(), StringComparison.Ordinal);
+        Assert.NotNull((await ReadReportAsync()).EndReason);
+    }
+
+    // The record of a version that did not note where the app was, as those in the field are.
+    [Fact]
+    public void AnOldRecordSaysThatItsTripsAreNotRecorded()
+    {
+        var report = SessionReport.Read(
+        [
+            """{"type":"session","format":1,"startedUtc":"2026-12-20T10:00:00Z"}""",
+            """{"type":"measurement","s":1,"state":"start"}""",
+            """{"type":"frames","ms":[20,20,137000]}""",
+            """{"type":"measurement","s":601,"state":"end"}""",
+            """{"type":"end","s":602,"reason":"The game was quit."}""",
+        ]);
+
+        Assert.Null(report.Trips);
+        Assert.Equal(600, report.MeasurementSeconds);
+        Assert.Equal(3, report.Measured!.Frames);
+        var table = report.MetricsTable();
+        Assert.Contains("| Frame times counted | the measurement of 0:10:00 |", table, StringComparison.Ordinal);
+        Assert.Contains("| Trips out of the app | not recorded |", table, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task AnExportHoldsNoPersonalDataAndOutlivesTheRelaunch()
     {
@@ -256,6 +422,81 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Contains("\"iosVersion\": \"26.1 (23B85)\"", entry, StringComparison.Ordinal);
         Assert.Contains("\"rating\": \"runs\"", entry, StringComparison.Ordinal);
         Assert.Contains("D3D_FEATURE_LEVEL_11_0", report.LogSummary(), StringComparison.Ordinal);
+    }
+
+    // The settings are what the session applies: no limit where the title sets none.
+    [Fact]
+    public async Task TheExportHoldsTheSettingsOfTheSession()
+    {
+        _settings.Saved = AppSettings.Default with { TouchMouseMode = TouchMouseMode.Trackpad };
+        _session.RefreshRate = 120;
+        _session.Pixels = new ScreenPixels(2622, 1206);
+        await RunAsync(new GraphicsSettings { RenderScale = 0.8, MetalFx = MetalFxMode.Spatial, FrameRateCap = 60 });
+        Tick();
+        End(0);
+
+        var text = await ReadExportAsync();
+        Assert.Contains(
+            """
+            "graphics":{"renderScale":0.8,"metalFx":"spatial","frameRateCap":60},"touchMode":"trackpad"}
+            """,
+            text,
+            StringComparison.Ordinal);
+        var table = (await ReadReportAsync()).MetricsTable();
+        Assert.Contains("| Resolution | 80% |", table, StringComparison.Ordinal);
+        Assert.Contains("| Upscaling with MetalFX | spatial |", table, StringComparison.Ordinal);
+        Assert.Contains("| Frame rate limit | 60 fps |", table, StringComparison.Ordinal);
+        Assert.Contains("| Touch mode | trackpad |", table, StringComparison.Ordinal);
+
+        // A title from outside Steam has neither.
+        Assert.DoesNotContain("Scan of", table, StringComparison.Ordinal);
+        Assert.DoesNotContain("Download", table, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ALimitThatTheSessionDoesNotApplyIsNotInTheExport()
+    {
+        _session.RefreshRate = 120;
+        await RunAsync(new GraphicsSettings { FrameRateCap = 50 });
+        Tick();
+        End(0);
+
+        Assert.DoesNotContain("frameRateCap", await ReadExportAsync(), StringComparison.Ordinal);
+        var table = (await ReadReportAsync()).MetricsTable();
+        Assert.Contains("| Resolution | 100% |", table, StringComparison.Ordinal);
+        Assert.Contains("| Upscaling with MetalFX | off |", table, StringComparison.Ordinal);
+        Assert.Contains("| Frame rate limit | none |", table, StringComparison.Ordinal);
+        Assert.Contains("| Touch mode | direct |", table, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ASteamTitlesScanAndDownloadReachTheTable()
+    {
+        var started = new DateTimeOffset(2026, 12, 22, 22, 15, 30, TimeSpan.FromHours(11));
+        var header = new SessionHeader(
+            started.AddDays(3), "steam-4100000100", "100", "0.1.0", Commit, "Release", "iPhone18,1", "26.1", "23B85", [], null, null, null,
+            "en_US.UTF-8", GameGraphics.Default, TouchMouseMode.Off,
+            new SteamScanCost(840, 2113, 1572864),
+            new DownloadTimes(started, started.AddHours(25).AddSeconds(7)));
+        _records.Create(header)!.End(1, "The game was quit.", 0);
+
+        var table = (await ReadReportAsync()).MetricsTable();
+
+        Assert.Contains("| Scan of the game's files | 840 ms, 2113 files, 1572864 bytes read |", table, StringComparison.Ordinal);
+        Assert.Contains(
+            "| Download, pauses included | 25:00:07, from 2026-12-22T11:15:30Z to 2026-12-23T12:15:37Z |", table, StringComparison.Ordinal);
+    }
+
+    // An export of a build from before these members still reads.
+    [Fact]
+    public void ARecordWithoutTheSettingsSaysThatTheyAreUnknown()
+    {
+        var table = SessionReport.Read(["""{"type":"session","format":1,"startedUtc":"2026-12-20T10:00:00Z"}"""]).MetricsTable();
+
+        foreach (var name in new[] { "Resolution", "Upscaling with MetalFX", "Frame rate limit", "Touch mode" })
+        {
+            Assert.Contains($"| {name} | unknown |", table, StringComparison.Ordinal);
+        }
     }
 
     // The lines of the third attempt in docs/evidence/2026-12-20-l5-one-triangle.md, as the host
@@ -463,10 +704,11 @@ public sealed class SessionMonitorTests : IDisposable
     private async Task<SessionReport> ReadReportAsync() =>
         SessionReport.Read((await ReadExportAsync()).Split('\n'));
 
-    private async Task<TitleId> RunAsync()
+    private async Task<TitleId> RunAsync(GraphicsSettings? graphics = null)
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
         await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { Graphics = graphics }, Token);
         await _controller.LaunchAsync(id, Token);
         Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
         Assert.True(_monitor.IsRunning);
@@ -477,6 +719,15 @@ public sealed class SessionMonitorTests : IDisposable
     {
         _time.Advance(SessionMonitor.TickPeriod);
         _monitor.Tick();
+    }
+
+    // The scene reports that it is inactive on the way to the background too.
+    private void Trip(TimeSpan time, AppPresence farthest)
+    {
+        _monitor.NotePresence(AppPresence.Inactive);
+        _monitor.NotePresence(farthest);
+        _time.Advance(time);
+        _monitor.NotePresence(AppPresence.Active);
     }
 
     private void End(long exitCode)

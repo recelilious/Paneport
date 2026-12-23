@@ -22,4 +22,7 @@ public sealed record SteamScan(uint AppId, string Content, ClassificationResult?
     /// entry, such as one that a newer build wrote (docs/design/steam-classification.md section 7).
     /// </summary>
     public bool DeviceEntryRejected { get; init; }
+
+    /// <summary>Gets what the scan cost, or null when it failed.</summary>
+    public SteamScanCost? Cost { get; init; }
 }

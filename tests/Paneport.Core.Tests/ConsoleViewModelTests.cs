@@ -30,6 +30,9 @@ public sealed class ConsoleViewModelTests
 
     private static HostEventInfo Event(uint kind, long code = 0, ulong handle = 0) => new(kind, code, handle, 0);
 
+    // The event of a program that the launched one, 7, started.
+    private static HostEventInfo Child(uint kind, long code, ulong handle) => new(kind, code, handle, 0, 7);
+
     private static HostLogEntry Out(string text, bool continuation = false, ulong process = 7) =>
         new(LogLevel.Information, 1, text, HostLineSource.GuestOutput, process, continuation);
 
@@ -552,6 +555,26 @@ public sealed class ConsoleViewModelTests
         Assert.Equal(["Show", "Start", "Hide"], screen.Calls);
     }
 
+    // S8.1.4: a launcher ends once its game runs, which goes on drawing.
+    [Fact]
+    public async Task TheScreenStaysForAProgramThatTheProgramStarted()
+    {
+        var screen = new FakeGameScreen();
+        _screen = screen;
+        Ready();
+        _session.CompletePrefix();
+        await Console.RunCommand.ExecuteAsync(s_triangle);
+
+        _fakes.Host.Raise(Child(SessionEvents.ProcessStarted, 0, 8));
+        _fakes.Host.Raise(Event(SessionEvents.ProcessExited, 0, 7));
+        Assert.Equal(["Show"], screen.Calls);
+        _fakes.Host.Raise(Child(SessionEvents.ProcessExited, 0, 8));
+        Assert.Equal(["Show"], screen.Calls);
+
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
+        Assert.Equal(["Show", "Hide"], screen.Calls);
+    }
+
     [Fact]
     public async Task TheScreenGoesAwayWhenTheProcessExitsAndOnlyOnce()
     {
@@ -882,6 +905,68 @@ public sealed class ConsoleViewModelTests
         Assert.False(Console.StopSessionCommand.CanExecute(null));
     }
 
+    // S8.1.4: the program that the page ran, 7, is a launcher, and 8 its game.
+    [Fact]
+    public async Task TheProgramsThatTheProgramStartedGetTheirOwnLinesAndLeaveItsStatusAlone()
+    {
+        await RunSampleAsync();
+        Assert.DoesNotContain(Console.SummaryRows, row => row.Label == "Programs it started");
+        _fakes.Host.Raise(Event(SessionEvents.ProcessStarted, 0, 7));
+
+        _fakes.Host.Raise(Child(SessionEvents.ProcessStarted, 0, 8));
+        Assert.EndsWith("console: Process 8 started by process 7.", Console.Output, StringComparison.Ordinal);
+        _fakes.Host.Raise(Child(SessionEvents.ProcessStarted, 0, 9) with { Role = ProgramRole.Helper });
+        Assert.EndsWith("console: Process 9 started by process 7 as a helper.", Console.Output, StringComparison.Ordinal);
+        Assert.Equal("Running console.exe.", Console.Status);
+        Assert.Equal("Not yet", Row("Exit code"));
+
+        _fakes.Host.Raise(Child(SessionEvents.ProcessExited, 3_221_225_477, 8));
+        Assert.EndsWith("console: Process 8 exited with exit code 3221225477 (0xC0000005).", Console.Output, StringComparison.Ordinal);
+        Assert.Equal("Running console.exe.", Console.Status);
+        Assert.Equal("Not yet", Row("Exit code"));
+        Assert.Equal("2 started, 1 ended", Row("Programs it started"));
+
+        // The page still ends its own program.
+        Console.TerminateCommand.Execute(null);
+        Assert.Contains("Terminate(7)", _session.Calls);
+
+        _fakes.Host.Raise(Event(SessionEvents.ProcessExited, 1, 7));
+        Assert.Equal("console.exe exited with exit code 1, and a program that it started still runs.", Console.Status);
+        Assert.False(Console.TerminateCommand.CanExecute(null));
+        Assert.True(Console.StopSessionCommand.CanExecute(null));
+
+        _fakes.Host.Raise(Child(SessionEvents.ProcessExited, 1, 9));
+        Assert.Equal("console.exe exited with exit code 1.", Console.Status);
+        Assert.Equal("1", Row("Exit code"));
+        Assert.Equal("2 started, 2 ended", Row("Programs it started"));
+    }
+
+    // One that could not be created, or that was ended before it ran, reports its end alone.
+    [Fact]
+    public async Task AProgramThatNeverRanIsNoStart()
+    {
+        await RunSampleAsync();
+
+        _fakes.Host.Raise(Child(SessionEvents.ProcessExited, 1, 8));
+
+        Assert.EndsWith("console: Process 8 exited with exit code 1 before it ran.", Console.Output, StringComparison.Ordinal);
+        Assert.Equal("0 started, 0 ended, 1 never ran", Row("Programs it started"));
+    }
+
+    [Fact]
+    public async Task ASessionThatLeftProcessesBehindSaysSo()
+    {
+        await RunSampleAsync();
+
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded) with { LeftBehind = 2 });
+
+        Assert.EndsWith(
+            "console: Session ended.\nconsole: Processes left behind: 2. Restarting Paneport frees their memory.",
+            Console.Output,
+            StringComparison.Ordinal);
+        Assert.Equal("2", Row("Processes left behind"));
+    }
+
     [Fact]
     public async Task AnExitCodeAbove255AlsoShowsAsAnUnsignedHexValue()
     {
@@ -1127,6 +1212,12 @@ public sealed class ConsoleViewModelTests
         public double RefreshRate => 60;
 
         public ScreenPixels Pixels => ScreenPixels.Unknown;
+
+        public Task HoldLandscapeAsync(CancellationToken cancellationToken)
+        {
+            Calls.Add("Hold");
+            return Task.CompletedTask;
+        }
 
         public Task ShowAsync(GameGraphics graphics)
         {

@@ -53,13 +53,13 @@ public sealed class PadPalette
     public static PadPalette Colored { get; } = new(colored: true);
 
     /// <summary>Gets the fill of a control that nothing holds.</summary>
-    public IBrush Fill { get; }
+    public ImmutableSolidColorBrush Fill { get; }
 
     /// <summary>Gets the fill of a control that a finger holds.</summary>
     public IBrush PressedFill { get; }
 
     /// <summary>Gets the fill of a stick's knob.</summary>
-    public IBrush Knob { get; }
+    public ImmutableSolidColorBrush Knob { get; }
 
     /// <summary>Gets the fill of a stick's ring while a finger holds it.</summary>
     public IBrush StickPressedFill { get; }

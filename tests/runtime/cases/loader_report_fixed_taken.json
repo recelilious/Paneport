@@ -1,0 +1,1 @@
+{"program": "loader_report_fixed.exe", "taken_addresses": "image_base", "error_contains": ["main image: the program has no relocations, and its base 0x140000000 is taken"], "timeout_seconds": 120}

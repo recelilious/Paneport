@@ -231,6 +231,7 @@ internal static partial class CompositionRoot
         {
             Games = games,
             SaveExporter = saveExporter,
+            InputCheck = new DeviceInputCheck(gameInput, lifecycle, log),
             ValveCache = valveCache,
             DockSteam = dockHandoff,
 
@@ -283,7 +284,8 @@ internal static partial class CompositionRoot
             root,
             prefixes,
             tokens,
-            steam.Services);
+            steam.Services,
+            steamLifecycle?.ResumedAtStart);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);
@@ -355,9 +357,10 @@ internal static partial class CompositionRoot
         // gives it to the host (docs/design/input.md section 1).
         var input = new GameInputRouter(new HostInputSink(log), TimeProvider.System, DeviceGameInput.RunLater);
         gameInput = new DeviceGameInput(input, new GameInputCapture(input, log), parts.Settings, parts.Lifecycle, log);
+        var keyboard = new GameKeyboard(input, new GameKeyboardPanel(screen, log), DeviceGameInput.RunLater);
         GameSessionController? controller = null;
         SessionMonitor? monitor = null;
-        var gameScreen = new DeviceGameScreen(screen, () => new GameOverlayViewModel(controller!, monitor!, input), gameInput, log);
+        var gameScreen = new DeviceGameScreen(screen, () => new GameOverlayViewModel(controller!, monitor!, input, keyboard), gameInput, log);
         controller = new GameSessionController(
             parts.Compat,
             parts.Importer,
@@ -387,6 +390,11 @@ internal static partial class CompositionRoot
             dispatcher,
             TimeProvider.System,
             log);
+
+        // A trip out of the app spoils no frame time and shows in the record (session-flow.md section 8).
+        parts.Lifecycle.Deactivated += (_, _) => monitor.NotePresence(AppPresence.Inactive);
+        parts.Lifecycle.EnteredBackground += (_, _) => monitor.NotePresence(AppPresence.Background);
+        parts.Lifecycle.Activated += (_, _) => monitor.NotePresence(AppPresence.Active);
         return new GameServices
         {
             Compat = parts.Compat,

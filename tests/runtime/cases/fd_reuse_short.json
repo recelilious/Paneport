@@ -1,0 +1,1 @@
+{"program": "proc_leftovers.exe", "arguments": ["files", "20"], "modes": ["single", "pool"], "children": {"started": 20, "ended": 20}, "timeout_seconds": 180, "exit_code": 0, "expected": "fd_reuse.txt"}

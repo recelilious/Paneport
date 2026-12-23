@@ -77,7 +77,8 @@ internal static partial class CompositionRoot
             services.Diagnostics.Memory,
             redactor,
             new AvaloniaUiDispatcher(),
-            log));
+            log,
+            context.ResumedAtStart));
 
         // The time since the detach and the watch over the process's memory (S5.0.1), made at launch
         // like the console, so that they see JIT come and the app go to the background.
@@ -114,7 +115,7 @@ internal static partial class CompositionRoot
         Func<RootViewController?> screen = () => AppDelegate.Composition?.Screen;
         var evidence = new EvidenceStore(context.CachesFolder, log);
         ConsoleViewModel? console = null;
-        var consoleScreen = new ConsoleScreen(screen, () => new RunStatusViewModel(watch, console!), log);
+        var consoleScreen = new ConsoleScreen(screen, () => new RunStatusViewModel(watch, console!), context.Input, log);
         consoleScreen.Failed += (_, text) => watch.NoteMoment(text);
         consoleScreen.OffMainLayoutsCounted += (_, text) => console!.AddNote(text);
         console = new ConsoleViewModel(
@@ -215,6 +216,10 @@ internal static partial class CompositionRoot
                         "Input",
                         "Shows what the host received of controllers, keyboard and mouse: the state of each gamepad slot, and the last 12 events with the count of dropped ones. Not yet verified on device.",
                         () => new InputViewModel(context.Input, log)),
+                    new DeveloperEntry(
+                        "Input check",
+                        "Opens the main app's Input check page, which the Settings page opens too.",
+                        () => new InputCheckViewModel(services.InputCheck!, log)),
                     new DeveloperEntry(
                         "Signal gate",
                         "Runs the signal dispatcher's stress test for four hours, or for ten minutes, and gives the verdict of L2 step 13.",

@@ -1,0 +1,4 @@
+= proc_states: ExitProcess in a callback under a lock ended the child
+= proc_states: TerminateProcess there ended the child
+= proc_states: ExitThread there ended the thread alone
+= result: pass

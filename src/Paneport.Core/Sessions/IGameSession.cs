@@ -35,6 +35,12 @@ public interface IGameSession
     /// <param name="process">The process's handle.</param>
     void Terminate(ulong process);
 
+    /// <summary>
+    /// Begins to end the session (<c>pp_session_begin_stop</c>) and returns at once. The session-ended event
+    /// follows once every process has ended, the Dock host after its time to sign off.
+    /// </summary>
+    void BeginStop();
+
     /// <summary>Stops the session (<c>pp_session_stop</c>), on the UI thread; it may block.</summary>
     // The name is the host's own (pp_session_stop); no other language implements this interface.
     [SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "The name follows pp_session_stop, and only C# implements the interface.")]
@@ -59,6 +65,14 @@ public interface IGameScreen
     ScreenPixels Pixels { get; }
 
     /// <summary>
+    /// Holds the app in landscape for a game, from here until <see cref="Hide"/>, and waits for the screen to
+    /// turn, for a short time at most (<see cref="LandscapeHold"/>). A second call asks and waits again.
+    /// </summary>
+    /// <param name="cancellationToken">Ends the wait. <see cref="Hide"/> ends the hold then too.</param>
+    /// <returns>A task that completes once the screen has turned or the time is up.</returns>
+    Task HoldLandscapeAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Shows the game screen and attaches its layer to the host, before the session starts.
     /// </summary>
     /// <param name="graphics">
@@ -68,7 +82,10 @@ public interface IGameScreen
     /// <returns>A task that completes once the layer is attached.</returns>
     Task ShowAsync(GameGraphics graphics);
 
-    /// <summary>Detaches the layer and takes the game screen away.</summary>
+    /// <summary>
+    /// Detaches the layer, takes the game screen away and allows every orientation again. It also ends a hold
+    /// of <see cref="HoldLandscapeAsync"/> after which nothing was shown.
+    /// </summary>
     void Hide();
 }
 

@@ -7,13 +7,15 @@
 #
 #   eng/mac/build-dxmt.sh [--platform macos|ios] [--jobs <n>]
 #
-#   macos  the PE modules d3d11.dll, dxgi.dll, d3d10core.dll and winemetal.dll as ARM64X files,
-#          with their linker maps, and the Unix side winemetal.so for macOS. Needs Wine's install
-#          in $PANEPORT_BUILD_DIR/wine/install and LLVM 15 for macOS (eng/mac/build-llvm.sh).
-#          They go to $PANEPORT_BUILD_DIR/dxmt/install/aarch64-windows and aarch64-unix.
+#   macos  the PE modules d3d11.dll, dxgi.dll, d3d10core.dll and winemetal.dll, as ARM64X files
+#          for 64-bit programs and as i386 files for 32-bit ones (S7.0.4), with their linker maps,
+#          and the Unix side winemetal.so for macOS, which serves both. Needs Wine's install in
+#          $PANEPORT_BUILD_DIR/wine/install and LLVM 15 for macOS (eng/mac/build-llvm.sh). They go
+#          to $PANEPORT_BUILD_DIR/dxmt/install/aarch64-windows, i386-windows and aarch64-unix.
 #   ios    only the Unix side winemetal.so, for iOS devices. Needs the Unix side of Wine for iOS
-#          in $PANEPORT_BUILD_DIR/wine-ios/unix (eng/mac/build-wine-ios.sh) and LLVM 15 for iOS.
-#          It goes to $PANEPORT_BUILD_DIR/dxmt-ios/unix.
+#          in $PANEPORT_BUILD_DIR/wine-ios/unix (eng/mac/build-wine-ios.sh), the headers of Wine's
+#          install in $PANEPORT_BUILD_DIR/wine/install, since the build for iOS installs none, and
+#          LLVM 15 for iOS. It goes to $PANEPORT_BUILD_DIR/dxmt-ios/unix.
 #
 # $PANEPORT_BUILD_DIR is build/ in the repository by default. Each run starts from an empty build
 # tree. The fork tools come from eng/mac/bootstrap.sh --forks: Meson, Ninja and Python on the
@@ -66,6 +68,7 @@ case $build_dir in
     *) fail "PANEPORT_BUILD_DIR must be an absolute path, not $build_dir." ;;
 esac
 llvm="$build_dir/llvm/install/$platform"
+wine="$build_dir/wine/install"
 [ -f "$llvm/lib/libLLVMCore.a" ] || fail "LLVM 15 is not built for $platform. Run: eng/mac/build-llvm.sh --platform $platform"
 xcrun metal --version > /dev/null 2>&1 \
     || fail "Xcode has no Metal toolchain. Install it with: xcodebuild -downloadComponent MetalToolchain"
@@ -95,8 +98,9 @@ pe_check_sha256=22cb98cb633109352e152e002c94fd3aa3530550431ed0e8497cfc69e9da1598
 if [ "$platform" = macos ]; then
     [ -n "${LLVM_MINGW:-}" ] || fail "LLVM_MINGW is not set. Run eng/mac/bootstrap.sh --forks and the \
 export lines it prints."
-    [ -x "$LLVM_MINGW/bin/arm64ec-w64-mingw32-clang" ] || fail "LLVM_MINGW does not name an llvm-mingw folder."
-    wine="$build_dir/wine/install"
+    for target in arm64ec i686; do
+        [ -x "$LLVM_MINGW/bin/$target-w64-mingw32-clang" ] || fail "LLVM_MINGW does not name an llvm-mingw folder."
+    done
     [ -x "$wine/bin/winebuild" ] || fail "Wine is not built. Run: eng/mac/build-wine.sh"
     # As in eng/mac/build-fex.sh: the script's hash makes the cache key follow the checks below.
     [ "$(shasum -a 256 "$pe_check" | cut -d ' ' -f 1)" = "$pe_check_sha256" ] \
@@ -104,6 +108,7 @@ export lines it prints."
 in this script, in eng/mac/build-fex.sh and in eng/mac/build-wine.sh, so that the caches of the \
 fork builds follow it."
     work="$build_dir/dxmt/build"
+    work_i386="$build_dir/dxmt/build-i386"
     out="$build_dir/dxmt/install"
     export PATH="$LLVM_MINGW/bin:$PATH"
     # The Unix side is built for the Mac that builds, so this sets its oldest macOS.
@@ -112,9 +117,11 @@ fork builds follow it."
 else
     wine_unix="$build_dir/wine-ios/unix"
     [ -f "$wine_unix/ntdll.so" ] || fail "the Unix side of Wine for iOS is not built. Run: eng/mac/build-wine-ios.sh"
+    [ -d "$wine/include/wine" ] || fail "Wine's headers are not installed. Run: eng/mac/build-wine.sh"
     work="$build_dir/dxmt-ios/build"
     out="$build_dir/dxmt-ios/unix"
-    set -- --cross-file "$source/build-ios.txt" "-Dwine_ios_unix_path=$wine_unix"
+    set -- --cross-file "$source/build-ios.txt" "-Dwine_ios_unix_path=$wine_unix" \
+        "-Dwine_install_path=$wine"
 fi
 
 # This checkout's folders are mapped out of what the compilers write (C-0009 section 6): the scan of
@@ -134,30 +141,51 @@ cross_args() {
 }
 if [ "$platform" = macos ]; then
     tools="'-ffile-prefix-map=$LLVM_MINGW=llvm-mingw'"
+    # The 32-bit side's cross file sets no arguments of its own.
+    ! grep -E '^c(pp)?_args' "$source/build-win32.txt" \
+        || fail "$source/build-win32.txt sets arguments, which this script would replace."
+    args_i386="[$map, $tools]"
     set -- "$@" "-Dc_args=[$(cross_args c_args "$source/build-arm64ec.txt"), $map, $tools]" \
         "-Dcpp_args=[$(cross_args cpp_args "$source/build-arm64ec.txt"), $map, $tools]" \
         "-Dbuild.c_args=[$map]" "-Dbuild.cpp_args=[$map]"
 else
-    set -- "$@" "-Dc_args=[$(cross_args c_args "$source/build-ios.txt"), $map]" \
-        "-Dcpp_args=[$(cross_args cpp_args "$source/build-ios.txt"), $map]"
+    # At -O3 the compiler joins the static variables of a file into one, _MergedGlobals, and their
+    # names are gone. eng/mac/check-unix-state.sh needs them.
+    names="'-mno-global-merge'"
+    set -- "$@" "-Dc_args=[$(cross_args c_args "$source/build-ios.txt"), $map, $names]" \
+        "-Dcpp_args=[$(cross_args cpp_args "$source/build-ios.txt"), $map, $names]"
 fi
 
-rm -rf "$work" "$out"
-mkdir -p "$work" "$out"
-started=$(date +%s)
-if ! GIT_DIR="$git_dir" meson setup "$@" "-Dnative_llvm_path=$llvm" --buildtype release "$work" "$copy" \
-    > "$work/../setup.log" 2>&1; then
-    tail -n 60 "$work/../setup.log" >&2
-    fail "Meson's setup failed; the end of its output is above."
+# Sets up and builds the copy of the fork in the folder $1, with the rest as Meson's arguments. The
+# logs are $1.setup.log and $1.build.log, beside the folder.
+build_tree() {
+    local folder=$1 started
+    shift
+    rm -rf "$folder"
+    mkdir -p "$folder"
+    started=$(date +%s)
+    if ! GIT_DIR="$git_dir" meson setup "$@" --buildtype release "$folder" "$copy" > "$folder.setup.log" 2>&1; then
+        tail -n 60 "$folder.setup.log" >&2
+        fail "Meson's setup of $(basename "$folder") failed; the end of its output is above."
+    fi
+    # Which link arguments Meson's tests refused, since a refused one is left out without a word.
+    grep -E 'supports link arguments? .*: NO' "$folder.setup.log" | sed 's/^/build-dxmt: /' || true
+    if ! GIT_DIR="$git_dir" ninja -C "$folder" -j "$jobs" > "$folder.build.log" 2>&1; then
+        grep -n -E 'error:|undefined symbol|Undefined symbols' "$folder.build.log" | head -n 60 >&2 || true
+        tail -n 40 "$folder.build.log" >&2
+        fail "$(basename "$folder") failed; its first errors and the end of its output are above."
+    fi
+    say "$(basename "$folder"): built in $(($(date +%s) - started)) s"
+}
+
+rm -rf "$out"
+mkdir -p "$out"
+build_tree "$work" "$@" "-Dnative_llvm_path=$llvm"
+if [ "$platform" = macos ]; then
+    # Only PE modules: the Unix side above serves 32-bit programs too, through a second call table.
+    build_tree "$work_i386" --cross-file "$source/build-win32.txt" "-Dwine_install_path=$wine" \
+        "-Dc_args=$args_i386" "-Dcpp_args=$args_i386" "-Dbuild.c_args=[$map]" "-Dbuild.cpp_args=[$map]"
 fi
-# Which link arguments Meson's tests refused, since a refused one is left out without a word.
-grep -E 'supports link arguments? .*: NO' "$work/../setup.log" | sed 's/^/build-dxmt: /' || true
-if ! GIT_DIR="$git_dir" ninja -C "$work" -j "$jobs" > "$work/../build.log" 2>&1; then
-    grep -n -E 'error:|undefined symbol|Undefined symbols' "$work/../build.log" | head -n 60 >&2 || true
-    tail -n 40 "$work/../build.log" >&2
-    fail "the build failed; its first errors and the end of its output are above."
-fi
-say "built in $(($(date +%s) - started)) s"
 
 # The paths below a home or temporary folder that a file still names, for the log, as in
 # eng/mac/build-fex.sh. What is left comes from llvm-mingw's prebuilt C++ runtime and mingw-w64's
@@ -221,7 +249,7 @@ if [ "$platform" = ios ]; then
     exit 0
 fi
 
-mkdir -p "$out/aarch64-windows" "$out/aarch64-unix"
+mkdir -p "$out/aarch64-unix"
 cp "$work/src/winemetal/unix/winemetal.so" "$out/aarch64-unix/winemetal.so"
 check_unix "$out/aarch64-unix/winemetal.so" MACOS 14.0
 check_shader_library "$out/aarch64-unix/winemetal.so" 4d544c4201800200070000810e000000
@@ -231,43 +259,6 @@ report_paths "$out/aarch64-unix/winemetal.so" winemetal.so
 nm -gU "$wine/lib/wine/aarch64-unix/wineios.so" | grep ' _iosdrv_metal_functions$' > /dev/null \
     || fail "wineios.so does not export iosdrv_metal_functions."
 
-readobj="$LLVM_MINGW/bin/llvm-readobj"
-runtime=""
-for module in d3d11:d3d11 dxgi:dxgi d3d10:d3d10core winemetal:winemetal; do
-    name=${module#*:}
-    file="$out/aarch64-windows/$name.dll"
-    cp "$work/src/${module%%:*}/$name.dll" "$file"
-    cp "$work/src/${module%%:*}/$name.map" "$out/$name.map"
-    report_paths "$file" "$name.dll"
-    headers=$("$readobj" --file-headers "$file")
-    machine=$(printf '%s\n' "$headers" | sed -n 's/^ *Machine: \([A-Z0-9_]*\).*/\1/p' | head -n 1)
-    alignment=$(printf '%s\n' "$headers" | sed -n 's/^ *SectionAlignment: \([0-9]*\).*/\1/p' | head -n 1)
-    [ "$machine" = IMAGE_FILE_MACHINE_ARM64X ] \
-        || fail "$name.dll has the machine type ${machine:-unknown}, not IMAGE_FILE_MACHINE_ARM64X."
-    [ "$alignment" = 16384 ] || fail "$name.dll has the section alignment ${alignment:-unknown}, not 16384."
-    # Wine takes a module of its own folders only with this signature, which winebuild --builtin
-    # writes after the DOS header.
-    [ "$(dd if="$file" bs=1 skip=64 count=16 2> /dev/null)" = "Wine builtin DLL" ] \
-        || fail "$name.dll is not marked as a builtin of Wine."
-    # A module may import only what Wine or DXMT itself has. The C++ runtime is linked in.
-    imports=$("$readobj" --coff-imports "$file" | sed -n 's/^ *Name: \(.*\.[A-Za-z]*\)$/\1/p' | tr '[:upper:]' '[:lower:]' | sort -u)
-    [ -n "$imports" ] || fail "$name.dll imports nothing, or llvm-readobj changed its output."
-    say "$name.dll imports $(printf '%s' "$imports" | tr '\n' ' ')"
-    for import in $imports; do
-        case "$import" in
-            api-ms-win-crt-*) ;;
-            *) [ -f "$wine/lib/wine/aarch64-windows/$import" ] || [ -f "$work/src/${import%.dll}/$import" ] \
-                || fail "$name.dll imports $import, which neither Wine nor DXMT has." ;;
-        esac
-    done
-    # As in eng/mac/build-fex.sh: the members of mingw-w64's runtime that the link took.
-    inputs=$(sed -n -E 's/^[0-9A-Fa-f]+ +[0-9A-Fa-f]+ +[0-9]+ +([^ ].*):\([^)]*\)$/\1/p' "$out/$name.map" \
-        | sed 's|.*/||' | sort -u)
-    [ -n "$inputs" ] || fail "the linker map of $name.dll names no input file."
-    runtime="$runtime
-$(printf '%s\n' "$inputs" | grep -E '^lib[a-z0-9]*_lib[a-z0-9_]*_a-' || true)"
-    say "$name.dll: $machine, $(wc -c < "$file" | tr -d ' ') bytes, $(printf '%s\n' "$inputs" | wc -l | tr -d ' ') input files"
-done
 # The objects that the review of docs/design/forks.md section 9 covers: public domain, but for
 # cinitexe.o, dllmain.o and uuid.o, which are under ZPL-2.1, and gdtoa's objects under its notice,
 # which the statically linked C++ library takes with the printf family of mingw-w64. Another one
@@ -287,20 +278,82 @@ libmingwex_a-strtopx.o libmingwex_a-sum.o libmingwex_a-ulp.o \
 libmingwex_a-btowc.o libmingwex_a-wctob.o libmingwex_a-wcstof.o libmingwex_a-wcstold.o \
 libmingwex_a-mingw_wcstold.o libucrt_extra_a-ucrt___local_stdio_scanf_options.o \
 libucrt_extra_a-ucrt_sscanf.o libucrt_extra_a-ucrt_vsnprintf.o "
-unreviewed=""
-objects=$(printf '%s\n' "$runtime" | sed '/^$/d' | sort -u)
-for object in $objects; do
-    case "$reviewed" in
-        *" ${object#lib*_} "*) ;;
-        *) unreviewed="$unreviewed $object" ;;
-    esac
-done
-[ -z "$unreviewed" ] || fail "the links took objects of mingw-w64's runtime that the review of \
-docs/design/forks.md section 9 does not cover:$unreviewed."
-say "objects of mingw-w64's runtime: $(printf '%s\n' "$objects" | wc -l | tr -d ' '), all reviewed:"
-printf '%s\n' "$objects" | sed 's/^/build-dxmt:   /'
+# Those that only the i386 modules take: the toolchain's start-up objects, which the ARM64X modules
+# must not have, since they reach the TEB through x18; and, because the i386 C++ library calls
+# mingw-w64's own printf and scanf families, more of those. mingw_sformat.o, mingw_sscanf.o and
+# mingw_vsscanf.o are under ZPL-2.1, the others in the public domain.
+reviewed_i386="$reviewed dllcrt2.o crtbegin.o crtend.o libmingw32_a-crtdll_atexit_register.o \
+libmingw32_a-mingw_dll_ctors_dtors.o libmingw32_a-mingw_helpers.o libmingw32_a-natstart.o \
+libmingwex_a-mingw_sformat.o libmingwex_a-mingw_sscanf.o libmingwex_a-mingw_vsscanf.o \
+libmingwex_a-mingw_swprintf.o libmingwex_a-mingw_vswprintf.o libmingwex_a-mingw_wpformat.o \
+libucrt_extra_a-ceilf.o libucrt_extra_a-ucrt_ms_fwprintf.o "
 
-# The rules of docs/design/runtime-ios.md section 6: no use of x18 and no TLS directory. The
+readobj="$LLVM_MINGW/bin/llvm-readobj"
+# Copies the PE modules of a build into the install, with their linker maps, and checks them.
+#   $1  the folder of the install, whose name is also that of Wine's modules beside which they go
+#   $2  the build's folder          $3  the machine type      $4  the section alignment
+#   $5  what the names of the maps start with                 $6  the runtime objects to accept
+check_modules() {
+    local folder=$1 build=$2 wanted_machine=$3 wanted_alignment=$4 prefix=$5 accepted=$6
+    local module name file map headers machine alignment imports import inputs objects object
+    local runtime="" unreviewed=""
+    mkdir -p "$out/$folder"
+    for module in d3d11:d3d11 dxgi:dxgi d3d10:d3d10core winemetal:winemetal; do
+        name=${module#*:}
+        file="$out/$folder/$name.dll"
+        map="$out/$prefix$name.map"
+        cp "$build/src/${module%%:*}/$name.dll" "$file"
+        cp "$build/src/${module%%:*}/$name.map" "$map"
+        report_paths "$file" "$folder/$name.dll"
+        headers=$("$readobj" --file-headers "$file")
+        machine=$(printf '%s\n' "$headers" | sed -n 's/^ *Machine: \([A-Z0-9_]*\).*/\1/p' | head -n 1)
+        alignment=$(printf '%s\n' "$headers" | sed -n 's/^ *SectionAlignment: \([0-9]*\).*/\1/p' | head -n 1)
+        [ "$machine" = "$wanted_machine" ] \
+            || fail "$folder/$name.dll has the machine type ${machine:-unknown}, not $wanted_machine."
+        [ "$alignment" = "$wanted_alignment" ] \
+            || fail "$folder/$name.dll has the section alignment ${alignment:-unknown}, not $wanted_alignment."
+        # Wine takes a module of its own folders only with this signature, which winebuild --builtin
+        # writes after the DOS header.
+        [ "$(dd if="$file" bs=1 skip=64 count=16 2> /dev/null)" = "Wine builtin DLL" ] \
+            || fail "$folder/$name.dll is not marked as a builtin of Wine."
+        # A module may import only what Wine or DXMT itself has. The C++ runtime is linked in.
+        imports=$("$readobj" --coff-imports "$file" | sed -n 's/^ *Name: \(.*\.[A-Za-z]*\)$/\1/p' | tr '[:upper:]' '[:lower:]' | sort -u)
+        [ -n "$imports" ] || fail "$folder/$name.dll imports nothing, or llvm-readobj changed its output."
+        say "$folder/$name.dll imports $(printf '%s' "$imports" | tr '\n' ' ')"
+        for import in $imports; do
+            case "$import" in
+                api-ms-win-crt-*) ;;
+                *) [ -f "$wine/lib/wine/$folder/$import" ] || [ -f "$build/src/${import%.dll}/$import" ] \
+                    || fail "$folder/$name.dll imports $import, which neither Wine nor DXMT has." ;;
+            esac
+        done
+        # As in eng/mac/build-fex.sh: the members of mingw-w64's runtime that the link took, and its
+        # start-up objects, which lie beside the libraries.
+        inputs=$(sed -n -E 's/^[0-9A-Fa-f]+ +[0-9A-Fa-f]+ +[0-9]+ +([^ ].*):\([^)]*\)$/\1/p' "$map" \
+            | sed 's|.*/||' | sort -u)
+        [ -n "$inputs" ] || fail "the linker map of $folder/$name.dll names no input file."
+        runtime="$runtime
+$(printf '%s\n' "$inputs" | grep -E '^(lib[a-z0-9]*_lib[a-z0-9_]*_a-.*|(dll)?crt[a-z0-9]*\.o)$' || true)"
+        say "$folder/$name.dll: $machine, $(wc -c < "$file" | tr -d ' ') bytes, $(printf '%s\n' "$inputs" | wc -l | tr -d ' ') input files"
+    done
+    objects=$(printf '%s\n' "$runtime" | sed '/^$/d' | sort -u)
+    for object in $objects; do
+        case "$accepted" in
+            *" ${object#lib*_} "*) ;;
+            *) unreviewed="$unreviewed $object" ;;
+        esac
+    done
+    [ -z "$unreviewed" ] || fail "the links of $folder took objects of mingw-w64's runtime that the \
+review of docs/design/forks.md section 9 does not cover:$unreviewed."
+    say "objects of mingw-w64's runtime in $folder: $(printf '%s\n' "$objects" | wc -l | tr -d ' '), all reviewed:"
+    printf '%s\n' "$objects" | sed 's/^/build-dxmt:   /'
+}
+check_modules aarch64-windows "$work" IMAGE_FILE_MACHINE_ARM64X 16384 "" "$reviewed"
+# Wine's own i386 modules have the section alignment 4096 too.
+check_modules i386-windows "$work_i386" IMAGE_FILE_MACHINE_I386 4096 i386- "$reviewed_i386"
+
+# The rules of docs/design/runtime-ios.md section 6 for the modules that run natively: no use of x18
+# and no TLS directory. FEX translates the i386 ones, whose TLS works as on Windows. The
 # function that is allowed belongs to the libunwind that llvm-mingw ships built: it saves the whole
 # register context, x18 among it, and reads nothing through it.
 "$pe_check" --allow 'd3d11.dll:unw_getcontext' --allow 'dxgi.dll:unw_getcontext' \

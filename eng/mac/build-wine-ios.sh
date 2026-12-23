@@ -4,10 +4,10 @@
 
 # Cross-builds the Unix side of the Wine fork in external/Paneport-wine for iOS devices
 # (S4.4.1): the libraries that eng/mac/ios-unix-libraries.txt lists for it (ntdll.so,
-# wineserver.so, win32u.so, ws2_32.so, wineios.so, winecoreaudio.so and opengl32.so), with
-# Xcode's iPhoneOS SDK and the target arm64-apple-ios26.0. Nothing else of Wine is built for
-# iOS: the PE modules and FEX's module are the macOS job's files, and the loader has no use in
-# an app (docs/design/runtime-ios.md section 2).
+# wineserver.so, win32u.so, ws2_32.so, wineios.so, winecoreaudio.so, opengl32.so, crypt32.so,
+# nsiproxy.so, secur32.so and dwrite.so), with Xcode's iPhoneOS SDK and the target
+# arm64-apple-ios26.0. Nothing else of Wine is built for iOS: the PE modules and FEX's module are
+# the macOS job's files, and the loader has no use in an app (docs/design/runtime-ios.md section 2).
 #
 #   eng/mac/build-wine-ios.sh --tools <macOS Wine build tree> [--jobs <n>]
 #
@@ -103,6 +103,10 @@ say "$(bison --version | head -n 1); $(flex --version)"
 
 rm -rf "$work" "$out"
 mkdir -p "$work" "$out"
+
+# FreeType, which dwrite.so links statically (docs/design/fonts.md).
+freetype="$build_dir/freetype"
+"$repo/eng/mac/build-freetype.sh" --platform ios || fail "FreeType could not be built."
 cd "$work"
 
 # The options of eng/mac/build-wine.sh, with the libraries that the iPhoneOS SDK lacks or the
@@ -120,8 +124,10 @@ if ! "$source/configure" --host=aarch64-apple-darwin --build="$build_triple" \
     CC="$cc_path -target $target -isysroot $sdk" \
     CXX="$cxx_path -target $target -isysroot $sdk" \
     CFLAGS="-g -O2 $maps -I$repo/src/native/include" LDFLAGS="-Wl,-headerpad_max_install_names" \
+    --with-freetype=static FREETYPE_CFLAGS="-I$freetype/include" \
+    FREETYPE_LIBS="-Wl,-load_hidden,$freetype/ios/libfreetype.a" \
     --without-alsa --without-capi --without-cups --without-dbus \
-    --without-ffmpeg --without-fontconfig --without-freetype --without-gettext \
+    --without-ffmpeg --without-fontconfig --without-gettext \
     --without-gettextpo --without-gphoto --without-gnutls --without-gssapi \
     --without-gstreamer --without-hwloc --without-inotify --without-krb5 --without-netapi \
     --without-opencl --without-opengl --without-oss --without-pcap --without-pcsclite \
@@ -136,6 +142,13 @@ grep -E '^configure: (WARNING|NOTICE)' configure.log || true
 ios=$(sed -n 's/^checking whether the target is iOS\.\.\. //p' configure.log | head -n 1)
 [ "$ios" = yes ] || fail "the fork's configure did not detect iOS (it answered \"${ios:-nothing}\"): the SDK or the target flags are wrong."
 say "configured in $(($(date +%s) - started)) s"
+
+# S8.1.2 and S8.1.4: the accessor of a process's record and the test of an ended thread stay at
+# their bounds for iOS too, as in build-wine.sh. The key of this build follows the check through
+# eng/mac/cache-keys.sh.
+accessor_check="$repo/eng/mac/check-process-accessor.sh"
+"$accessor_check" --self-test "$work" || fail "the check of the hot paths misses a planted fault; see above."
+"$accessor_check" "$work" || fail "what the processes add to the hot paths is over its bound; see above."
 
 # Only the Unix libraries, by name, the ones of eng/mac/ios-unix-libraries.txt that Wine builds. No
 # loader, no PE module, no install.
@@ -177,6 +190,14 @@ for target_path in $targets; do
     fi
 done
 [ "$problems" -eq 0 ] || fail "a library is not as the app needs it; see above."
+
+# FreeType's code is inside dwrite.so, which neither exports nor imports a symbol of it.
+dwrite=$(nm -g "$out/dwrite.so") || fail "nm cannot read dwrite.so."
+if grep -q '_FT_' <<< "$dwrite"; then
+    fail "dwrite.so exports or imports FreeType's symbols instead of holding them."
+fi
+grep -q '^#define HAVE_STATIC_FREETYPE 1' "$work/include/config.h" \
+    || fail "the fork's configure did not take the static FreeType."
 
 # S4.3.2 on iOS: the server's library holds the five entry points of single-process mode.
 for entry in init run connect stop terminate; do

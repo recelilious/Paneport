@@ -114,17 +114,7 @@ bool pp_run_result_read(const char *path, pp_run_result_t *result, char *error, 
 // that the loader's exit status carries. Returns true when they are equal; otherwise writes why
 // into reason, as "exited with 3, not 4", with a code above 255 also in hexadecimal, as an
 // NTSTATUS reads: "exited with 3221225781, not 0 (Windows exit code 0xc0000135)".
-bool pp_run_result_exit_code_matches(uint32_t exit_code, int expected, char *reason,
+bool pp_run_result_exit_code_matches(uint32_t exit_code, uint32_t expected, char *reason,
                                      size_t reason_size);
-
-// Judges the trap's part of a run for a case with "trap_expected": true when the trap refused at
-// least one call, every refused call has its report kept (trap_count is not above trap_lines),
-// and every kept report starts with one of the expected strings. Otherwise it returns false and
-// writes one reason into reason, which says which part failed and lists the kept reports, cut to
-// fit: "the trap refused no call, and trap_expected wants at least one", "the trap refused 2 calls,
-// not all as trap_expected says: <report>; <report>" or, when reports were left out, "the trap
-// refused 9 calls and kept 8 reports, so trap_expected cannot judge every call: <report>; ...".
-bool pp_run_result_trap_matches(const pp_run_result_t *result, char *const expected[],
-                                size_t expected_count, char *reason, size_t reason_size);
 
 #endif

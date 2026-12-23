@@ -64,6 +64,9 @@ public sealed class SessionMonitor : IDisposable
     private ulong? _last;
     private long _startedAt;
     private long _measurementStartedAt;
+    private AppPresence _presence;
+    private long _leftAt;
+    private DateTimeOffset _leftUtc;
     private int _ticks;
     private int _titleCap;
     private bool _framesFailed;
@@ -145,14 +148,19 @@ public sealed class SessionMonitor : IDisposable
     /// <summary>Gets whether a measurement runs now.</summary>
     public bool IsMeasuring { get; private set; }
 
-    /// <summary>Gets how long the running or the last measurement has run.</summary>
+    /// <summary>Gets how long the running or the last measurement has run, without the time away from the app.</summary>
     public TimeSpan MeasurementElapsed { get; private set; }
+
+    /// <summary>Gets how often the app left the front during the running or the last measurement.</summary>
+    public int MeasurementInterruptions { get; private set; }
 
     /// <summary>Gets the latest memory reading, or null.</summary>
     public MemoryStatus? Memory => _memory.Status;
 
     /// <summary>Gets the frame rate limit that is in force, read as often as the memory.</summary>
     public FrameLimit Limit { get; private set; }
+
+    private bool IsAway => _presence != AppPresence.Active;
 
     /// <summary>Starts a ten-minute measurement; one that runs starts over.</summary>
     public void StartMeasurement()
@@ -167,6 +175,7 @@ public sealed class SessionMonitor : IDisposable
         _measured.Clear();
         Measurement = GameFrameRates.None;
         MeasurementElapsed = TimeSpan.Zero;
+        MeasurementInterruptions = 0;
         _measurementStartedAt = _time.GetTimestamp();
         IsMeasuring = true;
         _recorder?.Measurement(Seconds(), started: true);
@@ -184,6 +193,55 @@ public sealed class SessionMonitor : IDisposable
         ReadFrames();
         EndMeasurement();
         Updated?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Notes where the app is, as the scene reports it. No game presents while the app is away, so that
+    /// time is neither the time of a frame nor a part of a measurement, and the record names it.
+    /// </summary>
+    /// <param name="presence">Where the app is from now on.</param>
+    public void NotePresence(AppPresence presence)
+    {
+        if (presence == _presence)
+        {
+            return;
+        }
+
+        if (IsRunning)
+        {
+            // The presents up to now belong to what went before, and no frame reaches over the change.
+            ReadFrames();
+            _last = null;
+        }
+
+        double? awaySeconds = null;
+        if (!IsAway)
+        {
+            NoteLeft();
+            if (IsMeasuring)
+            {
+                MeasurementInterruptions++;
+            }
+        }
+        else if (presence == AppPresence.Active)
+        {
+            // The clock of the session can stand still while the phone sleeps, and the wall clock can be
+            // set back.
+            awaySeconds = Math.Max(
+                _time.GetElapsedTime(_leftAt).TotalSeconds, (_time.GetUtcNow() - _leftUtc).TotalSeconds);
+            _measurementStartedAt += _time.GetTimestamp() - MeasurementPausedAt();
+        }
+
+        _presence = presence;
+
+        // A session that is over may still wait for its last lines. The flush comes before iOS can
+        // suspend or end the app.
+        _recorder?.App(_recordEnd?.Seconds ?? Seconds(), presence, awaySeconds);
+        _recorder?.Flush();
+        if (IsRunning)
+        {
+            Updated?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     /// <summary>Reads once. The timer calls it.</summary>
@@ -205,7 +263,7 @@ public sealed class SessionMonitor : IDisposable
 
         if (IsMeasuring)
         {
-            MeasurementElapsed = _time.GetElapsedTime(_measurementStartedAt);
+            MeasurementElapsed = MeasuredTime();
             if (MeasurementElapsed >= MeasurementSpan)
             {
                 EndMeasurement();
@@ -270,7 +328,13 @@ public sealed class SessionMonitor : IDisposable
         Measurement = null;
         IsMeasuring = false;
         MeasurementElapsed = TimeSpan.Zero;
+        MeasurementInterruptions = 0;
         _startedAt = _time.GetTimestamp();
+        if (IsAway)
+        {
+            // The time away before the session is not the session's.
+            NoteLeft();
+        }
 
         // Only the presents from here on are the session's.
         _next = 0;
@@ -285,6 +349,10 @@ public sealed class SessionMonitor : IDisposable
 
         _memory.Refresh();
         _recorder = _records.Create(Header(config));
+
+        // The start of the session holds the UI thread, and the app may not live to the next tick.
+        _recorder?.App(0, _presence, awaySeconds: null);
+        _recorder?.Flush();
         IsRunning = true;
         _host.LinesReceived += OnLines;
         _host.EventReceived += OnHostEvent;
@@ -345,11 +413,24 @@ public sealed class SessionMonitor : IDisposable
     private void EndMeasurement()
     {
         IsMeasuring = false;
-        MeasurementElapsed = _time.GetElapsedTime(_measurementStartedAt);
+        MeasurementElapsed = MeasuredTime();
         Measurement = GameFrameRates.Compute(_measured);
         _recorder?.Measurement(Seconds(), started: false);
         _recorder?.Flush();
     }
+
+    private void NoteLeft()
+    {
+        _leftAt = _time.GetTimestamp();
+        _leftUtc = _time.GetUtcNow();
+    }
+
+    // Where the clock of a measurement stands while the app is away. A return moves the measurement's
+    // start on by the time since then.
+    private long MeasurementPausedAt() => Math.Max(_leftAt, _measurementStartedAt);
+
+    private TimeSpan MeasuredTime() =>
+        _time.GetElapsedTime(_measurementStartedAt, IsAway ? MeasurementPausedAt() : _time.GetTimestamp());
 
     private void ReadFrames()
     {
@@ -399,7 +480,7 @@ public sealed class SessionMonitor : IDisposable
             var seconds = milliseconds / 1000;
             _recent.Enqueue(seconds);
             _recentSeconds += seconds;
-            if (IsMeasuring)
+            if (IsMeasuring && !IsAway)
             {
                 _measured.Add(seconds);
             }
@@ -504,7 +585,11 @@ public sealed class SessionMonitor : IDisposable
             status?.Budget.GameModeLevelReached,
             status?.Budget.LimitBytes / (1024 * 1024),
             status is { JitPoolBytes: > 0 } jit ? jit.JitPoolBytes / (1024 * 1024) : null,
-            locale);
+            locale,
+            config.Graphics,
+            config.TouchMode,
+            config.ScanCost,
+            config.LastDownload);
     }
 
     // How a session ended, while its record waits for the last lines.

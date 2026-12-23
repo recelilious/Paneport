@@ -30,9 +30,9 @@
 //              after 500 ms, resumes it and checks that it ran and exited with 0. Case
 //              child_suspended.
 //
-// The five cases run in multi mode only (Wine as upstream), until S8.1.4 gives single mode a
-// CreateProcess path (docs/design/pseudo-processes.md section 11). The outputs hold in both
-// modes, so the cases then need only their "modes" member changed.
+// The five cases run in multi mode (Wine as upstream) and in single mode, and all but the stress
+// test also in pool mode, whose pool has no room for 25 children (docs/design/pseudo-processes.md
+// section 11). The outputs hold in every mode.
 
 #include <stdarg.h>
 #include <stdbool.h>

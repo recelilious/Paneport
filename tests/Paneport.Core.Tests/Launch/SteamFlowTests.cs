@@ -145,9 +145,11 @@ public sealed class SteamFlowTests : IAsyncDisposable
         await hold.WhenEnteredAsync(1, Token);
         await UntilAsync(() => first.Library.Queue.Snapshot().Any(view => view.Written >= 3000), "three written chunks");
         await RefusedAsync(first, SteamLaunchReason.NotInstalled);
+        var started = _flow.Clock.GetUtcNow();
         await EndAsync(first);
         hold.Release();
         var asked = _flow.Server.ChunkCalls;
+        _flow.Clock.Advance(TimeSpan.FromHours(3));
 
         var second = await _flow.StartAsync();
         var page = await OpenAsync(second);
@@ -157,6 +159,35 @@ public sealed class SteamFlowTests : IAsyncDisposable
         Assert.Equal(GameLaunchPhase.Running, second.Controller.Phase);
         var chunks = SteamFlow.Clean().Manifest().Files.Sum(file => file.Chunks.Count);
         Assert.InRange(_flow.Server.ChunkCalls - asked, 1, chunks - 3);
+
+        // The download began in the first run of the app and ended in this one.
+        Assert.Equal(new DownloadTimes(started, started.AddHours(3)), second.Session.Config!.LastDownload);
+        Assert.Equal(second.Classifier.LatestOf(AppId)!.Cost, second.Session.Config.ScanCost);
+        Assert.True(second.Session.Config.ScanCost is { Files: 3, BytesRead: > 0 });
+        var text = await File.ReadAllTextAsync(
+            await second.Services.Games!.Records.ExportAsync(
+                Assert.Single(second.Services.Games.Records.List()), second.Services.Games.CreateRedactor(), Token),
+            Token);
+        Assert.Contains("""
+            "download":{"startedUtc":"2026-12-13T12:00:00Z","finishedUtc":"2026-12-13T15:00:00Z"}
+            """, text, StringComparison.Ordinal);
+    }
+
+    // Nothing keeps the times past the run in which the download ended, and the scan is made again.
+    [Fact]
+    public async Task ALaunchInALaterRunKnowsTheScanAndNotTheDownload()
+    {
+        _flow.Review();
+        _flow.Offer(SteamFlow.Clean(), build: 100);
+        _flow.LogOn();
+        await EndAsync(await InstalledAsync());
+
+        var second = await _flow.StartAsync();
+        await second.Controller.LaunchAsync(TitleId.Steam(AppId), Token);
+
+        Assert.Equal(GameLaunchPhase.Running, second.Controller.Phase);
+        Assert.Null(second.Session.Config!.LastDownload);
+        Assert.NotNull(second.Session.Config.ScanCost);
     }
 
     [Fact]

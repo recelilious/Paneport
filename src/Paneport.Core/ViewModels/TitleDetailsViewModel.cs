@@ -122,6 +122,9 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool ConfirmsRemoval { get; private set; }
 
+    /// <summary>Gets what the removal's question says, which also tells what stays.</summary>
+    public string RemovalQuestion { get; } = LibraryText.RemovalQuestion;
+
     /// <summary>Gets whether the title was removed.</summary>
     [ObservableProperty]
     public partial bool IsRemoved { get; private set; }
@@ -166,6 +169,11 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
         await _games.Controller.LaunchAsync(Title.Title.Id, cancellationToken);
         ShowLaunch();
+        if (!IsLaunchLive)
+        {
+            // The launch read the title's files again, and they may have changed since the page loaded.
+            await RefreshAsync(cancellationToken);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanChange))]
@@ -283,17 +291,23 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             return;
         }
 
+        string result;
         try
         {
             await _games.Importer.DeclareNoCegAsync(Title.Title.Id, declared, _program, cancellationToken);
-            Status = declared ? "Your declaration was saved." : "Your declaration was taken back.";
+            result = declared ? "Your declaration was saved." : "Your declaration was taken back.";
         }
         catch (ImportException exception)
         {
-            Status = exception.Message;
+            result = exception.Message;
         }
 
         await RefreshAsync(cancellationToken);
+        if (!IsRemoved)
+        {
+            // Last, because the refresh shows what an earlier launch said, which was before the declaration.
+            Status = result;
+        }
     }
 
     private bool CanChange() => !IsLaunchLive && !IsChangingProgram;
@@ -349,6 +363,8 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             return;
         }
 
+        // The page can be older than the record: an import opens it before anything has classified the title.
+        Title.Update(ImportedLibrary.TitleOf(title, Title.Name, _games.Importer));
         _program = title.Device.Entry?.Executable?.Path;
         var reasons = LaunchRefusal.Reasons(title);
         Refusal = string.Join(Environment.NewLine, reasons);
@@ -397,7 +413,8 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         }
         else if (ours && controller.Message.Length > 0)
         {
-            Status = controller.Message;
+            // The reasons of a refusal that the page lists already are not said twice.
+            Status = controller.Message == Refusal ? string.Empty : controller.Message;
         }
     }
 }

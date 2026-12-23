@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
+using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -28,6 +29,9 @@ internal sealed class DeviceGameSession : IGameSession
 
     // The host paces the presents since interface 1.19 (paneport/frames.h).
     private static readonly HostAbiVersion s_capAddedIn = new(1, 19);
+
+    // The host ends a session without blocking the caller since interface 1.23.
+    private static readonly HostAbiVersion s_beginStopAddedIn = new(1, 23);
 
     // The exit code of a game that the user quits, which the launch flow also names.
     private const uint TerminatedExitCode = GameSessionController.QuitExitCode;
@@ -63,10 +67,14 @@ internal sealed class DeviceGameSession : IGameSession
             {
                 HostSession.Start(new HostSessionOptions
                 {
+                    Architecture = config.Architecture == TitleArchitecture.X86 ? HostArchitecture.I686 : HostArchitecture.X8664,
                     PrefixFolder = prefixFolder,
                     RuntimeFolder = _runtimeFolder,
                     Environment = config.Environment,
                     ShaderCacheFolder = config.ShaderCacheFolder,
+                    InstallFolder = config.InstallFolder,
+                    BlockedPrograms = config.BlockedExecutables,
+                    HelperPrograms = config.HelperExecutables,
                 });
                 return true;
             });
@@ -80,18 +88,27 @@ internal sealed class DeviceGameSession : IGameSession
         }
     }
 
-    // pp_process_launch returns once the program finished its start, up to 120 s later.
+    // pp_process_launch returns once the program finished its start, up to 120 s later. ProgramRole has the
+    // values of HostProgramKind.
     public Task<ulong> LaunchAsync(GameSessionConfig config) => Task.Run(() => Call(() => HostSession.Launch(new HostProcessOptions
     {
         ProgramFolder = config.ProgramFolder,
         Program = config.Program,
         Arguments = config.Arguments,
+        WorkingFolder = config.WorkingFolder,
         CaptureOutput = config.CapturesOutput,
+        Kind = (HostProgramKind)(int)config.Role,
     })));
 
     public void Terminate(ulong process) => Call(() =>
     {
         HostSession.Terminate(process, TerminatedExitCode);
+        return true;
+    });
+
+    public void BeginStop() => Call(s_beginStopAddedIn, () =>
+    {
+        HostSession.BeginStop();
         return true;
     });
 
@@ -137,6 +154,7 @@ internal sealed class DeviceGameScreen : IGameScreen
     private readonly GameDisplay _display;
     private readonly Func<GameOverlayViewModel> _overlay;
     private readonly DeviceGameInput _input;
+    private readonly LandscapeHold _landscape;
     private GameGraphics _graphics = GameGraphics.Default;
     private RootViewController? _shownOn;
     private GameOverlayViewModel? _viewModel;
@@ -148,11 +166,14 @@ internal sealed class DeviceGameScreen : IGameScreen
         _display = new GameDisplay(root, log);
         _overlay = overlay;
         _input = input;
+        _landscape = new LandscapeHold(only => _root()?.SetLandscapeOnly(only), () => Pixels, TimeProvider.System, log);
     }
 
     public double RefreshRate => GameDisplay.RefreshRateOf(_root());
 
     public ScreenPixels Pixels => GameDisplay.PixelsOf(_root());
+
+    public Task HoldLandscapeAsync(CancellationToken cancellationToken) => _landscape.HoldAsync(cancellationToken);
 
     // The touch mode comes from the settings file, which is read before anything on screen changes. A
     // failure after that undoes what was done, so that Hide has nothing left to reverse.
@@ -185,7 +206,8 @@ internal sealed class DeviceGameScreen : IGameScreen
         _input.Start(root, mode);
     }
 
-    // The input ends first, so that nothing that is held stays held, and then the display.
+    // The input ends first, so that nothing that is held stays held, then the display, and then the hold in
+    // landscape. A launch that ends before the game showed calls it too.
     public void Hide()
     {
         _input.Stop();
@@ -199,6 +221,7 @@ internal sealed class DeviceGameScreen : IGameScreen
         _viewModel?.Dispose();
         _viewModel = null;
         _overlayView = null;
+        _landscape.Release();
     }
 
     // The overlay keeps its controls out of the safe area, which a rotation changes.

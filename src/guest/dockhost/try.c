@@ -14,21 +14,30 @@
 #include "candidate.h"
 #include "library.h"
 #include "report.h"
+#include "second_round.h"
 #include "watch.h"
 
 #define TRY_ARGUMENT L"--try"
+#define SECOND_ROUND_ARGUMENT L"--second-round"
 
 // How long the end of a run may take once its code is decided, in milliseconds: the wait for a line
 // that is being written, and the last lines.
 #define END_LIMIT (DOCK_REPORT_END_WAIT + 2000U)
 
-bool dock_try_wanted(int argc, wchar_t *const *argv) {
+static bool has_argument(int argc, wchar_t *const *argv, const wchar_t *wanted) {
     for (int index = 1; index < argc; index++) {
-        if (wcscmp(argv[index], TRY_ARGUMENT) == 0) {
+        if (wcscmp(argv[index], wanted) == 0) {
             return true;
         }
     }
     return false;
+}
+
+bool dock_try_wanted(int argc, wchar_t *const *argv) {
+    if (has_argument(argc, argv, TRY_ARGUMENT)) {
+        return true;
+    }
+    return has_argument(argc, argv, SECOND_ROUND_ARGUMENT);
 }
 
 static bool is_digit(wchar_t unit) {
@@ -49,18 +58,26 @@ static uint8_t hex_value(wchar_t unit) {
     return 16U;
 }
 
-// Reads "<size>:<hash>", a decimal size above 0 without a leading zero and 64 lowercase
-// hexadecimal digits.
-static bool read_library(const wchar_t *text, struct dock_try_arguments *arguments) {
-    uint64_t size = 0U;
+// Reads the decimal digits at the start of text, a number above 0 without a leading zero. Returns
+// what follows them, or NULL.
+static const wchar_t *read_number(const wchar_t *text, uint64_t *number) {
+    uint64_t value = 0U;
     for (; is_digit(*text); text++) {
         const uint64_t digit = (uint64_t)(*text - L'0');
-        if ((size == 0U && digit == 0U) || size > (UINT64_MAX - digit) / 10U) {
-            return false;
+        if ((value == 0U && digit == 0U) || value > (UINT64_MAX - digit) / 10U) {
+            return NULL;
         }
-        size = (size * 10U) + digit;
+        value = (value * 10U) + digit;
     }
-    if (size == 0U || *text != L':') {
+    *number = value;
+    return value > 0U ? text : NULL;
+}
+
+// Reads "<size>:<hash>", a size and 64 lowercase hexadecimal digits.
+static bool read_library(const wchar_t *text, struct dock_try_arguments *arguments) {
+    uint64_t size = 0U;
+    text = read_number(text, &size);
+    if (text == NULL || *text != L':') {
         return false;
     }
     text++;
@@ -80,6 +97,14 @@ static bool read_library(const wchar_t *text, struct dock_try_arguments *argumen
     return *text == L'\0';
 }
 
+static bool read_build(const wchar_t *text, struct dock_try_arguments *arguments) {
+    const wchar_t *end = read_number(text, &arguments->build);
+    if (end == NULL) {
+        return false;
+    }
+    return *end == L'\0';
+}
+
 // Takes one argument that has a value. False when it is unknown, repeated or malformed.
 static bool take_value(struct dock_try_arguments *arguments, const wchar_t *name,
                        const wchar_t *value) {
@@ -91,6 +116,9 @@ static bool take_value(struct dock_try_arguments *arguments, const wchar_t *name
     if (wcscmp(name, L"--library") == 0 && arguments->size == 0U) {
         return read_library(value, arguments);
     }
+    if (wcscmp(name, L"--build") == 0 && arguments->build == 0U) {
+        return read_build(value, arguments);
+    }
     return false;
 }
 
@@ -99,11 +127,13 @@ bool dock_try_read(int argc, wchar_t *const *argv, struct dock_try_arguments *ar
     bool asked = false;
     int index = 1;
     while (index < argc) {
-        if (wcscmp(argv[index], TRY_ARGUMENT) == 0) {
+        const bool second = wcscmp(argv[index], SECOND_ROUND_ARGUMENT) == 0;
+        if (second || wcscmp(argv[index], TRY_ARGUMENT) == 0) {
             if (asked) {
                 return false;
             }
             asked = true;
+            arguments->second_round = second;
             index++;
             continue;
         }
@@ -112,7 +142,8 @@ bool dock_try_read(int argc, wchar_t *const *argv, struct dock_try_arguments *ar
         }
         index += 2;
     }
-    if (!asked || arguments->size == 0U) {
+    const bool has_build = arguments->build != 0U;
+    if (!asked || arguments->size == 0U || arguments->second_round != has_build) {
         return false;
     }
     return arguments->client_folder != NULL;
@@ -132,20 +163,6 @@ static void end_run(enum dock_exit code, const struct dock_token *token) {
     if (watcher != NULL) {
         watcher->end(code, token);
     }
-}
-
-// The time in milliseconds, from a clock that only counts up.
-static int64_t now(void) {
-    LARGE_INTEGER ticks = {.QuadPart = 0};
-    LARGE_INTEGER frequency = {.QuadPart = 1};
-    (void)QueryPerformanceCounter(&ticks);
-    (void)QueryPerformanceFrequency(&frequency);
-    return (ticks.QuadPart / frequency.QuadPart * 1000) +
-           (ticks.QuadPart % frequency.QuadPart * 1000 / frequency.QuadPart);
-}
-
-static void report_time(enum dock_fact fact, int64_t began) {
-    dock_report_number(fact, (uint64_t)(now() - began));
 }
 
 // How many threads this process has. The fact stays open when Windows does not say.
@@ -204,11 +221,11 @@ static enum dock_exit load(const struct dock_try_arguments *arguments,
     struct dock_record record = {.size = arguments->size, .port = &dock_candidate_port};
     memcpy(record.sha256, arguments->sha256, sizeof record.sha256);
     const struct dock_record_table table = {&record, 1U};
-    const int64_t began = now();
+    const int64_t began = dock_report_clock();
     const enum dock_exit code = dock_library_open(arguments->client_folder, &table, library);
     // The record ends with this function.
     library->record = NULL;
-    report_time(DOCK_FACT_TIME_LIBRARY, began);
+    dock_report_time(DOCK_FACT_TIME_LIBRARY, began);
     if (library->has_size) {
         dock_report_number(DOCK_FACT_LIBRARY_SIZE, library->size);
     }
@@ -218,49 +235,66 @@ static enum dock_exit load(const struct dock_try_arguments *arguments,
     return code;
 }
 
-// The calls of the round, T1 to T3 of the record, on the loaded library. Each has the whole limit.
+// The calls of the first round, T1 to T3 of the record, on the loaded library. Each has the whole
+// limit.
 static enum dock_exit go_through(const struct dock_host *host, struct dock_watch *watch,
                                  const struct dock_library *library) {
     const struct dock_client_port *port = &dock_candidate_port;
     struct dock_client client = {.library = library->module};
     dock_report_step("exports");
-    int64_t began = now();
+    int64_t began = dock_report_clock();
     const bool bound = port->bind(&client);
-    report_time(DOCK_FACT_TIME_EXPORTS, began);
+    dock_report_time(DOCK_FACT_TIME_EXPORTS, began);
     if (!bound) {
         return DOCK_EXIT_CLIENT_INTERFACE;
     }
 
     dock_watch_arm(watch, host->limits->try_round, DOCK_EXIT_TRY_TIMEOUT);
     dock_report_step("object");
-    began = now();
+    began = dock_report_clock();
     const bool opened = port->open(&client);
-    report_time(DOCK_FACT_TIME_OBJECT, began);
+    dock_report_time(DOCK_FACT_TIME_OBJECT, began);
     if (!opened) {
         return DOCK_EXIT_CLIENT_INTERFACE;
     }
 
     dock_watch_arm(watch, host->limits->try_round, DOCK_EXIT_TRY_TIMEOUT);
     dock_report_step("close");
-    began = now();
+    began = dock_report_clock();
     const bool closed = port->close(&client);
-    report_time(DOCK_FACT_TIME_CLOSE, began);
+    dock_report_time(DOCK_FACT_TIME_CLOSE, began);
     if (!closed) {
         return DOCK_EXIT_CLIENT_INTERFACE;
     }
 
     dock_watch_arm(watch, host->limits->try_round + host->limits->try_wait, DOCK_EXIT_TRY_TIMEOUT);
     dock_report_step("wait");
-    began = now();
+    began = dock_report_clock();
     Sleep(host->limits->try_wait);
-    report_time(DOCK_FACT_TIME_WAIT, began);
+    dock_report_time(DOCK_FACT_TIME_WAIT, began);
     return DOCK_EXIT_TRY_DONE;
+}
+
+// The calls of the second round, T4 of the record.
+static enum dock_exit go_through_second(const struct dock_host *host, struct dock_watch *watch,
+                                        const struct dock_library *library,
+                                        const struct dock_try_arguments *arguments) {
+    const struct dock_second_round round = {
+        .library = library->module,
+        .client_folder = arguments->client_folder,
+        .build = arguments->build,
+    };
+    return dock_second_round_run(host, watch, &round);
 }
 
 enum dock_exit dock_try_run(const struct dock_host *host, struct dock_token *token, int argc,
                             wchar_t *const *argv) {
     static const struct dock_observer observer = {.end = end_run};
     watcher = host->observer;
+    // Both modes at once are wrong arguments, which the first round reports.
+    if (!has_argument(argc, argv, TRY_ARGUMENT)) {
+        dock_report_choose(DOCK_REPORT_SECOND_ROUND);
+    }
     struct dock_watch watch;
     struct dock_library library = {.file = INVALID_HANDLE_VALUE};
     struct dock_try_arguments arguments;
@@ -285,7 +319,8 @@ enum dock_exit dock_try_run(const struct dock_host *host, struct dock_token *tok
         report_threads(DOCK_FACT_THREADS_BEFORE);
         code = load(&arguments, &library);
         if (code == DOCK_EXIT_OK) {
-            code = go_through(host, &watch, &library);
+            code = arguments.second_round ? go_through_second(host, &watch, &library, &arguments)
+                                          : go_through(host, &watch, &library);
         } else if (code != DOCK_EXIT_CLIENT_LOAD) {
             // Nothing of the library was loaded, so nothing about the process has changed.
             dock_watch_finish(&watch, code);

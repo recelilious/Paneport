@@ -370,7 +370,9 @@ internal sealed class Layout
             marker.TryGetProperty("versionFile", out var versionFile) && versionFile.ValueKind == JsonValueKind.String
                 ? ResolveVersionFile(versionFile.GetString(), source)
                 : null,
-            Texts(marker, "replaceOnUpdate", source));
+            Texts(marker, "replaceOnUpdate", source),
+            [.. Items(marker, "registry", source).Select(item => new RegistryItem(
+                Text(item, "file", source), Text(item, "key", source), Text(item, "existing", source)))]);
         _ = Text(prefix, "userName", source);
 
         var excluded = Items(root, "excluded", source)
@@ -474,7 +476,11 @@ internal sealed record PrefixRule(
     IReadOnlyList<string> ForbiddenStrings,
     string MarkerFile,
     string? VersionFile,
-    IReadOnlyList<string> ReplaceOnUpdate);
+    IReadOnlyList<string> ReplaceOnUpdate,
+    IReadOnlyList<RegistryItem> Registry);
+
+// A part of the registry that an update of an installed prefix takes from the template.
+internal sealed record RegistryItem(string? File, string? Key, string? Existing);
 
 internal sealed record ExcludedRule(string Pattern, string Reason, bool UnlessWineBuiltin);
 
@@ -1198,7 +1204,7 @@ internal static class Checker
 
     // The version marker of the template (docs/design/runtime-ios.md section 7): schema 1, a
     // positive version that is the one that the version file names, a commit of the Wine fork, and
-    // the folders that an update replaces as the layout lists them. The state file of the prefix
+    // the folders that an update replaces and the registry keys that it adds as the layout lists them. The state file of the prefix
     // says disable, so that no wineboot updates the prefix. A finding names the marker, never a value.
     private static void CheckMarker(Dictionary<string, Entry> byPath, PrefixRule rule, TemplateBundle? bundle, List<Finding> findings)
     {
@@ -1236,9 +1242,9 @@ internal static class Checker
         }
 
         var members = root.EnumerateObject().Select(member => member.Name).Order(StringComparer.Ordinal).ToList();
-        if (!members.SequenceEqual(["materialize", "replaceOnUpdate", "schema", "version", "wineRevision"]))
+        if (!members.SequenceEqual(["materialize", "registry", "replaceOnUpdate", "schema", "version", "wineRevision"]))
         {
-            bad("the marker's members are not schema, version, wineRevision, replaceOnUpdate and materialize");
+            bad("the marker's members are not schema, version, wineRevision, replaceOnUpdate, registry and materialize");
         }
 
         // The files that the installer copies from the bundle: pairs of relative file paths, each path
@@ -1306,6 +1312,33 @@ internal static class Checker
                 .SequenceEqual(rule.ReplaceOnUpdate))
         {
             bad("the marker's replaceOnUpdate is not the layout's");
+        }
+
+        static string? textOf(JsonElement item, string name) =>
+            item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+        if (!root.TryGetProperty("registry", out var registry) || registry.ValueKind != JsonValueKind.Array
+            || !registry.EnumerateArray().Select(item => new RegistryItem(textOf(item, "file"), textOf(item, "key"), textOf(item, "existing")))
+                .SequenceEqual(rule.Registry))
+        {
+            bad("the marker's registry is not the layout's");
+        }
+
+        // The installer refuses every update with a template that lacks a key of the list.
+        foreach (var file in rule.Registry.GroupBy(item => item.File, StringComparer.Ordinal))
+        {
+            var keys = byPath.TryGetValue($"{rule.Path}/{file.Key}", out var hive) && !hive.IsDirectory && !hive.IsLink
+                ? File.ReadLines(hive.FullPath, Encoding.Latin1).Where(line => line.StartsWith('[')).ToList()
+                : [];
+            foreach (var item in file)
+            {
+                var key = "[" + item.Key?.Replace("\\", "\\\\", StringComparison.Ordinal);
+                if (!keys.Exists(line => line.StartsWith(key + "]", StringComparison.OrdinalIgnoreCase)
+                    || line.StartsWith(key + "\\\\", StringComparison.OrdinalIgnoreCase)))
+                {
+                    bad($"the template's {item.File} lacks the key {item.Key} of the registry list");
+                }
+            }
         }
     }
 
@@ -1569,7 +1602,14 @@ internal static class SelfTest
             "hostPaths": ["/Users/", "/home/", "/private/var/", "/tmp/"],
             "hostNamePatterns": ["[A-Za-z0-9][A-Za-z0-9-]*[.]local\\b"],
             "forbiddenStrings": ["Zorblax-host"],
-            "marker": { "file": "paneport-template.json", "versionFile": "", "replaceOnUpdate": ["drive_c/windows/"] }
+            "marker": {
+              "file": "paneport-template.json", "versionFile": "", "replaceOnUpdate": ["drive_c/windows/", "drive_c/Program Files (x86)/"],
+              "registry": [
+                { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" },
+                { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" },
+                { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
+              ]
+            }
           },
           "excluded": [
             { "pattern": "wine-mono*", "reason": "Wine Mono" },
@@ -1810,13 +1850,13 @@ internal static class SelfTest
             app => Put(app, "wine/prefix-template/drive_c/settings.ini", Encoding.Unicode.GetBytes($"x=/home/{Secret}/a\n")),
             ("wine/prefix-template/drive_c/settings.ini", Rules.TemplateHostPath));
         addCase("a host name in the template fails", Flavor.Main,
-            app => Text(app, "wine/prefix-template/system.reg", $"\"Name\"=\"{Secret}-mac.local\"\n"),
+            app => Text(app, "wine/prefix-template/system.reg", RegistryKeys + $"\"Name\"=\"{Secret}-mac.local\"\n"),
             ("wine/prefix-template/system.reg", Rules.TemplateHostName));
         addCase("a forbidden string in the template fails", Flavor.Main,
-            app => Text(app, "wine/prefix-template/system.reg", "\"Name\"=\"zorblax-host\"\n"),
+            app => Text(app, "wine/prefix-template/system.reg", RegistryKeys + "\"Name\"=\"zorblax-host\"\n"),
             ("wine/prefix-template/system.reg", Rules.TemplateHostName));
         addCase("another computer name in the registry fails", Flavor.Main,
-            app => Text(app, "wine/prefix-template/system.reg", $"\"ComputerName\"=\"{Secret}\"\n"),
+            app => Text(app, "wine/prefix-template/system.reg", RegistryKeys + $"\"ComputerName\"=\"{Secret}\"\n"),
             ("wine/prefix-template/system.reg", Rules.TemplateHostName));
         addCase("another user name in the registry fails", Flavor.Main,
             app => Text(app, "wine/prefix-template/user.reg", $"\"Profile\"=\"C:{Doubled}users{Doubled}{Secret}{Doubled}Desktop\"\n"),
@@ -1846,6 +1886,12 @@ internal static class SelfTest
         addCase("a marker that replaces other folders fails", Flavor.Main,
             app => Text(app, Marker, MarkerText(replace: "\"drive_c/\"")),
             (Marker, Rules.TemplateMarker));
+        addCase("a marker that takes other registry keys fails", Flavor.Main,
+            app => Text(app, Marker, MarkerText(registry: Registry.Replace("\"replace\"", "\"keep\"", StringComparison.Ordinal))),
+            (Marker, Rules.TemplateMarker));
+        addCase("a template that lacks a key of the registry list fails", Flavor.Main,
+            app => Text(app, "wine/prefix-template/system.reg", RegistryKeys.Replace("Classes", "Classes2", StringComparison.Ordinal)),
+            (Marker, Rules.TemplateMarker));
         addCase("a marker that is not JSON fails", Flavor.Main,
             app => Text(app, Marker, "not json"),
             (Marker, Rules.TemplateMarker));
@@ -1853,7 +1899,7 @@ internal static class SelfTest
             app => Text(app, Marker, MarkerText().Replace("\"schema\"", "\"note\": 1, \"schema\"", StringComparison.Ordinal)),
             (Marker, Rules.TemplateMarker));
         addCase("a marker without the materialize list fails", Flavor.Main,
-            app => Text(app, Marker, "{ \"schema\": 1, \"version\": 1, \"wineRevision\": \"" + Revision + "\", \"replaceOnUpdate\": [\"drive_c/windows/\"] }\n"),
+            app => Text(app, Marker, "{ \"schema\": 1, \"version\": 1, \"wineRevision\": \"" + Revision + "\", \"replaceOnUpdate\": [" + Replaced + "], \"registry\": [" + Registry + "] }\n"),
             (Marker, Rules.TemplateMarker));
         addCase("a materialize source that the bundle lacks fails", Flavor.Main,
             app => Text(app, Marker, MarkerText(materialize: "{ \"path\": \"drive_c/windows/system32/x.dll\", \"from\": \"aarch64-windows/nope.dll\" }")),
@@ -1900,7 +1946,7 @@ internal static class SelfTest
         Check("the size of a template folder counts its files",
             clean.Components.Sum(component => component.Files) == 6, "the files were not counted");
 
-        Text(app, "wine/prefix-template/system.reg", $"\"ComputerName\"=\"PANEPORT\"\n\"Hostname\"=\"{names[0]}\"\n");
+        Text(app, "wine/prefix-template/system.reg", RegistryKeys + $"\"ComputerName\"=\"PANEPORT\"\n\"Hostname\"=\"{names[0]}\"\n");
         var planted = Checker.CheckTemplateFolder(folder, strict, names, wine);
         Check("a host value of the machine in a template folder fails, and the finding holds no value",
             pairs(planted).SequenceEqual([("wine/prefix-template/system.reg", Rules.TemplateHostName)])
@@ -1910,7 +1956,7 @@ internal static class SelfTest
         Check("the same file passes without that value among the forbidden ones", without.Findings.Count == 0,
             string.Join("; ", pairs(without)));
 
-        Text(app, "wine/prefix-template/system.reg", "\"ComputerName\"=\"PANEPORT\"\n");
+        Text(app, "wine/prefix-template/system.reg", RegistryKeys + "\"ComputerName\"=\"PANEPORT\"\n");
         var versionFile = Path.Combine(root, "template-version.txt");
         File.WriteAllText(versionFile, "2\n");
         var followed = new Layout
@@ -2034,7 +2080,7 @@ internal static class SelfTest
         string[] rows =
         [
             "| Frameworks/paneport_host.framework | 1 |", "| wine/aarch64-windows | 2 |", "| wine/prefix-template | 6 |",
-            "| test-programs | 14 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
+            "| test-programs | 28 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
         ];
         Check("the size report has a row for each part of the bundle",
             rows.All(row => table.Contains(row, StringComparison.Ordinal)), table);
@@ -2100,7 +2146,8 @@ internal static class SelfTest
     // Every program that the repository's layout and the self-test's own layout require.
     private static readonly string[] s_allTestPrograms =
     [
-        "checksum.exe", "console.exe", "cpu_features.exe", "d3d11_triangle.exe", "file_io.exe", "input.exe", "pool.exe", "seh.exe", "shared_data.exe", "smoke.exe", "threads.exe", "tone.exe", "window.exe",
+        "checksum.exe", "console.exe", "cpu_features.exe", "d3d11_triangle.exe", "file_io.exe", "input.exe", "jit.exe", "pool.exe", "seh.exe", "shared_data.exe", "smoke.exe", "threads.exe", "tone.exe", "vectored.exe", "window.exe",
+        "x86_checksum.exe", "x86_controls.exe", "x86_cpu_features.exe", "x86_d3d11_triangle.exe", "x86_file_io.exe", "x86_jit.exe", "x86_loader_report.exe", "x86_loader_report_fixed.exe", "x86_pool.exe", "x86_threads.exe", "x86_vectored.exe", "x86_window.exe",
     ];
 
     // Writes the programs and lists every .exe of the folder in the hash list, those from earlier calls included.
@@ -2132,7 +2179,8 @@ internal static class SelfTest
         if (today)
         {
             // What the repository's layout file requires of the runtime that M4.4 brings: the
-            // Unix libraries as frameworks, the 64-bit PE modules with FEX's and DXMT's, the NLS files and Wine's fonts.
+            // Unix libraries as frameworks, the 64-bit PE modules with FEX's and DXMT's, the i386 PE
+            // modules (S7.3.6) with DXMT's, the NLS files and Wine's fonts.
             foreach (var module in new[] { "ntdll", "wineserver", "win32u", "ws2_32", "wineios", "winecoreaudio", "opengl32", "crypt32", "nsiproxy", "secur32", "dwrite", "winemetal" })
             {
                 Put(app, $"Frameworks/wine_{module}.framework/wine_{module}", MachO(Images.CpuArm64, BuildVersion(2)));
@@ -2144,6 +2192,12 @@ internal static class SelfTest
             }
 
             Put(app, "wine/aarch64-windows/libarm64ecfex.dll", Pe(0xA641));
+            Put(app, "wine/aarch64-windows/libwow64fex.dll", Pe(0xAA64));
+            foreach (var module in new[] { "ntdll.dll", "kernel32.dll", "kernelbase.dll", "win32u.dll", "ws2_32.dll", "wineios.drv", "ucrtbase.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll", "winemetal.dll" })
+            {
+                Put(app, $"wine/i386-windows/{module}", Pe(0x014C, wine: true));
+            }
+
             foreach (var file in new[] { "locale.nls", "l_intl.nls", "sortdefault.nls" })
             {
                 Put(app, $"wine/nls/{file}", "nls"u8.ToArray());
@@ -2195,14 +2249,26 @@ internal static class SelfTest
 
     private const string Materialized = "{ \"path\": \"drive_c/windows/system32/ntdll.dll\", \"from\": \"aarch64-windows/ntdll.dll\" }";
 
-    private static string MarkerText(int version = 1, string revision = Revision, string replace = "\"drive_c/windows/\"", int schema = 1, string materialize = Materialized) =>
-        $"{{ \"schema\": {schema}, \"version\": {version}, \"wineRevision\": \"{revision}\", \"replaceOnUpdate\": [{replace}], \"materialize\": [{materialize}] }}\n";
+    private const string Replaced = "\"drive_c/windows/\", \"drive_c/Program Files (x86)/\"";
+
+    // The registry list of the repository's layout, as eng/mac/make-template-prefix.sh writes it.
+    private const string Registry =
+        """
+        { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" }, { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" }, { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
+        """;
+
+    // A key at or under each key of that list.
+    private const string RegistryKeys =
+        "[Software\\\\Microsoft\\\\Wow64\\\\x86] 1700000000\n\n[Software\\\\Wow6432Node] 1700000000\n\n[Software\\\\Classes\\\\Wow6432Node\\\\CLSID] 1700000000\n";
+
+    private static string MarkerText(int version = 1, string revision = Revision, string replace = Replaced, int schema = 1, string materialize = Materialized, string registry = Registry) =>
+        $"{{ \"schema\": {schema}, \"version\": {version}, \"wineRevision\": \"{revision}\", \"replaceOnUpdate\": [{replace}], \"registry\": [{registry}], \"materialize\": [{materialize}] }}\n";
 
     // A clean template, as the template step makes it.
     private static void WriteTemplate(string app, int version = 1)
     {
         const string Template = "wine/prefix-template/";
-        Text(app, Template + "system.reg", $"\"ComputerName\"=\"PANEPORT\"\n\"Path\"=\"C:{Doubled}users{Doubled}paneport\"\n");
+        Text(app, Template + "system.reg", RegistryKeys + $"\"ComputerName\"=\"PANEPORT\"\n\"Path\"=\"C:{Doubled}users{Doubled}paneport\"\n");
         Put(app, Template + "user.reg", Encoding.Unicode.GetBytes($"\"Profile\"=\"C:{Doubled}users{Doubled}Public\"\n"));
         Text(app, Template + ".update-timestamp", "disable\n");
         Text(app, Template + "paneport-template.json", MarkerText(version));

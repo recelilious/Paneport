@@ -85,6 +85,11 @@ const pp_input_step_t *pp_input_script_step(size_t index);
 size_t pp_input_smoke_count(void);
 const pp_input_step_t *pp_input_smoke_step(size_t index);
 
+// The steps of the case "input_text", in order: one character of the phone's keyboard each, for
+// input.exe --no-raw.
+size_t pp_input_text_count(void);
+const pp_input_step_t *pp_input_text_step(size_t index);
+
 // The start of every line that the case "smoke" collects in the log. The program prints other lines
 // before the ready line and after the last step, which the log leaves out.
 #define PP_INPUT_TRANSCRIPT_PREFIX "input: "

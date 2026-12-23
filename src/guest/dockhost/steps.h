@@ -26,9 +26,11 @@ struct dock_limits {
     DWORD launch;
     // The sign-off and the shutting down of the client object together.
     DWORD sign_off;
-    // Getting a client object and shutting it down in the mode of try.h, each.
+    // Each call of a round of try.h.
     DWORD try_round;
-    // How long that mode waits after the shutdown, to see whether the process lives on.
+    // The whole second round from its first session on, whose calls have try_round each.
+    DWORD second_round;
+    // How long the first round waits after the shutdown, to see whether the process lives on.
     DWORD try_wait;
 };
 

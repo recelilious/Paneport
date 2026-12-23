@@ -283,17 +283,17 @@ bool pp_run_result_read(const char *path, pp_run_result_t *result, char *error, 
     return valid;
 }
 
-bool pp_run_result_exit_code_matches(uint32_t exit_code, int expected, char *reason,
+bool pp_run_result_exit_code_matches(uint32_t exit_code, uint32_t expected, char *reason,
                                      size_t reason_size) {
-    if (exit_code == (uint32_t)expected) {
+    if (exit_code == expected) {
         return true;
     }
     if (exit_code > 0xFFU) {
-        (void)snprintf(reason, reason_size, "exited with %u, not %d (Windows exit code 0x%x)",
-                       (unsigned)exit_code, expected, (unsigned)exit_code);
+        (void)snprintf(reason, reason_size, "exited with %u, not %u (Windows exit code 0x%x)",
+                       (unsigned)exit_code, (unsigned)expected, (unsigned)exit_code);
     } else {
-        (void)snprintf(reason, reason_size, "exited with %u, not %d", (unsigned)exit_code,
-                       expected);
+        (void)snprintf(reason, reason_size, "exited with %u, not %u", (unsigned)exit_code,
+                       (unsigned)expected);
     }
     return false;
 }

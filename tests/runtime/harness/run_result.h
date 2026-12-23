@@ -114,7 +114,7 @@ bool pp_run_result_read(const char *path, pp_run_result_t *result, char *error, 
 // that the loader's exit status carries. Returns true when they are equal; otherwise writes why
 // into reason, as "exited with 3, not 4", with a code above 255 also in hexadecimal, as an
 // NTSTATUS reads: "exited with 3221225781, not 0 (Windows exit code 0xc0000135)".
-bool pp_run_result_exit_code_matches(uint32_t exit_code, int expected, char *reason,
+bool pp_run_result_exit_code_matches(uint32_t exit_code, uint32_t expected, char *reason,
                                      size_t reason_size);
 
 // Judges the trap's part of a run for a case with "trap_expected": true when the trap refused at

@@ -89,6 +89,21 @@ public sealed class TestProgramsTests : IDisposable
         }
     }
 
+    // The 32-bit programs carry their names with x86_ in front (eng/mac/stage-test-programs.sh).
+    [Fact]
+    public void The32BitProgramsFollowTheOthersWithDescriptions()
+    {
+        Put("console.exe", "pool.exe", "x86_pool.exe", "x86_loader_report.exe");
+
+        var programs = TestPrograms.Read(_folder);
+
+        Assert.Null(programs.Problem);
+        Assert.Equal(
+            ["console.exe", "pool.exe requests", "pool.exe generated", "x86_loader_report.exe", "x86_pool.exe requests", "x86_pool.exe generated"],
+            programs.Programs.Select(program => program.Name));
+        Assert.All(programs.Programs, program => Assert.NotEmpty(program.Description));
+    }
+
     // L6: without a group modules.exe fails, so the page must offer one row for each group.
     [Fact]
     public void TheModuleProgramHasARowForEachGroup()

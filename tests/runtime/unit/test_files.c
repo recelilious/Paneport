@@ -74,12 +74,17 @@ static void check_source(const char *path, const char *name) {
 }
 
 // Checks that a program case names a program and companions that have a source and, unless it is
-// planted, an expected output that exists. Planted cases may name an expected output that
+// planted, an expected output that exists. The program of a case with taken addresses does not
+// start, so that case has no expected output. Planted cases may name an expected output that
 // eng/mac/run-harness.sh derives from a real one.
 static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
     check_source(path, test->program);
     for (size_t index = 0U; index < test->companion_count; index++) {
         check_source(path, test->companions[index]);
+    }
+    if (test->taken != PP_CASE_TAKEN_NONE) {
+        PP_CHECK(test->expected == NULL);
+        return;
     }
     char expected[PP_PATH_SIZE];
     join(expected, "tests/runtime/expected", test->expected);
@@ -144,7 +149,8 @@ static void check_last_line(const char *name, const pp_expected_t *expected) {
     }
     PP_CHECK(expected->count >= 2U);
     const char *last = expected->lines[expected->count - 1U].text;
-    if (strcmp(name, "dockhost_device_try.txt") == 0) {
+    if (strcmp(name, "dockhost_device_try.txt") == 0 ||
+        strcmp(name, "dockhost_device_second_round.txt") == 0) {
         PP_CHECK_TEXT(last, "dock-try: exit 66");
         return;
     }

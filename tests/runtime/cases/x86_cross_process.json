@@ -1,0 +1,1 @@
+{"program": "procs.exe", "architecture": "x86", "arguments": ["cross"], "modes": ["multi"], "timeout_seconds": 120, "exit_code": 0, "expected": "cross_process.txt"}

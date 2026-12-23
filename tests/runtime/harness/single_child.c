@@ -139,13 +139,16 @@
 // one interval before it asked for its turn, and what its thread woke late or waited for the
 // layer's drawable after its turn, which the second interval here allows for.
 //
-// A mean interval of more than this many times the cap's means that something slowed the program
-// below the cap. The program of the case draws far faster than its cap on the runner, so a mean
-// that slow is a fault of the pacing and not of the runner's speed.
+// The other bound is on the median interval: one of more than this many times the cap's is a fault
+// of the pacing, such as a cap that halves the rate, whose median is twice the cap's. The mean does
+// not tell that from the runner's load: a few stalls of about 200 ms brought the mean of 78
+// intervals to 54 to 68 ms in six runs of 2026-12-23. The program's median frame took 25 to 34 ms
+// in the four of them that were read for it, and the case with a cap of 10 held its 100 ms. The
+// report says how many intervals were longer than the bound.
 #define PP_CHILD_CAP_SKIP 10U
 #define PP_CHILD_CAP_MIN_PRESENTS 40U
 #define PP_CHILD_CAP_LATE_INTERVALS 2.0
-#define PP_CHILD_CAP_SLOW_FACTOR 2.0
+#define PP_CHILD_CAP_SLOW_FACTOR 1.4
 
 // How long a display case waits for an image to arrive, in seconds, and how long it waits between
 // two readings, in nanoseconds: 20 ms.
@@ -173,9 +176,9 @@
 
 // A program with a frame rate cap that the harness ends (S8.4.2): it ends the program this many
 // presents after it began to look, in the middle of the cap's period, when the program's thread
-// waits for its turn. The detach may then take this many milliseconds. A thread that ends while it
-// has a drawable makes the detach wait the driver's two seconds for it (display-driver.md section
-// 6).
+// waits for its turn. The detach may then take this many milliseconds: the driver waits at most
+// half a second for the GPU once the threads that took the drawables have ended, and two seconds
+// when it does not learn of their end (display-driver.md section 6).
 #define PP_CHILD_CAPPED_PRESENTS 45U
 #define PP_CHILD_CAPPED_DETACH_MS 1500.0
 
@@ -779,7 +782,8 @@ static char *make_block(char *const strings[], size_t count, bool *failed) {
 static pp_status_t start_session(const run_t *run) {
     const pp_session_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_session_config_t),
-        .architecture = PP_ARCHITECTURE_X86_64,
+        .architecture =
+            run->test->architecture == PP_CASE_X86 ? PP_ARCHITECTURE_I686 : PP_ARCHITECTURE_X86_64,
         .prefix_folder = run->paths->prefix,
         .runtime_folder = run->paths->runtime,
         .environment = run->environment,
@@ -864,6 +868,17 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
     return false;
 }
 
+// Whether the run used the JIT code pool, so that its counters say something: a program ran in pool
+// mode. Wine refuses the program of a case with taken addresses before it maps an image with native
+// code and before the translator starts, so there the pool stays unused. The walk of the address
+// map (check_addresses) covers those cases like the others.
+static bool used_pool(const run_t *run) {
+    if (!run->paths->pool || run->test->taken != PP_CASE_TAKEN_NONE) {
+        return false;
+    }
+    return (run->test->kind == PP_CASE_PROGRAM && run->result->has_exit_code) != 0;
+}
+
 // Checks what the runtime logged about the ranges for generated code that the pool handed out, and
 // that the fork flushed the instruction cache for them. The host has stopped, so every line of the
 // log has arrived.
@@ -907,7 +922,7 @@ static void check_generated_code(run_t *run, uint64_t allocations, uint64_t icac
 // simulated regions have the maximum that lets the fork's in-place path run, as an image region's
 // does on a device), no call on the pool's memory was refused, and the case's pool check holds.
 static void check_pool(run_t *run) {
-    if (!run->paths->pool || run->test->kind != PP_CASE_PROGRAM || !run->result->has_exit_code) {
+    if (!used_pool(run)) {
         return;
     }
     char counters[PP_RESULT_TEXT_SIZE];
@@ -1138,6 +1153,32 @@ static bool prepare_address_map(run_t *run) {
                                 ? PP_ADDRESS_MAP_UNBOUNDED_BUDGET
                                 : PP_ADDRESS_MAP_SMALL_BUDGET;
     pp_address_space_set_session_limits(PP_ADDRESS_MAP_SMALL_LIMIT, budget);
+    return true;
+}
+
+// Takes the addresses that the case's program needs, before the host can reserve them.
+static bool take_addresses(run_t *run) {
+    char error[PP_RESULT_TEXT_SIZE];
+    if (run->test->taken == PP_CASE_TAKEN_IMAGE_BASE) {
+        bool was_taken = false;
+        if (!pp_address_map_take_image_base(&was_taken, error, sizeof error)) {
+            fail(run, "the image base could not be taken: %s", error);
+            return false;
+        }
+        write_line(s_diagnostics, "paneport_harness: ",
+                   was_taken ? "the image base was taken already" : "took the image base");
+    }
+    if (run->test->taken == PP_CASE_TAKEN_WINDOWS) {
+        uint64_t pages = 0U;
+        if (!pp_address_map_take_windows(&pages, error, sizeof error)) {
+            fail(run, "the windows of 4 GiB could not be taken: %s", error);
+            return false;
+        }
+        char line[PP_RESULT_TEXT_SIZE];
+        (void)snprintf(line, sizeof line, "took a page in each of %llu ranges of 4 GiB",
+                       (unsigned long long)pages);
+        write_line(s_diagnostics, "paneport_harness: ", line);
+    }
     return true;
 }
 
@@ -1453,8 +1494,8 @@ static bool reattach_display(run_t *run, pp_layer_host_t *layer) {
 // holds the driver's lock, and the harness ends it there. The detach must return all the same.
 static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     (void)expect_image(run, layer, 1U, &run->test->display, PP_CHILD_REPAINTS);
-    (void)expect(run, "pp_process_terminate",
-                 pp_process_terminate(process, (uint32_t)run->test->exit_code), PP_OK);
+    (void)expect(run, "pp_process_terminate", pp_process_terminate(process, run->test->exit_code),
+                 PP_OK);
     pp_event_t exited;
     (void)wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited);
     struct timespec deadline;
@@ -1780,12 +1821,18 @@ static size_t script_count(const run_t *run) {
     if (run->test->input == PP_CASE_INPUT_SMOKE) {
         return pp_input_smoke_count();
     }
+    if (run->test->input == PP_CASE_INPUT_TEXT) {
+        return pp_input_text_count();
+    }
     return pp_input_script_count();
 }
 
 static const pp_input_step_t *script_step(const run_t *run, size_t index) {
     if (run->test->input == PP_CASE_INPUT_SMOKE) {
         return pp_input_smoke_step(index);
+    }
+    if (run->test->input == PP_CASE_INPUT_TEXT) {
+        return pp_input_text_step(index);
     }
     return pp_input_script_step(index);
 }
@@ -1825,10 +1872,10 @@ static bool submit_step(run_t *run, const pp_input_step_t *step) {
     return true;
 }
 
-// Plays the script of input_script.h, all of it, its gamepad states alone or the smoke script:
-// waits for the program's "ready", then submits each step and waits for its lines before the next
-// (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the case
-// and the script goes on from what the program has printed, so that one run names every wrong
+// Plays the script of input_script.h, all of it, its gamepad states alone, the smoke script or the
+// text: waits for the program's "ready", then submits each step and waits for its lines before the
+// next (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the
+// case and the script goes on from what the program has printed, so that one run names every wrong
 // step. The delay from each lockstep submit to the program's first line is summarized on the error
 // output and judges nothing.
 static void play_script(run_t *run) {
@@ -1910,7 +1957,8 @@ static void accompany_program(run_t *run, pp_layer_host_t *layer, uint64_t proce
         }
         return;
     }
-    if (layer == NULL) {
+    // Without a display, and with a program that ends by itself, there is only the end to wait for.
+    if (layer == NULL || run->test->ends_itself) {
         return;
     }
     if (run->test->has_resize) {
@@ -1970,13 +2018,45 @@ static bool present_time(run_t *run, uint64_t sequence, uint64_t *time_ns) {
     return true;
 }
 
+static int compare_intervals(const void *left, const void *right) {
+    const double a = *(const double *)left;
+    const double b = *(const double *)right;
+    return (a > b) - (a < b);
+}
+
+// The median of the intervals between the presents from first to last, in milliseconds, and how
+// many of them are longer than slow_ms. Returns false when the host does not hold a time.
+static bool median_interval(run_t *run, uint64_t first, uint64_t last, double slow_ms,
+                            double *median_ms, size_t *slow) {
+    const size_t count = (size_t)(last - first);
+    double *intervals = calloc(count, sizeof *intervals);
+    uint64_t earlier = 0U;
+    bool read = (intervals != NULL && present_time(run, first, &earlier)) != 0;
+    *slow = 0U;
+    for (size_t index = 0U; read && index < count; index++) {
+        uint64_t later = 0U;
+        read = (present_time(run, first + index + 1U, &later) && later >= earlier) != 0;
+        if (read) {
+            intervals[index] = (double)(later - earlier) / 1.0e6;
+            *slow += intervals[index] > slow_ms ? 1U : 0U;
+            earlier = later;
+        }
+    }
+    if (read) {
+        qsort(intervals, count, sizeof *intervals, compare_intervals);
+        *median_ms = intervals[count / 2U];
+    }
+    free(intervals);
+    return read;
+}
+
 // A case with frame_rate_cap: says, in the run's error output, how fast the presents counted since
-// before the launch came, next to the interval that the cap asks for. It takes the mean after the
-// first few presents, and not each interval, because the queue of drawables lets a few presents
-// through together. The case fails when the host does not hold the presents or their times, which
-// is a fault of the harness, and when the presents span fewer intervals of the cap than there are,
-// less PP_CHILD_CAP_LATE_INTERVALS, or more than PP_CHILD_CAP_SLOW_FACTOR times as many, which is a
-// fault of the pacing.
+// before the launch came, next to the interval that the cap asks for. It leaves out the
+// first few presents, and judges no single interval, because the queue of drawables lets a few
+// presents through together. The case fails when the host does not hold the presents or their
+// times, which is a fault of the harness, and when the presents span fewer intervals of the cap
+// than there are, less PP_CHILD_CAP_LATE_INTERVALS, or when their median interval is longer than
+// PP_CHILD_CAP_SLOW_FACTOR times the cap's, which is a fault of the pacing.
 static void check_frame_rate_cap(run_t *run, uint64_t before) {
     const unsigned cap = run->test->frame_rate_cap;
     if (cap == 0U) {
@@ -2001,19 +2081,30 @@ static void check_frame_rate_cap(run_t *run, uint64_t before) {
     const double intervals = (double)(last_sequence - first_sequence);
     const double mean_ms = (double)(end_ns - start_ns) / intervals / 1.0e6;
     const double cap_ms = 1000.0 / (double)cap;
+    const double slow_ms = cap_ms * PP_CHILD_CAP_SLOW_FACTOR;
+    double median_ms = 0.0;
+    size_t slow = 0U;
+    if (!median_interval(run, first_sequence, last_sequence, slow_ms, &median_ms, &slow)) {
+        fail(run, "the host does not hold the times of the presents of the run");
+        return;
+    }
     char summary[PP_RESULT_TEXT_SIZE];
     (void)snprintf(summary, sizeof summary,
                    "cap of %u frames per second: %llu presents, the mean interval of the last %.0f "
-                   "is %.2f ms, the cap's is %.2f ms",
-                   cap, (unsigned long long)counted, intervals, mean_ms, cap_ms);
+                   "is %.2f ms, the median %.2f ms, the cap's is %.2f ms, %zu were longer than "
+                   "%.2f ms",
+                   cap, (unsigned long long)counted, intervals, mean_ms, median_ms, cap_ms, slow,
+                   slow_ms);
     write_line(s_diagnostics, "paneport harness: ", summary);
     if (mean_ms * intervals < cap_ms * (intervals - PP_CHILD_CAP_LATE_INTERVALS)) {
         fail(run, "the presents came every %.2f ms, faster than the cap's %.2f ms", mean_ms,
              cap_ms);
     }
-    if (mean_ms > cap_ms * PP_CHILD_CAP_SLOW_FACTOR) {
-        fail(run, "the presents came every %.2f ms, more than %.0f times the cap's %.2f ms",
-             mean_ms, PP_CHILD_CAP_SLOW_FACTOR, cap_ms);
+    if (median_ms > slow_ms) {
+        fail(run,
+             "half of the presents came %.2f ms apart or more, over %.1f times the cap's "
+             "%.2f ms",
+             median_ms, PP_CHILD_CAP_SLOW_FACTOR, cap_ms);
     }
 }
 
@@ -2260,10 +2351,10 @@ static void check_audio(run_t *run) {
 // Whether the display is still attached when the program of a display case has ended: the cases of
 // the display's own detach it while the program runs.
 static bool is_attached_at_the_end(const pp_case_t *test) {
-    if (test->has_image) {
+    if (test->has_image || test->ends_itself) {
         return true;
     }
-    if (test->input == PP_CASE_INPUT_SEQUENCE) {
+    if (test->input == PP_CASE_INPUT_SEQUENCE || test->input == PP_CASE_INPUT_TEXT) {
         return true;
     }
     return test->input == PP_CASE_INPUT_SMOKE;
@@ -2336,6 +2427,24 @@ static bool set_steam_token(run_t *run) {
 
 // A program case: the session starts, the program runs in it with its output captured, and the
 // session ends after the program's end, as it does after its one process.
+// Names the program of a case, with the host folder that the session maps as D: for it. The program
+// is on drive C: of the prefix, and folder stays empty; a case with program_folder names the host
+// folder that holds it instead, as the app does for a game. One with a working_folder names the
+// folder above, so that the program lies in a folder of D:.
+static void name_program(const run_t *run, char program[PATH_MAX], char folder[PATH_MAX]) {
+    const pp_case_t *test = run->test;
+    folder[0] = '\0';
+    if (test->working_folder != NULL) {
+        (void)snprintf(folder, PATH_MAX, "%s/drive_c", run->paths->prefix);
+        (void)snprintf(program, PATH_MAX, "paneport-tests/%s", test->program);
+    } else if (test->program_folder) {
+        (void)snprintf(folder, PATH_MAX, "%s/drive_c/paneport-tests", run->paths->prefix);
+        (void)snprintf(program, PATH_MAX, "%s", test->program);
+    } else {
+        (void)snprintf(program, PATH_MAX, "C:\\paneport-tests\\%s", test->program);
+    }
+}
+
 static void run_program(run_t *run) {
     const pp_case_t *test = run->test;
     for (size_t index = 0; index < test->argument_count; index++) {
@@ -2378,28 +2487,24 @@ static void run_program(run_t *run) {
         close_tier(run);
         return;
     }
-    // The program is on drive C: of the prefix; a case with program_folder names the host folder
-    // that holds it instead, which the session maps as D:, as it does for a game.
     char program[PATH_MAX];
     char folder[PATH_MAX];
-    if (test->program_folder) {
-        (void)snprintf(folder, sizeof folder, "%s/drive_c/paneport-tests", run->paths->prefix);
-        (void)snprintf(program, sizeof program, "%s", test->program);
-    } else {
-        (void)snprintf(program, sizeof program, "C:\\paneport-tests\\%s", test->program);
-    }
+    name_program(run, program, folder);
     const pp_process_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_process_config_t),
         .capture_output = 1U,
-        .program_folder = test->program_folder ? folder : NULL,
+        .program_folder = folder[0] == '\0' ? NULL : folder,
         .program = program,
         .arguments = arguments,
+        .working_folder = test->working_folder,
     };
     uint64_t process = 0U;
     const uint64_t presents_before = presents_counted(run);
     (void)expect(run, "pp_frames_set_cap", pp_frames_set_cap(test->frame_rate_cap), PP_OK);
     status = launch_program(run, &config, &process);
-    (void)expect(run, "pp_process_launch", status, PP_OK);
+    // A program whose addresses are taken ends before it runs, and the host says so.
+    (void)expect(run, "pp_process_launch", status,
+                 test->taken == PP_CASE_TAKEN_NONE ? PP_OK : PP_E_SYSTEM);
     free(arguments);
     bool ended = false;
     // A process that got its handle reports its end, also after a launch that failed. Its start
@@ -2619,7 +2724,8 @@ static bool prepare_device_like(run_t *run) {
 // Runs the host and the session for a case that was read, stops the host, then makes the child's
 // own check.
 static void run_case(run_t *run) {
-    if (!prepare_address_map(run) || !prepare_capture(run) || !prepare_device_like(run)) {
+    if (!prepare_address_map(run) || !take_addresses(run) || !prepare_capture(run) ||
+        !prepare_device_like(run)) {
         return;
     }
     const pp_init_config_t config = {

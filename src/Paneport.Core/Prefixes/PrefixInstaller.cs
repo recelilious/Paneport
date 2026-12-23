@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Text;
 using Paneport.Core.Logging;
 using Paneport.Core.Storage;
 
@@ -9,8 +10,8 @@ namespace Paneport.Core.Prefixes;
 /// <summary>
 /// The prefix installer of docs/design/runtime-ios.md section 7. A first install copies the template
 /// into a staging folder next to the target, writes the marker last and renames the folder. An update
-/// replaces only the folders that the template's marker names, file by file, and rewrites the
-/// installed marker last. A prefix without a valid marker is never touched.
+/// replaces only the folders that the template's marker names, file by file, adds the parts of the
+/// registry that it names, and rewrites the installed marker last. A prefix without a valid marker is never touched.
 /// </summary>
 /// <remarks>
 /// The log names paths relative to the app container only. A failure is logged and reported with the
@@ -18,8 +19,10 @@ namespace Paneport.Core.Prefixes;
 /// </remarks>
 public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
 {
+    // In front of the name of a prefix whose first install is not finished.
+    internal const string StagingPrefix = ".staging-";
+
     private const string LogSource = nameof(PrefixInstaller);
-    private const string StagingPrefix = ".staging-";
     private const string TemporarySuffix = ".paneport-tmp";
 
     private readonly string _containerRoot;
@@ -124,9 +127,9 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
             _log.Write(LogLevel.Warning, LogSource, $"Installing {shown} was cancelled; the next run repeats it.");
             throw;
         }
-        catch (MaterializeSourceMissingException exception)
+        catch (BundledTemplateException exception)
         {
-            // The source's name is relative to the bundle's wine folder, so it holds no local path.
+            // The reason holds no local path (BundledTemplateException.cs).
             _log.Write(LogLevel.Error, LogSource, $"Installing {shown} failed: {exception.Reason}; the next run repeats it.");
             return new PrefixInstallResult(PrefixInstallOutcome.Failed, shown, null, null, exception.Reason);
         }
@@ -255,6 +258,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         var templateEntries = _files.List(_templateFolder).Where(entry => inScope(entry.Path)).ToList();
         var materialized = template.MaterializedFiles.Where(file => inScope(file.Path)).ToList();
         CheckSources(materialized);
+        CheckRegistry(template.RegistryRules);
 
         foreach (var entry in templateEntries)
         {
@@ -274,6 +278,8 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
 
         // The materialized files are copied again like the template's own, each through a temporary file.
         var copied = Materialize(materialized, target, replaceFiles: true, cancellationToken);
+
+        UpdateRegistry(target, template.RegistryRules);
 
         // What the previous template put here and the new one no longer has goes, and so do the
         // temporary files of an interrupted update. Nothing else under those folders is touched: the
@@ -354,8 +360,56 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         {
             if (!_files.FileExists(Resolve(WineFolder, file.From)))
             {
-                throw new MaterializeSourceMissingException($"materialize source missing: {file.From}");
+                throw new BundledTemplateException($"materialize source missing: {file.From}");
             }
+        }
+    }
+
+    // A rule whose file or key the template lacks is a fault of the bundle, found before anything is
+    // copied, like a missing source.
+    private void CheckRegistry(IReadOnlyList<RegistryRule> rules)
+    {
+        foreach (var file in rules.GroupBy(rule => rule.File))
+        {
+            var registry = ReadRegistry(_templateFolder, file.Key);
+            foreach (var rule in file.Where(rule => registry?.HasKey(rule.Key) != true))
+            {
+                throw new BundledTemplateException($"registry key missing in the template's {rule.File}: {rule.Key}");
+            }
+        }
+    }
+
+    private RegistryAdditions? ReadRegistry(string root, string file)
+    {
+        var path = Resolve(root, file);
+        return _files.FileExists(path) ? RegistryAdditions.TryRead(_files.ReadAllBytes(path)) : null;
+    }
+
+    // Adds what the prefix's registry lacks of the template's to the end of its files, through a
+    // temporary file. A repeated update adds nothing twice. No session runs in a prefix during its
+    // update, so no server holds the registry.
+    private void UpdateRegistry(string target, IReadOnlyList<RegistryRule> rules)
+    {
+        foreach (var file in rules.GroupBy(rule => rule.File))
+        {
+            if (ReadRegistry(target, file.Key) is not { } installed)
+            {
+                _log.Write(LogLevel.Warning, LogSource, $"The prefix's {file.Key} is missing or no registry file; the template's additions to it are left out.");
+                continue;
+            }
+
+            var additions = installed.For(ReadRegistry(_templateFolder, file.Key)!, file);
+            if (additions.Length == 0)
+            {
+                continue;
+            }
+
+            var path = Resolve(target, file.Key);
+            var before = _files.ReadAllBytes(path);
+            byte[] end = before[^1] == (byte)'\n' ? [] : [(byte)'\n'];
+            _files.WriteAllBytes(path + TemporarySuffix, [.. before, .. end, .. Encoding.Latin1.GetBytes(additions)]);
+            _files.ReplaceFile(path + TemporarySuffix, path);
+            _log.Write(LogLevel.Information, LogSource, $"Added {installed.AddedKeys} keys and {installed.AddedValues} values of the template to {file.Key}.");
         }
     }
 

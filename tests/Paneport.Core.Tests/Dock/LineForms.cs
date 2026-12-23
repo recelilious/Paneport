@@ -93,6 +93,12 @@ internal sealed class LineForms
         }
 
         _at++;
+        if (_at < _pattern.Length && _pattern[_at] == '?')
+        {
+            _at++;
+            lines.Add(string.Empty);
+        }
+
         return lines;
     }
 
@@ -119,6 +125,10 @@ internal sealed class LineForms
 
         _at = end + 1;
         var (fewest, most) = Count();
+        if (most == 1)
+        {
+            return [.. characters.Select(character => character.ToString())];
+        }
 
         if (characters.All(char.IsAsciiDigit))
         {

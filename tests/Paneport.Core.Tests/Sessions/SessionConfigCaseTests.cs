@@ -48,6 +48,54 @@ public sealed class SessionConfigCaseTests
         Assert.Equal(expected, File.ReadAllLines(Runtime("expected", harness.GetProperty("expected").GetString()!)));
     }
 
+    // The two cases that start their program in another folder than its own: in the install folder, and
+    // in a folder beside the program's. The harness gives the prefix's drive C: as the install folder.
+    [Theory]
+    [InlineData("session_working_folder", @"D:\")]
+    [InlineData("session_working_folder_below", @"D:\windows\system32")]
+    public void TheWorkingFolderCasesStartWhatTheAppStarts(string name, string shown)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", name + ".json")));
+        var harness = document.RootElement;
+        var drive = Directory.CreateTempSubdirectory("paneport-tests-");
+        try
+        {
+            drive.CreateSubdirectory("windows/system32");
+            var folder = harness.GetProperty("working_folder").GetString()!;
+            var settings = CompatPrecedence.Merge(TitleId.Local("session-config"), null, new TitleEntry
+            {
+                Id = new TitleEntryId { Slug = "session-config", ExeSha256 = [new string('a', 64)] },
+                Executable = new ExecutableSpec
+                {
+                    Path = "paneport-tests/" + harness.GetProperty("program").GetString(),
+                    WorkingDirectory = folder,
+                    Arguments = ["--session"],
+                },
+                Architecture = TitleArchitecture.X64,
+            });
+            var (config, problem) = GameSessionConfig.Create(
+                settings, drive.FullName, "en-US", "/caches", 120, ScreenPixels.Unknown);
+
+            Assert.Null(problem);
+            Assert.Equal(folder, config!.WorkingFolder);
+            Assert.Equal(
+                harness.GetProperty("environment").EnumerateObject().Select(variable => KeyValuePair.Create(variable.Name, variable.Value.GetString()!)),
+                config.Environment);
+            List<string> expected =
+            [
+                "= session: argument 1: --session",
+                "= session: working directory: " + shown,
+                .. config.Environment.Select(variable => $"= session: environment: {variable.Key}={variable.Value}"),
+                "= result: pass",
+            ];
+            Assert.Equal(expected, File.ReadAllLines(Runtime("expected", harness.GetProperty("expected").GetString()!)));
+        }
+        finally
+        {
+            drive.Delete(recursive: true);
+        }
+    }
+
     // The case input_game_xinput puts a foreign xinput1_3.dll beside its program and shows that Wine
     // loads its own, which holds for a game only with the load order that the app sets.
     [Fact]

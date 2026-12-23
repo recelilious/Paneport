@@ -1,0 +1,3 @@
+= pool: an i686 build
+= pool: executable requests: ARM64EC code refused, and PAGE_EXECUTE_READWRITE memory holds and runs x86 code: pass
+= result: pass

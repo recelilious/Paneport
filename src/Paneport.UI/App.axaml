@@ -37,6 +37,9 @@ SPDX-License-Identifier: MIT
     <DataTemplate DataType="vm:JitSetupViewModel">
       <views:JitSetupPage />
     </DataTemplate>
+    <DataTemplate DataType="vm:InputCheckViewModel">
+      <views:InputCheckPage />
+    </DataTemplate>
     <DataTemplate DataType="vm:SteamTitleDetailsViewModel">
       <views:SteamTitleDetailsPage />
     </DataTemplate>

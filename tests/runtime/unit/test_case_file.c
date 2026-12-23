@@ -609,6 +609,36 @@ static void frame_rate_cap_follows_dxmt_config(void) {
     pp_case_free(&result);
 }
 
+// A display case whose program paints nothing: the harness waits for its end alone.
+static void ends_itself(void) {
+    pp_case_t result;
+    char error[256] = "";
+    static const char k_display[] = "\"display\": {\"width\": 874, \"height\": 402, \"scale\": 3, "
+                                    "\"refresh_rate\": 120}";
+    static const char k_tail[] = "\"timeout_seconds\": 60, \"exit_code\": 0, "
+                                 "\"expected\": \"a.txt\"}";
+    char text[512];
+    PP_CHECK(snprintf(text, sizeof text, "{\"program\": \"a.exe\", %s, \"ends_itself\": true, %s",
+                      k_display, k_tail) > 0);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.ends_itself);
+    pp_case_free(&result);
+    PP_CHECK(snprintf(text, sizeof text, "{\"program\": \"a.exe\", %s, %s", k_display, k_tail) > 0);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(!result.ends_itself);
+    pp_case_free(&result);
+    PP_CHECK(snprintf(text, sizeof text, "{\"program\": \"a.exe\", \"ends_itself\": true, %s",
+                      k_tail) > 0);
+    refused(text, "\"ends_itself\" needs \"display\"");
+    PP_CHECK(snprintf(text, sizeof text,
+                      "{\"program\": \"a.exe\", %s, \"ends_itself\": true, \"image\": "
+                      "{\"center\": [1, 2, 3], \"corners\": [1, 2, 3]}, %s",
+                      k_display, k_tail) > 0);
+    refused(text, "none of \"resize\", \"image\"");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"ends_itself\": true}",
+            "runs no program");
+}
+
 // The member of the session configuration case: the program starts as a game does.
 static void program_folder(void) {
     pp_case_t result;
@@ -628,6 +658,38 @@ static void program_folder(void) {
             "\"exit_code\": 0, \"expected\": \"a.txt\"}",
             "true or false");
     refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"program_folder\": true}",
+            "runs no program");
+}
+
+// A case may name the folder that its program starts in, which is relative to a program folder.
+static void working_folder(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"program_folder\": true, \"working_folder\": \".\", "
+                   "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_TEXT(result.working_folder, ".");
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"program_folder\": true, \"timeout_seconds\": 60, "
+                   "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.working_folder == NULL);
+    pp_case_free(&result);
+    static const char *const k_heads[] = {
+        "{\"program\": \"a.exe\", \"working_folder\": \".\"",
+        "{\"program\": \"a.exe\", \"program_folder\": false, \"working_folder\": \".\"",
+        "{\"program\": \"a.exe\", \"program_folder\": true, \"working_folder\": \"\"",
+    };
+    for (size_t index = 0; index < sizeof k_heads / sizeof k_heads[0]; index++) {
+        char text[256];
+        PP_CHECK(snprintf(text, sizeof text,
+                          "%s, \"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                          k_heads[index]) > 0);
+        refused(text, "needs \"program_folder\": true and must not be empty");
+    }
+    refused("{\"program\": \"a.exe\", \"program_folder\": true, \"working_folder\": true}",
+            "expected a string");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"working_folder\": \".\"}",
             "runs no program");
 }
 
@@ -702,8 +764,8 @@ static void audio_member(void) {
             "runs no program");
 }
 
-// S6.1.3 and S6.1.4: the scripted input of a case needs a display, its gamepad states alone must
-// not have one, and neither goes with another check of the layer or of the sound.
+// S6.1.3 and S6.1.4: the scripted input of a case and the text need a display, the script's gamepad
+// states alone must not have one, and none goes with another check of the layer or of the sound.
 static void input_member(void) {
     pp_case_t result;
     char error[256] = "";
@@ -755,6 +817,20 @@ static void input_member(void) {
     refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"input\": \"sequence\"}",
             "runs no program");
 
+    // The text needs the display and goes with no other check, as the whole script.
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"text\", %s" PP_TAIL_PROGRAM, display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_TEXT);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"input\": \"text\", " PP_TAIL_PROGRAM, "needs \"display\"");
+    (void)snprintf(
+        text, sizeof text,
+        "{\"program\": \"a.exe\", \"input\": \"text\", %s\"audio\": \"tone\", " PP_TAIL_PROGRAM,
+        display);
+    refused(text, "does not go with");
+
     // The smoke script goes with the display, an image, audio and a memory stub, and not with a
     // resize, or without a display or an image.
     (void)snprintf(
@@ -791,7 +867,7 @@ static void input_member(void) {
                    display);
     refused(text, "does not go with \"resize\"");
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
-            "must be \"sequence\", \"pads\" or \"smoke\"");
+            "must be \"sequence\", \"pads\", \"smoke\" or \"text\"");
 }
 
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.
@@ -975,6 +1051,72 @@ static void keep_prefix_member(void) {
             "keep_prefix");
     refused("{\"session\": \"start_stop\", \"runs\": 2, \"timeout_seconds\": 5, "
             "\"keep_prefix\": true}",
+            "runs no program");
+}
+
+// "architecture": the x86-64 build unless the case asks for "x86", in every mode.
+static void architecture_member(void) {
+    static const struct {
+        const char *text;
+        pp_case_architecture_t architecture;
+    } k_cases[] = {
+        {"{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, PP_CASE_X86_64},
+        {"{\"program\": \"a.exe\", \"architecture\": \"x86_64\", " PP_TAIL_PROGRAM, PP_CASE_X86_64},
+        {"{\"program\": \"a.exe\", \"architecture\": \"x86\", " PP_TAIL_PROGRAM, PP_CASE_X86},
+    };
+    for (size_t index = 0; index < sizeof k_cases / sizeof k_cases[0]; index++) {
+        pp_case_t result;
+        char error[256] = "";
+        PP_CHECK(parse(k_cases[index].text, &result, error, sizeof error));
+        PP_CHECK_EQUAL(result.architecture, k_cases[index].architecture);
+        PP_CHECK_EQUAL(result.taken, PP_CASE_TAKEN_NONE);
+        PP_CHECK(!pp_case_needs_pool(&result) && !pp_case_needs_session(&result));
+        pp_case_free(&result);
+    }
+    refused("{\"program\": \"a.exe\", \"architecture\": \"i686\", " PP_TAIL_PROGRAM,
+            "must be \"x86\" or \"x86_64\"");
+    refused("{\"program\": \"a.exe\", \"architecture\": 32, " PP_TAIL_PROGRAM, "string");
+    refused("{\"program\": \"a.exe\", \"architecture\": \"x86\", \"architecture\": "
+            "\"x86\", " PP_TAIL_PROGRAM,
+            "appears twice");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"architecture\": \"x86\"}",
+            "runs no program");
+}
+
+// "taken_addresses": the exit code is the status of the refused start, the case needs a session,
+// and it names no exit code and no expected output.
+static void taken_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+                   "\"timeout_seconds\": 60}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.taken, PP_CASE_TAKEN_IMAGE_BASE);
+    PP_CHECK_EQUAL(result.exit_code, 0xC0000018U);
+    PP_CHECK(result.expected == NULL);
+    PP_CHECK(pp_case_needs_session(&result) && !pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"taken_addresses\": \"windows\", "
+                   "\"architecture\": \"x86\", \"timeout_seconds\": 60}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.taken, PP_CASE_TAKEN_WINDOWS);
+    PP_CHECK_EQUAL(result.exit_code, 0xC0000017U);
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"all\", \"timeout_seconds\": 60}",
+            "must be \"image_base\" or \"windows\"");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", " PP_TAIL_PROGRAM,
+            "cannot start");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"windows\", \"timeout_seconds\": 60}",
+            "for a program of \"architecture\"");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+            "\"architecture\": \"x86\", \"timeout_seconds\": 60}",
+            "for a program of \"architecture\"");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+            "\"modes\": [\"multi\"], \"timeout_seconds\": 60}",
+            "taken_addresses");
+    refused("{\"taken_addresses\": \"image_base\", \"timeout_seconds\": 60}", "needs program");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, "
+            "\"taken_addresses\": \"image_base\"}",
             "runs no program");
 }
 
@@ -1348,7 +1490,9 @@ int main(int argc, char **argv) {
         {"drawable_member", drawable_member},
         {"memory_members", memory_members},
         {"memory_members_refused", memory_members_refused},
+        {"ends_itself", ends_itself},
         {"program_folder", program_folder},
+        {"working_folder", working_folder},
         {"case_sensitive_volume", case_sensitive_volume},
         {"present_count", present_count},
         {"frame_rate_cap", frame_rate_cap},
@@ -1358,6 +1502,8 @@ int main(int argc, char **argv) {
         {"image_regions_member", image_regions_member},
         {"device_like", device_like},
         {"keep_prefix_member", keep_prefix_member},
+        {"architecture_member", architecture_member},
+        {"taken_member", taken_member},
         {"steam_token_member", steam_token_member},
         {"modes_member", modes_member},
         {"modes_refused", modes_refused},

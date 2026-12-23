@@ -396,6 +396,10 @@ bool pp_speed_report(struct pp_test_run *run, const char *area) {
     prepare(state);
     report_processor(run, area, state);
     report_server(run, area, state);
-    VirtualFree(state, 0, MEM_RELEASE);
-    return run->failures == failures;
+    bool passed = run->failures == failures;
+    if (passed) {
+        // After a wait that ran out, a thread may still use the memory, so it stays.
+        VirtualFree(state, 0, MEM_RELEASE);
+    }
+    return passed;
 }

@@ -101,12 +101,14 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | The modules that Unity, large C++ and GameMaker games import, and `crypt32`'s Unix library, from the app's shape of the runtime | `x86_crypto`, `x86_modules_unity`, `x86_modules_unreal`, `x86_modules_gamemaker` |
 | The network adapters and TLS, whose Unix libraries convert the program's pointers | `x86_adapters`, `x86_tls`, `x86_tls_host_roots` |
 | Aligned memory beside small gaps, from both ends of the window | `x86_aligned` |
+| Sections of 4 KiB, as games have them, so that code, constants and data share a page of 16 KiB | `x86_sections` |
 | A program with megabytes of code, and 80 threads of one, each with a heap of FEX's | `x86_compile`, `x86_compile_threads` |
 | The display driver: the monitor, its modes, a window, its messages and its image | `x86_window` |
 | The picture of a Direct3D 11 program after the swap chain changes its size | `x86_d3d11_triangle_resize` |
 | The Direct3D 11 calls that few games make, and Direct3D 12 refused | `x86_d3d11_calls`, `x86_d3d11_calls_d3d12_first` |
 | Picture, sound, gamepad and the answers about memory in one program, as in a small game | `x86_smoke` |
-| Keyboard, mouse, raw input and gamepads, whose structures `wow64win` converts | `x86_input`, `x86_input_xinput1_3` |
+| Keyboard, mouse and raw input, whose structures `wow64win` converts | `x86_input` |
+| Gamepads through XInput | `x86_input`, `x86_input_xinput1_3`, `x86_smoke` |
 | DirectWrite, whose Unix library has 32-bit entries of its own | `x86_text_directwrite` |
 | A dialog with the system's controls, whose state and window procedures are pointers that go to `win32u` as numbers | `controls`, `x86_controls` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |

@@ -65,6 +65,10 @@ public sealed partial class GameSessionController : ObservableObject
     /// <summary>The exit code of a game that the user quits from the menu.</summary>
     public const uint QuitExitCode = 0;
 
+    /// <summary>What <see cref="Notice"/> says of a session that left a process behind (C-0005 section 2).</summary>
+    public const string LeftBehindNotice =
+        "A program of this game did not end cleanly. Restarting Paneport frees its memory.";
+
     private const string LogSource = nameof(GameSessionController);
     private const string JitNotReady = nameof(JitNotReady);
     private const string SessionExists = nameof(SessionExists);
@@ -196,6 +200,14 @@ public sealed partial class GameSessionController : ObservableObject
     /// <summary>Gets what to tell the user, or an empty text.</summary>
     [ObservableProperty]
     public partial string Message { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Gets what else to tell the user of the session that this launch ran, or null. It comes with the
+    /// session's end, which the host may report only after <see cref="Phase"/> became
+    /// <see cref="GameLaunchPhase.Ended"/>.
+    /// </summary>
+    [ObservableProperty]
+    public partial string? Notice { get; private set; }
 
     /// <summary>Gets the title of the latest launch.</summary>
     [ObservableProperty]
@@ -742,6 +754,16 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void OnHostEvent(object? sender, HostEventInfo hostEvent)
     {
+        // In every phase: when the app stops the session, this event arrives after the stop has returned.
+        if (hostEvent is { Kind: SessionEvents.SessionEnded, LeftBehind: > 0 } && _startedSession)
+        {
+            _log.Write(
+                LogLevel.Warning,
+                LogSource,
+                string.Create(CultureInfo.InvariantCulture, $"Processes that the session left behind: {hostEvent.LeftBehind}."));
+            Notice = LeftBehindNotice;
+        }
+
         if (_dockRun is { } run)
         {
             OnDockEvent(run, hostEvent);

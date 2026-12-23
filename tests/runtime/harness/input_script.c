@@ -63,6 +63,10 @@ enum {
     USAGE_A = 0x04,
     USAGE_B = 0x05,
     USAGE_C = 0x06,
+    USAGE_D = 0x07,
+    USAGE_E = 0x08,
+    USAGE_F = 0x09,
+    USAGE_G = 0x0a,
     USAGE_M = 0x10,
     USAGE_Q = 0x14,
     USAGE_Z = 0x1d,
@@ -815,6 +819,76 @@ static const pp_input_step_t k_smoke[] = {
     PAD_STEP("button b up", 0, 0x0000, 0, 0, 0, 0, 0, 0,
              "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
 };
+
+// --- The script of kill_in_input_drain -----------------------------------------------------
+//
+// The steps of the case "kill_in_input_drain", which tests/win32/programs/proc_input.c answers: it
+// asks for the input of each step with the last line of the step before. Its windows cover the
+// monitor, and the process that asks has the foreground. The parent prints its keys alone, and
+// every other line says what became of a child. The step of the first child has one move, whose
+// delay in the statistics is the time that the program lets the child block.
+
+// The key for which the parent waits after the end of a child, or at the start, and the line with
+// which it asks for the next input.
+#define DRAIN_KEY(letter, usage, vk, scan, ...)                                                    \
+    {.name = "key " letter,                                                                        \
+     .kind = PP_INPUT_STEP_DEVICE,                                                                 \
+     .events = {KEY_TAP(usage)},                                                                   \
+     .lines = LINES(KEY_DOWN_LINE(vk, scan), KEY_UP_LINE(vk, scan), __VA_ARGS__)}
+// The moves in which a child is ended.
+#define DRAIN_MOVES(number)                                                                        \
+    {.name = "moves for child " number,                                                            \
+     .kind = PP_INPUT_STEP_MOVES,                                                                  \
+     .lines =                                                                                      \
+         LINES("input: child " number " was terminated", "input: the parent waits for input")}
+
+static const pp_input_step_t k_drain[] = {
+    DRAIN_KEY("a", USAGE_A, "41", "01e", "input: a child waits for input"),
+    {
+        .name = "one move for the child that blocks",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {MOVE(16, 0)},
+        .lines =
+            {
+                "input: the child was terminated in its window procedure",
+                "input: the parent waits for input",
+            },
+    },
+    DRAIN_KEY("b", USAGE_B, "42", "030", "input: child 1 takes input"),
+    DRAIN_MOVES("1"),
+    DRAIN_KEY("c", USAGE_C, "43", "02e", "input: child 2 takes input"),
+    DRAIN_MOVES("2"),
+    DRAIN_KEY("d", USAGE_D, "44", "020", "input: child 3 takes input"),
+    DRAIN_MOVES("3"),
+    DRAIN_KEY("e", USAGE_E, "45", "012", "input: child 4 takes input"),
+    DRAIN_MOVES("4"),
+    DRAIN_KEY("f", USAGE_F, "46", "021", "input: child 5 takes input"),
+    DRAIN_MOVES("5"),
+    {
+        .name = "key g",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_G)},
+        .lines = {KEY_DOWN_LINE("47", "022"), KEY_UP_LINE("47", "022")},
+    },
+};
+
+size_t pp_input_drain_count(void) { return sizeof k_drain / sizeof k_drain[0]; }
+
+const pp_input_step_t *pp_input_drain_step(size_t index) {
+    if (index >= pp_input_drain_count()) {
+        return NULL;
+    }
+    return &k_drain[index];
+}
+
+void pp_input_drain_move(size_t index, pp_input_event_t *event) {
+    const bool back = (index / PP_INPUT_DRAIN_TURN) % 2U != 0U;
+    *event = (pp_input_event_t){
+        .struct_size = EVENT_SIZE,
+        .kind = PP_INPUT_MOUSE_MOVE,
+        .x = back ? -1 : 1,
+    };
+}
 
 size_t pp_input_smoke_count(void) { return sizeof k_smoke / sizeof k_smoke[0]; }
 

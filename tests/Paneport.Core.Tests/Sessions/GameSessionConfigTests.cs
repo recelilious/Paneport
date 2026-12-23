@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
@@ -64,6 +65,19 @@ public sealed class GameSessionConfigTests
                 new("WINEDLLOVERRIDES", "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b"),
             ],
             config!.Environment);
+    }
+
+    // C-0008 section 2, helperPolicy: the host compares the programs below the folder that the process sees as D:.
+    [Fact]
+    public void TheProgramsOfTheHelperPolicyStartFromTheProgramFoldersDrive()
+    {
+        var config = Create(
+            Settings() with { BlockedExecutables = ["tools/Reporter.exe"], HelperExecutables = ["Updater.exe"] }, "en-US").Config!;
+
+        Assert.Equal(["tools/Reporter.exe"], config.BlockedExecutables);
+        Assert.Equal(["Updater.exe"], config.HelperExecutables);
+        Assert.Equal(@"D:\", config.InstallFolder);
+        Assert.Equal(ProgramRole.Title, config.Role);
     }
 
     [Fact]

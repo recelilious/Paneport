@@ -1,0 +1,1 @@
+{"program": "proc_policy.exe", "arguments": ["exit", "41"], "launch_as": "CrashReportClient.exe", "launch_refused": "start", "error_contains": ["may not start CrashReportClient.exe: a crash reporter"], "timeout_seconds": 120}

@@ -1,0 +1,7 @@
+= identity: the first process, for 70 others
+= identity: the process ids and the thread ids differ
+= identity: both processes run in one address space
+= identity: PEB, TEBs, heap, images and variables have addresses of their own
+= identity: 70 processes came, one after another
+= identity: all of its own is still there
+= result: pass

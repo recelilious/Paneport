@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// S6.1.3, S6.1.4, S6.0.1: the scripted input of the cases "input" and "smoke"
-// (harness/input_script.c) is well formed, follows the rules of the host's input queue and the
-// program's format, and equals the expected output of the case; the log and the summary of the
-// delays that the child uses work.
+// S6.1.3, S6.1.4, S6.0.1, S8.1.4: the scripted input of the cases "input", "smoke" and
+// "kill_in_input_drain" (harness/input_script.c) is well formed, follows the rules of the host's
+// input queue and the program's format, and equals the expected output of the case; the log and the
+// summary of the delays that the child uses work.
 
 #include <pthread.h>
 #include <stdbool.h>
@@ -619,6 +619,155 @@ static void smoke_case_matches_script(void) {
     pp_case_free(&test);
 }
 
+// --- The script of kill_in_input_drain -----------------------------------------------------
+
+// The virtual key of a usage of HID page 7 that is a letter.
+static unsigned letter_of(uint32_t usage) {
+    PP_CHECK(usage >= 0x04U && usage <= 0x1dU);
+    return 'A' + (usage - 0x04U);
+}
+
+// Whether the text ends the line.
+static bool ends_line(const char *line, const char *text) {
+    const size_t length = strlen(line);
+    const size_t size = strlen(text);
+    if (length < size) {
+        return false;
+    }
+    return strcmp(line + length - size, text) == 0;
+}
+
+// Every step answers what the program asked for with the last line of the step before: a key for
+// the parent, one move for a child that waits, and moves for a child that takes them. The lines of
+// a key name it.
+static void drain_follows_the_program(void) {
+    const char *asked = PP_INPUT_READY_LINE;
+    size_t keys = 0U;
+    size_t floods = 0U;
+    size_t single_moves = 0U;
+    for (size_t index = 0U; index < pp_input_drain_count(); index++) {
+        const pp_input_step_t *step = pp_input_drain_step(index);
+        PP_CHECK(step->name != NULL && step->name[0] != '\0');
+        const size_t events = pp_input_step_event_count(step);
+        const size_t lines = pp_input_step_line_count(step);
+        PP_CHECK(lines >= 2U);
+        for (size_t event = 0U; event < events; event++) {
+            check_event(&step->events[event]);
+        }
+        if (ends_line(asked, " takes input")) {
+            PP_CHECK(step->kind == PP_INPUT_STEP_MOVES);
+            PP_CHECK_EQUAL(events, 0U);
+            floods++;
+        } else if (ends_line(asked, " a child waits for input")) {
+            PP_CHECK(step->kind == PP_INPUT_STEP_DEVICE);
+            PP_CHECK_EQUAL(events, 1U);
+            PP_CHECK_EQUAL(step->events[0].kind, (uint32_t)PP_INPUT_MOUSE_MOVE);
+            single_moves++;
+        } else {
+            PP_CHECK(ends_line(asked, "ready") || ends_line(asked, "the parent waits for input"));
+            PP_CHECK(step->kind == PP_INPUT_STEP_DEVICE);
+            PP_CHECK_EQUAL(events, 2U);
+            // The keys go through the alphabet, down and up.
+            PP_CHECK_EQUAL(letter_of(step->events[0].code), 'A' + (unsigned)keys);
+            PP_CHECK_EQUAL(step->events[1].code, step->events[0].code);
+            PP_CHECK(step->events[0].state == 1U && step->events[1].state == 0U);
+            char want[64];
+            (void)snprintf(want, sizeof want, "input: key down vk=%02x ", 'A' + (unsigned)keys);
+            PP_CHECK(strncmp(step->lines[0], want, strlen(want)) == 0);
+            (void)snprintf(want, sizeof want, "input: key up vk=%02x ", 'A' + (unsigned)keys);
+            PP_CHECK(strncmp(step->lines[1], want, strlen(want)) == 0);
+            keys++;
+        }
+        asked = step->lines[lines - 1U];
+    }
+    PP_CHECK(pp_input_drain_step(pp_input_drain_count()) == NULL);
+    // The last line asks for nothing: it is the parent's last key.
+    PP_CHECK(strstr(asked, "key up") != NULL);
+    PP_CHECK_EQUAL(keys, 7U);
+    PP_CHECK_EQUAL(single_moves, 1U);
+    PP_CHECK_EQUAL(floods, 5U);
+}
+
+// The expected output of the case is the ready line, the lines of the script and the result.
+static void drain_matches_expected_output(void) {
+    static const char name[] = "tests/runtime/expected/kill_in_input_drain.txt";
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s/%s", PP_REPOSITORY_ROOT, name);
+    FILE *file = fopen(path, "r");
+    PP_CHECK(file != NULL);
+    if (file == NULL) {
+        return;
+    }
+    char line[512];
+    char want[512];
+    PP_CHECK(fgets(line, sizeof line, file) != NULL);
+    PP_CHECK_TEXT(line, "= " PP_INPUT_READY_LINE "\n");
+    for (size_t index = 0U; index < pp_input_drain_count(); index++) {
+        const pp_input_step_t *step = pp_input_drain_step(index);
+        for (size_t at = 0U; at < pp_input_step_line_count(step); at++) {
+            (void)snprintf(want, sizeof want, "= %s\n", step->lines[at]);
+            PP_CHECK(fgets(line, sizeof line, file) != NULL);
+            PP_CHECK_TEXT(line, want);
+        }
+    }
+    PP_CHECK(fgets(line, sizeof line, file) != NULL);
+    PP_CHECK_TEXT(line, "= result: pass\n");
+    PP_CHECK(fgets(line, sizeof line, file) == NULL);
+    (void)fclose(file);
+}
+
+// The case has the display that the script assumes, one child for each that the script names, and
+// more time than the sequence.
+static void drain_case_matches_script(void) {
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/cases/kill_in_input_drain.json",
+                   PP_REPOSITORY_ROOT);
+    pp_case_t test;
+    char error[256] = "";
+    PP_CHECK(pp_case_read(path, &test, error, sizeof error));
+    PP_CHECK(test.input == PP_CASE_INPUT_DRAIN);
+    PP_CHECK(test.has_display);
+    PP_CHECK_EQUAL(test.display.width * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_WIDTH);
+    PP_CHECK_EQUAL(test.display.height * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_HEIGHT);
+    unsigned ended = 0U;
+    for (size_t index = 0U; index < pp_input_drain_count(); index++) {
+        if (strstr(pp_input_drain_step(index)->lines[0], " was terminated") != NULL) {
+            ended++;
+        }
+    }
+    PP_CHECK_EQUAL(test.children.ended, ended);
+    PP_CHECK(test.timeout_seconds > PP_INPUT_DRAIN_SEQUENCE_SECONDS);
+    PP_CHECK(PP_INPUT_DRAIN_SEQUENCE_SECONDS > PP_INPUT_DRAIN_STEP_SECONDS);
+    pp_case_free(&test);
+}
+
+// The moves are valid events, never leave the range of one turn, and any that the driver takes at
+// once add up to a motion, except where a stretch turns back over itself.
+static void drain_moves_stay_on_the_monitor(void) {
+    int32_t place = 0;
+    int32_t furthest = 0;
+    int32_t before = 0;
+    unsigned turns = 0U;
+    for (size_t index = 0U; index < (size_t)5U * PP_INPUT_DRAIN_TURN; index++) {
+        pp_input_event_t move;
+        pp_input_drain_move(index, &move);
+        check_event(&move);
+        PP_CHECK_EQUAL(move.kind, (uint32_t)PP_INPUT_MOUSE_MOVE);
+        if (index > 0U && move.x != before) {
+            turns++;
+        }
+        before = move.x;
+        place += move.x;
+        PP_CHECK(place >= 0);
+        furthest = place > furthest ? place : furthest;
+    }
+    PP_CHECK_EQUAL(turns, 4U);
+    PP_CHECK_EQUAL(furthest, (int32_t)PP_INPUT_DRAIN_TURN);
+    // The pointer may start in the middle of the monitor, and the move for the first child goes the
+    // same way.
+    PP_CHECK(furthest + 16 < PP_INPUT_SCRIPT_WIDTH / 2);
+}
+
 // --- The log ------------------------------------------------------------------------------
 
 typedef struct feeder_t {
@@ -820,6 +969,10 @@ int main(int argc, char **argv) {
         {"smoke_follows_the_program", smoke_follows_the_program},
         {"smoke_matches_expected_output", smoke_matches_expected_output},
         {"smoke_case_matches_script", smoke_case_matches_script},
+        {"drain_follows_the_program", drain_follows_the_program},
+        {"drain_matches_expected_output", drain_matches_expected_output},
+        {"drain_case_matches_script", drain_case_matches_script},
+        {"drain_moves_stay_on_the_monitor", drain_moves_stay_on_the_monitor},
         {"log_waits_for_lines", log_waits_for_lines},
         {"log_names_a_wrong_line", log_names_a_wrong_line},
         {"log_times_out_and_cancels", log_times_out_and_cancels},

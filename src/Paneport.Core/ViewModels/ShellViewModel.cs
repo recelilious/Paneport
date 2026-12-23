@@ -101,12 +101,20 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
     // Once the session of this run has ended, the relaunch prompt covers the shell (decision D9).
     private void OnLaunchChanged(object? sender, PropertyChangedEventArgs change)
     {
-        if (change.PropertyName == nameof(GameSessionController.Phase)
-            && _services.Games is { } games
-            && games.Controller.Phase == GameLaunchPhase.Ended)
+        if (_services.Games is not { } games)
         {
-            Relaunch = new RelaunchViewModel(games.Controller.Message, games.Monitor, games.Exit);
+            return;
+        }
+
+        if (change.PropertyName == nameof(GameSessionController.Phase) && games.Controller.Phase == GameLaunchPhase.Ended)
+        {
+            Relaunch = new RelaunchViewModel(
+                games.Controller.Message, games.Controller.Notice, games.Monitor, games.Exit);
             _services.Log.Write(LogLevel.Information, nameof(ShellViewModel), "Showed the relaunch prompt.");
+        }
+        else if (change.PropertyName == nameof(GameSessionController.Notice) && Relaunch is { } relaunch)
+        {
+            relaunch.Notice = games.Controller.Notice;
         }
     }
 

@@ -1,0 +1,4 @@
+= proc_policy: a console child without a window runs to its end
+= proc_policy: a console child with a console of its own runs to its end
+= proc_policy: a console child without a console runs to its end
+= result: pass

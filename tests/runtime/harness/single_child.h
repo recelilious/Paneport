@@ -36,6 +36,9 @@
 // the map's limit up before it starts the host, and tells the session that its addresses end
 // there. shader_cache is the absolute path of the folder that the child gives the session as
 // shader_cache_folder ("--shader-cache" on its command line), or NULL for no shader cache.
+// expected is the absolute path of the folder of the expected outputs ("--expected" on its command
+// line), or NULL: the child judges the second process of a case itself (second_process.h), and the
+// parent names the folder for such a case.
 typedef struct pp_single_child_t {
     const char *case_path;
     const char *prefix;
@@ -44,6 +47,7 @@ typedef struct pp_single_child_t {
     bool pool;
     pp_address_map_kind_t address_map;
     const char *shader_cache;
+    const char *expected;
 } pp_single_child_t;
 
 // Runs the child role on the process's main thread and returns its exit status.

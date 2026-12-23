@@ -15,4 +15,6 @@ internal struct NativeProcessConfig
     public nint Program;
     public nint Arguments;
     public nint WorkingFolder;
+    public uint Kind;
+    public uint Reserved;
 }

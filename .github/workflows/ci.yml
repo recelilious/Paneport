@@ -722,7 +722,7 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/planted-map
           fi
 
-      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all five.
+      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all six.
       # The job's summary keeps the table of the real cases only. It runs in the mode of the cases
       # above, which name it, since the runner's default became single mode in M4.3.
       - name: Run the planted cases, which must fail and be named
@@ -744,6 +744,11 @@ jobs:
           fi
           if ! grep -qxF "FAIL wrong_exit_code: exited with 3, not 4" <<< "$output"; then
             echo "::error title=Planted cases::The run did not name wrong_exit_code and its exit code."
+            exit 1
+          fi
+          # S8.1.2: the second process of the case has another exit code than the case expects.
+          if ! grep -qxF "FAIL second_wrong_exit_code: the harness child found: the second process: it exited with 5, not 4" <<< "$output"; then
+            echo "::error title=Planted cases::The run did not name second_wrong_exit_code and the exit code of its second process."
             exit 1
           fi
           # S5.1.6: the program paints another color than its line says, which the readback finds.
@@ -771,6 +776,26 @@ jobs:
           if [ -d build/runtime/logs ]; then
             mkdir -p build/runtime-logs
             cp -R build/runtime/logs build/runtime-logs/planted
+          fi
+
+      # S8.1.7: the cases whose member modes names multi mode, and no others, pass in multi mode,
+      # where Wine runs as upstream, with the wineserver and each Windows process as processes of
+      # their own (docs/design/pseudo-processes.md section 11). The runner makes their prefix with
+      # wineboot, not from the template above, and fails a run in which no case ran. The step comes
+      # last, so that it takes no time from the runs above, and has a limit of its own, because the
+      # limits of its cases add up to an hour.
+      - name: Run the cases of multi mode (eng/mac/run-harness.sh --mode multi --cases-of-mode)
+        id: multi
+        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        timeout-minutes: 20
+        run: eng/mac/run-harness.sh --mode multi --cases-of-mode --no-build
+
+      - name: Keep the logs of the cases of multi mode
+        if: ${{ always() && steps.multi.outcome != 'skipped' }}
+        run: |
+          if [ -d build/runtime/logs ]; then
+            mkdir -p build/runtime-logs
+            cp -R build/runtime/logs build/runtime-logs/multi
           fi
 
       # The cases' logs, and the logs of a fork build that ran in this job.
@@ -1243,6 +1268,19 @@ jobs:
         with:
           path: build/dxmt-ios/unix
           key: ${{ steps.keys.outputs.dxmt_ios }}
+
+      # All Windows processes of a session share the variables of these libraries, and the app's one
+      # environment, current folder, signal handlers and so on. So each variable and each such call
+      # must be on one of the two lists beside the script, with its reason
+      # (docs/design/pseudo-processes.md section 3.3). The libraries still have their symbols here:
+      # the next step strips them.
+      - name: Check that the state check fails on planted variables and calls (eng/mac/check-unix-state.sh --self-test)
+        if: ${{ !cancelled() }}
+        run: eng/mac/check-unix-state.sh --self-test
+
+      - name: Check the shared state of the iOS Unix libraries (eng/mac/check-unix-state.sh)
+        if: ${{ !cancelled() }}
+        run: eng/mac/check-unix-state.sh build/wine-ios/unix/*.so build/dxmt-ios/unix/winemetal.so
 
       # The embedding of both flavors (C-0009 section 4): each Unix library as a framework, the PE
       # modules with FEX's, and the NLS files, in build/wine-bundle, which AppHead.props bundles

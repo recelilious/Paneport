@@ -1,0 +1,1 @@
+{"program": "fixed_pair.exe", "companions": ["fixed_hold.exe"], "modes": ["single", "pool"], "children": {"ended": 3}, "timeout_seconds": 120, "exit_code": 0, "expected": "fixed_pair_single.txt"}

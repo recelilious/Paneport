@@ -1,0 +1,34 @@
+= input: ready
+= input: key down vk=41 scan=01e
+= input: key up vk=41 scan=01e
+= input: a child waits for input
+= input: the child was terminated in its window procedure
+= input: the parent waits for input
+= input: key down vk=42 scan=030
+= input: key up vk=42 scan=030
+= input: child 1 takes input
+= input: child 1 was terminated
+= input: the parent waits for input
+= input: key down vk=43 scan=02e
+= input: key up vk=43 scan=02e
+= input: child 2 takes input
+= input: child 2 was terminated
+= input: the parent waits for input
+= input: key down vk=44 scan=020
+= input: key up vk=44 scan=020
+= input: child 3 takes input
+= input: child 3 was terminated
+= input: the parent waits for input
+= input: key down vk=45 scan=012
+= input: key up vk=45 scan=012
+= input: child 4 takes input
+= input: child 4 was terminated
+= input: the parent waits for input
+= input: key down vk=46 scan=021
+= input: key up vk=46 scan=021
+= input: child 5 takes input
+= input: child 5 was terminated
+= input: the parent waits for input
+= input: key down vk=47 scan=022
+= input: key up vk=47 scan=022
+= result: pass

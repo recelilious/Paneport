@@ -24,14 +24,9 @@ void pp_line_splitter_init(pp_line_splitter_t *splitter) {
     splitter->continued = false;
 }
 
-// Hands out the first piece of a full buffer: the longest part that ends at a character
-// boundary.
-static void emit_piece(pp_line_splitter_t *splitter, pp_line_sink_t sink, void *context) {
-    size_t cut = pp_utf8_cut(splitter->buffer, splitter->used);
-    if (cut == 0U) {
-        // No character boundary at all, so the bytes are not UTF-8: cut them as they are.
-        cut = splitter->used;
-    }
+// Hands out the first cut bytes of the buffer as a piece of the line, which goes on after them.
+static void emit_piece(pp_line_splitter_t *splitter, size_t cut, pp_line_sink_t sink,
+                       void *context) {
     sink(splitter->buffer, cut, splitter->continued, context);
     splitter->continued = true;
     memmove(splitter->buffer, splitter->buffer + cut, splitter->used - cut);
@@ -40,7 +35,13 @@ static void emit_piece(pp_line_splitter_t *splitter, pp_line_sink_t sink, void *
 
 static void append(pp_line_splitter_t *splitter, char byte, pp_line_sink_t sink, void *context) {
     if (splitter->used == sizeof splitter->buffer) {
-        emit_piece(splitter, sink, context);
+        // The longest part of the full buffer that ends at a character boundary.
+        size_t cut = pp_utf8_cut(splitter->buffer, splitter->used);
+        if (cut == 0U) {
+            // No character boundary at all, so the bytes are not UTF-8: cut them as they are.
+            cut = splitter->used;
+        }
+        emit_piece(splitter, cut, sink, context);
     }
     splitter->buffer[splitter->used] = byte;
     splitter->used++;
@@ -51,9 +52,12 @@ void pp_line_splitter_feed(pp_line_splitter_t *splitter, const char *data, size_
     for (size_t index = 0U; index < length; index++) {
         const char byte = data[index];
         if (byte == '\n') {
-            // A carriage return right before the line feed goes with it.
+            // A carriage return right before the line feed goes with it. After a flush that handed
+            // out all of the line, its end adds no piece.
             splitter->carriage_return = false;
-            sink(splitter->buffer, splitter->used, splitter->continued, context);
+            if (splitter->used > 0U || !splitter->continued) {
+                sink(splitter->buffer, splitter->used, splitter->continued, context);
+            }
             splitter->used = 0U;
             splitter->continued = false;
             continue;
@@ -70,6 +74,13 @@ void pp_line_splitter_feed(pp_line_splitter_t *splitter, const char *data, size_
     }
 }
 
+void pp_line_splitter_flush(pp_line_splitter_t *splitter, pp_line_sink_t sink, void *context) {
+    const size_t cut = pp_utf8_cut(splitter->buffer, splitter->used);
+    if (cut > 0U) {
+        emit_piece(splitter, cut, sink, context);
+    }
+}
+
 void pp_line_splitter_finish(pp_line_splitter_t *splitter, pp_line_sink_t sink, void *context) {
     // A carriage return at the very end goes, as before a line feed.
     splitter->carriage_return = false;
@@ -82,9 +93,14 @@ void pp_line_splitter_finish(pp_line_splitter_t *splitter, pp_line_sink_t sink, 
 
 enum { PP_GUEST_STREAMS = 2 };
 
-// How much of each stream the reader takes at most once it is woken, what a pipe holds, also
-// while a writer keeps the pipe from running dry: the limit bounds the join of pp_session_stop.
+// How much of each stream the reader takes at most for a drain and once it is woken, what a pipe
+// holds, also while a writer keeps the pipe from running dry: the limit bounds the wait for the
+// launched program's exit event and the join of pp_session_stop.
 #define PP_GUEST_FLUSH_LIMIT ((size_t)64U * 1024U)
+
+// What a byte in the wake pipe asks of the reader: to drain the pipes and to read on, or to take
+// what the pipes hold and to end.
+typedef enum request_t { REQUEST_DRAIN = 1, REQUEST_END = 2 } request_t;
 
 // Where the lines of one stream go.
 typedef struct stream_t {
@@ -100,10 +116,10 @@ typedef struct stream_t {
 
 struct pp_guest_output_t {
     pthread_t thread;
-    pp_guest_output_end_t on_end;
+    pp_guest_output_reports_t reports;
     uint64_t process;
     _Atomic(uint64_t) dropped_total;
-    // The pipe through which pp_guest_output_wake ends the reader: wake[0] is in its poll set.
+    // The pipe through which the reader gets its requests, a byte each: wake[0] is in its poll set.
     int wake[2];
     stream_t streams[PP_GUEST_STREAMS];
 };
@@ -249,34 +265,74 @@ static nfds_t open_streams(pp_guest_output_t *reader, struct pollfd waits[PP_GUE
     return count;
 }
 
-// Ends the streams once the reader was woken: what each pipe holds still becomes lines, read
-// without waiting, though a copy of the write end stays open somewhere.
-static void flush_streams(pp_guest_output_t *reader, char *buffer, size_t size) {
-    for (size_t index = 0U; index < PP_GUEST_STREAMS; index++) {
-        stream_t *stream = &reader->streams[index];
-        if (stream->fd < 0) {
+// Takes what the stream's pipe holds, without waiting, though a copy of its write end stays open
+// somewhere, and queues the lines. The pipe's read end does not block from then on, which the
+// reader's poll allows for.
+static void take_available(stream_t *stream, char *buffer, size_t size) {
+    const int flags = fcntl(stream->fd, F_GETFL);
+    if (flags < 0 ||
+        fcntl(stream->fd, F_SETFL, (int)((unsigned)flags | (unsigned)O_NONBLOCK)) != 0) {
+        return;
+    }
+    size_t taken = 0U;
+    while (taken < PP_GUEST_FLUSH_LIMIT) {
+        // No read goes past the limit.
+        size_t wanted = PP_GUEST_FLUSH_LIMIT - taken;
+        if (wanted > size) {
+            wanted = size;
+        }
+        const ssize_t read_count = read(stream->fd, buffer, wanted);
+        if (read_count < 0 && errno == EINTR) {
             continue;
         }
-        const int flags = fcntl(stream->fd, F_GETFL);
-        if (flags >= 0 &&
-            fcntl(stream->fd, F_SETFL, (int)((unsigned)flags | (unsigned)O_NONBLOCK)) == 0) {
-            size_t taken = 0U;
-            while (taken < PP_GUEST_FLUSH_LIMIT) {
-                // No read goes past the limit.
-                size_t wanted = PP_GUEST_FLUSH_LIMIT - taken;
-                if (wanted > size) {
-                    wanted = size;
-                }
-                const ssize_t read_count = read(stream->fd, buffer, wanted);
-                if (read_count <= 0) {
-                    break;
-                }
-                pp_line_splitter_feed(&stream->splitter, buffer, (size_t)read_count, post_line,
-                                      stream);
-                taken += (size_t)read_count;
-            }
+        if (read_count <= 0) {
+            break;
         }
-        close_stream(stream);
+        pp_line_splitter_feed(&stream->splitter, buffer, (size_t)read_count, post_line, stream);
+        taken += (size_t)read_count;
+    }
+}
+
+// Queues what each pipe holds now, the beginning of a last line too, and leaves the streams open:
+// one whose pipe has reached its end ends with the reader's next look at it.
+static void drain_streams(pp_guest_output_t *reader, char *buffer, size_t size) {
+    for (size_t index = 0U; index < PP_GUEST_STREAMS; index++) {
+        stream_t *stream = &reader->streams[index];
+        if (stream->fd >= 0) {
+            take_available(stream, buffer, size);
+            pp_line_splitter_flush(&stream->splitter, post_line, stream);
+            // A report that is owed waits for room as a line does, so that it comes before the
+            // event that waits for the drain.
+            (void)report_gap(stream, PP_GUEST_WAIT_MILLISECONDS);
+        }
+    }
+}
+
+// Ends the streams once the reader was asked to end: what each pipe holds still becomes lines.
+static void end_streams(pp_guest_output_t *reader, char *buffer, size_t size) {
+    for (size_t index = 0U; index < PP_GUEST_STREAMS; index++) {
+        stream_t *stream = &reader->streams[index];
+        if (stream->fd >= 0) {
+            take_available(stream, buffer, size);
+            close_stream(stream);
+        }
+    }
+}
+
+// Does what the next byte in the wake pipe asks for. The pipe holds one, or is at fault: it stays
+// open until the join, so nothing else comes out of it, and a reader that could no longer be asked
+// to end would hang that join, so it ends then too.
+static void serve_request(pp_guest_output_t *reader, char *buffer, size_t size) {
+    unsigned char byte = 0U;
+    const ssize_t read_count = read(reader->wake[0], &byte, 1U);
+    if (read_count < 0 && errno == EINTR) {
+        return;
+    }
+    if (read_count == 1 && byte == REQUEST_DRAIN) {
+        drain_streams(reader, buffer, size);
+        reader->reports.on_drained(reader->process);
+    } else {
+        end_streams(reader, buffer, size);
     }
 }
 
@@ -303,7 +359,7 @@ static void *read_output(void *argument) {
         stream_t *streams[PP_GUEST_STREAMS];
         const nfds_t count = open_streams(reader, waits, streams);
         if (count == 0U) {
-            reader->on_end(reader->process);
+            reader->reports.on_end(reader->process);
             return NULL;
         }
         waits[count].fd = reader->wake[0];
@@ -317,13 +373,11 @@ static void *read_output(void *argument) {
             for (nfds_t index = 0U; index < count; index++) {
                 close_stream(streams[index]);
             }
-            reader->on_end(reader->process);
-            return NULL;
+            continue;
         }
         if (waits[count].revents != 0) {
-            flush_streams(reader, buffer, sizeof buffer);
-            reader->on_end(reader->process);
-            return NULL;
+            serve_request(reader, buffer, sizeof buffer);
+            continue;
         }
         for (nfds_t index = 0U; index < count; index++) {
             if (waits[index].revents == 0) {
@@ -361,7 +415,8 @@ static bool open_wake_pipe(int wake[2]) {
 }
 
 pp_status_t pp_guest_output_start(int output_fd, int errors_fd, uint64_t process,
-                                  pp_guest_output_end_t on_end, pp_guest_output_t **reader) {
+                                  const pp_guest_output_reports_t *reports,
+                                  pp_guest_output_t **reader) {
     const int fds[PP_GUEST_STREAMS] = {output_fd, errors_fd};
     pp_guest_output_t *created = calloc(1U, sizeof *created);
     if (created == NULL) {
@@ -373,7 +428,7 @@ pp_status_t pp_guest_output_start(int output_fd, int errors_fd, uint64_t process
         free(created);
         return PP_E_SYSTEM;
     }
-    created->on_end = on_end;
+    created->reports = *reports;
     created->process = process;
     atomic_init(&created->dropped_total, 0U);
     const uint32_t sources[PP_GUEST_STREAMS] = {
@@ -398,15 +453,25 @@ pp_status_t pp_guest_output_start(int output_fd, int errors_fd, uint64_t process
     return PP_OK;
 }
 
-void pp_guest_output_wake(pp_guest_output_t *reader) {
-    if (reader == NULL) {
-        return;
-    }
-    static const char k_byte = 1;
+// Writes a request into the reader's wake pipe, which never fills: a session makes a few at most.
+static void send_request(const pp_guest_output_t *reader, request_t request) {
+    const unsigned char byte = (unsigned char)request;
     ssize_t written = 0;
     do {
-        written = write(reader->wake[1], &k_byte, 1U);
+        written = write(reader->wake[1], &byte, 1U);
     } while (written < 0 && errno == EINTR);
+}
+
+void pp_guest_output_drain(pp_guest_output_t *reader) {
+    if (reader != NULL) {
+        send_request(reader, REQUEST_DRAIN);
+    }
+}
+
+void pp_guest_output_wake(pp_guest_output_t *reader) {
+    if (reader != NULL) {
+        send_request(reader, REQUEST_END);
+    }
 }
 
 uint64_t pp_guest_output_dropped(const pp_guest_output_t *reader) {

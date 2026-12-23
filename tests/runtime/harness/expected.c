@@ -271,6 +271,12 @@ bool pp_wine_reported_unhandled(const char *errors, size_t length, char *line, s
                             line_size);
 }
 
+bool pp_wine_reported_lock(const char *errors, size_t length, char *line, size_t line_size) {
+    static const char *const markers[] = {"lock check: "};
+    return find_marked_line(errors, length, markers, sizeof markers / sizeof markers[0], line,
+                            line_size);
+}
+
 bool pp_errors_contain(const char *errors, size_t length, const char *text) {
     size_t text_length = strlen(text);
     if (text_length == 0U) {

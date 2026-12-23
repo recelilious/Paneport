@@ -410,12 +410,14 @@ public sealed partial class DockTry : ObservableObject
             JitPoolMiB: null,
             MemoryEstimateMiB: null,
             BlockedExecutables: [],
+            HelperExecutables: [],
             GameGraphics.Default,
             Input.PadLayout.StandardName)
         {
             // The program reports to its standard output. The host hands its lines to the reader of the report
             // alone, so that whatever Valve's library prints there stays out of the app's log.
             CapturesOutput = true,
+            Role = ProgramRole.DockHost,
         };
     }
 

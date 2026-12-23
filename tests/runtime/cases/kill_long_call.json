@@ -1,0 +1,1 @@
+{"program": "proc_stragglers.exe", "arguments": ["kill_long_call"], "modes": ["single"], "children": {"started": 3, "ended": 3}, "timeout_seconds": 180, "exit_code": 0, "expected": "kill_long_call.txt", "error_contains": [": 1 threads have not left ", " ms after its end: "]}

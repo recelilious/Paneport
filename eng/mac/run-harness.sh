@@ -902,12 +902,17 @@ fi
 #
 # text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
 # the fonts of the bundle (docs/design/fonts.md).
+#
+# Every case that counts children runs from it (S8.1.4). The images of all its processes share the
+# one image region of pool mode, and with their debug sections those of a single x86-64 console
+# program take 30 MB of its 128 MiB, where the app's modules take 12 MB.
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
 # Whether the case $1 runs from the app's shape of the runtime.
 runs_from_app() {
     [ "$in_process" = true ] && [ "$planted" = false ] || return 1
+    grep -q '"children":' "$case_folder/$1.json" 2> /dev/null && return 0
     case $1 in
         session_bundle_layout | console_device_captured | console_device_dev_null | \
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \

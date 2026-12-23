@@ -8,26 +8,17 @@ using Xunit;
 namespace Paneport.Core.Tests;
 
 // What the device test flavor's Input page shows (tests/device/InputText.cs and InputEventLog.cs,
-// docs/design/input.md section 11): the names of buttons, the line of each slot and of each kind of
+// docs/design/input.md section 11): the line of each slot and of each kind of
 // event, the whole page, and the log of the last twelve events with its count of dropped ones.
 public sealed class InputTextTests
 {
     [Fact]
-    public void ButtonsAreNamedInOneOrderAndUnknownBitsAreShownInHex()
-    {
-        Assert.Equal("none", InputText.ButtonNames(0));
-        Assert.Equal("A+B", InputText.ButtonNames((uint)(PadButtons.B | PadButtons.A)));
-        Assert.Equal("DPadUp+Menu+LB+Y", InputText.ButtonNames((uint)(PadButtons.Y | PadButtons.LeftShoulder | PadButtons.Menu | PadButtons.DPadUp)));
-        Assert.Equal("A+0x400", InputText.ButtonNames(0x1400));
-    }
-
-    [Fact]
     public void ASlotShowsItsPacketAndStateOrThatItIsEmpty()
     {
-        var state = InputEvent.Gamepad(1, new PadState(PadButtons.A | PadButtons.B, 12, 255, -32768, 32767, 0, -5));
+        var state = new PadState(PadButtons.A | PadButtons.B, 12, 255, -32768, 32767, 0, -5);
 
         Assert.Equal("Slot 1: packet 7, buttons A+B, LT 12, RT 255, L (-32768, 32767), R (0, -5)", InputText.Slot(1, 7, state));
-        Assert.Equal("Slot 2: empty (packet 9)", InputText.Slot(2, 9, InputEvent.GamepadGone(2)));
+        Assert.Equal("Slot 2: empty (packet 9)", InputText.Slot(2, 9, null));
     }
 
     [Fact]
@@ -61,15 +52,12 @@ public sealed class InputTextTests
         events.Add(InputEvent.Key(4, false));
         events.AddDropped(3);
         events.AddDropped(2);
-        (uint Packet, InputEvent State)[] slots =
-        [
-            (0, default),
-            (5, InputEvent.Gamepad(1, new PadState(PadButtons.View))),
-            (0, default),
-            (1, default),
-        ];
+        var state = new InputState();
+        state.Apply(InputEvent.Gamepad(1, new PadState(PadButtons.View)));
+        state.Apply(InputEvent.Key(29, true));
+        state.Apply(InputEvent.Key(225, true));
 
-        var text = InputText.Page(InputText.Sources(1, true, 0), slots, events).ReplaceLineEndings("\n");
+        var text = InputText.Page(InputText.Sources(1, true, 0), [0, 5, 0, 1], state, events).ReplaceLineEndings("\n");
 
         Assert.Equal(
             "Found: controllers 1, keyboard yes, mice 0.\n"
@@ -80,6 +68,8 @@ public sealed class InputTextTests
             + "Slot 2: empty (packet 0)\n"
             + "Slot 3: empty (packet 1)\n"
             + "\n"
+            + "Held now: keys Z+LeftShift, mouse buttons none.\n"
+            + "\n"
             + "Last events, newest first. Dropped by the host's full queue: 5.\n"
             + "key A (usage 4) up\n"
             + "key A (usage 4) down",
@@ -89,7 +79,7 @@ public sealed class InputTextTests
     [Fact]
     public void ThePageSaysWhenNoEventCameYet()
     {
-        var text = InputText.Page(InputText.Sources(0, false, 2), [], new InputEventLog());
+        var text = InputText.Page(InputText.Sources(0, false, 2), [], new InputState(), new InputEventLog());
 
         Assert.Contains("Found: controllers 0, keyboard no, mice 2.", text, StringComparison.Ordinal);
         Assert.EndsWith("none yet", text, StringComparison.Ordinal);

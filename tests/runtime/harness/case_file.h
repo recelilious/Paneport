@@ -379,8 +379,7 @@ typedef enum pp_case_input_t {
     // a window, an image, a tone and a memory report beside it.
     PP_CASE_INPUT_SMOKE,
     // "drain": the script of input_script.h for proc_input.exe, keys for the program and mouse
-    // moves
-    // for its children.
+    // moves for its children.
     PP_CASE_INPUT_DRAIN,
 } pp_case_input_t;
 

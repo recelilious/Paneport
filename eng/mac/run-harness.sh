@@ -51,6 +51,9 @@
 # case fails with one line; a pair in which a case failed or was skipped prints one "not judged"
 # line. Before it judges, the script runs the judgment and its glue on planted figures and lines.
 #
+# The figures of the cases speed and speed_features_off are printed under their lines, and no one
+# judges them: a runner is as fast as its other tenants let it be.
+#
 # Build output lives under $PANEPORT_BUILD_DIR, by default build/ in the repository, and the
 # logs under $PANEPORT_BUILD_DIR/runtime/logs. The fork tools come from eng/mac/bootstrap.sh
 # --forks, as for the build scripts. Bash 3.2 (C-0010 section 1).
@@ -292,7 +295,7 @@ figure_text() {
 # FAIL (and, for a fail that is under 3 times, a line that names the switch), and create_us of both
 # runs. Returns 0 for a pass and 1 for a fail. Only the first line
 # FAIL, and create_us of both runs. Returns 0 for a pass and 1 for a fail. Only the first line
-# decides. The creates are a printed note on purpose: the figure is the time of 10,000 creates on
+# decides. The creates are a printed note on purpose: the figure is the time of 4,000 creates on
 # a shared runner, which varies by more than the cache's cost of one fstatat and one lock for
 # each create, so a limit would fail runs for the runner's noise. The first figures of the job
 # show whether a limit has ground.
@@ -411,7 +414,7 @@ lookup_speed_self_test() {
     folder=$(mktemp -d "${TMPDIR:-/tmp}/paneport-lookup-speed.XXXXXX") || fail "no folder for the self-test."
     # Writes the log $1 with a timing line of the given create_us ($2) and warm_us ($3).
     planted_log() {
-        printf 'file_lookup: made 10000 files in one folder\nfile_lookup: timing files=10000 lookups=10000 create_us=%s cold_us=7 warm_us=%s exact_us=9\nfile_lookup: result: pass\n' \
+        printf 'file_lookup: made 4000 files in one folder\nfile_lookup: timing files=4000 lookups=4000 create_us=%s cold_us=7 warm_us=%s exact_us=9\nfile_lookup: result: pass\n' \
             "$2" "$3" > "$1"
     }
     # Writes the log $2 as the log $1 with a carriage return before each line end, and fails the
@@ -623,6 +626,10 @@ cp -Rc "$wine_install" "$wine" 2>/dev/null || cp -R "$wine_install" "$wine"
 cp "$fex_install/libarm64ecfex.dll" "$wine/lib/wine/aarch64-windows/libarm64ecfex.dll"
 cp -f "$dxmt_install"/aarch64-windows/*.dll "$wine/lib/wine/aarch64-windows/"
 cp -f "$dxmt_install"/aarch64-unix/winemetal.so "$wine/lib/wine/aarch64-unix/"
+# The template's marker names the sources of its files as the app's wine/ holds them, the fonts beside
+# the folder of the modules (docs/design/fonts.md section 4), so this runtime holds them there too.
+cp -Rc "$wine/share/wine/fonts" "$wine/lib/wine/fonts" 2> /dev/null ||
+    cp -R "$wine/share/wine/fonts" "$wine/lib/wine/fonts"
 loader="$wine/bin/wine"
 server="$wine/bin/wineserver"
 say "$("$loader" --version), with libarm64ecfex.dll $(shasum -a 256 "$fex_install/libarm64ecfex.dll" | cut -c1-12)"
@@ -635,8 +642,8 @@ unset DISPLAY
 
 # --- The template prefix --------------------------------------------------------------------
 
-# Copies the shipped template, $shipped_template, to $2 and adds the PE modules that its marker
-# lists, from the folder $1.
+# Copies the shipped template, $shipped_template, to $2 and adds the PE modules and fonts that its
+# marker lists, from the folder $1.
 materialize_template() {
     local modules=$1 out=$2 count=0 tab destination source
     rm -rf "$out"
@@ -652,7 +659,7 @@ materialize_template() {
     done < <(grep -o '"path": "[^"]*", "from": "[^"]*"' "$shipped_template/paneport-template.json" |
         sed "s/^\"path\": \"\\(.*\\)\", \"from\": \"\\(.*\\)\"\$/\\1${tab}\\2/")
     [ "$count" -gt 0 ] || fail "the template's marker lists no file to materialize."
-    say "materialized $count files of the template from the modules of $modules"
+    say "materialized $count files of the template from $modules"
 }
 
 started=$(date +%s)
@@ -698,11 +705,21 @@ else
         /d libarm64ecfex.dll /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the emulator failed."
     WINEPREFIX="$template" "$loader" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ \
         /d null /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the display driver failed."
+    # The font of the text cases, where DirectWrite looks for it. Upstream's win32u would fill this
+    # list, and ours has no FreeType yet; eng/mac/make-template-prefix.sh does the same for the
+    # template that the app ships (docs/design/fonts.md section 4).
+    fonts_folder=$(find "$template/drive_c/windows" -maxdepth 1 -type d -iname fonts | head -n 1)
+    fonts_folder=${fonts_folder:-$template/drive_c/windows/Fonts}
+    mkdir -p "$fonts_folder"
+    cp "$wine_install/share/wine/fonts/tahoma.ttf" "$fonts_folder/tahoma.ttf"
+    WINEPREFIX="$template" "$loader" reg add 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts' \
+        /v 'Tahoma (TrueType)' /t REG_SZ /d tahoma.ttf /f >> "$logs/prefix.log" 2>&1 ||
+        fail "reg add for the font failed."
     WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
 fi
 if [ "$in_process" = true ]; then
-    # The shipped template does not hold the PE modules that the app holds in wine/aarch64-windows;
-    # its marker lists them in materialize, and the app's installer copies them into the prefix
+    # The shipped template does not hold the PE modules and fonts that the app holds in wine/; its
+    # marker lists them in materialize, and the app's installer copies them into the prefix
     # (runtime-ios.md section 7). The harness does the same once, into a copy of the template, from
     # the modules of the runtime that it runs, with a clone where the file system makes one, and
     # then clones that copy for each case, so that the cases run a prefix as the installer makes it.
@@ -758,6 +775,15 @@ fi
 # d3d11_triangle_resize, which resizes its window.
 # The console cases console_device_captured and console_device_dev_null run from it as well, as
 # session_bundle_layout does (runtime-ios.md section 5.7).
+#
+# So do crypto and the four cases of modules.exe (L6), which show which modules of Wine load with
+# the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
+# from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
+# d3d11_calls and d3d11_calls_d3d12_first (L8) ask for Direct3D 11 and 12 with the
+# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4).
+#
+# text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
+# the fonts of the bundle (docs/design/fonts.md).
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
@@ -769,7 +795,10 @@ runs_from_app() {
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
             d3d11_triangle_cap | d3d11_triangle_cap_ended | \
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
-            smoke | smoke_pixel_constants) return 0 ;;
+            smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
+            d3d11_calls | d3d11_calls_d3d12_first | \
+            modules_unity | modules_unreal | modules_launcher | modules_unix | \
+            text_directwrite) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -810,6 +839,7 @@ for name in "${names[@]}"; do
         fi
         eng/mac/package-wine-frameworks.sh --platform macos --unix "$runtime/app-unix" \
             ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --nls "$wine/share/wine/nls" \
+            --fonts "$wine/share/wine/fonts" \
             --identifier io.github.recelilious.paneport --out "$app" > "$logs/app-shape.log" 2>&1 ||
             { tail -n 30 "$logs/app-shape.log" >&2; fail "the app's shape of the runtime could not be made."; }
         tail -n 3 "$logs/app-shape.log"
@@ -971,6 +1001,10 @@ for name in "${names[@]}"; do
             passed=$((passed + 1))
             # The delay from a submitted event to the program, which the case "input" measures.
             sed -n "s/^paneport_harness: input delay/    input delay/p" "$logs/$name/stderr.txt" 2> /dev/null || true
+            # The figures of speed.exe, which nothing judges.
+            case "$name" in
+                speed | speed_*) sed -n '/[nu]s$/s/^speed: /    speed: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
+            esac
             ;;
         "SKIP "*) skipped=$((skipped + 1)) ;;
         *)

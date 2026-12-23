@@ -10,6 +10,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
+using Paneport.Core.Settings;
 using Paneport.Core.Tests.Compat;
 using Paneport.Core.Tests.Launch;
 using Paneport.Core.Tests.Library;
@@ -92,6 +93,29 @@ public sealed class GameSessionControllerTests : IDisposable
         // No game starts in this run any more.
         await _controller.LaunchAsync(id, Token);
         Assert.Equal(5, _session.Calls.Count);
+    }
+
+    // The game screen reads the touch mode when it shows, after the Windows files are ready, so the record
+    // takes the mode of that time too.
+    [Fact]
+    public async Task ATouchModeChangedDuringThePreparationIsTheOneOfTheSession()
+    {
+        var id = await PlayableAsync();
+        _prefixes.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var launch = _controller.LaunchAsync(id, Token);
+        for (var tries = 0; _controller.Phase != GameLaunchPhase.Preparing; tries++)
+        {
+            Assert.True(tries < 1000, "The launch never prepared the prefix.");
+            await Task.Delay(10, Token);
+        }
+
+        _settings.Saved = AppSettings.Default with { TouchMouseMode = TouchMouseMode.Off };
+        _prefixes.Gate.SetResult();
+        await launch;
+
+        Assert.Equal(TouchMouseMode.Off, _session.Config!.TouchMode);
+        Assert.Null(_session.Config.ScanCost);
+        Assert.Null(_session.Config.LastDownload);
     }
 
     // C-0007 section 3: Valve's cached login state in the session's prefix goes once the session has
@@ -305,6 +329,117 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(0.5, _session.ShownWith.RenderScale);
         Assert.Equal(known ? 0 : 1, _workspace.Log.Lines.Count(line =>
             line.Level == LogLevel.Warning && line.Message.Contains("MetalFX", StringComparison.Ordinal)));
+    }
+
+    // A game is always landscape: a launch with the phone upright turns the screen first, so MetalFX and the
+    // game's monitor get one size.
+    [Fact]
+    public async Task ALaunchWithThePhoneUprightGivesTheGameTheTurnedScreen()
+    {
+        var id = await PlayableAsync();
+        _session.Pixels = new ScreenPixels(1206, 2622);
+        _session.DuringHold = async cancellationToken =>
+        {
+            await Task.Delay(20, cancellationToken);
+            _session.Pixels = new ScreenPixels(2622, 1206);
+        };
+        await _workspace.Device.UpdateAsync(
+            id, entry => entry! with { Graphics = new GraphicsSettings { MetalFx = MetalFxMode.Spatial } }, Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Contains(
+            new KeyValuePair<string, string>("DXMT_CONFIG", "d3d11.metalSpatialUpscaleSize=2622x1206"), _session.Config!.Environment);
+        Assert.Equal(new ScreenPixels(2622, 1206), _session.ShownAt);
+        Assert.True(_session.HoldsLandscape);
+
+        _controller.Quit();
+        _dispatcher.RunPending();
+
+        Assert.False(_session.HoldsLandscape);
+    }
+
+    // A return to the app during a long preparation can show the screen upright for a moment, and the size
+    // of that moment must not become the game's monitor.
+    [Fact]
+    public async Task AScreenThatIsUprightAfterThePreparationIsTurnedBeforeTheGameShows()
+    {
+        var id = await PlayableAsync();
+        _session.DuringHold = _ =>
+        {
+            _session.Pixels = new ScreenPixels(2622, 1206);
+            return Task.CompletedTask;
+        };
+        _prefixes.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var launch = _controller.LaunchAsync(id, Token);
+        for (var tries = 0; _prefixes.Installed.Count == 0; tries++)
+        {
+            Assert.True(tries < 1000, "The launch never prepared the prefix.");
+            await Task.Delay(10, Token);
+        }
+
+        _session.Pixels = new ScreenPixels(1206, 2622);
+        _prefixes.Gate.SetResult();
+        await launch;
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(new ScreenPixels(2622, 1206), _session.ShownAt);
+        Assert.Equal(2, _session.LandscapeHolds);
+    }
+
+    // A launch that ends at a refusal or at the JIT setup leaves the page as the phone is held.
+    [Fact]
+    public async Task ALaunchThatIsNotReadyDoesNotTurnTheScreen()
+    {
+        var id = await PlayableAsync();
+        _host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+        await _controller.LaunchAsync(id, Token);
+        Assert.Equal(GameLaunchPhase.NeedsJit, _controller.Phase);
+
+        await _controller.LaunchAsync(await _workspace.ImportAsync("Marked", "steam-api-file"), Token);
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+
+        Assert.Equal(0, _session.LandscapeHolds);
+        Assert.Empty(_session.Calls);
+    }
+
+    [Fact]
+    public async Task ALaunchCancelledWhileTheScreenTurnsGivesTheOrientationsBack()
+    {
+        var id = await PlayableAsync();
+        using var cancellation = new CancellationTokenSource();
+        _session.DuringHold = async cancellationToken =>
+        {
+            await cancellation.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _controller.LaunchAsync(id, cancellation.Token));
+
+        Assert.Equal(GameLaunchPhase.Idle, _controller.Phase);
+        Assert.Equal(1, _session.LandscapeHolds);
+        Assert.False(_session.HoldsLandscape);
+        Assert.Equal(["Hide"], _session.Calls);
+        Assert.True(_controller.CanLaunch);
+    }
+
+    // The host refuses the start, or the screen cannot be shown: no session ran, and the page is back.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALaunchThatFailsAfterTheTurnGivesTheOrientationsBack(bool hostRefuses)
+    {
+        var id = await PlayableAsync();
+        _session.StartFailure = hostRefuses ? "InvalidArgument" : null;
+        _session.ShowFailure = hostRefuses ? null : new InvalidOperationException("planted");
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
+        Assert.Equal(2, _session.LandscapeHolds);
+        Assert.False(_session.HoldsLandscape);
+        Assert.Single(_session.Calls, "Hide");
     }
 
     [Fact]
@@ -572,7 +707,8 @@ public sealed class GameSessionControllerTests : IDisposable
         await _controller.LaunchAsync(id, Token);
 
         Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
-        Assert.Empty(_session.Calls);
+        Assert.Equal(["Hide"], _session.Calls);
+        Assert.False(_session.HoldsLandscape);
     }
 
     // M7.2: the Steam branch of the launch flow.

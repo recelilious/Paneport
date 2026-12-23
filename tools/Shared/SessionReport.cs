@@ -56,6 +56,14 @@ internal sealed class SessionReport
     private readonly List<double> _all = [];
     private readonly List<double> _measured = [];
     private bool _measuring;
+    private double _measurementStarted;
+    private bool _notesPresence;
+    private bool _away;
+    private bool _inBackground;
+    private double _leftAt;
+    private double _awaySeconds;
+    private int _trips;
+    private int _backgroundTrips;
 
     private SessionReport(JsonObject header) =>
         _header = header.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
@@ -76,8 +84,15 @@ internal sealed class SessionReport
 
     public bool? GameMode { get; private set; }
 
-    // The length of the last measurement that began, in seconds, or null without one.
+    // The length of the last measurement that began, in seconds and without the time away from the app,
+    // or null without one.
     public double? MeasurementSeconds { get; private set; }
+
+    // How often the app left the front during the last measurement.
+    public int MeasurementInterruptions { get; private set; }
+
+    // How often the app left the front, or null for a record of a version that did not note it.
+    public int? Trips => _notesPresence ? _trips : null;
 
     public string? EndReason { get; private set; }
 
@@ -97,7 +112,6 @@ internal sealed class SessionReport
     public static SessionReport Read(IEnumerable<string> lines)
     {
         SessionReport? report = null;
-        var measurementStarted = 0.0;
         var number = 0;
         foreach (var line in lines)
         {
@@ -144,7 +158,7 @@ internal sealed class SessionReport
                         if (frame > 0)
                         {
                             report._all.Add(frame);
-                            if (report._measuring)
+                            if (report._measuring && !report._away)
                             {
                                 report._measured.Add(frame);
                             }
@@ -157,14 +171,18 @@ internal sealed class SessionReport
                     if (report._measuring)
                     {
                         report._measured.Clear();
-                        measurementStarted = Number(entry, "s") ?? 0;
+                        report._measurementStarted = Number(entry, "s") ?? 0;
                         report.MeasurementSeconds = 0;
+                        report.MeasurementInterruptions = 0;
                     }
                     else
                     {
-                        report.MeasurementSeconds = (Number(entry, "s") ?? 0) - measurementStarted;
+                        report.MeasurementSeconds = report.MeasuredUntil(Number(entry, "s") ?? 0);
                     }
 
+                    break;
+                case "app":
+                    report.AddPresence(entry);
                     break;
                 case "memory":
                     report.AddMemory(entry);
@@ -189,7 +207,7 @@ internal sealed class SessionReport
         // A record that a crash cut short ends inside its measurement.
         if (report._measuring)
         {
-            report.MeasurementSeconds = report.Seconds - measurementStarted;
+            report.MeasurementSeconds = report.MeasuredUntil(report.Seconds);
         }
 
         return report;
@@ -200,7 +218,7 @@ internal sealed class SessionReport
         var rates = Measured ?? All;
         var table = new StringBuilder("| Metric | Value |\n|---|---|\n");
         row("Frame times counted", MeasurementSeconds is { } length
-            ? Invariant($"the measurement of {Clock(length)}")
+            ? Invariant($"the measurement of {Clock(length)}{Interruptions()}")
             : "the whole session: no measurement was made");
         row("Frames", Invariant($"{rates.Frames}"));
         row("Median frame rate", Rate(rates.Frames == 0 ? null : rates.Median));
@@ -212,6 +230,7 @@ internal sealed class SessionReport
             ? "not read"
             : string.Join(", ", Thermal.Select(change => Invariant($"{change.State} from {Clock(change.Seconds)}"))));
         row("Session length", Clock(Seconds));
+        row("Trips out of the app", DescribeTrips());
         row("Build", Invariant($"{Header("paneportVersion")}, commit {Header("commit")}, {Header("configuration")}"));
         row("Device model identifier", Header("device"));
         row("iOS version and build", Invariant($"{Header("iosVersion")} ({Header("iosBuild")})"));
@@ -227,6 +246,7 @@ internal sealed class SessionReport
         row("Memory limit", Header("memoryLimitMiB", " MiB"));
         row("JIT pool", Header("jitPoolMiB", " MiB"));
         row("Locale", Header("locale"));
+        AddSettings(row);
         return table.ToString();
 
         void row(string name, string value) => table.Append("| ").Append(name).Append(" | ").Append(value.Replace("|", "\\|", StringComparison.Ordinal)).Append(" |\n");
@@ -311,6 +331,91 @@ internal sealed class SessionReport
         return summary.ToString();
     }
 
+    // The settings of the session, and what the app knew of a Steam title's download and scan. A record of
+    // a version that did not write a member gives "unknown"; a title without a scan or a download that
+    // ended in the run of the session gives no row for it.
+    private void AddSettings(Action<string, string> row)
+    {
+        var graphics = _header.GetValueOrDefault("graphics") as JsonObject;
+        row("Resolution", graphics is null || Number(graphics, "renderScale") is not { } scale
+            ? "unknown"
+            : Invariant($"{Math.Round(scale * 100, 1)}%"));
+        row("Upscaling with MetalFX", graphics is null ? "unknown" : Text(graphics, "metalFx") ?? "unknown");
+        row("Frame rate limit", graphics is null
+            ? "unknown"
+            : Number(graphics, "frameRateCap") is { } cap ? Invariant($"{cap} fps") : "none");
+        row("Touch mode", Header("touchMode"));
+        if (_header.GetValueOrDefault("scan") is JsonObject scan)
+        {
+            row("Scan of the game's files", Invariant($"{Number(scan, "ms")} ms, {Number(scan, "files")} files, {Number(scan, "bytes")} bytes read"));
+        }
+
+        if (_header.GetValueOrDefault("download") is JsonObject download
+            && Time(download, "startedUtc") is { } started
+            && Time(download, "finishedUtc") is { } finished)
+        {
+            row("Download, pauses included", Invariant(
+                $"{Clock((finished - started).TotalSeconds)}, from {Text(download, "startedUtc")} to {Text(download, "finishedUtc")}"));
+        }
+    }
+
+    // The first line says where the app was as the session began, which is no trip unless it was away.
+    private void AddPresence(JsonObject entry)
+    {
+        _notesPresence = true;
+        var seconds = Number(entry, "s") ?? 0;
+        var state = Text(entry, "state");
+        if (state == "active")
+        {
+            if (_away)
+            {
+                _away = false;
+                _awaySeconds += Number(entry, "awaySeconds") ?? (seconds - _leftAt);
+                _measurementStarted += seconds - MeasurementPausedAt();
+            }
+
+            return;
+        }
+
+        if (!_away)
+        {
+            _away = true;
+            _inBackground = false;
+            _leftAt = seconds;
+            _trips++;
+            if (_measuring)
+            {
+                MeasurementInterruptions++;
+            }
+        }
+
+        if (state == "background" && !_inBackground)
+        {
+            _inBackground = true;
+            _backgroundTrips++;
+        }
+    }
+
+    // As the app's SessionMonitor counts a measurement: the time away does not belong to it.
+    private double MeasurementPausedAt() => Math.Max(_leftAt, _measurementStarted);
+
+    private double MeasuredUntil(double seconds) => (_away ? MeasurementPausedAt() : seconds) - _measurementStarted;
+
+    private string Interruptions() => MeasurementInterruptions switch
+    {
+        0 => string.Empty,
+        1 => ", interrupted once by leaving the app; the time away is not counted",
+        var times => Invariant($", interrupted {times} times by leaving the app; the time away is not counted"),
+    };
+
+    private string DescribeTrips() => Trips switch
+    {
+        null => "not recorded",
+        0 => "none",
+        var trips => Invariant($"{trips}, of which {_backgroundTrips} to the background; {Clock(_awaySeconds)} away")
+            + (_away ? ", without the last one, which has no return" : string.Empty),
+    };
+
     private void AddMemory(JsonObject entry)
     {
         var peak = Number(entry, "peakFootprintMiB") ?? Number(entry, "footprintMiB");
@@ -377,14 +482,21 @@ internal sealed class SessionReport
             ? double.Parse(value.ToJsonString(), CultureInfo.InvariantCulture)
             : null;
 
+    private static DateTimeOffset? Time(JsonObject entry, string name) =>
+        DateTimeOffset.TryParse(Text(entry, name), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time) ? time : null;
+
     private static bool? Flag(JsonObject entry, string name) =>
         entry[name] is JsonValue value && value.TryGetValue<bool>(out var flag) ? flag : null;
 
     private static string Rate(double? rate) =>
         rate is { } value ? Invariant($"{value:0.0} fps") : "not measured";
 
-    private static string Clock(double seconds) =>
-        TimeSpan.FromSeconds(Math.Round(seconds)).ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture);
+    // A download that was paused overnight takes more than a day, so the hours are not cut off at 24.
+    private static string Clock(double seconds)
+    {
+        var time = TimeSpan.FromSeconds(Math.Round(seconds));
+        return Invariant($"{(long)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}");
+    }
 
     private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
 }

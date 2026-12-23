@@ -11,6 +11,8 @@ SPDX-License-Identifier: MIT
     <StackPanel Margin="16" Spacing="8">
       <TextBlock x:Name="CrashNotice" Classes="warning" Text="{Binding CrashNotice}" TextWrapping="Wrap"
                  IsVisible="{Binding CrashNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock x:Name="SessionNotice" Classes="warning" Text="{Binding SessionNotice}" TextWrapping="Wrap"
+                 IsVisible="{Binding SessionNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
       <!-- The Steam library: its sign-in and sync, the downloads, the search and the choice of titles. -->
       <StackPanel x:Name="Steam" Spacing="8" IsVisible="{Binding HasSteam}">

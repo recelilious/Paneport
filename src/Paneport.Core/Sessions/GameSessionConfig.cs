@@ -3,6 +3,8 @@
 
 using System.Globalization;
 using Paneport.Core.Compat;
+using Paneport.Core.Input;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Settings;
@@ -78,6 +80,21 @@ public sealed record GameSessionConfig(
     /// title's program, the Steam build ID of a Steam title, or null.
     /// </summary>
     public string? GameBuild { get; init; }
+
+    /// <summary>
+    /// Gets the touch mode of the app's settings, which the game screen reads when it shows. It is here for
+    /// the session record alone.
+    /// </summary>
+    public TouchMouseMode TouchMode { get; init; }
+
+    /// <summary>Gets what the scan of a Steam title's install folder cost, for the session record, or null.</summary>
+    public SteamScanCost? ScanCost { get; init; }
+
+    /// <summary>
+    /// Gets the times of a Steam title's download, for the session record, or null when none ended in this
+    /// run of the app.
+    /// </summary>
+    public DownloadTimes? LastDownload { get; init; }
 
     /// <summary>
     /// Gets whether the host captures what the program prints and logs it. A Dock session does not, because
@@ -278,6 +295,16 @@ public readonly record struct ScreenPixels(int Width, int Height)
 
     /// <summary>Gets whether the size is one that a picture can be made for.</summary>
     public bool IsKnown => Width is >= 1 and <= Largest && Height is >= 1 and <= Largest;
+
+    /// <summary>Gets whether the size is wider than high.</summary>
+    public bool IsLandscape => Width > Height;
+
+    // A method, because a record's ToString prints its public properties, and one of this type would print
+    // itself without an end.
+
+    /// <summary>Gives the size of the same screen in landscape, the longer side across.</summary>
+    /// <returns>The size, unchanged when it is not higher than wide.</returns>
+    public ScreenPixels ToLandscape() => Height > Width ? new(Height, Width) : this;
 
     /// <summary>
     /// Makes the size from points and the screen's scale, rounded as the host rounds the size of the

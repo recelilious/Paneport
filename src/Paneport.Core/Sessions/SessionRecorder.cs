@@ -4,6 +4,9 @@
 using System.Text;
 using System.Text.Json;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
+using Paneport.Core.Launch;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 
@@ -24,6 +27,10 @@ namespace Paneport.Core.Sessions;
 /// <param name="MemoryLimitMiB">The memory limit, or null when unknown.</param>
 /// <param name="JitPoolMiB">The size of the JIT pool, or null when unknown.</param>
 /// <param name="Locale">The locale that the game got.</param>
+/// <param name="Graphics">The graphics settings that the session applies.</param>
+/// <param name="TouchMode">How touches on the game become mouse input.</param>
+/// <param name="ScanCost">What the scan of a Steam title's install folder cost, or null for another title.</param>
+/// <param name="LastDownload">When a Steam title was downloaded, or null when no download of it ended in this run of the app.</param>
 public sealed record SessionHeader(
     DateTimeOffset StartedUtc,
     string TitleId,
@@ -38,7 +45,11 @@ public sealed record SessionHeader(
     bool? GameMode,
     ulong? MemoryLimitMiB,
     ulong? JitPoolMiB,
-    string? Locale);
+    string? Locale,
+    GameGraphics Graphics,
+    TouchMouseMode TouchMode,
+    SteamScanCost? ScanCost,
+    DownloadTimes? LastDownload);
 
 /// <summary>
 /// Writes the record of one session (docs/design/session-flow.md section 8): one JSON object per
@@ -69,12 +80,17 @@ public sealed class SessionRecorder : IDisposable
     private int _logProblems;
     private long _logLeftOut;
     private bool _ended;
+    private bool _markDue;
 
-    internal SessionRecorder(string path, SessionHeader header, ILog log)
+    // A test passes a file whose writes can fail.
+    internal SessionRecorder(string path, SessionHeader header, ILog log, Stream? file = null)
     {
         Path = path;
         _log = log;
-        _writer = new StreamWriter(path, append: false, new UTF8Encoding(false)) { NewLine = "\n" };
+        _writer = new StreamWriter(file ?? new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false))
+        {
+            NewLine = "\n",
+        };
         WriteHeader(header);
         Flush();
     }
@@ -126,6 +142,24 @@ public sealed class SessionRecorder : IDisposable
         WriteSeconds(writer, seconds);
         writer.WriteString("state", started ? "start" : "end");
     });
+
+    /// <summary>Notes that the app left the front or came back to it, and how the session began.</summary>
+    /// <param name="seconds">The seconds since the session started.</param>
+    /// <param name="presence">Where the app is from now on.</param>
+    /// <param name="awaySeconds">At a return, how long the app was away; otherwise null.</param>
+    public void App(double seconds, AppPresence presence, double? awaySeconds)
+    {
+        MarkStopped();
+        Line("app", writer =>
+        {
+            WriteSeconds(writer, seconds);
+            writer.WriteString("state", NameOf(presence));
+            if (awaySeconds is { } away)
+            {
+                writer.WriteNumber("awaySeconds", Math.Round(away, 3));
+            }
+        });
+    }
 
     /// <summary>Adds log lines of the host, up to the record's limits.</summary>
     /// <param name="seconds">The seconds since the session started.</param>
@@ -179,6 +213,7 @@ public sealed class SessionRecorder : IDisposable
         }
 
         _ended = true;
+        MarkStopped();
         Line("end", writer =>
         {
             WriteSeconds(writer, seconds);
@@ -214,6 +249,8 @@ public sealed class SessionRecorder : IDisposable
         {
             _log.Write(LogLevel.Warning, LogSource, $"Writing the session record failed with {exception.GetType().Name}; it stops here.");
             Close();
+            _markDue = true;
+            MarkStopped();
         }
     }
 
@@ -236,7 +273,7 @@ public sealed class SessionRecorder : IDisposable
     private void WriteHeader(SessionHeader header) => Line("session", writer =>
     {
         writer.WriteNumber("format", Format);
-        writer.WriteString("startedUtc", header.StartedUtc.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture));
+        writer.WriteString("startedUtc", Utc(header.StartedUtc));
         writer.WriteString("titleId", header.TitleId);
         WriteOptional(writer, "gameBuild", header.GameBuild);
         writer.WriteString("paneportVersion", header.PaneportVersion);
@@ -275,7 +312,36 @@ public sealed class SessionRecorder : IDisposable
         }
 
         WriteOptional(writer, "locale", header.Locale);
+        writer.WriteStartObject("graphics");
+        writer.WriteNumber("renderScale", header.Graphics.RenderScale);
+        writer.WriteString("metalFx", NameOf(header.Graphics.MetalFx));
+        if (header.Graphics.FrameRateCap is { } cap)
+        {
+            writer.WriteNumber("frameRateCap", cap);
+        }
+
+        writer.WriteEndObject();
+        writer.WriteString("touchMode", NameOf(header.TouchMode));
+        if (header.ScanCost is { } scan)
+        {
+            writer.WriteStartObject("scan");
+            writer.WriteNumber("ms", scan.Milliseconds);
+            writer.WriteNumber("files", scan.Files);
+            writer.WriteNumber("bytes", scan.BytesRead);
+            writer.WriteEndObject();
+        }
+
+        if (header.LastDownload is { } download)
+        {
+            writer.WriteStartObject("download");
+            writer.WriteString("startedUtc", Utc(download.StartedUtc));
+            writer.WriteString("finishedUtc", Utc(download.FinishedUtc));
+            writer.WriteEndObject();
+        }
     });
+
+    private static string Utc(DateTimeOffset time) =>
+        time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
     private static void WriteOptional(Utf8JsonWriter writer, string name, string? value)
     {
@@ -302,6 +368,17 @@ public sealed class SessionRecorder : IDisposable
         }
 
         _pending.Append(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length)).Append('\n');
+    }
+
+    // A record that a failed write stopped looks like one of a session that was cut off, however the
+    // session goes on. So the next start must not tell of it. What stopped the record, such as a full
+    // storage, can stop this note too, so it is tried again when the app leaves and when the session ends.
+    private void MarkStopped()
+    {
+        if (_markDue)
+        {
+            _markDue = !SessionRecordStore.TryMarkNoticed(Path, _log);
+        }
     }
 
     private void Close()

@@ -52,19 +52,7 @@ internal sealed class GameFixture : IDisposable
             Fakes.Time,
             Fakes.Log,
             Timeout.InfiniteTimeSpan);
-        Games = new GameServices
-        {
-            Compat = Workspace.Compat,
-            Importer = Workspace.Importer,
-            Controller = Controller,
-            Monitor = Monitor,
-            Records = records,
-            Input = Input,
-            Exit = Session,
-            Picker = Picker,
-            Share = Share,
-            CreateRedactor = () => new PersonalDataRedactor([]),
-        };
+        Games = ServicesOver(records);
         Fakes.Games = Games;
         Fakes.ImportedTitles = Workspace.Library;
     }
@@ -111,6 +99,24 @@ internal sealed class GameFixture : IDisposable
     // Makes the Steam side answer with a decision, which the launch flow refuses unless it is Direct.
     public Task PrepareSteamAsync(uint appId, Paneport.Core.Launch.SteamLaunchDecision decision) =>
         Steam.SetAsync(appId, decision, Workspace.Compat, InstallFolderOf(appId));
+
+    // Gives the next shell a store that has not looked at the records yet, as after a start of the app.
+    public void ForgetTheLookAtTheRecords() =>
+        Fakes.Games = ServicesOver(new SessionRecordStore(Path.Combine(Workspace.Root, "sessions"), Fakes.Log));
+
+    private GameServices ServicesOver(SessionRecordStore records) => new()
+    {
+        Compat = Workspace.Compat,
+        Importer = Workspace.Importer,
+        Controller = Controller,
+        Monitor = Monitor,
+        Records = records,
+        Input = Input,
+        Exit = Session,
+        Picker = Picker,
+        Share = Share,
+        CreateRedactor = () => new PersonalDataRedactor([]),
+    };
 
     private string InstallFolderOf(uint appId) => Path.Combine(Workspace.Root, "steam-installs", $"app-{appId}");
 

@@ -22,6 +22,7 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
 
     private readonly Lock _lock = new();
     private readonly List<QueueEntry> _entries = [];
+    private readonly Dictionary<uint, DownloadTimes> _lastDownloads = [];
     private readonly List<string> _holdReasons = [];
     private readonly List<Task> _stops = [];
     private readonly RunEnvironment _env;
@@ -140,6 +141,15 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
             return _entries.Find(e => e.AppId == appId) is { } entry
                 ? ViewOf(entry, _env.Steam.Status.State == SteamSessionState.LoggedOn)
                 : null;
+        }
+    }
+
+    // The times of the title's download that finished last in this run, or null.
+    internal DownloadTimes? LastDownloadOf(uint appId)
+    {
+        lock (_lock)
+        {
+            return _lastDownloads.GetValueOrDefault(appId);
         }
     }
 

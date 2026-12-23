@@ -1,0 +1,42 @@
+The copyright lines of the fonts in the fonts folder of Wine, as their sources write them. Each is
+under the GNU Lesser General Public License, version 2.1 or, at your option, any later version,
+whose text is COPYING.LIB.
+
+courier.sfd
+  Copyright (C) 2004 Huw D M Davies, Dmitry Timoshkov
+
+fixedsys.sfd
+  Copyright (C) 2013 Huw D M Davies, Dmitry Timoshkov, et al.
+
+fixedsys_jp.sfd
+  Copyright (C) 2013 Huw D M Davies, Dmitry Timoshkov, et al.
+
+marlett.sfd
+  Copyright (C) TransGaming Technologies. All rights reserved.
+
+ms_sans_serif.sfd
+  Copyright (C) 2004 Huw D M Davies, Dmitry Timoshkov
+
+small_fonts.sfd
+  Copyright (C) 2006 Huw D M Davies, Dmitry Timoshkov
+
+small_fonts_jp.sfd
+  Copyright (C) 2006 Huw D M Davies, Dmitry Timoshkov, Aric Stewart
+
+symbol.sfd
+  WineSymbol © (Jon Parshall for CodeWeavers). 2009.
+
+system.sfd
+  Copyright (C) 2004 Huw D M Davies, Dmitry Timoshkov
+
+tahoma.sfd
+  Copyright (c) 2004 Larry Snyder, Based on Bitstream Vera Sans Copyright (c) 2003 by Bitstream, Inc. Font renamed in accordance with former's license. Please do not contact Bitstream Inc. for any reason regarding this font.
+
+tahomabd.sfd
+  Copyright (c) 2004 Larry Snyder, Based on Bitstream Vera Sans Copyright (c) 2003 by Bitstream, Inc. Font renamed in accordance with former's license. Please do not contact Bitstream Inc. for any reason regarding this font.
+
+webdings.sfd
+  Copyright (C) 2020 Dmitry Timoshkov
+
+wingding.sfd
+  Copyright (C) 2013 Dmitry Timoshkov

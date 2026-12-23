@@ -180,6 +180,7 @@ ntdll.so         paneport_available_memory.logged                  1  shared    
 ntdll.so         paneport_boot.boot_once                           1  shared       paneport.c: guard of the boot of the prefix
 ntdll.so         paneport_boundary_timeouts                        1  shared       A.1 paneport.c
 ntdll.so         paneport_check_locks                              1  shared       paneport.c: the session's switch PANEPORT_CHECK_LOCKS
+ntdll.so         paneport_code_range_log.first                     1  shared       paneport.c: when the session's first range of code came, for the log
 ntdll.so         paneport_mode                                     1  shared       A.1 paneport.c
 ntdll.so         paneport_mutex                                    1  shared       A.1 paneport.c
 ntdll.so         paneport_physical_memory                          1  shared       A.1 paneport.c
@@ -489,6 +490,7 @@ wineios.so       iosdrv_layer_request.last_request                 1  shared    
 wineios.so       iosdrv_mutex                                      1  shared       A.4 iosdrv_main.c
 wineios.so       keys_down                                         1  shared       A.4 input.c
 wineios.so       last_height                                       1  shared       A.4 layer_ios.m
+wineios.so       last_number                                       1  shared       metal_ios.m: numbers the drawables that swapchains took
 wineios.so       last_present                                      1  shared       A.4 layer_ios.m
 wineios.so       last_width                                        1  shared       A.4 layer_ios.m
 wineios.so       layer                                             1  shared       A.4 layer_ios.m
@@ -499,10 +501,12 @@ wineios.so       mode_width                                        1  shared    
 wineios.so       modes                                             1  shared       display.c: the processes that set a mode
 wineios.so       new_picture                                       1  shared       cursor_ios.m: the picture changed, not only its place
 wineios.so       parent                                            1  shared       A.4 cursor_ios.m
-wineios.so       pending_presents                                  1  shared       A.4 metal_ios.m
 wineios.so       pos_x                                             1  shared       A.4 cursor_ios.m
 wineios.so       pos_y                                             1  shared       A.4 cursor_ios.m
 wineios.so       position_serial                                   1  shared       A.4 cursor.c
+wineios.so       presenter_key                                     1  shared       metal_ios.m: marks the threads that took a drawable
+wineios.so       presenter_once                                    1  shared       metal_ios.m: guard of presenter_key
+wineios.so       presents                                          1  shared       metal_ios.m: the drawables of the one layer, each with its process and thread
 wineios.so       presents_done                                     1  shared       A.4 metal_ios.m
 wineios.so       queue                                             1  shared       A.4 layer_ios.m
 wineios.so       revealed                                          1  shared       A.4 cursor_ios.m
@@ -512,7 +516,6 @@ wineios.so       screen_size                                       1  shared    
 wineios.so       shown                                             1  shared       A.4 cursor_ios.m
 wineios.so       shown_process                                     1  shared       cursor.c: whose cursor the layer shows
 wineios.so       shown_size                                        1  shared       A.4 cursor_ios.m
-wineios.so       start_present.last_number                         1  shared       metal_ios.m: numbers the presents
 wineios.so       state                                             1  shared       A.4 layer_ios.m
 wineios.so       taken                                             2  shared       cursor_ios.m, layer_ios.m: the main thread's copies
 wineios.so       taken_layer                                       1  shared       layer_ios.m: the layer that gets what was taken

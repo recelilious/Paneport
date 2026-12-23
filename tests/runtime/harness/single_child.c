@@ -134,13 +134,16 @@
 // one interval before it asked for its turn, and what its thread woke late or waited for the
 // layer's drawable after its turn, which the second interval here allows for.
 //
-// A mean interval of more than this many times the cap's means that something slowed the program
-// below the cap. The program of the case draws far faster than its cap on the runner, so a mean
-// that slow is a fault of the pacing and not of the runner's speed.
+// The other bound is on the median interval: one of more than this many times the cap's is a fault
+// of the pacing, such as a cap that halves the rate, whose median is twice the cap's. The mean does
+// not tell that from the runner's load: a few stalls of about 200 ms brought the mean of 78
+// intervals to 54 to 68 ms in six runs of 2026-12-23. The program's median frame took 25 to 34 ms
+// in the four of them that were read for it, and the case with a cap of 10 held its 100 ms. The
+// report says how many intervals were longer than the bound.
 #define PP_CHILD_CAP_SKIP 10U
 #define PP_CHILD_CAP_MIN_PRESENTS 40U
 #define PP_CHILD_CAP_LATE_INTERVALS 2.0
-#define PP_CHILD_CAP_SLOW_FACTOR 2.0
+#define PP_CHILD_CAP_SLOW_FACTOR 1.4
 
 // How long a display case waits for an image to arrive, in seconds, and how long it waits between
 // two readings, in nanoseconds: 20 ms.
@@ -168,9 +171,9 @@
 
 // A program with a frame rate cap that the harness ends (S8.4.2): it ends the program this many
 // presents after it began to look, in the middle of the cap's period, when the program's thread
-// waits for its turn. The detach may then take this many milliseconds. A thread that ends while it
-// has a drawable makes the detach wait the driver's two seconds for it (display-driver.md section
-// 6).
+// waits for its turn. The detach may then take this many milliseconds: the driver waits at most
+// half a second for the GPU once the threads that took the drawables have ended, and two seconds
+// when it does not learn of their end (display-driver.md section 6).
 #define PP_CHILD_CAPPED_PRESENTS 45U
 #define PP_CHILD_CAPPED_DETACH_MS 1500.0
 
@@ -1918,13 +1921,45 @@ static bool present_time(run_t *run, uint64_t sequence, uint64_t *time_ns) {
     return true;
 }
 
+static int compare_intervals(const void *left, const void *right) {
+    const double a = *(const double *)left;
+    const double b = *(const double *)right;
+    return (a > b) - (a < b);
+}
+
+// The median of the intervals between the presents from first to last, in milliseconds, and how
+// many of them are longer than slow_ms. Returns false when the host does not hold a time.
+static bool median_interval(run_t *run, uint64_t first, uint64_t last, double slow_ms,
+                            double *median_ms, size_t *slow) {
+    const size_t count = (size_t)(last - first);
+    double *intervals = calloc(count, sizeof *intervals);
+    uint64_t earlier = 0U;
+    bool read = intervals != NULL && present_time(run, first, &earlier);
+    *slow = 0U;
+    for (size_t index = 0U; read && index < count; index++) {
+        uint64_t later = 0U;
+        read = present_time(run, first + index + 1U, &later) && later >= earlier;
+        if (read) {
+            intervals[index] = (double)(later - earlier) / 1.0e6;
+            *slow += intervals[index] > slow_ms ? 1U : 0U;
+            earlier = later;
+        }
+    }
+    if (read) {
+        qsort(intervals, count, sizeof *intervals, compare_intervals);
+        *median_ms = intervals[count / 2U];
+    }
+    free(intervals);
+    return read;
+}
+
 // A case with frame_rate_cap: says, in the run's error output, how fast the presents counted since
-// before the launch came, next to the interval that the cap asks for. It takes the mean after the
-// first few presents, and not each interval, because the queue of drawables lets a few presents
-// through together. The case fails when the host does not hold the presents or their times, which
-// is a fault of the harness, and when the presents span fewer intervals of the cap than there are,
-// less PP_CHILD_CAP_LATE_INTERVALS, or more than PP_CHILD_CAP_SLOW_FACTOR times as many, which is a
-// fault of the pacing.
+// before the launch came, next to the interval that the cap asks for. It leaves out the
+// first few presents, and judges no single interval, because the queue of drawables lets a few
+// presents through together. The case fails when the host does not hold the presents or their
+// times, which is a fault of the harness, and when the presents span fewer intervals of the cap
+// than there are, less PP_CHILD_CAP_LATE_INTERVALS, or when their median interval is longer than
+// PP_CHILD_CAP_SLOW_FACTOR times the cap's, which is a fault of the pacing.
 static void check_frame_rate_cap(run_t *run, uint64_t before) {
     const unsigned cap = run->test->frame_rate_cap;
     if (cap == 0U) {
@@ -1949,19 +1984,30 @@ static void check_frame_rate_cap(run_t *run, uint64_t before) {
     const double intervals = (double)(last_sequence - first_sequence);
     const double mean_ms = (double)(end_ns - start_ns) / intervals / 1.0e6;
     const double cap_ms = 1000.0 / (double)cap;
+    const double slow_ms = cap_ms * PP_CHILD_CAP_SLOW_FACTOR;
+    double median_ms = 0.0;
+    size_t slow = 0U;
+    if (!median_interval(run, first_sequence, last_sequence, slow_ms, &median_ms, &slow)) {
+        fail(run, "the host does not hold the times of the presents of the run");
+        return;
+    }
     char summary[PP_RESULT_TEXT_SIZE];
     (void)snprintf(summary, sizeof summary,
                    "cap of %u frames per second: %llu presents, the mean interval of the last %.0f "
-                   "is %.2f ms, the cap's is %.2f ms",
-                   cap, (unsigned long long)counted, intervals, mean_ms, cap_ms);
+                   "is %.2f ms, the median %.2f ms, the cap's is %.2f ms, %zu were longer than "
+                   "%.2f ms",
+                   cap, (unsigned long long)counted, intervals, mean_ms, median_ms, cap_ms, slow,
+                   slow_ms);
     write_line(s_diagnostics, "paneport harness: ", summary);
     if (mean_ms * intervals < cap_ms * (intervals - PP_CHILD_CAP_LATE_INTERVALS)) {
         fail(run, "the presents came every %.2f ms, faster than the cap's %.2f ms", mean_ms,
              cap_ms);
     }
-    if (mean_ms > cap_ms * PP_CHILD_CAP_SLOW_FACTOR) {
-        fail(run, "the presents came every %.2f ms, more than %.0f times the cap's %.2f ms",
-             mean_ms, PP_CHILD_CAP_SLOW_FACTOR, cap_ms);
+    if (median_ms > slow_ms) {
+        fail(run,
+             "half of the presents came %.2f ms apart or more, over %.1f times the cap's "
+             "%.2f ms",
+             median_ms, PP_CHILD_CAP_SLOW_FACTOR, cap_ms);
     }
 }
 

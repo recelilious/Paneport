@@ -42,7 +42,7 @@ A session holds one wineserver, one address space, one JIT code pool and one cop
 | The wineserver thread and its state, which already keeps every object, handle table, window and message queue per client | Its own connection to the wineserver: a socket pair, as upstream gives a child (section 7) |
 | The address space: the session's window, the top-down area, the ARM64EC code map, the reservation at `0x140000000`, the shared user data (section 5) | Its views of that address space: its images, heaps, stacks, TEBs and PEB, each owned by it (section 5) |
 | The JIT code pool: its regions, its image part and its code part (section 9) | Its own copy of every PE module it loads, FEX's module among them, in the pool's image part, and FEX's code buffers in the pool's code part, where a share is kept free for it (section 9) |
-| The code and the shared state of the Unix libraries: `ntdll.so`, `wineserver.so`, `win32u.so`, `ws2_32.so`, `wineios.so`, `winecoreaudio.so`, `opengl32.so`, `crypt32.so` and DXMT's `winemetal.so` | A Unix-side record of its own that holds what those libraries keep for one process today (sections 3 and 4) |
+| The code and the shared state of the Unix libraries: `ntdll.so`, `wineserver.so`, `win32u.so`, `ws2_32.so`, `wineios.so`, `winecoreaudio.so`, `opengl32.so`, `crypt32.so` and DXMT's `winemetal.so` | A Unix-side record of its own that holds what those libraries keep for one process (sections 3 and 4) |
 | The screen, the layer, the input queue and the audio route (section 3) | Its windows, classes, GDI objects, audio streams and other objects, which win32u and the drivers keep per process (section 3) |
 | The host's session, its event thread and its crash record | A host handle and a role: the title's program, the Dock host or a helper (section 7.4) |
 
@@ -60,11 +60,13 @@ A session holds one wineserver, one address space, one JIT code pool and one cop
 
 **Added after the inventory.** `opengl32.so` joined the list at L4 step 8, after the four readers had finished, and was audited afterwards by the same method, with one reader and the sources read through `gh api` at fork commit `6c7ab56d9c9e4552831cf420b3450619cf81aba0`, the pin of main when it was read; its rows are at that commit (appendix A.4), and the line check of step 3 was done by hand for its ten rows, not by script. Its `Makefile.in` builds the library from four files, of which two run on the Unix side: `unix_wgl.c`, which holds all its state, and `unix_thunks.c`, which holds the generated thunks, two constant tables of calls that are not state, and one writable table of null entry points that this library only reads. `thunks.c` and `wgl.c` are the PE side (its `wgl_cs`, handle tables for pbuffers and contexts are per process by construction). It has 10 rows: 2 per process, 4 that need change and 4 Shared. Its process attach stores the callback that the client side passes (and, in a WoW64 process, a mask of address bits); its Vulkan instance, function table and tree of Vulkan devices, and a map of buffer storage, are file-scope state that the library's own process detach destroys, and none of it is guarded against two processes (section 3.2 and appendix A.4). The library calls nothing on the host's state: no environment, signal, `exit` or `fork` call.
 
-**Added with S6.6.1.** The lookup cache of the Wine fork's branch `paneport/S6.6.1` is a new file of `ntdll.so`, `dlls/ntdll/unix/lookup_cache.c`, with one file-scope variable, which has one row in appendix A.2 ([file-lookup-cache.md](file-lookup-cache.md) section 3.5). It is Shared, with its own lock: one table for the app, keyed by the folder and not by a process. `ntdll.so` is 263 rows with it.
+**Added with S6.6.1.** The lookup cache of the Wine fork's branch `paneport/S6.6.1` is a new file of `ntdll.so`, `dlls/ntdll/unix/lookup_cache.c`, with one file-scope variable, which has one row in appendix A.2 ([file-lookup-cache.md](file-lookup-cache.md) section 3.5). It is Shared, with its own lock: one table for the app, keyed by the folder and not by a process.
 
-**Added with stage L6's generated code.** The Wine fork's branch `paneport/L6` adds two file-scope variables to `virtual.c`, the list of the watches of translated code that a system call ended ([runtime-macos-harness.md](runtime-macos-harness.md) section 2.1). Both are Per process: each process's translator takes its own entries from the list, so one list for the app would hand a watch of one process to the translator of another, and S8.1.2 moves the list into the record. `ntdll.so` is 265 rows with them. The change also takes the bit 0x80 of the page protections and the bit 0x8000 of a view's, for the watch.
+**Added with stage L6's generated code.** The Wine fork's branch `paneport/L6` adds two file-scope variables to `virtual.c`, the list of the watches of translated code that a system call ended ([runtime-macos-harness.md](runtime-macos-harness.md) section 2.1). Both are Per process: each process's translator takes its own entries from the list, so one list for the app would hand a watch of one process to the translator of another, and S8.1.2 moved the list into the record. The change also takes the bit 0x80 of the page protections and the bit 0x8000 of a view's, for the watch.
 
-**Added with `crypt32.so`.** The library joined the list in stage L6 ([runtime-ios.md](runtime-ios.md) section 2) and was read at fork commit `0fa4fa2`. Its Unix side is one file, `dlls/crypt32/unixlib.c`, built without GnuTLS, whose handle and function pointers are therefore not compiled. What is left is two variables, which are one row in appendix A.4: the list of the host's root certificates and the flag that says that it was read. On iOS the list stays empty.
+**Added with `crypt32.so`.** The library joined the list in stage L6 ([runtime-ios.md](runtime-ios.md) section 2) and was read at fork commit `0fa4fa2`. Its Unix side is one file, `dlls/crypt32/unixlib.c`, built without GnuTLS, whose handle and function pointers are therefore not compiled. What is left is two variables, which are one row in appendix A.4: the list of the host's root certificates and the flag that says that it was read. Both are in the process's record since the fork's `4310e75`, so each process gets the whole list. On iOS the list stays empty.
+
+**Added with S8.1.4.** S8.1.4 and S8.1.6 brought variables of their own, all Shared, and S8.1.4 took twelve variables out of win32u. The fork also holds the Unix sides of `nsiproxy.sys`, `secur32` and `dwrite`, which other stages prepare for the app. They are not on the list of the app's libraries yet. What they keep for one process is in the record. All of this is in appendix A.5.
 
 **What it leaves out.** `winemetal.so` also links DXMT's shader converter, airconv, written in C++, and LLVM 15, both statically. Their state is not listed row by row; it is one per app, Shared, once. The design assumes that it is as safe to use from threads of several processes as from several threads of one: that the converter keeps no state between two conversions, and that LLVM's global registries are filled once. One place already breaks it, between two threads of one process too: `llvm_overwrite` in DXMT's `airconv_context.cpp:67` sets a global `cl::opt` behind a once-flag that a second thread can pass before the value is set. S8.1.2 checks that place and the rest of the assumption, and also that no process's end runs `llvm_shutdown`, which would destroy LLVM's managed statics under the others. The debug channels of each Wine library (`__wine_dbch_*`, `include/wine/debug.h:505-511`) are writable globals that cache the session's `WINEDEBUG` at first use: one family per library, Shared, once, with no rows of their own. win32u's `dibdrv/` folder was not read; its two statics (`dibdrv/dc.c:589-591`, a dummy bitmap) are Shared, and writing them is harmless.
 
@@ -85,16 +87,21 @@ Nothing was saved, cloned or built.
 
 | Library | Rows | Per process | Needs change | Shared | Not built | The main finding |
 |---|---|---|---|---|---|---|
-| `ntdll.so` | 265 | 66 | 28 | 169 | 2 | The process's identity, wineserver connection, descriptor cache, PE entry points, thread count and TEB allocator are globals; a second start re-runs the session's setup (sections 4 and 5) |
+| `ntdll.so` | 269 | 66 | 28 | 171 | 4 | The process's identity, wineserver connection, descriptor cache, PE entry points, thread count and TEB allocator are globals; a second start re-runs the session's setup (sections 4 and 5) |
 | `win32u.so` | 233 | 79 | 27 | 109 | 16 | Most of its per-process setup runs once per app behind `pthread_once`, and nothing ends a process (sections 4.6 and 7.5) |
 | `wineios.so` | 30 | 1 | 5 | 24 | 0 | The swapchain views, the windows and the list of threads carry no process, and a dead process's view can keep the layer (section 7.5) |
 | `winecoreaudio.so` | 9 | 2 | 1 | 5 | 1 | Streams are released only by the program (section 7.5) |
 | `ws2_32.so` | 2 | 0 | 0 | 2 | 0 | Nothing per process |
-| `wineserver.so`, client side | 8 | 0 | 1 | 7 | 0 | The server ends when the last user process is gone, which Q1's answer changes (section 7.4) |
+| `wineserver.so`, client side | 9 | 0 | 1 | 8 | 0 | The server ends when the last user process is gone, which Q1's answer changes (section 7.4) |
 | FEX's module | 41 | 38 | 1 | 2 | 0 | Per process by construction; the code limit that it reads must be the process's (section 9.2) |
 | `winemetal.so` | 19 | 5 | 2 | 12 | 0 | Its objects have no owner, so a dead process's stay, except its event listeners, which get a slot in the record (section 7.5) |
 | `opengl32.so` | 10 | 2 | 4 | 4 | 0 | One process's detach destroys the Vulkan instance and devices and frees the buffers of every process, and its debug callback is the last attach's (section 7.5, appendix A.4); audited after the others |
 | `crypt32.so` | 1 | 0 | 1 | 0 | 0 | The first process takes the host's root certificates, and the next one finds none; the list is empty on iOS (appendix A.4) |
+| `nsiproxy.so` | 3 | 0 | 0 | 3 | 0 | Nothing per process: its list of interfaces is the host's, and single-process mode does not run its echo requests (appendix A.5) |
+| `secur32.so` | 1 | 1 | 0 | 0 | 0 | A process's TLS sessions and credentials, of which the reaper frees what the process leaves (appendix A.5) |
+| `dwrite.so` | 1 | 1 | 0 | 0 | 0 | A process's fonts, of which the reaper frees what the process leaves (appendix A.5) |
+
+The table counts the rows of appendix A.1 to A.4, with the classes that they had when they were read, and for the last three libraries those of A.5. No variable of the list of section 3.3 is `needs-change` any more since S8.1.4: the fork has made each change that these rows ask for in the libraries that the list covers.
 
 Two rows of win32u are not state: hits in headers that are false positives, and externs counted where they are defined. A few externs appear twice, under the file that declares them and under the file that defines them. Appendix A holds every row, with its line, class, re-index and reason. Where sections 4 to 7 decide otherwise than a reader did, the row says what the section decides: `WINEDLLOVERRIDES` and the debug options stay the session's, the process's identity moves into the record, and FEX's sizing of its buffers needs no change.
 
@@ -880,7 +887,7 @@ Paneport's own lists hold a name only when a page of the program's maker has it 
 
 ## Appendix A. The inventory
 
-Every row of the four readers' tables, checked as section 3.1 says; section A.5 has the variables that came after them. **Class** and **Re-index** use the words of section 3.1. **Hot** marks state that a hot path reads (section 4.4). **Line** is the line at the pinned revision; a row whose symbol names a file in brackets lies in that file. The text is the reader's, shortened, or what this document decides where they differ.
+Every row of the four readers' tables, checked as section 3.1 says; section A.5 has the variables that came after them, and those that are gone since. **Class** and **Re-index** use the words of section 3.1. **Hot** marks state that a hot path reads (section 4.4). **Line** is the line at the pinned revision; a row whose symbol names a file in brackets lies in that file. The text is the reader's, shortened, or what this document decides where they differ.
 
 ### A.1 `ntdll.so`, first part
 
@@ -1848,7 +1855,7 @@ Paths of the Wine fork (`dlls/`, `server/`), of the FEX fork (`Source/`, `FEXCor
 
 ### A.5 What the check of section 3.3 added
 
-These variables had no row when the check first read the libraries, on 2026-12-22. All of them are Shared. Their lines are at Wine `41e6ba52aeb663bd1a2916e8434be079a73b7674` and DXMT `391350dc208b485c922d07c8487f2ff9790e03ce`, not at the revisions of section 1.
+These variables had no row when the check first read the libraries, on 2026-12-22, or came later. In a table without the column **Class** all of them are Shared. The lines of the first two tables are at Wine `41e6ba52aeb663bd1a2916e8434be079a73b7674` and DXMT `391350dc208b485c922d07c8487f2ff9790e03ce`, and those of the other two at Wine `21c0de2c9e9e5d09c175bcd09ca87adb38872e88` and DXMT `28ac1bc249d25343e68b3c9be2fa1dec49d02703`, not at the revisions of section 1.
 
 **Missed by the readers.** They were there before S8.1.2.
 
@@ -1913,8 +1920,47 @@ airconv has arrays of the last kind too, `air_msad`, `air_samplepos` and `air_te
 | `src/winemetal/unix/winemetal_unix.c` | listeners_mutex | 2739 | shared, lock |  | Guards every process's list of event listeners; the lists are in the record's slot |
 | `src/winemetal/unix/cache.c` | _WMTSetMetalShaderCachePath: `placed` | 243 | once |  | The first program places Metal's shader cache, and the others use that place |
 
+**New with S8.1.4 and S8.1.6.** What the session's configuration gives, and what the end of a process under other processes needs.
+
+| File | Symbol | Line | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| `unix_process.c` | program_folder, blocked_programs, helper_programs | 492-494 | once |  | The title's folder and the two lists of programs of the session's configuration (section 10.2). The session's start copies them before the first process, and nothing changes them after that |
+| `unix_process.c` | refusals | 599 | shared |  | Atomic: how many programs each rule has refused |
+| `unix_process.c` | title_class, program_class, helper_class | 1791-1793 | once |  | The three shares of the JIT pool that the session's configuration names (section 9.2) |
+| `unix_process.c` | paneport_spawn_process: `loader_name` | 1937 | once |  | The first argument of every child. Nobody changes it |
+| `virtual.c` | init_virtual_mutex: `done` | 293 | once |  | Guard of virtual_mutex, which the JIT pool needs before the first process starts |
+| `paneport.c` | interrupt_mutex | 640 | shared, lock |  | The server's thread or the reaper holds it to interrupt a thread (section 10.1). No thread of a program takes it |
+| `server.c` | server_drop_process_fds: `null_fd` | 1748 | once |  | The descriptor of `/dev/null` that takes the place of an ended process's descriptors. Only the reaper uses it |
+| `signal_arm64.c` | call_user_mode_callback_tested_ptr, __wine_syscall_dispatcher_tested_ptr, __wine_unix_call_dispatcher_tested_ptr | 2345-2349 | once |  | Addresses in the dispatchers' code, right after their test of an ended thread. is_user_context compares them with the pc (1460-1476). Made in assembly, never written |
+| `sysparams.c` | user_check_not_lock: `reported` | 347 | once |  | One message for the session |
+| `sysparams.c` | gamma_lock | 2971 | shared, lock |  | Guards the gamma ramp of the one display, which display_lock did before |
+| `wineios.drv/input.c` | events, events_pos, events_count, events_lost | 50-52 | shared, lock | yes | What the host's one queue gave last. A thread that is ended before it has sent all of it leaves the rest to the next one; under input_mutex |
+| `wineios.drv/input.c` | cursor_late | 53 | shared, lock | yes | The cursor's layer has yet to follow the mouse; under input_mutex |
+| `wineios.drv/display.c` | unfinished_size | 45 | shared, lock |  | The size before a change that a thread was ended too early to tell every window of, or 0 |
+| `wineios.drv/window.c` | focus_open | 61 | shared, lock |  | A process ended, and no thread has looked yet whether the focus went with it |
+| `src/winemetal/unix/cache.c` | _WMTSetMetalShaderCachePath: `once` | 250 | once |  | Guard of `placed`, which every later program reads now |
+
+**New with other stages, in the same fork.** The window of a 32-bit program ([wow64.md](wow64.md) section 2), and the libraries that section 3.1 names last.
+
+| File | Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|---|
+| `unix_private.h`, `wow64_window.c` | wow_base, wow_reservation (`struct ntdll_process`) | 206-207 | Per process | record | yes | Where the window lies, and its handle in the host's table of reservations. The window goes back when the process has ended |
+| `crypt32/unixlib.c` | root_certs, root_certs_loaded (`struct crypt32_process`) | 717-718 | Per process | record |  | What A.4 calls root_cert_list and `loaded`. The reaper frees what the process did not take |
+| `secur32/schannel_macosx.c` | mutex, sessions, credentials (`struct schannel_process`) | 78-80 | Per process | record |  | Each session is a TLS context with its keys. The reaper frees those that the process leaves |
+| `dwrite/freetype.c` | mutex, fonts (`struct dwrite_process`) | 106-107 | Per process | record |  | Each font has a FreeType library of its own, which the reaper frees with it. Where FreeType is not linked statically, `ft_handle` and the function pointers stay at file scope, and every process writes the same values there |
+| `nsiproxy.sys/ndis.c` | if_list, if_list_lock | 109-110 | Shared | shared, lock |  | The host's network interfaces, one list for the session |
+| `nsiproxy.sys/icmp_echo.c` | icmp_sequence, listen_lock, socket_list, socket_list_update_pipe, init_once, handle_table, handle_lock, next_free, next_unused | 68, 172-180 | Shared | shared, lock |  | The echo requests of the driver's process, which single-process mode does not have |
+| `nsiproxy.sys/ip.c`, `tcp.c`, `udp.c` | ipv4_multicast_addresses, ipv4_tables, ipv6_tables; tcp_tables; udp_tables | 1192, 1898, 1972; 427; 290 | Shared | once |  | Tables that nothing writes |
+
+**Gone since the readers' tables.** These rows of A.3 name variables that `win32u.so` does not have any more. In S8.1.4 all but the last moved into the process's record (`struct win32u_process`), so that a thread that stops under one of the locks stops no other process:
+
+- `display_lock`, `gpus`, `sources`, `monitors`, `last_query_display_time` and `monitor_update_serial`: each process reads the display's devices from the registry for itself, and again when the serial of its window station has changed;
+- `user_mutex`, with `user_lock_thread` and `user_lock_rec`;
+- `surfaces_lock` of `dce.c`, and `session_lock`;
+- `virtual_monitor`, which is a constant now.
+
 **Changed since the readers' tables.** The fork has made the change that these rows of A.1 to A.4 ask for, so the list of section 3.3 has the variables as shared:
 
-- `ntdll.so`: `debug_options`, `uctable`, `lctable`, `nfc_table`, `system_locale`, `user_locale`, `system_lcid`, `ignored_files`, `ignored_files_count`, `server_block_set`, `server_start_time`, `supported_machines`, `supported_machines_count`, `native_machine`, `nt_build_dir`, `nt_data_dir`, `paneport_usr2_previous`, `arm64ec_view`, `builtin_modules`, `jit_image_slots`, `jit_image_slot_count`, `user_shared_data`, `views_tree`;
-- `win32u.so`: `user_thread_info_key`, `system_colors`, `user_mutex`, `user_lock_thread`, `user_lock_rec`;
+- `ntdll.so`: `debug_options`, `uctable`, `lctable`, `nfc_table`, `system_locale`, `user_locale`, `system_lcid`, `ignored_files`, `ignored_files_count`, `server_block_set`, `server_start_time`, `supported_machines`, `supported_machines_count`, `native_machine`, `nt_build_dir`, `nt_data_dir`, `paneport_usr2_previous`, `arm64ec_view`, `builtin_modules`, `jit_image_slots`, `jit_image_slot_count`, `jit_pool`, `jit_pool_stats`, `user_shared_data`, `views_tree`;
+- `win32u.so`: `user_thread_info_key`, `system_colors`;
 - `opengl32.so`: `vk_funcs`, `vk_instance`, `p_vkDestroyInstance`, `vk_devices`, `wgl_lock`.

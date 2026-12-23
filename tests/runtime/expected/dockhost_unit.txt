@@ -1,7 +1,8 @@
 = dockhost_unit: SHA-256: pass
 = dockhost_unit: arguments: pass
 = dockhost_unit: arguments of the first round: pass
-= dockhost_unit: limits in seconds: library 60, sign-in 90, license 90, prepare 600, launch 180, sign-off 10, first round 60, wait 5
+= dockhost_unit: arguments of the second round: pass
+= dockhost_unit: limits in seconds: library 60, sign-in 90, license 90, prepare 600, launch 180, sign-off 10, a call of a round 60, second round 300, wait 5
 = dockhost_unit: the product's table: pass
 = dockhost_unit: the token's port: pass
 = dockhost_unit: the name and the token: pass

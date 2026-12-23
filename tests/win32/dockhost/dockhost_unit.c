@@ -22,7 +22,7 @@
 #include "try.h"
 
 // The most arguments of a case, with the program's name.
-#define ARGUMENTS_MAX 8
+#define ARGUMENTS_MAX 9
 
 static bool is_false(bool value) {
     if (value) {
@@ -91,6 +91,7 @@ struct argument_case {
 };
 
 #define FOLDER L"C:\\Client"
+#define MODE L"--second-round"
 // A hash without its first digit, which is 0: the bytes 0x07, 0x0f, 0x17 and so on up to 0xff.
 #define HASH_REST L"70f171f272f373f474f575f676f777f878f979fa7afb7bfc7cfd7dfe7eff7ff"
 
@@ -288,15 +289,100 @@ static void check_try_arguments(struct pp_test_run *run) {
 }
 
 // The limits of docs/design/dock-host.md section 4.3.
+// The arguments of the second round, which are those of the first one and the build's number.
+static void check_second_round_arguments(struct pp_test_run *run) {
+    static const struct argument_case cases[] = {
+        {
+            "the four that are needed",
+            {MODE, L"--client", FOLDER, L"--library", library, L"--build", L"1700000001"},
+            true,
+        },
+        {
+            "another order",
+            {L"--build", L"1", L"--library", library, L"--client", FOLDER, MODE},
+            true,
+        },
+        {"no build", {MODE, L"--client", FOLDER, L"--library", library}, false},
+        {"no folder", {MODE, L"--library", library, L"--build", L"1"}, false},
+        {"no library", {MODE, L"--client", FOLDER, L"--build", L"1"}, false},
+        {
+            "no mode",
+            {L"--client", FOLDER, L"--library", library, L"--build", L"1"},
+            false,
+        },
+        {
+            "a build for the first round",
+            {L"--try", L"--client", FOLDER, L"--library", library, L"--build", L"1"},
+            false,
+        },
+        {
+            "both modes",
+            {MODE, L"--client", FOLDER, L"--library", library, L"--build", L"1", L"--try"},
+            false,
+        },
+        {
+            "the mode twice",
+            {MODE, L"--client", FOLDER, L"--library", library, L"--build", L"1", MODE},
+            false,
+        },
+        {
+            "a build without a value",
+            {MODE, L"--client", FOLDER, L"--library", library, L"--build"},
+            false,
+        },
+    };
+    static const struct {
+        const wchar_t *text;
+        uint64_t number;
+    } builds[] = {
+        {L"1", 1U},
+        {L"18446744073709551615", UINT64_MAX},
+        // These are none.
+        {L"18446744073709551616", 0U},
+        {L"0", 0U},
+        {L"01", 0U},
+        {L"-1", 0U},
+        {L"1 ", 0U},
+        {L"1a", 0U},
+        {L"", 0U},
+    };
+    const unsigned before = run->failures;
+    struct dock_try_arguments arguments;
+    wchar_t *argv[ARGUMENTS_MAX + 1];
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        const int argc = fill(argv, cases[index].arguments);
+        (void)pp_test_check(run, dock_try_read(argc, argv, &arguments) == cases[index].accepted,
+                            cases[index].what);
+        if (cases[index].accepted) {
+            (void)pp_test_check(run, arguments.second_round, "the mode is the second round");
+        }
+    }
+    for (size_t index = 0; index < sizeof builds / sizeof builds[0]; index++) {
+        const wchar_t *const texts[ARGUMENTS_MAX] = {
+            MODE, L"--client", FOLDER, L"--library", library, L"--build", builds[index].text,
+        };
+        const int argc = fill(argv, texts);
+        const bool accepted = dock_try_read(argc, argv, &arguments);
+        const bool is_number = builds[index].number != 0U;
+        (void)pp_test_check(run, accepted == is_number, "a build's number");
+        if (accepted) {
+            (void)pp_test_check(run, arguments.build == builds[index].number,
+                                "the build is what was given");
+        }
+    }
+    pp_test_line(run, "dockhost_unit: arguments of the second round: %s",
+                 pp_test_verdict(run->failures == before));
+}
+
 static void check_limits(struct pp_test_run *run) {
     const struct dock_limits *limits = &dock_product_limits;
     pp_test_line(run,
                  "dockhost_unit: limits in seconds: library %lu, sign-in %lu, license %lu, "
-                 "prepare %lu, launch %lu, sign-off %lu, first round %lu, "
-                 "wait %lu",
+                 "prepare %lu, launch %lu, sign-off %lu, a call of a round %lu, "
+                 "second round %lu, wait %lu",
                  limits->library / 1000U, limits->sign_in / 1000U, limits->license / 1000U,
                  limits->prepare / 1000U, limits->launch / 1000U, limits->sign_off / 1000U,
-                 limits->try_round / 1000U, limits->try_wait / 1000U);
+                 limits->try_round / 1000U, limits->second_round / 1000U, limits->try_wait / 1000U);
 }
 
 // Whether a file can be opened with an access right, by somebody who shares everything.
@@ -456,6 +542,7 @@ int main(void) {
     check_sha256(&run);
     check_arguments(&run);
     check_try_arguments(&run);
+    check_second_round_arguments(&run);
     check_limits(&run);
     check_product_table(&run);
     check_token_port(&run);

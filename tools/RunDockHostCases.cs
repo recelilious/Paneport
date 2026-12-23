@@ -7,7 +7,8 @@
 // codes as the harness of tests/runtime does. It adds what the harness cannot say: that no output
 // holds the name or the token of the tests, that the program that ships writes nothing to either stream, how a
 // run ends when the client's library faults, what overwrites the token then, and that every line of
-// the report of --try has the form of docs/design/dock-host.md section 7.5. src/guest/dockhost/README.md describes it.
+// the reports of --try and --second-round has the form of docs/design/dock-host.md sections 7.5 and 7.6.
+// src/guest/dockhost/README.md describes it.
 //
 //   dotnet run tools/RunDockHostCases.cs                    every case
 //   dotnet run tools/RunDockHostCases.cs -- <case> ...      the cases with these names
@@ -59,15 +60,20 @@ if (secrets.Length != 2)
     return 2;
 }
 
-// The grammar of the report of --try, from the one place that also the app's side is built from.
-var form = Regex.Match(File.ReadAllText("docs/design/dock-host.md"), @"^\^dock-try: .*\$(?=\r?$)", RegexOptions.Multiline).Value;
-if (form.Length == 0)
+// The two grammars of the reports, from the one place that also the app's side is built from.
+Dictionary<string, Form> forms = [];
+foreach (Match match in Regex.Matches(File.ReadAllText("docs/design/dock-host.md"), @"^\^dock-try: \((version [0-9]+)\|.*\$(?=\r?$)", RegexOptions.Multiline))
 {
-    Console.Error.WriteLine("dock-host.md section 7.5 holds no expression for the report's lines.");
-    return 2;
+    var isFirst = match.Groups[1].Value == "version 1";
+    forms.Add(match.Groups[1].Value, new(new Regex(match.Value[..^1] + @"\z", RegexOptions.CultureInvariant),
+        isFirst ? factsOfFirstRound() : factsOfSecondRound(), isFirst ? 160 : 240));
 }
 
-var grammar = new Regex(form[..^1] + @"\z", RegexOptions.CultureInvariant);
+if (!forms.Keys.Order(StringComparer.Ordinal).SequenceEqual(["version 1", "version 2"], StringComparer.Ordinal))
+{
+    Console.Error.WriteLine("dock-host.md sections 7.5 and 7.6 do not hold one expression each for the lines of a report.");
+    return 2;
+}
 
 var failures = 0;
 var ran = 0;
@@ -179,6 +185,14 @@ if (ran > 1)
     playNatively("a fault in the last call of --try keeps the lines before it", "close_faults", Fault,
         ["dock-try: step close", "dock-try: guard passed", "stub: close, on the object: pass, with zeros: pass",
             "test: the token is there when a fault arrives: fail", overwritten[1]], "--try", "--library", "stub");
+    // No code of ours runs after a fault, so what was called last is the last line of the report.
+    string[] second = ["--second-round", "--library", "stub", "--build", "1700000001"];
+    playNatively("a fault in a call of the second round keeps the lines before it", "u22_faults", Fault,
+        ["dock-try: call u22", "stub: u22, on the object: pass, with zeros: pass",
+            "test: the token is there when a fault arrives: fail", overwritten[1]], second);
+    playNatively("a fault in X2 of the second round", "x2_faults", Fault,
+        ["dock-try: call x2", "stub: x2, on the object: pass, with zeros: pass",
+            "test: the token is there when a fault arrives: fail", overwritten[1]], second);
     // The harness always reads, so only here does nobody. The limit is 4 s and the end may take 3 s more.
     playUnread("a library that hangs in a write that nobody reads", "output_filled");
     playUnread("a report that hangs in a line that nobody reads", "output_filled_aside");
@@ -238,7 +252,7 @@ void report(string name, Result run, List<string> problems)
     {
         problems.Add("an output holds the name or the token");
     }
-    problems.AddRange(problemsOfReport(linesOf(run.Output)));
+    problems.AddRange(problemsOfReport(linesOf(run.Output), run.Arguments));
     if (problems.Count == 0)
     {
         Console.WriteLine($"PASS {name} (code {run.ExitCode}, {run.Milliseconds} ms)");
@@ -275,17 +289,31 @@ static bool matches(string line, string expected) => expected.StartsWith("~ ", S
     ? Regex.IsMatch(line, $"^(?:{expected[2..]})\\z", RegexOptions.CultureInvariant)
     : "= " + line == expected;
 
-// Checks the lines of --try against the grammar of docs/design/dock-host.md section 7.5: the form of each,
-// the limits, every fact once and in front of the exit code, which comes last.
-List<string> problemsOfReport(string[] output)
+static string[] factsOfFirstRound() =>
+[
+    "library-size", "library-sha256", "export-x1", "export-x2", "export-x3", "object", "failure-code", "guard", "close-byte",
+    "time-library", "time-exports", "time-object", "time-close", "time-wait", "threads-before", "threads-after", "modules",
+];
+
+static string[] factsOfSecondRound() =>
+[
+    "library-size", "library-sha256", "export-x1", "export-x2", "export-x3", "object", "failure-code",
+    "guard-x1", "guard-c3", "guard-c4", "guard-c5", "guard-c6", "guard-c7",
+    "answer-c2", "answer-c10", "answer-c11", "answer-c1-open", "answer-c3", "answer-c4", "answer-c5", "answer-c6", "answer-c7",
+    "answer-x2", "answer-b1", "answer-sizes", "answer-h4", "answer-h5", "answer-u3", "answer-u4", "answer-u15", "answer-u16",
+    "answer-u20", "answer-u22", "answer-a2", "answer-a3", "answer-c13", "answer-c1-closed",
+    "value-h5", "value-u4", "value-u5", "value-u16", "value-a2", "length-a3",
+    "events", "events-known", "events-own-user", "events-e1", "events-e2", "events-e3", "size-event", "ended-at", "shutdown",
+    "time-library", "time-exports", "time-object", "time-session", "time-interfaces", "time-events", "time-answers", "time-shutdown",
+    "threads-before", "threads-after", "modules",
+];
+
+// Checks the lines of a report against its grammar in docs/design/dock-host.md section 7.5 or 7.6: the form
+// of each, the limits, every fact once and in front of the exit code, which comes last. The first line has
+// to name the version of the mode.
+List<string> problemsOfReport(string[] output, string[] arguments)
 {
     const string Mark = "dock-try: ";
-    string[] facts =
-    [
-        "library-size", "library-sha256", "export-x1", "export-x2", "export-x3", "object", "failure-code", "guard", "close-byte",
-        "time-library", "time-exports", "time-object", "time-close", "time-wait", "threads-before", "threads-after", "modules",
-    ];
-
     var problems = new List<string>();
     string[] lines = [.. output.Where(line => line.StartsWith(Mark, StringComparison.Ordinal))];
     if (lines.Length == 0)
@@ -293,15 +321,17 @@ List<string> problemsOfReport(string[] output)
         return problems;
     }
 
-    problems.AddRange(lines.Where(line => !grammar.IsMatch(line)).Select(line => $"no form for \"{line}\""));
-    if (lines[0] != Mark + "version 1" || lines.Length > 160 || lines.Any(line => line.Length + 1 > 128))
+    var version = arguments.Contains("--second-round") && !arguments.Contains("--try") ? "version 2" : "version 1";
+    var form = forms[version];
+    problems.AddRange(lines.Where(line => !form.Grammar.IsMatch(line)).Select(line => $"no form for \"{line}\""));
+    if (lines[0] != Mark + version || lines.Length > form.MaxLines || lines.Any(line => line.Length + 1 > 128))
     {
         problems.Add("the report's first line or its limits");
     }
 
     // A run that the library ended has no exit code and only the facts of before.
     var ended = lines[^1].StartsWith(Mark + "exit ", StringComparison.Ordinal);
-    foreach (var fact in facts)
+    foreach (var fact in form.Facts)
     {
         var count = lines.Count(line => line.StartsWith($"{Mark}{fact} ", StringComparison.Ordinal));
         if (count > 1 || (ended && count == 0))
@@ -358,7 +388,7 @@ Result runProgram(string program, string[] arguments, Dictionary<string, string>
         }
         process.WaitForExit();
         output ??= process.StandardOutput.ReadToEndAsync();
-        return new Result(process.ExitCode, output.Result, errors.Result, !ended, watch.ElapsedMilliseconds);
+        return new Result(arguments, process.ExitCode, output.Result, errors.Result, !ended, watch.ElapsedMilliseconds);
     }
     finally
     {
@@ -366,4 +396,6 @@ Result runProgram(string program, string[] arguments, Dictionary<string, string>
     }
 }
 
-internal sealed record Result(int ExitCode, string Output, string Errors, bool TimedOut, long Milliseconds);
+internal sealed record Form(Regex Grammar, string[] Facts, int MaxLines);
+
+internal sealed record Result(string[] Arguments, int ExitCode, string Output, string Errors, bool TimedOut, long Milliseconds);

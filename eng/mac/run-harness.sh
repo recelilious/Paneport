@@ -623,6 +623,10 @@ cp -Rc "$wine_install" "$wine" 2>/dev/null || cp -R "$wine_install" "$wine"
 cp "$fex_install/libarm64ecfex.dll" "$wine/lib/wine/aarch64-windows/libarm64ecfex.dll"
 cp -f "$dxmt_install"/aarch64-windows/*.dll "$wine/lib/wine/aarch64-windows/"
 cp -f "$dxmt_install"/aarch64-unix/winemetal.so "$wine/lib/wine/aarch64-unix/"
+# The template's marker names the sources of its files as the app's wine/ holds them, the fonts beside
+# the folder of the modules (docs/design/fonts.md section 4), so this runtime holds them there too.
+cp -Rc "$wine/share/wine/fonts" "$wine/lib/wine/fonts" 2> /dev/null ||
+    cp -R "$wine/share/wine/fonts" "$wine/lib/wine/fonts"
 loader="$wine/bin/wine"
 server="$wine/bin/wineserver"
 say "$("$loader" --version), with libarm64ecfex.dll $(shasum -a 256 "$fex_install/libarm64ecfex.dll" | cut -c1-12)"
@@ -635,8 +639,8 @@ unset DISPLAY
 
 # --- The template prefix --------------------------------------------------------------------
 
-# Copies the shipped template, $shipped_template, to $2 and adds the PE modules that its marker
-# lists, from the folder $1.
+# Copies the shipped template, $shipped_template, to $2 and adds the PE modules and fonts that its
+# marker lists, from the folder $1.
 materialize_template() {
     local modules=$1 out=$2 count=0 tab destination source
     rm -rf "$out"
@@ -652,7 +656,7 @@ materialize_template() {
     done < <(grep -o '"path": "[^"]*", "from": "[^"]*"' "$shipped_template/paneport-template.json" |
         sed "s/^\"path\": \"\\(.*\\)\", \"from\": \"\\(.*\\)\"\$/\\1${tab}\\2/")
     [ "$count" -gt 0 ] || fail "the template's marker lists no file to materialize."
-    say "materialized $count files of the template from the modules of $modules"
+    say "materialized $count files of the template from $modules"
 }
 
 started=$(date +%s)
@@ -698,11 +702,21 @@ else
         /d libarm64ecfex.dll /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the emulator failed."
     WINEPREFIX="$template" "$loader" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ \
         /d null /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the display driver failed."
+    # The font of the text cases, where DirectWrite looks for it. Upstream's win32u would fill this
+    # list, and ours has no FreeType yet; eng/mac/make-template-prefix.sh does the same for the
+    # template that the app ships (docs/design/fonts.md section 4).
+    fonts_folder=$(find "$template/drive_c/windows" -maxdepth 1 -type d -iname fonts | head -n 1)
+    fonts_folder=${fonts_folder:-$template/drive_c/windows/Fonts}
+    mkdir -p "$fonts_folder"
+    cp "$wine_install/share/wine/fonts/tahoma.ttf" "$fonts_folder/tahoma.ttf"
+    WINEPREFIX="$template" "$loader" reg add 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts' \
+        /v 'Tahoma (TrueType)' /t REG_SZ /d tahoma.ttf /f >> "$logs/prefix.log" 2>&1 ||
+        fail "reg add for the font failed."
     WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
 fi
 if [ "$in_process" = true ]; then
-    # The shipped template does not hold the PE modules that the app holds in wine/aarch64-windows;
-    # its marker lists them in materialize, and the app's installer copies them into the prefix
+    # The shipped template does not hold the PE modules and fonts that the app holds in wine/; its
+    # marker lists them in materialize, and the app's installer copies them into the prefix
     # (runtime-ios.md section 7). The harness does the same once, into a copy of the template, from
     # the modules of the runtime that it runs, with a clone where the file system makes one, and
     # then clones that copy for each case, so that the cases run a prefix as the installer makes it.
@@ -764,6 +778,9 @@ fi
 # from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
 # d3d11_calls and d3d11_calls_d3d12_first (L8) ask for Direct3D 11 and 12 with the
 # Unix libraries of the phone (docs/design/graphics-dxmt.md section 4).
+#
+# text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
+# the fonts of the bundle (docs/design/fonts.md).
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
@@ -777,7 +794,8 @@ runs_from_app() {
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
             smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
             d3d11_calls | d3d11_calls_d3d12_first | \
-            modules_unity | modules_unreal | modules_launcher | modules_unix) return 0 ;;
+            modules_unity | modules_unreal | modules_launcher | modules_unix | \
+            text_directwrite) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -818,6 +836,7 @@ for name in "${names[@]}"; do
         fi
         eng/mac/package-wine-frameworks.sh --platform macos --unix "$runtime/app-unix" \
             ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --nls "$wine/share/wine/nls" \
+            --fonts "$wine/share/wine/fonts" \
             --identifier io.github.recelilious.paneport --out "$app" > "$logs/app-shape.log" 2>&1 ||
             { tail -n 30 "$logs/app-shape.log" >&2; fail "the app's shape of the runtime could not be made."; }
         tail -n 3 "$logs/app-shape.log"

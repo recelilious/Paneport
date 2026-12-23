@@ -17,10 +17,11 @@
 #   device test flavor.
 # - Frameworks/wine_<module>.framework for each module of eng/mac/ios-unix-libraries.txt, which
 #   are ntdll, wineserver, win32u, ws2_32, wineios, winecoreaudio, opengl32, crypt32, nsiproxy,
-#   secur32 and winemetal (S4.4.2, S5.1.1, S5.2.1, S6.2.1): the identifier derived from D3, arm64
-#   code for iOS with iOS 26.0 as the oldest version, the install name of the framework,
-#   dependencies only on frameworks of the bundle, the one run path @loader_path/.., and no link
-#   from the executable; and the PE modules and NLS files that a session starts from in wine/.
+#   secur32, dwrite and winemetal (S4.4.2, S5.1.1, S5.2.1, S6.2.1, and L8 for dwrite): the
+#   identifier derived from D3, arm64 code for iOS with iOS 26.0 as the oldest version, the install
+#   name of the framework, dependencies only on frameworks of the bundle, the one run path
+#   @loader_path/.., and no link from the executable; and the PE modules and NLS files that a
+#   session starts from in wine/.
 # - Signatures: every one ad hoc, with no team identifier, none merely the linker's, and each
 #   verifies; no provisioning profile in the bundle.
 # - Entitlements: exactly com.apple.developer.kernel.increased-memory-limit, set to the Boolean
@@ -172,14 +173,16 @@ for module in $wine_modules; do
         problem "the executable links wine_$module, which the app loads with dlopen."
     fi
 done
-# The PE modules and NLS files that the session starts from, and FEX's module among the PE ones.
+# The PE modules and NLS files that the session starts from, FEX's module among the PE ones, and the
+# fonts that the prefix gets from the bundle.
 for file in wine/aarch64-windows/ntdll.dll wine/aarch64-windows/kernel32.dll \
     wine/aarch64-windows/kernelbase.dll wine/aarch64-windows/win32u.dll \
     wine/aarch64-windows/ws2_32.dll wine/aarch64-windows/wineios.drv \
     wine/aarch64-windows/libarm64ecfex.dll \
     wine/aarch64-windows/d3d11.dll wine/aarch64-windows/dxgi.dll \
     wine/aarch64-windows/d3d10core.dll wine/aarch64-windows/winemetal.dll \
-    wine/nls/locale.nls wine/nls/l_intl.nls wine/nls/sortdefault.nls; do
+    wine/nls/locale.nls wine/nls/l_intl.nls wine/nls/sortdefault.nls \
+    wine/fonts/tahoma.ttf wine/fonts/tahomabd.ttf; do
     [ -f "$app/$file" ] || problem "the bundle has no $file."
 done
 echo "Wine runtime: $(find "$app/wine/aarch64-windows" -type f 2> /dev/null | wc -l | tr -d ' ') PE modules, $(find "$app/wine/nls" -type f 2> /dev/null | wc -l | tr -d ' ') NLS files."

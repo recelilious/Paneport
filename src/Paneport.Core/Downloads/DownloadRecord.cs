@@ -29,6 +29,9 @@ internal sealed class DownloadRecord
 
     public bool StartedByUser { get; set; }
 
+    // When the title was put into the queue. Null in a file of a version that did not write it.
+    public DateTimeOffset? StartedUtc { get; set; }
+
     // Smaller numbers come first in the queue.
     public long Order { get; set; }
 
@@ -57,6 +60,7 @@ internal sealed class DownloadRecord
         Depots = [.. Depots.Select(static depot => new DownloadDepot { AppId = depot.AppId, DepotId = depot.DepotId, ManifestId = depot.ManifestId, Size = depot.Size })],
         Kind = Kind,
         StartedByUser = StartedByUser,
+        StartedUtc = StartedUtc,
         Order = Order,
         State = State,
         Reason = Reason,

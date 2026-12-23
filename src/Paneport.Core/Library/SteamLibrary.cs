@@ -79,7 +79,7 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
             CommitHook = options.CommitHook,
             AbandonToken = _abandon.Token,
         });
-        _builder = new LibraryStateBuilder(_owned, _installed);
+        _builder = new LibraryStateBuilder(_owned, _installed, _queue.LastDownloadOf);
         _throttle = new ProgressThrottle(options.Time, s_progressInterval, PublishProgress);
         _background = new BackgroundContinuation(options.Background, _queue, options.Time, options.Log, PublishFull);
         _sync = new LibrarySync(

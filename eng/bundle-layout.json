@@ -54,6 +54,11 @@
       "note": "The Unix side of Wine's secur32, which has Schannel's TLS (L8, docs/design/tls.md section 3)."
     },
     {
+      "name": "wine_dwrite.framework",
+      "required": true,
+      "note": "The Unix side of Wine's DirectWrite, with FreeType linked in (docs/design/fonts.md)."
+    },
+    {
       "name": "wine_winemetal.framework",
       "required": true,
       "note": "The Unix side of DXMT (docs/design/graphics-dxmt.md)."
@@ -109,7 +114,9 @@
     "compat/ios-builds.json",
     "wine/nls/locale.nls",
     "wine/nls/l_intl.nls",
-    "wine/nls/sortdefault.nls"
+    "wine/nls/sortdefault.nls",
+    "wine/fonts/tahoma.ttf",
+    "wine/fonts/tahomabd.ttf"
   ],
   "testPrograms": {
     "folder": "test-programs",

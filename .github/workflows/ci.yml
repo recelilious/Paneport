@@ -658,7 +658,8 @@ jobs:
       # from it. The pool's execute view is not writable and nothing else is executable, so a
       # write of the translator that misses the alias faults here. The cases pool_refusal and
       # pool_evict run in this mode only (docs/design/runtime-ios.md section 4), and so do
-      # tier_on and tier_refused, whose large commits go to the memory tier (memory.md section 9).
+      # tier_on and tier_refused, whose large commits go to the memory tier (memory.md section 9),
+      # and compile_threads and compile_l2, whose code buffers fill many times.
       - name: Run the harness's cases with the JIT code pool (eng/mac/run-harness.sh --mode pool)
         id: pool
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
@@ -672,15 +673,16 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/pool
           fi
 
-      # S4.4.5: console and threads pass in pool mode with the small address map, in which the
+      # S4.4.5 and L6: three cases pass in pool mode with the small address map, in which the
       # harness's child leaves nothing free from 512 GiB up and tells the session that its
       # addresses end there, which leaves about as many free addresses as the map of an iOS app
       # that ends at 63 GiB. The Wine fork then reserves a bounded
       # window of addresses, not every free range (docs/design/runtime-ios.md section 6).
-      - name: Run console and threads with the small address map (eng/mac/run-harness.sh --mode pool --address-map small)
+      # compile_threads holds 80 idle threads, whose addresses for FEX must fit into what is left.
+      - name: Run console, threads and compile_threads with the small address map (eng/mac/run-harness.sh --mode pool --address-map small)
         id: small-map
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
-        run: eng/mac/run-harness.sh --mode pool --address-map small --no-build --template build/prefix-template console threads
+        run: eng/mac/run-harness.sh --mode pool --address-map small --no-build --template build/prefix-template console threads compile_threads
 
       - name: Keep the logs of the cases with the small address map
         if: ${{ always() && steps.small-map.outcome != 'skipped' }}

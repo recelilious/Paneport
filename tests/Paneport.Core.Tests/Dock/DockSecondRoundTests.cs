@@ -214,6 +214,27 @@ public sealed class DockSecondRoundTests : IDisposable
         AssertNotOffered(First);
     }
 
+    // The code and a whole report are not enough: what the round looked for has to be in it.
+    [Theory]
+    [InlineData("library-size 1234", "library-size unknown")]
+    [InlineData("export-x2 found", "export-x2 unknown")]
+    [InlineData("export-x3 found", "export-x3 missing")]
+    [InlineData("object given", "object unknown")]
+    [InlineData("failure-code 0", "failure-code unknown")]
+    [InlineData("guard passed", "guard unknown")]
+    [InlineData("guard passed", "guard entry-3")]
+    [InlineData("close-byte 1", "close-byte unknown")]
+    [InlineData("threads-after 4", "threads-after unknown", true)]
+    public async Task AFirstRoundWithAnUnknownFactDoesNotCount(string line, string other, bool counts = false)
+    {
+        _phone.Session.DuringLaunch = () => _phone.End(
+            81, DockRoundWorkspace.FirstRoundReport.Select(own => own == "dock-try: " + line ? "dock-try: " + other : own));
+
+        await FinishAsync(Try.StartAsync);
+
+        Assert.Equal(counts, Try.IsSecondRoundOffered);
+    }
+
     // A later first round that does not pass takes the pass back.
     [Fact]
     public async Task AFirstRoundThatRunsAgainHasToPassAgain()
@@ -621,8 +642,8 @@ public sealed class DockSecondRoundTests : IDisposable
             Try.Stop();
             await FinishAsync(() => run);
             Assert.StartsWith(
-                "The round was stopped. The report has no last line. The last step was answers, and the last call was U20.", Try.Status, StringComparison.Ordinal);
-            Assert.Contains("Last call: U20 (the report has no last line, so this call did not come back)\n", Try.Record, StringComparison.Ordinal);
+                "The round was stopped. The report has no last line. The last step was answers, and the last call was U20, which may not have come back.", Try.Status, StringComparison.Ordinal);
+            Assert.Contains("Last call: U20 (it may not have come back)\n", Try.Record, StringComparison.Ordinal);
         }
 
         AssertNothingIsLeft();
@@ -691,6 +712,84 @@ public sealed class DockSecondRoundTests : IDisposable
         Assert.Empty(_phone.Launch().PackagesText);
     }
 
+    // Nothing may wait between the last check and the start, so the registry is read before it. Here the value
+    // comes with the check's own read, which is the second one of the round.
+    [Fact]
+    public async Task TheRegistryIsReadBeforeTheLastCheck()
+    {
+        await _phone.PassFirstRoundAsync(Token);
+        var reads = 0;
+        _phone.Items.OnRead = () =>
+        {
+            if (++reads == 2)
+            {
+                File.WriteAllText(
+                    Path.Combine(_phone.Prefix, "system.reg"),
+                    "WINE REGISTRY Version 2\n\n[Software\\\\Wow6432Node\\\\Valve\\\\Steam] 1\n\"SteamPID\"=dword:20\n");
+            }
+        };
+        _phone.Session.DuringLaunch = () => _phone.End(81, Report("dockhost_second_round"));
+
+        await FinishAsync(Try.StartSecondRoundAsync);
+
+        Assert.Contains("absent before the session, present after it.", Try.Record, StringComparison.Ordinal);
+    }
+
+    // What the page "Prefix files" masks, these lists mask too: the device's name and the redactor's values.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheNamesThatOnlyTheAppKnowsAreMaskedInBothRounds(bool second)
+    {
+        if (second)
+        {
+            await _phone.PassFirstRoundAsync(Token);
+        }
+
+        var folder = second ? _phone.ClientFolder : Path.Combine(_phone.PrefixesRoot, DockTry.PrefixName, "drive_c", "Program Files (x86)", "Steam");
+        _phone.Session.DuringLaunch = () =>
+        {
+            File.WriteAllText(Path.Combine(folder, "log-nimbus-seven.txt"), "x");
+            File.WriteAllText(Path.Combine(folder, "a nimbus.bundle b.txt"), "x");
+            _phone.End(81, second ? Report("dockhost_second_round") : DockRoundWorkspace.FirstRoundReport);
+        };
+
+        await FinishAsync(second ? Try.StartSecondRoundAsync : Try.StartAsync);
+
+        Assert.DoesNotContain("nimbus", Try.Record, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("before the cleanup:\n- ", Try.Record, StringComparison.Ordinal);
+    }
+
+    // The program takes a number above 0 of at most 64 bits alone, so any other version is refused before round 1.
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("1700000000", true)]
+    [InlineData("18446744073709551615", true)]
+    [InlineData("18446744073709551616", false)]
+    [InlineData("0", false)]
+    [InlineData("01700000000", false)]
+    [InlineData("1700000000a", false)]
+    [InlineData("1.7", false)]
+    [InlineData("-1", false)]
+    [InlineData(" 1", false)]
+    [InlineData("", false)]
+    public void ACandidateNeedsAVersionThatTheProgramTakes(string version, bool taken)
+    {
+        var server = new Uri("https://updates.example.com/");
+        ClientPackagePin[] packages = [new("one.zip", 1, new string('a', 64))];
+
+        if (taken)
+        {
+            Assert.Equal(version, DockTryBuild.Candidate(server, version, packages)!.Build.Id);
+        }
+        else
+        {
+            Assert.Throws<ArgumentException>(() => DockTryBuild.Candidate(server, version, packages));
+        }
+
+        Assert.Null(DockTryBuild.Candidate(server, string.Empty, []));
+    }
+
     [Fact]
     public async Task ACrashNamesTheCallThatDidNotComeBack()
     {
@@ -700,7 +799,7 @@ public sealed class DockSecondRoundTests : IDisposable
         await FinishAsync(Try.StartSecondRoundAsync);
 
         Assert.StartsWith(
-            "The program stopped unexpectedly (exit code 0xC0000005). The report has no last line. The last step was answers, and the last call was U3.",
+            "The program stopped unexpectedly (exit code 0xC0000005). The report has no last line. The last step was answers, and the last call was U3, which may not have come back.",
             Try.Status,
             StringComparison.Ordinal);
         AssertNothingIsLeft();

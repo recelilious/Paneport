@@ -8,6 +8,7 @@ using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
+using Paneport.Core.Prefixes;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.ViewModels;
@@ -220,6 +221,12 @@ public sealed partial class DockTry : ObservableObject
             return DockTryTexts.FilesDiffer;
         }
 
+        if (record.Round == DockTryRound.Second)
+        {
+            // Before the check, because it reads a file on a worker thread.
+            record.SteamPidBefore = await Task.Run(() => DockRegistryLook.HoldsSteamPid(prefixFolder), CancellationToken.None);
+        }
+
         // Again right before the session: nothing between this check and its start waits for anything.
         return await BlockedAsync(record, cancellationToken) ?? await RunSessionAsync(client, prefixFolder, record, cancellationToken);
     }
@@ -253,10 +260,6 @@ public sealed partial class DockTry : ObservableObject
     {
         var config = Configure(client, record.Round);
         Directory.CreateDirectory(config.ShaderCacheFolder);
-        if (record.Round == DockTryRound.Second)
-        {
-            record.SteamPidBefore = await Task.Run(() => DockRegistryLook.HoldsSteamPid(prefixFolder), CancellationToken.None);
-        }
 
         // Whatever a launch may have left there, this session gets no token.
         _parts.Tokens.Clear();
@@ -432,7 +435,9 @@ public sealed partial class DockTry : ObservableObject
 
         try
         {
-            record.Leftovers = await Task.Run(() => DockTryLeftovers.Find(Path.Combine(prefixFolder, ClientInstaller.DefaultClientFolder), client.Files));
+            var known = new PrefixKnownNames(await _parts.SignIns.ReadAccountNameAsync(CancellationToken.None), _parts.DeviceNames);
+            record.Leftovers = await Task.Run(() => DockTryLeftovers.Find(
+                Path.Combine(prefixFolder, ClientInstaller.DefaultClientFolder), client.Files, _parts.Redactor, known));
         }
         catch (Exception exception)
         {

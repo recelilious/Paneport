@@ -72,7 +72,9 @@ internal sealed class DockSecondRoundReport : DockReport
     // Why the report is not valid, for a sentence that begins with "because".
     public string Fault { get; init; } = string.Empty;
 
-    public string? LastCall => Calls.Count == 0 ? null : NameOf(Calls[^1]);
+    // The program names X2 and X3 once in each round of the loop and calls them often, so there the last name
+    // does not say which of the two was called last.
+    public string? LastCall => Calls.Count == 0 ? null : Calls[^1] is "x2" or "x3" ? "X2 or X3" : NameOf(Calls[^1]);
 
     public static bool IsVerdictOf(string fact, string value) => value == Unknown || s_verdicts[fact].Contains(value);
 

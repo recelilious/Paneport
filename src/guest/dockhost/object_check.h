@@ -21,7 +21,7 @@ enum dock_object_verdict {
     DOCK_OBJECT_UNREADABLE,
     // They are no address of a table inside the library.
     DOCK_OBJECT_TABLE,
-    // An entry of the table is no address inside the library.
+    // An entry of the table is no address in a section of the library that holds code.
     DOCK_OBJECT_ENTRY,
 };
 

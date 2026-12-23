@@ -11,12 +11,18 @@ internal abstract class DockReport
 {
     public required DockTryReportState State { get; init; }
 
-    // How many lines had a form of the report, how many others the program wrote, and how many the host dropped.
+    // How many lines had a form of the report.
     public required int Lines { get; init; }
 
-    public required ulong OtherLines { get; init; }
+    public required DockReportCounts Counts { get; init; }
 
-    public required ulong LostLines { get; init; }
+    public ulong OtherLines => Counts.Others;
+
+    public ulong LostLines => Counts.Lost;
+
+    // Whether a line of the report is damaged or can be lost, so that the last step and the last call that it
+    // names need not be the last ones.
+    public bool IsUncertain => Counts.Damaged > 0 || Counts.Lost > 0;
 
     public IReadOnlyDictionary<string, string> Facts { get; init; } = new Dictionary<string, string>();
 
@@ -57,6 +63,11 @@ internal abstract class DockReport
         }
 
         yield return Text($"Other lines that the program wrote: {OtherLines} (counted only, kept nowhere)");
+        if (State == DockTryReportState.Valid && Counts.Damaged > 0)
+        {
+            yield return Text($"Damaged lines of the report among them: {Counts.Damaged}. A step, a call or a fact can be lost there.");
+        }
+
         if (LostLines > 0)
         {
             yield return Text($"Lines that the host dropped: {LostLines}. A line of the report can be among them.");

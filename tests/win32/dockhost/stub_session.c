@@ -381,9 +381,9 @@ static uint64_t h4(const void *self, uint64_t first, uint64_t second, uint64_t t
     return number_of(plays("h4_spelled") ? own_folder_spelled() : own_folder(""));
 }
 
-// Memory whose address fits into 32 bits.
+// Memory whose address fits into 32 bits and is below every number of a build.
 static uint64_t low_address(void) {
-    for (uintptr_t place = 0x10000000U; place < 0x7FFF0000U; place += 0x1000000U) {
+    for (uintptr_t place = 0x10000000U; place < 0x3B000000U; place += 0x1000000U) {
         // NOLINTNEXTLINE(performance-no-int-to-ptr)
         void *wanted = (void *)place;
         const void *memory = VirtualAlloc(wanted, 1U, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -399,6 +399,9 @@ static uint64_t h5(const void *self, uint64_t first, uint64_t second, uint64_t t
     enter("h5", self == &utilities, first | second | third);
     if (plays("h5_other")) {
         return 12U;
+    }
+    if (plays("h5_other_build")) {
+        return BUILD_NUMBER + 1U;
     }
     if (plays("h5_wide")) {
         // The right number in its lower half.
@@ -527,7 +530,8 @@ static void make(struct object *object, unsigned last) {
 }
 
 // The scenarios <id>_table, where the table lies on the heap, and <id>_entry, where the last entry
-// that a caller needs lies outside this library.
+// that a caller needs lies outside this library, or, in <id>_short, in its data, as behind a table
+// that is one entry shorter.
 static void spoil(const char *id, struct object *object, unsigned last) {
     if (plays_of(id, "_table")) {
         uintptr_t *copy = malloc(sizeof object->entries);
@@ -538,6 +542,9 @@ static void spoil(const char *id, struct object *object, unsigned last) {
     }
     if (plays_of(id, "_entry")) {
         object->entries[last] = (uintptr_t)GetTickCount64;
+    }
+    if (plays_of(id, "_short")) {
+        object->entries[last] = (uintptr_t)object;
     }
 }
 

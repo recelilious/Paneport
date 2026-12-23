@@ -379,6 +379,12 @@ static void *make_object(const struct pp_stub_scenario *scenario) {
     } else if (pp_stub_scenario_is(scenario, "entry_last_elsewhere")) {
         table[PP_STUB_END_ENTRY] = start + headers->OptionalHeader.SizeOfImage;
     }
+    // This library's data in the middle of the table, and behind a table that is one entry shorter.
+    if (pp_stub_scenario_is(scenario, "entry_in_data")) {
+        table[PP_STUB_END_ENTRY / 2] = (uintptr_t)&object;
+    } else if (pp_stub_scenario_is(scenario, "table_short")) {
+        table[PP_STUB_END_ENTRY] = (uintptr_t)table;
+    }
     return (void *)&object;
 }
 

@@ -27,12 +27,11 @@ internal sealed partial class DockTryReportReader : DockReportReader
     private int _lines;
 
     /// <inheritdoc />
-    public override DockTryReport Read() => Finish((others, lost) => new DockTryReport
+    public override DockTryReport Read() => Finish(counts => new DockTryReport
     {
         State = _isBroken ? DockTryReportState.NotValid : _lines == 0 ? DockTryReportState.None : DockTryReportState.Valid,
         Lines = _lines,
-        OtherLines = others,
-        LostLines = lost,
+        Counts = counts,
         Facts = new Dictionary<string, string>(_facts, StringComparer.Ordinal),
         Steps = [.. _steps],
         Modules = [.. _modules],

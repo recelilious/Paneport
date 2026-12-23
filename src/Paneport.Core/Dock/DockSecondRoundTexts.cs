@@ -22,6 +22,8 @@ internal static class DockSecondRoundTexts
 
     private static readonly string[] s_exports = ["x1", "x2", "x3"];
 
+    private const string Uncertain = " A line of the report was damaged or lost, so the last step and the last call are uncertain.";
+
     // What the exit code of the process says alone, without the report.
     public static string DescribeExit(long code) => code switch
     {
@@ -45,6 +47,17 @@ internal static class DockSecondRoundTexts
             return $"No result: the report of the program is not valid, because {report.Fault}. {end}";
         }
 
+        var said = ConcludeValid(report, process, end);
+
+        // A whole round names no last step.
+        return report.IsUncertain && !IsWhole(report, process) ? said + Uncertain : said;
+    }
+
+    private static bool IsWhole(DockSecondRoundReport report, long? process) =>
+        report.ExitCode == DockTryTexts.Done && process == DockTryTexts.Done && FindUnknown(report) is null;
+
+    private static string ConcludeValid(DockSecondRoundReport report, long? process, string end)
+    {
         if (report.ExitCode is not { } code)
         {
             return process is Answer || DockTryTexts.IsOwnExit(process)
@@ -63,7 +76,33 @@ internal static class DockSecondRoundTexts
             return Text($"No result: the report has its last line, but {missing.Count} of its {DockSecondRoundReport.FactNames.Count} facts are missing ({missing[0]} is the first). {end}");
         }
 
-        return AgreesWithItself(report, code) ? Describe(report, code) : $"No result: the report contradicts itself about what ended the round. {end}";
+        if (!AgreesWithItself(report, code))
+        {
+            return $"No result: the report contradicts itself about what ended the round. {end}";
+        }
+
+        return code == DockTryTexts.Done && FindUnknown(report) is { } unknown
+            ? $"No result: the report has the code of a whole round, but one of its facts is not what a whole round finds ({unknown} is {report.Fact(unknown)}). {end}"
+            : Describe(report, code);
+    }
+
+    // The first fact that a whole round has to know and this report does not. A3 is not called without a folder.
+    private static string? FindUnknown(DockSecondRoundReport report)
+    {
+        foreach (var (name, needed) in s_exports.Select(id => ("export-" + id, "found"))
+            .Append(("object", "given"))
+            .Concat(DockSecondRoundReport.Guards.Select(id => ("guard-" + id, "passed"))))
+        {
+            if (report.Fact(name) != needed)
+            {
+                return name;
+            }
+        }
+
+        return DockSecondRoundReport.Answers
+            .Where(answer => answer.Id != "a3" || report.Fact("value-a2") != "0")
+            .Select(answer => "answer-" + answer.Id)
+            .FirstOrDefault(name => report.Fact(name) == DockSecondRoundReport.Unknown);
     }
 
     // Where the round ended, for a line of the record.
@@ -84,11 +123,17 @@ internal static class DockSecondRoundTexts
             yield break;
         }
 
-        yield return $"Where the round ended: {DescribeEnd(report)}";
-        yield return $"Last call: {report.LastCall ?? "none"}{(report.ExitCode is null ? " (the report has no last line, so this call did not come back)" : string.Empty)}";
+        var uncertain = report.IsUncertain ? " (uncertain, because a line of the report was damaged or lost)" : string.Empty;
+        yield return $"Where the round ended: {DescribeEnd(report)}{uncertain}";
+        yield return $"Last call: {report.LastCall ?? "none"}{(report.LastCall is not null && EndedInACall(report) ? " (it may not have come back)" : string.Empty)}{uncertain}";
         yield return $"Connected to Steam, as the client says (value-u5): {Known(report, "value-u5")}. "
             + $"Events: connected (events-e1) {Known(report, "events-e1")}, connecting failed (events-e2) {Known(report, "events-e2")}, connection ended (events-e3) {Known(report, "events-e3")}.";
     }
+
+    // Whether nothing says that the last call came back: no last line, a time limit, or a shutdown without an end.
+    private static bool EndedInACall(DockSecondRoundReport report) =>
+        report.ExitCode is null or DockTryTexts.Timeout
+        || (report.Fact("shutdown") == DockSecondRoundReport.Unknown && report.Steps.Contains(DockSecondRoundReport.StepNames[^1]));
 
     private static string Known(DockSecondRoundReport report, string name) =>
         report.Fact(name) is var value && value == DockSecondRoundReport.Unknown ? "not known" : value;
@@ -127,9 +172,9 @@ internal static class DockSecondRoundTexts
         }
 
         var missing = s_exports.Where(id => report.Fact("export-" + id) == "missing").Select(DockSecondRoundReport.NameOf).ToList();
-        return missing.Count > 0 ? $"The library does not export {string.Join(" and ", missing)}."
-            : report.Fact("object") == "none" ? $"The library gave no client object (failure code {report.Fact("failure-code")})."
-            : DescribeExit(Interface);
+        return missing.Count > 0
+            ? $"The library does not export {string.Join(" and ", missing)}."
+            : $"The library gave no client object (failure code {report.Fact("failure-code")}).";
     }
 
     private static string DescribeShutdown(DockSecondRoundReport report) => report.Fact("shutdown") switch
@@ -142,7 +187,7 @@ internal static class DockSecondRoundTexts
     };
 
     private static string LastOf(DockSecondRoundReport report) => report.LastCall is { } call
-        ? $"The last step was {report.LastStep(withShutdown: true)}, and the last call was {call}."
+        ? $"The last step was {report.LastStep(withShutdown: true)}, and the last call was {call}, which may not have come back."
         : $"The last step was {report.LastStep(withShutdown: true)}, and no call was made.";
 
     // What the design says of ended-at: "none" with the code of a whole round alone, an answer that is not
@@ -167,7 +212,8 @@ internal static class DockSecondRoundTexts
         return at switch
         {
             "none" => code == DockTryTexts.Done && bad.Count == 0 && report.Fact("shutdown") == "whole",
-            DockSecondRoundReport.Unknown => code is not (DockTryTexts.Done or Answer) && bad.Count == 0,
+            DockSecondRoundReport.Unknown => code is not (DockTryTexts.Done or Answer) && bad.Count == 0
+                && (code != Interface || report.Fact("object") == "none" || s_exports.Any(id => report.Fact("export-" + id) == "missing")),
             _ => code == (isGuard ? Interface : Answer) && bad.Contains(at) && bad.All(name => name == at || s_shutdownAnswers.Contains(name)),
         };
     }

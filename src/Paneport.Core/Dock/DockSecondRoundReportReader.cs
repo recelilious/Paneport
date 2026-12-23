@@ -27,13 +27,12 @@ internal sealed partial class DockSecondRoundReportReader : DockReportReader
     private int _lines;
 
     /// <inheritdoc />
-    public override DockSecondRoundReport Read() => Finish((others, lost) => new DockSecondRoundReport
+    public override DockSecondRoundReport Read() => Finish(counts => new DockSecondRoundReport
     {
         State = _fault is not null ? DockTryReportState.NotValid : _lines == 0 ? DockTryReportState.None : DockTryReportState.Valid,
         Fault = _fault ?? string.Empty,
         Lines = _lines,
-        OtherLines = others,
-        LostLines = lost,
+        Counts = counts,
         Facts = new Dictionary<string, string>(_facts, StringComparer.Ordinal),
         Steps = [.. _steps],
         Calls = [.. _calls],
@@ -174,7 +173,7 @@ internal sealed partial class DockSecondRoundReportReader : DockReportReader
         + @"|(?<name>failure-code) (?<value>[0-9]{1,10}|unknown)"
         + @"|(?<name>guard-(?:x1|c[3-7])) (?<value>passed|object|table|entry-[0-9]{1,3}|unknown)"
         + @"|(?<name>answer-(?:c2|c10|c11|c1-open|c[3-7]|x2|b1|sizes|h[45]|u3|u4|u15|u16|u20|u22|a[23]|c13|c1-closed)) (?<value>passed|refuted|expected|unexpected|open|unknown)"
-        + @"|(?<name>value-h5) (?<value>[0-9]{1,10}|other|unknown)"
+        + @"|(?<name>value-h5) (?<value>[0-9]{1,10}|other-build|other|unknown)"
         + @"|(?<name>value-(?:u4|u16|a2)) (?<value>[0-9]{1,3}|other|unknown)"
         + @"|(?<name>value-u5) (?<value>yes|no|unknown)"
         + @"|(?<name>length-a3) (?<value>text|text-and-zero|other|unknown)"

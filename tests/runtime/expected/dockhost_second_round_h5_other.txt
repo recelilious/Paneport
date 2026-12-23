@@ -97,7 +97,7 @@
 = dock-try: answer-h4 passed
 = dock-try: call h5
 = stub: h5, on the object: pass, with zeros: pass
-= dock-try: value-h5 12
+= dock-try: value-h5 other
 = dock-try: answer-h5 unexpected
 = dock-try: ended-at h5
 ~ dock-try: time-answers [0-9]+

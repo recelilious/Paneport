@@ -144,13 +144,15 @@ internal static partial class CompositionRoot
         // not come to its end is deleted now, whether or not somebody opens the page.
         var secondRound = new DockRoundPrefix(context.Prefixes, Path.Combine(context.CachesFolder, "shaders"), log);
         _ = secondRound.DeleteAsync();
-        var dockTry = new Lazy<DockTryViewModel>(() => new DockTryViewModel(ComposeDockTry(context, secondRound, dispatcher), log));
+        // The device's names are asked for here, on the main thread, as for the redactor. The names of files
+        // on this page and on the next one are masked with them.
+        string[] deviceNames = [UIDevice.CurrentDevice.Name, Environment.MachineName];
+        var dockTry = new Lazy<DockTryViewModel>(
+            () => new DockTryViewModel(ComposeDockTry(context, secondRound, dispatcher, redactor, deviceNames), log));
 
         // One page of the prefix's files for the life of the app: armed, it follows a session from behind
         // the game's screen. Its texts lie beside the diagnostics exports' folder, so that neither pushes
-        // the other's files out. The device's names are asked for here, on the main thread, as for the
-        // redactor.
-        string[] deviceNames = [UIDevice.CurrentDevice.Name, Environment.MachineName];
+        // the other's files out.
         var prefixFiles = new Lazy<PrefixFilesViewModel>(() => new PrefixFilesViewModel(
             services.Games?.Controller,
             new PrefixFileLister(TimeProvider.System),
@@ -246,7 +248,12 @@ internal static partial class CompositionRoot
 
     // The first try of Valve's client library (docs/design/dock-host.md section 10). It shares the launch
     // flow's Dock host folder and token channel, and asks the launch flow whether a game has the session.
-    private static DockTry ComposeDockTry(DeveloperContext context, DockRoundPrefix secondRound, AvaloniaUiDispatcher dispatcher)
+    private static DockTry ComposeDockTry(
+        DeveloperContext context,
+        DockRoundPrefix secondRound,
+        AvaloniaUiDispatcher dispatcher,
+        PersonalDataRedactor redactor,
+        IReadOnlyList<string> deviceNames)
     {
         var services = context.Services;
         var controller = services.Games?.Controller ?? throw new InvalidOperationException("This build has no launch flow.");
@@ -275,6 +282,8 @@ internal static partial class CompositionRoot
                 Arguments = DockTryBuild.Arguments,
                 SecondRoundArguments = DockTryBuild.SecondRoundArguments,
                 SecondRoundPrefix = secondRound,
+                Redactor = redactor,
+                DeviceNames = deviceNames,
                 LaunchSession = controller.LaunchSession,
                 Dispatcher = dispatcher,
                 Time = TimeProvider.System,

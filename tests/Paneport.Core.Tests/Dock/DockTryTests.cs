@@ -208,8 +208,8 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
 
         Assert.Contains("Exit code: 0xC0000005\nExit code in the report: none\n", run.Record, StringComparison.Ordinal);
         Assert.Contains(
-            "Report of the program: 2 lines\nThe program was ended before it finished. Last step: library.\n", run.Record, StringComparison.Ordinal);
-        Assert.Contains("Other lines that the program wrote: 4 (counted only, kept nowhere)\n", run.Record, StringComparison.Ordinal);
+            "Report of the program: 2 lines\nThe program was ended before it finished. Last step: library. A line of the report was damaged or lost, so the last step is uncertain.\n", run.Record, StringComparison.Ordinal);
+        Assert.Contains("Other lines that the program wrote: 4 (counted only, kept nowhere)\nDamaged lines of the report among them: 1. A step, a call or a fact can be lost there.\n", run.Record, StringComparison.Ordinal);
         Assert.Empty(heard);
         Assert.DoesNotContain(Private, run.Record + run.Status, StringComparison.Ordinal);
         Assert.DoesNotContain(
@@ -493,26 +493,26 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "x");
 
-        Assert.Equal([masked], DockTryLeftovers.Find(Path.Combine(_folder.Path, "client"), []));
+        Assert.Equal([masked], Leftovers(Path.Combine(_folder.Path, "client")));
     }
 
     [Fact]
     public void TheListNamesOnlyWhatWasNotUnpackedAndIsBounded()
     {
         var folder = Path.Combine(_folder.Path, "client");
-        Assert.Empty(DockTryLeftovers.Find(folder, []));
+        Assert.Empty(Leftovers(folder));
         Directory.CreateDirectory(Path.Combine(folder, "bin"));
         File.WriteAllText(Path.Combine(folder, "bin", "Known.dll"), "x");
         File.WriteAllText(Path.Combine(folder, "ssfn1"), "x");
         File.WriteAllText(Path.Combine(folder, "ssfn2"), "x");
-        Assert.Equal(["ssfn<digits 1>", "ssfn<digits 2>"], DockTryLeftovers.Find(folder, ["bin/known.dll"]));
+        Assert.Equal(["ssfn<digits 1>", "ssfn<digits 2>"], Leftovers(folder, "bin/known.dll"));
 
         for (var index = 0; index < DockTryLeftovers.MaxNames; index++)
         {
             File.WriteAllText(Path.Combine(folder, $"f{index}"), "x");
         }
 
-        var names = DockTryLeftovers.Find(folder, ["bin/known.dll"]);
+        var names = Leftovers(folder, "bin/known.dll");
         Assert.Equal(DockTryLeftovers.MaxNames + 1, names.Count);
         Assert.Equal("and 2 more", names[^1]);
     }
@@ -595,6 +595,8 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Arguments = DockTryBuild.Arguments,
         SecondRoundArguments = DockTryBuild.SecondRoundArguments,
         SecondRoundPrefix = new DockRoundPrefix(_prefixes, Path.Combine(_folder.Path, "shaders"), _log),
+        Redactor = new PersonalDataRedactor([]),
+        DeviceNames = [],
         LaunchSession = _launchSession,
         Dispatcher = _dispatcher,
         Time = _time,
@@ -621,6 +623,9 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
 
     private void Footprint(ulong mebibytes) => _host.Budget = new MemoryBudget(
         _host.Budget.LimitBytes, _host.Budget.AvailableBytes, mebibytes * FakeRuntimeHost.BytesPerMegabyte, gameModeLevelReached: false);
+
+    private static IReadOnlyList<string> Leftovers(string folder, params string[] unpacked) =>
+        DockTryLeftovers.Find(folder, unpacked, new PersonalDataRedactor([]), PrefixKnownNames.None);
 
     private void Print(params string[] lines)
     {

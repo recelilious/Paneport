@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--second-round", "--client", "C:\\paneport-tests\\client", "--library", "stub", "--build", "1700000001"], "environment": {"PANEPORT_DOCK_SCENARIO": "h5_other_build"}, "modes": ["single"], "timeout_seconds": 120, "exit_code": 83, "expected": "dockhost_second_round_h5_other_build.txt"}

@@ -70,6 +70,12 @@ public sealed class DockTryParts
     /// <summary>Gets the prefix of the second round, which is deleted after it.</summary>
     public required DockRoundPrefix SecondRoundPrefix { get; init; }
 
+    /// <summary>Gets what masks the values that only the app can name in the names of the files that are left.</summary>
+    public required PersonalDataRedactor Redactor { get; init; }
+
+    /// <summary>Gets the names of the device, as iOS and as the host name give them, which are masked there too.</summary>
+    public required IReadOnlyList<string> DeviceNames { get; init; }
+
     /// <summary>Gets who has the one session of this launch of the app, the launch flow's own object.</summary>
     public required LaunchSession LaunchSession { get; init; }
 

@@ -142,6 +142,8 @@ internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, ID
             Arguments = DockTryBuild.Arguments,
             SecondRoundArguments = DockTryBuild.SecondRoundArguments,
             SecondRoundPrefix = new DockRoundPrefix(_installer, shaders, Log),
+            Redactor = new PersonalDataRedactor(["nimbus.bundle"]),
+            DeviceNames = ["Nimbus Seven"],
             LaunchSession = LaunchSession,
             Dispatcher = Dispatcher,
             Time = Time,

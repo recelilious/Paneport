@@ -31,10 +31,16 @@ internal abstract class DockReportReader
 
     private readonly Lock _lock = new();
     private readonly StringBuilder _line = new(MaxLineLength);
+
+    // The last characters of the line so far, one less than the mark has, to find a mark that two pieces share.
+    private readonly char[] _tail = new char[Mark.Length - 1];
+    private int _tailLength;
+    private bool _hasMark;
     private bool _isInLine;
     private bool _isForeign;
     private ulong _others;
     private ulong _lost;
+    private ulong _damaged;
 
     /// <summary>Adds what the host handed out. It keeps no reference to it.</summary>
     /// <param name="piece">A line, a piece of one, or a report that lines were dropped.</param>
@@ -72,6 +78,7 @@ internal abstract class DockReportReader
                 _isForeign = piece.IsContinuation;
             }
 
+            LookForTheMark(piece.Text);
             if (_isForeign)
             {
                 return;
@@ -101,13 +108,13 @@ internal abstract class DockReportReader
     {
     }
 
-    // Makes the report, out of the lines that TakeLine took and the numbers of other and of lost lines.
-    protected T Finish<T>(Func<ulong, ulong, T> make)
+    // Makes the report, out of the lines that TakeLine took and the numbers of the rest.
+    protected T Finish<T>(Func<DockReportCounts, T> make)
     {
         lock (_lock)
         {
             EndLine();
-            return make(_others, _lost);
+            return make(new DockReportCounts(_others, _damaged, _lost));
         }
     }
 
@@ -117,6 +124,33 @@ internal abstract class DockReportReader
         && ulong.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
         && parsed <= highest;
 
+    // Valve's library can write without a line feed, and a line of the report then goes on behind its text. Such
+    // a line is not taken, and all that is known of it is that something of the report may be lost there.
+    private void LookForTheMark(string piece)
+    {
+        if (_hasMark)
+        {
+            return;
+        }
+
+        Span<char> border = stackalloc char[2 * (Mark.Length - 1)];
+        _tail.AsSpan(0, _tailLength).CopyTo(border);
+        var beginning = piece.AsSpan(0, Math.Min(piece.Length, Mark.Length - 1));
+        beginning.CopyTo(border[_tailLength..]);
+        var both = border[..(_tailLength + beginning.Length)];
+        _hasMark = piece.Contains(Mark, StringComparison.Ordinal) || both.IndexOf(Mark, StringComparison.Ordinal) >= 0;
+
+        var end = piece.Length >= _tail.Length ? piece.AsSpan(piece.Length - _tail.Length) : both[^Math.Min(both.Length, _tail.Length)..];
+        end.CopyTo(_tail);
+        _tailLength = end.Length;
+    }
+
+    private void CountOther()
+    {
+        _others++;
+        _damaged += _hasMark ? 1UL : 0UL;
+    }
+
     private void EndLine()
     {
         if (!_isInLine)
@@ -125,9 +159,17 @@ internal abstract class DockReportReader
         }
 
         _isInLine = false;
+        Settle();
+        _hasMark = false;
+        _tailLength = 0;
+        _tail.AsSpan().Clear();
+    }
+
+    private void Settle()
+    {
         if (_isForeign)
         {
-            _others++;
+            CountOther();
             return;
         }
 
@@ -135,7 +177,7 @@ internal abstract class DockReportReader
         _line.Clear();
         if (!TakeLine(line))
         {
-            _others++;
+            CountOther();
         }
     }
 }

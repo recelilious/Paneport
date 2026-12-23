@@ -15,7 +15,8 @@ namespace Paneport.Core.Hosting;
 /// The host's handlers run on the host event thread. They never wait for the UI thread: an event
 /// and a log line go into one queue, which the UI thread drains in order (<see cref="HostFeed"/>);
 /// a log line also goes to the log, which accepts any thread (interop.md section 5), but for the
-/// lines that the host took from descriptor 2, whose only place is the session's record.
+/// lines that the host took from descriptor 2, whose only place is the session's record, and for the
+/// programs' lines once <see cref="TakeProgramLines"/> gave them to a receiver.
 /// </remarks>
 public sealed class NativeRuntimeHost : IRuntimeHost
 {
@@ -28,6 +29,7 @@ public sealed class NativeRuntimeHost : IRuntimeHost
     private readonly ILog _log;
     private readonly HostFeed _feed;
     private readonly bool _logCaptured;
+    private Action<HostLogEntry>? _programLines;
 
     /// <summary>Creates the adapter over a host that has started.</summary>
     /// <param name="host">The host's calls.</param>
@@ -75,6 +77,16 @@ public sealed class NativeRuntimeHost : IRuntimeHost
     public HostEventInfo? LastEvent { get; private set; }
 
     /// <inheritdoc />
+    public void TakeProgramLines(Action<HostLogEntry> receiver)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        if (Interlocked.CompareExchange(ref _programLines, receiver, null) is not null)
+        {
+            throw new InvalidOperationException("The programs' lines already have a receiver.");
+        }
+    }
+
+    /// <inheritdoc />
     public MemoryBudget GetMemoryBudget() => _host.GetMemoryBudget();
 
     /// <inheritdoc />
@@ -102,6 +114,14 @@ public sealed class NativeRuntimeHost : IRuntimeHost
             _log.Write(LogLevel.Error, LogSource, $"A host callback failed with {exception.GetType().Name}."));
         _host.SetLogHandler(line =>
         {
+            // First of all, so that such a line reaches neither the log nor the queue.
+            if (line.Source is HostLineSource.GuestOutput or HostLineSource.GuestErrors
+                && Volatile.Read(ref _programLines) is { } receiver)
+            {
+                receiver(line);
+                return;
+            }
+
             if (_logCaptured || !line.IsCaptured)
             {
                 _log.Write(line.Level, LogSource, line.Text);

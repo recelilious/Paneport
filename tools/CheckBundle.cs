@@ -10,6 +10,7 @@
 //   only at the root of the bundle (its executable) or under Frameworks/;
 // - every Mach-O file, thin or fat, is arm64 and built for iOS, and each PE module has the machine
 //   that its folder expects, or that of the test programs;
+// - a module that the two flavors build differently, the Dock host, is the build of the flavor;
 // - nothing that C-0009 section 4 excludes (C-0003 section 8) is in the bundle, by the name
 //   patterns of the layout file;
 // - the test programs are only in the device test flavor, and there each is listed in
@@ -236,6 +237,7 @@ internal static class Rules
     public const string MachOPlatform = "macho-platform";
     public const string PeLocation = "pe-location";
     public const string PeMachine = "pe-machine";
+    public const string ModuleVariant = "module-variant";
     public const string Excluded = "excluded-content";
     public const string TestProgramInMain = "test-program-in-main";
     public const string TestProgramList = "test-program-list";
@@ -339,7 +341,8 @@ internal sealed class Layout
                 Text(item, "path", source),
                 Texts(item, "machines", source).Select(machine => Machine(machine, source)).ToList(),
                 Flag(item, "required", source),
-                Texts(item, "requiredModules", source)))
+                Texts(item, "requiredModules", source),
+                item.TryGetProperty("testFlavorText", out _) ? Text(item, "testFlavorText", source) : null))
             .ToList();
         var requiredFiles = Texts(root, "requiredFiles", source);
 
@@ -454,7 +457,10 @@ internal sealed class Layout
 
 internal sealed record FrameworkRule(string Name, bool Required);
 
-internal sealed record PeFolderRule(string Path, IReadOnlyList<ushort> Machines, bool Required, IReadOnlyList<string> RequiredModules);
+// With TestFlavorText the flavors hold different builds of the folder's modules: the test flavor's hold
+// that text in UTF-16, and the main app's do not.
+internal sealed record PeFolderRule(string Path, IReadOnlyList<ushort> Machines, bool Required, IReadOnlyList<string> RequiredModules,
+    string? TestFlavorText = null);
 
 internal sealed record TestProgramRule(string Folder, string Sums, IReadOnlyList<ushort> Machines, IReadOnlyList<string> Names);
 
@@ -796,7 +802,7 @@ internal static class Checker
         CheckExcluded(entries, layout, findings);
         CheckFrameworks(entries, byPath, layout, findings);
         CheckImages(entries, flavor, layout, findings);
-        CheckPeFolders(entries, byPath, layout, findings);
+        CheckPeFolders(entries, byPath, flavor, layout, findings);
         CheckRequiredFiles(byPath, layout, findings);
         CheckTestPrograms(entries, byPath, flavor, layout, findings);
         CheckTemplate(entries, byPath, layout.Prefix, TemplateBundle.FromApp(entries, layout.Prefix.Path), findings);
@@ -961,7 +967,7 @@ internal static class Checker
             else
             {
                 findings.Add(new Finding(entry.Path, Rules.PeLocation,
-                    "a PE module belongs in its folder under wine/, a Windows program of ours in test-programs/"));
+                    "a PE module belongs in its folder under wine/, a Windows program of ours in dockhost/ or test-programs/"));
             }
         }
     }
@@ -982,7 +988,7 @@ internal static class Checker
         }
     }
 
-    private static void CheckPeFolders(List<Entry> entries, Dictionary<string, Entry> byPath, Layout layout,
+    private static void CheckPeFolders(List<Entry> entries, Dictionary<string, Entry> byPath, Flavor flavor, Layout layout,
         List<Finding> findings)
     {
         foreach (var rule in layout.PeFolders)
@@ -1000,15 +1006,25 @@ internal static class Checker
 
             foreach (var module in rule.RequiredModules)
             {
-                var found = entries.Any(entry => !entry.IsDirectory
+                var file = entries.FirstOrDefault(entry => !entry.IsDirectory
                     && string.Equals(entry.Path, $"{rule.Path}/{module}", StringComparison.OrdinalIgnoreCase));
-                if (!found)
+                if (file is null)
                 {
                     findings.Add(new Finding($"{rule.Path}/{module}", Rules.MissingModule, "the PE module is not in the bundle"));
+                }
+                else if (rule.TestFlavorText is { } text && HoldsText(file, text) != (flavor == Flavor.Test))
+                {
+                    findings.Add(new Finding(file.Path, Rules.ModuleVariant, flavor == Flavor.Test
+                        ? "the module is the main app's build, and the device test flavor holds a build of its own"
+                        : "the module is the device test flavor's build, which the main app never holds"));
                 }
             }
         }
     }
+
+    // Whether a file holds a text in UTF-16, as a Windows program holds its strings.
+    private static bool HoldsText(Entry entry, string text) =>
+        File.ReadAllBytes(entry.FullPath).AsSpan().IndexOf(Encoding.Unicode.GetBytes(text)) >= 0;
 
     // The files that the layout names, such as the NLS files of Wine, which no folder rule covers.
     private static void CheckRequiredFiles(Dictionary<string, Entry> byPath, Layout layout, List<Finding> findings)
@@ -1971,6 +1987,17 @@ internal static class SelfTest
             Expect($"today's {Cli.FlavorName(flavor)} app passes the layout file of the repository", app, flavor, layout, []);
         }
 
+        // Each flavor with the other one's Dock host.
+        foreach (var (flavor, other) in new[] { (Flavor.Main, Flavor.Test), (Flavor.Test, Flavor.Main) })
+        {
+            var app = Path.Combine(root, $"todayDockHost{flavor}", "Paneport.app");
+            Directory.CreateDirectory(app);
+            Write(app, flavor, true);
+            Put(app, DockHost, DockHostFile(other));
+            Expect($"today's {Cli.FlavorName(flavor)} app with the {Cli.FlavorName(other)} app's Dock host fails", app, flavor, layout,
+                [(DockHost, Rules.ModuleVariant)]);
+        }
+
         var missing = Path.Combine(root, "todayMissing", "Paneport.app");
         Directory.CreateDirectory(missing);
         Write(missing, Flavor.Main, true);
@@ -1979,7 +2006,7 @@ internal static class SelfTest
             [("Frameworks/paneport_host.framework", Rules.MissingFramework)]);
 
         // The runtime's pieces, in both flavors: a Unix library's framework, a PE module of the
-        // 64-bit folder and an NLS file; and the list of verified iOS builds.
+        // 64-bit folder and an NLS file; the list of verified iOS builds; and the Dock host.
         var runtime = Path.Combine(root, "todayRuntime", "Paneport.app");
         Directory.CreateDirectory(runtime);
         Write(runtime, Flavor.Main, true);
@@ -1987,9 +2014,11 @@ internal static class SelfTest
         File.Delete(P(runtime, "wine/aarch64-windows/kernelbase.dll"));
         File.Delete(P(runtime, "wine/nls/sortdefault.nls"));
         File.Delete(P(runtime, "compat/ios-builds.json"));
+        File.Delete(P(runtime, "dockhost/dockhost.exe"));
         Expect("the layout file of the repository requires the runtime's pieces", runtime, Flavor.Main, layout,
             [
                 ("compat/ios-builds.json", Rules.MissingFile),
+                ("dockhost/dockhost.exe", Rules.MissingModule),
                 ("Frameworks/wine_win32u.framework", Rules.MissingFramework),
                 ("wine/aarch64-windows/kernelbase.dll", Rules.MissingModule),
                 ("wine/nls/sortdefault.nls", Rules.MissingFile),
@@ -2103,8 +2132,8 @@ internal static class SelfTest
         if (today)
         {
             // What the repository's layout file requires of the runtime that M4.4 brings: the
-            // Unix libraries as frameworks, the 64-bit PE modules with FEX's and DXMT's, and the NLS files.
-            foreach (var module in new[] { "ntdll", "wineserver", "win32u", "ws2_32", "wineios", "winecoreaudio", "opengl32", "winemetal" })
+            // Unix libraries as frameworks, the 64-bit PE modules with FEX's and DXMT's, the NLS files and Wine's fonts.
+            foreach (var module in new[] { "ntdll", "wineserver", "win32u", "ws2_32", "wineios", "winecoreaudio", "opengl32", "crypt32", "nsiproxy", "secur32", "dwrite", "winemetal" })
             {
                 Put(app, $"Frameworks/wine_{module}.framework/wine_{module}", MachO(Images.CpuArm64, BuildVersion(2)));
             }
@@ -2120,8 +2149,16 @@ internal static class SelfTest
                 Put(app, $"wine/nls/{file}", "nls"u8.ToArray());
             }
 
+            foreach (var file in new[] { "tahoma.ttf", "tahomabd.ttf" })
+            {
+                Put(app, $"wine/fonts/{file}", "font"u8.ToArray());
+            }
+
             // The list of verified iOS builds, which the JIT setup screen reads.
             Put(app, "compat/ios-builds.json", "{}"u8.ToArray());
+
+            // The Dock host, our own x86-64 program, which has one more mode in the test flavor.
+            Put(app, DockHost, DockHostFile(flavor));
 
             WriteTemplate(app, RepositoryVersion());
         }
@@ -2141,6 +2178,11 @@ internal static class SelfTest
             PutTestPrograms(app, [.. s_allTestPrograms.Select(name => (name, Pe(0x8664)))]);
         }
     }
+
+    private const string DockHost = "dockhost/dockhost.exe";
+
+    private static byte[] DockHostFile(Flavor flavor) =>
+        flavor == Flavor.Test ? [.. Pe(0x8664), .. Encoding.Unicode.GetBytes("--try")] : Pe(0x8664);
 
     // The version of the repository's template, which the marker of a clean template names.
     private static int RepositoryVersion() =>

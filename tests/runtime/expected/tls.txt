@@ -1,0 +1,15 @@
+= tls: an x86-64 build
+= tls: the program makes a key and a certificate: pass
+= tls: a certificate that nobody trusts has an untrusted root and no other fault: pass
+= tls: an engine that has it as a root accepts it: pass
+= tls: Schannel takes them as a server's credentials: pass
+= tls: Schannel's client and server finish a handshake: pass
+= tls: the connection has TLS 1.2 and AES: pass
+= tls: the client is shown the server's certificate: pass
+= tls: 40000 bytes come back as they were sent: pass
+= tls: the client offers its application protocol: pass
+= tls: the server answers the client: pass
+= tls: winhttp refuses a server that nobody trusts: pass
+= tls: it sends that server no request: pass
+= tls: winhttp gets a page over HTTPS from an issuer that the program accepts: pass
+= result: pass

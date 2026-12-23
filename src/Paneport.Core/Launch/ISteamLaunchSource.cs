@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Library;
 
 namespace Paneport.Core.Launch;
 
@@ -25,4 +26,11 @@ public interface ISteamLaunchSource
 /// <param name="Decision">The launch decision.</param>
 /// <param name="Title">The title as the compatibility database merges it.</param>
 /// <param name="Install">The install, or null when the title is not installed.</param>
-public sealed record SteamLaunchPreparation(SteamLaunchDecision Decision, CompatTitle Title, SteamInstall? Install);
+public sealed record SteamLaunchPreparation(SteamLaunchDecision Decision, CompatTitle Title, SteamInstall? Install)
+{
+    /// <summary>Gets what this run's scan of the install folder cost, or null without one, for the session record.</summary>
+    public SteamScanCost? ScanCost { get; init; }
+
+    /// <summary>Gets the times of the title's download, or null when none ended in this run, for the session record.</summary>
+    public DownloadTimes? LastDownload { get; init; }
+}

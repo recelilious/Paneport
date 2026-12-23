@@ -47,9 +47,14 @@
       "note": "The Unix side of DXMT, winemetal.so, under the LGPL-2.1-or-later, a library of its own like Wine's (C-0003 section 3, docs/design/graphics-dxmt.md). It comes before the rule for Wine's libraries, since the first rule that matches a file attributes it. It holds DXMT's shader converter and the static libraries of LLVM 15 that the converter links."
     },
     {
+      "path": "Frameworks/wine_dwrite.framework/**",
+      "components": ["Wine", "FreeType"],
+      "note": "The Unix side of Wine's DirectWrite, dwrite.so, under the LGPL-2.1-or-later, a library of its own like Wine's others. It holds the static library of FreeType that eng/mac/build-freetype.sh builds, under the FTL (docs/design/fonts.md section 2). It comes before the rule for Wine's libraries, since the first rule that matches a file attributes it."
+    },
+    {
       "path": "Frameworks/wine_*.framework/**",
       "components": ["Wine"],
-      "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, docs/design/runtime-ios.md section 2): ntdll, the server's library, win32u, ws2_32, the display driver wineios, the audio driver winecoreaudio and opengl32, under the LGPL-2.1-or-later. Each is a library of its own, so that each is replaceable by itself (C-0003 section 3)."
+      "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, docs/design/runtime-ios.md section 2): ntdll, the server's library, win32u, ws2_32, the display driver wineios, the audio driver winecoreaudio, opengl32, crypt32, nsiproxy and secur32, under the LGPL-2.1-or-later. Each is a library of its own, so that each is replaceable by itself (C-0003 section 3)."
     },
     {
       "path": "wine/aarch64-windows/libarm64ecfex.dll",
@@ -159,9 +164,19 @@
       "note": "Wine's NLS files, the tables of Windows' locales, code pages and character data, which the build generates from the Unicode Character Database."
     },
     {
+      "path": "wine/fonts/**",
+      "components": ["Wine", "Bitstream Vera Sans (Wine's Tahoma)"],
+      "note": "Wine's own fonts, which its build takes from the fork's fonts folder, under the LGPL-2.1-or-later. The outlines of its Tahoma and Tahoma Bold are based on Bitstream Vera Sans, whose license asks for its notice in every copy (C-0003 section 5)."
+    },
+    {
       "path": "wine/prefix-template/**",
       "components": ["Wine"],
-      "note": "The template prefix (C-0009 section 4, S4.4.6), which the runtime job's template step makes with the Wine fork's build and wineboot: the registry files, the files that wineboot writes under drive_c, the folders of the user paneport and the version marker paneport-template.json. It holds no PE module that wine/aarch64-windows holds too: the marker lists those for the installer to copy (S4.4.6). Its files come from Wine and carry its license; the marker and the .paneport-keep files, which only keep an empty folder in the bundle, are data of Paneport's own build."
+      "note": "The template prefix (C-0009 section 4, S4.4.6), which the runtime job's template step makes with the Wine fork's build and wineboot: the registry files, the files that wineboot writes under drive_c, the folders of the user paneport and the version marker paneport-template.json. It holds no PE module that wine/aarch64-windows holds too: the marker lists those for the installer to copy (S4.4.6), and the fonts of wine/fonts in the same way. Its files come from Wine and carry its license; the marker and the .paneport-keep files, which only keep an empty folder in the bundle, are data of Paneport's own build."
+    },
+    {
+      "path": "dockhost/**",
+      "components": ["Paneport", "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)", "mingw-w64 runtime"],
+      "note": "The Dock host, dockhost.exe, of src/guest/dockhost (C-0009 section 4, docs/design/dock-host.md section 7): our own C code under the MIT license, with nothing of Valve in it. llvm-mingw links the start-up code of the mingw-w64 runtime into it, as into the test programs."
     },
     {
       "path": "test-programs/**",
@@ -451,6 +466,31 @@
       "texts": [{ "repository": "external/Paneport-wine/libs/faudio/LICENSE" }],
       "note": "The Zlib license of the XAudio2 implementation in Wine's libs/faudio."
     },
+    "FreeType": {
+      "texts": [
+        {
+          "upstream": "https://raw.githubusercontent.com/freetype/freetype/37515cf56ba3349656049edbed89ffc6f6466f2d/docs/FTL.TXT",
+          "sha256": "5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f"
+        },
+        {
+          "upstream": "https://raw.githubusercontent.com/freetype/freetype/37515cf56ba3349656049edbed89ffc6f6466f2d/src/base/fthash.c",
+          "sha256": "693e5a54b3ce30140975a94a3369dbe706eb1f280c69e80da426d39cc45b94ef",
+          "lines": [1, 31]
+        }
+      ],
+      "release": "freetype-2.15.0.tar.xz",
+      "credit": "Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.",
+      "note": "FreeType 2.15.0, the release that eng/toolchain.json pins, under the FTL (C-0003 section 5), which asks for the credit. That release, unchanged, is the component's complete source, which goes with the LGPL library that links it (C-0003 section 3): eng/mac/stage-source-releases.sh puts it beside the build. The texts come from the commit of the tag VER-2-15-0. The leading comment of fthash.c holds the notice and the MIT license of its first authors."
+    },
+    "Bitstream Vera Sans (Wine's Tahoma)": {
+      "texts": [
+        {
+          "upstream": "https://raw.githubusercontent.com/dejavu-fonts/dejavu-fonts/0eda8a319c08835009849583cd090bb5b141ce25/LICENSE",
+          "sha256": "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93"
+        }
+      ],
+      "note": "The license of the Bitstream Vera fonts, as the DejaVu fonts carry it in full, in a file that also holds the license of the Arev fonts, whose glyphs are not in the app: the generator takes a range of lines only from a comment. Wine's sources name the origin of its Tahoma and carry no copy of the text (C-0003 section 6)."
+    },
     "FFmpeg 8.1.1": {
       "texts": [
         { "repository": "external/Paneport-wine/libs/ffmpeg/LICENSE.md" },
@@ -536,7 +576,7 @@
         { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/lib/Support/UnicodeNameToCodepointGenerated.cpp", "sha256": "5cf5f0c3e90c98dab65adb594ce69b5eb04ab465ddfa1bad59e8862026b29109", "lines": [16, 63] }
       ],
       "release": "llvm-project-15.0.7.src.tar.xz",
-      "note": "The libraries of LLVM 15.0.7 that eng/mac/build-llvm.sh builds from the pinned source release, at the commit of the tag llvmorg-15.0.7. That release, unchanged, is the component's complete source (C-0003 section 3): eng/mac/stage-llvm-source.sh puts it beside the build in the ios job, and the notices say where it is. The further texts are the notices that files of its Support library carry (C-0003 section 6): the regular expression code of Henry Spencer and the University of California, regstrlcpy.c, xxHash, ConvertUTF and the table of Unicode names. BLAKE3, used under CC0-1.0, and the public-domain hashes need no notice."
+      "note": "The libraries of LLVM 15.0.7 that eng/mac/build-llvm.sh builds from the pinned source release, at the commit of the tag llvmorg-15.0.7. That release, unchanged, is the component's complete source (C-0003 section 3): eng/mac/stage-source-releases.sh puts it beside the build in the ios job, and the notices say where it is. The further texts are the notices that files of its Support library carry (C-0003 section 6): the regular expression code of Henry Spencer and the University of California, regstrlcpy.c, xxHash, ConvertUTF and the table of Unicode names. BLAKE3, used under CC0-1.0, and the public-domain hashes need no notice."
     },
     "LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them": {
       "texts": [
@@ -654,9 +694,10 @@
     "Wine": {
       "texts": [
         { "repository": "external/Paneport-wine/LICENSE" },
-        { "repository": "external/Paneport-wine/COPYING.LIB" }
+        { "repository": "external/Paneport-wine/COPYING.LIB" },
+        { "repository": "eng/release/texts/Wine-fonts.txt" }
       ],
-      "note": "Wine is LGPL-2.1-or-later: its LICENSE says so and COPYING.LIB is the full text, which both the Unix libraries and the PE modules of the fork carry (C-0003 section 3)."
+      "note": "Wine is LGPL-2.1-or-later: its LICENSE says so and COPYING.LIB is the full text, which both the Unix libraries and the PE modules of the fork carry (C-0003 section 3). The third text holds the copyright lines of Wine's fonts, which name their authors; eng/mac/build-wine.sh checks it against the fonts' sources."
     },
     "SteamKit2": {
       "texts": [

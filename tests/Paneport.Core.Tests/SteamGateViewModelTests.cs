@@ -74,6 +74,38 @@ public sealed class SteamGateViewModelTests
         Assert.Contains("Sign-in with the saved sign-in: LoggedOn, total 2.5 s", page.Summary, StringComparison.Ordinal);
     }
 
+    // The app resumes the saved sign-in itself at the start, so the page finds the session logged on and has
+    // no resume of its own to time.
+    [Fact]
+    public async Task ShowsTheTimeOfTheResumeAtTheStart()
+    {
+        var resumed = new TaskCompletionSource<SignInResult?>();
+        _services.Steam.Status = new SteamSessionStatus(SteamSessionState.LoggedOn, true, SteamTransport.WebSocket, null);
+        var page = CreatePage(resumedAtStart: resumed.Task);
+        await page.LoadAsync(Token);
+        Assert.Equal(0, _services.Steam.ResumeCalls);
+        Assert.DoesNotContain("saved sign-in at the start", page.Summary, StringComparison.Ordinal);
+
+        resumed.SetResult(new SignInResult(SignInOutcome.LoggedOn, TimeSpan.FromSeconds(5.5), TimeSpan.Zero, null));
+        _dispatcher.RunPending();
+
+        Assert.Equal("Logged on with the saved sign-in at the start: total 5.5 s, waiting for you 0.0 s.", page.SignInTimesText);
+        Assert.Contains("Sign-in with the saved sign-in at the start: LoggedOn, total 5.5 s", page.Summary, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStartWithoutAResumeShowsNoTime(bool nothingSaved)
+    {
+        var page = CreatePage(resumedAtStart: Task.FromResult(nothingSaved ? SignInResult.NothingSaved : null));
+        await page.LoadAsync(Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(string.Empty, page.SignInTimesText);
+        Assert.DoesNotContain("saved sign-in at the start", page.Summary, StringComparison.Ordinal);
+    }
+
     // The shell loads a page each time it shows it, and the heads keep one page per run. A second
     // load while logged on must not record the logon that is already there as a resume of 0.0 s.
     [Fact]
@@ -440,7 +472,8 @@ public sealed class SteamGateViewModelTests
         Assert.DoesNotContain("kept by Release", page.Summary, StringComparison.Ordinal);
     }
 
-    private SteamGateViewModel CreatePage(string tokenKept = TokenKept, PersonalDataRedactor? redactor = null) =>
+    private SteamGateViewModel CreatePage(
+        string tokenKept = TokenKept, PersonalDataRedactor? redactor = null, Task<SignInResult?>? resumedAtStart = null) =>
         new(
             _services.Steam,
             _steps,
@@ -450,7 +483,8 @@ public sealed class SteamGateViewModelTests
             _services.Memory,
             redactor ?? new PersonalDataRedactor(["iPhone"]),
             _dispatcher,
-            _services.Log);
+            _services.Log,
+            resumedAtStart);
 
     private async Task<SteamGateViewModel> LoadedPageAsync()
     {

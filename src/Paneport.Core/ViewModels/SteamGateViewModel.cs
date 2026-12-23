@@ -69,6 +69,11 @@ public sealed partial class SteamGateViewModel : PageViewModel
     /// <param name="redactor">Removes the personal data of the summary, with the values that the head knows.</param>
     /// <param name="dispatcher">Runs the services' updates on the UI thread.</param>
     /// <param name="log">The log.</param>
+    /// <param name="resumedAtStart">
+    /// How the app's own resume of the saved sign-in at the start ended
+    /// (<see cref="Library.SteamAppLifecycle.ResumedAtStart"/>), or null in a head that has none to show. The
+    /// page finds the session logged on by then, so without it the summary would hold no time of a resume.
+    /// </param>
     public SteamGateViewModel(
         ISteamService steam,
         ISteamGateSteps steps,
@@ -78,7 +83,8 @@ public sealed partial class SteamGateViewModel : PageViewModel
         MemoryMonitor? memory,
         PersonalDataRedactor redactor,
         IUiDispatcher dispatcher,
-        ILog log)
+        ILog log,
+        Task<SignInResult?>? resumedAtStart = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(steam);
@@ -106,6 +112,10 @@ public sealed partial class SteamGateViewModel : PageViewModel
 
         ApplyStatus();
         UpdateSummary();
+        if (resumedAtStart is not null)
+        {
+            _ = ShowResumeAtStartAsync(resumedAtStart);
+        }
     }
 
     /// <summary>Gets the page's heading.</summary>
@@ -475,6 +485,19 @@ public sealed partial class SteamGateViewModel : PageViewModel
 
         ApplyStatus();
         UpdateSummary();
+    }
+
+    // The task never fails. It is over before the page is made, unless Steam was slow to answer.
+    private async Task ShowResumeAtStartAsync(Task<SignInResult?> resumedAtStart)
+    {
+        if (await resumedAtStart.ConfigureAwait(false) is { Outcome: not SignInOutcome.NothingSaved } result)
+        {
+            _dispatcher.Post(() =>
+            {
+                Record("the saved sign-in at the start", result);
+                UpdateSummary();
+            });
+        }
     }
 
     private void OnProgressChanged(object? sender, EventArgs e) => _dispatcher.Post(() =>

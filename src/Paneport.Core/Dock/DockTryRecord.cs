@@ -18,6 +18,9 @@ internal sealed class DockTryRecord(ClientBuildPin build)
 
     public long? ExitCode { get; set; }
 
+    // Null when no session began.
+    public DockTryReportReader? Output { get; set; }
+
     public TimeSpan? Download { get; set; }
 
     public TimeSpan? Unpacking { get; set; }
@@ -61,12 +64,23 @@ internal sealed class DockTryRecord(ClientBuildPin build)
 
         line($"Result: {result.ReplaceLineEndings(" ")}");
         line($"Exit code: {(ExitCode is { } code ? DockTexts.CodeOf(code) : "none")}");
+        var report = Output?.Read();
+        if (report is not null)
+        {
+            line(report.DescribeExit(ExitCode));
+        }
+
         line($"Times: download {Seconds(Download)}, unpacking {Seconds(Unpacking)}, session start {Seconds(SessionStart)}, program {Seconds(Program)}");
         if (SessionStart is not null)
         {
             line($"Footprint: {MiB(Before?.Budget.FootprintBytes)} before, {MiB(PeakBytes == 0 ? null : PeakBytes)} at the peak of four readings a second, {MiB(After?.Budget.FootprintBytes)} after");
             line($"Memory limit: {MiB(Before?.Budget.LimitBytes)}");
             line($"JIT pool: {(PoolMiB is { } pool ? $"{Number(pool)} MiB granted" : "not known")}; the host does not report how much of it is used");
+        }
+
+        foreach (var said in report?.Describe(ExitCode) ?? [])
+        {
+            line(said);
         }
 
         if (Leftovers is { } leftovers)

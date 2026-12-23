@@ -39,6 +39,26 @@
       "note": "The Unix side of Wine's opengl32, which wined3d imports (L4 step 8, docs/design/runtime-ios.md section 2)."
     },
     {
+      "name": "wine_crypt32.framework",
+      "required": true,
+      "note": "The Unix side of Wine's crypt32, without which the module does not load (L6, docs/design/runtime-ios.md section 2)."
+    },
+    {
+      "name": "wine_nsiproxy.framework",
+      "required": true,
+      "note": "The Unix side of Wine's nsiproxy.sys, which lists the network adapters, addresses and routes for iphlpapi (L6, docs/design/runtime-ios.md section 2)."
+    },
+    {
+      "name": "wine_secur32.framework",
+      "required": true,
+      "note": "The Unix side of Wine's secur32, which has Schannel's TLS (L8, docs/design/tls.md section 3)."
+    },
+    {
+      "name": "wine_dwrite.framework",
+      "required": true,
+      "note": "The Unix side of Wine's DirectWrite, with FreeType linked in (docs/design/fonts.md)."
+    },
+    {
       "name": "wine_winemetal.framework",
       "required": true,
       "note": "The Unix side of DXMT (docs/design/graphics-dxmt.md)."
@@ -80,13 +100,23 @@
       "machines": ["0x014C"],
       "required": false,
       "requiredModules": []
+    },
+    {
+      "path": "dockhost",
+      "machines": ["0x8664"],
+      "required": true,
+      "requiredModules": ["dockhost.exe"],
+      "testFlavorText": "--try",
+      "note": "The Dock host, our own x86-64 program (C-0009 section 4, docs/design/dock-host.md section 7). eng/mac/build-dockhost.sh makes both builds: --product the one that ships, which the main app holds, and --try the one with the mode --try, which the device test flavor holds in its place."
     }
   ],
   "requiredFiles": [
     "compat/ios-builds.json",
     "wine/nls/locale.nls",
     "wine/nls/l_intl.nls",
-    "wine/nls/sortdefault.nls"
+    "wine/nls/sortdefault.nls",
+    "wine/fonts/tahoma.ttf",
+    "wine/fonts/tahomabd.ttf"
   ],
   "testPrograms": {
     "folder": "test-programs",

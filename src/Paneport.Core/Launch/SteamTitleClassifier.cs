@@ -579,7 +579,12 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
             }
         }
 
-        var scan = new SteamScan(install.AppId, install.Content, result) { DeviceEntryRejected = rejected && result is not null };
+        var milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        var scan = new SteamScan(install.AppId, install.Content, result)
+        {
+            DeviceEntryRejected = rejected && result is not null,
+            Cost = result is null ? null : new SteamScanCost(milliseconds, result.FilesSeen, result.BytesRead),
+        };
         lock (_lock)
         {
             _latest[install.AppId] = scan;
@@ -587,7 +592,6 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
 
         // The cost of the scan, with no path, so that a device run shows it (steam-classification.md
         // section 6).
-        var milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         _log.Write(LogLevel.Information, LogSource, result is null
             ? string.Create(CultureInfo.InvariantCulture, $"A Steam title was not classified; the scan took {milliseconds} ms.")
             : string.Create(

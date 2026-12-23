@@ -1,0 +1,13 @@
+= dockhost: step arguments
+= dockhost: step token
+= test: the token is asked for
+= dockhost: step library
+= stub: loaded
+= stub: open
+= dockhost: step sign-in
+= stub: sign-in with a name: the one of the test
+= stub: sign-in with a token: the one of the test
+= stub: first round of callbacks
+= test: the name and the token are gone at the end: pass
+= dockhost: code 71
+= result: pass

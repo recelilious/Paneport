@@ -215,7 +215,7 @@ It takes the Steam refresh token that the app gave the native host ([native-host
 | Helper | Upstream | Single mode |
 |---|---|---|
 | `wineboot.exe --init` | Started by the first process of each server session | The template and the boot step (section 9) |
-| `services.exe`, with the services that `wine.inf` starts: MountMgr, PlugPlay, NDIS and nsiproxy in `winedevice.exe`, EventLog, and RpcSs on demand | Started by `wineboot` | Not started. No program of this stage uses a service; the drive letters, which mountmgr publishes upstream, come from the boot step |
+| `services.exe`, with the services that `wine.inf` starts: MountMgr, PlugPlay, NDIS and nsiproxy in `winedevice.exe`, EventLog, and RpcSs on demand | Started by `wineboot` | Not started. No program of this stage uses a service; the drive letters, which mountmgr publishes upstream, come from the boot step. Since L6 `nsi.dll` asks the Unix library of nsiproxy itself, so the network adapters are there without the driver ([runtime-ios.md](runtime-ios.md) section 2) |
 | `rundll32.exe` and `winemenubuilder.exe` | Started by `wineboot`'s steps and the Run keys | Not started; the template ran those steps in CI |
 | `explorer.exe /desktop` | Started by win32u for a process's first window | Not started: console programs open no window. The graphics stages decide its replacement (M5.1, M5.2) |
 | `conhost.exe` | Started for a console on a terminal | Not started: the launch's handles are pipes (section 5) |

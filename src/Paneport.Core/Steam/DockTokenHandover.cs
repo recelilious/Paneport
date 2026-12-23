@@ -15,6 +15,6 @@ public enum DockTokenHandover
     /// <summary>This build has no Dock host to give a token to.</summary>
     NoChannel,
 
-    /// <summary>The saved sign-in could not be read, or the channel refused the token; the log has the kind of failure.</summary>
+    /// <summary>The saved sign-in could not be read or is not whole, or the channel refused the token; the log has the kind of failure.</summary>
     Failed,
 }

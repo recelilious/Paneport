@@ -146,6 +146,7 @@ wine_install="$build_dir/wine/install"
 fex_install="$build_dir/fex/install"
 dxmt_install="$build_dir/dxmt/install"
 programs="$build_dir/win32/x86_64"
+dockhost_programs="$build_dir/dockhost/x86_64"
 harness="$build_dir/native/macos-harness/runtime/paneport_harness"
 runtime="$build_dir/runtime"
 logs="$runtime/logs"
@@ -593,6 +594,7 @@ if [ "$build" = true ]; then
     fi
     # The test programs and the harness take seconds, so they are always built again.
     eng/mac/build-win32-tests.sh x86_64
+    eng/mac/build-dockhost.sh
     # The preset builds into build/native/macos-harness; -B moves that under PANEPORT_BUILD_DIR.
     (cd src/native && cmake --preset macos-harness -B "$build_dir/native/macos-harness" > /dev/null &&
         cmake --build "$build_dir/native/macos-harness" --parallel > /dev/null) ||
@@ -602,6 +604,7 @@ fi
 [ -f "$fex_install/libarm64ecfex.dll" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
 [ -f "$dxmt_install/aarch64-windows/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-llvm.sh --platform macos and eng/mac/build-dxmt.sh."
 [ -f "$programs/console.exe" ] || fail "the test programs are not built; run eng/mac/build-win32-tests.sh x86_64."
+[ -f "$dockhost_programs/dockhost_test.exe" ] || fail "the Dock host is not built; run eng/mac/build-dockhost.sh."
 [ -x "$harness" ] || fail "the harness is not built; run this script without --no-build, which builds it in $build_dir/native/macos-harness."
 
 rm -rf "$logs"
@@ -620,6 +623,10 @@ cp -Rc "$wine_install" "$wine" 2>/dev/null || cp -R "$wine_install" "$wine"
 cp "$fex_install/libarm64ecfex.dll" "$wine/lib/wine/aarch64-windows/libarm64ecfex.dll"
 cp -f "$dxmt_install"/aarch64-windows/*.dll "$wine/lib/wine/aarch64-windows/"
 cp -f "$dxmt_install"/aarch64-unix/winemetal.so "$wine/lib/wine/aarch64-unix/"
+# The template's marker names the sources of its files as the app's wine/ holds them, the fonts beside
+# the folder of the modules (docs/design/fonts.md section 4), so this runtime holds them there too.
+cp -Rc "$wine/share/wine/fonts" "$wine/lib/wine/fonts" 2> /dev/null ||
+    cp -R "$wine/share/wine/fonts" "$wine/lib/wine/fonts"
 loader="$wine/bin/wine"
 server="$wine/bin/wineserver"
 say "$("$loader" --version), with libarm64ecfex.dll $(shasum -a 256 "$fex_install/libarm64ecfex.dll" | cut -c1-12)"
@@ -632,8 +639,8 @@ unset DISPLAY
 
 # --- The template prefix --------------------------------------------------------------------
 
-# Copies the shipped template, $shipped_template, to $2 and adds the PE modules that its marker
-# lists, from the folder $1.
+# Copies the shipped template, $shipped_template, to $2 and adds the PE modules and fonts that its
+# marker lists, from the folder $1.
 materialize_template() {
     local modules=$1 out=$2 count=0 tab destination source
     rm -rf "$out"
@@ -649,7 +656,7 @@ materialize_template() {
     done < <(grep -o '"path": "[^"]*", "from": "[^"]*"' "$shipped_template/paneport-template.json" |
         sed "s/^\"path\": \"\\(.*\\)\", \"from\": \"\\(.*\\)\"\$/\\1${tab}\\2/")
     [ "$count" -gt 0 ] || fail "the template's marker lists no file to materialize."
-    say "materialized $count files of the template from the modules of $modules"
+    say "materialized $count files of the template from $modules"
 }
 
 started=$(date +%s)
@@ -695,11 +702,21 @@ else
         /d libarm64ecfex.dll /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the emulator failed."
     WINEPREFIX="$template" "$loader" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ \
         /d null /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the display driver failed."
+    # The font of the text cases, where DirectWrite looks for it. Upstream's win32u would fill this
+    # list, and ours has no FreeType yet; eng/mac/make-template-prefix.sh does the same for the
+    # template that the app ships (docs/design/fonts.md section 4).
+    fonts_folder=$(find "$template/drive_c/windows" -maxdepth 1 -type d -iname fonts | head -n 1)
+    fonts_folder=${fonts_folder:-$template/drive_c/windows/Fonts}
+    mkdir -p "$fonts_folder"
+    cp "$wine_install/share/wine/fonts/tahoma.ttf" "$fonts_folder/tahoma.ttf"
+    WINEPREFIX="$template" "$loader" reg add 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts' \
+        /v 'Tahoma (TrueType)' /t REG_SZ /d tahoma.ttf /f >> "$logs/prefix.log" 2>&1 ||
+        fail "reg add for the font failed."
     WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
 fi
 if [ "$in_process" = true ]; then
-    # The shipped template does not hold the PE modules that the app holds in wine/aarch64-windows;
-    # its marker lists them in materialize, and the app's installer copies them into the prefix
+    # The shipped template does not hold the PE modules and fonts that the app holds in wine/; its
+    # marker lists them in materialize, and the app's installer copies them into the prefix
     # (runtime-ios.md section 7). The harness does the same once, into a copy of the template, from
     # the modules of the runtime that it runs, with a clone where the file system makes one, and
     # then clones that copy for each case, so that the cases run a prefix as the installer makes it.
@@ -755,6 +772,13 @@ fi
 # d3d11_triangle_resize, which resizes its window.
 # The console cases console_device_captured and console_device_dev_null run from it as well, as
 # session_bundle_layout does (runtime-ios.md section 5.7).
+#
+# So do crypto and the four cases of modules.exe (L6), which show which modules of Wine load with
+# the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
+# from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
+#
+# text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
+# the fonts of the bundle (docs/design/fonts.md).
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
@@ -766,7 +790,9 @@ runs_from_app() {
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
             d3d11_triangle_cap | d3d11_triangle_cap_ended | \
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
-            smoke | smoke_pixel_constants) return 0 ;;
+            smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
+            modules_unity | modules_unreal | modules_launcher | modules_unix | \
+            text_directwrite) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -807,6 +833,7 @@ for name in "${names[@]}"; do
         fi
         eng/mac/package-wine-frameworks.sh --platform macos --unix "$runtime/app-unix" \
             ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --nls "$wine/share/wine/nls" \
+            --fonts "$wine/share/wine/fonts" \
             --identifier io.github.recelilious.paneport --out "$app" > "$logs/app-shape.log" 2>&1 ||
             { tail -n 30 "$logs/app-shape.log" >&2; fail "the app's shape of the runtime could not be made."; }
         tail -n 3 "$logs/app-shape.log"
@@ -847,6 +874,12 @@ bench_uncached_line=
 for name in "${names[@]}"; do
     case_file="$case_folder/$name.json"
     [ -f "$case_file" ] || fail "there is no case $name in $case_folder."
+    # The programs of the Dock host come from a build of their own (S8.2.3), which the device test
+    # flavor does not bundle.
+    case_programs=$programs
+    case $name in
+        dockhost_*) case_programs=$dockhost_programs ;;
+    esac
     if [ "$name" = session_bundle_layout ] && [ "$in_process" = false ]; then
         printf 'SKIP %s: the layout of the app is for the modes that run a session\n' "$name"
         printf '| %s | SKIP: the layout of the app is for the modes that run a session |\n' "$name" >> "$summary"
@@ -873,7 +906,7 @@ for name in "${names[@]}"; do
             case_loader="$app/wine/bin/wine"
             case_template=$app_template
         fi
-        line=$("$harness" --mode "$mode" --case "$case_file" --programs "$programs" \
+        line=$("$harness" --mode "$mode" --case "$case_file" --programs "$case_programs" \
             --expected "$expected" --template "$case_template" --prefix "$prefix" \
             --loader "$case_loader" --logs "$logs" ${map_options[@]+"${map_options[@]}"}) || true
         trap - INT TERM
@@ -889,7 +922,7 @@ for name in "${names[@]}"; do
         trap end_case_server EXIT
         trap 'end_case_server; exit 130' INT
         trap 'end_case_server; exit 143' TERM
-        line=$("$harness" --mode multi --case "$case_file" --programs "$programs" \
+        line=$("$harness" --mode multi --case "$case_file" --programs "$case_programs" \
             --expected "$expected" --prefix "$prefix" --loader "$loader" --logs "$logs") || true
         end_case_server
         trap - EXIT INT TERM

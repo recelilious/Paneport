@@ -19,6 +19,12 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
 
     public event EventHandler<IReadOnlyList<HostLogEntry>>? LinesReceived;
 
+    // Who gets the programs' lines instead of LinesReceived; null until someone took them.
+    public Action<HostLogEntry>? ProgramLines { get; private set; }
+
+    public void TakeProgramLines(Action<HostLogEntry> receiver) =>
+        ProgramLines = ProgramLines is null ? receiver : throw new InvalidOperationException("The lines already have a receiver.");
+
     public string ImplementationName { get; init; } = "Fake host for tests";
 
     public HostAbiVersion AbiVersion { get; init; } = new(1, 1);

@@ -27,6 +27,11 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
         remove { }
     }
 
+    // No program runs here, so none writes a line.
+    public void TakeProgramLines(Action<HostLogEntry> receiver)
+    {
+    }
+
     public string ImplementationName => "Fake host (desktop head sample values, not a device reading)";
 
     public HostAbiVersion AbiVersion { get; } = new(1, 1);

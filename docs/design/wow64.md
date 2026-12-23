@@ -116,6 +116,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | 512 threads that start and end | `x86_thread_churn` |
 | Values in x87 and MMX registers over a fault that a handler repairs | `x86_x87_fault`, not with `X87ReducedPrecision` |
 | The carry and the direction flag over such a fault | `x86_flags_fault` |
+| Suspending and ending threads that allocate memory | `x86_suspend_alloc` |
 | DirectWrite, whose Unix library has 32-bit entries of its own | `x86_text_directwrite` |
 | A dialog with the system's controls, whose state and window procedures are pointers that go to `win32u` as numbers | `controls`, `x86_controls` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |

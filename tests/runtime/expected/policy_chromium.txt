@@ -1,0 +1,4 @@
+= proc_policy: a child with --type=renderer --lang=en-US "--user-agent=a b" has its command line unchanged
+= proc_policy: a child with --type=gpu-process has its command line unchanged
+= proc_policy: a child with --start-page=about:blank has its command line unchanged
+= result: pass

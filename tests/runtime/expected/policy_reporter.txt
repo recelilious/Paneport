@@ -1,0 +1,5 @@
+= proc_policy: UnityCrashHandler64.exe is refused
+= proc_policy: CrashReportClient.exe is refused
+= proc_policy: CRASHPAD_HANDLER.EXE is refused
+= proc_policy: CrashReportClientTest.exe runs
+= result: pass

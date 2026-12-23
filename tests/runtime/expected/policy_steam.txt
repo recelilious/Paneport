@@ -1,0 +1,5 @@
+= proc_policy: steam.exe is refused
+= proc_policy: SteamWebHelper.exe is refused
+= proc_policy: STEAM.EXE in a folder is refused
+= proc_policy: mysteam.exe runs
+= result: pass

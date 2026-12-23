@@ -29,7 +29,10 @@ namespace Paneport.Core.Sessions;
 /// <param name="JitPoolMiB">The size to ask the JIT pool for, when JIT is not ready yet.</param>
 /// <param name="MemoryEstimateMiB">The expected memory of the game, for the launch check.</param>
 /// <param name="BlockedExecutables">
-/// The programs that the session should refuse to start. The host takes none yet (M8.1).
+/// The programs that the session refuses to start, relative to the install folder.
+/// </param>
+/// <param name="HelperExecutables">
+/// The programs that run beside the game and do not keep the session, relative to the install folder.
 /// </param>
 /// <param name="Graphics">
 /// The graphics settings that the session applies: the entry's, except a frame rate cap that does not
@@ -55,6 +58,7 @@ public sealed record GameSessionConfig(
     uint? JitPoolMiB,
     int? MemoryEstimateMiB,
     IReadOnlyList<string> BlockedExecutables,
+    IReadOnlyList<string> HelperExecutables,
     GameGraphics Graphics,
     string TouchLayout)
 {
@@ -222,6 +226,7 @@ public sealed record GameSessionConfig(
             settings.JitPoolMiB is { } pool ? (uint)pool : null,
             settings.MemoryEstimateMiB,
             settings.BlockedExecutables,
+            settings.HelperExecutables,
             graphics,
             settings.TouchLayout)
         {

@@ -25,32 +25,34 @@ internal sealed class KeyInputView : UIView, IUIKeyInput
     // What the game's text box holds is not known, so Backspace always counts.
     public bool HasText => true;
 
+    // UIKit asks the instance for these, and .NET for iOS declares none of them as an interface member.
+    // So each holds its value: a getter that only returns a constant would have to be static (CA1822).
     [Export("autocapitalizationType")]
-    public UITextAutocapitalizationType AutocapitalizationType => UITextAutocapitalizationType.None;
+    public UITextAutocapitalizationType AutocapitalizationType { get; } = UITextAutocapitalizationType.None;
 
     [Export("autocorrectionType")]
-    public UITextAutocorrectionType AutocorrectionType => UITextAutocorrectionType.No;
+    public UITextAutocorrectionType AutocorrectionType { get; } = UITextAutocorrectionType.No;
 
     [Export("inlinePredictionType")]
-    public UITextInlinePredictionType InlinePredictionType => UITextInlinePredictionType.No;
+    public UITextInlinePredictionType InlinePredictionType { get; } = UITextInlinePredictionType.No;
 
     [Export("spellCheckingType")]
-    public UITextSpellCheckingType SpellCheckingType => UITextSpellCheckingType.No;
+    public UITextSpellCheckingType SpellCheckingType { get; } = UITextSpellCheckingType.No;
 
     [Export("smartQuotesType")]
-    public UITextSmartQuotesType SmartQuotesType => UITextSmartQuotesType.No;
+    public UITextSmartQuotesType SmartQuotesType { get; } = UITextSmartQuotesType.No;
 
     [Export("smartDashesType")]
-    public UITextSmartDashesType SmartDashesType => UITextSmartDashesType.No;
+    public UITextSmartDashesType SmartDashesType { get; } = UITextSmartDashesType.No;
 
     [Export("smartInsertDeleteType")]
-    public UITextSmartInsertDeleteType SmartInsertDeleteType => UITextSmartInsertDeleteType.No;
+    public UITextSmartInsertDeleteType SmartInsertDeleteType { get; } = UITextSmartInsertDeleteType.No;
 
     [Export("keyboardType")]
-    public UIKeyboardType KeyboardType => UIKeyboardType.ASCIICapable;
+    public UIKeyboardType KeyboardType { get; } = UIKeyboardType.ASCIICapable;
 
     [Export("isSecureTextEntry")]
-    public bool SecureTextEntry => true;
+    public bool SecureTextEntry { get; } = true;
 
     public void InsertText(string text) => _keyboard.Insert(text);
 

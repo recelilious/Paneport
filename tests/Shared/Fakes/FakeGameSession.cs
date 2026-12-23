@@ -44,6 +44,17 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
     // The graphics settings that the game screen was shown with, or null before it was shown.
     public GameGraphics? ShownWith { get; private set; }
 
+    // The size of the screen when the game screen was shown, which makes the monitor of the game.
+    public ScreenPixels ShownAt { get; private set; }
+
+    // Whether the app is held in landscape, and how often a launch asked for it.
+    public bool HoldsLandscape { get; private set; }
+
+    public int LandscapeHolds { get; private set; }
+
+    // Runs while a launch waits for the screen to turn, such as to turn it.
+    public Func<CancellationToken, Task>? DuringHold { get; set; }
+
     public void Start(GameSessionConfig config, string prefixFolder)
     {
         _calls.Add("Start");
@@ -68,14 +79,26 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
         Fail(StopFailure);
     }
 
+    public Task HoldLandscapeAsync(CancellationToken cancellationToken)
+    {
+        HoldsLandscape = true;
+        LandscapeHolds++;
+        return DuringHold?.Invoke(cancellationToken) ?? Task.CompletedTask;
+    }
+
     public Task ShowAsync(GameGraphics graphics)
     {
         _calls.Add("Show");
         ShownWith = graphics;
+        ShownAt = Pixels;
         return ShowFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
     }
 
-    public void Hide() => _calls.Add("Hide");
+    public void Hide()
+    {
+        _calls.Add("Hide");
+        HoldsLandscape = false;
+    }
 
     public void EndApp() => _calls.Add("EndApp");
 

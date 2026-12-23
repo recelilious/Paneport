@@ -80,7 +80,7 @@ A folder can hold several programs, and the user can choose the wrong one at the
 | `Checking` | The files of a local title are classified again, the title is loaded, the refusal rule is applied, the configuration is made (section 4), and the memory launch check of M6.3 runs with `memoryEstimateMiB` and `jitPoolMiB` | `Refused`, `NeedsJit`, `Preparing`, `Failed` |
 | `Refused` | The page shows why | `Checking` |
 | `NeedsJit` | The JIT state is not `ready`; the page offers the JIT setup (section 3.2) | `Checking` |
-| `Preparing` | The title's prefix is made or brought up to date, and its shader cache folder made | `Starting`, `Failed` |
+| `Preparing` | The app turns to landscape (section 4.1), the title's prefix is made or brought up to date, and its shader cache folder made | `Starting`, `Failed` |
 | `Starting` | The game screen is shown and its layer attached, then `pp_session_start` | `Launching`, `NeedsJit`, `Ended`, `Failed` |
 | `Launching` | `pp_process_launch`, on a worker thread, since it returns up to 120 s later | `Running`, `Stopping` |
 | `Running` | The game runs | `Stopping` |
@@ -149,6 +149,18 @@ Before **every** session, a Direct one too, the flow removes the drive `L:` that
 The drive of the install folder is the answer to the brief's question on drive letters: no mapping of the library folder is needed beyond `program_folder`.
 
 The harness case `session_config` starts `console.exe` with the configuration of a fixture entry, through `program_folder`, and the program prints its arguments, its working directory `D:\` and the two variables ([runtime-macos-harness.md](runtime-macos-harness.md) section 5.7). `SessionConfigCaseTests` holds the case and the entry together.
+
+### 4.1 Landscape
+
+**A game is always landscape.** This is a default, decided under the delegation of 2026-12-22 and open to change. Before it, a launch with the phone upright gave the game a monitor of 1206 by 2622 pixels, and the picture of a game that never resizes its swapchain was stretched after a turn ([the record of L5](../evidence/2026-12-20-l5-one-triangle.md)).
+
+- **When.** `LandscapeHold` holds the app in landscape from the phase `Preparing` until the game screen is hidden, or until a launch that has not started a session ends. The checks come first, so a refused title, or one that needs JIT, leaves the page as the phone is held.
+- **How.** `RootViewController` supports the two landscape orientations only, tells UIKit so, and asks the window scene for landscape. Its set is otherwise that of Info.plist. The phone may still be turned from one landscape side to the other, which keeps the size.
+- **The wait.** iOS turns the screen in its own time. The launch waits until the game view is wider than high, for 2 seconds at most, and only then goes on. It does so twice: when `Preparing` starts, and at its end, right before the game screen is shown and the layer is attached with the size that the screen then has. The second wait asks iOS again. It is there because iOS may have refused the first time, such as while the scene was not active, and because a return to the app during a long preparation can show the screen upright for a moment, as the record of L5 saw before this change. It takes no time when the screen is in landscape. When the time of a wait is up, the launch goes on with the size that the screen has, and the log says so. A game can therefore still start upright when iOS does not turn the screen in either wait, or when the player leaves the app at the second one. The hold stays, and a turn that comes later resizes the display as any turn does. When iOS refuses, the log has its answer, and the wait goes on, because the changed set can turn the screen without the request.
+- **MetalFX.** The configuration is made during the checks, before the turn, so `metalSpatialUpscaleSize` gets the screen's pixels with the longer side across. That is the size after the turn. Should the screen stay upright, DXMT exchanges the two numbers ([graphics-dxmt.md](graphics-dxmt.md) section 5).
+- **Not held.** The programs of the test flavor's console keep every orientation, because steps of the device runs turn the phone on purpose.
+
+Apple's documentation says that the system chooses from the orientations that are both asked for and supported, and that a request can be denied. It does not say what a request does while the user's rotation lock is on, or whether the app turns back by itself when all orientations are allowed again (section 13). Both are device checks (section 12).
 
 ## 5. The in-game menu
 
@@ -249,6 +261,7 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 | The frame ring with concurrent writes and reads, and with a writer held up while the ring is lapped, under `asan-ubsan` and `tsan` | `tests/native/test_frames.c` |
 | Interop of `pp_frames_read` | `tests/Paneport.Interop.Tests/` |
 | A session configuration started as a game | `tests/runtime/cases/session_config.json` |
+| Landscape: a screen that is turned already, turns in time or never, or is upright again after the preparation, a cancelled wait, the orientations given back after each way out, one size for MetalFX and the monitor | `LandscapeHoldTests`, `GameSessionControllerTests` and `DockLaunchTests` there |
 | The translator options, the cap and the render scale in the configuration, and the screen's graphics | `tests/Paneport.Core.Tests/Sessions/`: `GameSessionConfigTests`, `GameSessionControllerTests` |
 | The player's graphics settings | `tests/Paneport.Core.Tests/GameGraphicsViewModelTests.cs`, `tests/Paneport.UI.Tests/GamePageTests.cs` |
 | The pacing of the presents to a cap, on injected times and with two threads | `tests/native/test_frames.c` |
@@ -256,7 +269,7 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 
 ## 11. The iOS side
 
-`GameAdapters.cs` implements the host's session calls over `HostSession` with the bundle's `wine/` folder (a build without it says that no game can run), the game screen (overlay, system gestures, the game view's layer through `GameDisplay`, which attaches it with `pp_display_attach`, resizes it with the view and detaches it while the scene is not active, [display-driver.md](display-driver.md) section 4), the present times, the end of the app, the document picker, the background time of a copy, the share sheet and the free space. `ScreenAwake.cs` holds the app's one use of the idle timer's switch (section 2.2). The compatibility database reads `compat/titles` from the bundle, which the app head now bundles, and `Library/Application Support/Paneport/compat/` ([compat-db.md](compat-db.md) section 7). The desktop head has no game services: its Library keeps the sample titles.
+`GameAdapters.cs` implements the host's session calls over `HostSession` with the bundle's `wine/` folder (a build without it says that no game can run), the game screen (overlay, system gestures, the hold in landscape, the game view's layer through `GameDisplay`, which attaches it with `pp_display_attach`, resizes it with the view and detaches it while the scene is not active, [display-driver.md](display-driver.md) section 4), the present times, the end of the app, the document picker, the background time of a copy, the share sheet and the free space. `ScreenAwake.cs` holds the app's one use of the idle timer's switch (section 2.2). The compatibility database reads `compat/titles` from the bundle, which the app head now bundles, and `Library/Application Support/Paneport/compat/` ([compat-db.md](compat-db.md) section 7). The desktop head has no game services: its Library keeps the sample titles.
 
 ## 12. Open items
 
@@ -265,6 +278,7 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 - The capture of descriptor 2 in the app that ships (section 8), on a device: what a game that fails leaves in its export, and what Wine's `err` and `fixme` lines cost while a game runs.
 - MetalFX on a device: how the upscaled picture looks beside the layer's own stretch, and the GPU time that it costs.
 - The frame rate cap on a device: that the host's pacing and `DXMT_CONFIG` pace the presents of a game as they should, and whether the screen's `MaximumFramesPerSecond`, which the check divides, still names the rate that the display runs at in every power state, such as Low Power Mode. The display link asks for 80 to 120 Hz and takes what Low Power Mode, heat and accessibility settings leave it ([game-view-and-overlay.md](game-view-and-overlay.md) section 4), so a cap that divides the screen's best rate may not divide the rate that the link gets. The check reads the rate once, when the game starts.
+- Landscape on a device (section 4.1): that the game starts with a monitor of 2622 by 1206 pixels when the phone was upright at Play, also while the rotation lock is on; how the app turns back after the game or after a launch that failed; and whether a return from the background still comes through portrait first.
 - The render scale on a device: how the stretched picture looks, and what the scale saves in frame time and heat.
 - A copy on a device: that the screen stays on during it, also after a game that ran meanwhile has ended; how much time iOS gives it after the phone is locked; and whether iOS suspends the copy and lets it go on later. .NET takes an advisory lock on each file that it has open, and iOS ends apps that it suspends while they hold certain file locks, so the app may be ended instead. Then the next start must delete what the copy left.
 - Everything on the device.
@@ -273,5 +287,6 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 
 - [C-0004](../contracts/C-0004-architecture-and-layout.md), [C-0005](../contracts/C-0005-native-host-interface.md), [C-0006](../contracts/C-0006-jit-request-protocol.md), [C-0007](../contracts/C-0007-steam-integration.md), [C-0008](../contracts/C-0008-compatibility-database.md), [C-0009](../contracts/C-0009-build-signing-release.md), [C-0012](../contracts/C-0012-acceptance-process.md).
 - Apple's documentation of `UIDocumentPickerViewController`, `UIActivityViewController`, `UIViewController.preferredScreenEdgesDeferringSystemGestures` and `prefersHomeIndicatorAutoHidden`, as the author knows it; the pages were not re-read in this stage.
+- Apple's documentation of [`requestGeometryUpdate(_:errorHandler:)`](https://developer.apple.com/documentation/uikit/uiwindowscene/requestgeometryupdate(_:errorhandler:)), of its preference [`interfaceOrientations`](https://developer.apple.com/documentation/uikit/uiwindowscene/geometrypreferences/ios/interfaceorientations), of [`supportedInterfaceOrientations`](https://developer.apple.com/documentation/uikit/uiviewcontroller/supportedinterfaceorientations) and of [`setNeedsUpdateOfSupportedInterfaceOrientations()`](https://developer.apple.com/documentation/uikit/uiviewcontroller/setneedsupdateofsupportedinterfaceorientations()), read on 2026-12-23. None of these pages mentions the user's rotation lock.
 - Apple's documentation of [`beginBackgroundTask(withName:expirationHandler:)`](https://developer.apple.com/documentation/uikit/uiapplication/beginbackgroundtask(withname:expirationhandler:)), read on 2026-12-22: iOS calls the handler on the main thread, and ends an app that does not end its task there. Microsoft's documentation of the binding, [`UIApplication.BeginBackgroundTask`](https://learn.microsoft.com/en-us/dotnet/api/uikit.uiapplication.beginbackgroundtask), read on the same day.
 - [precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ5 and [avalonia_ui_layer.md](../research/avalonia_ui_layer.md) sections 3.1 and 4.

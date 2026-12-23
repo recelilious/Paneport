@@ -296,8 +296,8 @@ typedef enum pp_case_audio_t {
     // "late": as "tone", with a capture file whose folder the harness makes only once the driver
     // said that its output did not start.
     PP_CASE_AUDIO_LATE,
-    // "left": the program ends without releasing its stream, whose output must go on until the
-    // harness reports audio inactive after the session, and stop then.
+    // "left": the program ends without releasing its stream, whose output must have ended with the
+    // process once the session has ended.
     PP_CASE_AUDIO_LEFT,
 } pp_case_audio_t;
 

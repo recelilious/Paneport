@@ -24,11 +24,22 @@ public sealed class InputNamesTests
     public void KeysKeepTheOrderInWhichTheyWentDownAndOneWithoutANameShowsItsUsage()
     {
         Assert.Equal("none", InputNames.OfKeys([]));
-        Assert.Equal("LeftShift+W+usage 100", InputNames.OfKeys([225, 26, 100]));
+        Assert.Equal("LeftShift+W+usage 104", InputNames.OfKeys([225, 26, 104]));
         Assert.Equal("F1", InputNames.OfKey(58));
         Assert.Equal("F12", InputNames.OfKey(69));
-        Assert.Null(InputNames.OfKey(70));
     }
+
+    [Theory]
+    [InlineData(45, "Minus Equals LeftBracket RightBracket Backslash NonUSHash Semicolon Quote Backquote Comma Period Slash CapsLock F1")]
+    [InlineData(69, "F12 PrintScreen ScrollLock Pause Insert")]
+    [InlineData(82, "Up NumLock NumpadSlash NumpadAsterisk NumpadMinus NumpadPlus NumpadEnter Numpad1")]
+    [InlineData(97, "Numpad9 Numpad0 NumpadPeriod NonUSBackslash Application")]
+    public void TheKeysOfAFullKeyboardHaveNamesInTheOrderOfTheirUsages(uint first, string names) =>
+        Assert.Equal(names.Split(' '), Enumerable.Range((int)first, names.Split(' ').Length).Select(usage => InputNames.OfKey((uint)usage)));
+
+    [Fact]
+    public void NoKeyFromAToTheKeypadLacksAName() =>
+        Assert.DoesNotContain(null, Enumerable.Range(4, 98).Select(usage => InputNames.OfKey((uint)usage)));
 
     [Fact]
     public void MouseButtonsAreNamed()

@@ -29,7 +29,7 @@ public sealed class InputTextTests
         Assert.Equal("key 1 (usage 30) down", InputText.Event(InputEvent.Key(30, true)));
         Assert.Equal("key 0 (usage 39) down", InputText.Event(InputEvent.Key(39, true)));
         Assert.Equal("key LeftControl (usage 224) up", InputText.Event(InputEvent.Key(224, false)));
-        Assert.Equal("key usage 100 down", InputText.Event(InputEvent.Key(100, true)));
+        Assert.Equal("key usage 104 down", InputText.Event(InputEvent.Key(104, true)));
         Assert.Equal("mouse moved +5, -3", InputText.Event(InputEvent.MouseMove(5, -3)));
         Assert.Equal("mouse moved 0, +1", InputText.Event(InputEvent.MouseMove(0, 1)));
         Assert.Equal("mouse at 32768, 100", InputText.Event(InputEvent.MousePosition(32768, 100)));

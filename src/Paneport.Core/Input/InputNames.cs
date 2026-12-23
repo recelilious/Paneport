@@ -66,7 +66,7 @@ public static class InputNames
     /// <returns>The names, or <see cref="None"/>.</returns>
     public static string OfMouseButtons(IEnumerable<uint> buttons) => Joined(buttons.Select(OfMouseButton));
 
-    /// <summary>Names a key as a US keyboard has it.</summary>
+    /// <summary>Names a key as a US keyboard has it, or as one of the two that only other keyboards have.</summary>
     /// <param name="usage">The usage on the HID page 7.</param>
     /// <returns>The name, or null for a key without one here.</returns>
     public static string? OfKey(uint usage) => usage switch
@@ -79,8 +79,23 @@ public static class InputNames
         42 => "Backspace",
         43 => "Tab",
         44 => "Space",
+        45 => "Minus",
+        46 => "Equals",
+        47 => "LeftBracket",
+        48 => "RightBracket",
+        49 => "Backslash",
+        50 => "NonUSHash",
+        51 => "Semicolon",
+        52 => "Quote",
+        53 => "Backquote",
+        54 => "Comma",
+        55 => "Period",
+        56 => "Slash",
         57 => "CapsLock",
         >= 58 and <= 69 => string.Create(CultureInfo.InvariantCulture, $"F{usage - 57}"),
+        70 => "PrintScreen",
+        71 => "ScrollLock",
+        72 => "Pause",
         73 => "Insert",
         74 => "Home",
         75 => "PageUp",
@@ -91,6 +106,17 @@ public static class InputNames
         80 => "Left",
         81 => "Down",
         82 => "Up",
+        83 => "NumLock",
+        84 => "NumpadSlash",
+        85 => "NumpadAsterisk",
+        86 => "NumpadMinus",
+        87 => "NumpadPlus",
+        88 => "NumpadEnter",
+        >= 89 and <= 97 => string.Create(CultureInfo.InvariantCulture, $"Numpad{usage - 88}"),
+        98 => "Numpad0",
+        99 => "NumpadPeriod",
+        100 => "NonUSBackslash",
+        101 => "Application",
         224 => "LeftControl",
         225 => "LeftShift",
         226 => "LeftAlt",

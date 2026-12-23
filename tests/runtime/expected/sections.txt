@@ -1,0 +1,24 @@
+~ sections: base [0-9A-Fa-fx]+, alignment 4096, image [0-9]+ bytes
+~ sections: .text at 00001000, [0-9]+ bytes, protection 20
+~ sections: .rdata at [0-9a-f]{8}, [0-9]+ bytes, protection 2
+~ sections: .data at [0-9a-f]{8}, [0-9]+ bytes, protection [48]
+~ sections: .pdata at [0-9a-f]{8}, [0-9]+ bytes, protection 2
+~ sections: .shr0 at [0-9a-f]{8}, 24 bytes, protection [48]
+~ sections: .shr1 at [0-9a-f]{8}, 24 bytes, protection [48]
+~ sections: .shr1x at [0-9a-f]{8}, [0-9]+ bytes, protection 20
+~ sections: .shr2 at [0-9a-f]{8}, 24 bytes, protection [48]
+~ sections: .shr3 at [0-9a-f]{8}, 24 bytes, protection [48]
+~ sections: .tls at [0-9a-f]{8}, [0-9]+ bytes, protection [48]
+~ sections: .reloc at [0-9a-f]{8}, [0-9]+ bytes, protection 2
+~ sections: [0-9]+ shares a host page with the one before
+= sections: data beside constants: pass
+= sections: relocated pointers: pass
+= sections: thread-local data: pass
+= sections: shared data off a host page: pass
+~ sections: 2000 calls beside writes took [0-9]+ us
+= sections: code beside data: pass
+= sections: access violation, divide by zero and RaiseException caught: pass
+= sections: a __finally block ran during the unwind: pass
+= sections: vectored handlers ran first and continued execution: pass
+= sections: a division reads its divisor once while another thread changes it: pass
+= result: pass

@@ -1,0 +1,15 @@
+= adapters: an x86-64 build
+= adapters: the loopback and an adapter that is up have addresses: pass
+= adapters: the loopback has an IPv6 address and no gateway: pass
+= adapters: both tables of IP interfaces have the loopback: pass
+= adapters: a list of one family holds only its addresses: pass
+= adapters: GetAdaptersInfo has the same adapter, error 0: pass
+= adapters: GetIfTable has the same two, error 0: pass
+= adapters: GetIpAddrTable has their addresses, error 0: pass
+= adapters: the loopback's address is on the loopback, error 0: pass
+= adapters: an outside address is on an adapter that is up, error 0: pass
+= adapters: the TCP table has this program's socket, error 0: pass
+= adapters: the UDP table has this program's socket, error 0: pass
+= adapters: the table of the neighbours answers: pass
+= adapters: a request for news of the addresses does not wait: pass
+= result: pass

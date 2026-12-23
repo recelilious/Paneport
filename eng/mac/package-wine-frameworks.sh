@@ -3,11 +3,11 @@
 # SPDX-License-Identifier: MIT
 
 # Lays out the Wine runtime of an app bundle (C-0009 section 4, S4.4.2): each Unix library of
-# the Wine fork as a framework of its own, Wine's PE modules with FEX's module, and Wine's NLS
-# files.
+# the Wine fork as a framework of its own, Wine's PE modules with FEX's module, Wine's NLS files and
+# Wine's fonts.
 #
 #   eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> \
-#       --identifier <bundle identifier> --out <folder> [--pe32 <folder>] [--fex <file>] \
+#       --fonts <folder> --identifier <bundle identifier> --out <folder> [--pe32 <folder>] [--fex <file>] \
 #       [--dxmt <folder>] \
 #       [--dxmt-unix <folder>] [--strip <llvm-strip>] [--template <folder>] [--platform ios|macos]
 #
@@ -17,6 +17,7 @@
 #   --pe32    the folder of the i386 PE modules, lib/wine/i386-windows of the same install, for
 #             32-bit programs (S7.3.6); without it the tree has none
 #   --nls     the folder of the NLS files, share/wine/nls of an install
+#   --fonts   the folder of Wine's own fonts, share/wine/fonts of an install
 #   --fex     FEX's libarm64ecfex.dll, which goes among the PE modules; its libwow64fex.dll, the
 #             module for 32-bit programs, must be beside it and goes with it
 #   --dxmt    the folder of DXMT's PE modules, build/dxmt/install/aarch64-windows, which replace
@@ -39,6 +40,7 @@
 #   <out>/wine/aarch64-windows/    the PE modules, ARM64 and ARM64X, with FEX's two and DXMT's
 #   <out>/wine/i386-windows/       the i386 PE modules, with --pe32, and DXMT's among them
 #   <out>/wine/nls/                the NLS files
+#   <out>/wine/fonts/              Wine's fonts (docs/design/fonts.md)
 #   <out>/wine/prefix-template/    the template prefix, with --template
 #
 # The Wine build links each library as @rpath/<module>.so with the run path @loader_path/. Here
@@ -61,11 +63,12 @@ fail() {
     exit 1
 }
 
-usage="Usage: eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> --identifier <id> --out <folder> [--pe32 <folder>] [--fex <file>] [--dxmt <folder>] [--dxmt-unix <folder>] [--strip <llvm-strip>] [--template <folder>] [--platform ios|macos]"
+usage="Usage: eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> --fonts <folder> --identifier <id> --out <folder> [--pe32 <folder>] [--fex <file>] [--dxmt <folder>] [--dxmt-unix <folder>] [--strip <llvm-strip>] [--template <folder>] [--platform ios|macos]"
 unix=""
 pe=""
 pe32=""
 nls=""
+fonts=""
 template=""
 dxmt=""
 dxmt_unix=""
@@ -81,6 +84,7 @@ while [ $# -gt 0 ]; do
         --pe) pe=$2 ;;
         --pe32) pe32=$2 ;;
         --nls) nls=$2 ;;
+        --fonts) fonts=$2 ;;
         --template) template=$2 ;;
         --fex) fex=$2 ;;
         --dxmt) dxmt=$2 ;;
@@ -93,7 +97,7 @@ while [ $# -gt 0 ]; do
     esac
     shift 2
 done
-[ -n "$unix" ] && [ -n "$pe" ] && [ -n "$nls" ] && [ -n "$identifier" ] && [ -n "$out" ] \
+[ -n "$unix" ] && [ -n "$pe" ] && [ -n "$nls" ] && [ -n "$fonts" ] && [ -n "$identifier" ] && [ -n "$out" ] \
     || fail "an option is missing. $usage"
 case $platform in
     ios) wanted_platform=IOS ;;
@@ -105,6 +109,7 @@ esac
 [ -d "$pe" ] || fail "$pe is not a folder."
 [ -z "$pe32" ] || [ -d "$pe32" ] || fail "$pe32 is not a folder."
 [ -d "$nls" ] || fail "$nls is not a folder."
+[ -d "$fonts" ] || fail "$fonts is not a folder."
 fex_wow64=""
 if [ -n "$fex" ]; then
     fex_wow64="$(dirname "$fex")/libwow64fex.dll"
@@ -142,7 +147,7 @@ done
 say "libraries:$modules"
 
 rm -rf "$out"
-mkdir -p "$out/Frameworks" "$out/wine/aarch64-windows" "$out/wine/nls"
+mkdir -p "$out/Frameworks" "$out/wine/aarch64-windows" "$out/wine/nls" "$out/wine/fonts"
 
 problems=0
 problem() {
@@ -295,16 +300,21 @@ say "$pe_count PE modules, with i386 ones: $([ -n "$pe32" ] && echo yes || echo 
 
 # The debug sections of the PE modules, which hold DWARF, are most of their size (1.6 GB for the
 # 748 modules of a Wine build, which an app cannot carry). With --strip, the tool removes them
-# from the copies, and only them: no section that holds code or data, and no table, is touched,
-# so the modules differ from those that the runtime job tested by their debug sections only. A module that the tool cannot strip stays
-# whole, and is named.
+# from the copies: no section that holds code or data, and no table that the loader reads, is
+# touched. An i386 module loses its symbol table too, which nothing reads at run time: there clang
+# names a variable of a function <function>@<bytes of arguments>.<variable>, which has the form of
+# an e-mail address, and tools/ScanPackage.cs found hundreds of them. strip_module of
+# make-template-prefix.sh does the same, since the template's copies must stay identical to these.
+# A module that the tool cannot strip stays whole, and is named.
 if [ -n "$strip" ]; then
     for folder in "${folders[@]}"; do
         before=$(du -sk "$out/wine/$folder" | cut -f 1)
         stripped=0
         kept=""
+        option=--strip-debug
+        [ "$folder" != i386-windows ] || option=--strip-all
         for file in "$out/wine/$folder"/*; do
-            if "$strip" --strip-debug "$file" 2> /dev/null; then
+            if "$strip" "$option" "$file" 2> /dev/null; then
                 stripped=$((stripped + 1))
             else
                 kept="$kept $(basename "$file")"
@@ -327,6 +337,17 @@ for file in locale.nls l_intl.nls sortdefault.nls c_437.nls; do
 done
 say "$(find "$out/wine/nls" -type f | wc -l | tr -d ' ') NLS files"
 
+# Wine's own fonts, from which the installer puts the outline fonts into the prefix, where
+# DirectWrite finds them; win32u reads this folder itself once it has FreeType (docs/design/fonts.md).
+for file in "$fonts"/*.ttf "$fonts"/*.fon; do
+    [ -f "$file" ] || continue
+    cp "$file" "$out/wine/fonts/"
+done
+for file in tahoma.ttf tahomabd.ttf; do
+    [ -f "$out/wine/fonts/$file" ] || problem "the fonts lack $file."
+done
+say "$(find "$out/wine/fonts" -type f | wc -l | tr -d ' ') fonts"
+
 # The template prefix, a copy that keeps every file, the hidden ones among them: the app's
 # project bundles the folder as it finds it (S4.4.6). The script that made the template left no
 # link in it, and the copy fails on one.
@@ -338,6 +359,6 @@ if [ -n "$template" ]; then
     say "the template prefix: $(find "$out/wine/prefix-template" -type f | wc -l | tr -d ' ') files, $(du -sk "$out/wine/prefix-template" | cut -f 1) KiB"
 fi
 
-say "sizes: Frameworks $(du -sk "$out/Frameworks" | cut -f 1) KiB$(for folder in "${folders[@]}"; do printf ', wine/%s %s KiB' "$folder" "$(du -sk "$out/wine/$folder" | cut -f 1)"; done), wine/nls $(du -sk "$out/wine/nls" | cut -f 1) KiB"
+say "sizes: Frameworks $(du -sk "$out/Frameworks" | cut -f 1) KiB$(for folder in "${folders[@]}"; do printf ', wine/%s %s KiB' "$folder" "$(du -sk "$out/wine/$folder" | cut -f 1)"; done), wine/nls $(du -sk "$out/wine/nls" | cut -f 1) KiB, wine/fonts $(du -sk "$out/wine/fonts" | cut -f 1) KiB"
 [ "$problems" -eq 0 ] || fail "$problems problems; see above."
 say "ready: $out"

@@ -359,7 +359,7 @@ public sealed class ValveClientCacheTests : IDisposable
     [Fact]
     public void TheTableHoldsLoginStateOnly()
     {
-        var names = ValveClientCache.Entries.Select(entry => (entry.Root, entry.Folder, entry.Name, entry.NameIsPrefix)).ToArray();
+        var names = ValveCacheTable.Entries.Select(entry => (entry.Root, entry.Folder, entry.Name, entry.NameIsPrefix)).ToArray();
 
         Assert.Equal(
             [

@@ -227,6 +227,7 @@ internal sealed class SessionReport
         row("Memory limit", Header("memoryLimitMiB", " MiB"));
         row("JIT pool", Header("jitPoolMiB", " MiB"));
         row("Locale", Header("locale"));
+        AddSettings(row);
         return table.ToString();
 
         void row(string name, string value) => table.Append("| ").Append(name).Append(" | ").Append(value.Replace("|", "\\|", StringComparison.Ordinal)).Append(" |\n");
@@ -311,6 +312,34 @@ internal sealed class SessionReport
         return summary.ToString();
     }
 
+    // The settings of the session, and what the app knew of a Steam title's download and scan. A record of
+    // a version that did not write a member gives "unknown"; a title without a scan or a download that
+    // ended in the run of the session gives no row for it.
+    private void AddSettings(Action<string, string> row)
+    {
+        var graphics = _header.GetValueOrDefault("graphics") as JsonObject;
+        row("Resolution", graphics is null || Number(graphics, "renderScale") is not { } scale
+            ? "unknown"
+            : Invariant($"{Math.Round(scale * 100, 1)}%"));
+        row("Upscaling with MetalFX", graphics is null ? "unknown" : Text(graphics, "metalFx") ?? "unknown");
+        row("Frame rate limit", graphics is null
+            ? "unknown"
+            : Number(graphics, "frameRateCap") is { } cap ? Invariant($"{cap} fps") : "none");
+        row("Touch mode", Header("touchMode"));
+        if (_header.GetValueOrDefault("scan") is JsonObject scan)
+        {
+            row("Scan of the game's files", Invariant($"{Number(scan, "ms")} ms, {Number(scan, "files")} files, {Number(scan, "bytes")} bytes read"));
+        }
+
+        if (_header.GetValueOrDefault("download") is JsonObject download
+            && Time(download, "startedUtc") is { } started
+            && Time(download, "finishedUtc") is { } finished)
+        {
+            row("Download, pauses included", Invariant(
+                $"{Clock((finished - started).TotalSeconds)}, from {Text(download, "startedUtc")} to {Text(download, "finishedUtc")}"));
+        }
+    }
+
     private void AddMemory(JsonObject entry)
     {
         var peak = Number(entry, "peakFootprintMiB") ?? Number(entry, "footprintMiB");
@@ -377,14 +406,21 @@ internal sealed class SessionReport
             ? double.Parse(value.ToJsonString(), CultureInfo.InvariantCulture)
             : null;
 
+    private static DateTimeOffset? Time(JsonObject entry, string name) =>
+        DateTimeOffset.TryParse(Text(entry, name), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time) ? time : null;
+
     private static bool? Flag(JsonObject entry, string name) =>
         entry[name] is JsonValue value && value.TryGetValue<bool>(out var flag) ? flag : null;
 
     private static string Rate(double? rate) =>
         rate is { } value ? Invariant($"{value:0.0} fps") : "not measured";
 
-    private static string Clock(double seconds) =>
-        TimeSpan.FromSeconds(Math.Round(seconds)).ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture);
+    // A download that was paused overnight takes more than a day, so the hours are not cut off at 24.
+    private static string Clock(double seconds)
+    {
+        var time = TimeSpan.FromSeconds(Math.Round(seconds));
+        return Invariant($"{(long)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}");
+    }
 
     private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
 }

@@ -1,0 +1,369 @@
+#!/usr/bin/env dotnet
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// Runs the Dock host's cases of tests/runtime/cases (dockhost*.json) natively on Windows, without
+// Wine, over the programs that eng/mac/build-dockhost.sh built, and compares their output and exit
+// codes as the harness of tests/runtime does. It adds what the harness cannot say: that no output
+// holds the name or the token of the tests, that the program that ships writes nothing to either stream, how a
+// run ends when the client's library faults, what overwrites the token then, and that every line of
+// the report of --try has the form of docs/design/dock-host.md section 7.5. src/guest/dockhost/README.md describes it.
+//
+//   dotnet run tools/RunDockHostCases.cs                    every case
+//   dotnet run tools/RunDockHostCases.cs -- <case> ...      the cases with these names
+//   dotnet run tools/RunDockHostCases.cs -- --write         writes the expected outputs anew, for
+//                                                           a review of the difference
+//
+// Each run gets a new folder below the system's temporary folder in place of C:\paneport-tests.
+// Exit codes: 0 every case passed, 1 a case failed, 2 the cases could not run.
+
+#:property PublishAot=false
+
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+const string HarnessFolder = @"C:\paneport-tests";
+
+if (!OperatingSystem.IsWindows())
+{
+    Console.Error.WriteLine("The cases run natively on Windows only; the runtime job runs them under Wine.");
+    return 2;
+}
+
+var write = args.Contains("--write");
+var names = args.Where(argument => argument != "--write").ToHashSet(StringComparer.Ordinal);
+var wanted = names.ToHashSet(StringComparer.Ordinal);
+if (names.Any(name => name.StartsWith('-')))
+{
+    Console.Error.WriteLine("usage: dotnet run tools/RunDockHostCases.cs [-- [--write] [<case> ...]]");
+    return 2;
+}
+
+var programs = Path.GetFullPath("build/dockhost/x86_64");
+var cases = Path.GetFullPath("tests/runtime/cases");
+var expectedFolder = Path.GetFullPath("tests/runtime/expected");
+if (!File.Exists(Path.Combine(programs, "dockhost_test.exe")) || !Directory.Exists(cases))
+{
+    Console.Error.WriteLine("Run eng/mac/build-dockhost.sh first, and this tool from the repository's root.");
+    return 2;
+}
+
+var header = File.ReadAllText("tests/win32/dockhost/stub_scenario.h");
+string[] secrets = [.. Regex.Matches(header, "#define PP_STUB_(?:NAME|TOKEN) \"([^\"]+)\"").Select(match => match.Groups[1].Value)];
+if (secrets.Length != 2)
+{
+    Console.Error.WriteLine("stub_scenario.h does not name both a name and a token.");
+    return 2;
+}
+
+// The grammar of the report of --try, from the one place that also the app's side is built from.
+var form = Regex.Match(File.ReadAllText("docs/design/dock-host.md"), @"^\^dock-try: .*\$(?=\r?$)", RegexOptions.Multiline).Value;
+if (form.Length == 0)
+{
+    Console.Error.WriteLine("dock-host.md section 7.5 holds no expression for the report's lines.");
+    return 2;
+}
+
+var grammar = new Regex(form[..^1] + @"\z", RegexOptions.CultureInvariant);
+
+var failures = 0;
+var ran = 0;
+var skipped = 0;
+
+foreach (var file in Directory.EnumerateFiles(cases, "dockhost*.json").Order(StringComparer.Ordinal))
+{
+    var name = Path.GetFileNameWithoutExtension(file);
+    if (wanted.Count > 0 && !wanted.Contains(name))
+    {
+        continue;
+    }
+    _ = names.Remove(name);
+
+    using var document = JsonDocument.Parse(File.ReadAllText(file));
+    var test = document.RootElement;
+    if (test.TryGetProperty("steam_token", out _))
+    {
+        // Only the Wine fork's ntdll has the export that such a case is about.
+        Console.WriteLine($"SKIP {name}: it needs a session of the native host");
+        skipped++;
+        continue;
+    }
+
+    var arguments = test.TryGetProperty("arguments", out var list)
+        ? list.EnumerateArray().Select(item => item.GetString()!).ToArray()
+        : [];
+    var environment = test.TryGetProperty("environment", out var variables)
+        ? variables.EnumerateObject().ToDictionary(item => item.Name, item => item.Value.GetString()!)
+        : [];
+    var program = test.GetProperty("program").GetString()!;
+    var run = runProgram(program, arguments, environment, test.GetProperty("timeout_seconds").GetInt32());
+
+    var path = Path.Combine(expectedFolder, test.GetProperty("expected").GetString()!);
+    var lines = linesOf(run.Output);
+    if (write)
+    {
+        File.WriteAllText(path, string.Concat(lines.Select(line => expectationOf(line) + "\n")));
+    }
+
+    var problems = new List<string>();
+    var expected = File.Exists(path) ? File.ReadAllLines(path) : ["the expected output does not exist"];
+    if (lines.Length != expected.Length || !lines.Zip(expected).All(pair => matches(pair.First, pair.Second)))
+    {
+        problems.Add("the output differs");
+    }
+    if (run.ExitCode != test.GetProperty("exit_code").GetInt32())
+    {
+        problems.Add($"the exit code is {run.ExitCode}");
+    }
+    if (run.Errors.Length > 0)
+    {
+        problems.Add("something was written to the standard error");
+    }
+    report(name, run, problems);
+}
+
+if (names.Count > 0)
+{
+    Console.Error.WriteLine($"There is no case {string.Join(", ", names)}.");
+    return 2;
+}
+
+if (ran > 1)
+{
+    // Windows' ntdll has no export for the token, so here the program that ships ends right after its
+    // arguments. In a session of the app it would go on to the library.
+    var silent = runProgram("dockhost.exe", ["--app", "4000000000", "--client", HarnessFolder + @"\client"], [], 120);
+    report("native: the program that ships ends without the token's export", silent,
+        silent is { ExitCode: 77, Output.Length: 0, Errors.Length: 0 } ? [] : [$"code {silent.ExitCode}, or it wrote text"]);
+
+    // A file that is what --library says goes to Windows, which refuses it, since it is no library. The
+    // device test build never asks for the token: without the export it would end with 77.
+    const string NoLibrary = "no library";
+    var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(NoLibrary)));
+    var otherHash = Convert.ToHexStringLower(SHA256.HashData([]));
+    string[] seen = [$"dock-try: library-size {NoLibrary.Length}", $"dock-try: library-sha256 {hash}"];
+    tryNoLibrary("the device test build hands a checked file to Windows and names the modules", hash, 68,
+        [.. seen, "dock-try: module dockhost_try.exe", "dock-try: module ntdll.dll", "dock-try: export-x1 unknown"]);
+    tryNoLibrary("the device test build says what an unknown library is", otherHash, 67,
+        [.. seen, "dock-try: modules unknown", "dock-try: threads-after unknown"]);
+
+    void tryNoLibrary(string what, string expectedHash, int code, string[] wantedLines)
+    {
+        var tried = runProgram("dockhost_try.exe",
+            ["--try", "--client", HarnessFolder + @"\client", "--library", $"{NoLibrary.Length}:{expectedHash}"], [], 120, NoLibrary);
+        var found = linesOf(tried.Output);
+        var problems = wantedLines.Append($"dock-try: exit {code}").Where(line => !found.Contains(line)).Select(line => $"no line \"{line}\"").ToList();
+        if (tried.ExitCode != code || tried.Errors.Length > 0)
+        {
+            problems.Add($"code {tried.ExitCode}, or something on the standard error");
+        }
+        if (found.Any(line => !line.StartsWith("dock-try: ", StringComparison.Ordinal)))
+        {
+            problems.Add("a line without the mark");
+        }
+        report("native: " + what, tried, problems);
+    }
+
+    const int Fault = unchecked((int)0xC0000005);
+    string[] overwritten =
+    [
+        "test: the token is there when a fault arrives: pass",
+        "test: the guard overwrites it and passes the fault on: pass",
+    ];
+    playNatively("a fault in the sign-in call", "sign_in_faults", Fault, overwritten);
+    playNatively("a fault in another thread during the sign-in call", "sign_in_faults_in_thread", Fault, overwritten);
+    playNatively("a fault after the sign-in", "license_crashes", Fault, overwritten[1..]);
+    playNatively("a fault in the last call of --try keeps the lines before it", "close_faults", Fault,
+        ["dock-try: step close", "dock-try: guard passed", "stub: close, on the object: pass, with zeros: pass",
+            "test: the token is there when a fault arrives: fail", overwritten[1]], "--try", "--library", "stub");
+    // The harness always reads, so only here does nobody. The limit is 4 s and the end may take 3 s more.
+    playUnread("a library that hangs in a write that nobody reads", "output_filled");
+    playUnread("a report that hangs in a line that nobody reads", "output_filled_aside");
+    playNatively("the loader's last call after an ExitProcess in the sign-in call", "sign_in_exits_late", 9,
+        ["test: the loader's last call overwrites the token: pass"]);
+}
+
+Console.WriteLine($"{ran - failures} of {ran} cases passed, {skipped} skipped.");
+return failures == 0 ? 0 : 1;
+
+// Plays a scenario that no case of the harness can: a fault's status does not fit into its exit
+// codes, and Wine does not make the loader's last call. The run has to end with these lines.
+void playNatively(string what, string scenario, int code, string[] last, params string[] arguments)
+{
+    string[] mode = arguments.Length > 0 ? arguments : ["--app", "4000000000"];
+    var run = runProgram("dockhost_test.exe", [.. mode, "--client", HarnessFolder + @"\client"],
+        new() { ["PANEPORT_DOCK_SCENARIO"] = scenario }, 120);
+    var problems = new List<string>();
+    if (run.ExitCode != code)
+    {
+        problems.Add($"the exit code is {run.ExitCode}");
+    }
+    if (!linesOf(run.Output).TakeLast(last.Length).SequenceEqual(last, StringComparer.Ordinal))
+    {
+        problems.Add("the last lines differ");
+    }
+    report("native: " + what, run, problems);
+}
+
+// Plays a scenario of --try and reads its output only when the process is gone. The library fills the
+// output, so no line follows, and the limit has to end the process all the same.
+void playUnread(string what, string scenario)
+{
+    var run = runProgram("dockhost_test.exe", ["--try", "--library", "stub", "--client", HarnessFolder + @"\client"],
+        new() { ["PANEPORT_DOCK_SCENARIO"] = scenario }, 30, read: false);
+    var problems = new List<string>();
+    if (run.ExitCode != 82)
+    {
+        problems.Add($"the exit code is {run.ExitCode}");
+    }
+    var lines = linesOf(run.Output);
+    if (!lines.Contains("dock-try: guard passed") || !lines[^1].StartsWith("....", StringComparison.Ordinal))
+    {
+        problems.Add("the output does not hold the lines before the library filled it, or it holds later ones");
+    }
+    report("native: " + what, run, problems);
+}
+
+void report(string name, Result run, List<string> problems)
+{
+    ran++;
+    if (run.TimedOut)
+    {
+        problems.Add("the run timed out");
+    }
+    if (secrets.Any(secret => run.Output.Contains(secret, StringComparison.Ordinal) || run.Errors.Contains(secret, StringComparison.Ordinal)))
+    {
+        problems.Add("an output holds the name or the token");
+    }
+    problems.AddRange(problemsOfReport(linesOf(run.Output)));
+    if (problems.Count == 0)
+    {
+        Console.WriteLine($"PASS {name} (code {run.ExitCode}, {run.Milliseconds} ms)");
+        return;
+    }
+
+    failures++;
+    Console.WriteLine($"FAIL {name}: {string.Join("; ", problems)}");
+    foreach (var line in linesOf(run.Output))
+    {
+        Console.WriteLine($"    {line}");
+    }
+}
+
+// A line as an expected output holds it: values that differ from run to run or from build to build
+// become patterns of the harness.
+static string expectationOf(string line)
+{
+    var match = Regex.Match(line, "^(dock-try: (?:library-size|library-sha256|time-[a-z]+|threads-[a-z]+|modules)) [0-9a-f]+$");
+    if (!match.Success)
+    {
+        return "= " + line;
+    }
+
+    var start = match.Groups[1].Value;
+    var value = start.EndsWith("sha256", StringComparison.Ordinal) ? "[0-9a-f]{64}"
+        // The test build waits for 200 ms.
+        : start.EndsWith("time-wait", StringComparison.Ordinal) ? "[0-9]{3,}"
+        : "[0-9]+";
+    return $"~ {start} {value}";
+}
+
+static bool matches(string line, string expected) => expected.StartsWith("~ ", StringComparison.Ordinal)
+    ? Regex.IsMatch(line, $"^(?:{expected[2..]})\\z", RegexOptions.CultureInvariant)
+    : "= " + line == expected;
+
+// Checks the lines of --try against the grammar of docs/design/dock-host.md section 7.5: the form of each,
+// the limits, every fact once and in front of the exit code, which comes last.
+List<string> problemsOfReport(string[] output)
+{
+    const string Mark = "dock-try: ";
+    string[] facts =
+    [
+        "library-size", "library-sha256", "export-x1", "export-x2", "export-x3", "object", "failure-code", "guard", "close-byte",
+        "time-library", "time-exports", "time-object", "time-close", "time-wait", "threads-before", "threads-after", "modules",
+    ];
+
+    var problems = new List<string>();
+    string[] lines = [.. output.Where(line => line.StartsWith(Mark, StringComparison.Ordinal))];
+    if (lines.Length == 0)
+    {
+        return problems;
+    }
+
+    problems.AddRange(lines.Where(line => !grammar.IsMatch(line)).Select(line => $"no form for \"{line}\""));
+    if (lines[0] != Mark + "version 1" || lines.Length > 160 || lines.Any(line => line.Length + 1 > 128))
+    {
+        problems.Add("the report's first line or its limits");
+    }
+
+    // A run that the library ended has no exit code and only the facts of before.
+    var ended = lines[^1].StartsWith(Mark + "exit ", StringComparison.Ordinal);
+    foreach (var fact in facts)
+    {
+        var count = lines.Count(line => line.StartsWith($"{Mark}{fact} ", StringComparison.Ordinal));
+        if (count > 1 || (ended && count == 0))
+        {
+            problems.Add($"the fact {fact} is there {count} times");
+        }
+    }
+
+    return problems;
+}
+
+static string[] linesOf(string output) => output.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+Result runProgram(string program, string[] arguments, Dictionary<string, string> environment, int seconds, string? library = null, bool read = true)
+{
+    var folder = Directory.CreateTempSubdirectory("paneport-dockhost-").FullName;
+    try
+    {
+        var copy = Path.Combine(folder, program);
+        File.Copy(Path.Combine(programs, program), copy);
+        if (library is not null)
+        {
+            Directory.CreateDirectory(Path.Combine(folder, "client"));
+            File.WriteAllText(Path.Combine(folder, "client", "steamclient64.dll"), library);
+        }
+        var start = new ProcessStartInfo(copy)
+        {
+            WorkingDirectory = folder,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument.Replace(HarnessFolder, folder, StringComparison.Ordinal));
+        }
+        start.Environment.Remove("PANEPORT_DOCK_SCENARIO");
+        foreach (var (name, value) in environment)
+        {
+            start.Environment[name] = value;
+        }
+
+        var watch = Stopwatch.StartNew();
+        using var process = Process.Start(start)!;
+        var output = read ? process.StandardOutput.ReadToEndAsync() : null;
+        var errors = process.StandardError.ReadToEndAsync();
+        var ended = process.WaitForExit(TimeSpan.FromSeconds(seconds));
+        if (!ended)
+        {
+            process.Kill();
+        }
+        process.WaitForExit();
+        output ??= process.StandardOutput.ReadToEndAsync();
+        return new Result(process.ExitCode, output.Result, errors.Result, !ended, watch.ElapsedMilliseconds);
+    }
+    finally
+    {
+        Directory.Delete(folder, recursive: true);
+    }
+}
+
+internal sealed record Result(int ExitCode, string Output, string Errors, bool TimedOut, long Milliseconds);

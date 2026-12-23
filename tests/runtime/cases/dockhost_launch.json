@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--app", "4000000000", "--client", "C:\\paneport-tests\\client"], "timeout_seconds": 120, "exit_code": 0, "expected": "dockhost_launch.txt"}

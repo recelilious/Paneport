@@ -1909,6 +1909,9 @@ static void refuse_process(uint64_t handle, bool without_reader) {
     if (without_reader) {
         (void)pthread_mutex_lock(&s_session.mutex);
         s_session.launched.output_done = true;
+        // A session that ended meanwhile has counted the program as ended, and its events wait for
+        // the output, which never comes.
+        report_when_ready();
         (void)pthread_mutex_unlock(&s_session.mutex);
     }
     bridge_process_exited(handle, 1U);

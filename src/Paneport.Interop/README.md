@@ -27,7 +27,7 @@ Source-generated bindings to the native host interface (C-0004 section 2, C-0005
 | `HostJit.cs`, `HostJitState.cs`, `HostJitFailure.cs`, `HostJitStatus.cs` | The JIT group's constants (the event kind, the pool sizes and the timeouts), its states and failure reasons, and its status as a record (C-0006) |
 | `HostAudio.cs` | The audio group of version 1.13: `HostAudio.SetActive`, which pauses and resumes the session's audio, on the main thread |
 | `HostInput.cs`, `HostInputEvent.cs`, `HostInputKind.cs`, `HostTouchPhase.cs`, `NativeInputEvent.cs` | The input group of version 1.16: `HostInput.Submit` takes a batch of `HostInputEvent` and returns how many the full queue dropped; the struct is internal |
-| `HostSteam.cs` | The Steam group of version 1.21: `HostSteam.SetToken` and `ClearToken`, the way of the Steam refresh token to the Dock host |
+| `HostSteam.cs` | The Steam group of version 1.21: `HostSteam.SetToken` and `ClearToken`, the way of the saved Steam sign-in, the account's name with the refresh token, to the Dock host |
 | `HostDisplay.cs`, `HostDisplaySize.cs` | The display group of version 1.8: `HostDisplay.Attach`, `Resize` and `Detach`, which take the game view's `CAMetalLayer` as a `nint` and the view's size as a record, and since version 1.15 `DriverLoaded`, which says whether the fork's display driver has loaded; on the main thread |
 | `HostRegionScan.cs` | What `HostTestExports.ScanRegions` gives since version 1.15: the counts of a scan of the task's memory for writable and executable mappings, and the ranges that it kept |
 | `NativeMethods.cs`, `HostCalls.cs` | The `LibraryImport` declarations, and turning a status into an exception |

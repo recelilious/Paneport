@@ -50,6 +50,29 @@ public sealed class NativeRuntimeHostLinesTests
         Assert.Equal(new HostEventInfo(4, 1, 3, 0), _host.LastEvent);
     }
 
+    // The first try's program: Valve's library writes to the same output, and it can write anything.
+    [Fact]
+    public void ProgramLinesThatHaveAReceiverReachNeitherTheLogNorTheUiThread()
+    {
+        List<string> taken = [];
+        _host.TakeProgramLines(line => taken.Add($"{line.Source}:{line.Text}:{line.IsContinuation}:{line.DroppedLines}"));
+
+        _native.LogHandler!(new HostLogEntry(LogLevel.Information, 5, "one", HostLineSource.GuestOutput, 3));
+        _native.LogHandler!(new HostLogEntry(LogLevel.Information, 5, "more", HostLineSource.GuestOutput, 3, true));
+        _native.LogHandler!(new HostLogEntry(LogLevel.Information, 5, "two", HostLineSource.GuestErrors, 3));
+        _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "4 lines dropped", HostLineSource.GuestOutput, 3, false, 4));
+        _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "the runtime's", HostLineSource.Runtime));
+        _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "the host's"));
+        _dispatcher.RunPending();
+
+        Assert.Equal(
+            ["GuestOutput:one:False:0", "GuestOutput:more:True:0", "GuestErrors:two:False:0", "GuestOutput:4 lines dropped:False:4"],
+            taken);
+        Assert.Equal(["line:Runtime:the runtime's", "line:Host:the host's"], _seen);
+        Assert.Equal(["the runtime's", "the host's"], _log.Lines.Select(line => line.Message));
+        Assert.Throws<InvalidOperationException>(() => _host.TakeProgramLines(_ => { }));
+    }
+
     [Fact]
     public void ManyLinesPostOneDrainAtATime()
     {

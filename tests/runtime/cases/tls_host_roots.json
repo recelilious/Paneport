@@ -1,0 +1,1 @@
+{"program": "tls.exe", "arguments": ["host-roots"], "modes": ["single", "pool"], "timeout_seconds": 180, "exit_code": 0, "expected": "tls_host_roots.txt"}

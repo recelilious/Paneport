@@ -26,7 +26,7 @@ This record, its attachments and what is sent for it never hold any of these (C-
 - any content of a file that Valve's client wrote, not even one line;
 - a Valve binary or a game file.
 
-**Names can identify too.** In a path, write `<name>` for a user folder and `ssfn<digits>` for an `ssfn` file, because its digits identify a machine. Write `<id>` for any other part of a name that is or may be an account's number, such as a folder directly below `userdata/`. If you are not sure what a number is, write `<id>`.
+**Names can identify too.** In a path, write `<name>` for a user folder and `ssfn<digits>` for an `ssfn` file, because its digits identify a machine. Write `<id>` for any other part of a name that is or may be an account's number, such as a folder directly below `userdata/`. If you are not sure what a number is, write `<id>`. The page of step 8 masks such names itself, as `<user 1>`, `<digits 1>`, `<id 1>` and the like; the numbers only keep two names apart and may stay.
 
 **Never send** a screenshot of the sign-in page, of StikDebug or of Settings (iOS's or Paneport's), a pairing file or a whole `.ips` file. Never copy the prefix, the client folder or the app's container off the phone to make the list, and do not use "Export saves" from the start of a Dock session until its cleanup has been checked: the copies can hold the sign-in. The session export leaves out what it recognizes. Read it all the same before you send it, because no such filter is certain.
 
@@ -55,7 +55,7 @@ This record, its attachments and what is sent for it never hold any of these (C-
 
 ## Steps
 
-The step numbers are those of the acceptance steps in the brief. **Session A** is the session of the SteamStub-protected AAA title, **session B** that of the launcher-service title. Each launch of Paneport runs one Windows session, so session B needs a relaunch and JIT again. Paneport also deletes the cached sign-in at every launch, so finish step 8 for a session **before** you close Paneport.
+The step numbers are those of the acceptance steps in the brief. **Session A** is the session of the SteamStub-protected AAA title, **session B** that of the launcher-service title. Each launch of Paneport runs one Windows session, so session B needs a relaunch and JIT again. Paneport also deletes the cached sign-in at every launch, so arm the lists of step 8 **before** you start each game, and give Paneport ten seconds after the game before you close it.
 
 ### Step 1: install and Diagnostics
 
@@ -146,15 +146,24 @@ The values are under Metrics.
 
 ### Step 8: the files of Valve's client (both sessions)
 
-**Do.** List the files once before session A. Then, for each session, list them while the session runs, and again after it has ended, before you close Paneport. After session B and its second list, sign out in Settings ("Sign out of Steam", then "Sign out") and list them a third time. Fill in the table under [Files that Valve's client wrote](#files-that-valves-client-wrote).
+**Do.** Everything is on the page "Prefix files" of the Developer section ([dock-host.md](../design/dock-host.md) section 1.8).
+
+1. Before session A, tap "List now: shared", then "Share text". If the title uses a prefix of its own, tap the button with that prefix's name instead.
+2. For each session, after the relaunch and before you start the game, tap "Arm: 300 s". Then enable JIT, start the game and play for longer than five minutes. For a shorter session choose a shorter time. The page takes the first list by itself at that time, and the second one when the session has ended and the cleanup is done.
+3. After the game, wait ten seconds before you tap "Close Paneport". Open Paneport and the page again. It shows the text of the session; tap "Share text". If the app crashed during the game, the text has the first list only: tap "List now: shared" for what is there after the launch's own cleanup, and send both.
+4. After session B, sign out in Settings ("Sign out of Steam", then "Sign out"), tap "List now: shared" and then "Share text". Paneport does not know the account's name any more then, so look for it in this text yourself and take it out before you send it.
+
+Fill in the table under [Files that Valve's client wrote](#files-that-valves-client-wrote).
 
 **Expected.** The files match the design's list, or the table names each difference. The cached sign-in is gone after the session, and still gone after the sign-out.
 
 | Observed | Session A | Session B |
 |---|---|---|
-| How the lists were made | _pending_ | _pending_ |
-| The log's line "Cleaned Valve's cached login state" at the end of the session (deleted, skipped, failed), if the build shows it | _pending_ | _pending_ |
-| The same line at the sign-out | Does not apply | _pending_ |
+| How the lists were made | _pending_: the page "Prefix files", and the seconds that were armed | _pending_ |
+| What the text says of entries that could not be read, and of a limit | _pending_ | _pending_ |
+| The text's line "Cleanup" (deleted, skipped, failed) | _pending_ | _pending_ |
+| The text's line on the same names in another place, and the marked files | _pending_ | _pending_ |
+| The log's line "Cleaned Valve's cached login state" at the sign-out, if the build shows it | Does not apply | _pending_ |
 | Every cached sign-in file is gone after the session | _pending_ | _pending_ |
 | Every cached sign-in file is gone after the sign-out | Does not apply | _pending_ |
 
@@ -172,7 +181,7 @@ The values are under Metrics.
 
 The design's list is the table of [dock-host.md](../design/dock-host.md) section 1.2. It holds **login state only**, comes from public articles, and is unconfirmed until this run. The files that Valve's client writes in total are more, and this table lists all of them. "Login state" below means that the file is in the design's list, so it must be gone after the session and after the sign-out. Any other file may stay.
 
-**How the list is made.** _pending_: no page of Paneport lists the prefix's files yet, and the log holds counts only. The integration session provides a way that shows places and names and never a content, and describes it here before the run. A list taken only after the session cannot show what the cleanup deleted, and the list from before session A tells the client's files from those that Wine or Paneport put there.
+**How the list is made.** By the page "Prefix files" of the device test flavor, as step 8 says. It gives places, names, sizes and times, opens only Paneport's own list of the template's files, and masks names ([dock-host.md](../design/dock-host.md) section 1.8). Its text says for each file of the design's list whether it was there during the session and whether it is gone, or that it can give no verdict. It says whether the cleanup ran and how many files it deleted, marks files with a name of the design's list in another place, and names what was there only during the session, only after it, or changed. A list taken only after the session could not show what the cleanup deleted, and the list from before session A, with the times of the files, tells the client's files from those that Wine or Paneport put there. The list after the sign-out follows a launch of Paneport, which cleans too, so it shows that the files are gone and not which of the two cleanups deleted them. Read the text against "Never record" all the same before you send it.
 
 - **Client folder.** `drive_c/Program Files (x86)/Steam` ([dock-host.md](../design/dock-host.md) section 4.2).
 - **Written.** A, B, both or no, for the sessions in which the list during the session shows the file.

@@ -85,6 +85,23 @@ public sealed class GameProcessTrackerTests
         Assert.Equal(Crash, _tracker.ExitCode);
     }
 
+    // A launcher that waits for its game ends after it, with 0. It hides no crash of the game, and a tool
+    // that ended with a code of its own says nothing of the game.
+    [Theory]
+    [InlineData(Crash, Crash)]
+    [InlineData(4, 0)]
+    [InlineData(0, 0)]
+    public void AfterALauncherThatWaitedOnlyACrashCounts(long last, long expected)
+    {
+        Start(Program);
+        Start(2, Program);
+        Exit(2, last, Program);
+        Exit(Program, 0);
+
+        Assert.Equal(0, _tracker.ProgramExitCode);
+        Assert.Equal(expected, _tracker.ExitCode);
+    }
+
     // A crash reporter ends after the game that crashed, with 0.
     [Fact]
     public void ACrashOfTheLaunchedProgramCountsOverWhatEndedAfterIt()

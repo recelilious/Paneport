@@ -113,7 +113,7 @@ internal static partial class CompositionRoot
         Func<RootViewController?> screen = () => AppDelegate.Composition?.Screen;
         var evidence = new EvidenceStore(context.CachesFolder, log);
         ConsoleViewModel? console = null;
-        var consoleScreen = new ConsoleScreen(screen, () => new RunStatusViewModel(watch, console!), log);
+        var consoleScreen = new ConsoleScreen(screen, () => new RunStatusViewModel(watch, console!), context.Input, log);
         consoleScreen.Failed += (_, text) => watch.NoteMoment(text);
         consoleScreen.OffMainLayoutsCounted += (_, text) => console!.AddNote(text);
         console = new ConsoleViewModel(

@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--app", "4000000000", "--client", "C:\\paneport-tests\\client", "--prepare"], "environment": {"PANEPORT_DOCK_SCENARIO": "prepare_refused"}, "modes": ["single"], "timeout_seconds": 120, "exit_code": 74, "expected": "dockhost_prepare_refused.txt"}

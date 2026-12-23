@@ -10,6 +10,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
+using Paneport.Core.Settings;
 using Paneport.Core.Tests.Compat;
 using Paneport.Core.Tests.Launch;
 using Paneport.Core.Tests.Library;
@@ -92,6 +93,29 @@ public sealed class GameSessionControllerTests : IDisposable
         // No game starts in this run any more.
         await _controller.LaunchAsync(id, Token);
         Assert.Equal(5, _session.Calls.Count);
+    }
+
+    // The game screen reads the touch mode when it shows, after the Windows files are ready, so the record
+    // takes the mode of that time too.
+    [Fact]
+    public async Task ATouchModeChangedDuringThePreparationIsTheOneOfTheSession()
+    {
+        var id = await PlayableAsync();
+        _prefixes.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var launch = _controller.LaunchAsync(id, Token);
+        for (var tries = 0; _controller.Phase != GameLaunchPhase.Preparing; tries++)
+        {
+            Assert.True(tries < 1000, "The launch never prepared the prefix.");
+            await Task.Delay(10, Token);
+        }
+
+        _settings.Saved = AppSettings.Default with { TouchMouseMode = TouchMouseMode.Off };
+        _prefixes.Gate.SetResult();
+        await launch;
+
+        Assert.Equal(TouchMouseMode.Off, _session.Config!.TouchMode);
+        Assert.Null(_session.Config.ScanCost);
+        Assert.Null(_session.Config.LastDownload);
     }
 
     // C-0007 section 3: Valve's cached login state in the session's prefix goes once the session has

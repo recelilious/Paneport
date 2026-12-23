@@ -229,6 +229,12 @@ public sealed partial class GameSessionController : ObservableObject
     /// </summary>
     public long? ExitCode { get; private set; }
 
+    /// <summary>
+    /// Gets what became of the cleanup of the session's prefix. It is set before the phase becomes
+    /// <see cref="GameLaunchPhase.Ended"/>; the cleanup before a Dock session does not count.
+    /// </summary>
+    public SessionCleanup Cleanup { get; private set; }
+
     /// <summary>Gets the Dock path, or null in a head that has none. The title page reads it here.</summary>
     public DockServices? Dock { get; }
 
@@ -345,13 +351,14 @@ public sealed partial class GameSessionController : ObservableObject
         CompatTitle title;
         GameSessionConfig? config;
         string? problem;
+        SteamLaunchPreparation? steam = null;
         DockPlan? dockPlan = null;
         if (id is { Source: TitleSource.Steam, SteamAppId: { } appId } && _steam is not null)
         {
             // A Steam title is classified unless this run scanned its installed content, and starts on
             // the Direct path (docs/design/steam-classification.md sections 8 and 9) or, where this head
             // has one, on the Dock path (docs/design/dock-host.md section 4.1).
-            var prepared = await _steam.PrepareAsync(appId, cancellationToken);
+            var prepared = steam = await _steam.PrepareAsync(appId, cancellationToken);
             title = prepared.Title;
             if (Dock is { } dock && prepared is { Decision.Verdict: SteamLaunchVerdict.Dock, Install: { } dockInstall })
             {
@@ -511,6 +518,13 @@ public sealed partial class GameSessionController : ObservableObject
             config = config with { GameBuild = title.Device.Entry?.Id.ExeSha256 is [var build, ..] ? build : null };
         }
 
+        // What the session record says besides the settings in the configuration.
+        config = config with
+        {
+            ScanCost = steam?.ScanCost,
+            LastDownload = steam?.LastDownload,
+        };
+
         // The session's start publishes every drive letter that the prefix holds, so the drive of an
         // earlier Dock session goes before every session. One that cannot be removed would show another
         // title's files to this game, so no game starts with it.
@@ -526,7 +540,11 @@ public sealed partial class GameSessionController : ObservableObject
             return null;
         }
 
-        return (config, prefixFolder);
+        // The touch mode of the record is read last, right before the game screen reads the same setting,
+        // because everything above, a Dock title's client and sign-off too, can take longer than a change
+        // of it.
+        var touchMode = (await _settings.LoadAsync(cancellationToken)).TouchMouseMode;
+        return (config with { TouchMode = touchMode }, prefixFolder);
     }
 
     // Steps 7 and 8 of docs/design/dock-host.md section 4.1: the client, Valve's cached state and the
@@ -554,7 +572,7 @@ public sealed partial class GameSessionController : ObservableObject
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        CleanValveCache(prefixFolder);
+        _ = CleanValveCache(prefixFolder);
         var run = _dockRun = new DockRun(dock, prefixFolder);
         try
         {
@@ -672,6 +690,7 @@ public sealed partial class GameSessionController : ObservableObject
     {
         Config = config;
         ExitCode = null;
+        Cleanup = default;
         _sessionPrefixFolder = prefixFolder;
         Set(GameLaunchPhase.Starting, "Starting the Windows session.");
         _screenShown = true;
@@ -889,7 +908,7 @@ public sealed partial class GameSessionController : ObservableObject
 
         if (stopped)
         {
-            CleanValveCache(_sessionPrefixFolder);
+            Cleanup = CleanValveCache(_sessionPrefixFolder);
 
             // The lease signs the Steam service on again by itself; nothing here waits for it.
             _ = LeaveDockAsync();
@@ -912,20 +931,21 @@ public sealed partial class GameSessionController : ObservableObject
     // stopped, never while it runs; a session whose stop failed may still run, so the next launch of the
     // app cleans it. This runs after every session, a Direct one too, where it finds nothing, and before a
     // Dock session. A failure never changes how the session ends.
-    private void CleanValveCache(string? prefixFolder)
+    private SessionCleanup CleanValveCache(string? prefixFolder)
     {
         if (prefixFolder is null)
         {
-            return;
+            return default;
         }
 
         try
         {
-            _ = _valveCache.CleanPrefix(prefixFolder);
+            return new SessionCleanup(SessionCleanupState.Ran, _valveCache.CleanPrefix(prefixFolder));
         }
         catch (Exception exception)
         {
             _log.Write(LogLevel.Warning, LogSource, $"Cleaning Valve's cached login state failed with {exception.GetType().Name}.");
+            return new SessionCleanup(SessionCleanupState.Threw, default);
         }
     }
 

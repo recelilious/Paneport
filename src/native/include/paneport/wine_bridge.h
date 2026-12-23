@@ -693,9 +693,10 @@ typedef struct pp_wine_bridge_t {
     int32_t (*get_gamepad)(uint32_t slot, pp_wine_gamepad_t *gamepad);
 
     /**
-     * Takes the Steam refresh token that the app gave the host with pp_steam_set_token, for the
-     * Dock host (C-0005 sections 2 and 3). A call that succeeds zeroes the host's copy, so that
-     * the next one finds none. The fork zeroes every copy that it makes on the way, and never
+     * Takes the token that the app gave the host with pp_steam_set_token, for the Dock host (C-0005
+     * sections 2 and 3): one secret of the Steam account's name and the refresh token, opaque to
+     * the host and to the fork (paneport/steam.h). A call that succeeds zeroes the host's copy, so
+     * that the next one finds none. The fork zeroes every copy that it makes on the way, and never
      * writes the token, or its size, to a log, a debug channel or a file. Version 9 appended this
      * member.
      *

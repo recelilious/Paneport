@@ -22,8 +22,12 @@
 
 #define PP_TOKEN_EXPORT "__wine_paneport_take_steam_token"
 
-// The synthetic token of the harness (set_steam_token of tests/runtime/harness/single_child.c).
-#define PP_TOKEN_SIZE 1234U
+// The synthetic payload of the harness (set_steam_token of tests/runtime/harness/single_child.c):
+// the lengths of a name and a token, and the two texts, each with a zero after it.
+#define PP_TOKEN_HEADER 8U
+#define PP_TOKEN_NAME_LENGTH 24U
+#define PP_TOKEN_TEXT_LENGTH 1200U
+#define PP_TOKEN_SIZE (PP_TOKEN_HEADER + PP_TOKEN_NAME_LENGTH + PP_TOKEN_TEXT_LENGTH + 2U)
 #define PP_TOKEN_LETTERS 26U
 #define PP_TOKEN_STEP 7U
 
@@ -50,13 +54,28 @@ static bool is_zero(const uint8_t *bytes, size_t size) {
     return true;
 }
 
+// The byte of the payload at an index.
+static uint8_t expected_byte(size_t index) {
+    if (index < PP_TOKEN_HEADER) {
+        static const uint8_t header[PP_TOKEN_HEADER] = {
+            PP_TOKEN_NAME_LENGTH,       0U, 0U, 0U, PP_TOKEN_TEXT_LENGTH & 0xFFU,
+            PP_TOKEN_TEXT_LENGTH >> 8U, 0U, 0U,
+        };
+        return header[index];
+    }
+    if (index == PP_TOKEN_HEADER + PP_TOKEN_NAME_LENGTH || index == PP_TOKEN_SIZE - 1U) {
+        return 0U;
+    }
+    return (uint8_t)('A' + ((index * PP_TOKEN_STEP) % PP_TOKEN_LETTERS));
+}
+
 // Whether the buffer holds the expected token, of size bytes, and nothing after it.
 static bool is_expected(ULONG size) {
     if (size != PP_TOKEN_SIZE) {
         return false;
     }
     for (size_t index = 0U; index < PP_TOKEN_SIZE; index++) {
-        if (s_token[index] != (uint8_t)('A' + ((index * PP_TOKEN_STEP) % PP_TOKEN_LETTERS))) {
+        if (s_token[index] != expected_byte(index)) {
             return false;
         }
     }

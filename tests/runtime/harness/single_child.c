@@ -2420,9 +2420,19 @@ static void check_program_query(run_t *run, uint64_t process, uint32_t exit_code
     }
 }
 
-// The synthetic token of a case with steam_token: its size, and the letters that repeat in it.
-// steam_token.exe (tests/win32/programs/steam_token.c) computes the same bytes.
-enum { PP_CHILD_TOKEN_SIZE = 1234, PP_CHILD_TOKEN_LETTERS = 26, PP_CHILD_TOKEN_STEP = 7 };
+// The synthetic payload of a case with steam_token, a name and a token in the form of
+// docs/design/dock-host.md section 5: two lengths of 4 bytes, and each text with a zero after it.
+// Its texts are letters that repeat, by their place in the payload. steam_token.exe
+// (tests/win32/programs/steam_token.c) computes the same bytes, and the Dock host's test build
+// (tests/win32/dockhost/stub_scenario.h) looks for the same two texts.
+enum {
+    PP_CHILD_NAME_LENGTH = 24,
+    PP_CHILD_TOKEN_LENGTH = 1200,
+    PP_CHILD_TOKEN_HEADER = 8,
+    PP_CHILD_TOKEN_SIZE = PP_CHILD_TOKEN_HEADER + PP_CHILD_NAME_LENGTH + PP_CHILD_TOKEN_LENGTH + 2,
+    PP_CHILD_TOKEN_LETTERS = 26,
+    PP_CHILD_TOKEN_STEP = 7,
+};
 
 // Gives the host the synthetic token before the session, as the app gives it the saved one.
 static bool set_steam_token(run_t *run) {
@@ -2433,6 +2443,12 @@ static bool set_steam_token(run_t *run) {
     for (size_t index = 0U; index < sizeof token; index++) {
         token[index] = (uint8_t)('A' + ((index * PP_CHILD_TOKEN_STEP) % PP_CHILD_TOKEN_LETTERS));
     }
+    memset(token, 0, PP_CHILD_TOKEN_HEADER);
+    token[0] = (uint8_t)PP_CHILD_NAME_LENGTH;
+    token[4] = (uint8_t)((uint32_t)PP_CHILD_TOKEN_LENGTH & 0xFFU);
+    token[5] = (uint8_t)((uint32_t)PP_CHILD_TOKEN_LENGTH >> 8U);
+    token[PP_CHILD_TOKEN_HEADER + PP_CHILD_NAME_LENGTH] = 0U;
+    token[PP_CHILD_TOKEN_SIZE - 1] = 0U;
     return expect(run, "pp_steam_set_token", pp_steam_set_token(token, (uint32_t)sizeof token),
                   PP_OK);
 }

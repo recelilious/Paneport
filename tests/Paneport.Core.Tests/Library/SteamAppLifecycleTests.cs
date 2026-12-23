@@ -55,6 +55,45 @@ public sealed class SteamAppLifecycleTests
     }
 
     [Fact]
+    public async Task TheTimeOfTheResumeAtTheStartIsKeptAndLogged()
+    {
+        var result = new SignInResult(SignInOutcome.LoggedOn, TimeSpan.FromSeconds(5.46), TimeSpan.Zero, null);
+        _service.ResumeResult = result;
+        var lifecycle = Make();
+        Assert.False(lifecycle.ResumedAtStart.IsCompleted);
+
+        await lifecycle.StartAsync();
+
+        Assert.Same(result, await lifecycle.ResumedAtStart);
+        Assert.Contains(_log.Lines, line => line.Message == "The saved sign-in at the start ended with LoggedOn after 5.5 s.");
+    }
+
+    [Fact]
+    public async Task AStartWithNothingSavedLogsNoTime()
+    {
+        var lifecycle = Make();
+
+        await lifecycle.StartAsync();
+
+        Assert.Equal(SignInOutcome.NothingSaved, (await lifecycle.ResumedAtStart)!.Outcome);
+        Assert.Empty(_log.Lines);
+    }
+
+    [Fact]
+    public async Task AResumeThatThrowsLeavesNoTimeAndIsLoggedByType()
+    {
+        _service.ResumeGate = new TaskCompletionSource();
+        _service.ResumeGate.SetException(new InvalidOperationException("a secret path"));
+        var lifecycle = Make();
+
+        await lifecycle.StartAsync();
+
+        Assert.Null(await lifecycle.ResumedAtStart);
+        Assert.Equal(
+            "Resuming the saved sign-in failed with InvalidOperationException.", Assert.Single(_log.Lines).Message);
+    }
+
+    [Fact]
     public void TheFirstForegroundIsNoReturnAndTheSecondIs()
     {
         var lifecycle = Make();

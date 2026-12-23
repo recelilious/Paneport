@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
 using Paneport.Core.Jit;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
+using Paneport.Core.Settings;
 using Paneport.Core.Tests.Library;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -27,6 +31,7 @@ public sealed class SessionMonitorTests : IDisposable
     private readonly FakeUiDispatcher _dispatcher = new();
     private readonly FakeTimeProvider _time = new();
     private readonly FakeFrameSource _frames = new();
+    private readonly FakeSettingsStore _settings = new();
     private readonly GameSessionController _controller;
     private readonly SessionMonitor _monitor;
     private readonly SessionRecordStore _records;
@@ -44,7 +49,7 @@ public sealed class SessionMonitorTests : IDisposable
             new FakePrefixInstaller(),
             _session,
             _session,
-            new FakeSettingsStore(),
+            _settings,
             Path.Combine(_workspace.Root, "shader-caches"),
             _dispatcher,
             TimeProvider.System,
@@ -258,6 +263,81 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Contains("D3D_FEATURE_LEVEL_11_0", report.LogSummary(), StringComparison.Ordinal);
     }
 
+    // The settings are what the session applies: no limit where the title sets none.
+    [Fact]
+    public async Task TheExportHoldsTheSettingsOfTheSession()
+    {
+        _settings.Saved = AppSettings.Default with { TouchMouseMode = TouchMouseMode.Trackpad };
+        _session.RefreshRate = 120;
+        _session.Pixels = new ScreenPixels(2622, 1206);
+        await RunAsync(new GraphicsSettings { RenderScale = 0.8, MetalFx = MetalFxMode.Spatial, FrameRateCap = 60 });
+        Tick();
+        End(0);
+
+        var text = await ReadExportAsync();
+        Assert.Contains(
+            """
+            "graphics":{"renderScale":0.8,"metalFx":"spatial","frameRateCap":60},"touchMode":"trackpad"}
+            """,
+            text,
+            StringComparison.Ordinal);
+        var table = (await ReadReportAsync()).MetricsTable();
+        Assert.Contains("| Resolution | 80% |", table, StringComparison.Ordinal);
+        Assert.Contains("| Upscaling with MetalFX | spatial |", table, StringComparison.Ordinal);
+        Assert.Contains("| Frame rate limit | 60 fps |", table, StringComparison.Ordinal);
+        Assert.Contains("| Touch mode | trackpad |", table, StringComparison.Ordinal);
+
+        // A title from outside Steam has neither.
+        Assert.DoesNotContain("Scan of", table, StringComparison.Ordinal);
+        Assert.DoesNotContain("Download", table, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ALimitThatTheSessionDoesNotApplyIsNotInTheExport()
+    {
+        _session.RefreshRate = 120;
+        await RunAsync(new GraphicsSettings { FrameRateCap = 50 });
+        Tick();
+        End(0);
+
+        Assert.DoesNotContain("frameRateCap", await ReadExportAsync(), StringComparison.Ordinal);
+        var table = (await ReadReportAsync()).MetricsTable();
+        Assert.Contains("| Resolution | 100% |", table, StringComparison.Ordinal);
+        Assert.Contains("| Upscaling with MetalFX | off |", table, StringComparison.Ordinal);
+        Assert.Contains("| Frame rate limit | none |", table, StringComparison.Ordinal);
+        Assert.Contains("| Touch mode | direct |", table, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ASteamTitlesScanAndDownloadReachTheTable()
+    {
+        var started = new DateTimeOffset(2026, 12, 22, 22, 15, 30, TimeSpan.FromHours(11));
+        var header = new SessionHeader(
+            started.AddDays(3), "steam-4100000100", "100", "0.1.0", Commit, "Release", "iPhone18,1", "26.1", "23B85", [], null, null, null,
+            "en_US.UTF-8", GameGraphics.Default, TouchMouseMode.Off,
+            new SteamScanCost(840, 2113, 1572864),
+            new DownloadTimes(started, started.AddHours(25).AddSeconds(7)));
+        _records.Create(header)!.End(1, "The game was quit.", 0);
+
+        var table = (await ReadReportAsync()).MetricsTable();
+
+        Assert.Contains("| Scan of the game's files | 840 ms, 2113 files, 1572864 bytes read |", table, StringComparison.Ordinal);
+        Assert.Contains(
+            "| Download, pauses included | 25:00:07, from 2026-12-22T11:15:30Z to 2026-12-23T12:15:37Z |", table, StringComparison.Ordinal);
+    }
+
+    // An export of a build from before these members still reads.
+    [Fact]
+    public void ARecordWithoutTheSettingsSaysThatTheyAreUnknown()
+    {
+        var table = SessionReport.Read(["""{"type":"session","format":1,"startedUtc":"2026-12-20T10:00:00Z"}"""]).MetricsTable();
+
+        foreach (var name in new[] { "Resolution", "Upscaling with MetalFX", "Frame rate limit", "Touch mode" })
+        {
+            Assert.Contains($"| {name} | unknown |", table, StringComparison.Ordinal);
+        }
+    }
+
     // The lines of the third attempt in docs/evidence/2026-12-20-l5-one-triangle.md, as the host
     // hands them over on a phone: what DXMT prints comes from descriptor 2.
     [Fact]
@@ -463,10 +543,11 @@ public sealed class SessionMonitorTests : IDisposable
     private async Task<SessionReport> ReadReportAsync() =>
         SessionReport.Read((await ReadExportAsync()).Split('\n'));
 
-    private async Task<TitleId> RunAsync()
+    private async Task<TitleId> RunAsync(GraphicsSettings? graphics = null)
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
         await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { Graphics = graphics }, Token);
         await _controller.LaunchAsync(id, Token);
         Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
         Assert.True(_monitor.IsRunning);

@@ -131,6 +131,26 @@ SPDX-License-Identifier: MIT
   </Target>
 
   <!--
+  The Dock host (C-0009 section 4, docs/design/dock-host.md section 7), our own x86-64 Windows
+  program, which eng/mac/build-dockhost.sh builds before the app. The device test flavor names its
+  own build, the one with the mode for the first tries, in PaneportDockHost. Outside CI the app
+  builds without the program, as a developer may not have llvm-mingw; in CI the build fails. The
+  simulator build never holds it, as it has no Wine runtime.
+  -->
+  <PropertyGroup>
+    <PaneportDockHost Condition="'$(PaneportDockHost)' == ''">$(MSBuildThisFileDirectory)../../build/dockhost/product/dockhost.exe</PaneportDockHost>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PaneportSimulator)' != 'true' And Exists('$(PaneportDockHost)')">
+    <BundleResource Include="$(PaneportDockHost)" Link="dockhost/dockhost.exe" />
+  </ItemGroup>
+
+  <Target Name="PaneportRequireDockHost" BeforeTargets="BeforeBuild"
+          Condition="'$(GITHUB_ACTIONS)' == 'true' And '$(PaneportSimulator)' != 'true' And !Exists('$(PaneportDockHost)')">
+    <Error Text="The app bundles the Dock host, and $(PaneportDockHost) does not exist. Run eng/mac/build-dockhost.sh --product --try first." />
+  </Target>
+
+  <!--
   The build stamp of Diagnostics (ios-app-head.md section 6), as values of the runtime's
   configuration, which AppContext.GetData reads; the trimmer of iOS builds removes every
   AssemblyMetadataAttribute, so assembly metadata would be lost (IL2045). CI passes the

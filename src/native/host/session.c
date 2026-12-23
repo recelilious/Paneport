@@ -17,6 +17,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -720,6 +721,129 @@ static pp_status_t check_folder(const char *function, const char *member, const 
     if (stat(path, &status) != 0 || !S_ISDIR(status.st_mode)) {
         return pp_error_set(PP_E_INVALID_ARGUMENT, "%s needs an existing folder in %s.", function,
                             member);
+    }
+    return PP_OK;
+}
+
+// How long a working folder may be in UTF-16 units. The current folder of a Windows process holds
+// 260 with its end, and the drive's "D:\\", the final backslash and the end take five of them.
+#define PP_WORKING_FOLDER_MAX 255U
+
+// The bytes of the UTF-8 character at the start of a text, or 0 when none is there. The text ends
+// with a zero byte, which continues no character.
+static size_t utf8_character(const char *text) {
+    const unsigned char first = (unsigned char)text[0];
+    if (first < 0x80U) {
+        return 1U;
+    }
+    size_t length = 4U;
+    if (first < 0xE0U) {
+        length = 2U;
+    } else if (first < 0xF0U) {
+        length = 3U;
+    }
+    if (first < 0xC2U || first > 0xF4U) {
+        return 0U;
+    }
+    for (size_t index = 1U; index < length; index++) {
+        if (((unsigned char)text[index] & 0xC0U) != 0x80U) {
+            return 0U;
+        }
+    }
+    // Longer forms than needed, surrogates and what lies past U+10FFFF differ in the second byte.
+    const unsigned char second = (unsigned char)text[1];
+    if ((first == 0xE0U && second < 0xA0U) || (first == 0xEDU && second > 0x9FU) ||
+        (first == 0xF0U && second < 0x90U) || (first == 0xF4U && second > 0x8FU)) {
+        return 0U;
+    }
+    return length;
+}
+
+// The UTF-16 units of the first bytes of a UTF-8 text: one for each character, and two for one of
+// four bytes. A byte that belongs to no character takes one too, as the runtime replaces it.
+static size_t utf16_length(const char *text, size_t bytes) {
+    size_t units = 0U;
+    for (size_t index = 0U; index < bytes;) {
+        const size_t length = utf8_character(text + index);
+        units += length == 4U ? 2U : 1U;
+        index += length == 0U ? 1U : length;
+    }
+    return units;
+}
+
+// Whether a path, with forward slashes, names a folder below another one by names alone, which
+// Windows takes as they are. None is empty and none ends with a dot or a space, which Windows
+// drops, so "." and ".." are none. None holds a control character or one that no name may hold,
+// such as the colon of a drive or a stream.
+static bool is_path_below(const char *path) {
+    for (const char *character = path; *character != '\0'; character++) {
+        if ((unsigned char)*character < 0x20U || strchr("<>:\"|?*", *character) != NULL) {
+            return false;
+        }
+    }
+    const char *name = path;
+    while (true) {
+        const size_t length = strcspn(name, "/");
+        if (length == 0U || name[length - 1U] == '.' || name[length - 1U] == ' ') {
+            return false;
+        }
+        if (name[length] == '\0') {
+            return true;
+        }
+        name += length + 1U;
+    }
+}
+
+// Whether the inner folder, once its links are followed, is the outer one or lies below it.
+static bool is_real_path_in(const char *outer, const char *inner) {
+    char real_outer[PATH_MAX];
+    char real_inner[PATH_MAX];
+    if (realpath(outer, real_outer) == NULL || realpath(inner, real_inner) == NULL) {
+        return false;
+    }
+    const size_t length = strlen(real_outer);
+    if (strncmp(real_inner, real_outer, length) != 0) {
+        return false;
+    }
+    // The root ends with its slash; any other real path ends with a name.
+    const char next = real_inner[length];
+    return (next == '\0' || next == '/' || real_outer[length - 1U] == '/') != 0;
+}
+
+// Checks the folder that a program starts in, which program_folder holds.
+static pp_status_t check_working_folder(const char *program_folder, const char *working_folder) {
+    if (program_folder == NULL) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_process_launch needs a program_folder for a working_folder.");
+    }
+    if (strcmp(working_folder, ".") == 0) {
+        return PP_OK;
+    }
+    char path[PATH_MAX];
+    const int length = snprintf(path, sizeof path, "%s/%s", program_folder, working_folder);
+    if (length < 0 || (size_t)length >= sizeof path ||
+        utf16_length(working_folder, strlen(working_folder)) > PP_WORKING_FOLDER_MAX) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_process_launch needs a shorter working_folder.");
+    }
+    char *const below = path + strlen(program_folder) + 1U;
+    for (char *separator = strchr(below, '\\'); separator != NULL;
+         separator = strchr(separator, '\\')) {
+        *separator = '/';
+    }
+    if (!is_path_below(below)) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_process_launch needs a working_folder that names a folder below "
+                            "program_folder, or \".\".");
+    }
+    const pp_status_t status = check_folder("pp_process_launch", "working_folder", path);
+    if (status != PP_OK) {
+        return status;
+    }
+    if (!is_real_path_in(program_folder, path)) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_process_launch needs a working_folder that stays in "
+                            "program_folder.");
     }
     return PP_OK;
 }
@@ -1455,16 +1579,56 @@ static pp_status_t fail_start_check(uint64_t handle, int32_t replaced) {
                         pp_signals_comparison_name(replaced));
 }
 
+// The working folder of the caller's configuration, NULL when the caller's struct is too small to
+// hold the member.
+static const char *working_folder_of(const pp_process_config_t *config) {
+    const size_t end =
+        offsetof(pp_process_config_t, working_folder) + sizeof config->working_folder;
+    return config->struct_size >= end ? config->working_folder : NULL;
+}
+
+// Checks the length of the folder that holds the program, in which it starts without a
+// working_folder.
+static pp_status_t check_own_folder(const pp_process_config_t *config) {
+    size_t folder = 0U;
+    for (size_t index = 0U; config->program[index] != '\0'; index++) {
+        if (config->program[index] == '/' || config->program[index] == '\\') {
+            folder = index;
+        }
+    }
+    // Without a program_folder the program names its drive itself, as in "C:\".
+    const size_t drive = config->program_folder == NULL ? 3U : 0U;
+    if (utf16_length(config->program, folder) > PP_WORKING_FOLDER_MAX + drive) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_process_launch needs a program in a folder with a shorter path.");
+    }
+    return PP_OK;
+}
+
+// Checks the folders of a launch: that of the program's files and the one that it starts in.
+static pp_status_t check_launch_folders(const pp_process_config_t *config) {
+    if (config->program_folder != NULL) {
+        const pp_status_t status =
+            check_folder("pp_process_launch", "program_folder", config->program_folder);
+        if (status != PP_OK) {
+            return status;
+        }
+    }
+    const char *const working_folder = working_folder_of(config);
+    return working_folder == NULL ? check_own_folder(config)
+                                  : check_working_folder(config->program_folder, working_folder);
+}
+
 PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint64_t *process) {
     pp_error_clear();
     if (config == NULL || process == NULL) {
         return pp_error_set(PP_E_INVALID_ARGUMENT,
                             "pp_process_launch needs a configuration and an output.");
     }
-    if (config->struct_size < sizeof(pp_process_config_t)) {
-        return pp_error_set(PP_E_INVALID_ARGUMENT,
-                            "pp_process_launch needs a struct_size of at least %zu, not %u.",
-                            sizeof(pp_process_config_t), (unsigned)config->struct_size);
+    if (config->struct_size < offsetof(pp_process_config_t, working_folder)) {
+        return pp_error_set(
+            PP_E_INVALID_ARGUMENT, "pp_process_launch needs a struct_size of at least %zu, not %u.",
+            offsetof(pp_process_config_t, working_folder), (unsigned)config->struct_size);
     }
     if (config->capture_output > 1U) {
         return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_process_launch needs 0 or 1 in "
@@ -1475,10 +1639,7 @@ PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint6
         return pp_error_set(PP_E_INVALID_ARGUMENT,
                             "pp_process_launch needs a program shorter than %d bytes.", PATH_MAX);
     }
-    pp_status_t status = PP_OK;
-    if (config->program_folder != NULL) {
-        status = check_folder("pp_process_launch", "program_folder", config->program_folder);
-    }
+    pp_status_t status = check_launch_folders(config);
     if (status == PP_OK) {
         status = check_block("pp_process_launch", "arguments", config->arguments, PP_ARGUMENTS_MAX,
                              false);
@@ -1543,6 +1704,7 @@ PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint6
         .program_folder = config->program_folder,
         .program = config->program,
         .arguments = config->arguments,
+        .working_folder = working_folder_of(config),
     };
     // The exit event waits while the runtime's launch runs. A runtime that refuses the launch may
     // report an end of the process first, with an exit code of its own, as the fork's server does

@@ -8,7 +8,7 @@ Back to the [design index](README.md).
 
 This document is the design of M8.2's Dock host (see the [L8 brief](stages/L8-dock-alpha.md#m82-dock-host)), the headless host that lets games which need a running Steam client start while Valve's own code performs every ownership and DRM check (C-0007 sections 3, 5 and 6). Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
-It grows with the stages of M8.2. S8.2.5 wrote section 1, on Valve's cached state, S8.2.2 wrote section 2, on the client packages and their pins, and S8.2.1 wrote sections 3 to 10 and the facts of section 2.4. S8.0.1 built the app's side of sections 4 and 6 and corrected them where the code showed it. **No interface record exists yet** (section 9), so no build of Valve's client is supported and the Dock path refuses every start.
+It grows with the stages of M8.2. S8.2.5 wrote section 1, on Valve's cached state, S8.2.2 wrote section 2, on the client packages and their pins, and S8.2.1 wrote sections 3 to 10 and the facts of section 2.4. S8.0.1 built the app's side of sections 4 and 6 and corrected them where the code showed it. The interface record, [dock-interfaces.md](dock-interfaces.md), holds **only candidates that no device run has confirmed yet** (section 9), so no build of Valve's client is supported and the Dock path refuses every start.
 
 ## 1. Valve's cached state
 
@@ -184,11 +184,11 @@ No build was listed when these members came, so the schema number stays 1.
 
 ### 2.7 The table starts empty
 
-The shipped table lists no build. A real pin enters only with S8.2.1's interface record and an evidence record of a Dock launch on that build (C-0007 section 6, C-0012). The interface record waits for the reader's record of candidates and for its confirmation on the device (section 9). Adding a build is a reviewed change to `client-pins.json`. Until then every download is refused as having no supported build, before any request, and the tests show this against the shipped file.
+The shipped table lists no build. A real pin enters only with S8.2.1's interface record and an evidence record of a Dock launch on that build (C-0007 section 6, C-0012). The record so far, [dock-interfaces.md](dock-interfaces.md), is tied to no build and holds only candidates, which wait for their confirmation on the device (section 9). Adding a build is a reviewed change to `client-pins.json`. Until then every download is refused as having no supported build, before any request, and the tests show this against the shipped file.
 
 ### 2.8 What is not verified
 
-Everything runs on fake packages of random bytes over fake sources and files. A real download from Valve's servers, and a real pin, are not verified; both wait for an interface record and for the device run.
+Everything runs on fake packages of random bytes over fake sources and files. A real download from Valve's servers, and a real pin, are not verified; both wait for the device run, which also has to confirm the interface record.
 
 ## 3. Which process does what
 
@@ -215,13 +215,13 @@ S8.2.1 wrote sections 3 to 10. The model is M8.1's ([pseudo-processes.md](pseudo
 `GameSessionController` runs these steps in this order (S8.0.1). The page of the title makes the checks of steps 2 to 4 too, through the same `DockReadinessCheck`, so the two never disagree. Any refusal before step 8 leaves the app's one session unused, so the player can try again without a relaunch.
 
 1. **The title.** The classification and the launch decision run as for every Steam title ([steam-classification.md](steam-classification.md) section 8). A verdict of Dock takes this path.
-2. **The game's architecture.** It is the `architecture` of the merged entry, which the classifier reads from the main program's header where it knows the main program. Known 32-bit x86 is refused, with a message of its own when the title uses the Steam API, which C-0007 section 6 does not support yet. Many titles have no known main program, and Valve's default launch option may start another one, so an unknown architecture goes on. If the program that Valve's library then starts is one that the session cannot run, its start fails and reads as a failed launch (section 6).
+2. **The game's architecture.** It is the `architecture` of the merged entry, which the classifier reads from the main program's header where it knows the main program. Known 32-bit x86 is refused, with a message of its own when the title uses the Steam API, which C-0007 section 6 does not support yet. A 32-bit title of the Direct path or an import starts without the Dock host ([wow64.md](wow64.md)). Many titles have no known main program, and Valve's default launch option may start another one, so an unknown architecture goes on. If the program that Valve's library then starts is one that the session cannot run, its start fails and reads as a failed launch (section 6).
 3. **The build and the sign-in.** The build that this app version supports is the last one of the pin table. No build means a refusal. It comes before the sign-in, so that nobody is asked to sign in for a game that cannot start then either. Without a saved sign-in the launch is refused.
 4. **The packages.** Packages that are missing are offered as a download, with their total size, and nothing is fetched without the player's tap. Nothing is written into the prefix yet.
 5. **JIT and memory,** as for every launch. The Dock session holds the Dock host with Valve's library beside the game, so the memory check adds an allowance for them. Its size is not known before the first device run, and until then the check uses 512 MiB, a guess that `DockLaunchRequest.MemoryAllowanceMiB` holds. A title whose entry has no estimate gets no check, as on the Direct path, so the allowance changes nothing for it.
 6. **The prefix, the client and the library drive.** First the prefix is made or brought up to date: a folder that exists without the installer's marker is taken as somebody else's and left alone for good, so nothing may be put there before. Only then are the client's files checked against their list and unpacked if needed (section 7.2), Valve's cached state is deleted (section 1), and the library drive is set (section 4.2).
 7. **Sign-off and token.** `IDockSteamHandoff` pauses the downloads and signs Paneport's Steam service off ([steam-service.md](steam-service.md) section 4). Then the saved token goes to the host (section 5). From here on every way out clears the host's token and ends the lease, which signs the service on again, also when the session never starts.
-8. **Session and Dock host.** The host starts the session and launches `dockhost.exe` with the arguments of section 7.1, without captured output, so that nothing that Valve's library prints reaches the app's log.
+8. **Session and Dock host.** The host starts the session and launches `dockhost.exe` with the arguments of section 7.1, without captured output, so that nothing that Valve's library prints reaches the app's log. Wine's own lines on descriptor 2 are still captured, as in every session, the sign-in included: they go into the session's record and its redacted export ([session-flow.md](session-flow.md) section 8). Such a line can hold what a program passed to a Windows function, a path for example, so section 10 checks a record.
 
 ### 4.2 Where things are inside Windows
 
@@ -346,6 +346,7 @@ The refusals that come before the session (section 4.1) have messages of their o
 | Refusal | What the player reads |
 |---|---|
 | A 32-bit title that uses the Steam API | "This is a 32-bit game that needs Steam. Paneport cannot run these yet." |
+| Another 32-bit title | "Paneport cannot start 32-bit games through Steam yet." |
 | Not signed in | "Sign in to Steam to play this game." |
 | No build is pinned | "This game needs Steam's own software to run, and this version of Paneport does not support it yet." |
 | The packages are missing | "This game needs Steam's own software. Download it (size)?" |
@@ -466,7 +467,7 @@ The log holds the build's id, counts and reasons, never a path. After a change t
 | S8.2.7, first part | Step 6 and its request through the port, tested over the stub | S8.2.3, first part |
 | S8.0.1, first part | Sections 4.1, 4.2 and 4.4 and the messages of section 6 in the app, in `src/Paneport.Core/Dock` and the launch flow. The unpacking of section 7.2 is behind `IDockClientPreparer` | The above |
 | S8.0.1, page for the first tries | The page of section 10 in the device test flavor | The above, the test build of `dockhost.exe`, a candidate |
-| S8.2.3 and S8.2.7, second part | A record for one build of Valve's client | The reader's record of candidates and its confirmation on the device (section 9) |
+| S8.2.3 and S8.2.7, second part | A record for one build of Valve's client | The confirmation of the candidates in [dock-interfaces.md](dock-interfaces.md) on the device (section 9) |
 | S8.0.1, second part | A real launch, in which Valve's library creates the game's process | M8.1's S8.1.4 and S8.1.5, a record, a pin |
 
 **What this design asks of M8.1:** the parent's handle in process events (planned in S8.1.4), a short bounded wait before the Dock host is ended (section 4.4, S8.1.4), and the install folder's Windows path for the helper policy (section 4.2, S8.1.6).
@@ -482,9 +483,9 @@ CEG is Valve's scheme in which a title's program is built for one user and one c
 
 ## 9. Interface records
 
-**There is none.** C-0007 section 6 asks this document to record, for each client build, every interface slot and signature and how it was established, from permitted sources only. This section says what a record must hold, what the permitted sources can give, and where the rest comes from.
+**None is confirmed.** [dock-interfaces.md](dock-interfaces.md) holds the candidates, and it is tied to no build yet. C-0007 section 6 asks this document to record, for each client build, every interface slot and signature and how it was established, from permitted sources only. This section says what a record must hold, what the permitted sources can give, and where the rest comes from.
 
-**Decided on 2026-12-22.** recelilious chose where the missing facts come from, and C-0007 1.5, with C-0001 1.2 and C-0003 1.14, says so (section 6 of C-0007). One separate session, the reader, may open source files of OpenSteamClient/OpenSteamworks, for facts only, in the folders `OpenSteamworks` and `OpenSteamworks.Data` only, at one commit that this document names once it is known. It writes `docs/design/dock-interfaces.md`, a file of its own that does not exist yet, and it writes neither the Dock host nor this document. Whoever writes one of these works from that record and never opens the project.
+**Decided on 2026-12-22.** recelilious chose where the missing facts come from, and C-0007 1.5, with C-0001 1.2 and C-0003 1.14, says so (section 6 of C-0007). One separate session, the reader, may open source files of OpenSteamClient/OpenSteamworks, for facts only, in the folders `OpenSteamworks` and `OpenSteamworks.Data` only, at one commit: `d0abbe85f4b8314607836e1c588bb48813f642a4`. It wrote [dock-interfaces.md](dock-interfaces.md), a file of its own, and it writes neither the Dock host nor this document. Whoever writes one of these works from that record and never opens the project.
 
 That record is a list of candidates. A fact counts as established only when a test build on the iPhone has confirmed it on the pinned client. The first round makes three calls and no others: load the library, get a client object, shut it down. Nobody signs in for it, and no token is in the process. A test that needs the account waits for recelilious's yes.
 
@@ -581,4 +582,5 @@ In steps 1 and 2 no token is in the process, as C-0007 section 6 asks. That is t
 - How soon after a game's end Steam accepts the next sign-in (section 4.4).
 - Whether both clients could stay signed in at the same time (C-0007 section 4). The app pauses and signs off until a test and a change of the contract say otherwise.
 - The list of files that Valve's client writes, and that those of section 1 are gone after the session and after sign-out.
+- That the record of a Dock session with a sign-in, as it is on the device and as it is exported, holds no token, and that its export holds no account name and no other personal data (section 4.1, step 8).
 - Whether Valve's library expects its Windows service, and what happens without it. Today no service runs in a session, and the planned helper policy refuses `services.exe` (pseudo-processes.md section 10.2).

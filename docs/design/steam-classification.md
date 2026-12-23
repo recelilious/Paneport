@@ -91,7 +91,7 @@ What counts as a folder that cannot be listed: an `IOException` (which includes 
 
 **"Current" content.** `SteamTitleClassifier` remembers, for this run of the app only, the content that each scan read: the build ID and the depot manifest IDs of the title's app manifest. A launch skips the scan only when the app manifest still shows the same content. Nothing of this is written to disk: since every game session ends the app (D9, [session-flow.md](session-flow.md) section 3.3), each launch is the first of its run, and in practice every launch scans. That also covers a scan after an update that iOS ended with the app before it finished. Should the scan of a large folder prove slow on the device, keeping the content of the last scan on disk comes later.
 
-**Stored markers that may be out of date.** A Dock title's page offers no start, so no launch would ever scan it again. Its stored markers can be older than the files, when iOS ended the app between an update and its scan, and older than the reviewed entry, when the scan ran before a new version of the app named the main program (`NoMainProgram`). So a title is scanned again at the start when its reviewed entry names the program, sets `ceg` to `no` and sets neither `steamApi` nor `steamStub` to true, and the stored result still gives the Dock path. A game that really ships the Steam API and has such an entry is scanned at every start, in the background; the review can record `steamApi` true to end that. The opposite case, a stored result that is clean although the update brought the Steam API, needs no scan at the start: the page offers Play, and the launch scans and refuses.
+**Stored markers that may be out of date.** While the Dock path cannot start a title, its page offers no start, so no launch would scan it again. Its stored markers can be older than the files, when iOS ended the app between an update and its scan, and older than the reviewed entry, when the scan ran before a new version of the app named the main program (`NoMainProgram`). So a title is scanned again at the start when its reviewed entry names the program, sets `ceg` to `no` and sets neither `steamApi` nor `steamStub` to true, and the stored result still gives the Dock path. A game that really ships the Steam API and has such an entry is scanned at every start, in the background; the review can record `steamApi` true to end that. The opposite case, a stored result that is clean although the update brought the Steam API, needs no scan at the start: the page offers Play, and the launch scans and goes by the new result: the Dock path, or a refusal while that cannot start the title.
 
 **What a scan costs.** Each scan logs its time in milliseconds, the number of files that the walk met (links included) and the bytes it read, with no path or name, for example "Classified a Steam title in 840 ms, 2113 files, 1572864 bytes read: no marker." The bytes are the sizes of the reads that the classifier makes on its files. The files are opened without a buffer of the stream's own (`bufferSize` 0), so each read is one request to the operating system. The number is the bytes the classifier asked for, not the bytes the disk delivered: the system may still read whole pages, and its own read-ahead and cache are not counted. L7's acceptance reads that line for the largest Steam title of the run (step 9).
 
@@ -188,7 +188,7 @@ After a restart, the device file holds true for both a found and an uncertain ma
 | Session record | `gameBuild` is the title's Steam build ID from the app manifest |
 | Program | The effective `executable.path`, which only the bundled entry names for a Steam title |
 | Arguments | The effective `executable.arguments`. When the device layer names an `executable` with the reviewed path, its arguments must equal the reviewed ones, or the request is refused: review checks arguments only in `compat/titles/` (compat-db.md section 8), and the app writes no device arguments |
-| Working directory | Section 10 |
+| Working directory | Section 10. When the device layer names an `executable` with the reviewed path, it must start in the reviewed folder too, or the request is refused |
 | Environment, prefix, shader cache, memory, JIT pool | As for an imported title ([session-flow.md](session-flow.md) section 4) |
 
 The request is refused, with a reason for the page, when the verdict is not Direct, when the install folder or the program file is missing, or when the environment that would reach the session names a Steam variable. That last check is defence in depth: the environment allow-list of C-0008 section 5 never holds one, and the session adds only `LANG`, `LC_ALL` and `WINEDLLOVERRIDES`. The check refuses `SteamAppId`, `SteamGameId`, `SteamAppPath`, `SteamClientLaunch`, `SteamEnv`, `SteamPath`, `SteamOverlayGameId`, `SteamNoOverlayUIDrawing` and any other name that starts with `Steam`, in any letter case.
@@ -201,16 +201,17 @@ The request is refused, with a reason for the page, when the verdict is not Dire
 
 M6.5's mapping covers Steam titles without anything new: the launch names the install folder as `program_folder`, the fork points `dosdevices/d:` at it, and the program runs as `D:\<program>` with backslashes ([single-process-wine.md](single-process-wine.md) sections 5 and 9). So a Steam title sees its install folder as `D:\`, and the rest of `library/` stays out of sight: neither other titles, nor `steamapps/`, nor the app manifests, nor `.paneport/`.
 
-**The working directory.** The fork starts the process with "its current folder [as] the program's folder" (single-process-wine.md section 5), that is the folder that holds `executable.path`, and the host takes no other (session-flow.md section 12). C-0008 section 2 makes `workingDirectory` relative to the install folder. The request therefore accepts:
+**The working directory.** C-0008 section 2 makes `workingDirectory` relative to the install folder. Without one, the fork starts the process in the folder that holds `executable.path`; with another folder than that, the app names it to the host as `working_folder` of `pp_process_config_t`, which version 1.22 of the host interface added (single-process-wine.md section 5):
 
 | `executable.workingDirectory` | Program `game.exe` | Program `bin/game.exe` |
 |---|---|---|
 | Missing | Starts in `D:\` | Starts in `D:\bin` |
-| `""` (means `.`: the install folder itself) | Starts in `D:\` | Refused, as `.` is |
-| The program's folder: `.` or `bin` | `.` starts in `D:\` | `bin` starts in `D:\bin` |
-| Any other folder | Refused | Refused, `.` included |
+| `.`, or `""`, which means the same: the install folder itself | Starts in `D:\` | Starts in `D:\` |
+| `bin` | Starts in `D:\bin` | Starts in `D:\bin` |
+| Any other folder of the title, such as `data/en` | Starts in `D:\data\en` | Starts in `D:\data\en` |
+| A folder that the title does not have, a link, or a path that leaves the install folder | Refused | Refused |
 
-A missing working directory means the program's folder, as a Windows shortcut or Steam's launch option without one does. M6.5 took `.` for a program in a subfolder, which would have started it in another folder than the entry asked for; `GameSessionConfig.Create` now applies this table to imported titles too. A game that needs another folder waits for a member of `pp_process_config_t` (C-0005 section 2), which needs a host interface version and is not part of this stage.
+A missing working directory means the program's folder, as a Windows shortcut or Steam's launch option without one does. M6.5 took `.` for a program in a subfolder, which would have started it in another folder than the entry asked for; `GameSessionConfig.Create` now applies this table to imported titles too. The app looks at the disk only for a folder other than the program's own, and takes no link there; the host checks the folder again and follows links as long as they stay in the install folder. The names must have the letter case of the files, because iOS tells the two apart, as for `executable.path`.
 
 ## 11. The title page
 

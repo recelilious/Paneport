@@ -57,6 +57,13 @@ The memory of the generated code comes from Wine with the attribute `MEM_EXTENDE
 
 **Code that the program changes.** The WoW64 module watches the program's code as the ARM64EC module does ([runtime-macos-harness.md](runtime-macos-harness.md) sections 2.1 and 3.1): Wine takes the write permission from the 16 KB host page that holds translated code. A write by the program faults, and FEX drops the translations of the page and lets the write run again. A write by a system call, such as a `ReadFile` into code, ends the watch in Wine. FEX then drops the translations when the call returns, and also when 32-bit code runs inside the call, as a completion routine, a window procedure or an exception handler does. The watch works with host addresses, so FEX moves them out of the window before it looks for its translations. The case `x86_jit` checks writes by the program, a write by a system call (`syscall-write`) and a completion routine that runs code which arrived inside its own call (`apc-write`). FEX also looks for ended watches each time it enters its compiler: with that look alone `apc-write` still passes, and with neither it fails. No case checks a window procedure or an exception handler there.
 
+**Code that another process changes.** An emulator keeps its translation of code, so Wine leaves a note in shared memory for the emulator of the process whose memory another one changed. The note holds the program's own address, and the reader adds the base of its own window.
+
+Two gaps are the same for 64-bit programs, come from the sources that the forks started from, and are open:
+
+- **A view of a section that is mapped with the right to run.** Wine tells the emulator of views of images only, so code in a view of data faults until the program calls `VirtualProtect` on it. Runtimes that keep one writable and one runnable view of their code need this.
+- **When a note is read.** The emulator reads the notes when a system call begins and before it translates new code. A program that waits for the one that changes its code runs the old translation until its next system call.
+
 ## 5. Programs without relocations
 
 A program that was linked without relocations runs only at its preferred base.
@@ -65,7 +72,7 @@ A program that was linked without relocations runs only at its preferred base.
 - **32-bit.** The usual base is `0x400000`, in the program's own new window, where nothing else has been mapped.
 - **When the base is taken.** Upstream starts such a program in another process, which a session cannot do. The fork refuses it: the log says `main image: the program has no relocations, and its base 0x… is taken`, and the exit code is `STATUS_CONFLICTING_ADDRESSES`. A program with relocations is moved, as before.
 
-Every start in a session logs one line with the address of the program, the base that it wants, and whether it has relocations.
+**What a tester reads.** Every start in a session logs one line with the address of the program, the base that it wants, and whether it has relocations: `main image: mapped at 0x…, wants 0x…, with relocations`. A 32-bit program logs its window before it: `wow64 window: base 0x… size 0x100000000`. Both are lines of information, so they are in the in-app console, in the session record and in its export ([session-flow.md](session-flow.md) section 8), and neither holds a path.
 
 ## 6. The prefix and the app
 
@@ -96,6 +103,8 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | No room for a window | `x86_no_window` |
 | Direct3D 11 through DXMT's i386 modules, with the layer's pixels read back | `x86_d3d11_triangle` |
 | A 32-bit program that starts 32-bit programs, in multi mode until M8.1, whose S8.1.7 brings the CI step that runs them | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
+| A program that changes code which its 32-bit child has already run, in multi mode too | `x86_child_code`, and `child_code` for 64-bit programs |
+| The lines of the host's log about the program's address and its window | `main_image_line`, `x86_main_image_line` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
 The device test flavor carries twelve of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.

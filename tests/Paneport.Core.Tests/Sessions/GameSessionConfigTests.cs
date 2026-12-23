@@ -5,6 +5,7 @@ using Paneport.Core.Compat;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
+using Paneport.Core.Tests.Library;
 using Xunit;
 
 namespace Paneport.Core.Tests.Sessions;
@@ -122,42 +123,121 @@ public sealed class GameSessionConfigTests
         Assert.Equal(architecture, config.Architecture);
     }
 
-    // Program bin/game.exe: only its own folder, or none, is a working directory (steam-classification.md section 10).
+    // Where a program starts (steam-classification.md section 10). None, and its own folder, are the
+    // default, which the configuration writes as null and for which no file is looked at.
     [Theory]
-    [InlineData(null, true)]
-    [InlineData("bin", true)]
-    [InlineData("bin/", true)]
-    [InlineData(".", false)]
-    [InlineData("", false)]
-    [InlineData("other", false)]
-    [InlineData("bin/sub", false)]
-    [InlineData("..", false)]
-    public void AProgramInASubfolderStartsInItsOwnFolder(string? workingDirectory, bool accepted)
+    [InlineData("bin/game.exe", null)]
+    [InlineData("bin/game.exe", "bin")]
+    [InlineData("bin/game.exe", "bin/")]
+    [InlineData("game.exe", null)]
+    [InlineData("game.exe", ".")]
+    [InlineData("game.exe", "")]
+    [InlineData("game.exe", "./")]
+    public void AProgramStartsInItsOwnFolder(string program, string? workingDirectory)
     {
-        var plain = Settings();
-        var (config, problem) = Create(
-            plain with { Executable = plain.Executable! with { WorkingDirectory = workingDirectory } }, "en-US");
+        var (config, problem) = Create(StartingIn(program, workingDirectory), "en-US");
 
-        Assert.Equal(accepted, config is not null);
-        Assert.Equal(accepted, problem is null);
+        Assert.Null(problem);
+        Assert.Null(config!.WorkingFolder);
     }
 
-    // Program game.exe in the install folder.
+    // The install folder holds bin/, bin/sub/ and data/en/, and a file.
     [Theory]
-    [InlineData(null, true)]
-    [InlineData(".", true)]
-    [InlineData("", true)]
-    [InlineData("./", true)]
-    [InlineData("bin", false)]
-    [InlineData("other", false)]
-    public void AProgramInTheInstallFolderStartsThere(string? workingDirectory, bool accepted)
+    [InlineData("bin/game.exe", ".", ".")]
+    [InlineData("bin/game.exe", "", ".")]
+    [InlineData("bin/game.exe", "./", ".")]
+    [InlineData("bin/game.exe", "data", "data")]
+    [InlineData("bin/game.exe", "data/en/", "data/en")]
+    [InlineData("bin/game.exe", "bin/sub", "bin/sub")]
+    [InlineData("game.exe", "bin", "bin")]
+    [InlineData("bin/game.exe", "other", null)]
+    [InlineData("bin/game.exe", "data/fr", null)]
+    [InlineData("bin/game.exe", "file", null)]
+    [InlineData("bin/game.exe", "file/data", null)]
+    [InlineData("bin/game.exe", "..", null)]
+    [InlineData("bin/game.exe", "../data", null)]
+    [InlineData("bin/game.exe", "bin/../data", null)]
+    [InlineData("bin/game.exe", "bin/.", null)]
+    [InlineData("bin/game.exe", "data//en", null)]
+    [InlineData("bin/game.exe", "/", null)]
+    [InlineData("bin/game.exe", "/data", null)]
+    [InlineData("bin/game.exe", "C:", null)]
+    [InlineData("bin/game.exe", "data\\en", null)]
+    public void AProgramStartsInAFolderOfItsTitleOnly(string program, string workingDirectory, string? expected)
     {
-        var plain = Settings();
-        var (config, _) = Create(
-            plain with { Executable = new ExecutableSpec { Path = "game.exe", WorkingDirectory = workingDirectory } }, "en-US");
+        var folder = Directory.CreateTempSubdirectory("paneport-tests-");
+        try
+        {
+            folder.CreateSubdirectory("bin/sub");
+            folder.CreateSubdirectory("data/en");
+            File.WriteAllText(Path.Combine(folder.FullName, "file"), string.Empty);
 
-        Assert.Equal(accepted, config is not null);
+            var (config, problem) = Create(StartingIn(program, workingDirectory), "en-US", installFolder: folder.FullName);
+
+            Assert.Equal(expected, config?.WorkingFolder);
+            Assert.Equal(expected is null, config is null);
+            Assert.Equal(expected is null, problem is not null);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
     }
+
+    [Fact]
+    public void AFolderBehindALinkIsRefused()
+    {
+        var folder = Directory.CreateTempSubdirectory("paneport-tests-");
+        var link = Path.Combine(folder.FullName, "link");
+        try
+        {
+            folder.CreateSubdirectory("data/en");
+            ImportWorkspace.LinkFolder(link, Path.Combine(folder.FullName, "data"));
+
+            foreach (var workingDirectory in new[] { "link", "link/en" })
+            {
+                var (config, problem) = Create(
+                    StartingIn("bin/game.exe", workingDirectory), "en-US", installFolder: folder.FullName);
+
+                Assert.Null(config);
+                Assert.NotNull(problem);
+            }
+        }
+        finally
+        {
+            // Windows does not delete a junction with the folder that holds it.
+            Directory.Delete(link);
+            folder.Delete(recursive: true);
+        }
+    }
+
+    // Windows holds 260 UTF-16 units for a current folder, with the drive and the end.
+    [Fact]
+    public void AFolderThatWindowsCannotHoldIsRefused()
+    {
+        var folder = Directory.CreateTempSubdirectory("paneport-tests-");
+        try
+        {
+            var longest = string.Join('/', new string('a', 85), new string('b', 85), new string('c', 83));
+            folder.CreateSubdirectory(longest);
+            folder.CreateSubdirectory(longest + "c");
+
+            var (config, _) = Create(StartingIn("bin/game.exe", longest), "en-US", installFolder: folder.FullName);
+            var (tooLong, problem) = Create(StartingIn("bin/game.exe", longest + "c"), "en-US", installFolder: folder.FullName);
+
+            Assert.Equal(255, longest.Length);
+            Assert.Equal(longest, config!.WorkingFolder);
+            Assert.Null(tooLong);
+            Assert.NotNull(problem);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    private static EffectiveTitleSettings StartingIn(string program, string? workingDirectory) =>
+        Settings() with { Executable = new ExecutableSpec { Path = program, WorkingDirectory = workingDirectory } };
 
     // S6.6.2: the entry's translator options reach FEX as the variables that FEX reads.
     [Fact]
@@ -430,8 +510,12 @@ public sealed class GameSessionConfigTests
         Assert.Equal(known, GameGraphics.RateIsKnown(refreshRate));
 
     private static (GameSessionConfig? Config, string? Problem) Create(
-        EffectiveTitleSettings settings, string locale, double refreshRate = 0, ScreenPixels pixels = default) =>
-        GameSessionConfig.Create(settings, "/library/local-orchard", locale, "/caches", refreshRate, pixels);
+        EffectiveTitleSettings settings,
+        string locale,
+        double refreshRate = 0,
+        ScreenPixels pixels = default,
+        string installFolder = "/library/local-orchard") =>
+        GameSessionConfig.Create(settings, installFolder, locale, "/caches", refreshRate, pixels);
 
     private static EffectiveTitleSettings Settings() => CompatPrecedence.Merge(s_id, null, new TitleEntry
     {

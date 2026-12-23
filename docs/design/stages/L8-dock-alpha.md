@@ -20,7 +20,7 @@ Back to the [development plan](../development-plan.md).
 | S8.1.6 | Helper policy | Small | Planned | | |
 | S8.1.7 | Multi-process test programs | Small | Planned | | |
 | M8.2 | Dock host | Medium | In progress | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
-| S8.2.1 | Design document and interface records | Small | In progress: the design is written; the interface records wait for the reader's record of candidates (C-0007 section 6) and its confirmation on the device | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
+| S8.2.1 | Design document and interface records | Small | In progress: the design is written; the interface record, [dock-interfaces.md](../dock-interfaces.md), holds candidates (C-0007 section 6) that wait for their confirmation on the device | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
 | S8.2.2 | Package downloader and pin verifier | Small | Done | `feat/s8-2-2-client-pins` | 2026-12-21 |
 | S8.2.3 | Dock host core | Small | In progress | `feat/s8-2-3-client-unpack` | 2026-12-22 |
 | S8.2.4 | Token channel | Small | Done | `feat/s8-2-4-token-channel` | 2026-12-22 |

@@ -1,1 +1,1 @@
-{"program": "proc_remote.exe", "arguments": ["work"], "modes": ["single", "pool", "multi"], "timeout_seconds": 300, "exit_code": 0, "expected": "remote_alloc.txt"}
+{"program": "proc_remote.exe", "arguments": ["work"], "modes": ["single", "pool", "multi"], "children": {"started": 3, "ended": 3}, "timeout_seconds": 300, "exit_code": 0, "expected": "remote_alloc.txt"}

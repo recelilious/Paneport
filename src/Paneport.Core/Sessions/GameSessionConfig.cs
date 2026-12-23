@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Settings;
@@ -88,6 +89,17 @@ public sealed record GameSessionConfig(
     /// for that folder itself; or null for the folder that holds the program.
     /// </summary>
     public string? WorkingFolder { get; init; }
+
+    /// <summary>
+    /// Gets the title's install folder as Windows programs see it, which the paths of
+    /// <see cref="BlockedExecutables"/> and <see cref="HelperExecutables"/> start from: the drive of
+    /// <see cref="ProgramFolder"/>, or, on the Dock path, where that is the Dock host's folder, the title's
+    /// folder on the library drive.
+    /// </summary>
+    public string InstallFolder { get; init; } = @"D:\";
+
+    /// <summary>Gets what the launched program is to the session: a program of the title, or the Dock host.</summary>
+    public ProgramRole Role { get; init; } = ProgramRole.Title;
 
     /// <summary>
     /// Gets the build of the title's files, which a session record names: the SHA-256 of a local

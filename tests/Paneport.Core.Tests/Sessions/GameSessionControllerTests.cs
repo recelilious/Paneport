@@ -464,6 +464,54 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(exitCode, _controller.ExitCode);
     }
 
+    // C-0005 section 2, processes left behind. The app stops the session at the program's exit, so the host's
+    // last event, which has the count, comes after the stop.
+    [Theory]
+    [InlineData(0u, null)]
+    [InlineData(1u, GameSessionController.LeftBehindNotice)]
+    [InlineData(3u, GameSessionController.LeftBehindNotice)]
+    public async Task AProcessThatWasLeftBehindIsToldEvenAfterTheEnd(uint leftBehind, string? notice)
+    {
+        var id = await PlayableAsync();
+        await _controller.LaunchAsync(id, Token);
+        Exit(7, 0);
+        _dispatcher.RunPending();
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Null(_controller.Notice);
+
+        EndSession(leftBehind);
+
+        Assert.Equal(notice, _controller.Notice);
+        Assert.Equal("The game ended.", _controller.Message);
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal(notice is null ? 0 : 1, _workspace.Log.Lines.Count(line => line.Message.Contains("left behind", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task TheNoticeIsThereWhenTheSessionsEndEndsTheGame()
+    {
+        var id = await PlayableAsync();
+        await _controller.LaunchAsync(id, Token);
+        Start(8, parent: 7);
+        Exit(7, 0);
+
+        EndSession(leftBehind: 1);
+        Assert.Equal(GameSessionController.LeftBehindNotice, _controller.Notice);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The game ended.", _controller.Message);
+    }
+
+    // The console's sessions end on the same host.
+    [Fact]
+    public void ASessionThatIsNoGamesLeavesNoNotice()
+    {
+        EndSession(leftBehind: 1);
+
+        Assert.Null(_controller.Notice);
+    }
+
     // A session that failed says so, whatever its programs ended with.
     [Fact]
     public async Task AFailedSessionWithSeveralProgramsNamesItsStatus()
@@ -882,5 +930,6 @@ public sealed class GameSessionControllerTests : IDisposable
     private void Exit(ulong process, long code, ulong parent = 0) =>
         _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, code, process, 0, parent));
 
-    private void EndSession() => _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+    private void EndSession(uint leftBehind = 0) =>
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0, LeftBehind: leftBehind));
 }

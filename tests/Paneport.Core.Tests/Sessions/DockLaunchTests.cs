@@ -190,6 +190,23 @@ public sealed class DockLaunchTests : IDisposable
         Assert.EndsWith(DockTexts.CloseNow, _controller.Message, StringComparison.Ordinal);
     }
 
+    // A Dock host that was left behind may write its login state again, and still holds its memory
+    // (C-0005 section 2).
+    [Fact]
+    public async Task ADockHostThatWasLeftBehindIsTold()
+    {
+        await LaunchAsync();
+        StartTitle();
+        _controller.Quit();
+        _dispatcher.RunPending();
+        Assert.Null(_controller.Notice);
+
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0, LeftBehind: 1));
+
+        Assert.Equal(GameSessionController.LeftBehindNotice, _controller.Notice);
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+    }
+
     public static TheoryData<string> StartFailures => ["JitNotReady", "SessionExists", "InvalidArgument", "SystemFailure"];
 
     [Theory]

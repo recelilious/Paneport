@@ -1,1 +1,1 @@
-{"program": "proc_policy.exe", "arguments": ["steam"], "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "policy_steam.txt"}
+{"program": "proc_policy.exe", "arguments": ["steam"], "modes": ["single", "pool"], "children": {"started": 1, "ended": 1}, "timeout_seconds": 300, "exit_code": 0, "expected": "policy_steam.txt"}

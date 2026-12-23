@@ -1,1 +1,1 @@
-{"program": "proc_list.exe", "arguments": ["beside"], "modes": ["multi"], "timeout_seconds": 300, "exit_code": 0, "expected": "list_beside.txt"}
+{"program": "proc_list.exe", "arguments": ["beside"], "modes": ["single", "pool", "multi"], "children": {"started": 1, "ended": 1}, "timeout_seconds": 300, "exit_code": 0, "expected": "list_beside.txt"}

@@ -116,8 +116,9 @@ The checks of the other areas carry i686 code paths, such as the `fastcall` targ
 
 - Whether the record of each child is freed, and whether all its threads have left, such as the timer thread of its stream. The host says at the session's end how many processes it left behind, which are those of which a thread or a part of the memory stays, and every run of the harness fails unless there is none ([tests/runtime/README.md](../runtime/README.md), `children`).
 - In `kill_audio`, whether the tone was whole, and whether the device that played a child's stream stopped with the child. The capture file of the audio driver shows both.
+- In `kill_in_input_drain`, whether each line comes as the answer to the input that the harness sent for the line before it. Its child plays a script for the program ([tests/runtime/README.md](../runtime/README.md), `input`).
 
-The cases `kill_d3d_device` and `kill_in_input_drain` are not there yet; S8.1.4 adds them, with the input script that answers `proc_input.exe`. `proc_input.exe` without `harness` needs no display and no input: the case `kill_in_input_drain_posted` runs it in every mode, with the expected output of `kill_in_input_drain`.
+The case `kill_d3d_device` is not there yet; S8.1.4 adds it. `proc_input.exe` without `harness` needs no display and no input: the case `kill_in_input_drain_posted` runs it in every mode, with the expected output of `kill_in_input_drain`.
 
 On 2026-12-22 (UTC) the three programs of a local build with llvm-mingw 20261104 ran natively on Windows 11 without `harness`, ten times for each target, and printed the expected outputs each time.
 

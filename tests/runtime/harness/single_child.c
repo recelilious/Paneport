@@ -79,6 +79,10 @@
 // One millisecond, in nanoseconds.
 #define PP_CHILD_MILLISECOND 1000000L
 
+// How long the main loop runs between two moves of the case "kill_in_input_drain", in nanoseconds:
+// a fifth of a millisecond, so that a child that is ended has often just begun to take one.
+#define PP_CHILD_MOVE_PAUSE 200000L
+
 // How long a wait for a JIT state waits between two readings, in nanoseconds: 10 ms.
 #define PP_CHILD_JIT_STEP_NANOSECONDS 10000000L
 
@@ -1795,20 +1799,47 @@ static size_t show_input_lines(run_t *run, size_t first) {
     return count;
 }
 
-// The number of steps of the script that the case plays, and one of its steps.
-static size_t script_count(const run_t *run) {
-    if (run->test->input == PP_CASE_INPUT_SMOKE) {
-        return pp_input_smoke_count();
+// The script that a case plays: the number of its steps, one of them, and how long one step and all
+// of them may take, in seconds.
+typedef struct script_t {
+    size_t (*count)(void);
+    const pp_input_step_t *(*step)(size_t index);
+    unsigned step_seconds;
+    unsigned sequence_seconds;
+} script_t;
+
+static script_t script_of(const pp_case_t *test) {
+    script_t script = {
+        .count = pp_input_script_count,
+        .step = pp_input_script_step,
+        .step_seconds = PP_INPUT_STEP_SECONDS,
+        .sequence_seconds = PP_INPUT_SEQUENCE_SECONDS,
+    };
+    if (test->input == PP_CASE_INPUT_SMOKE) {
+        script.count = pp_input_smoke_count;
+        script.step = pp_input_smoke_step;
+    } else if (test->input == PP_CASE_INPUT_DRAIN) {
+        script.count = pp_input_drain_count;
+        script.step = pp_input_drain_step;
+        script.step_seconds = PP_INPUT_DRAIN_STEP_SECONDS;
+        script.sequence_seconds = PP_INPUT_DRAIN_SEQUENCE_SECONDS;
     }
-    return pp_input_script_count();
+    return script;
 }
 
-static const pp_input_step_t *script_step(const run_t *run, size_t index) {
-    if (run->test->input == PP_CASE_INPUT_SMOKE) {
-        return pp_input_smoke_step(index);
-    }
-    return pp_input_script_step(index);
-}
+// How far a script has come.
+typedef struct playing_t {
+    run_t *run;
+    script_t script;
+    // The number of the program's next line in the log, whose first line is the ready line.
+    size_t next_line;
+    // How many moves the steps of the kind PP_INPUT_STEP_MOVES have submitted, and whether the host
+    // refused one, after which there are no more.
+    size_t moves;
+    bool moves_refused;
+    pp_input_latency_t pads;
+    pp_input_latency_t devices;
+} playing_t;
 
 // Submits a batch for pp_input_play_loss, whose context is the run. A status other than PP_OK fails
 // the run here, where it has a name.
@@ -1824,8 +1855,12 @@ static bool submit_batch(void *context, const pp_input_event_t *events, uint32_t
 }
 
 // Submits a step's events. The host must take every one, except in a loss, where the step says what
-// it must drop. Returns false after a failure, which ends the script.
+// it must drop. A step of moves has none, since they go out while the child waits for its lines.
+// Returns false after a failure, which ends the script.
 static bool submit_step(run_t *run, const pp_input_step_t *step) {
+    if (step->kind == PP_INPUT_STEP_MOVES) {
+        return true;
+    }
     if (step->kind == PP_INPUT_STEP_LOSS) {
         char message[PP_RESULT_TEXT_SIZE];
         if (!pp_input_play_loss(step, submit_batch, run, message, sizeof message)) {
@@ -1845,69 +1880,127 @@ static bool submit_step(run_t *run, const pp_input_step_t *step) {
     return true;
 }
 
-// Plays the script of input_script.h, all of it, its gamepad states alone or the smoke script:
-// waits for the program's "ready", then submits each step and waits for its lines before the next
-// (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the case
-// and the script goes on from what the program has printed, so that one run names every wrong
-// step. The delay from each lockstep submit to the program's first line is summarized on the error
-// output and judges nothing.
-static void play_script(run_t *run) {
-    const bool pads_only = run->test->input == PP_CASE_INPUT_PADS;
-    const size_t step_count = script_count(run);
+static bool moves_cancelled(void *context) {
+    const playing_t *playing = context;
+    return input_cancelled(playing->run);
+}
+
+// What the wait for the end of a child that takes moves does between two looks at the program's
+// lines: it submits one move after another and runs the main loop in between.
+static void moves_idle(void *context, long nanoseconds) {
+    playing_t *playing = context;
+    run_t *run = playing->run;
+    for (long left = nanoseconds; left > 0; left -= PP_CHILD_MOVE_PAUSE) {
+        if (!playing->moves_refused) {
+            pp_input_event_t move;
+            pp_input_drain_move(playing->moves++, &move);
+            if (!submit_batch(run, &move, 1U, NULL)) {
+                playing->moves_refused = true;
+            }
+        }
+        run_main_loop(run, left < PP_CHILD_MOVE_PAUSE ? left : PP_CHILD_MOVE_PAUSE);
+    }
+}
+
+// Waits for a step's lines. In a step of moves these go on until the first line, which says that
+// the child is gone.
+static pp_input_wait_t wait_for_step(playing_t *playing, const pp_input_step_t *step,
+                                     uint64_t *arrival, char *message, size_t message_size) {
+    run_t *run = playing->run;
     pp_input_log_t *log = &run->child->input_log;
+    const unsigned limit = playing->script.step_seconds * 1000U;
+    if (step->kind == PP_INPUT_STEP_MOVES) {
+        const pp_input_wait_t moved =
+            pp_input_log_wait(log, playing->next_line, step->lines, 1U, limit, moves_cancelled,
+                              moves_idle, playing, NULL, message, message_size);
+        if (moved != PP_INPUT_WAIT_OK) {
+            return moved;
+        }
+    }
+    return pp_input_log_wait(log, playing->next_line, step->lines, pp_input_step_line_count(step),
+                             limit, input_cancelled, input_idle, run, arrival, message,
+                             message_size);
+}
+
+// Submits a step and waits for its lines. A step whose lines are wrong fails the case, and the
+// script goes on from what the program has printed, so that one run names every wrong step. Returns
+// false when it cannot go on.
+static bool play_step(playing_t *playing, size_t index) {
+    run_t *run = playing->run;
+    const pp_input_step_t *step = playing->script.step(index);
+    const uint64_t sent = pp_input_now_nanoseconds();
+    if (!submit_step(run, step)) {
+        return false;
+    }
+    uint64_t first = sent;
     char message[PP_RESULT_TEXT_SIZE];
+    if (wait_for_step(playing, step, &first, message, sizeof message) == PP_INPUT_WAIT_OK) {
+        playing->next_line += pp_input_step_line_count(step);
+    } else {
+        fail(run, "step \"%s\" (%zu of %zu): %s", step->name, index + 1U, playing->script.count(),
+             message);
+        if (input_cancelled(run)) {
+            return false;
+        }
+        playing->next_line = show_input_lines(run, playing->next_line);
+    }
+    const uint64_t delay = first > sent ? first - sent : 0U;
+    if (step->kind == PP_INPUT_STEP_PAD) {
+        pp_input_latency_add(&playing->pads, delay);
+    } else if (step->kind == PP_INPUT_STEP_DEVICE) {
+        pp_input_latency_add(&playing->devices, delay);
+    }
+    return true;
+}
+
+// Waits for the program's first line, which says that it takes input.
+static bool wait_until_ready(run_t *run) {
     const char *const ready[] = {PP_INPUT_READY_LINE};
-    unsigned wait_ms = run->test->timeout_seconds * 1000U;
-    if (pp_input_log_wait(log, 0U, ready, 1U, wait_ms, input_cancelled, input_idle, run, NULL,
-                          message, sizeof message) != PP_INPUT_WAIT_OK) {
+    const unsigned limit = run->test->timeout_seconds * 1000U;
+    char message[PP_RESULT_TEXT_SIZE];
+    if (pp_input_log_wait(&run->child->input_log, 0U, ready, 1U, limit, input_cancelled, input_idle,
+                          run, NULL, message, sizeof message) != PP_INPUT_WAIT_OK) {
         fail(run, "the program did not get ready: %s", message);
+        return false;
+    }
+    return true;
+}
+
+// Plays the case's script of input_script.h, or its gamepad states alone: waits for the program's
+// "ready", then submits each step and waits for its lines before the next (S6.1.3, S6.1.4), within
+// the time that the script has. The delay from each lockstep submit to the program's first line is
+// summarized on the error output and judges nothing.
+static void play_script(run_t *run) {
+    if (!wait_until_ready(run)) {
         return;
     }
     const uint64_t start = pp_input_now_nanoseconds();
-    size_t next = 1U;
-    pp_input_latency_t pads = {.count = 0U};
-    pp_input_latency_t devices = {.count = 0U};
-    for (size_t index = 0U; index < step_count; index++) {
-        const pp_input_step_t *step = script_step(run, index);
-        if (pads_only && step->kind != PP_INPUT_STEP_PAD) {
+    playing_t playing = {.run = run, .script = script_of(run->test), .next_line = 1U};
+    const bool pads_only = run->test->input == PP_CASE_INPUT_PADS;
+    const uint64_t limit = (uint64_t)playing.script.sequence_seconds * UINT64_C(1000000000);
+    const size_t count = playing.script.count();
+    for (size_t index = 0U; index < count; index++) {
+        if (pads_only && playing.script.step(index)->kind != PP_INPUT_STEP_PAD) {
             continue;
         }
-        const size_t lines = pp_input_step_line_count(step);
-        const uint64_t sent = pp_input_now_nanoseconds();
-        if (!submit_step(run, step)) {
+        if (!play_step(&playing, index)) {
             return;
         }
-        uint64_t first = sent;
-        const unsigned limit = PP_INPUT_STEP_SECONDS * 1000U;
-        if (pp_input_log_wait(log, next, step->lines, lines, limit, input_cancelled, input_idle,
-                              run, &first, message, sizeof message) != PP_INPUT_WAIT_OK) {
-            fail(run, "step \"%s\" (%zu of %zu): %s", step->name, index + 1U, step_count, message);
-            if (input_cancelled(run)) {
-                return;
-            }
-            next = show_input_lines(run, next);
-        } else {
-            next += lines;
-        }
-        if (step->kind == PP_INPUT_STEP_PAD || step->kind == PP_INPUT_STEP_DEVICE) {
-            pp_input_latency_add(step->kind == PP_INPUT_STEP_PAD ? &pads : &devices,
-                                 first > sent ? first - sent : 0U);
-        }
-        if (pp_input_now_nanoseconds() - start >
-            (uint64_t)PP_INPUT_SEQUENCE_SECONDS * UINT64_C(1000000000)) {
-            fail(run, "the sequence took more than %u s", PP_INPUT_SEQUENCE_SECONDS);
+        if (pp_input_now_nanoseconds() - start > limit) {
+            fail(run, "the sequence took more than %u s", playing.script.sequence_seconds);
             break;
         }
     }
     // A line that no step expects would show up by now.
-    const size_t printed = show_input_lines(run, next);
-    if (printed != next) {
-        fail(run, "the program printed %zu lines after the last step", printed - next);
+    const size_t printed = show_input_lines(run, playing.next_line);
+    if (printed != playing.next_line) {
+        fail(run, "the program printed %zu lines after the last step", printed - playing.next_line);
     }
     char summary[PP_RESULT_TEXT_SIZE];
-    pp_input_latency_summary(&pads, "input delay, gamepads", summary, sizeof summary);
+    pp_input_latency_summary(&playing.pads, "input delay, gamepads", summary, sizeof summary);
     write_line(s_diagnostics, "paneport_harness: ", summary);
-    pp_input_latency_summary(&devices, "input delay, keys and mouse", summary, sizeof summary);
+    pp_input_latency_summary(&playing.devices, "input delay, keys and mouse", summary,
+                             sizeof summary);
     write_line(s_diagnostics, "paneport_harness: ", summary);
 }
 
@@ -2280,10 +2373,9 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
     if (test->has_image || test->ends_itself) {
         return true;
     }
-    if (test->input == PP_CASE_INPUT_SEQUENCE) {
-        return true;
-    }
-    return test->input == PP_CASE_INPUT_SMOKE;
+    // The programs of these inputs keep their window until the harness ends them.
+    return (test->input == PP_CASE_INPUT_SEQUENCE || test->input == PP_CASE_INPUT_SMOKE ||
+            test->input == PP_CASE_INPUT_DRAIN) != 0;
 }
 
 // What a launch from a thread of its own works with.

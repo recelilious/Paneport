@@ -43,6 +43,16 @@
 #define PP_INPUT_SEQUENCE_SECONDS 60U
 #define PP_INPUT_STEP_SECONDS 5U
 
+// The same for the case "kill_in_input_drain", whose steps start and end processes. A step has more
+// time than the program's own bounds for it add up to, so that the program says itself which of
+// them failed.
+#define PP_INPUT_DRAIN_SEQUENCE_SECONDS 240U
+#define PP_INPUT_DRAIN_STEP_SECONDS 150U
+
+// How many moves of that case go in one direction before as many go back, one pixel each. They stay
+// on the monitor, wherever the pointer was at the start.
+#define PP_INPUT_DRAIN_TURN 256U
+
 // How long the child waits after the last step for a line that no step expects, in milliseconds.
 #define PP_INPUT_SETTLE_MILLISECONDS 300U
 
@@ -65,6 +75,10 @@ typedef enum pp_input_step_kind_t {
     // last a gamepad state, after which the program reads again. It takes no part in the statistics
     // of the delay.
     PP_INPUT_STEP_LOSS,
+    // A step without events of its own: one move after another (pp_input_drain_move), without a
+    // pause, until the program prints the step's first line. It takes no part in the statistics of
+    // the delay.
+    PP_INPUT_STEP_MOVES,
 } pp_input_step_kind_t;
 
 // One step. The events end at the first one whose kind is 0, and the lines at the first NULL.
@@ -84,6 +98,18 @@ const pp_input_step_t *pp_input_script_step(size_t index);
 // lines of the whole smoke script follow the ready line in tests/runtime/expected/smoke.txt.
 size_t pp_input_smoke_count(void);
 const pp_input_step_t *pp_input_smoke_step(size_t index);
+
+// The steps of the case "kill_in_input_drain", in order, for tests/win32/programs/proc_input.c: the
+// keys that the parent waits for, one move for the child that is ended in its window procedure, and
+// moves for each child that is ended while it takes them. Their lines are all that the program
+// prints between the ready line and its result.
+size_t pp_input_drain_count(void);
+const pp_input_step_t *pp_input_drain_step(size_t index);
+
+// Writes move number index of the steps of the kind PP_INPUT_STEP_MOVES, counted through all of
+// them, to event. The driver adds up the moves that it takes at once and drops a sum of 0, so the
+// pointer goes one way for PP_INPUT_DRAIN_TURN moves, and then as far back.
+void pp_input_drain_move(size_t index, pp_input_event_t *event);
 
 // The start of every line that the case "smoke" collects in the log. The program prints other lines
 // before the ready line and after the last step, which the log leaves out.

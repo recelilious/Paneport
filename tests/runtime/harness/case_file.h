@@ -169,7 +169,10 @@
 //                      a program that makes no window, so the display driver must stay unloaded.
 //                      Neither goes with "resize", "image" or "audio". "smoke" plays the smoke
 //                      script of input_script.h into smoke.exe in the same way, with "display",
-//                      and goes with "image", "audio" and "memory" but not with "resize"
+//                      and goes with "image", "audio" and "memory" but not with "resize". "drain",
+//                      with "display", plays the script of the case kill_in_input_drain into
+//                      proc_input.exe, whose children are ended while they take what the harness
+//                      sends; like "sequence" it goes with none of the three members above
 //   "device_like"      optional, for a program, with "program_folder": true, "pool_mib" and
 //                      "runs" of 2 or more, and without "environment": "captured" or "dev_null"
 //                      makes every run start the program as the app on a device does, so far as the
@@ -362,6 +365,10 @@ typedef enum pp_case_input_t {
     // "smoke": the smoke script of input_script.h, slot 0 of the gamepad, into smoke.exe, which has
     // a window, an image, a tone and a memory report beside it.
     PP_CASE_INPUT_SMOKE,
+    // "drain": the script of input_script.h for proc_input.exe, keys for the program and mouse
+    // moves
+    // for its children.
+    PP_CASE_INPUT_DRAIN,
 } pp_case_input_t;
 
 // How a program case copies the app's way of starting a program (docs/design/runtime-ios.md

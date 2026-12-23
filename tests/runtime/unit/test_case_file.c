@@ -877,13 +877,28 @@ static void input_member(void) {
                    "{\"program\": \"a.exe\", \"input\": \"smoke\", %s" PP_TAIL_PROGRAM, display);
     refused(text, "needs \"image\"");
     refused("{\"program\": \"a.exe\", \"input\": \"smoke\", " PP_TAIL_PROGRAM, "needs \"display\"");
+
+    // The script of the drain case goes with the display alone.
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"drain\", %s" PP_TAIL_PROGRAM, display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_DRAIN);
+    PP_CHECK(result.has_display);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"input\": \"drain\", " PP_TAIL_PROGRAM, "needs \"display\"");
+    (void)snprintf(
+        text, sizeof text,
+        "{\"program\": \"a.exe\", \"input\": \"drain\", %s\"audio\": \"tone\", " PP_TAIL_PROGRAM,
+        display);
+    refused(text, "does not go with");
     (void)snprintf(text, sizeof text,
                    "{\"program\": \"a.exe\", \"input\": \"smoke\", %s\"resize\": {\"width\": 5, "
                    "\"height\": 6, \"scale\": 1, \"refresh_rate\": 60}, " PP_TAIL_PROGRAM,
                    display);
     refused(text, "does not go with \"resize\"");
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
-            "must be \"sequence\", \"pads\" or \"smoke\"");
+            "must be \"sequence\", \"pads\", \"smoke\" or \"drain\"");
 }
 
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.

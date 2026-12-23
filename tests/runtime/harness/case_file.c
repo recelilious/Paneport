@@ -942,8 +942,10 @@ static void read_input(reader_t *reader, pp_case_t *result) {
         result->input = PP_CASE_INPUT_PADS;
     } else if (strcmp(value, "smoke") == 0) {
         result->input = PP_CASE_INPUT_SMOKE;
+    } else if (strcmp(value, "drain") == 0) {
+        result->input = PP_CASE_INPUT_DRAIN;
     } else {
-        fail_at(reader, "\"input\" must be \"sequence\", \"pads\" or \"smoke\"");
+        fail_at(reader, "\"input\" must be \"sequence\", \"pads\", \"smoke\" or \"drain\"");
     }
     free(value);
 }
@@ -1369,8 +1371,9 @@ static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t 
     if (!seen->input) {
         return true;
     }
-    if (result->input == PP_CASE_INPUT_SEQUENCE && !seen->display) {
-        fail_at(reader, "\"input\" as \"sequence\" needs \"display\"");
+    if ((result->input == PP_CASE_INPUT_SEQUENCE || result->input == PP_CASE_INPUT_DRAIN) &&
+        !seen->display) {
+        fail_at(reader, "\"input\" as \"sequence\" or \"drain\" needs \"display\"");
         return false;
     }
     if (result->input == PP_CASE_INPUT_SMOKE) {

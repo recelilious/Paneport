@@ -1114,5 +1114,9 @@ Out:
     - The reviewed values are taken when the layers are merged, not copied at the import. Titles that are already imported get them too, and a later correction of the reviewed entry reaches them.
     - A user may import the folder around the reviewed install folder, or one inside it. The working directory then moves with the program. Where the two paths do not say where it lies, the game starts in its program's folder.
     - The app takes no link on the way to the folder, while the host follows one that stays in the install folder. The import makes none, so a link there is a mistake in the title's files.
-  - **Verified.** The Core tests on Windows; the unit tests of the harness's case reader; the fork's and the host's checks of the path on their own, with names of several bytes and at the length limit; and the changed fork built for Linux, where it runs the programs `hello`, `loader_report` and `controls` as before.
+  - **A review before the push** found seven points, and six are fixed (the fork's `440e7af`).
+    - A device entry of a Steam title could start the reviewed program in another folder. It is refused now, as other arguments are.
+    - The host and the fork refuse a name that Windows changes or refuses, such as `data.`, count bytes that are no UTF-8, and check the length of the program's own folder, which the fork copied unchecked.
+    - Open: no test starts the fork with a launch of the older size. The host and the fork always ship together, so none is ever sent.
+  - **Verified.** The Core tests on Windows; the unit tests of the harness's case reader; the fork's and the host's checks of the path on their own, with 200,000 random texts, right and wrong UTF-8 among them, and at the length limit; and the changed fork built for Linux, where it runs the programs `hello`, `loader_report` and `controls` as before.
   - **Not verified.** The launch itself runs only on Apple's systems, so the native tests and the two cases wait for CI. Nothing ran on the iPhone.

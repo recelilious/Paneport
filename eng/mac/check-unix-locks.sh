@@ -36,7 +36,7 @@ fail() {
 }
 
 folders='dlls/ntdll/unix dlls/win32u dlls/wineios.drv dlls/winecoreaudio.drv dlls/opengl32
-dlls/ws2_32 dlls/crypt32 dlls/secur32 dlls/nsiproxy.sys include/wine'
+dlls/ws2_32 dlls/crypt32 dlls/secur32 dlls/nsiproxy.sys dlls/dwrite include/wine'
 
 # The names that count, each with what to use instead. A * stands for any ending but that of a
 # type, _t. A semaphore and a dispatch queue have no owner that could end, so they are not here.

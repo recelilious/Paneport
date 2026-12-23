@@ -43,6 +43,24 @@
 
 crypt32.so       __wine_dbch_*                                     *  shared       the debug channels, which hold the session's WINEDEBUG
 
+dwrite.so        __wine_dbch_*                                     *  shared       the debug channels, which hold the session's WINEDEBUG
+nsiproxy.so      __wine_dbch_*                                     *  shared       the debug channels, which hold the session's WINEDEBUG
+nsiproxy.so      handle_lock                                       1  shared       icmp_echo.c: echo requests of the driver's process, which this mode does not run
+nsiproxy.so      handle_table                                      1  shared       icmp_echo.c: echo requests of the driver's process, which this mode does not run
+nsiproxy.so      icmp_sequence                                     1  shared       icmp_echo.c: echo requests of the driver's process, which this mode does not run
+nsiproxy.so      if_list                                           1  shared       ndis.c: the host's network interfaces, one list for the session under its lock
+nsiproxy.so      if_list_lock                                      1  shared       ndis.c: the host's network interfaces, one list for the session under its lock
+nsiproxy.so      init_once                                         1  shared       icmp_echo.c: echo requests of the driver's process, which this mode does not run
+nsiproxy.so      ipv4_multicast_addresses                          1  shared       ip.c: a table that nothing writes
+nsiproxy.so      ipv4_tables                                       1  shared       ip.c: a table that nothing writes
+nsiproxy.so      ipv6_tables                                       1  shared       ip.c: a table that nothing writes
+nsiproxy.so      listen_lock                                       1  shared       icmp_echo.c: echo requests of the driver's process, which this mode does not run
+nsiproxy.so      next_free                                         1  shared       icmp_echo.c: echo requests of the driver's process, which this mode does not run
+nsiproxy.so      next_unused                                       1  shared       icmp_echo.c: echo requests of the driver's process, which this mode does not run
+nsiproxy.so      socket_list                                       1  shared       icmp_echo.c: echo requests of the driver's process, which this mode does not run
+nsiproxy.so      socket_list_update_pipe                           1  shared       icmp_echo.c: echo requests of the driver's process, which this mode does not run
+nsiproxy.so      tcp_tables                                        1  shared       tcp.c: a table that nothing writes
+nsiproxy.so      udp_tables                                        1  shared       udp.c: a table that nothing writes
 ntdll.so         KeServiceDescriptorTable                          1  shared       A.1 syscall.c
 ntdll.so         NtCreateFile.once                                 1  shared       A.2 file.c
 ntdll.so         NtFlushInstructionCache.once                      1  shared       A.2 virtual.c
@@ -52,8 +70,10 @@ ntdll.so         NtQuerySystemInformation.i                        1  shared    
 ntdll.so         NtQuerySystemTime.clock_id                        1  shared       A.2 sync.c
 ntdll.so         __wine_dbch_*                                     *  shared       the debug channels, which hold the session's WINEDEBUG
 ntdll.so         __wine_syscall_dispatcher_kernel_stack_ptr        1  shared       signal_arm64.c: an address in its code, never written
+ntdll.so         __wine_syscall_dispatcher_tested_ptr              1  shared       signal_arm64.c: an address in its code, never written
 ntdll.so         __wine_syscall_dispatcher_user_stack              1  shared       signal_arm64.c: an address in its code, never written
 ntdll.so         __wine_unix_call_dispatcher_kernel_stack_ptr      1  shared       signal_arm64.c: an address in its code, never written
+ntdll.so         __wine_unix_call_dispatcher_tested_ptr            1  shared       signal_arm64.c: an address in its code, never written
 ntdll.so         __wine_unix_call_dispatcher_user_stack            1  shared       signal_arm64.c: an address in its code, never written
 ntdll.so         add_fs_cache.once                                 1  shared       A.2 file.c
 ntdll.so         alloc_process.last_client                         1  shared       unix_process.c: the number of the newest process
@@ -64,6 +84,7 @@ ntdll.so         blocked_programs                                  1  shared    
 ntdll.so         bridge                                            1  shared       A.1 paneport.c
 ntdll.so         build_dir                                         1  shared       A.1 loader.c
 ntdll.so         builtin_modules                                   1  shared       A.2 virtual.c
+ntdll.so         call_user_mode_callback_tested_ptr                1  shared       signal_arm64.c: an address in its code, never written
 ntdll.so         call_user_mode_callback_user_stack_ptr            1  shared       signal_arm64.c: an address in its code, never written
 ntdll.so         config_dir                                        1  shared       A.1 loader.c
 ntdll.so         cpu_count                                         1  shared       A.2 system.c
@@ -254,6 +275,7 @@ opengl32.so      wgl_lock                                          1  shared    
 opengl32.so      wow64_map_buffer.once                             1  shared       A.4 unix_wgl.c
 opengl32.so      zero_bits                                         1  shared       A.4 unix_wgl.c
 
+secur32.so       __wine_dbch_*                                     *  shared       the debug channels, which hold the session's WINEDEBUG
 win32u.so        NtGdiExtTextOutW.quietfixme                       1  shared       A.3 font.c
 win32u.so        NtUserSystemParametersInfo.warn                  20  shared       sysparams.c: one warning for each action
 win32u.so        SystemPaletteUse                                  1  shared       A.3 palette.c

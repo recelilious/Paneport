@@ -12,7 +12,7 @@ Back to the [development plan](../development-plan.md).
 |---|---|---|---|---|---|
 | L10 | Runtime migration to CoreCLR | Large | Planned | | |
 | S10.0.1 | Mono leftovers sweep | Small | Planned | | |
-| S10.0.2 | Evidence record and gate table | Small | Planned | | |
+| S10.0.2 | Evidence record and gate table | Small | In progress | `docs/evidence-templates` | 2026-12-22 |
 | M10.1 | Signals and threads on CoreCLR | Medium | Done | `docs/s10-1-1-coreclr-signals` | 2026-12-18 |
 | S10.1.1 | CoreCLR signal survey | Small | Done | `docs/s10-1-1-coreclr-signals` | 2026-12-17 |
 | S10.1.2 | Contract change proposal | Small | Done | `contract/coreclr-runtime` | 2026-12-18 |
@@ -155,7 +155,7 @@ The session also proposes to recelilious the plan updates that the migration mak
 
 **Session log.**
 
-_No sessions yet._
+- 2026-12-22, S10.0.2, first part: the [template](../../evidence/2026-12-22-l10-coreclr.md) of the record is written and linked in the gate table. Each field names where it is read. The run, the verdicts and the link in the Signal dispatcher row are left. So is a way to measure the saved sign-in: the app resumes it at launch, so the Steam gate page has no time to set beside the 5.5 s of L2.
 
 ## M10.1 Signals and threads on CoreCLR
 

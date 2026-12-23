@@ -1,0 +1,7 @@
+= d3d11_triangle: an i686 build
+= d3d11_triangle: triangle, 90 frames, vsync on
+= d3d11_triangle: resized the swap chain to 1311x603
+= d3d11_triangle: self-check = passed
+= d3d11_triangle: resize = passed
+= d3d11_triangle: frames = 90
+= result: pass

@@ -111,7 +111,7 @@ The i386 modules link the toolchain's own start-up objects and keep their sectio
 - `tests/win32/programs/d3d11_triangle.c` draws a triangle and checks pixels of its back buffer.
 - The harness cases `d3d11_clear` (60 frames of the clear color) and `d3d11_triangle` (1,000 frames, run twice on one cache folder) read the layer's center and corners while the program keeps its last frame, with Metal's API validation on ([tests/runtime/README.md](../../tests/runtime/README.md)). The first run must leave a compiled library in the cache and the second must write nothing. The planted case `d3d11_wrong_color` must fail with the color it read.
 - The harness cases `d3d11_calls` and `d3d11_calls_d3d12_first` (L8) make the calls of section 4 and compare the bytes that come back, and ask for Direct3D 12 first.
-- The harness case `x86_d3d11_triangle` (S7.0.4) is `d3d11_triangle` with the i686 build of the program: the same frames, colors, cache and count of presents.
+- The harness case `x86_d3d11_triangle` (S7.0.4) is `d3d11_triangle` with the i686 build of the program: the same frames, colors, cache and count of presents. `x86_d3d11_triangle_resize`, `x86_d3d11_calls`, `x86_d3d11_calls_d3d12_first` and `x86_smoke` are the i686 twins of the cases of those names.
 - The harness case `smoke` (S6.0.1) reads the layer's center and corners in the same way for `smoke.exe`, whose turning triangle has the color that the case's gamepad script chose, while the program keeps its last frame.
 
 ## 8. Open points

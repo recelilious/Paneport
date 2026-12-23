@@ -76,6 +76,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("x86_window.exe", [], "The borderless window of window.exe, made by a 32-bit program.", true),
         ("x86_controls.exe", [], "The dialogs of controls.exe in a 32-bit program.", true),
         ("x86_d3d11_triangle.exe", [], "The Direct3D 11 triangle of d3d11_triangle.exe for 10 seconds, drawn by a 32-bit program.", true),
+        ("x86_smoke.exe", [], "The smoke program as a 32-bit program, for 60 seconds: a turning triangle, a steady tone and the controller.", true),
     ];
 
     public GuestProgram? Sample => Programs.FirstOrDefault(program => program.File == SampleFile);

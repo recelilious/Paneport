@@ -103,6 +103,11 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Aligned memory beside small gaps, from both ends of the window | `x86_aligned` |
 | A program with megabytes of code, and 80 threads of one, each with a heap of FEX's | `x86_compile`, `x86_compile_threads` |
 | The display driver: the monitor, its modes, a window, its messages and its image | `x86_window` |
+| The picture of a Direct3D 11 program after the swap chain changes its size | `x86_d3d11_triangle_resize` |
+| The Direct3D 11 calls that few games make, and Direct3D 12 refused | `x86_d3d11_calls`, `x86_d3d11_calls_d3d12_first` |
+| Picture, sound, gamepad and the answers about memory in one program, as in a small game | `x86_smoke` |
+| Keyboard, mouse, raw input and gamepads, whose structures `wow64win` converts | `x86_input`, `x86_input_xinput1_3` |
+| DirectWrite, whose Unix library has 32-bit entries of its own | `x86_text_directwrite` |
 | A dialog with the system's controls, whose state and window procedures are pointers that go to `win32u` as numbers | `controls`, `x86_controls` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
 | No room for a window | `x86_no_window` |
@@ -112,7 +117,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | The lines of the host's log about the program's address and its window | `main_image_line`, `x86_main_image_line` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
-The device test flavor carries twelve of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
+The device test flavor carries thirteen of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
 
 **32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
 

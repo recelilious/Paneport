@@ -195,6 +195,14 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
   - **The second join on a Mac** ([51335308328](https://github.com/recelilious/Paneport/actions/runs/51335308328), at `bf790ad0`). All six jobs passed: 178 cases in single and 138 in pool mode, the seven new ones in both. [#236](https://github.com/recelilious/Paneport/pull/236) was merged with that head on 2026-12-23, and [#217](https://github.com/recelilious/Paneport/pull/217) and [#243](https://github.com/recelilious/Paneport/pull/243) with it.
   - **Left.** A 32-bit game on the iPhone (not yet verified on device).
 
+- **2026-12-23 (UTC), branch `test/32-bit-game-programs`, based on `main` after [#236](https://github.com/recelilious/Paneport/pull/236): more of S7.0.4's cases.**
+  - **Why.** One Direct3D program ran as a 32-bit program, and none used picture, sound and input together, which is what a 32-bit game does.
+  - **Cases.** `x86_smoke`, `x86_input`, `x86_input_xinput1_3`, `x86_d3d11_triangle_resize`, `x86_d3d11_calls`, `x86_d3d11_calls_d3d12_first` and `x86_text_directwrite`: the i686 builds of programs that exist, with the checks of the 64-bit cases. The programs, Wine, FEX and DXMT do not change.
+  - **The phone.** The device test flavor offers `x86_smoke.exe`, so one step there shows picture, sound and controller in a 32-bit program.
+  - **Read before CI.** The 32-bit entries of `winecoreaudio.so` and `dwrite.so`, and the conversion of the gamepad call and of raw input in `wow64win`. The sound buffer that the Unix side allocates for the program has a limit below 4 GiB, so Wine puts it into the program's window. No fault was found.
+  - **Checked before CI.** `d3d11_calls` and `text directwrite` print the expected lines as i686 programs on Windows. The others need a display, a sound device or a gamepad, or answer as Wine does, so only the Mac runs them.
+  - **Left.** The cases on a Mac, and all of it on the iPhone (not yet verified on device).
+
 ## M7.1 Sign-in, library and downloads
 
 | Field | Value |

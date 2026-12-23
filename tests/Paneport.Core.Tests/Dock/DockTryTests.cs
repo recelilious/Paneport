@@ -65,7 +65,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     [Fact]
     public async Task WithoutACandidateItSaysSoAndOffersNothing()
     {
-        var empty = Create(DockTryBuild.Candidate(s_server));
+        var empty = Create(null);
 
         Assert.Null(empty.Candidate);
         Assert.Equal("No candidate build is set in this test build, so there is nothing to try.", empty.Status);
@@ -76,6 +76,56 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Assert.Empty(_calls);
         Assert.Empty(_session.Calls);
         Assert.Empty(empty.Record);
+    }
+
+    // The candidate of DockTryBuild, if one is set, and always a made-up one, so that the rules are looked at
+    // in either state of that file. Half a candidate, a version or packages alone, throws here.
+    [Fact]
+    public void TheSetCandidateKeepsEveryRuleOfTheShippedPins()
+    {
+        var shipped = ClientPins.LoadShipped();
+        Assert.True(shipped.IsLoaded, shipped.Problem);
+        var server = shipped.Table!.UpdateServer;
+        var madeUp = DockTryCandidate.Create(server, "1700000000", [Pin("made_up.zip." + new string('a', 40), s_first)]);
+
+        foreach (var candidate in new[] { madeUp, DockTryBuild.Candidate(server) }.OfType<DockTryCandidate>())
+        {
+            // The strict reader of the shipped table takes the same values. The two that nobody knows before the
+            // first unpacking are made up here.
+            var packages = candidate.Build.Packages.Select(package =>
+                $$"""{ "file": "{{package.File}}", "size": {{package.Size}}, "sha256": "{{package.Sha256}}" }""");
+            var read = ClientPinReader.Read(Encoding.UTF8.GetBytes($$"""
+                {
+                  "schema": 1,
+                  "updateServer": "{{server.OriginalString}}",
+                  "builds": [
+                    {
+                      "id": "{{candidate.Build.Id}}",
+                      "packages": [ {{string.Join(", ", packages)}} ],
+                      "library": { "file": "steamclient64.dll", "size": 1, "sha256": "{{LibrarySha}}" },
+                      "unpackedListSha256": "{{ListSha}}"
+                    }
+                  ]
+                }
+                """));
+            Assert.True(read.IsLoaded, read.Problem);
+            Assert.Equal(candidate.Build.Packages, Assert.Single(read.Table!.Builds).Packages);
+
+            // The forms of section 2.4 of the design: the version is a number, and a package is the plain zip.
+            Assert.Matches("^[1-9][0-9]{0,19}$", candidate.Build.Id);
+            Assert.All(candidate.Build.Packages, package => Assert.Matches(@"^[a-z0-9_]+\.zip\.[0-9a-fA-F]{40}$", package.File));
+            Assert.True(candidate.Build.IsCandidate);
+            Assert.Same(candidate.Build, Assert.Single(candidate.Table.Builds));
+
+            // The page offers its first round alone, and nothing is asked for before a tap.
+            var run = Create(candidate);
+            Assert.StartsWith("Download ", run.StartLabel, StringComparison.Ordinal);
+            Assert.True(run.CanStart);
+            Assert.False(run.IsSecondRoundOffered);
+            Assert.False(run.CanStartSecondRound);
+            Assert.Empty(run.SecondRoundLabel);
+            Assert.Empty(_calls);
+        }
     }
 
     [Fact]
@@ -209,8 +259,8 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
 
         Assert.Contains("Exit code: 0xC0000005\nExit code in the report: none\n", run.Record, StringComparison.Ordinal);
         Assert.Contains(
-            "Report of the program: 2 lines\nThe program was ended before it finished. Last step: library.\n", run.Record, StringComparison.Ordinal);
-        Assert.Contains("Other lines that the program wrote: 4 (counted only, kept nowhere)\n", run.Record, StringComparison.Ordinal);
+            "Report of the program: 2 lines\nThe program was ended before it finished. Last step: library. A line of the report was damaged or lost, so the last step is uncertain.\n", run.Record, StringComparison.Ordinal);
+        Assert.Contains("Other lines that the program wrote: 4 (counted only, kept nowhere)\nDamaged lines of the report among them: 1. A step, a call or a fact can be lost there.\n", run.Record, StringComparison.Ordinal);
         Assert.Empty(heard);
         Assert.DoesNotContain(Private, run.Record + run.Status, StringComparison.Ordinal);
         Assert.DoesNotContain(
@@ -226,10 +276,14 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         // Of the shipped assemblies this project reaches only this one. The iOS head and the test flavor
         // compile only in CI, and the arguments stand in tests/device. String literals are UTF-16 in an assembly's user string heap.
         var core = File.ReadAllBytes(typeof(DockTry).Assembly.Location);
+        var client = new DockTryClient("two.zip", 1234, LibrarySha, ListSha, []);
 
         Assert.True(core.AsSpan().IndexOf(Encoding.Unicode.GetBytes("--client")) >= 0);
-        Assert.True(core.AsSpan().IndexOf(Encoding.Unicode.GetBytes("--try")) < 0);
-        Assert.True(core.AsSpan().IndexOf(Encoding.Unicode.GetBytes("--library")) < 0);
+        Assert.All(
+            DockTryBuild.Arguments(client).Concat(DockTryBuild.SecondRoundArguments(_try.Candidate!.Build, client))
+                .Where(argument => argument.StartsWith("--", StringComparison.Ordinal) && argument != "--client")
+                .Concat(["--try", "--second-round", "--library", "--build"]),
+            argument => Assert.True(core.AsSpan().IndexOf(Encoding.Unicode.GetBytes(argument)) < 0, argument));
     }
 
     [Fact]
@@ -490,26 +544,26 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "x");
 
-        Assert.Equal([masked], DockTryLeftovers.Find(Path.Combine(_folder.Path, "client"), []));
+        Assert.Equal([masked], Leftovers(Path.Combine(_folder.Path, "client")));
     }
 
     [Fact]
     public void TheListNamesOnlyWhatWasNotUnpackedAndIsBounded()
     {
         var folder = Path.Combine(_folder.Path, "client");
-        Assert.Empty(DockTryLeftovers.Find(folder, []));
+        Assert.Empty(Leftovers(folder));
         Directory.CreateDirectory(Path.Combine(folder, "bin"));
         File.WriteAllText(Path.Combine(folder, "bin", "Known.dll"), "x");
         File.WriteAllText(Path.Combine(folder, "ssfn1"), "x");
         File.WriteAllText(Path.Combine(folder, "ssfn2"), "x");
-        Assert.Equal(["ssfn<digits 1>", "ssfn<digits 2>"], DockTryLeftovers.Find(folder, ["bin/known.dll"]));
+        Assert.Equal(["ssfn<digits 1>", "ssfn<digits 2>"], Leftovers(folder, "bin/known.dll"));
 
         for (var index = 0; index < DockTryLeftovers.MaxNames; index++)
         {
             File.WriteAllText(Path.Combine(folder, $"f{index}"), "x");
         }
 
-        var names = DockTryLeftovers.Find(folder, ["bin/known.dll"]);
+        var names = Leftovers(folder, "bin/known.dll");
         Assert.Equal(DockTryLeftovers.MaxNames + 1, names.Count);
         Assert.Equal("and 2 more", names[^1]);
     }
@@ -590,6 +644,10 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         HostFolder = Path.Combine(_folder.Path, "bundle", "dockhost"),
         ShaderCacheRoot = Path.Combine(_folder.Path, "shaders"),
         Arguments = DockTryBuild.Arguments,
+        SecondRoundArguments = DockTryBuild.SecondRoundArguments,
+        SecondRoundPrefix = new DockRoundPrefix(_prefixes, Path.Combine(_folder.Path, "shaders"), _log),
+        Redactor = new PersonalDataRedactor([]),
+        DeviceNames = [],
         LaunchSession = _launchSession,
         Dispatcher = _dispatcher,
         Time = _time,
@@ -616,6 +674,9 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
 
     private void Footprint(ulong mebibytes) => _host.Budget = new MemoryBudget(
         _host.Budget.LimitBytes, _host.Budget.AvailableBytes, mebibytes * FakeRuntimeHost.BytesPerMegabyte, gameModeLevelReached: false);
+
+    private static IReadOnlyList<string> Leftovers(string folder, params string[] unpacked) =>
+        DockTryLeftovers.Find(folder, unpacked, new PersonalDataRedactor([]), PrefixKnownNames.None);
 
     private void Print(params string[] lines)
     {

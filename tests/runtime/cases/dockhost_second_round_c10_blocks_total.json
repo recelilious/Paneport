@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--second-round", "--client", "C:\\paneport-tests\\client", "--library", "stub", "--build", "1700000001"], "environment": {"PANEPORT_DOCK_SCENARIO": "c10_blocks_total"}, "modes": ["single"], "timeout_seconds": 45, "exit_code": 82, "expected": "dockhost_second_round_c10_blocks_total.txt"}

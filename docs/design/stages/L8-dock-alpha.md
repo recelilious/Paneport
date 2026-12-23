@@ -674,3 +674,7 @@ Back to the [development plan](../development-plan.md).
   - **Decided under the delegation of 2026-12-22, not approved by recelilious.** Both changes, and the half second.
   - **Verification.** One adversarial review found nothing high or medium and three low points, which are fixed. The driver's accounting ran outside Wine, under the thread sanitizer, in seven orders of a thread's end, a completion and a wait. The median ran on made-up times: an even pace and one with stalls pass, half the rate fails. The driver is built, and both cases run, in CI only.
   - **Not known.** Why the runner's command buffer did not complete, and what stalls the presents for about 200 ms. The error output of the cases now says more about both.
+- **2026-12-23 (UTC), branch `docs/l8-font-sizes`: what text costs the app, and the first passes on a Mac.** Claude Opus 5.6 read the results.
+  - **Passed in single and pool mode.** `tls` with all its lines, `tls_host_roots` and `text_directwrite` in run 51276327220, and these with `d3d11_calls` and `d3d11_calls_d3d12_first` in run 51282530157.
+  - **Size.** 1.3 MB installed and 0.6 MB in the .ipa ([fonts.md](../fonts.md) sections 2 and 4). The .ipa grew by 0.7 MB between the builds of 7584c60 and cb1ff33, other work included.
+  - **Not measured.** The memory of a running game with text.

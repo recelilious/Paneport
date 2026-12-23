@@ -217,7 +217,9 @@ static DWORD WINAPI note_session_end(void *parameter) {
     return 0U;
 }
 
-// An event of the test's own in place of the Wine fork's, so that no case depends on the pin.
+// An event of the test's own in place of the Wine fork's, which the stub can set at a chosen
+// moment. In one scenario the harness ends the session, and the event is the fork's, taken as the
+// program that ships takes it.
 static HANDLE take_test_session_end(void) {
     const struct pp_stub_scenario scenario = pp_stub_scenario_read();
     if (!pp_stub_scenario_ends(&scenario)) {
@@ -226,9 +228,13 @@ static HANDLE take_test_session_end(void) {
     }
     struct pp_test_run run = {"test", 0U, false};
     pp_test_line(&run, "test: the event of the session's end is asked for");
-    char name[PP_STUB_END_NAME_MAX];
-    pp_stub_end_name(name);
-    session_end = CreateEventA(NULL, TRUE, FALSE, name);
+    if (pp_stub_scenario_is(&scenario, "end_by_harness")) {
+        session_end = dock_session_end_from_ntdll();
+    } else {
+        char name[PP_STUB_END_NAME_MAX];
+        pp_stub_end_name(name);
+        session_end = CreateEventA(NULL, TRUE, FALSE, name);
+    }
     if (session_end == NULL) {
         return NULL;
     }

@@ -101,7 +101,7 @@ if(PANEPORT_TESTS)
         dead_names_member dead_names_refused
         children_member children_refused blocked_programs_member helper_programs_member
         launch_as_member launch_refused_member
-        session_end_members session_end_members_refused
+        session_end_members session_end_members_refused dock_host
         companions_member companions_refused second_process_member second_process_refused
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
@@ -111,7 +111,7 @@ if(PANEPORT_TESTS)
     paneport_harness_test(test_event_log CASES
         whole_run_passes run_without_children wrong_processes_refused wrong_session_end_refused
         left_behind_counted wrong_counts_refused range_of_children helpers_counted
-        wrong_roles_refused refused_launch)
+        wrong_roles_refused dock_host_named refused_launch)
     paneport_harness_test(test_expected CASES
         literal_and_pattern_lines carriage_returns pattern_matches_whole_line
         literal_is_not_a_pattern first_difference_named missing_lines extra_lines

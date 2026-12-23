@@ -56,7 +56,7 @@
         "end_in_sign_in_not_taken", "end_in_sign_in_blocks", "end_in_sign_in_answer",              \
         "end_in_license", "end_in_prepare", "end_before_launch", "end_in_launch", "end_in_title",  \
         "end_in_sign_off", "end_in_sign_off_refused", "end_in_sign_off_blocks",                    \
-        "end_in_close_blocks", "end_at_limit", "end_twice",                                        \
+        "end_in_close_blocks", "end_at_limit", "end_twice", "end_by_harness",                      \
                                                                                                    \
         "c2_no_user", "c2_no_pipe", "c2_blocks", "c10_no", "c10_blocks_total", "c11_none",         \
         "c11_unreadable", "c11_long", "c11_other", "c11_unprintable", "close_open_yes", "c3_none", \

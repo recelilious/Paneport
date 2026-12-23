@@ -316,6 +316,10 @@ int pp_stub_title(struct pp_stub *stub) {
             }
             return PP_STUB_YES;
         }
+        if (plays(stub, "end_by_harness")) {
+            // Only the end of the session ends this title.
+            return PP_STUB_YES;
+        }
         if (!due(stub, "")) {
             return PP_STUB_YES;
         }

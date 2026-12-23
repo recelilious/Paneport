@@ -295,6 +295,21 @@ static void wrong_roles_refused(void) {
     judged(&log, &uncounted, "the process-exited event of process 3 names the role 3");
 }
 
+// The run of a case with dock_host: the launched program is the Dock host, and nothing else is.
+static void dock_host_named(void) {
+    const pp_case_t test = {.children = k_children, .dock_host = true};
+    pp_event_log_t log;
+    fill(&log);
+    set_role(&log, PP_PROGRAM, PP_PROGRAM_DOCK_HOST);
+    judged_for(&log, &test, NULL);
+    fill(&log);
+    judged_for(&log, &test, "the process-started event of process 1 names the role 0");
+    fill(&log);
+    set_role(&log, PP_PROGRAM, PP_PROGRAM_DOCK_HOST);
+    set_role(&log, PP_CHILD, PP_PROGRAM_DOCK_HOST);
+    judged_for(&log, &test, "the process-started event of process 2 names the role 1");
+}
+
 // The run of a case with launch_refused, in either form: the end of the program that never ran, and
 // the session's.
 static void refused_launch(void) {
@@ -335,6 +350,7 @@ int main(int argc, char **argv) {
         {"range_of_children", range_of_children},
         {"helpers_counted", helpers_counted},
         {"wrong_roles_refused", wrong_roles_refused},
+        {"dock_host_named", dock_host_named},
         {"refused_launch", refused_launch},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));

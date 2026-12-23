@@ -90,7 +90,7 @@ foreach (var file in Directory.EnumerateFiles(cases, "dockhost*.json").Order(Str
 
     using var document = JsonDocument.Parse(File.ReadAllText(file));
     var test = document.RootElement;
-    if (test.TryGetProperty("steam_token", out _))
+    if (test.TryGetProperty("steam_token", out _) || test.TryGetProperty("dock_host", out _))
     {
         // Only the Wine fork's ntdll has the export that such a case is about.
         Console.WriteLine($"SKIP {name}: it needs a session of the native host");

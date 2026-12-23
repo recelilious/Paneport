@@ -1554,6 +1554,34 @@ static void session_end_members(void) {
     pp_case_free(&result);
 }
 
+// dock_host, which launches the program as the session's Dock host.
+static void dock_host(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"dock_host\": true, \"stop_at\": \"b\"" PP_MODES_TAIL, &result,
+                   error, sizeof error));
+    PP_CHECK(result.dock_host && pp_case_needs_session(&result) && !pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    // It needs a session by itself, and a case without it, or with false, launches the title.
+    PP_CHECK(
+        parse(PP_MODES_HEAD "\"dock_host\": true" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.dock_host && pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(
+        parse(PP_MODES_HEAD "\"dock_host\": false" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(!result.dock_host && !pp_case_needs_session(&result));
+    pp_case_free(&result);
+    refused(PP_MODES_HEAD "\"dock_host\": 1" PP_MODES_TAIL, "expected true or false");
+    refused(PP_MODES_HEAD "\"dock_host\": true, \"dock_host\": true" PP_MODES_TAIL, "twice");
+    refused(PP_MODES_HEAD "\"dock_host\": true, \"modes\": [\"multi\"]" PP_MODES_TAIL,
+            "left_behind, stop_at or dock_host");
+    refused("{\"session\": \"start_stop\", \"dock_host\": true, \"timeout_seconds\": 5}",
+            "runs no program");
+    refused("{\"program\": \"a.exe\", \"launch_refused\": \"start\", \"dock_host\": true, "
+            "\"timeout_seconds\": 60}",
+            "are for a program that runs");
+}
+
 static void session_end_members_refused(void) {
     refused(PP_MODES_HEAD "\"left_behind\": 0" PP_MODES_TAIL,
             "\"left_behind\" must be from 1 to 8");
@@ -1566,9 +1594,9 @@ static void session_end_members_refused(void) {
     refused(PP_MODES_HEAD "\"stop_at\": \"b\", \"audio\": \"pattern\"" PP_MODES_TAIL,
             "\"stop_at\" is a line, for a case without display");
     refused(PP_MODES_HEAD "\"left_behind\": 1, \"modes\": [\"multi\"]" PP_MODES_TAIL,
-            "left_behind or stop_at");
+            "left_behind, stop_at or dock_host");
     refused(PP_MODES_HEAD "\"stop_at\": \"b\", \"modes\": [\"multi\"]" PP_MODES_TAIL,
-            "left_behind or stop_at");
+            "left_behind, stop_at or dock_host");
     refused("{\"session\": \"start_stop\", \"left_behind\": 1, \"timeout_seconds\": 5}",
             "runs no program");
     refused("{\"session\": \"start_stop\", \"stop_at\": \"b\", \"timeout_seconds\": 5}",
@@ -1875,6 +1903,7 @@ int main(int argc, char **argv) {
         {"launch_refused_member", launch_refused_member},
         {"session_end_members", session_end_members},
         {"session_end_members_refused", session_end_members_refused},
+        {"dock_host", dock_host},
         {"dead_names_member", dead_names_member},
         {"dead_names_refused", dead_names_refused},
         {"companions_member", companions_member},

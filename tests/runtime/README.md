@@ -91,6 +91,12 @@ The case `policy_launch_steam` launches a copy of a test program under the name 
 {"program": "proc_policy.exe", "arguments": ["exit", "41"], "program_folder": true, "blocked_programs": ["PROC_policy.exe"], "launch_refused": "start", "error_contains": ["may not start proc_policy.exe: blocked by the title's entry"], "timeout_seconds": 120}
 ```
 
+`dock_host`, `true` or `false`, launches the program as the app launches `dockhost.exe`, as `PP_PROGRAM_DOCK_HOST` in `kind` of `pp_process_config_t`, and the events of the program must name that role. Such a program does not keep the session. With `stop_at` it ends by itself after the stop, once it has asked for the event of the session's end ([dock-host.md](../../docs/design/dock-host.md) section 7.4), and the case says its exit code:
+
+```json
+{"program": "dockhost_test.exe", "arguments": ["--app", "4000000000", "--client", "C:\\paneport-tests\\client"], "environment": {"PANEPORT_DOCK_SCENARIO": "end_by_harness"}, "dock_host": true, "stop_at": "dockhost: step running", "timeout_seconds": 120, "exit_code": 0, "expected": "dockhost_end_by_harness.txt"}
+```
+
 Two members say how the session of a program ends (S8.1.4, [pseudo-processes.md](../../docs/design/pseudo-processes.md) section 11). `left_behind`, from 1 to 8, is how many processes the session must leave behind because one of their threads is held in a call that does not return; without the member it may leave none. `stop_at`, a whole line of the program's output, makes the harness stop the session with `pp_session_stop` when the program prints it, while the program and its children run, so the case's `exit_code` is 1, that of every process which the stop ends. The run fails when the program ends before, when the line does not come within the timeout, and when the stop takes more than 15 seconds. `stop_at` does not go with `display`, `audio`, `input` or `second_process`. Both members need a session, so multi mode skips the case. The case `session_end_stragglers` has both:
 
 ```json

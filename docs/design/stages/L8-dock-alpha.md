@@ -369,10 +369,10 @@ Back to the [development plan](../development-plan.md).
   - **Open.** The page of the device test flavor that starts the round, reads version 2, and makes and deletes the round's prefix.
   - **Not yet verified on device.** Everything: the round runs only after the first one has passed, and recelilious decides that by running it.
 - **2026-12-23 (UTC), branch `feat/s8-2-3-second-round-page`: S8.2.3, that page.** "Dock first try" offers round 2 after round 1 has passed with the same candidate, with the text that says what the tap allows, and reads version 2 of the report ([dock-host.md](../dock-host.md) sections 7.6 and 10); tested over fakes and on the expected outputs of the harness, and nothing of it has run on a device.
-- **2026-12-23 (UTC), branch `feat/s8-2-3-sign-off-at-end`: S8.2.3, the sign-off when the session ends.** Not to be merged before M8.1's Wine is pinned.
+- **2026-12-23 (UTC), branch `feat/s8-2-3-sign-off-at-end`: S8.2.3, the sign-off when the session ends.** It needs M8.1's Wine, so it stands on the joined branch of #258.
   - **Done.** `dockhost.exe` asks the Wine fork once for an event that is set when the session begins to end. It then overwrites the token at once, starts no further step, signs off and closes the client object as far as either is due, and ends within 4 s with the code 0. The same 4 s replace the 10 s of every other sign-off ([dock-host.md](../dock-host.md) section 7.4).
-  - **Found.** The Wine that is pinned today has the same call with another meaning, under which a session of the Dock host alone would end at once, so this lands together with M8.1's Wine or after it.
-  - **Verification.** Locally, on Windows without Wine: 24 new cases, in which the stub client ends the session at a chosen moment, and a check of the watch in `dockhost_unit.exe`. The cases under Wine and FEX run only in CI, and none of them shows the call to the fork that ships.
+  - **Found.** Upstream's Wine has the same call with another meaning, under which a session of the Dock host alone would end at once, so this needs M8.1's Wine. The harness launched every program as the title, so no case ran `dockhost.exe` in its real role; the new case member `dock_host` does.
+  - **Verification.** Locally, on Windows without Wine: 24 new cases, in which the stub client ends the session at a chosen moment, and a check of the watch in `dockhost_unit.exe`. The cases under Wine and FEX run only in CI, and `dockhost_end_by_harness` is the one that takes the event of the fork.
   - **Not yet verified on device.** Whether 4 s are enough for a sign-off of Valve's client in translated code.
 
 ## M8.3 Compatibility checks and reports

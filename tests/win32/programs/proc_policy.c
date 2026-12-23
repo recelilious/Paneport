@@ -10,8 +10,11 @@
 //                              folder only
 //   proc_policy.exe console    children that ask for a console, whose host is one of those
 //   proc_policy.exe chromium   children of Chromium, which nothing holds back or changes
+//   proc_policy.exe helper     installers of runtimes, which run and do not keep the session: the
+//                              program leaves them running, and the session ends with it
 //   proc_policy.exe exit N     a child: ends with N
 //   proc_policy.exe command    a child: ends with a number made of its command line
+//   proc_policy.exe stay NAME  a child: sets the event of that name, and stays for four minutes
 //
 // No real program of these names takes part: the program copies itself under them. A refused start
 // fails with ERROR_ACCESS_DENIED, and the program goes on, as a game does that finds its crash
@@ -32,6 +35,8 @@
 #define PROGRAM "proc_policy"
 
 #define WAIT_MS 60000U
+// Longer than the case of the role helper may take.
+#define STAY_MS 240000U
 #define PATH_CAPACITY 512U
 #define COMMAND_CAPACITY 1024U
 
@@ -170,6 +175,10 @@ static void run_reporter(struct pp_test_run *run) {
         {"UnityCrashHandler64.exe", L"UnityCrashHandler64.exe", RUN_ARGUMENTS, true},
         {"CrashReportClient.exe", L"CrashReportClient.exe", RUN_ARGUMENTS, true},
         {"CRASHPAD_HANDLER.EXE", L"CRASHPAD_HANDLER.EXE", RUN_ARGUMENTS, true},
+        {"BugSplatMonitor.exe", L"BugSplatMonitor.exe", RUN_ARGUMENTS, true},
+        // The digits are the version of the library that the program belongs to.
+        {"CrashSender1403.exe", L"CrashSender1403.exe", RUN_ARGUMENTS, true},
+        {"CrashSenderTest.exe", L"CrashSenderTest.exe", RUN_ARGUMENTS, false},
         {"CrashReportClientTest.exe", L"CrashReportClientTest.exe", RUN_ARGUMENTS, false},
     };
     check_copies(run, k_starts, sizeof k_starts / sizeof k_starts[0]);
@@ -272,6 +281,68 @@ static void run_chromium(struct pp_test_run *run) {
     (void)DeleteFileW(library);
 }
 
+// Starts a copy of the program that stays, and waits until it runs.
+static bool start_helper(struct pp_test_run *run, const wchar_t *folder, const wchar_t *self,
+                         const wchar_t *name) {
+    wchar_t copy[PATH_CAPACITY];
+    wchar_t command[COMMAND_CAPACITY];
+    const bool copied =
+        (join(copy, PATH_CAPACITY, folder, name) && CopyFileW(self, copy, FALSE) != FALSE) != 0;
+    if (!pp_test_check(run, copied, "the program is copied")) {
+        return false;
+    }
+    (void)_snwprintf(command, COMMAND_CAPACITY, L"\"%ls\" stay %ls", copy, name);
+    command[COMMAND_CAPACITY - 1U] = L'\0';
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, name);
+    if (!pp_test_check(run, event != NULL, "the event is made")) {
+        return false;
+    }
+    STARTUPINFOW startup = {.cb = sizeof startup};
+    PROCESS_INFORMATION child;
+    memset(&child, 0, sizeof child);
+    const bool started =
+        CreateProcessW(copy, command, NULL, NULL, FALSE, 0U, NULL, NULL, &startup, &child) != FALSE;
+    bool runs = pp_test_check(run, started, "the helper starts");
+    if (started) {
+        runs = pp_test_check(run, WaitForSingleObject(event, WAIT_MS) == WAIT_OBJECT_0,
+                             "the helper runs within 60 seconds");
+        (void)CloseHandle(child.hThread);
+        (void)CloseHandle(child.hProcess);
+    }
+    (void)CloseHandle(event);
+    return runs;
+}
+
+static void run_helper(struct pp_test_run *run) {
+    static const struct {
+        const char *name;
+        const wchar_t *file;
+    } k_helpers[] = {
+        {"vc_redist.x64.exe", L"vc_redist.x64.exe"},
+        {"windowsdesktop-runtime-8.0.11-win-x64.exe", L"windowsdesktop-runtime-8.0.11-win-x64.exe"},
+    };
+    wchar_t folder[PATH_CAPACITY];
+    wchar_t self[PATH_CAPACITY];
+    if (!find_self(run, folder, self)) {
+        return;
+    }
+    for (size_t index = 0U; index < sizeof k_helpers / sizeof k_helpers[0]; index++) {
+        if (start_helper(run, folder, self, k_helpers[index].file)) {
+            pp_test_line(run, PROGRAM ": %s is left running", k_helpers[index].name);
+        }
+    }
+}
+
+// The helper's part: says that it runs, and stays longer than the case may take.
+static int stay(const char *name) {
+    HANDLE event = OpenEventA(EVENT_MODIFY_STATE, FALSE, name);
+    if (event == NULL || SetEvent(event) == FALSE) {
+        return FAILURE_CODE;
+    }
+    Sleep(STAY_MS);
+    return 0;
+}
+
 // ---- main ----
 
 struct role {
@@ -282,10 +353,13 @@ struct role {
 int main(int argc, char **argv) {
     static const struct role k_roles[] = {
         {"steam", run_steam},     {"reporter", run_reporter}, {"wine", run_wine},
-        {"console", run_console}, {"chromium", run_chromium},
+        {"console", run_console}, {"chromium", run_chromium}, {"helper", run_helper},
     };
     if (argc == 3 && strcmp(argv[1], "exit") == 0) {
         return (int)strtol(argv[2], NULL, 10);
+    }
+    if (argc == 3 && strcmp(argv[1], "stay") == 0) {
+        return stay(argv[2]);
     }
     if (argc >= 2 && strcmp(argv[1], "command") == 0) {
         return (int)number_of(GetCommandLineW());

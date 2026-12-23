@@ -1,0 +1,3 @@
+= proc_policy: vc_redist.x64.exe is left running
+= proc_policy: windowsdesktop-runtime-8.0.11-win-x64.exe is left running
+= result: pass

@@ -168,6 +168,8 @@ dockhost_programs="$build_dir/dockhost/x86_64"
 harness="$build_dir/native/macos-harness/runtime/paneport_harness"
 runtime="$build_dir/runtime"
 logs="$runtime/logs"
+# Touched when a case begins, so that the crash reports of its children can be told from older ones.
+case_started="$runtime/case-started"
 
 # Ends the wineserver of the current case's prefix, with every Wine process that uses it.
 end_case_server() {
@@ -259,6 +261,50 @@ show_crash_records() {
             -e 's/^link register: \(0x[0-9a-f]*\)$/lr \1/p' \
             -e 's/^first fault program counter: \(0x[0-9a-f]*\)$/first-pc \1/p' "$summary")
     done
+}
+
+# Prints the reports that macOS wrote of harness children since the case $case_started began.
+crash_reports() {
+    find "$HOME/Library/Logs/DiagnosticReports" -name "${harness##*/}-*.ips" \
+        -newer "$case_started" 2> /dev/null | sort || true
+}
+
+# Keeps the system's crash reports of a failed case whose child a signal ended, and prints the thread
+# that ended the last one. The host's handler writes the crash record, so a child that the system
+# ends without running it leaves none: a fault on a thread whose signal stack is gone, for one. The
+# report comes some seconds after the end. $1 is the case and $2 its line.
+keep_crash_reports() {
+    local folder="$logs/$1"
+    local waited=0
+    local report last=
+    case $2 in
+        *" ended by signal "*) ;;
+        *) return 0 ;;
+    esac
+    while [ -z "$(crash_reports)" ]; do
+        if [ "$waited" -ge 20 ]; then
+            printf 'the system wrote no crash report of %s within %s s\n' "$1" "$waited"
+            return 0
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    while IFS= read -r report; do
+        cp "$report" "$folder/" || true
+        last=$report
+    done < <(crash_reports)
+    printf -- '--- %s/%s\n' "$1" "${last##*/}"
+    # A report is two JSON objects, the first of them on a line of its own.
+    tail -n +2 "$last" | jq -r '
+        .usedImages as $images
+        | (.exception | "exception: \(.type) \(.signal) \(.codes) \(.subtype // "")"),
+          (.termination // {} | "termination: \(.namespace) \(.code) \(.indicator // "")"),
+          (.threads[] | select(.triggered)
+            | "thread: \(.name // .queue // "no name")",
+              (.frames[]
+                | "    \($images[.imageIndex].name // "?") + \(.imageOffset)"
+                  + if .symbol then " \(.symbol) + \(.symbolLocation // 0)" else "" end))
+        ' || printf 'the report could not be read\n'
 }
 
 # Runs a command and ends it after the given number of seconds; returns 124 then.
@@ -1025,6 +1071,7 @@ for name in "${names[@]}"; do
     chmod -R u+w "$prefix" 2> /dev/null || true
     rm -rf "$prefix"
     mkdir -p "$runtime/prefixes"
+    touch "$case_started"
     if [ "$in_process" = true ]; then
         # The harness makes the prefix a fresh copy of the template before each run, and its
         # child runs the session in a process of its own, with no wineserver beside it. The
@@ -1142,6 +1189,7 @@ for name in "${names[@]}"; do
             if [ "$planted" = false ]; then
                 show_case_logs "$name"
                 show_crash_records "$name"
+                keep_crash_reports "$name" "$line"
             fi
             ;;
     esac

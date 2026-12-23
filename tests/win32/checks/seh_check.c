@@ -114,6 +114,19 @@ __attribute__((noinline)) static void divide_by_memory(const volatile ULONG_PTR 
     result->remainder = high;
 }
 
+// A comparison with memory and a load, as compilers of managed code emit them to test a reference
+// for null: only the fault matters. The XOR after each one overwrites the flags and the loaded
+// value, so nothing uses the result, and a translator that drops unused loads drops the fault too.
+__attribute__((noinline)) static void compare_unused(ULONG_PTR address) {
+    // NOLINTNEXTLINE(portability-no-assembler): the test needs this pair of instructions.
+    __asm__ volatile("cmpl %%eax, (%0)\n\txorl %%eax, %%eax" : : "r"(address) : "eax", "cc");
+}
+
+__attribute__((noinline)) static void load_unused(ULONG_PTR address) {
+    // NOLINTNEXTLINE(portability-no-assembler): the test needs this pair of instructions.
+    __asm__ volatile("movl (%0), %%eax\n\txorl %%eax, %%eax" : : "r"(address) : "eax", "cc");
+}
+
 __attribute__((noinline)) static void raise_with_parameters(DWORD code, ULONG_PTR first) {
     ULONG_PTR parameters[2] = {first, 0x5678U};
     RaiseException(code, 0, 2, parameters);
@@ -126,6 +139,17 @@ static bool catch_access_violation(struct seh_record *record) {
     bool handled = false;
     __try {
         write_to_fault_address();
+    } __except (record_exception(record, (EXCEPTION_POINTERS *)_exception_info(),
+                                 EXCEPTION_ACCESS_VIOLATION)) {
+        handled = true;
+    }
+    return handled;
+}
+
+static bool catch_unused_read(struct seh_record *record, void (*read)(ULONG_PTR address)) {
+    bool handled = false;
+    __try {
+        read(PP_SEH_FAULT_ADDRESS);
     } __except (record_exception(record, (EXCEPTION_POINTERS *)_exception_info(),
                                  EXCEPTION_ACCESS_VIOLATION)) {
         handled = true;
@@ -423,10 +447,33 @@ static bool check_divisor_race(struct pp_test_run *run, const char *area) {
     return passed;
 }
 
+static bool check_unused_reads(struct pp_test_run *run, const char *area) {
+    unsigned failures = run->failures;
+    struct seh_record compared;
+    memset(&compared, 0, sizeof compared);
+    pp_test_check(run, catch_unused_read(&compared, compare_unused),
+                  "a comparison with address 0x10 raises an access violation");
+    struct seh_record loaded;
+    memset(&loaded, 0, sizeof loaded);
+    pp_test_check(run, catch_unused_read(&loaded, load_unused),
+                  "a load from address 0x10 raises an access violation");
+    pp_test_check(run, compared.information[1] == PP_SEH_FAULT_ADDRESS,
+                  "the access violation of the comparison names address 0x10");
+    pp_test_check(run, loaded.information[1] == PP_SEH_FAULT_ADDRESS,
+                  "the access violation of the load names address 0x10");
+    pp_test_check(run, compared.information[0] == 0U, "the comparison is a read");
+    pp_test_check(run, loaded.information[0] == 0U, "the load is a read");
+    bool passed = run->failures == failures;
+    pp_test_line(run, "%s: reads whose result nobody uses raise access violations: %s", area,
+                 pp_test_verdict(passed));
+    return passed;
+}
+
 bool pp_seh_extended(struct pp_test_run *run, const char *area) {
     unsigned failures = run->failures;
     check_finally(run, area);
     check_vectored(run, area);
+    check_unused_reads(run, area);
     check_divisor_race(run, area);
     return run->failures == failures;
 }

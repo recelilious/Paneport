@@ -45,7 +45,7 @@ Wine's WoW64 layer takes a 32-bit pointer for a host address whose upper half is
 - **The display driver.** `wineios.drv` has one Unix call, which takes no argument, and never calls back into the PE side. Its i386 module needs no conversion.
 - **DXMT** has its own rule for the pointers in its Unix calls ([graphics-dxmt.md](graphics-dxmt.md) section 6).
 
-A cross-process memory call of a 32-bit program uses the caller's base for the other process. One session runs one Windows process today, so this is left to M8.1.
+**The memory of another process.** The address that a 32-bit program gives for it reaches the server as one of the caller's own window, like every pointer that the program passes. Since S8.1.4 a session runs several processes, so the server moves the address into the window of the other one (`get_process_address` in `server/process.c`). The case `x86_child_code` writes into a child that way.
 
 **Known limits.** The generated thunks of OpenGL and Vulkan take some numbers for pointers: OpenGL the offsets into a bound buffer, Vulkan its handles. In a window those numbers would be moved, so neither works for 32-bit programs. The app has neither of them: Wine is configured without OpenGL, and `winevulkan` is not among the modules built for iOS. A build that adds one has to change its thunks first.
 

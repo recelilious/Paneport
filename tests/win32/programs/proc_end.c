@@ -72,14 +72,12 @@
 // child writes. Its expected file has one more line after the result line, "proc_end: the
 // launcher's child ran after the launcher ended", which is what the child writes.
 //
-// What this program leaves to S8.1.4, because a Windows program cannot see it: the reaper's line
-// ("the record reaped within 1 s"), every record reaped, no thread left in read, the host's test
-// hooks (the guest fault handler's count of callers read as 0 after the stack overflow, and
-// setting the handler again within a bound), the test pause points before init_first_thread,
-// get_startup_info and init_process_done, the kill during the session's first init_user, the run
-// that delays the server's read, and the host's exit event of the launcher case. This program
-// checks what the parent sees: the waits return, the exit codes are right, and the next child
-// starts.
+// This program checks what the parent sees: the waits return, the exit codes are right, and the
+// next child starts. What a Windows program cannot see, the harness reads in single and pool mode
+// from the host's events: each child is reported once, no process is left behind, and the
+// launcher's exit event comes before its child's line. No case sees how long the reaper takes, nor
+// ends a child at a chosen moment of its start: start_sweep meets such moments by luck
+// (docs/design/pseudo-processes.md section 11).
 
 #include <stdarg.h>
 #include <stdbool.h>

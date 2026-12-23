@@ -57,6 +57,19 @@ static void valid_case(void) {
     PP_CHECK_EQUAL(result.pool_check, PP_POOL_CHECK_EVICT);
     PP_CHECK(pp_case_needs_pool(&result));
     pp_case_free(&result);
+    // The other two checks. That of the image part needs no pool_mib, and goes with children.
+    PP_CHECK(parse("{\"program\": \"pool.exe\", \"pool_check\": \"refusal\", "
+                   "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.pool_check, PP_POOL_CHECK_REFUSAL);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"pool.exe\", \"pool_check\": \"images\", \"modes\": [\"pool\"], "
+                   "\"children\": {\"ended\": 10}, \"timeout_seconds\": 60, \"exit_code\": 0, "
+                   "\"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.pool_check, PP_POOL_CHECK_IMAGES);
+    PP_CHECK(pp_case_needs_pool(&result));
+    pp_case_free(&result);
     PP_CHECK(parse("{\"session\": \"start_stop\", \"pool_mib\": 896, \"timeout_seconds\": 60}",
                    &result, error, sizeof error));
     PP_CHECK(pp_case_needs_pool(&result));

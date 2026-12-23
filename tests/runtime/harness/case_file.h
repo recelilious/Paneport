@@ -47,7 +47,7 @@
 //   "pool_mib"         optional: the size of the JIT code pool that the run requests in pool mode,
 //                      from 256 to 896, the default pool of 512 MiB when it is left out
 //   "pool_check"       optional, for a program: what the run also checks of the pool's counters
-//                      in pool mode, "refusal" or "evict" (pp_pool_check_t)
+//                      in pool mode, "refusal", "evict" or "images" (pp_pool_check_t)
 //   "pool_image_regions" optional, for a program: how many regions of the JIT code pool the fork
 //                      keeps for images in pool mode, 1 or 2, 1 when it is left out, which is
 //                      what the product's pool keeps. A case whose images add up to more than
@@ -292,6 +292,9 @@ typedef enum pp_pool_check_t {
     // "evict": the pool handed out at least four ranges and got at least one back, as a
     // translator does whose code buffer filled more than once.
     PP_POOL_CHECK_EVICT,
+    // "images": the pool's image part refused at least one image, for a case whose processes map
+    // more images than it holds. A refused image fails the run of any other case.
+    PP_POOL_CHECK_IMAGES,
 } pp_pool_check_t;
 
 // What a program case does with the memory tier (docs/design/memory.md section 9). The tier needs

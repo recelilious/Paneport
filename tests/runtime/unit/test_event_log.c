@@ -64,10 +64,11 @@ static void fill(pp_event_log_t *log) {
     }
 }
 
-// Judges a log, frees it, and checks the reason: a part of it, or NULL for a run that passes.
-static void judged(pp_event_log_t *log, const pp_case_children_t *children, const char *part) {
+// Judges a log for a case, frees it, and checks the reason: a part of it, or NULL for a run that
+// passes.
+static void judged_for(pp_event_log_t *log, const pp_case_t *test, const char *part) {
     char reason[256] = "";
-    const bool passed = pp_event_log_judge(log, PP_PROGRAM, children, reason, sizeof reason);
+    const bool passed = pp_event_log_judge(log, PP_PROGRAM, test, reason, sizeof reason);
     pp_event_log_free(log);
     if (part == NULL) {
         if (!passed) {
@@ -81,6 +82,12 @@ static void judged(pp_event_log_t *log, const pp_case_children_t *children, cons
         (void)fprintf(stderr, "the reason \"%s\" does not hold \"%s\"\n", reason, part);
         PP_CHECK(false);
     }
+}
+
+// The same for a case that says nothing but what children it expects.
+static void judged(pp_event_log_t *log, const pp_case_children_t *children, const char *part) {
+    const pp_case_t test = {.children = *children};
+    judged_for(log, &test, part);
 }
 
 static void whole_run_passes(void) {
@@ -195,6 +202,77 @@ static void wrong_counts_refused(void) {
     judged(&log, &k_children, "no line of the program's output arrived after");
 }
 
+// Gives the process's events the role.
+static void set_role(pp_event_log_t *log, uint64_t process, uint32_t role) {
+    for (size_t index = 0U; index < log->count; index++) {
+        if (log->events[index].handle == process) {
+            log->events[index].role = role;
+        }
+    }
+}
+
+static void helpers_counted(void) {
+    pp_event_log_t log;
+    pp_case_children_t children = k_children;
+    children.helpers = 1U;
+    fill(&log);
+    set_role(&log, PP_GRANDCHILD, PP_PROGRAM_HELPER);
+    judged(&log, &children, NULL);
+    // A helper that the case does not expect, and one that ran as a program of the title.
+    fill(&log);
+    set_role(&log, PP_GRANDCHILD, PP_PROGRAM_HELPER);
+    judged(&log, &k_children, "1 children were helpers, and the case expects 0");
+    fill(&log);
+    judged(&log, &children, "0 children were helpers, and the case expects 1");
+}
+
+static void wrong_roles_refused(void) {
+    pp_event_log_t log;
+    fill(&log);
+    set_role(&log, PP_PROGRAM, PP_PROGRAM_HELPER);
+    judged(&log, &k_children, "the process-started event of process 1 names the role 2");
+    fill(&log);
+    set_role(&log, PP_PROGRAM, PP_PROGRAM_DOCK_HOST);
+    judged(&log, &k_children, "the process-started event of process 1 names the role 1");
+    fill(&log);
+    set_role(&log, PP_CHILD, PP_PROGRAM_DOCK_HOST);
+    judged(&log, &k_children, "the process-started event of process 2 names the role 1");
+    // A role that changes, and a wrong one of a child that never reported its start.
+    fill(&log);
+    log.events[4].role = PP_PROGRAM_HELPER;
+    judged(&log, &k_children, "process 2 names the role 0 at its start and 2 at its end");
+    const pp_case_children_t uncounted = {.ended = 2U};
+    fill(&log);
+    log.events[2].kind = 1U;
+    log.events[5].role = 3U;
+    judged(&log, &uncounted, "the process-exited event of process 3 names the role 3");
+}
+
+// The run of a case with launch_refused: the end of the program that never ran, and the session's.
+static void refused_launch(void) {
+    const pp_case_t test = {.launch_refused = true};
+    const pp_event_t started = event_of(PP_EVENT_PROCESS_STARTED, PP_PROGRAM, 0U);
+    const pp_event_t exited = event_of(PP_EVENT_PROCESS_EXITED, PP_PROGRAM, 0U);
+    const pp_event_t ended = event_of(PP_EVENT_SESSION_ENDED, 0U, 0U);
+    pp_event_log_t log;
+    PP_CHECK(pp_event_log_init(&log, 0U));
+    pp_event_log_add(&log, &exited);
+    pp_event_log_add(&log, &ended);
+    judged_for(&log, &test, NULL);
+    // The program ran after all.
+    PP_CHECK(pp_event_log_init(&log, 0U));
+    pp_event_log_add(&log, &started);
+    pp_event_log_add(&log, &exited);
+    pp_event_log_add(&log, &ended);
+    judged_for(&log, &test, "the launched program started, although its launch was refused");
+    // Its end was reported twice.
+    PP_CHECK(pp_event_log_init(&log, 0U));
+    pp_event_log_add(&log, &exited);
+    pp_event_log_add(&log, &exited);
+    pp_event_log_add(&log, &ended);
+    judged_for(&log, &test, "process 1 ended twice");
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"whole_run_passes", whole_run_passes},
@@ -202,6 +280,9 @@ int main(int argc, char **argv) {
         {"wrong_processes_refused", wrong_processes_refused},
         {"wrong_session_end_refused", wrong_session_end_refused},
         {"wrong_counts_refused", wrong_counts_refused},
+        {"helpers_counted", helpers_counted},
+        {"wrong_roles_refused", wrong_roles_refused},
+        {"refused_launch", refused_launch},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

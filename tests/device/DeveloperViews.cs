@@ -30,6 +30,7 @@ internal static class DeveloperViews
         application.DataTemplates.Add(ViewTemplates.For<ExceptionProbesViewModel>(ExceptionProbesPage));
         application.DataTemplates.Add(ViewTemplates.For<InputViewModel>(InputPage));
         application.DataTemplates.Add(ViewTemplates.For<DockTryViewModel>(DockTryPage));
+        application.DataTemplates.Add(ViewTemplates.For<PrefixFilesViewModel>(PrefixFilesView.Build));
         application.DataTemplates.Add(ViewTemplates.For<MemoryViewModel>(MemoryPage));
 
         // The console's view is in Paneport.UI, but App.axaml leaves it out, so the main app has no console.

@@ -103,7 +103,8 @@ internal static class CompositionRoot
         var shell = new ShellViewModel(
             services,
             _ => steamGate ??= new SteamGateViewModel(
-                steam.Service, steam.Gate, SteamTokenKept, DesktopBuild, device, memory, redactor, new AvaloniaUiDispatcher(), log));
+                steam.Service, steam.Gate, SteamTokenKept, DesktopBuild, device, memory, redactor, new AvaloniaUiDispatcher(), log,
+                lifecycle?.ResumedAtStart));
 
         var window = new Window
         {

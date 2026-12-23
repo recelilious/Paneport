@@ -203,15 +203,27 @@
 //                      that the program and its children start (event_log.h), as an object:
 //                      "ended", an integer from 1 to 2000, how many they are, each of which reports
 //                      its end once; "started", optional, from 0 to "ended", how many of them
-//                      report their start, left out where a child may be ended before that; and
-//                      "outlives_program", optional: true says that a child ends, and that a line
-//                      of the program's output arrives, after the program's own end. A case without
-//                      the member has no child, and fails in those modes when it has one. Multi
-//                      mode does not see the processes, so the member does not go with "modes" that
-//                      names "multi" alone
+//                      report their start, left out where a child may be ended before that;
+//                      "helpers", optional, from 0 to "ended", how many of them are helpers, which
+//                      do not keep the session, none without it; and "outlives_program", optional:
+//                      true says that a child ends, and that a line of the program's output
+//                      arrives, after the program's own end. A case without the member has no
+//                      child, and fails in those modes when it has one. Multi mode does not see the
+//                      processes, so the member does not go with "modes" that names "multi" alone
 //   "blocked_programs" optional, for a program with "program_folder": true: an array of 1 to 4
 //                      paths below the program's folder, which the session refuses to start
 //                      (blocked_programs of pp_session_config_t, with D:\ as install_folder)
+//   "helper_programs"  optional, of the form of "blocked_programs": the programs that the session
+//                      runs as helpers (helper_programs of pp_session_config_t)
+//   "launch_as"        optional, for a program: another file name ending in .exe, without a folder.
+//                      The harness puts the program into the prefix under that name and starts it
+//                      there, for a rule that goes by the name of a program's file
+//   "launch_refused"   optional, for a program: true says that the session refuses to launch it.
+//                      pp_process_launch must return PP_E_UNSUPPORTED, the host must report the
+//                      program's end once, with exit code 1, and no start, as it does for every
+//                      launch that the runtime refuses (paneport/session.h), and the session must
+//                      still stop as one without a program does. The program prints nothing, so the
+//                      case has no exit_code and no expected. The case needs a session
 //   "modes"            optional: an array of 1 to 3 distinct strings, each "single", "pool" or
 //                      "multi", the harness's modes (--mode of main.c). The case runs only in the
 //                      modes that it names; any other mode skips it, as it skips a session case in
@@ -227,11 +239,11 @@
 //                      guest thread's port that the fork does not give back shows as one. Multi
 //                      mode ignores it
 //
-// A case with a display, a memory stub, program_folder, audio, input, steam_token or a second
-// process needs a session, so multi mode skips it. A case with pool_mib, pool_check or memory_tier
-// runs in pool mode only; the other modes skip it. pool_image_regions does not make a case one of
-// pool mode only. A case with "modes" runs in the modes that it names, and that check comes before
-// the others.
+// A case with a display, a memory stub, program_folder, audio, input, steam_token, a second
+// process, taken_addresses or launch_refused needs a session, so multi mode skips it. A case with
+// pool_mib, pool_check or memory_tier runs in pool mode only; the other modes skip it.
+// pool_image_regions does not make a case one of pool mode only. A case with "modes" runs in the
+// modes that it names, and that check comes before the others.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -248,6 +260,7 @@
 #define PP_CASE_MAX_COMPANIONS 4U
 #define PP_CASE_MAX_ERROR_STRINGS 12U
 #define PP_CASE_MAX_BLOCKED 4U
+#define PP_CASE_MAX_HELPERS 4U
 #define PP_CASE_MAX_CHILDREN 2000
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
@@ -372,6 +385,8 @@ typedef enum pp_case_taken_t {
 // STATUS_CONFLICTING_ADDRESSES without its base, STATUS_NO_MEMORY without a window.
 #define PP_CASE_EXIT_NO_BASE 0xC0000018U
 #define PP_CASE_EXIT_NO_WINDOW 0xC0000017U
+// The exit code that the host gives a program whose launch the runtime refused.
+#define PP_CASE_EXIT_REFUSED 1U
 
 // The bits of pp_case_t's modes, one for each mode of the harness.
 #define PP_CASE_MODE_SINGLE 1U
@@ -399,6 +414,8 @@ typedef struct pp_case_children_t {
     // How many of them report their start; has_started is false when the case does not say it.
     bool has_started;
     unsigned started;
+    // How many of them are helpers. Every other one is a program of the title.
+    unsigned helpers;
     // Whether a child ends, and a line of the program's output arrives, after the program's end.
     bool outlives_program;
 } pp_case_children_t;
@@ -416,11 +433,16 @@ typedef struct pp_case_second_t {
 } pp_case_second_t;
 
 // One case. The strings are owned by the case and freed by pp_case_free. A session case has no
-// program and no expected output, so both are NULL. Nor does a case with taken addresses have an
-// expected output, since its program prints nothing.
+// program and no expected output, so both are NULL. Nor does a case have an expected output whose
+// program never runs (pp_case_never_runs), since that program prints nothing.
 typedef struct pp_case_t {
     pp_case_kind_t kind;
     char *program;
+    // The name under which the program is put into the prefix and started ("launch_as"), or NULL
+    // for its own name.
+    char *launch_as;
+    // Whether the session refuses to launch the program ("launch_refused").
+    bool launch_refused;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
     // The programs and libraries that the harness copies beside the program ("companions").
@@ -438,6 +460,9 @@ typedef struct pp_case_t {
     // The programs that the session refuses to start ("blocked_programs").
     char *blocked_programs[PP_CASE_MAX_BLOCKED];
     size_t blocked_program_count;
+    // The programs that the session runs as helpers ("helper_programs").
+    char *helper_programs[PP_CASE_MAX_HELPERS];
+    size_t helper_program_count;
     // The modes that the case runs in, as PP_CASE_MODE_ bits, or 0 for a case without "modes",
     // which the other rules place.
     unsigned modes;
@@ -446,7 +471,7 @@ typedef struct pp_case_t {
     size_t variable_count;
     unsigned runs;
     unsigned timeout_seconds;
-    // The whole Windows exit code: from 0 to 255, or the status of a refused start.
+    // The whole Windows exit code: from 0 to 255, or that of a program that never runs.
     uint32_t exit_code;
     char *expected;
     // The pool's size in MiB, or 0 for the default; and the pool check.
@@ -516,8 +541,16 @@ typedef struct pp_case_t {
 bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
-// memory stub, program_folder, audio, input, steam_token, a second process or taken addresses.
+// memory stub, program_folder, audio, input, steam_token, a second process, taken addresses or a
+// refused launch.
 bool pp_case_needs_session(const pp_case_t *test);
+
+// Whether a case's program never runs, so that it has no output and uses nothing: its addresses are
+// taken, or the session refuses its launch.
+bool pp_case_never_runs(const pp_case_t *test);
+
+// The file name under which a case's program lies in the prefix: that of "launch_as", or its own.
+const char *pp_case_launch_name(const pp_case_t *test);
 
 // Whether a case's "modes" allows a run in the mode, "single", "pool" or "multi"; true for a case
 // without "modes", and false for any other name when it has them.

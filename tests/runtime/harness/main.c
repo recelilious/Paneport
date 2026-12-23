@@ -247,14 +247,14 @@ static void add_reason(char *reasons, const char *reason) {
                    reason);
 }
 
-// Copies a program of the programs folder into the folder of the prefix. Says which one, in
-// error, when it cannot.
-static bool stage_file(const char *programs, const char *folder, const char *name, const char *role,
-                       char *error) {
+// Copies a program of the programs folder into the folder of the prefix, as staged. Says which one,
+// in error, when it cannot.
+static bool stage_file(const char *programs, const char *name, const char *folder,
+                       const char *staged, const char *role, char *error) {
     char source[PATH_MAX];
     char target[PATH_MAX];
     if (!join(source, sizeof source, programs, name) ||
-        !join(target, sizeof target, folder, name)) {
+        !join(target, sizeof target, folder, staged)) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
         return false;
     }
@@ -266,8 +266,8 @@ static bool stage_file(const char *programs, const char *folder, const char *nam
     return true;
 }
 
-// Puts the program, its companions and another program for the second process into the prefix and
-// returns their folder there, the working folder of the run.
+// Puts the program, under the name that it is started by, its companions and another program for
+// the second process into the prefix and returns their folder there, the working folder of the run.
 static bool stage_program(const options_t *options, const pp_case_t *test, char *folder,
                           size_t folder_size, char *error) {
     char drive[PATH_MAX];
@@ -294,17 +294,18 @@ static bool stage_program(const options_t *options, const pp_case_t *test, char 
                        test->program);
         return false;
     }
-    if (!stage_file(programs, folder, test->program, "", error)) {
+    if (!stage_file(programs, test->program, folder, pp_case_launch_name(test), "", error)) {
         return false;
     }
     for (size_t index = 0; index < test->companion_count; index++) {
-        if (!stage_file(programs, folder, test->companions[index], "the companion ", error)) {
+        const char *name = test->companions[index];
+        if (!stage_file(programs, name, folder, name, "the companion ", error)) {
             return false;
         }
     }
-    if (test->second_process.program != NULL) {
-        return stage_file(programs, folder, test->second_process.program, "the second program ",
-                          error);
+    const char *second = test->second_process.program;
+    if (second != NULL) {
+        return stage_file(programs, second, folder, second, "the second program ", error);
     }
     return true;
 }
@@ -583,7 +584,8 @@ static int run_multi(const options_t *options, const char *name, const pp_case_t
     char folder[PATH_MAX];
     char windows_path[PATH_MAX];
     if (!stage_program(options, test, folder, sizeof folder, error) ||
-        snprintf(windows_path, sizeof windows_path, "C:\\paneport-tests\\%s", test->program) <= 0) {
+        snprintf(windows_path, sizeof windows_path, "C:\\paneport-tests\\%s",
+                 pp_case_launch_name(test)) <= 0) {
         (void)printf("ERROR %s: %s\n", name, error);
         return 2;
     }
@@ -662,8 +664,8 @@ static int skip(const options_t *options, const char *name, const pp_case_t *tes
     } else if (pp_case_needs_session(test)) {
         (void)snprintf(summary, sizeof summary,
                        "SKIP %s: it has a display, a memory stub, program_folder, audio, input, "
-                       "steam_token, a second process or taken addresses, which needs a session "
-                       "of single or pool mode\n",
+                       "steam_token, a second process, taken addresses or a refused launch, which "
+                       "needs a session of single or pool mode\n",
                        name);
     } else {
         (void)snprintf(summary, sizeof summary,
@@ -776,7 +778,7 @@ static void judge_shader_cache(const single_t *single, unsigned number, pp_shade
 static bool set_program_folder_writable(const pp_case_t *test, const char *folder, bool writable,
                                         char *error) {
     char program[PATH_MAX];
-    if (!join(program, sizeof program, folder, test->program)) {
+    if (!join(program, sizeof program, folder, pp_case_launch_name(test))) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
         return false;
     }
@@ -1002,7 +1004,7 @@ static int run_case(const options_t *options, const char *name, bool single) {
     }
     pp_expected_t expected;
     memset(&expected, 0, sizeof expected);
-    if (test.kind == PP_CASE_PROGRAM && test.taken == PP_CASE_TAKEN_NONE) {
+    if (test.kind == PP_CASE_PROGRAM && !pp_case_never_runs(&test)) {
         char expected_path[PATH_MAX];
         if (!join(expected_path, sizeof expected_path, options->expected, test.expected) ||
             !pp_expected_read(expected_path, &expected, error, sizeof error)) {

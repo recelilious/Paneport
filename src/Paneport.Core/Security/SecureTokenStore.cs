@@ -124,6 +124,42 @@ public sealed class SecureTokenStore : ITokenStore
         return null;
     }
 
+    /// <summary>
+    /// Reads the saved sign-in's account name alone, for taking it out of a text that a person sends
+    /// (<c>docs/design/dock-host.md</c> section 1.8). The item holds the token too, so its bytes pass
+    /// through memory and are zeroed here; the token never becomes a string, and
+    /// <see cref="HadSecret"/> stays as it is. An item that cannot be read stays where it is.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The name, or why there is none.</returns>
+    public async Task<SavedAccountName> ReadAccountNameAsync(CancellationToken cancellationToken)
+    {
+        byte[]? bytes;
+        try
+        {
+            bytes = await _items.ReadAsync(ItemKey, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Reading the saved account name failed with {exception.GetType().Name}.");
+            return SavedAccountName.Unreadable;
+        }
+
+        if (bytes is null)
+        {
+            return SavedAccountName.NothingSaved;
+        }
+
+        try
+        {
+            return AccountNameIn(bytes) is { } name ? SavedAccountName.Of(name) : SavedAccountName.Unreadable;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
     /// <inheritdoc />
     public async Task WriteAsync(SavedSignIn signIn, CancellationToken cancellationToken)
     {
@@ -169,6 +205,47 @@ public sealed class SecureTokenStore : ITokenStore
         lock (_lock)
         {
             _hadSecret = true;
+        }
+    }
+
+    // The account name in an item's bytes, or null. The reader steps over the token without making a
+    // string of it.
+    private static string? AccountNameIn(ReadOnlySpan<byte> bytes)
+    {
+        try
+        {
+            string? name = null;
+            var isKnownVersion = false;
+            var reader = new Utf8JsonReader(bytes);
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+            {
+                return null;
+            }
+
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                var isName = reader.ValueTextEquals("accountName"u8);
+                var isVersion = reader.ValueTextEquals("version"u8);
+                _ = reader.Read();
+                if (isName && reader.TokenType == JsonTokenType.String)
+                {
+                    name = reader.GetString();
+                }
+                else if (isVersion && reader.TokenType == JsonTokenType.Number)
+                {
+                    isKnownVersion = reader.TryGetInt32(out var version) && version == SignInItem.CurrentVersion;
+                }
+                else
+                {
+                    reader.Skip();
+                }
+            }
+
+            return isKnownVersion && !string.IsNullOrWhiteSpace(name) ? name : null;
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+        {
+            return null;
         }
     }
 

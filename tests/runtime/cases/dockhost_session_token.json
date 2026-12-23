@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--app", "4000000000", "--client", "C:\\paneport-tests\\client"], "environment": {"PANEPORT_DOCK_SCENARIO": "session_token"}, "steam_token": true, "timeout_seconds": 120, "exit_code": 0, "expected": "dockhost_session_token.txt"}

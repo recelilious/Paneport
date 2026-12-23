@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--app", "4000000000", "--client", "C:\\paneport-tests\\client"], "environment": {"PANEPORT_DOCK_SCENARIO": "launch_silent"}, "modes": ["single"], "timeout_seconds": 120, "exit_code": 76, "expected": "dockhost_launch_silent.txt"}

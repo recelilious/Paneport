@@ -752,10 +752,15 @@ static char *make_block(char *const strings[], size_t count, bool *failed) {
 }
 
 static pp_status_t start_session(const run_t *run) {
-    bool failed = false;
+    bool blocked_failed = false;
+    bool helpers_failed = false;
     char *blocked =
-        make_block(run->test->blocked_programs, run->test->blocked_program_count, &failed);
-    if (failed) {
+        make_block(run->test->blocked_programs, run->test->blocked_program_count, &blocked_failed);
+    char *helpers =
+        make_block(run->test->helper_programs, run->test->helper_program_count, &helpers_failed);
+    if (blocked_failed || helpers_failed) {
+        free(blocked);
+        free(helpers);
         return PP_E_OUT_OF_MEMORY;
     }
     const pp_session_config_t config = {
@@ -767,11 +772,13 @@ static pp_status_t start_session(const run_t *run) {
         .environment = run->environment,
         .shader_cache_folder = run->paths->shader_cache,
         // The session maps the folder of a program with program_folder as D:.
-        .install_folder = blocked == NULL ? NULL : "D:\\",
+        .install_folder = blocked == NULL && helpers == NULL ? NULL : "D:\\",
         .blocked_programs = blocked,
+        .helper_programs = helpers,
     };
     const pp_status_t status = pp_session_start(&config);
     free(blocked);
+    free(helpers);
     // The session loaded the Wine runtime: the list of images names it now.
     write_images(run->paths->logs);
     return status;
@@ -852,10 +859,11 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
 
 // Whether the run used the JIT code pool, so that its counters say something: a program ran in pool
 // mode. Wine refuses the program of a case with taken addresses before it maps an image with native
-// code and before the translator starts, so there the pool stays unused. The walk of the address
-// map (check_addresses) covers those cases like the others.
+// code and before the translator starts, and that of a refused launch before it has a process, so
+// there the pool stays unused. The walk of the address map (check_addresses) covers those cases
+// like the others.
 static bool used_pool(const run_t *run) {
-    if (!run->paths->pool || run->test->taken != PP_CASE_TAKEN_NONE) {
+    if (!run->paths->pool || pp_case_never_runs(run->test)) {
         return false;
     }
     return (run->test->kind == PP_CASE_PROGRAM && run->result->has_exit_code) != 0;
@@ -2382,7 +2390,7 @@ static void run_second_process(run_t *run, pp_status_t launched) {
     }
     char program[PATH_MAX];
     (void)snprintf(program, sizeof program, "C:\\paneport-tests\\%s",
-                   second->program == NULL ? run->test->program : second->program);
+                   second->program == NULL ? pp_case_launch_name(run->test) : second->program);
     char output_path[PATH_MAX];
     (void)snprintf(output_path, sizeof output_path, "%s/%s", run->paths->logs,
                    PP_SECOND_PROCESS_OUTPUT);
@@ -2412,9 +2420,19 @@ static void check_program_query(run_t *run, uint64_t process, uint32_t exit_code
     }
 }
 
-// The synthetic token of a case with steam_token: its size, and the letters that repeat in it.
-// steam_token.exe (tests/win32/programs/steam_token.c) computes the same bytes.
-enum { PP_CHILD_TOKEN_SIZE = 1234, PP_CHILD_TOKEN_LETTERS = 26, PP_CHILD_TOKEN_STEP = 7 };
+// The synthetic payload of a case with steam_token, a name and a token in the form of
+// docs/design/dock-host.md section 5: two lengths of 4 bytes, and each text with a zero after it.
+// Its texts are letters that repeat, by their place in the payload. steam_token.exe
+// (tests/win32/programs/steam_token.c) computes the same bytes, and the Dock host's test build
+// (tests/win32/dockhost/stub_scenario.h) looks for the same two texts.
+enum {
+    PP_CHILD_NAME_LENGTH = 24,
+    PP_CHILD_TOKEN_LENGTH = 1200,
+    PP_CHILD_TOKEN_HEADER = 8,
+    PP_CHILD_TOKEN_SIZE = PP_CHILD_TOKEN_HEADER + PP_CHILD_NAME_LENGTH + PP_CHILD_TOKEN_LENGTH + 2,
+    PP_CHILD_TOKEN_LETTERS = 26,
+    PP_CHILD_TOKEN_STEP = 7,
+};
 
 // Gives the host the synthetic token before the session, as the app gives it the saved one.
 static bool set_steam_token(run_t *run) {
@@ -2425,6 +2443,12 @@ static bool set_steam_token(run_t *run) {
     for (size_t index = 0U; index < sizeof token; index++) {
         token[index] = (uint8_t)('A' + ((index * PP_CHILD_TOKEN_STEP) % PP_CHILD_TOKEN_LETTERS));
     }
+    memset(token, 0, PP_CHILD_TOKEN_HEADER);
+    token[0] = (uint8_t)PP_CHILD_NAME_LENGTH;
+    token[4] = (uint8_t)((uint32_t)PP_CHILD_TOKEN_LENGTH & 0xFFU);
+    token[5] = (uint8_t)((uint32_t)PP_CHILD_TOKEN_LENGTH >> 8U);
+    token[PP_CHILD_TOKEN_HEADER + PP_CHILD_NAME_LENGTH] = 0U;
+    token[PP_CHILD_TOKEN_SIZE - 1] = 0U;
     return expect(run, "pp_steam_set_token", pp_steam_set_token(token, (uint32_t)sizeof token),
                   PP_OK);
 }
@@ -2456,16 +2480,67 @@ static bool make_arguments(run_t *run, char **arguments) {
 static void name_program(const run_t *run, char *program, size_t program_size, char *folder,
                          size_t folder_size) {
     const pp_case_t *test = run->test;
+    const char *name = pp_case_launch_name(test);
     folder[0] = '\0';
     if (test->working_folder != NULL) {
         (void)snprintf(folder, folder_size, "%s/drive_c", run->paths->prefix);
-        (void)snprintf(program, program_size, "paneport-tests/%s", test->program);
+        (void)snprintf(program, program_size, "paneport-tests/%s", name);
     } else if (test->program_folder) {
         (void)snprintf(folder, folder_size, "%s/drive_c/paneport-tests", run->paths->prefix);
-        (void)snprintf(program, program_size, "%s", test->program);
+        (void)snprintf(program, program_size, "%s", name);
     } else {
-        (void)snprintf(program, program_size, "C:\\paneport-tests\\%s", test->program);
+        (void)snprintf(program, program_size, "C:\\paneport-tests\\%s", name);
     }
+}
+
+// Launches the case's program with its output captured, and checks what the launch returns. Its
+// handle goes into run->process: a launch that Wine or the session refuses has one too.
+static pp_status_t launch_case(run_t *run, const char *arguments) {
+    char program[PATH_MAX];
+    char folder[PATH_MAX];
+    name_program(run, program, sizeof program, folder, sizeof folder);
+    const pp_process_config_t config = {
+        .struct_size = (uint32_t)sizeof(pp_process_config_t),
+        .capture_output = 1U,
+        .program_folder = folder[0] != '\0' ? folder : NULL,
+        .program = program,
+        .arguments = arguments,
+        .working_folder = run->test->working_folder,
+    };
+    pp_status_t wanted = PP_OK;
+    if (run->test->launch_refused) {
+        wanted = PP_E_UNSUPPORTED;
+    } else if (run->test->taken != PP_CASE_TAKEN_NONE) {
+        // A program whose addresses are taken ends before it runs, and the host says so.
+        wanted = PP_E_SYSTEM;
+    }
+    const pp_status_t status = launch_program(run, &config, &run->process);
+    (void)expect(run, "pp_process_launch", status, wanted);
+    return status;
+}
+
+// A case with launch_refused: the session refuses the program by the name of its file. The host
+// reports the end of the program, which never ran, and the session goes on without a program until
+// it is stopped.
+static void run_refused_launch(run_t *run) {
+    char *arguments = NULL;
+    if (!make_arguments(run, &arguments)) {
+        return;
+    }
+    if (!prepare_jit(run) || !expect(run, "pp_session_start", start_session(run), PP_OK)) {
+        free(arguments);
+        return;
+    }
+    (void)launch_case(run, arguments);
+    free(arguments);
+    pp_event_t exited;
+    if (run->process != 0U &&
+        wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
+        run->result->has_exit_code = true;
+        run->result->exit_code = (uint32_t)exited.code;
+    }
+    (void)expect(run, "pp_session_stop", pp_session_stop(), PP_OK);
+    expect_session_end(run, PP_OK);
 }
 
 // A program case: the session starts, the program runs in it with its output captured, and the
@@ -2503,25 +2578,10 @@ static void run_program(run_t *run) {
         close_tier(run);
         return;
     }
-    char program[PATH_MAX];
-    char folder[PATH_MAX];
-    name_program(run, program, sizeof program, folder, sizeof folder);
-    const pp_process_config_t config = {
-        .struct_size = (uint32_t)sizeof(pp_process_config_t),
-        .capture_output = 1U,
-        .program_folder = folder[0] != '\0' ? folder : NULL,
-        .program = program,
-        .arguments = arguments,
-        .working_folder = test->working_folder,
-    };
-    uint64_t process = 0U;
     const uint64_t presents_before = presents_counted(run);
     (void)expect(run, "pp_frames_set_cap", pp_frames_set_cap(test->frame_rate_cap), PP_OK);
-    status = launch_program(run, &config, &process);
-    run->process = process;
-    // A program whose addresses are taken ends before it runs, and the host says so.
-    (void)expect(run, "pp_process_launch", status,
-                 test->taken == PP_CASE_TAKEN_NONE ? PP_OK : PP_E_SYSTEM);
+    status = launch_case(run, arguments);
+    const uint64_t process = run->process;
     free(arguments);
     bool ended = false;
     // A process that got its handle reports its end, also after a launch that failed. Its start
@@ -2702,7 +2762,11 @@ static void run_kind(run_t *run) {
         break;
     case PP_CASE_PROGRAM:
     default:
-        run_program(run);
+        if (run->test->launch_refused) {
+            run_refused_launch(run);
+        } else {
+            run_program(run);
+        }
         break;
     }
 }
@@ -2834,19 +2898,19 @@ static void run_case(run_t *run) {
         fail(run, driver_seen ? "the runtime loaded the display driver without a display"
                               : "the runtime did not load the display driver");
     }
-    // A program's run starts the wineserver's thread and at least one guest thread, and the host
-    // says which class of service each of the two roles got (S6.6.4).
+    // A program's run starts the wineserver's thread and, unless the launch was refused, at least
+    // one guest thread, and the host says which class of service each of the two roles got
+    // (S6.6.4).
     if (run->test->kind == PP_CASE_PROGRAM) {
         if (!wineserver_class_seen) {
             fail(run, "the host did not say that the wineserver's thread got its class of service");
         }
-        if (!guest_class_seen) {
+        if (!guest_class_seen && !run->test->launch_refused) {
             fail(run, "the host did not say that a guest thread got its class of service");
         }
     }
     char reason[PP_RESULT_TEXT_SIZE];
-    if (!pp_event_log_judge(&run->child->events, run->process, &run->test->children, reason,
-                            sizeof reason)) {
+    if (!pp_event_log_judge(&run->child->events, run->process, run->test, reason, sizeof reason)) {
         fail(run, "%s", reason);
     }
     if (counted) {

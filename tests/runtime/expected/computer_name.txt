@@ -1,0 +1,7 @@
+= computer_name: an x86-64 build
+= computer_name: GetComputerNameW gives the name: pass
+= computer_name: GetComputerNameExW gives the same NetBIOS name: pass
+= computer_name: COMPUTERNAME is the name: pass
+= computer_name: USERDOMAIN is the name: pass
+= computer_name: LOGONSERVER is the name after two backslashes: pass
+= result: pass

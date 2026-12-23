@@ -1,0 +1,3 @@
+= proc_policy: title_game.exe runs
+= proc_policy: title_tool.exe is left running
+= result: pass

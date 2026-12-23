@@ -4,6 +4,9 @@
 using System.Text;
 using System.Text.Json;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
+using Paneport.Core.Launch;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 
@@ -24,6 +27,10 @@ namespace Paneport.Core.Sessions;
 /// <param name="MemoryLimitMiB">The memory limit, or null when unknown.</param>
 /// <param name="JitPoolMiB">The size of the JIT pool, or null when unknown.</param>
 /// <param name="Locale">The locale that the game got.</param>
+/// <param name="Graphics">The graphics settings that the session applies.</param>
+/// <param name="TouchMode">How touches on the game become mouse input.</param>
+/// <param name="ScanCost">What the scan of a Steam title's install folder cost, or null for another title.</param>
+/// <param name="LastDownload">When a Steam title was downloaded, or null when no download of it ended in this run of the app.</param>
 public sealed record SessionHeader(
     DateTimeOffset StartedUtc,
     string TitleId,
@@ -38,7 +45,11 @@ public sealed record SessionHeader(
     bool? GameMode,
     ulong? MemoryLimitMiB,
     ulong? JitPoolMiB,
-    string? Locale);
+    string? Locale,
+    GameGraphics Graphics,
+    TouchMouseMode TouchMode,
+    SteamScanCost? ScanCost,
+    DownloadTimes? LastDownload);
 
 /// <summary>
 /// Writes the record of one session (docs/design/session-flow.md section 8): one JSON object per
@@ -236,7 +247,7 @@ public sealed class SessionRecorder : IDisposable
     private void WriteHeader(SessionHeader header) => Line("session", writer =>
     {
         writer.WriteNumber("format", Format);
-        writer.WriteString("startedUtc", header.StartedUtc.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture));
+        writer.WriteString("startedUtc", Utc(header.StartedUtc));
         writer.WriteString("titleId", header.TitleId);
         WriteOptional(writer, "gameBuild", header.GameBuild);
         writer.WriteString("paneportVersion", header.PaneportVersion);
@@ -275,7 +286,36 @@ public sealed class SessionRecorder : IDisposable
         }
 
         WriteOptional(writer, "locale", header.Locale);
+        writer.WriteStartObject("graphics");
+        writer.WriteNumber("renderScale", header.Graphics.RenderScale);
+        writer.WriteString("metalFx", NameOf(header.Graphics.MetalFx));
+        if (header.Graphics.FrameRateCap is { } cap)
+        {
+            writer.WriteNumber("frameRateCap", cap);
+        }
+
+        writer.WriteEndObject();
+        writer.WriteString("touchMode", NameOf(header.TouchMode));
+        if (header.ScanCost is { } scan)
+        {
+            writer.WriteStartObject("scan");
+            writer.WriteNumber("ms", scan.Milliseconds);
+            writer.WriteNumber("files", scan.Files);
+            writer.WriteNumber("bytes", scan.BytesRead);
+            writer.WriteEndObject();
+        }
+
+        if (header.LastDownload is { } download)
+        {
+            writer.WriteStartObject("download");
+            writer.WriteString("startedUtc", Utc(download.StartedUtc));
+            writer.WriteString("finishedUtc", Utc(download.FinishedUtc));
+            writer.WriteEndObject();
+        }
     });
+
+    private static string Utc(DateTimeOffset time) =>
+        time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
     private static void WriteOptional(Utf8JsonWriter writer, string name, string? value)
     {

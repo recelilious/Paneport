@@ -49,16 +49,18 @@ void pp_event_log_note_line(pp_event_log_t *log);
 bool pp_event_log_find(const pp_event_log_t *log, uint32_t kind, uint64_t process,
                        pp_event_t *found);
 
-// Judges the events of a whole run whose launched program had this handle, 0 when none was
-// launched. Of every session: a process starts at most once, ends at most once and never starts
-// after its end; the launched program has no parent, and every other process names one that had
-// started before, the same at its start and at its end; the session ends at most once, after every
-// event of a process, with every process that started ended and none left behind. Then as many
-// children ended, and reported their start, as the case expects, none for a case that expects none;
-// and for a case whose children outlive the program, a child ended, and a line of the program's
-// output arrived, after the program's own end. Returns false with the first thing that is wrong in
-// reason. That the program and the session ended at all is for the caller to check.
-bool pp_event_log_judge(const pp_event_log_t *log, uint64_t program,
-                        const pp_case_children_t *expected, char *reason, size_t reason_size);
+// Judges the events of a whole run of a case, whose launched program had this handle, 0 when none
+// was launched. Of every session: a process starts at most once, ends at most once and never starts
+// after its end; the launched program has no parent and is the title's, and every other process
+// names a parent that had started before, and is the title's or a helper, the same at its start and
+// at its end; the session ends at most once, after every event of a process, with every process
+// that started ended and none left behind. Then as many children ended, reported their start and
+// are helpers as the case expects, none for a case that expects none; for a case whose children
+// outlive the program, a child ended, and a line of the program's output arrived, after the
+// program's own end; and for a case whose launch is refused, the program did not start. Returns
+// false with the first thing that is wrong in reason. That the program and the session ended at all
+// is for the caller to check.
+bool pp_event_log_judge(const pp_event_log_t *log, uint64_t program, const pp_case_t *test,
+                        char *reason, size_t reason_size);
 
 #endif

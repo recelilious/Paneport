@@ -95,6 +95,9 @@ public sealed class GameProcessTrackerTests
     [InlineData(Crash, 0, Crash)]
     [InlineData(Crash, 10, Crash)]
     [InlineData(Crash, 11, 0)]
+    [InlineData(0x80000003, 0, 0x80000003)]
+    [InlineData(0xE0434352, 0, 0xE0434352)]
+    [InlineData(0xFFFFFFFF, 0, 0)]
     [InlineData(4, 0, 0)]
     [InlineData(0, 0, 0)]
     public void AfterALauncherThatWaitedOnlyACrashJustBeforeCounts(long last, int seconds, long expected)

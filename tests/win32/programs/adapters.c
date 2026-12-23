@@ -131,6 +131,32 @@ static void check_loopback(struct pp_test_run *run, const struct adapters *found
     (void)pp_test_check(run, no_gateway, "adapters: the loopback's gateway");
 }
 
+// Whether the table of the interfaces of one family has the loopback.
+static bool has_loopback_interface(const struct adapters *found, ADDRESS_FAMILY family) {
+    MIB_IPINTERFACE_TABLE *table = NULL;
+    if (GetIpInterfaceTable(family, &table) != NO_ERROR) {
+        return false;
+    }
+    bool has = false;
+    for (ULONG row = 0; row < table->NumEntries; row++) {
+        if (table->Table[row].Family == family &&
+            table->Table[row].InterfaceIndex == found->loopback) {
+            has = true;
+        }
+    }
+    FreeMibTable(table);
+    return has;
+}
+
+static void check_ip_interfaces(struct pp_test_run *run, const struct adapters *found) {
+    const bool ipv4 = has_loopback_interface(found, AF_INET);
+    const bool ipv6 = has_loopback_interface(found, AF_INET6);
+    pp_test_line(run, "adapters: both tables of IP interfaces have the loopback: %s",
+                 pp_test_verdict((ipv4 && ipv6) != 0));
+    (void)pp_test_check(run, ipv4, "adapters: GetIpInterfaceTable for IPv4");
+    (void)pp_test_check(run, ipv6, "adapters: GetIpInterfaceTable for IPv6");
+}
+
 // Whether the full list has an adapter of this name.
 static bool is_listed(const struct adapters *found, const char *name) {
     for (const IP_ADAPTER_ADDRESSES *adapter = found->list; adapter != NULL;
@@ -432,6 +458,7 @@ int main(void) {
     struct adapters found = {NULL, 0, 0, 0, 0};
     if (find_adapters(&run, &found)) {
         check_loopback(&run, &found);
+        check_ip_interfaces(&run, &found);
         check_families(&run, &found);
         check_adapters_info(&run, &found);
         check_interface_table(&run, &found);

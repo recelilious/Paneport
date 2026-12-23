@@ -2025,11 +2025,11 @@ static bool median_interval(run_t *run, uint64_t first, uint64_t last, double sl
     const size_t count = (size_t)(last - first);
     double *intervals = calloc(count, sizeof *intervals);
     uint64_t earlier = 0U;
-    bool read = intervals != NULL && present_time(run, first, &earlier);
+    bool read = (intervals != NULL && present_time(run, first, &earlier)) != 0;
     *slow = 0U;
     for (size_t index = 0U; read && index < count; index++) {
         uint64_t later = 0U;
-        read = present_time(run, first + index + 1U, &later) && later >= earlier;
+        read = (present_time(run, first + index + 1U, &later) && later >= earlier) != 0;
         if (read) {
             intervals[index] = (double)(later - earlier) / 1.0e6;
             *slow += intervals[index] > slow_ms ? 1U : 0U;

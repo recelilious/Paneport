@@ -1004,14 +1004,15 @@ static void run_visitor(struct pp_test_run *run) {
         return;
     }
     pp_test_line(run, "identity: nothing of an earlier process is there");
-    if (introduce(&meeting, &own) && set_up_state(&meeting, &own)) {
+    // The cards are compared before the visitor counts itself: after the last answer the first
+    // process ends, and its memory, which the comparison reads, goes with it.
+    if (introduce(&meeting, &own) && set_up_state(&meeting, &own) && compare_cards(&meeting)) {
         const LONG number = read_long(&meeting.table->visitors) + 1;
         raise_count(&meeting, &meeting.table->visitors, number);
         if (pp_test_check(
                 run,
                 wait_for_count(&meeting, &meeting.table->answered, number, PP_IDENTITY_WAIT_MS),
-                "the first process answers in time") &&
-            compare_cards(&meeting)) {
+                "the first process answers in time")) {
             print_cards(&meeting);
             (void)report_state(&meeting, &own);
         }

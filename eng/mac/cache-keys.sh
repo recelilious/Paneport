@@ -31,12 +31,12 @@
 #
 # The keys llvm_macos and llvm_ios are the static libraries of LLVM 15 that DXMT links
 # (eng/mac/build-llvm.sh): the pins of LLVM 15 and of the tools that build them, the script, the
-# bootstrap and select-xcode.sh. The key dxmt is DXMT's PE modules and its Unix side for macOS
-# (eng/mac/build-dxmt.sh): the fork's commit, the keys of LLVM for macOS and of Wine's build, the
-# pins of llvm-mingw and Meson, and the script, which also runs check-pe-modules.sh. The key
-# dxmt_ios is the Unix side for iOS, with the keys of LLVM for iOS and of wine_ios instead. That
-# build also includes a header of the Wine fork from the install of the key wine. It needs no more
-# of that key than the Wine fork's commit, which both DXMT keys hold.
+# bootstrap and select-xcode.sh. The key dxmt is DXMT's PE modules for 64-bit and for 32-bit
+# programs and its Unix side for macOS (eng/mac/build-dxmt.sh): the fork's commit, the keys of LLVM
+# for macOS and of Wine's build, the pins of llvm-mingw and Meson, and the script, which also runs
+# check-pe-modules.sh. The key dxmt_ios is the Unix side for iOS, with the keys of LLVM for iOS and
+# of wine_ios instead. That build also includes a header of the Wine fork from the install of the
+# key wine. It needs no more of that key than the Wine fork's commit, which both DXMT keys hold.
 #
 # The key template is the template prefix of eng/mac/make-template-prefix.sh (S4.4.6), which the
 # runtime job makes and the ios job embeds: the Wine fork's commit, the template's version in

@@ -7,7 +7,7 @@ namespace Paneport.Core.Tests.Prefixes;
 
 // The physical files, counting each copy and failing after a number of copies, as a copy that the
 // system interrupts would, and the same for the clones of the materialized files.
-internal sealed class FlakyPrefixFiles(int? failAfterCopies = null, int? failAfterClones = null) : IPrefixFiles
+internal sealed class FlakyPrefixFiles(int? failAfterCopies = null, int? failAfterClones = null, string? failReplacing = null) : IPrefixFiles
 {
     private readonly PhysicalPrefixFiles _inner = new();
 
@@ -53,7 +53,15 @@ internal sealed class FlakyPrefixFiles(int? failAfterCopies = null, int? failAft
 
     public void WriteAllBytes(string path, ReadOnlySpan<byte> bytes) => _inner.WriteAllBytes(path, bytes);
 
-    public void ReplaceFile(string sourcePath, string destinationPath) => _inner.ReplaceFile(sourcePath, destinationPath);
+    public void ReplaceFile(string sourcePath, string destinationPath)
+    {
+        if (Path.GetFileName(destinationPath) == failReplacing)
+        {
+            throw new IOException("The rename was interrupted.");
+        }
+
+        _inner.ReplaceFile(sourcePath, destinationPath);
+    }
 
     public void MoveDirectory(string sourcePath, string destinationPath) => _inner.MoveDirectory(sourcePath, destinationPath);
 

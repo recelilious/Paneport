@@ -404,11 +404,13 @@ public sealed partial class DockTry : ObservableObject
             JitPoolMiB: null,
             MemoryEstimateMiB: null,
             BlockedExecutables: [],
+            HelperExecutables: [],
             GameGraphics.Default,
             Input.PadLayout.StandardName)
         {
             // Whatever Valve's library prints stays out of the app's log, as in a Dock session.
             CapturesOutput = false,
+            Role = ProgramRole.DockHost,
         };
     }
 

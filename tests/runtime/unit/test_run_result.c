@@ -230,6 +230,10 @@ static void exit_code_compared_whole(void) {
     PP_CHECK_TEXT(reason, "exited with 259, not 3 (Windows exit code 0x103)");
     PP_CHECK(!pp_run_result_exit_code_matches(0xC0000100U, 0, reason, sizeof reason));
     PP_CHECK_TEXT(reason, "exited with 3221225728, not 0 (Windows exit code 0xc0000100)");
+    // The status of a refused start is compared whole too.
+    PP_CHECK(pp_run_result_exit_code_matches(0xC0000018U, 0xC0000018U, reason, sizeof reason));
+    PP_CHECK(!pp_run_result_exit_code_matches(1U, 0xC0000018U, reason, sizeof reason));
+    PP_CHECK_TEXT(reason, "exited with 1, not 3221225496");
 }
 
 static void missing_file_named(void) {
@@ -312,63 +316,6 @@ static void malformed_files_refused(void) {
     remove_path(folder, path);
 }
 
-// Adds a refused call with its report to a result, as the child does.
-static void add_refusal(pp_run_result_t *result, const char *report) {
-    result->trap_count++;
-    pp_run_result_add_trap(result, report);
-}
-
-static void trap_matches_expected(void) {
-    char *const expected[] = {"fork from ntdll.so!spawn_process", "posix_spawn from "};
-    const size_t count = sizeof expected / sizeof expected[0];
-    char reason[1024] = "";
-    pp_run_result_t result;
-
-    // No call refused: the case wants at least one.
-    pp_run_result_init(&result);
-    PP_CHECK(!pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-    PP_CHECK_TEXT(reason, "the trap refused no call, and trap_expected wants at least one");
-
-    // Every report starts with one of the strings: a start, not the whole report.
-    add_refusal(&result, "fork from ntdll.so!spawn_process+0xd4");
-    PP_CHECK(pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-    add_refusal(&result, "posix_spawn from ntdll.so!spawn_process+0x48");
-    add_refusal(&result, "fork from ntdll.so!spawn_process");
-    PP_CHECK(pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-
-    // One report that no string starts: the reason lists every kept report.
-    add_refusal(&result, "kill(SIGUSR1) from ntdll.so+0x1c0");
-    strcpy(reason, "unchanged");
-    PP_CHECK(!pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-    PP_CHECK_TEXT(reason, "the trap refused 4 calls, not all as trap_expected says: "
-                          "fork from ntdll.so!spawn_process+0xd4; "
-                          "posix_spawn from ntdll.so!spawn_process+0x48; "
-                          "fork from ntdll.so!spawn_process; kill(SIGUSR1) from ntdll.so+0x1c0");
-
-    // A string matches at the start only, and the first call alone is "1 call".
-    pp_run_result_init(&result);
-    add_refusal(&result, "execv from fork from ntdll.so!spawn_process");
-    PP_CHECK(!pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-    PP_CHECK_TEXT(reason, "the trap refused 1 call, not all as trap_expected says: "
-                          "execv from fork from ntdll.so!spawn_process");
-
-    // More refused calls than kept reports: the count says it, whatever the kept reports are.
-    pp_run_result_init(&result);
-    for (unsigned index = 0U; index < PP_RESULT_ITEMS; index++) {
-        add_refusal(&result, "fork from ntdll.so!spawn_process");
-    }
-    PP_CHECK(pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-    result.trap_count++;
-    PP_CHECK(!pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-    PP_CHECK(strstr(reason, "the trap refused 17 calls and kept 16 reports") == reason);
-    PP_CHECK(strstr(reason, "cannot judge every call: fork from ntdll.so!spawn_process; ") != NULL);
-
-    // A reason that does not fit is cut, and stays a string.
-    char small[48];
-    PP_CHECK(!pp_run_result_trap_matches(&result, expected, count, small, sizeof small));
-    PP_CHECK_EQUAL(strlen(small), sizeof small - 1U);
-}
-
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"round_trip", round_trip},
@@ -378,7 +325,6 @@ int main(int argc, char **argv) {
         {"exit_code_compared_whole", exit_code_compared_whole},
         {"missing_file_named", missing_file_named},
         {"malformed_files_refused", malformed_files_refused},
-        {"trap_matches_expected", trap_matches_expected},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

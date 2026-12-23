@@ -1,0 +1,1 @@
+{"program": "proc_policy.exe", "arguments": ["helper"], "modes": ["single", "pool"], "children": {"started": 2, "ended": 2}, "timeout_seconds": 120, "exit_code": 0, "expected": "policy_helper.txt"}

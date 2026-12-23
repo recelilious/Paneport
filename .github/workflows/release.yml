@@ -244,9 +244,9 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           eng/mac/build-wine-ios.sh --tools "$RUNNER_TEMP/wine"
 
-      # S5.2.1: DXMT's ARM64X modules, which take the place of Wine's, and its Unix side for iOS, as
-      # in the ios job, from the entries that the runtime and ios jobs saved. Where one is missing it
-      # is built here, with the static libraries of LLVM 15 from the runtime job's cache, or built
+      # S5.2.1 and S7.0.4: DXMT's ARM64X and i386 modules, which take the place of Wine's, and its
+      # Unix side for iOS, as in the ios job, from the entries that the runtime and ios jobs saved.
+      # Where one is missing it is built here, with the static libraries of LLVM 15 from the runtime job's cache, or built
       # here too when that has none: LLVM for macOS before LLVM for iOS, whose build runs a tool of
       # the macOS build.
       - name: Restore DXMT's build from the cache
@@ -321,7 +321,8 @@ jobs:
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' }}
         run: |
           eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
-            --pe build/wine/install/lib/wine/aarch64-windows --nls build/wine/install/share/wine/nls \
+            --pe build/wine/install/lib/wine/aarch64-windows \
+            --pe32 build/wine/install/lib/wine/i386-windows --nls build/wine/install/share/wine/nls \
             --fex build/fex/install/libarm64ecfex.dll --dxmt build/dxmt/install/aarch64-windows \
             --dxmt-unix build/dxmt-ios/unix --identifier io.github.recelilious.paneport \
             --strip "$LLVM_MINGW/bin/llvm-strip" --template build/prefix-template --out build/wine-bundle

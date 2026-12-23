@@ -206,6 +206,11 @@ paneport_native_test(test_jit_provider CASES
     ready_refuses_another_request failed_refuses_everything enabler_taken_back_is_reported
     commands_after_shutdown nothing_kept_after_shutdown shutdown_between_commands
     shutdown_stops_the_supervisor)
+# The records of a session's processes (S8.1.4), without a host.
+paneport_native_test(test_process_table CASES
+    handles_count_up records_are_taken_again_oldest_first full_table_refuses
+    launched_program_keeps_its_record open_processes_come_in_order
+    starting_ones_count_for_their_parent)
 # The session and process groups (M4.3), against a fake of the Wine fork's Unix library that the
 # host loads from a runtime folder, as it loads the fork, and the splitter of a program's output.
 add_library(fake_wine_fork MODULE fake_wine_fork.c)
@@ -223,6 +228,8 @@ paneport_native_test(test_session CASES
     launch_needs_a_session terminate_sets_the_exit_code get_state_asks_the_fork
     stop_ends_a_running_process stop_during_a_launch stop_counts_an_unreported_end
     stop_wakes_a_reader_without_an_end failed_start_is_reported launch_refusal_is_reported
+    working_folder_is_the_install_folder working_folder_takes_both_slashes
+    working_folder_follows_a_link_inside working_folder_is_checked
     refusal_overrides_a_reported_exit refusal_overrides_a_reported_exit_captured
     shutdown_refused_while_a_launch_runs stop_waits_for_a_launch_in_the_runtime
     quick_program_still_started a_flood_of_lines_loses_none exit_waits_for_the_last_line
@@ -238,12 +245,32 @@ paneport_native_test(test_session CASES
     session_sets_the_shader_cache session_turns_the_shader_cache_off
     session_takes_the_older_struct session_replaces_shader_variables
     session_drops_the_callers_shader_variables session_refuses_a_bad_shader_cache_folder
-    install_layout_names_no_folder
+    install_layout_names_no_folder architecture_reaches_the_runtime
     framework_layout_names_the_folders runtime_folder_may_end_in_slashes
     threads_get_their_classes
     wrong_thread)
 target_compile_definitions(test_session PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
 add_dependencies(test_session fake_wine_fork)
+# A session whose programs start other programs (S8.1.4), against the same fake.
+paneport_native_test(test_processes CASES
+    child_has_a_handle_and_a_parent events_carry_the_role child_that_never_starts
+    needless_reports_change_nothing
+    state_of_a_child_asks_the_fork terminate_reaches_a_child full_table_refuses
+    launched_program_stays_known
+    launcher_waits_for_a_starting_child launcher_waits_for_a_failing_child
+    launcher_ends_before_its_child first_child_after_the_launchers_end stop_ends_every_process
+    stop_counts_unreported_ends own_end_waits_for_nothing left_behind_processes_are_counted
+    no_process_once_the_stop_began
+    begun_end_needs_no_stop begun_end_of_one_program begun_end_waits_for_no_report
+    dock_host_gets_its_time stop_alone_waits_for_the_dock_host stop_after_a_begun_end_waits
+    begin_stop_outside_a_running_session begin_stop_during_the_start begin_stop_during_a_launch
+    many_threads_end_the_session
+    policy_reaches_the_fork older_structs_have_no_policy members_count_one_by_one
+    shares_are_checked policy_is_checked empty_lists_need_no_folder
+    guest_calls_hold_off_interruptions child_start_is_not_checked many_threads_start_processes)
+target_compile_definitions(test_processes PRIVATE
+    "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
+add_dependencies(test_processes fake_wine_fork)
 # The display group (M5.1, S5.1.5): the first two cases run against the fake fork above, which
 # receives the bridge at the session's start, and the others call the bridge's two display
 # functions directly.
@@ -293,8 +320,10 @@ target_compile_definitions(test_uncaught_guard PRIVATE
 add_dependencies(test_uncaught_guard fake_wine_fork)
 paneport_native_test(test_guest_output CASES
     every_chunking_gives_the_same_lines piece_ends_at_a_character carriage_returns
-    empty_lines_and_the_end wake_ends_a_reader_whose_pipes_stay_open
-    woken_reader_takes_at_most_64_kib nul_bytes_become_replacements
+    empty_lines_and_the_end a_flush_hands_out_the_beginning_of_a_line
+    wake_ends_a_reader_whose_pipes_stay_open a_drain_takes_what_the_pipes_hold
+    a_drain_at_the_end_is_reported_first
+    woken_reader_takes_at_most_64_kib a_drain_takes_at_most_64_kib nul_bytes_become_replacements
     a_long_line_splits_into_marked_pieces long_line_pieces_reach_the_callback_marked
     a_burst_reports_the_dropped_lines normal_output_loses_nothing)
 # The fault trail of test builds: the record of the first faults that reach the guest fault handler,

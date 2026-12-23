@@ -76,11 +76,16 @@ static void check_output(const char *path, const char *output, bool planted) {
 }
 
 // Checks the files that a program case names: its program, its companions and its expected output,
-// and the program and the expected output of its second process.
+// and the program and the expected output of its second process. The program of a case with taken
+// addresses does not start, so that case has no expected output.
 static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
     check_source(path, test->program);
     for (size_t index = 0U; index < test->companion_count; index++) {
         check_source(path, test->companions[index]);
+    }
+    if (test->taken != PP_CASE_TAKEN_NONE) {
+        PP_CHECK(test->expected == NULL);
+        return;
     }
     check_output(path, test->expected, planted);
     if (test->has_second_process) {
@@ -154,9 +159,11 @@ static void expected_outputs_are_valid(void) {
             (void)fprintf(stderr, "%s: %s\n", path, error);
             PP_CHECK(false);
         }
-        // Every program ends with its result line.
-        PP_CHECK(expected.count >= 2U);
-        PP_CHECK_TEXT(expected.lines[expected.count - 1U].text, "result: pass");
+        // Every program ends with its result line. In the case whose child outlives the program,
+        // the child's one line follows it.
+        const size_t after = strcmp(entry->d_name, "launcher_exit_event_single.txt") == 0 ? 1U : 0U;
+        PP_CHECK(expected.count >= 2U + after);
+        PP_CHECK_TEXT(expected.lines[expected.count - 1U - after].text, "result: pass");
         pp_expected_free(&expected);
         count++;
     }

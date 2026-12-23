@@ -21,6 +21,7 @@ add_library(paneport_harness_core STATIC
     harness/child.c
     harness/crash_copy.c
     harness/dxmt_log.c
+    harness/event_log.c
     harness/expected.c
     harness/input_script.c
     harness/port_names.c
@@ -90,18 +91,23 @@ if(PANEPORT_TESTS)
         valid_case environment_and_runs environment_and_runs_refused environment_of_the_runs
         inherited_environment session_cases session_cases_refused arguments_are_optional
         displays images_and_shader_cache images_and_shader_cache_refused drawable_member
-        program_folder present_count
+        ends_itself program_folder working_folder present_count
         frame_rate_cap frame_rate_cap_follows_dxmt_config memory_members memory_members_refused
         case_sensitive_volume audio_member input_member image_regions_member device_like
+        architecture_member taken_member
         steam_token_member
-        error_contains_member modes_member modes_refused trap_expected_member trap_expected_refused
+        error_contains_member modes_member modes_refused
         dead_names_member dead_names_refused
+        children_member children_refused blocked_programs_member
         companions_member companions_refused second_process_member second_process_refused
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
     paneport_harness_test(test_dxmt_log CASES
         names_and_entry folder_is_made_clean line_is_found line_is_missing log_is_missing
         scaler_is_named)
+    paneport_harness_test(test_event_log CASES
+        whole_run_passes run_without_children wrong_processes_refused wrong_session_end_refused
+        wrong_counts_refused)
     paneport_harness_test(test_expected CASES
         literal_and_pattern_lines carriage_returns pattern_matches_whole_line
         literal_is_not_a_pattern first_difference_named missing_lines extra_lines
@@ -145,8 +151,7 @@ if(PANEPORT_TESTS)
         failed_attach_that_stays_mounted_keeps_the_image)
     paneport_harness_test(test_run_result CASES
         round_trip exit_codes texts_stay_on_their_lines failed_write_changes_nothing
-        exit_code_compared_whole missing_file_named malformed_files_refused
-        trap_matches_expected)
+        exit_code_compared_whole missing_file_named malformed_files_refused)
     paneport_harness_test(test_second_process CASES
         launches_in_turn output_starts_empty wrong_exit_code_named wrong_output_named
         refused_launch_named failed_query_named end_of_the_wait_named slot_given_out_again

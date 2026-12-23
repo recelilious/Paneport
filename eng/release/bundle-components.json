@@ -49,7 +49,7 @@
     {
       "path": "Frameworks/wine_*.framework/**",
       "components": ["Wine"],
-      "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, docs/design/runtime-ios.md section 2): ntdll, the server's library, win32u, ws2_32, the display driver wineios, the audio driver winecoreaudio and opengl32, under the LGPL-2.1-or-later. Each is a library of its own, so that each is replaceable by itself (C-0003 section 3)."
+      "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, docs/design/runtime-ios.md section 2): ntdll, the server's library, win32u, ws2_32, the display driver wineios, the audio driver winecoreaudio, opengl32 and crypt32, under the LGPL-2.1-or-later. Each is a library of its own, so that each is replaceable by itself (C-0003 section 3)."
     },
     {
       "path": "wine/aarch64-windows/libarm64ecfex.dll",
@@ -69,6 +69,25 @@
         "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)"
       ],
       "note": "FEX's ARM64EC module, the emulator of x86-64 code, which Wine loads by name. It comes before the rule for the folder, since the first rule that matches a file attributes it. It carries the third-party code that C-0003 section 6 registers for FEX-Emu (fmt, xxHash, range-v3, unordered_dense, rpmalloc, cpp-optparse, tiny-json, VIXL's utilities, SoftFloat, Cephes and the musl code), each with the notices that its texts hold; a notice too many is the accepted way to err, as in the main executable's rule. The texts of the submodules come from the folders that the ios job fetches. The public-domain and CC0 parts (LoadConfig.S, SplitMix64) need no notice. The LLVM runtime libraries that llvm-mingw links into it are a component too. No object of the mingw-w64 runtime is in it, which eng/mac/build-fex.sh checks on the linker map."
+    },
+    {
+      "path": "wine/aarch64-windows/libwow64fex.dll",
+      "components": [
+        "FEX-Emu",
+        "fmt 12.2.1",
+        "xxHash",
+        "range-v3",
+        "unordered_dense",
+        "rpmalloc",
+        "cpp-optparse",
+        "tiny-json",
+        "VIXL's utilities",
+        "SoftFloat 3e",
+        "Cephes (FEX-Emu's copy)",
+        "musl's libm and C library code",
+        "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)"
+      ],
+      "note": "FEX's WoW64 module, the emulator of 32-bit x86 programs, which Wine's WoW64 layer loads by name (S7.3.2). It is built from the same sources as libarm64ecfex.dll and carries the same third-party code, so its components are those of that module's rule. No object of the mingw-w64 runtime is in it, which eng/mac/build-fex.sh checks on the linker map."
     },
     {
       "path": "wine/aarch64-windows/d3d10core.dll",
@@ -152,6 +171,89 @@
         "zlib"
       ],
       "note": "Wine's PE modules, the ARM64 and ARM64X files of its build, which the runtime job tested (C-0009 section 4). They carry the code of the libraries that Wine builds for its PE side, the components of C-0003 section 6 that its rows put in Wine's libs folders, each with the notices that its texts hold; a module holds some of them, and a notice too many is the accepted way to err, as in the main executable's rule. SQLite is public domain, and its blessing asks for no notice. The modules are linked against Wine's own winecrt0 and compiler-rt and none of the mingw-w64 runtime (docs/design/forks.md section 10)."
+    },
+    {
+      "path": "wine/i386-windows/d3d10core.dll",
+      "components": [
+        "DXMT",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "dxbc-spirv's MD5 and small vector in DXMT",
+        "GUID parser of Alexander Bessonov",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)",
+        "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)",
+        "mingw-w64 runtime"
+      ],
+      "note": "One of DXMT's i386 modules, which 32-bit programs load in place of Wine's modules of the same names (S7.0.4); winemetal.dll is DXMT's own. The rule comes before the one for the folder. Steve Reid's SHA-1, the packing headers and tl::generator (CC0-1.0) need no notice. llvm-mingw links libc++, libc++abi and libunwind in statically, and the objects of the mingw-w64 runtime that eng/mac/build-dxmt.sh lists from the linker maps and checks against the review of docs/design/forks.md section 9: start-up code, the printf and scanf families and gdtoa. Both are components of these modules."
+    },
+    {
+      "path": "wine/i386-windows/d3d11.dll",
+      "components": [
+        "DXMT",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "dxbc-spirv's MD5 and small vector in DXMT",
+        "GUID parser of Alexander Bessonov",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)",
+        "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)",
+        "mingw-w64 runtime"
+      ],
+      "note": "One of DXMT's i386 modules, which 32-bit programs load in place of Wine's modules of the same names (S7.0.4); winemetal.dll is DXMT's own. The rule comes before the one for the folder. Steve Reid's SHA-1, the packing headers and tl::generator (CC0-1.0) need no notice. llvm-mingw links libc++, libc++abi and libunwind in statically, and the objects of the mingw-w64 runtime that eng/mac/build-dxmt.sh lists from the linker maps and checks against the review of docs/design/forks.md section 9: start-up code, the printf and scanf families and gdtoa. Both are components of these modules."
+    },
+    {
+      "path": "wine/i386-windows/dxgi.dll",
+      "components": [
+        "DXMT",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "dxbc-spirv's MD5 and small vector in DXMT",
+        "GUID parser of Alexander Bessonov",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)",
+        "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)",
+        "mingw-w64 runtime"
+      ],
+      "note": "One of DXMT's i386 modules, which 32-bit programs load in place of Wine's modules of the same names (S7.0.4); winemetal.dll is DXMT's own. The rule comes before the one for the folder. Steve Reid's SHA-1, the packing headers and tl::generator (CC0-1.0) need no notice. llvm-mingw links libc++, libc++abi and libunwind in statically, and the objects of the mingw-w64 runtime that eng/mac/build-dxmt.sh lists from the linker maps and checks against the review of docs/design/forks.md section 9: start-up code, the printf and scanf families and gdtoa. Both are components of these modules."
+    },
+    {
+      "path": "wine/i386-windows/winemetal.dll",
+      "components": [
+        "DXMT",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "dxbc-spirv's MD5 and small vector in DXMT",
+        "GUID parser of Alexander Bessonov",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)",
+        "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)",
+        "mingw-w64 runtime"
+      ],
+      "note": "One of DXMT's i386 modules, which 32-bit programs load in place of Wine's modules of the same names (S7.0.4); winemetal.dll is DXMT's own. The rule comes before the one for the folder. Steve Reid's SHA-1, the packing headers and tl::generator (CC0-1.0) need no notice. llvm-mingw links libc++, libc++abi and libunwind in statically, and the objects of the mingw-w64 runtime that eng/mac/build-dxmt.sh lists from the linker maps and checks against the review of docs/design/forks.md section 9: start-up code, the printf and scanf families and gdtoa. Both are components of these modules."
+    },
+    {
+      "path": "wine/i386-windows/**",
+      "components": [
+        "Wine",
+        "Capstone",
+        "FAudio",
+        "FFmpeg 8.1.1",
+        "FluidSynth",
+        "GSM",
+        "ICU",
+        "jxrlib",
+        "libjpeg",
+        "libpng",
+        "libtiff",
+        "libxml2",
+        "libxslt",
+        "Little CMS",
+        "LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them",
+        "mpg123",
+        "musl's libm and C library code",
+        "OpenLDAP",
+        "SymCrypt",
+        "vkd3d",
+        "zlib"
+      ],
+      "note": "Wine's i386 PE modules, which 32-bit programs load (S7.3.6), but for DXMT's, from the same build as the ARM64 ones and with the same libraries of Wine's libs folders, so the components are those of the rule above."
     },
     {
       "path": "wine/nls/**",
@@ -559,13 +661,13 @@
         { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/392dfff97d29b59d77e5cac6d4b6ef2585fe7117/compiler-rt/LICENSE.TXT", "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d" },
         { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/392dfff97d29b59d77e5cac6d4b6ef2585fe7117/compiler-rt/CREDITS.TXT", "sha256": "a9901f47a089da41e4690682d00ce4cedaa2baf41fedbe79beee366d43ac2461" }
       ],
-      "note": "The runtime libraries that llvm-mingw 20261104 links into Windows-side binaries, at the LLVM commit that its clang names. libarm64ecfex.dll holds parts of libc++abi, as the paths in the log of eng/mac/build-fex.sh show; DXMT's ARM64X modules link libc++, libc++abi and libunwind statically; the other libraries are listed with it, since a notice too many is the accepted way to err. The licenses are Apache-2.0 WITH LLVM-exception and LLVM's legacy NCSA-or-MIT license, used under MIT; they name the contributors that the CREDITS files list. libunwind has no CREDITS file."
+      "note": "The runtime libraries that llvm-mingw 20261104 links into Windows-side binaries, at the LLVM commit that its clang names. libarm64ecfex.dll holds parts of libc++abi, as the paths in the log of eng/mac/build-fex.sh show; DXMT's ARM64X and i386 modules link libc++, libc++abi and libunwind statically, and the i386 ones take 64-bit division from compiler-rt; the other libraries are listed with it, since a notice too many is the accepted way to err. The licenses are Apache-2.0 WITH LLVM-exception and LLVM's legacy NCSA-or-MIT license, used under MIT; they name the contributors that the CREDITS files list. libunwind has no CREDITS file."
     },
     "mingw-w64 runtime": {
       "texts": [
         { "upstream": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/ee9bd87644156c41072a11ad957d1e11831a72df/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt", "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f" }
       ],
-      "note": "The start-up code that llvm-mingw links into the test programs of the device test flavor and into DXMT's ARM64X modules, which also take the printf family and gdtoa, from mingw-w64 at the commit that docs/design/forks.md section 9 reviewed. The file holds the \"Overall copyright notice\" and the gdtoa notice, which C-0003 section 6 has a release carry, and the notices of other parts of the runtime; it ships whole, since a notice too many is the accepted way to err. In the main app only DXMT's modules hold it, and eng/mac/build-dxmt.sh fails on an object that the review does not cover; eng/mac/build-fex.sh fails when an object of this runtime is linked into libarm64ecfex.dll, and Wine's modules link none."
+      "note": "The start-up code that llvm-mingw links into the test programs of the device test flavor and into DXMT's ARM64X and i386 modules, which also take the printf and scanf families and gdtoa, from mingw-w64 at the commit that docs/design/forks.md section 9 reviewed. The file holds the \"Overall copyright notice\" and the gdtoa notice, which C-0003 section 6 has a release carry, and the notices of other parts of the runtime; it ships whole, since a notice too many is the accepted way to err. In the main app only DXMT's modules hold it, and eng/mac/build-dxmt.sh fails on an object that the review does not cover; eng/mac/build-fex.sh fails when an object of this runtime is linked into libarm64ecfex.dll, and Wine's modules link none."
     },
     "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)": {
       "texts": [{ "repository": "external/Paneport-dxmt/COPYING.LIB" }],

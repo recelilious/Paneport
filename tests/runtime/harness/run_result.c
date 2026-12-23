@@ -283,65 +283,17 @@ bool pp_run_result_read(const char *path, pp_run_result_t *result, char *error, 
     return valid;
 }
 
-bool pp_run_result_exit_code_matches(uint32_t exit_code, int expected, char *reason,
+bool pp_run_result_exit_code_matches(uint32_t exit_code, uint32_t expected, char *reason,
                                      size_t reason_size) {
-    if (exit_code == (uint32_t)expected) {
+    if (exit_code == expected) {
         return true;
     }
     if (exit_code > 0xFFU) {
-        (void)snprintf(reason, reason_size, "exited with %u, not %d (Windows exit code 0x%x)",
-                       (unsigned)exit_code, expected, (unsigned)exit_code);
+        (void)snprintf(reason, reason_size, "exited with %u, not %u (Windows exit code 0x%x)",
+                       (unsigned)exit_code, (unsigned)expected, (unsigned)exit_code);
     } else {
-        (void)snprintf(reason, reason_size, "exited with %u, not %d", (unsigned)exit_code,
-                       expected);
+        (void)snprintf(reason, reason_size, "exited with %u, not %u", (unsigned)exit_code,
+                       (unsigned)expected);
     }
     return false;
-}
-
-// Appends the kept reports of the trap to a reason, each after the one before with "; ", cut where
-// they would not fit.
-static void append_trap_reports(const pp_run_result_t *result, char *reason, size_t reason_size) {
-    for (size_t index = 0; index < result->trap_lines; index++) {
-        const size_t used = strlen(reason);
-        (void)snprintf(reason + used, reason_size - used, "%s%s", index == 0U ? "" : "; ",
-                       result->traps[index]);
-    }
-}
-
-// Whether a report starts with one of the strings.
-static bool report_is_expected(const char *report, char *const expected[], size_t count) {
-    for (size_t index = 0; index < count; index++) {
-        if (strncmp(report, expected[index], strlen(expected[index])) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool pp_run_result_trap_matches(const pp_run_result_t *result, char *const expected[],
-                                size_t expected_count, char *reason, size_t reason_size) {
-    const char *plural = result->trap_count == 1U ? "" : "s";
-    if (result->trap_count == 0U) {
-        (void)snprintf(reason, reason_size,
-                       "the trap refused no call, and trap_expected wants at least one");
-        return false;
-    }
-    if (result->trap_count > result->trap_lines) {
-        (void)snprintf(reason, reason_size,
-                       "the trap refused %u calls and kept %u reports, so trap_expected cannot "
-                       "judge every call: ",
-                       (unsigned)result->trap_count, (unsigned)result->trap_lines);
-        append_trap_reports(result, reason, reason_size);
-        return false;
-    }
-    for (size_t index = 0; index < result->trap_lines; index++) {
-        if (!report_is_expected(result->traps[index], expected, expected_count)) {
-            (void)snprintf(reason, reason_size,
-                           "the trap refused %u call%s, not all as trap_expected says: ",
-                           (unsigned)result->trap_count, plural);
-            append_trap_reports(result, reason, reason_size);
-            return false;
-        }
-    }
-    return true;
 }

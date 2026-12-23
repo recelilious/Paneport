@@ -4,8 +4,8 @@
 // What the programs that kill children share (S8.1.7, docs/design/pseudo-processes.md section 11):
 // time, the calls that a thread makes, a pseudo-random moment, the start and the end of a child,
 // and the page and the event through which a child reports. proc_d3d11.c, proc_audio.c,
-// proc_input.c and proc_list.c use it; procs.c, fixed_pair.c, proc_end.c and proc_leftovers.c are
-// older and carry helpers of their own.
+// proc_input.c, proc_list.c, proc_pool.c, proc_remote.c and proc_window.c use it; procs.c,
+// fixed_pair.c, proc_end.c and proc_leftovers.c are older and carry helpers of their own.
 //
 // A parent starts a child by running its own path with a child role, its process id and a number
 // that no other child of the run has. A child prints nothing, because its standard output may be
@@ -126,6 +126,12 @@ struct pp_child {
 // child started; after a failure there is nothing to release.
 bool pp_child_start(struct pp_test_run *run, struct pp_child *child, const char *role,
                     unsigned number, const char *option);
+
+// The same for a start that may fail: returns ERROR_SUCCESS, or the error of CreateProcess without
+// a failed check. A page, an event or a command line that cannot be made is a failed check here
+// too.
+DWORD pp_child_try_start(struct pp_test_run *run, struct pp_child *child, const char *role,
+                         unsigned number, const char *option);
 
 // Waits until the child says that it is ready, within PP_CHILD_SETUP_BOUND_MS. A child that ends
 // first ends the wait at once, and its exit code goes into the failure's lines.

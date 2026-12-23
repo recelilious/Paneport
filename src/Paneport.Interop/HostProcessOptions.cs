@@ -26,8 +26,18 @@ public sealed record HostProcessOptions
     public IReadOnlyList<string> Arguments { get; init; } = [];
 
     /// <summary>
+    /// Gets the folder that the program starts in, relative to <see cref="ProgramFolder"/>: <c>.</c>
+    /// for that folder itself, or an existing folder below it, such as <c>data/en</c>. The default is
+    /// null, the folder that holds the program.
+    /// </summary>
+    public string? WorkingFolder { get; init; }
+
+    /// <summary>
     /// Gets whether the host captures the program's standard output and standard error and
     /// delivers them to the log handler, line by line. The default is true; false discards both.
     /// </summary>
     public bool CaptureOutput { get; init; } = true;
+
+    /// <summary>Gets what the program is to the session. The default is <see cref="HostProgramKind.Title"/>.</summary>
+    public HostProgramKind Kind { get; init; } = HostProgramKind.Title;
 }

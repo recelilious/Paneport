@@ -77,9 +77,10 @@ judge() {
 
     output=$(LC_ALL=C awk -v mode="$mode" -v names="$names" -v limit=400 \
         -v symbols_list="${symbols#"$repo"/}" -v calls_list="${calls#"$repo"/}" '
-        # A fault in the line of the list that is read.
+        # A fault in the line of the list that is read. The awk of macOS takes a comparison in a list
+        # of printf only in parentheses.
         function fault(text) {
-            printf "check-unix-state: %s:%d: %s\n", part == "calls list" ? calls_list : symbols_list, FNR, text
+            printf "check-unix-state: %s:%d: %s\n", (part == "calls list") ? calls_list : symbols_list, FNR, text
             faults++
         }
 
@@ -393,10 +394,11 @@ call_row() {
 
 # The first part of the self-test compiles small libraries, so that the check reads what the
 # compiler and nm make of a variable and of a call. Object files stand for the libraries: nm prints
-# both alike, but for the compiler's own labels, ltmp0 and so on, which the linker drops. The
-# source includes nothing, so that no SDK is needed.
+# both alike, but for the compiler's own labels, ltmp0 and so on, which the linker drops, and for
+# a variable without a value, which Apple's compiler leaves to the linker to place unless it gets
+# -fno-common. The source includes nothing, so that no SDK is needed.
 compile() {
-    "$clang" -target arm64-apple-ios26.0 -Wno-incompatible-sysroot -O2 -mno-global-merge -x c -c -o "$1" - \
+    "$clang" -target arm64-apple-ios26.0 -Wno-incompatible-sysroot -O2 -fno-common -mno-global-merge -x c -c -o "$1" - \
         || fail "self-test: $1 does not compile."
 }
 

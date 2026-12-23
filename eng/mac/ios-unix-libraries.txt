@@ -24,4 +24,5 @@ ws2_32          wine     dlls/ws2_32/ws2_32.so
 wineios         wine     dlls/wineios.drv/wineios.so
 winecoreaudio   wine     dlls/winecoreaudio.drv/winecoreaudio.so
 opengl32        wine     dlls/opengl32/opengl32.so
+crypt32         wine     dlls/crypt32/crypt32.so
 winemetal       dxmt     -

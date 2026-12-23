@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
+using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -63,10 +64,14 @@ internal sealed class DeviceGameSession : IGameSession
             {
                 HostSession.Start(new HostSessionOptions
                 {
+                    Architecture = config.Architecture == TitleArchitecture.X86 ? HostArchitecture.I686 : HostArchitecture.X8664,
                     PrefixFolder = prefixFolder,
                     RuntimeFolder = _runtimeFolder,
                     Environment = config.Environment,
                     ShaderCacheFolder = config.ShaderCacheFolder,
+                    InstallFolder = config.InstallFolder,
+                    BlockedPrograms = config.BlockedExecutables,
+                    HelperPrograms = config.HelperExecutables,
                 });
                 return true;
             });
@@ -80,13 +85,16 @@ internal sealed class DeviceGameSession : IGameSession
         }
     }
 
-    // pp_process_launch returns once the program finished its start, up to 120 s later.
+    // pp_process_launch returns once the program finished its start, up to 120 s later. ProgramRole has the
+    // values of HostProgramKind.
     public Task<ulong> LaunchAsync(GameSessionConfig config) => Task.Run(() => Call(() => HostSession.Launch(new HostProcessOptions
     {
         ProgramFolder = config.ProgramFolder,
         Program = config.Program,
         Arguments = config.Arguments,
+        WorkingFolder = config.WorkingFolder,
         CaptureOutput = config.CapturesOutput,
+        Kind = (HostProgramKind)(int)config.Role,
     })));
 
     public void Terminate(ulong process) => Call(() =>

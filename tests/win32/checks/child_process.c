@@ -187,12 +187,13 @@ static bool make_command(wchar_t *command, size_t size, const char *role, unsign
     return written > 0;
 }
 
-static bool start_process(struct pp_test_run *run, struct pp_child *child, const char *role,
-                          unsigned number, const char *option) {
+// Returns the error of CreateProcess, or ERROR_SUCCESS once the child has started.
+static DWORD start_process(struct pp_test_run *run, struct pp_child *child, const char *role,
+                           unsigned number, const char *option) {
     wchar_t command[PP_CHILD_COMMAND_MAX];
     if (!pp_test_check(run, make_command(command, PP_CHILD_COMMAND_MAX, role, number, option),
                        "the child's command line is made")) {
-        return false;
+        return ERROR_BAD_LENGTH;
     }
     STARTUPINFOW startup;
     memset(&startup, 0, sizeof startup);
@@ -202,24 +203,33 @@ static bool start_process(struct pp_test_run *run, struct pp_child *child, const
     if (CreateProcessW(NULL, command, NULL, NULL, FALSE, 0U, NULL, NULL, &startup, &information) ==
         FALSE) {
         const DWORD error = GetLastError();
-        (void)pp_test_check(run, false, "the child starts");
-        pp_test_line(run, "%s: CreateProcessW failed with %lu", run->program, error);
-        return false;
+        return error != ERROR_SUCCESS ? error : ERROR_GEN_FAILURE;
     }
     (void)CloseHandle(information.hThread);
     child->process = information.hProcess;
-    return true;
+    return ERROR_SUCCESS;
 }
 
 bool pp_child_start(struct pp_test_run *run, struct pp_child *child, const char *role,
                     unsigned number, const char *option) {
-    memset(child, 0, sizeof *child);
-    if (make_shared_objects(run, child, number) &&
-        start_process(run, child, role, number, option)) {
+    const DWORD error = pp_child_try_start(run, child, role, number, option);
+    if (pp_test_check(run, error == ERROR_SUCCESS, "the child starts")) {
         return true;
     }
-    pp_child_release(child);
+    pp_test_line(run, "%s: the start of the child failed with %lu", run->program, error);
     return false;
+}
+
+DWORD pp_child_try_start(struct pp_test_run *run, struct pp_child *child, const char *role,
+                         unsigned number, const char *option) {
+    memset(child, 0, sizeof *child);
+    const DWORD error = make_shared_objects(run, child, number)
+                            ? start_process(run, child, role, number, option)
+                            : ERROR_OUTOFMEMORY;
+    if (error != ERROR_SUCCESS) {
+        pp_child_release(child);
+    }
+    return error;
 }
 
 // Prints the call that the ended child says stopped it, if it says one.

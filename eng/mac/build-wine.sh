@@ -69,7 +69,7 @@ say "$(bison --version | head -n 1); $(flex --version)"
 # side's CROSSCFLAGS (C-0005 section 3). The header's SHA-256 is written here, so that the
 # runtime job's cache key, which covers this script, follows the header.
 bridge_header="$repo/src/native/include/paneport/wine_bridge.h"
-bridge_sha256=9925a12a6b348f48f8ba6f8091e96e0a32902aaa70714b38c983fa0b03188182
+bridge_sha256=02114ba84def706337a12fa55844b6bea3616e1dfa375765b73b61745106ac1a
 [ "$(shasum -a 256 "$bridge_header" | cut -d ' ' -f 1)" = "$bridge_sha256" ] \
     || fail "src/native/include/paneport/wine_bridge.h has changed: write its new SHA-256 into \
 bridge_sha256 in this script, so that the cache of the Wine build follows it."
@@ -98,7 +98,7 @@ in this script and in eng/mac/build-fex.sh, so that the caches of the fork build
 # changes Wine's cache key, and with the runner's image, whose pin the key holds, so a build that
 # comes from the cache has passed both.
 lock_check="$repo/eng/mac/check-unix-locks.sh"
-lock_check_sha256=24c9ec18644507a4e3924c2c240014f7dc56a9560a1d6baae80702b9581309ef
+lock_check_sha256=1e62bea8b7a672cdcd99e91302b1a240ef285b2a9482a265689889d0219be3b9
 [ "$(shasum -a 256 "$lock_check" | cut -d ' ' -f 1)" = "$lock_check_sha256" ] \
     || fail "eng/mac/check-unix-locks.sh has changed: write its new SHA-256 into lock_check_sha256 \
 in this script, so that the cache of the Wine build follows it."
@@ -108,7 +108,7 @@ in this script, so that the cache of the Wine build follows it."
 # The check of what the accessor of a process's record costs, which runs once the build is
 # configured, is a script of its own as well, with its SHA-256 here for the same reason.
 accessor_check="$repo/eng/mac/check-process-accessor.sh"
-accessor_check_sha256=b6bcdd621757c97090adbbc1d3a7d14587530e320ef79af49f0fc68f30f46a65
+accessor_check_sha256=c6e39a1a4fb37c104fa23fc2ca34799fe9ee56bba08e339478f8154c193c3101
 [ "$(shasum -a 256 "$accessor_check" | cut -d ' ' -f 1)" = "$accessor_check_sha256" ] \
     || fail "eng/mac/check-process-accessor.sh has changed: write its new SHA-256 into \
 accessor_check_sha256 in this script, so that the cache of the Wine build follows it."
@@ -156,11 +156,12 @@ fi
 configured=$(date +%s)
 say "configured in $((configured - started)) s"
 
-# S8.1.2: the inline accessor that finds the record of the calling thread's process, which the hot
-# paths of every Unix library run, stays at its bound with the compiler and the flags of this build
-# (docs/design/pseudo-processes.md section 4.2).
-"$accessor_check" --self-test "$work" || fail "the check of the accessor misses a planted fault; see above."
-"$accessor_check" "$work" || fail "the accessor of a process's record costs too much; see above."
+# S8.1.2 and S8.1.4: the inline accessor that finds the record of the calling thread's process, which
+# the hot paths of every Unix library run, and the test of an ended thread at the returns to the
+# program stay at their bounds with the compiler and the flags of this build
+# (docs/design/pseudo-processes.md sections 4.2 and 10.1).
+"$accessor_check" --self-test "$work" || fail "the check of the hot paths misses a planted fault; see above."
+"$accessor_check" "$work" || fail "what the processes add to the hot paths is over its bound; see above."
 
 say "building with $jobs jobs"
 if ! make -j"$jobs" > make.log 2>&1; then

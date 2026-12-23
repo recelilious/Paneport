@@ -1,0 +1,1 @@
+{"program": "child_code.exe", "modes": ["single", "pool", "multi"], "children": {"started": 1, "ended": 1}, "timeout_seconds": 120, "exit_code": 0, "expected": "child_code.txt"}

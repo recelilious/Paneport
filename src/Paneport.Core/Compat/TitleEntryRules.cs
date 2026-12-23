@@ -81,14 +81,8 @@ internal static partial class TitleEntryRules
         }
 
         CheckMap(entry.Environment, "$.environment", CompatLists.EnvironmentKeys, "environment variable", problems);
-        var blocked = entry.HelperPolicy?.BlockedExecutables;
-        CheckList(blocked, "$.helperPolicy.blockedExecutables", problems, (program, path) =>
-        {
-            if (CheckText(program, path, problems) && !IsRelativePath(program))
-            {
-                problems.Add(Invalid(path, RelativePathRule));
-            }
-        });
+        CheckPrograms(entry.HelperPolicy?.BlockedExecutables, "$.helperPolicy.blockedExecutables", problems);
+        CheckPrograms(entry.HelperPolicy?.HelperExecutables, "$.helperPolicy.helperExecutables", problems);
         CheckNamed(entry.Prefix, CompatNames.Prefix, "$.prefix", problems);
         CheckLayoutName(entry.TouchLayout, "$.touchLayout", problems);
         CheckNamed(entry.Rating, CompatNames.Rating, "$.rating", problems);
@@ -110,6 +104,16 @@ internal static partial class TitleEntryRules
             CheckDeviceLayer(entry, problems);
         }
     }
+
+    // A list of programs of the title, by their paths relative to the install folder.
+    private static void CheckPrograms(IReadOnlyList<string>? programs, string listPath, List<CompatProblem> problems) =>
+        CheckList(programs, listPath, problems, (program, path) =>
+        {
+            if (CheckText(program, path, problems) && !IsRelativePath(program))
+            {
+                problems.Add(Invalid(path, RelativePathRule));
+            }
+        });
 
     // A path relative to the install folder, the same rule as the schema's $defs/relativePath.
     public static bool IsRelativePath(string? path)

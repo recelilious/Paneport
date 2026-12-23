@@ -18,8 +18,8 @@ public static class DockTexts
     /// <summary>A 32-bit title that uses the Steam API.</summary>
     public const string ThirtyBitSteam = "This is a 32-bit game that needs Steam. Paneport cannot run these yet.";
 
-    /// <summary>A 32-bit title without the Steam API, as for every other launch.</summary>
-    public const string ThirtyBit = "This is a 32-bit program, which Paneport does not run yet.";
+    /// <summary>A 32-bit title without the Steam API. Only a launch through Steam refuses it.</summary>
+    public const string ThirtyBit = "Paneport cannot start 32-bit games through Steam yet.";
 
     /// <summary>No sign-in is saved.</summary>
     public const string NotSignedIn = "Sign in to Steam to play this game.";

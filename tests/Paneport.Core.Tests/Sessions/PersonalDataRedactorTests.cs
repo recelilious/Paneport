@@ -36,6 +36,13 @@ public sealed class PersonalDataRedactorTests
 
     private readonly PersonalDataRedactor _redactor = new([KnownDeviceName]);
 
+    // What a tester reads from the export about a program's place (docs/design/wow64.md section 5).
+    [Theory]
+    [InlineData("main image: mapped at 0x140000000, wants 0x140000000, without relocations")]
+    [InlineData("main image: mapped at 0x7ff100400000, wants 0x7ff100400000, with relocations")]
+    [InlineData("wow64 window: base 0x7ff100000000 size 0x100000000")]
+    public void TheAddressesOfAProgramSurvive(string line) => Assert.Equal(line, _redactor.Redact(line));
+
     [Fact]
     public void NoPlantedValueSurvives()
     {

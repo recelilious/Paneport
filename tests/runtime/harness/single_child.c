@@ -2307,6 +2307,24 @@ static bool set_steam_token(run_t *run) {
 
 // A program case: the session starts, the program runs in it with its output captured, and the
 // session ends after the program's end, as it does after its one process.
+// Names the program of a case, with the host folder that the session maps as D: for it. The program
+// is on drive C: of the prefix, and folder stays empty; a case with program_folder names the host
+// folder that holds it instead, as the app does for a game. One with a working_folder names the
+// folder above, so that the program lies in a folder of D:.
+static void name_program(const run_t *run, char program[PATH_MAX], char folder[PATH_MAX]) {
+    const pp_case_t *test = run->test;
+    folder[0] = '\0';
+    if (test->working_folder != NULL) {
+        (void)snprintf(folder, PATH_MAX, "%s/drive_c", run->paths->prefix);
+        (void)snprintf(program, PATH_MAX, "paneport-tests/%s", test->program);
+    } else if (test->program_folder) {
+        (void)snprintf(folder, PATH_MAX, "%s/drive_c/paneport-tests", run->paths->prefix);
+        (void)snprintf(program, PATH_MAX, "%s", test->program);
+    } else {
+        (void)snprintf(program, PATH_MAX, "C:\\paneport-tests\\%s", test->program);
+    }
+}
+
 static void run_program(run_t *run) {
     const pp_case_t *test = run->test;
     for (size_t index = 0; index < test->argument_count; index++) {
@@ -2349,24 +2367,13 @@ static void run_program(run_t *run) {
         close_tier(run);
         return;
     }
-    // The program is on drive C: of the prefix; a case with program_folder names the host folder
-    // that holds it instead, which the session maps as D:, as it does for a game. One with a
-    // working_folder names the folder above, so that the program lies in a folder of D:.
     char program[PATH_MAX];
     char folder[PATH_MAX];
-    if (test->working_folder != NULL) {
-        (void)snprintf(folder, sizeof folder, "%s/drive_c", run->paths->prefix);
-        (void)snprintf(program, sizeof program, "paneport-tests/%s", test->program);
-    } else if (test->program_folder) {
-        (void)snprintf(folder, sizeof folder, "%s/drive_c/paneport-tests", run->paths->prefix);
-        (void)snprintf(program, sizeof program, "%s", test->program);
-    } else {
-        (void)snprintf(program, sizeof program, "C:\\paneport-tests\\%s", test->program);
-    }
+    name_program(run, program, folder);
     const pp_process_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_process_config_t),
         .capture_output = 1U,
-        .program_folder = test->program_folder ? folder : NULL,
+        .program_folder = folder[0] == '\0' ? NULL : folder,
         .program = program,
         .arguments = arguments,
         .working_folder = test->working_folder,

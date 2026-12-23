@@ -140,6 +140,7 @@ internal sealed class DeviceGameScreen : IGameScreen
     private readonly GameDisplay _display;
     private readonly Func<GameOverlayViewModel> _overlay;
     private readonly DeviceGameInput _input;
+    private readonly LandscapeHold _landscape;
     private GameGraphics _graphics = GameGraphics.Default;
     private RootViewController? _shownOn;
     private GameOverlayViewModel? _viewModel;
@@ -151,11 +152,14 @@ internal sealed class DeviceGameScreen : IGameScreen
         _display = new GameDisplay(root, log);
         _overlay = overlay;
         _input = input;
+        _landscape = new LandscapeHold(only => _root()?.SetLandscapeOnly(only), () => Pixels, TimeProvider.System, log);
     }
 
     public double RefreshRate => GameDisplay.RefreshRateOf(_root());
 
     public ScreenPixels Pixels => GameDisplay.PixelsOf(_root());
+
+    public Task HoldLandscapeAsync(CancellationToken cancellationToken) => _landscape.HoldAsync(cancellationToken);
 
     // The touch mode comes from the settings file, which is read before anything on screen changes. A
     // failure after that undoes what was done, so that Hide has nothing left to reverse.
@@ -188,7 +192,8 @@ internal sealed class DeviceGameScreen : IGameScreen
         _input.Start(root, mode);
     }
 
-    // The input ends first, so that nothing that is held stays held, and then the display.
+    // The input ends first, so that nothing that is held stays held, then the display, and then the hold in
+    // landscape. A launch that ends before the game showed calls it too.
     public void Hide()
     {
         _input.Stop();
@@ -202,6 +207,7 @@ internal sealed class DeviceGameScreen : IGameScreen
         _viewModel?.Dispose();
         _viewModel = null;
         _overlayView = null;
+        _landscape.Release();
     }
 
     // The overlay keeps its controls out of the safe area, which a rotation changes.

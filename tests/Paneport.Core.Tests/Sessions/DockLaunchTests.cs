@@ -134,6 +134,25 @@ public sealed class DockLaunchTests : IDisposable
         ClearedOnce();
     }
 
+    // The second wait for landscape comes after the token was handed over.
+    [Fact]
+    public async Task ACancellationWhileTheScreenTurnsBeforeTheGameShowsLeavesNothingBehind()
+    {
+        using var stop = new CancellationTokenSource();
+        _session.DuringHold = token => _dock.HostHasToken ? Task.Delay(Timeout.Infinite, token) : Task.CompletedTask;
+
+        var launch = _controller.LaunchAsync(TestEntries.SteamId, stop.Token);
+        Assert.False(launch.IsCompleted);
+        Assert.True(_dock.HostHasToken);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => launch);
+
+        Assert.Equal(GameLaunchPhase.Idle, _controller.Phase);
+        Assert.Equal(["Hide"], _session.Calls);
+        NothingStarted();
+        ClearedOnce();
+    }
+
     // Section 6: once a process of the title ran, its exit counts, and the program that was launched is
     // not the game.
     [Fact]
@@ -639,6 +658,7 @@ public sealed class DockLaunchTests : IDisposable
     private void NothingStarted()
     {
         Assert.DoesNotContain("Start", _session.Calls);
+        Assert.False(_session.HoldsLandscape);
         Assert.False(_controller.SessionUsed);
         Assert.True(_controller.CanLaunch);
     }

@@ -80,7 +80,7 @@ A folder can hold several programs, and the user can choose the wrong one at the
 | `Checking` | The files of a local title are classified again, the title is loaded, the refusal rule is applied, the configuration is made (section 4), and the memory launch check of M6.3 runs with `memoryEstimateMiB` and `jitPoolMiB` | `Refused`, `NeedsJit`, `Preparing`, `Failed` |
 | `Refused` | The page shows why | `Checking` |
 | `NeedsJit` | The JIT state is not `ready`; the page offers the JIT setup (section 3.2) | `Checking` |
-| `Preparing` | The title's prefix is made or brought up to date, and its shader cache folder made | `Starting`, `Failed` |
+| `Preparing` | The app turns to landscape (section 4.1), the title's prefix is made or brought up to date, and its shader cache folder made | `Starting`, `Failed` |
 | `Starting` | The game screen is shown and its layer attached, then `pp_session_start` | `Launching`, `NeedsJit`, `Ended`, `Failed` |
 | `Launching` | `pp_process_launch`, on a worker thread, since it returns up to 120 s later | `Running`, `Stopping` |
 | `Running` | The game runs | `Stopping` |
@@ -110,9 +110,24 @@ Before it asks for JIT, the controller sets the pool size to the title's `jitPoo
 
 **D9, decided by recelilious on 2026-12-04:** option (b) of the brief, a button that ends the app, after which the user opens it again. Asked how the app asks for the relaunch, recelilious answered, in Chinese, with that option: "b: the button ends the app".
 
-Once the session has ended, whether the game quit, exited or crashed, a prompt covers the whole shell. It shows how the session ended and one button, which ends the process with `Environment.Exit(0)`, because iOS has no call for it. What the app keeps is on disk by then: each log line and each tick of the session record is written as it comes. Behind the prompt no launch is offered: `CanLaunch` is false for the rest of the run.
+Once the session has ended, whether the game quit, exited or crashed, a prompt covers the whole shell. It shows how the session ended and one button, which ends the process with `Environment.Exit(0)`, because iOS has no call for it. What the app keeps is on disk by then: each log line and each tick of the session record is written as it comes, and the button first ends a record that still waits for last lines (section 8). Behind the prompt no launch is offered: `CanLaunch` is false for the rest of the run.
 
 **The crash notice.** When the previous launch left a crash record (C-0005 section 2), the host's record or the [managed exception record](managed-exception-record.md), the Library says so once. `crash-record.noticed` beside the records holds the SHA-256 of the announced records' bytes, so a later launch does not repeat it. The records stay on Diagnostics until the user dismisses them.
+
+**A session that was cut off.** When iOS ends the app for its memory, no crash record is left, and the next start would look as if nothing had happened. So the first look at the Library after a start reads the newest session record (`SessionRecordStore.TakeUnfinishedAsync`). If the record has no `end` line and its last `app` line says `active`, the page says once that the last game session stopped without an end, with the footprint and the limit of the last reading, and that the export holds more. It names no cause, because the record holds none. A new crash record's notice takes its place, since it says more. `unfinished.noticed` beside the session records holds the name of the record that was announced, or of one that a failed write stopped (below).
+
+An ordinary swipe leaves no notice:
+
+- A swipe closes the app from the app switcher, where the scene is inactive, so the last `app` line of such a record says `inactive` or `background`. iOS can also end an app in the background; that looks the same in the record, and the page stays silent.
+- The relaunch prompt shows before the record has its end: `CloseRecord` runs when the host's session-ended event arrives, which is background work of the UI thread, or after 2 seconds without one (section 8). An app that leaves in that time still writes its `app` line, and the prompt's button ends the record first.
+- A record of a version without `app` lines cannot tell a swipe from a kill, so it gives no notice.
+
+A failed write, for example on full storage, stops the record while the session goes on (section 8). Its last `app` line can then say `active` although the player quit normally. So the recorder writes the record's name to `unfinished.noticed` when the write fails, and tries again when the app leaves and when the session ends. Such a session never gives a notice, not even when iOS ends the app later, because the record cannot tell the two apart.
+
+Two cases are left in which the next start gives the notice although the player quit normally:
+
+- A write of the record failed, and none of the tries could write its name to `unfinished.noticed`.
+- The player closed the app while `pp_session_start` or `pp_session_stop` held the UI thread. The app cannot note then that it leaves.
 
 ### 3.4 The Dock path
 
@@ -150,6 +165,18 @@ The drive of the install folder is the answer to the brief's question on drive l
 
 The harness case `session_config` starts `console.exe` with the configuration of a fixture entry, through `program_folder`, and the program prints its arguments, its working directory `D:\` and the variables ([runtime-macos-harness.md](runtime-macos-harness.md) section 5.7). `SessionConfigCaseTests` holds the case and the entry together, and the two cases `session_working_folder` and `session_working_folder_below`, which name a working folder, with what the app passes.
 
+### 4.1 Landscape
+
+**A game is always landscape.** This is a default, decided under the delegation of 2026-12-22 and open to change. Before it, a launch with the phone upright gave the game a monitor of 1206 by 2622 pixels, and the picture of a game that never resizes its swapchain was stretched after a turn ([the record of L5](../evidence/2026-12-20-l5-one-triangle.md)).
+
+- **When.** `LandscapeHold` holds the app in landscape from the phase `Preparing` until the game screen is hidden, or until a launch that has not started a session ends. The checks come first, so a refused title, or one that needs JIT, leaves the page as the phone is held.
+- **How.** `RootViewController` supports the two landscape orientations only, tells UIKit so, and asks the window scene for landscape. Its set is otherwise that of Info.plist. The phone may still be turned from one landscape side to the other, which keeps the size.
+- **The wait.** iOS turns the screen in its own time. The launch waits until the game view is wider than high, for 2 seconds at most, and only then goes on. It does so twice: when `Preparing` starts, and at its end, right before the game screen is shown and the layer is attached with the size that the screen then has. The second wait asks iOS again. It is there because iOS may have refused the first time, such as while the scene was not active, and because a return to the app during a long preparation can show the screen upright for a moment, as the record of L5 saw before this change. It takes no time when the screen is in landscape. When the time of a wait is up, the launch goes on with the size that the screen has, and the log says so. A game can therefore still start upright when iOS does not turn the screen in either wait, or when the player leaves the app at the second one. The hold stays, and a turn that comes later resizes the display as any turn does. When iOS refuses, the log has its answer, and the wait goes on, because the changed set can turn the screen without the request.
+- **MetalFX.** The configuration is made during the checks, before the turn, so `metalSpatialUpscaleSize` gets the screen's pixels with the longer side across. That is the size after the turn. Should the screen stay upright, DXMT exchanges the two numbers ([graphics-dxmt.md](graphics-dxmt.md) section 5).
+- **Not held.** The programs of the test flavor's console keep every orientation, because steps of the device runs turn the phone on purpose.
+
+Apple's documentation says that the system chooses from the orientations that are both asked for and supported, and that a request can be denied. It does not say what a request does while the user's rotation lock is on, or whether the app turns back by itself when all orientations are allowed again (section 13). Both are device checks (section 12).
+
 ## 5. The in-game menu
 
 The overlay is a transparent Avalonia view over the game view ([game-view-and-overlay.md](game-view-and-overlay.md) section 2): a small menu button, the HUD, a status line while the game starts or stops, and the menu.
@@ -174,7 +201,7 @@ The overlay is a transparent Avalonia view over the game view ([game-view-and-ov
 **The HUD** shows, redrawn at most twice a second because an overlay that animates competes with the game for GPU time (avalonia_ui_layer.md section 3.1):
 
 - the median and 1% low frame rate of about the last five seconds;
-- those of the running or the last measurement;
+- those of the running or the last measurement, and how often leaving the app interrupted it (section 7);
 - the footprint and the memory limit, the Game Mode flag and the thermal state, from `MemoryWatch` of M6.3 ([memory.md](memory.md) section 7).
 
 ## 7. Frame rates
@@ -185,7 +212,11 @@ From the times between presents, over a set of *n* frame times sorted from short
 - **1% low:** 1 divided by the frame time at position ⌈0.99 *n*⌉, the 99th percentile of frame times.
 - **Mean of the slowest 1%:** the number of the slowest ⌈*n*/100⌉ frames divided by the sum of their times. The summary tool reports it beside the 1% low.
 
-`GameFrameRates` computes them in the app and `FrameRates` in `tools/Shared/SessionReport.cs`, because a tool includes only shared files; a test holds the two together. A measurement lasts ten minutes, or until the user stops it or the session ends. The recent rates cover the newest frames whose times add up to about five seconds; once no present has arrived for five seconds, there are none, rather than the rates from before the stall.
+`GameFrameRates` computes them in the app and `FrameRates` in `tools/Shared/SessionReport.cs`, because a tool includes only shared files; a test holds the two together. A measurement lasts ten minutes, or until the user stops it or the session ends.
+
+**Trips out of the app.** The game view's layer is detached while the scene is not active, so a call, Control Center or the background stops the presents. The time from the last present before such a trip to the first one after it is not the time of a frame: `SessionMonitor.NotePresence`, which hears the scene, forgets the last present at each change. A measurement stands still during a trip: neither the time nor a frame that still comes counts, so ten minutes are ten minutes in the app. The HUD and the summary tool say how often a trip interrupted the measurement, because the first frames after a return may be slower, and whether such a run counts for a gate is for the reader to decide.
+
+The recent rates cover the newest frames whose times add up to about five seconds; once no present has arrived for five seconds, there are none, rather than the rates from before the stall.
 
 ## 8. The session record and its export
 
@@ -197,6 +228,7 @@ From the times between presents, over a set of *n* frame times sorted from short
 | `frames` | `ms`: up to 600 times between presents, in milliseconds |
 | `memory` (every second) | `s`, `footprintMiB`, `peakFootprintMiB`, `availableMiB`, `limitMiB`, `thermal`, `pressure`, `gameMode` |
 | `measurement` | `s`, `state`: `start` or `end` |
+| `app` (first as the session begins, then at each change) | `s`, `state`: `active`, `inactive` (a call, Control Center, the app switcher) or `background`; at a return, `awaySeconds` |
 | `log` | `s`, `level`, `from`, `text`, `continuation`, `dropped` |
 | `end` | `s`, `reason`, `exitCode`, `logLinesLeftOut` |
 
@@ -209,7 +241,9 @@ From the times between presents, over a set of *n* frame times sorted from short
 
 `format` stays 1: the older members did not change, and a reader ignores a member that it does not know. An export of an older build has none of the new ones, which the summary tool shows as "unknown".
 
-`s` is the time since the session started, in seconds. A record keeps the first 4000 log lines, which say how the game started, and after that up to 1000 warnings and errors; `end` counts what was left out. A write that fails stops the record, and never the game.
+`s` is the time since the session started, in seconds, on a clock that can stand still while the phone sleeps. `awaySeconds` therefore follows the wall clock, and is never less than the time on the other one. The `app` line of a change is in the file at once, because iOS may suspend or end the app right after it. A record without such lines comes from an older version, and its frame times and its measurement can hold trips that nothing marks; the summary tool then shows the trips as "not recorded".
+
+A record keeps the first 4000 log lines, which say how the game started, and after that up to 1000 warnings and errors; `end` counts what was left out. A write that fails stops the record, and never the game; section 3.3 says what the next start makes of such a record.
 
 **The reason of a failure.** Wine and DXMT print why a program failed to the app's descriptor 2 alone, so a session captures it, in the app that ships too ([native-host.md](native-host.md) section 6). Its lines are `log` lines from `runtime` with the prefix `stderr: `, at the level of a warning. The host hands over at most the first 500 and the last 200 of a session, which together stay below the 1000 warnings that a full record still takes. The last ones come when the session ends, so their `s` is the end's. The start and the stop of a session hold the UI thread, so the lines that they bring reach the app only after the launch flow has ended: the record stays open until the host's session-ended event, which comes after the last line, or for 2 seconds after a start that the host refused before it began, which brings no such event. These lines go into the record and nowhere else: the app's own log file leaves them out, except in the device test flavor, whose Previous run page shows them.
 
@@ -227,7 +261,7 @@ L2's gate texts use the same redactor, line by line (`RedactReport`): the summar
 dotnet run tools/SessionMetrics.cs -- <export.jsonl> --rating playable --evidence docs/evidence/<name>.md
 ```
 
-It prints the metrics table of an evidence record, with the settings of the session and, for a Steam title, the scan and the download when the export holds them, a `reports` entry for the title file (C-0008 section 4), with placeholders where the app cannot know a value, and a summary of the log: the counts of warnings and errors, the first errors, and the **Direct3D device lines**. The frame rates of the table and the entry are those of the last measurement, or of the whole session when there was none, which the table says.
+It prints the metrics table of an evidence record, with the settings of the session and, for a Steam title, the scan and the download when the export holds them, a `reports` entry for the title file (C-0008 section 4), with placeholders where the app cannot know a value, and a summary of the log: the counts of warnings and errors, the first errors, and the **Direct3D device lines**. The frame rates of the table and the entry are those of the last measurement, or of the whole session when there was none, which the table says. The row "Frame times counted" also says when leaving the app interrupted the measurement, and the row "Trips out of the app" counts the trips of the whole session. The `reports` entry has no field for either, so read the table before you use its numbers.
 
 A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  ` or `err:   `, and names `D3D11`, `D3D10`, `D3D_FEATURE_LEVEL` or `DXGI`. On a phone it comes from the runtime with the prefix `stderr: ` (section 8), which the summary leaves out; a line of the program's own output or standard error counts too. The device runs of [L5](../evidence/2026-12-20-l5-one-triangle.md) showed what DXMT writes when a program makes its device: `info:  Maximum supported feature level: D3D_FEATURE_LEVEL_11_1` and `info:  Using feature level D3D_FEATURE_LEVEL_11_0`.
 
@@ -244,12 +278,15 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 | The Dock path: the order of its steps, each refusal, each way out, the drive, the messages, the offer of the packages | `DockLaunchTests` there, `tests/Paneport.Core.Tests/Dock/`, `SteamTitleDockTests` and `SteamTitleDockPageTests` |
 | The settings, the scan and the download in the record, its export and the table; an export without them | `SessionMonitorTests`, `GameSessionControllerTests`, `SteamFlowTests`, `GamePageTests` |
 | Frame rates, monitor, record, the last lines of a session that failed or stopped, export with planted personal values, summary tool | `tests/Paneport.Core.Tests/Display/` and `Sessions/` |
+| Trips out of the app: outside and inside a measurement, across its end, without a return; an old record | `SessionMonitorTests`, `GamePageTests` |
+| A session that was cut off: with an end, a trip, a cut line, no `app` line, no lines, an unreadable file or a failed write; said once; a crash record's notice in its place; the end that the prompt's button writes | `UnfinishedSessionTests`, `GamePageTests` |
 | Menu combination | `tests/Paneport.Core.Tests/Input/` |
 | Import page, declaration, change of the program, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |
 | The frame ring with concurrent writes and reads, and with a writer held up while the ring is lapped, under `asan-ubsan` and `tsan` | `tests/native/test_frames.c` |
 | Interop of `pp_frames_read` | `tests/Paneport.Interop.Tests/` |
 | A session configuration started as a game | `tests/runtime/cases/session_config.json` |
 | A program started in another folder than its own | `GameSessionConfigTests`, `CompatPrecedenceTests` and `GameImporterTests` for the entry; `tests/native/test_session.c`; the cases `session_working_folder` and `session_working_folder_below` |
+| Landscape: a screen that is turned already, turns in time or never, or is upright again after the preparation, a cancelled wait, the orientations given back after each way out, one size for MetalFX and the monitor | `LandscapeHoldTests`, `GameSessionControllerTests` and `DockLaunchTests` there |
 | The translator options, the cap and the render scale in the configuration, and the screen's graphics | `tests/Paneport.Core.Tests/Sessions/`: `GameSessionConfigTests`, `GameSessionControllerTests` |
 | The player's graphics settings | `tests/Paneport.Core.Tests/GameGraphicsViewModelTests.cs`, `tests/Paneport.UI.Tests/GamePageTests.cs` |
 | The pacing of the presents to a cap, on injected times and with two threads | `tests/native/test_frames.c` |
@@ -257,7 +294,7 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 
 ## 11. The iOS side
 
-`GameAdapters.cs` implements the host's session calls over `HostSession` with the bundle's `wine/` folder (a build without it says that no game can run), the game screen (overlay, system gestures, the game view's layer through `GameDisplay`, which attaches it with `pp_display_attach`, resizes it with the view and detaches it while the scene is not active, [display-driver.md](display-driver.md) section 4), the present times, the end of the app, the document picker, the background time of a copy, the share sheet and the free space. `ScreenAwake.cs` holds the app's one use of the idle timer's switch (section 2.2). The compatibility database reads `compat/titles` from the bundle, which the app head now bundles, and `Library/Application Support/Paneport/compat/` ([compat-db.md](compat-db.md) section 7). The desktop head has no game services: its Library keeps the sample titles.
+`GameAdapters.cs` implements the host's session calls over `HostSession` with the bundle's `wine/` folder (a build without it says that no game can run), the game screen (overlay, system gestures, the hold in landscape, the game view's layer through `GameDisplay`, which attaches it with `pp_display_attach`, resizes it with the view and detaches it while the scene is not active, [display-driver.md](display-driver.md) section 4), the present times, the end of the app, the document picker, the background time of a copy, the share sheet and the free space. `ScreenAwake.cs` holds the app's one use of the idle timer's switch (section 2.2). The compatibility database reads `compat/titles` from the bundle, which the app head now bundles, and `Library/Application Support/Paneport/compat/` ([compat-db.md](compat-db.md) section 7). The desktop head has no game services: its Library keeps the sample titles.
 
 ## 12. Open items
 
@@ -265,6 +302,8 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 - The capture of descriptor 2 in the app that ships (section 8), on a device: what a game that fails leaves in its export, and what Wine's `err` and `fixme` lines cost while a game runs.
 - MetalFX on a device: how the upscaled picture looks beside the layer's own stretch, and the GPU time that it costs.
 - The frame rate cap on a device: that the host's pacing and `DXMT_CONFIG` pace the presents of a game as they should, and whether the screen's `MaximumFramesPerSecond`, which the check divides, still names the rate that the display runs at in every power state, such as Low Power Mode. The display link asks for 80 to 120 Hz and takes what Low Power Mode, heat and accessibility settings leave it ([game-view-and-overlay.md](game-view-and-overlay.md) section 4), so a cap that divides the screen's best rate may not divide the rate that the link gets. The check reads the rate once, when the game starts.
+- Landscape on a device (section 4.1): that the game starts with a monitor of 2622 by 1206 pixels when the phone was upright at Play, also while the rotation lock is on; how the app turns back after the game or after a launch that failed; and whether a return from the background still comes through portrait first.
+- Trips out of the app on a device: that a call, Control Center and the background give the lines of section 8, that a swipe out of a running game gives no notice at the next start, and that a kill for memory gives one.
 - The render scale on a device: how the stretched picture looks, and what the scale saves in frame time and heat.
 - A copy on a device: that the screen stays on during it, also after a game that ran meanwhile has ended; how much time iOS gives it after the phone is locked; and whether iOS suspends the copy and lets it go on later. .NET takes an advisory lock on each file that it has open, and iOS ends apps that it suspends while they hold certain file locks, so the app may be ended instead. Then the next start must delete what the copy left.
 - Everything on the device.
@@ -273,5 +312,6 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 
 - [C-0004](../contracts/C-0004-architecture-and-layout.md), [C-0005](../contracts/C-0005-native-host-interface.md), [C-0006](../contracts/C-0006-jit-request-protocol.md), [C-0007](../contracts/C-0007-steam-integration.md), [C-0008](../contracts/C-0008-compatibility-database.md), [C-0009](../contracts/C-0009-build-signing-release.md), [C-0012](../contracts/C-0012-acceptance-process.md).
 - Apple's documentation of `UIDocumentPickerViewController`, `UIActivityViewController`, `UIViewController.preferredScreenEdgesDeferringSystemGestures` and `prefersHomeIndicatorAutoHidden`, as the author knows it; the pages were not re-read in this stage.
+- Apple's documentation of [`requestGeometryUpdate(_:errorHandler:)`](https://developer.apple.com/documentation/uikit/uiwindowscene/requestgeometryupdate(_:errorhandler:)), of its preference [`interfaceOrientations`](https://developer.apple.com/documentation/uikit/uiwindowscene/geometrypreferences/ios/interfaceorientations), of [`supportedInterfaceOrientations`](https://developer.apple.com/documentation/uikit/uiviewcontroller/supportedinterfaceorientations) and of [`setNeedsUpdateOfSupportedInterfaceOrientations()`](https://developer.apple.com/documentation/uikit/uiviewcontroller/setneedsupdateofsupportedinterfaceorientations()), read on 2026-12-23. None of these pages mentions the user's rotation lock.
 - Apple's documentation of [`beginBackgroundTask(withName:expirationHandler:)`](https://developer.apple.com/documentation/uikit/uiapplication/beginbackgroundtask(withname:expirationhandler:)), read on 2026-12-22: iOS calls the handler on the main thread, and ends an app that does not end its task there. Microsoft's documentation of the binding, [`UIApplication.BeginBackgroundTask`](https://learn.microsoft.com/en-us/dotnet/api/uikit.uiapplication.beginbackgroundtask), read on the same day.
 - [precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ5 and [avalonia_ui_layer.md](../research/avalonia_ui_layer.md) sections 3.1 and 4.

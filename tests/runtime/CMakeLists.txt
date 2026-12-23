@@ -114,6 +114,7 @@ if(PANEPORT_TESTS)
         loss_drops_the_releases loss_needs_a_full_queue
         smoke_is_well_formed smoke_follows_the_program smoke_matches_expected_output
         smoke_case_matches_script
+        window_is_well_formed window_follows_the_picture window_cases_match_script
         log_waits_for_lines log_names_a_wrong_line log_times_out_and_cancels
         log_wait_hands_time_to_idle log_keeps_what_it_can
         latency_summary)

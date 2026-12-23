@@ -69,7 +69,8 @@
 //                      center and of every one of the four corners. Each must be within 2 of that
 //                      per channel. The program then ends by itself, and the comparison of its
 //                      output ignores the lines that start with "info: "
-//   "drawable"         optional, with "image": the size in pixels of that last image, as an object
+//   "drawable"         optional, with "image", or with "input" as "window" for each of its
+//                      pictures: the size in pixels of that last image, as an object
 //                      of the integers width and height, from 1 to 16384. A case whose environment
 //                      makes DXMT upscale the frame to the screen's own pixels says here what must
 //                      reach the layer (S8.4.1). The harness also sets DXMT_LOG_PATH, as for
@@ -154,7 +155,10 @@
 //                      a program that makes no window, so the display driver must stay unloaded.
 //                      Neither goes with "resize", "image" or "audio". "smoke" plays the smoke
 //                      script of input_script.h into smoke.exe in the same way, with "display",
-//                      and goes with "image", "audio" and "memory" but not with "resize"
+//                      and goes with "image", "audio" and "memory" but not with "resize".
+//                      "window", with "display", plays touches into small_window.exe and compares
+//                      the picture in the layer after each; with "drawable" every picture has that
+//                      size, in the place of the sizes of the script
 //   "device_like"      optional, for a program, with "program_folder": true, "pool_mib" and
 //                      "runs" of 2 or more, and without "environment": "captured" or "dev_null"
 //                      makes every run start the program as the app on a device does, so far as the
@@ -310,6 +314,9 @@ typedef enum pp_case_input_t {
     // "smoke": the smoke script of input_script.h, slot 0 of the gamepad, into smoke.exe, which has
     // a window, an image, a tone and a memory report beside it.
     PP_CASE_INPUT_SMOKE,
+    // "window": the touches of input_script.h into small_window.exe, whose window covers a part of
+    // the monitor, with a check of the picture in the layer after each.
+    PP_CASE_INPUT_WINDOW,
 } pp_case_input_t;
 
 // How a program case copies the app's way of starting a program (docs/design/runtime-ios.md

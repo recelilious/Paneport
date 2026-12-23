@@ -67,6 +67,19 @@ typedef enum pp_input_step_kind_t {
     PP_INPUT_STEP_LOSS,
 } pp_input_step_kind_t;
 
+// The picture that the layer must show once a step's lines arrived (the case "window").
+typedef struct pp_input_picture_t {
+    // The size of the drawable, unless the case names one.
+    uint32_t width;
+    uint32_t height;
+    // One letter for each point of PP_LAYER_POINTS: 'i' for the color of the program's picture,
+    // 'b' for that of its border, 'k' for the black beside it.
+    const char *points;
+    uint8_t inside[3];
+    // Whether the program's box lies above the picture.
+    bool box;
+} pp_input_picture_t;
+
 // One step. The events end at the first one whose kind is 0, and the lines at the first NULL.
 // A line is the whole line as the program prints it, such as "input: pad 0 connected".
 typedef struct pp_input_step_t {
@@ -74,6 +87,8 @@ typedef struct pp_input_step_t {
     pp_input_step_kind_t kind;
     pp_input_event_t events[PP_INPUT_STEP_MAX_EVENTS];
     const char *lines[PP_INPUT_STEP_MAX_LINES];
+    // NULL when the step checks no picture.
+    const pp_input_picture_t *picture;
 } pp_input_step_t;
 
 // The steps of the sequence, in order.
@@ -84,6 +99,18 @@ const pp_input_step_t *pp_input_script_step(size_t index);
 // lines of the whole smoke script follow the ready line in tests/runtime/expected/smoke.txt.
 size_t pp_input_smoke_count(void);
 const pp_input_step_t *pp_input_smoke_step(size_t index);
+
+// The steps of the input "window", in order, for tests/win32/programs/small_window.c, whose window
+// covers only a part of the monitor. Most of them are touches, and each says what the layer shows.
+size_t pp_input_window_count(void);
+const pp_input_step_t *pp_input_window_step(size_t index);
+
+// The colors of the border and of the box of small_window.exe, and the box's place: left, top,
+// width and height as shares of the layer. The box is at 200, 60 with 240x200 in the client area of
+// 640x360, which starts at 40 of the 720 pixels that the drawable is wide.
+extern const uint8_t pp_input_window_border[3];
+extern const uint8_t pp_input_window_box[3];
+extern const double pp_input_window_box_place[4];
 
 // The start of every line that the case "smoke" collects in the log. The program prints other lines
 // before the ready line and after the last step, which the log leaves out.

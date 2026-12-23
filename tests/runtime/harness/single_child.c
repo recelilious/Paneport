@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <math.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -154,6 +155,10 @@
 // two readings, in nanoseconds: 20 ms.
 #define PP_CHILD_IMAGE_SECONDS 10
 #define PP_CHILD_IMAGE_STEP_NANOSECONDS 20000000L
+
+// How far the place of the box of small_window.exe may be from the wanted one, as a share of the
+// layer: about two pixels of a layer that is 1024 pixels wide.
+#define PP_CHILD_BOX_TOLERANCE 0.002
 
 // The step between two counts of the presents while they settle, in nanoseconds: 50 ms.
 #define PP_CHILD_SETTLE_NANOSECONDS 50000000L
@@ -1580,14 +1585,14 @@ static void end_capped_program(run_t *run, uint64_t process) {
 }
 
 // The first point of the last image whose color is not within 2 of the case's, as the name of the
-// point, or NULL when all five are. A case's image says one color for the center and one for the
+// point, or NULL when all are. A case's image says one color for the center and one for the
 // four corners.
 static const char *image_mismatch(const pp_layer_image_t *image, const pp_case_image_t *wanted,
                                   size_t *index, const unsigned **expected) {
-    static const char *const k_names[PP_LAYER_POINTS] = {
+    static const char *const k_names[PP_LAYER_IMAGE_POINTS] = {
         "center", "corner 1", "corner 2", "corner 3", "corner 4",
     };
-    for (size_t point = 0U; point < PP_LAYER_POINTS; point++) {
+    for (size_t point = 0U; point < PP_LAYER_IMAGE_POINTS; point++) {
         const unsigned *color = point == 0U ? wanted->center : wanted->corners;
         const pp_layer_color_t *read = &image->colors[point];
         if (abs((int)read->red - (int)color[0]) > 2 || abs((int)read->green - (int)color[1]) > 2 ||
@@ -1821,6 +1826,9 @@ static size_t script_count(const run_t *run) {
     if (run->test->input == PP_CASE_INPUT_SMOKE) {
         return pp_input_smoke_count();
     }
+    if (run->test->input == PP_CASE_INPUT_WINDOW) {
+        return pp_input_window_count();
+    }
     return pp_input_script_count();
 }
 
@@ -1828,7 +1836,115 @@ static const pp_input_step_t *script_step(const run_t *run, size_t index) {
     if (run->test->input == PP_CASE_INPUT_SMOKE) {
         return pp_input_smoke_step(index);
     }
+    if (run->test->input == PP_CASE_INPUT_WINDOW) {
+        return pp_input_window_step(index);
+    }
     return pp_input_script_step(index);
+}
+
+// The color that a letter of a step's picture means (pp_input_picture_t).
+static const uint8_t *picture_color(const pp_input_picture_t *picture, char letter) {
+    static const uint8_t k_black[3] = {0U, 0U, 0U};
+    if (letter == 'i') {
+        return picture->inside;
+    }
+    return letter == 'b' ? pp_input_window_border : k_black;
+}
+
+// Whether the last image is a step's picture, and otherwise what differs.
+static bool shows_picture(const pp_input_picture_t *picture, uint32_t width, uint32_t height,
+                          const pp_layer_image_t *image, char *message, size_t size) {
+    static const char *const k_names[PP_LAYER_POINTS] = {
+        "center",
+        "top left corner",
+        "top right corner",
+        "bottom left corner",
+        "bottom right corner",
+        "left edge",
+        "right edge",
+        "top edge",
+        "bottom edge",
+    };
+    if (image->count == 0U || image->width != width || image->height != height) {
+        (void)snprintf(message, size, "the image has %ux%u pixels, not %ux%u", image->width,
+                       image->height, width, height);
+        return false;
+    }
+    for (size_t point = 0U; point < PP_LAYER_POINTS; point++) {
+        const uint8_t *color = picture_color(picture, picture->points[point]);
+        const pp_layer_color_t *read = &image->colors[point];
+        if (!near(read->red, color[0]) || !near(read->green, color[1]) ||
+            !near(read->blue, color[2])) {
+            (void)snprintf(message, size, "the image's %s is %u %u %u, not %u %u %u",
+                           k_names[point], read->red, read->green, read->blue, color[0], color[1],
+                           color[2]);
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether the layer of the windows above the swapchain's is as the step wants it, and otherwise
+// what differs.
+static bool shows_box(bool wanted, const pp_layer_box_t *box, char *message, size_t size) {
+    if (box->shown != wanted) {
+        (void)snprintf(message, size, wanted ? "the box is not shown" : "the box is still shown");
+        return false;
+    }
+    if (!wanted) {
+        return true;
+    }
+    const double *place = pp_input_window_box_place;
+    if (fabs(box->left - place[0]) > PP_CHILD_BOX_TOLERANCE ||
+        fabs(box->top - place[1]) > PP_CHILD_BOX_TOLERANCE ||
+        fabs(box->width - place[2]) > PP_CHILD_BOX_TOLERANCE ||
+        fabs(box->height - place[3]) > PP_CHILD_BOX_TOLERANCE) {
+        (void)snprintf(message, size,
+                       "the box is at %.4f, %.4f with %.4f by %.4f of the layer, not at %.4f, "
+                       "%.4f with %.4f by %.4f",
+                       box->left, box->top, box->width, box->height, place[0], place[1], place[2],
+                       place[3]);
+        return false;
+    }
+    const uint8_t *color = pp_input_window_box;
+    if (!near(box->center.red, color[0]) || !near(box->center.green, color[1]) ||
+        !near(box->center.blue, color[2])) {
+        (void)snprintf(message, size, "the box is %u %u %u, not %u %u %u", box->center.red,
+                       box->center.green, box->center.blue, color[0], color[1], color[2]);
+        return false;
+    }
+    return true;
+}
+
+// Reads the layer until it shows the step's picture, for up to PP_CHILD_IMAGE_SECONDS, and fails
+// the run with what it shows instead.
+static void check_picture(run_t *run, pp_layer_host_t *layer, const pp_input_step_t *step) {
+    const pp_input_picture_t *picture = step->picture;
+    if (picture == NULL || layer == NULL) {
+        return;
+    }
+    const bool named = run->test->drawable_width != 0U;
+    const uint32_t width = named ? run->test->drawable_width : picture->width;
+    const uint32_t height = named ? run->test->drawable_height : picture->height;
+    struct timespec deadline;
+    (void)clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += PP_CHILD_IMAGE_SECONDS;
+    char message[PP_RESULT_TEXT_SIZE] = "";
+    for (;;) {
+        pp_layer_image_t image;
+        pp_layer_box_t box;
+        pp_layer_host_read(layer, &image);
+        pp_layer_host_read_box(layer, &box);
+        if (shows_picture(picture, width, height, &image, message, sizeof message) &&
+            shows_box(picture->box, &box, message, sizeof message)) {
+            return;
+        }
+        if (past(&deadline) || input_cancelled(run)) {
+            break;
+        }
+        run_main_loop(run, PP_CHILD_IMAGE_STEP_NANOSECONDS);
+    }
+    fail(run, "step \"%s\": %s", step->name, message);
 }
 
 // Submits a batch for pp_input_play_loss, whose context is the run. A status other than PP_OK fails
@@ -1871,8 +1987,8 @@ static bool submit_step(run_t *run, const pp_input_step_t *step) {
 // (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the case
 // and the script goes on from what the program has printed, so that one run names every wrong
 // step. The delay from each lockstep submit to the program's first line is summarized on the error
-// output and judges nothing.
-static void play_script(run_t *run) {
+// output and judges nothing. After the lines of a step with a picture, the layer must show it.
+static void play_script(run_t *run, pp_layer_host_t *layer) {
     const bool pads_only = run->test->input == PP_CASE_INPUT_PADS;
     const size_t step_count = script_count(run);
     pp_input_log_t *log = &run->child->input_log;
@@ -1910,6 +2026,7 @@ static void play_script(run_t *run) {
         } else {
             next += lines;
         }
+        check_picture(run, layer, step);
         if (step->kind == PP_INPUT_STEP_PAD || step->kind == PP_INPUT_STEP_DEVICE) {
             pp_input_latency_add(step->kind == PP_INPUT_STEP_PAD ? &pads : &devices,
                                  first > sent ? first - sent : 0U);
@@ -1934,8 +2051,8 @@ static void play_script(run_t *run) {
 
 // Plays the script and then ends the program by making its file, also after a step that could not
 // go on, so that a failed case does not wait for the program's own time to pass.
-static void play_input(run_t *run) {
-    play_script(run);
+static void play_input(run_t *run, pp_layer_host_t *layer) {
+    play_script(run, layer);
     make_mark(run, PP_INPUT_DONE_FILE);
 }
 
@@ -1945,7 +2062,7 @@ static void play_input(run_t *run) {
 // ends the program's loop, and the program then keeps its last frame for the image.
 static void accompany_program(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     if (run->test->input != PP_CASE_INPUT_NONE) {
-        play_input(run);
+        play_input(run, layer);
         if (run->test->input == PP_CASE_INPUT_SMOKE && run->test->has_image) {
             check_held_image(run, layer);
         }
@@ -2351,7 +2468,7 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
     if (test->input == PP_CASE_INPUT_SEQUENCE) {
         return true;
     }
-    return test->input == PP_CASE_INPUT_SMOKE;
+    return test->input == PP_CASE_INPUT_SMOKE || test->input == PP_CASE_INPUT_WINDOW;
 }
 
 // What a launch from a thread of its own works with.

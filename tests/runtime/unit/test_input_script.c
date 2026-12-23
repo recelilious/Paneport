@@ -619,6 +619,156 @@ static void smoke_case_matches_script(void) {
     pp_case_free(&test);
 }
 
+// The pixels of small_window.exe's client area that a place on the layer is, by the rule of
+// display-driver.md section 6: the window as large as fits in a drawable of the layer's shape,
+// which is twice as wide as high, centered, and the nearest pixel for a place beside it. The
+// drawable has at least the pixels of the window.
+static void client_pixel(int width, int height, const pp_input_event_t *event, int *x, int *y) {
+    double canvas_width = width;
+    double canvas_height = canvas_width / 2.0;
+    if (canvas_height < height) {
+        canvas_height = height;
+        canvas_width = canvas_height * 2.0;
+    }
+    const double left = (canvas_width - width) / 2.0;
+    const double top = (canvas_height - height) / 2.0;
+    double pixel_x = ((event->x / 65536.0) * canvas_width) - left;
+    double pixel_y = ((event->y / 65536.0) * canvas_height) - top;
+    pixel_x = pixel_x < 0.0 ? 0.0 : pixel_x;
+    pixel_y = pixel_y < 0.0 ? 0.0 : pixel_y;
+    *x = pixel_x > width - 1 ? width - 1 : (int)pixel_x;
+    *y = pixel_y > height - 1 ? height - 1 : (int)pixel_y;
+}
+
+static void window_is_well_formed(void) {
+    PP_CHECK(pp_input_window_count() >= 1U);
+    PP_CHECK(pp_input_window_step(pp_input_window_count()) == NULL);
+    for (size_t index = 0U; index < pp_input_window_count(); index++) {
+        const pp_input_step_t *step = pp_input_window_step(index);
+        PP_CHECK(step->name != NULL && step->name[0] != '\0');
+        PP_CHECK(step->kind == PP_INPUT_STEP_DEVICE);
+        PP_CHECK(pp_input_step_event_count(step) >= 2U);
+        PP_CHECK(pp_input_step_line_count(step) >= 1U);
+        for (size_t event = 0U; event < pp_input_step_event_count(step); event++) {
+            check_event(&step->events[event]);
+        }
+        for (size_t line = 0U; line < pp_input_step_line_count(step); line++) {
+            PP_CHECK(strncmp(step->lines[line], "input: ", 7U) == 0);
+            PP_CHECK(strlen(step->lines[line]) < PP_INPUT_LOG_LINE_SIZE);
+        }
+        PP_CHECK(step->picture != NULL);
+        if (step->picture == NULL) {
+            continue;
+        }
+        // A letter for each of the nine points of the harness's layer host.
+        PP_CHECK_EQUAL(strlen(step->picture->points), 9U);
+        PP_CHECK_EQUAL(strspn(step->picture->points, "ibk"), 9U);
+        PP_CHECK(step->picture->width == 2U * step->picture->height);
+    }
+}
+
+// Writes the line that small_window.exe prints for the left button at a pixel of its client area.
+static void touch_line(bool box, bool down, int x, int y, char *line, size_t size) {
+    const char *state = down ? "down" : "up";
+    if (box && x >= 200 && x < 440 && y >= 60 && y < 260) {
+        (void)snprintf(line, size, "input: box button left %s x=%d y=%d", state, x - 200, y - 60);
+    } else {
+        (void)snprintf(line, size, "input: button left %s x=%d y=%d", state, x, y);
+    }
+}
+
+// Compares the lines of a step's touches with those that the rule gives. A step that starts with a
+// mouse move has its place from the step before, and is left out.
+static void check_touches(const pp_input_step_t *step, int width, int height, bool box) {
+    size_t at = 0U;
+    int x = -1;
+    int y = -1;
+    for (size_t event = 0U; event < pp_input_step_event_count(step); event++) {
+        const pp_input_event_t *sent = &step->events[event];
+        if (sent->kind == PP_INPUT_MOUSE_POSITION) {
+            client_pixel(width, height, sent, &x, &y);
+        }
+        if (sent->kind != PP_INPUT_MOUSE_BUTTON || sent->code != PP_MOUSE_LEFT || x < 0) {
+            continue;
+        }
+        char want[160];
+        touch_line(box, sent->state != 0U, x, y, want, sizeof want);
+        PP_CHECK_TEXT(step->lines[at], want);
+        at++;
+    }
+}
+
+// The lines of the touches name the pixels that the rule gives.
+static void window_follows_the_picture(void) {
+    int width = 640;
+    int height = 360;
+    bool box = false;
+    for (size_t index = 0U; index < pp_input_window_count(); index++) {
+        const pp_input_step_t *step = pp_input_window_step(index);
+        const char *line = step->lines[0];
+        if (strcmp(line, "input: window 256x384") == 0) {
+            width = 256;
+            height = 384;
+        } else if (strcmp(line, "input: window 1024x512") == 0) {
+            width = 1024;
+            height = 512;
+        } else if (strcmp(line, "input: window 640x360") == 0) {
+            width = 640;
+            height = 360;
+        } else if (strcmp(line, "input: box shown") == 0) {
+            box = true;
+        } else if (strcmp(line, "input: box closed") == 0) {
+            box = false;
+        }
+        PP_CHECK(step->picture != NULL && step->picture->box == box);
+        check_touches(step, width, height, box);
+    }
+}
+
+// The cases of small_window.exe have the display that the script assumes, and the files of their
+// expected output hold the ready line, the script's lines and the result.
+static void window_cases_match_script(void) {
+    static const char *const k_cases[] = {"small_window", "small_window_upscaled",
+                                          "x86_small_window"};
+    for (size_t which = 0U; which < sizeof k_cases / sizeof k_cases[0]; which++) {
+        char path[1024];
+        (void)snprintf(path, sizeof path, "%s/tests/runtime/cases/%s.json", PP_REPOSITORY_ROOT,
+                       k_cases[which]);
+        pp_case_t test;
+        char error[256] = "";
+        PP_CHECK(pp_case_read(path, &test, error, sizeof error));
+        PP_CHECK(test.input == PP_CASE_INPUT_WINDOW);
+        PP_CHECK_EQUAL(test.display.width * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_WIDTH);
+        PP_CHECK_EQUAL(test.display.height * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_HEIGHT);
+        PP_CHECK_TEXT(test.expected, "small_window.txt");
+        pp_case_free(&test);
+    }
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/small_window.txt",
+                   PP_REPOSITORY_ROOT);
+    FILE *file = fopen(path, "r");
+    PP_CHECK(file != NULL);
+    if (file == NULL) {
+        return;
+    }
+    char line[512] = "";
+    char want[512];
+    PP_CHECK(fgets(line, sizeof line, file) != NULL);
+    PP_CHECK_TEXT(line, "= " PP_INPUT_READY_LINE "\n");
+    for (size_t index = 0U; index < pp_input_window_count(); index++) {
+        const pp_input_step_t *step = pp_input_window_step(index);
+        for (size_t at = 0U; at < pp_input_step_line_count(step); at++) {
+            (void)snprintf(want, sizeof want, "= %s\n", step->lines[at]);
+            PP_CHECK(fgets(line, sizeof line, file) != NULL);
+            PP_CHECK_TEXT(line, want);
+        }
+    }
+    PP_CHECK(fgets(line, sizeof line, file) != NULL);
+    PP_CHECK_TEXT(line, "= result: pass\n");
+    PP_CHECK(fgets(line, sizeof line, file) == NULL);
+    (void)fclose(file);
+}
+
 // --- The log ------------------------------------------------------------------------------
 
 typedef struct feeder_t {
@@ -820,6 +970,9 @@ int main(int argc, char **argv) {
         {"smoke_follows_the_program", smoke_follows_the_program},
         {"smoke_matches_expected_output", smoke_matches_expected_output},
         {"smoke_case_matches_script", smoke_case_matches_script},
+        {"window_is_well_formed", window_is_well_formed},
+        {"window_follows_the_picture", window_follows_the_picture},
+        {"window_cases_match_script", window_cases_match_script},
         {"log_waits_for_lines", log_waits_for_lines},
         {"log_names_a_wrong_line", log_names_a_wrong_line},
         {"log_times_out_and_cancels", log_times_out_and_cancels},

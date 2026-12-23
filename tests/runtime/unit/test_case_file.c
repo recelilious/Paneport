@@ -609,6 +609,36 @@ static void frame_rate_cap_follows_dxmt_config(void) {
     pp_case_free(&result);
 }
 
+// A display case whose program paints nothing: the harness waits for its end alone.
+static void ends_itself(void) {
+    pp_case_t result;
+    char error[256] = "";
+    static const char k_display[] = "\"display\": {\"width\": 874, \"height\": 402, \"scale\": 3, "
+                                    "\"refresh_rate\": 120}";
+    static const char k_tail[] = "\"timeout_seconds\": 60, \"exit_code\": 0, "
+                                 "\"expected\": \"a.txt\"}";
+    char text[512];
+    PP_CHECK(snprintf(text, sizeof text, "{\"program\": \"a.exe\", %s, \"ends_itself\": true, %s",
+                      k_display, k_tail) > 0);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.ends_itself);
+    pp_case_free(&result);
+    PP_CHECK(snprintf(text, sizeof text, "{\"program\": \"a.exe\", %s, %s", k_display, k_tail) > 0);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(!result.ends_itself);
+    pp_case_free(&result);
+    PP_CHECK(snprintf(text, sizeof text, "{\"program\": \"a.exe\", \"ends_itself\": true, %s",
+                      k_tail) > 0);
+    refused(text, "\"ends_itself\" needs \"display\"");
+    PP_CHECK(snprintf(text, sizeof text,
+                      "{\"program\": \"a.exe\", %s, \"ends_itself\": true, \"image\": "
+                      "{\"center\": [1, 2, 3], \"corners\": [1, 2, 3]}, %s",
+                      k_display, k_tail) > 0);
+    refused(text, "none of \"resize\", \"image\"");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"ends_itself\": true}",
+            "runs no program");
+}
+
 // The member of the session configuration case: the program starts as a game does.
 static void program_folder(void) {
     pp_case_t result;
@@ -1384,6 +1414,7 @@ int main(int argc, char **argv) {
         {"drawable_member", drawable_member},
         {"memory_members", memory_members},
         {"memory_members_refused", memory_members_refused},
+        {"ends_itself", ends_itself},
         {"program_folder", program_folder},
         {"case_sensitive_volume", case_sensitive_volume},
         {"present_count", present_count},

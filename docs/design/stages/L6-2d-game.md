@@ -1238,3 +1238,22 @@ Out:
   - **Found.** recelilious tried Gunbrella, the game that D6 names, on the iPhone for the first time, with the package of commit `7584c60`. JIT got ready and the Windows session started, but the program did not (`STATUS_INVALID_IMAGE_FORMAT`): it has one shared writable section of 24 bytes, 4 KiB behind the start of a host page, and Wine refuses to map that. None of its code ran. Every test program had sections of 16 KiB, so no test could show it.
   - **Changed.** The Wine fork gives the process a copy of such a section ([single-process-wine.md](../single-process-wine.md) section 5). `sections.exe`, `sections_large.exe` and `game_imports.exe` have sections of 4 KiB, shared sections off a host page, code beside written data, 24 MiB of code, and the 20 modules that this game imports.
   - **Verified.** The three programs pass natively on Windows, built with the pinned llvm-mingw; linked with sections of 16 KiB, `sections.exe` fails, as it should. Not yet verified: the cases on a Mac, and the game on the iPhone.
+- **2026-12-23 (UTC), branch `fix/l6-guard-pages` on [#258](https://github.com/recelilious/Paneport/pull/258), with the Wine fork's branch `paneport/L6-guard-pages` at `60b5d52`: guard pages of 4 KiB on host pages of 16 KiB.** No row of the status table changes.
+  - **Plan edit.** None.
+  - **Why.** Wine protects whole host pages. A guard page of 4 KiB takes the 12 KiB beside it along, and a program that reads data there got a guard page exception that Windows does not raise.
+  - **Who uses guard pages, from reading the lane's Wine and public sources.** Nothing in this table but the last row has a test of ours.
+
+    | Program | What happens | Verdict |
+    |---|---|---|
+    | `__chkstk`, so every large stack frame | Wine commits a thread's whole stack at its start. Its guard is one whole host page near the bottom, and `StackLimit` lies right above it | Right, no slower. An overflow is reported with 16 KiB left. A larger `SetThreadStackGuarantee` is accepted and not kept |
+    | `_resetstkoflw` of the C runtime | The restored guard of 4 KiB in the stack covers 16 KiB | Right. The next overflow is reported up to 12 KiB early |
+    | Fibers | Their stacks have a guard of 4 KiB | Right. An overflow is reported 8 KiB early |
+    | Boehm's collector in Unity | Unity's copy sets `MANUAL_VDB`: the program says itself what it wrote, and no page is protected. It asks `VirtualQuery` where the stack's guard is | Right |
+    | Boehm's collector elsewhere, and .NET's | `GetWriteWatch` reports all four pages when one of them was written | Right, with up to four times the pages to scan |
+    | .NET's stacks | It restores the guard as the C runtime does | Right |
+    | A guard page that a program sets beside its own data, for a stack or a buffer of its own | An access to the data raised the exception | **Wrong until this change** |
+  - **Done.** An access to a page without a guard raises nothing: Wine takes the guard away from the host page, and the access runs again. `vectored.exe` reads and writes data on both sides of a guard page, for both targets.
+  - **What it costs.** One fault for each guard page that has data beside it, and that guard: it no longer reports a later access. A program that finds the end of its own stack this way loses the report and not its data. A program that grows a buffer when its guard is hit does not grow it, and fails at the next host page. Keeping the guard would need a single step after each such access, which stops the other threads.
+  - **Left open.** A system call whose buffer lies beside such a guard page can still fail, when the program has not touched the buffer since. No access and read-only pages are weaker in the same way: they take the widest permission of their host page.
+  - **Verified.** `vectored.exe` passes on Windows for x86-64 and i686. The change of Wine has not been compiled or run yet, and nobody has reviewed it.
+  - **Taken along.** `60b5d52` also holds `iphlpapi`'s repair for adapters without a DNS server of the wanted family.

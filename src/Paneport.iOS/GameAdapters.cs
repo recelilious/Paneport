@@ -69,6 +69,8 @@ internal sealed class DeviceGameSession : IGameSession
                     RuntimeFolder = _runtimeFolder,
                     Environment = config.Environment,
                     ShaderCacheFolder = config.ShaderCacheFolder,
+                    InstallFolder = config.InstallFolder,
+                    BlockedPrograms = config.BlockedExecutables,
                 });
                 return true;
             });
@@ -82,7 +84,8 @@ internal sealed class DeviceGameSession : IGameSession
         }
     }
 
-    // pp_process_launch returns once the program finished its start, up to 120 s later.
+    // pp_process_launch returns once the program finished its start, up to 120 s later. ProgramRole has the
+    // values of HostProgramKind.
     public Task<ulong> LaunchAsync(GameSessionConfig config) => Task.Run(() => Call(() => HostSession.Launch(new HostProcessOptions
     {
         ProgramFolder = config.ProgramFolder,
@@ -90,6 +93,7 @@ internal sealed class DeviceGameSession : IGameSession
         Arguments = config.Arguments,
         WorkingFolder = config.WorkingFolder,
         CaptureOutput = config.CapturesOutput,
+        Kind = (HostProgramKind)(int)config.Role,
     })));
 
     public void Terminate(ulong process) => Call(() =>

@@ -409,6 +409,7 @@ public sealed partial class DockTry : ObservableObject
         {
             // Whatever Valve's library prints stays out of the app's log, as in a Dock session.
             CapturesOutput = false,
+            Role = ProgramRole.DockHost,
         };
     }
 

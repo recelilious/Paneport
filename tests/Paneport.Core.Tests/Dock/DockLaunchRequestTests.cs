@@ -4,6 +4,7 @@
 using System.Globalization;
 using Paneport.Core.Compat;
 using Paneport.Core.Dock;
+using Paneport.Core.Hosting;
 using Paneport.Core.Launch;
 using Paneport.Core.Sessions;
 using Paneport.Core.Tests.Compat;
@@ -49,6 +50,20 @@ public sealed class DockLaunchRequestTests : IDisposable
         Assert.Equal("dockhost.exe", config!.Program);
         Assert.DoesNotContain("-windowed", config.Arguments);
         Assert.False(config.CapturesOutput);
+    }
+
+    // Section 4.2: the game lies on the library drive under its folder's name, and D: is the Dock host's folder.
+    [Fact]
+    public void TheHelperPolicyLooksAtTheTitlesFolderOnTheLibraryDrive()
+    {
+        var config = Create(Title(entry => entry with
+        {
+            HelperPolicy = new HelperPolicy { BlockedExecutables = ["Reporter.exe"] },
+        })).Config!;
+
+        Assert.Equal(@"L:\steamapps\common\game", config.InstallFolder);
+        Assert.Equal(["Reporter.exe"], config.BlockedExecutables);
+        Assert.Equal(ProgramRole.DockHost, config.Role);
     }
 
     [Fact]

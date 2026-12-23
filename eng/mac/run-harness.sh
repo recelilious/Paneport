@@ -946,7 +946,7 @@ fi
 # d3d11_calls and d3d11_calls_d3d12_first (L8) ask for Direct3D 11 and 12 with the
 # Unix libraries of the phone (docs/design/graphics-dxmt.md section 4). small_window and
 # small_window_upscaled (L8) show a Direct3D 11 window that is smaller than the monitor
-# (docs/design/display-driver.md section 6). The x86_ cases below (M7.3, S7.0.4) are the same
+# (docs/design/display-driver.md section 8). The x86_ cases below (M7.3, S7.0.4) are the same
 # programs built for 32-bit x86, whose pointers those libraries convert.
 #
 # text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and

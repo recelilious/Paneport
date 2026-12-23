@@ -166,6 +166,11 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
         await _games.Controller.LaunchAsync(Title.Title.Id, cancellationToken);
         ShowLaunch();
+        if (!IsLaunchLive)
+        {
+            // The launch read the title's files again, and they may have changed since the page loaded.
+            await RefreshAsync(cancellationToken);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanChange))]
@@ -283,17 +288,23 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             return;
         }
 
+        string result;
         try
         {
             await _games.Importer.DeclareNoCegAsync(Title.Title.Id, declared, _program, cancellationToken);
-            Status = declared ? "Your declaration was saved." : "Your declaration was taken back.";
+            result = declared ? "Your declaration was saved." : "Your declaration was taken back.";
         }
         catch (ImportException exception)
         {
-            Status = exception.Message;
+            result = exception.Message;
         }
 
         await RefreshAsync(cancellationToken);
+        if (!IsRemoved)
+        {
+            // Last, because the refresh shows what an earlier launch said, which was before the declaration.
+            Status = result;
+        }
     }
 
     private bool CanChange() => !IsLaunchLive && !IsChangingProgram;
@@ -399,7 +410,8 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         }
         else if (ours && controller.Message.Length > 0)
         {
-            Status = controller.Message;
+            // The reasons of a refusal that the page lists already are not said twice.
+            Status = controller.Message == Refusal ? string.Empty : controller.Message;
         }
     }
 }

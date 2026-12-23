@@ -49,7 +49,7 @@ One operation runs at a time. The messages of file system exceptions can hold lo
 
 ### 2.1 The library
 
-`ImportedLibrary` lists one title for each local entry of the device layer: installed when its folder exists, `Direct` when the compatibility database says so, and marked as refused otherwise. The title's page makes the same reading each time it loads and after a declaration or a change of the program, because an import opens the page before the title is in the list. Steam titles come in M7.1.
+`ImportedLibrary` lists one title for each local entry of the device layer: installed when its folder exists, `Direct` when the compatibility database says so, and marked as refused otherwise. The title's page makes the same reading each time it loads, and after a declaration, a change of the program or a launch that did not start the game: an import opens the page before the title is in the list, and a launch reads the files again. Steam titles come in M7.1.
 
 ### 2.2 A copy on a phone that locks itself
 
@@ -238,7 +238,7 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 | Import: progress to 100%, cancel, free space, backup mark, removal, slugs, matching a bundled entry, refusals, the declaration | `tests/Paneport.Core.Tests/Library/` |
 | What an interrupted import leaves: the look deletes it before it measures the free space, the sweep at the start, the entry without files, a copy that runs | `GameImporterTests`, `AppStartTests` |
 | The hold of a copy: taken for a copy that ends, is cancelled or fails, never for a move; the screen beside a game's hold; background time used up, refused and asked for again | `GameImporterTests`, `CopyHoldTests` |
-| The launch path on the title's page after an import, the declaration and a change of the program | `TitleDetailsViewModelTests`, `GamePageTests` |
+| The launch path on the title's page after an import, the declaration, a change of the program and a refused launch | `TitleDetailsViewModelTests`, `GamePageTests` |
 | Changing the program: the new hash and classification, the lost declaration, the files that stay, a program outside the folder, one that is gone, a launch that is live or follows at once | `GameImporterTests`, `TitleDetailsViewModelTests`, `GamePageTests` |
 | Launch flow against a fake host and session; the configuration; the harness case | `tests/Paneport.Core.Tests/Sessions/` |
 | The Dock path: the order of its steps, each refusal, each way out, the drive, the messages, the offer of the packages | `DockLaunchTests` there, `tests/Paneport.Core.Tests/Dock/`, `SteamTitleDockTests` and `SteamTitleDockPageTests` |

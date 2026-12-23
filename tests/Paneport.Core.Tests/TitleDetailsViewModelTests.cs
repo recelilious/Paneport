@@ -287,6 +287,46 @@ public sealed class TitleDetailsViewModelTests
         Assert.Equal("Not installed", details.Title.InstallStateText);
     }
 
+    // Each launch reads the title's files again, so its refusal can be news to the page.
+    [Fact]
+    public async Task ALaunchThatFindsChangedFilesBringsThePageUpToDate()
+    {
+        using var fixture = new SteamGameFixture();
+        var (id, details) = await OpenAsync(fixture);
+        var marker = Path.Combine(fixture.Workspace.Importer.InstallFolderOf(id), "steam_api64.dll");
+        await File.WriteAllBytesAsync(marker, [0x4D, 0x5A], Token);
+
+        await details.LaunchCommand.ExecuteAsync(null);
+
+        Assert.Equal(GameLaunchPhase.Refused, fixture.Controller.Phase);
+        Assert.Equal("Cannot start", details.Title.LaunchPathText);
+        Assert.Equal((false, false), (details.CanLaunch, details.CanDeclare));
+
+        // The reasons are on the page once.
+        Assert.Equal((fixture.Controller.Message, string.Empty), (details.Refusal, details.Status));
+    }
+
+    // Another main program under the same name loses the declaration at the launch. The page offers it
+    // again at once, and does not repeat the old refusal after it.
+    [Fact]
+    public async Task ADeclarationAfterARefusedLaunchSaysWhatItDid()
+    {
+        using var fixture = new SteamGameFixture();
+        var (id, details) = await OpenAsync(fixture);
+        var program = Path.Combine(fixture.Workspace.Importer.InstallFolderOf(id), "game.exe");
+        await File.AppendAllTextAsync(program, "changed", Token);
+
+        await details.LaunchCommand.ExecuteAsync(null);
+        Assert.Equal(GameLaunchPhase.Refused, fixture.Controller.Phase);
+        Assert.Equal((true, false), (details.CanDeclare, details.IsDeclared));
+
+        await details.DeclareCommand.ExecuteAsync(null);
+
+        Assert.Equal(("Direct", string.Empty), (details.Title.LaunchPathText, details.Refusal));
+        Assert.Equal("Your declaration was saved.", details.Status);
+        Assert.True(details.CanLaunch);
+    }
+
     // The title has a second program beside its main one.
     private static async Task<(TitleId Id, TitleDetailsViewModel Details)> OpenAsync(SteamGameFixture fixture)
     {

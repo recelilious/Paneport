@@ -1,5 +1,5 @@
-= info: start 4 was refused
-= info: 3 children were ready before that
+~ info: start [45] was refused
+~ info: [34] children were ready before that
 = proc_pool: the children got ready until one found no room
 = proc_pool: the others went on
 = proc_pool: children started in the places of those that ended

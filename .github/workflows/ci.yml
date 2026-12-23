@@ -672,15 +672,16 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/pool
           fi
 
-      # S4.4.5: console and threads pass in pool mode with the small address map, in which the
+      # S4.4.5 and L6: three cases pass in pool mode with the small address map, in which the
       # harness's child leaves nothing free from 512 GiB up and tells the session that its
       # addresses end there, which leaves about as many free addresses as the map of an iOS app
       # that ends at 63 GiB. The Wine fork then reserves a bounded
       # window of addresses, not every free range (docs/design/runtime-ios.md section 6).
-      - name: Run console and threads with the small address map (eng/mac/run-harness.sh --mode pool --address-map small)
+      # compile_threads holds 80 idle threads, whose memory of FEX must fit into that window.
+      - name: Run console, threads and compile_threads with the small address map (eng/mac/run-harness.sh --mode pool --address-map small)
         id: small-map
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
-        run: eng/mac/run-harness.sh --mode pool --address-map small --no-build --template build/prefix-template console threads
+        run: eng/mac/run-harness.sh --mode pool --address-map small --no-build --template build/prefix-template console threads compile_threads
 
       - name: Keep the logs of the cases with the small address map
         if: ${{ always() && steps.small-map.outcome != 'skipped' }}

@@ -98,7 +98,7 @@ public sealed class TestProgramsTests : IDisposable
         var programs = TestPrograms.Read(_folder);
 
         Assert.Equal(
-            ["crypto.exe", "modules.exe unity", "modules.exe unreal", "modules.exe launcher", "modules.exe unix"],
+            ["crypto.exe", "modules.exe unity", "modules.exe unreal", "modules.exe gamemaker", "modules.exe launcher", "modules.exe unix"],
             programs.Programs.Select(program => program.Name));
     }
 

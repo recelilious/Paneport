@@ -1149,3 +1149,16 @@ Out:
   - **Left.**
     - Whether LSE stays on: the phone's figures, with it and without it. Step 20 gives only the first half, because the app has no way to switch a feature off.
     - 32-bit programs are told that they have VAES and no AVX, because FEX derives the one before it takes away the other. The fix, `5465f2e` on the FEX fork's branch `paneport/L6`, is not built yet and comes with the next pin of that fork.
+- **2026-12-23 (UTC), branch `feat/l6-big-program-start` on [#246](https://github.com/recelilious/Paneport/pull/246), with the FEX fork's branch `paneport/L6` at `49f4389` and the Wine fork's branch `paneport/L6-code-log` at `9252e6b` on `0a3096e`: a large program's start.** No row of the status table changes.
+  - **Plan edit.** None.
+  - **Found.** A study of what FEX does when a game of many megabytes of code starts for the first time showed three gaps.
+    - Each thread reserved 276 MiB of addresses for FEX. 256 MiB of that belong to a second lookup cache that is off, and nothing reads them. A window of 8 GiB is full after 29 threads and one of 24 GiB after 88.
+    - The counters of the code pool come only when a program ends, so the log of a game that crashed or was closed could not say whether FEX's code buffer had filled.
+    - No case ran a program of more than a few functions, so nothing measured the compiler or filled a code buffer of the usual size.
+  - **Done.**
+    - FEX (`49f4389`): the second lookup cache takes addresses only while it is on, and a reservation that Windows' call refuses ends the program with a line that says so. The same pin brings `5465f2e`: 32-bit programs are no longer told that they have VAES without AVX.
+    - Wine (`9252e6b`): a line in the host's log for each range of generated code ([runtime-ios.md](../runtime-ios.md) section 4.4). The harness fails a program case in pool mode when a range has no line.
+    - `compile.exe`, a program of 4096 functions that times how long FEX compiles it, with the cases `compile`, `compile_large`, `compile_threads` and `compile_l2` ([runtime-macos-harness.md](../runtime-macos-harness.md) section 5.7). `compile_threads` runs with the small address map too.
+    - The group `gamemaker` of `modules.exe` and its case: the modules that a game made with GameMaker imports, and those that it loads by name. `openal32.dll` is not among them, because it is no part of Windows or Wine; such a game brings it or does without.
+  - **Decided under the delegation of 2026-12-22.** 64 MiB is the limit of addresses for one thread in `compile_threads`: three times what a thread should take now, and a quarter of what the unused cache took. The program judges no time, because a runner's speed changes from run to run.
+  - **Left.** Whether the first code buffer should be 32 MiB, whether buffers of 64 MiB are worth their room in the pool, and whether FEX's code should be kept on disk between runs all wait for the figures of `compile.exe`, on the runner and then on the phone.

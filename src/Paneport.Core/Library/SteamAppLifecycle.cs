@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using Paneport.Core.Logging;
 using Paneport.Core.Steam;
 
@@ -20,6 +21,7 @@ public sealed class SteamAppLifecycle
     private readonly ISteamService _service;
     private readonly Action _foregroundReturned;
     private readonly ILog _log;
+    private readonly TaskCompletionSource<SignInResult?> _resumed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _foregroundSeen;
 
     /// <summary>Creates the lifecycle.</summary>
@@ -37,6 +39,12 @@ public sealed class SteamAppLifecycle
         _foregroundReturned = foregroundReturned;
         _log = log;
     }
+
+    /// <summary>
+    /// Gets how the resume of the saved sign-in at the start ended, with its time, once it has: null when it
+    /// failed with an exception. It does not complete before <see cref="StartAsync"/> runs, and never fails.
+    /// </summary>
+    public Task<SignInResult?> ResumedAtStart => _resumed.Task;
 
     /// <summary>
     /// Starts the library and logs on with the saved sign-in, in this order: the library hears first
@@ -61,14 +69,23 @@ public sealed class SteamAppLifecycle
                 }
             }
 
+            SignInResult? result = null;
             try
             {
-                _ = await _service.ResumeAsync(CancellationToken.None).ConfigureAwait(false);
+                result = await _service.ResumeAsync(CancellationToken.None).ConfigureAwait(false);
+                if (result.Outcome != SignInOutcome.NothingSaved)
+                {
+                    _log.Write(LogLevel.Information, LogSource, string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"The saved sign-in at the start ended with {result.Outcome} after {result.Total.TotalSeconds:0.0} s."));
+                }
             }
             catch (Exception exception)
             {
                 Failed("Resuming the saved sign-in", exception);
             }
+
+            _resumed.TrySetResult(result);
         });
     }
 

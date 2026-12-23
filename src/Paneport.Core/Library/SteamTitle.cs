@@ -31,6 +31,12 @@ public sealed record SteamTitle(uint AppId, string Name, string Type, InstallSta
     /// <summary>Gets why the title cannot be installed, in plain words, or null when it can.</summary>
     public string? InstallProblem { get; init; }
 
+    /// <summary>
+    /// Gets the times of the install or update that ended last in this run of the app, or null when none
+    /// did: nothing keeps them past the run.
+    /// </summary>
+    public DownloadTimes? LastDownload { get; init; }
+
     /// <summary>Gets the title's identity in the library.</summary>
     public TitleId Id => TitleId.Steam(AppId);
 }

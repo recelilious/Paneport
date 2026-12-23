@@ -95,7 +95,9 @@ public sealed partial class GameSessionController : ObservableObject
     private DockRun? _dockRun;
     private string? _sessionPrefixFolder;
     private ulong? _process;
-    private bool _screenShown;
+
+    // Whether the screen is held in landscape for a launch or shows its game, so that it has to be hidden.
+    private bool _screenHeld;
 
     // Whether the launch flow itself started a session, which it then has to stop. SessionUsed is also
     // true when something else of the app used the launch's one session.
@@ -289,6 +291,10 @@ public sealed partial class GameSessionController : ObservableObject
         {
             // Nothing happens here once the session was used.
             _launchSession.Release(SessionUser.Game);
+            if (!_startedSession)
+            {
+                HideScreen();
+            }
         }
     }
 
@@ -330,17 +336,20 @@ public sealed partial class GameSessionController : ObservableObject
         // Read once, so that the check of the cap and the warning that says why a cap was left out
         // look at the same rate.
         var refreshRate = _screen.RefreshRate;
-        var pixels = _screen.Pixels;
+
+        // A game is always landscape. The screen turns only after the checks, when the launch is prepared.
+        var pixels = _screen.Pixels.ToLandscape();
         CompatTitle title;
         GameSessionConfig? config;
         string? problem;
+        SteamLaunchPreparation? steam = null;
         DockPlan? dockPlan = null;
         if (id is { Source: TitleSource.Steam, SteamAppId: { } appId } && _steam is not null)
         {
             // A Steam title is classified unless this run scanned its installed content, and starts on
             // the Direct path (docs/design/steam-classification.md sections 8 and 9) or, where this head
             // has one, on the Dock path (docs/design/dock-host.md section 4.1).
-            var prepared = await _steam.PrepareAsync(appId, cancellationToken);
+            var prepared = steam = await _steam.PrepareAsync(appId, cancellationToken);
             title = prepared.Title;
             if (Dock is { } dock && prepared is { Decision.Verdict: SteamLaunchVerdict.Dock, Install: { } dockInstall })
             {
@@ -484,6 +493,8 @@ public sealed partial class GameSessionController : ObservableObject
         // A game needs the memory and the cores, as for the downloads of the library.
         Dock?.Download.Cancel(DockTexts.DownloadStoppedForGame);
         Set(GameLaunchPhase.Preparing, "Preparing the Windows files.");
+        _screenHeld = true;
+        await _screen.HoldLandscapeAsync(cancellationToken);
         var prefix = await _prefixes.InstallAsync(config.PrefixName, cancellationToken);
         if (!prefix.PrefixExists)
         {
@@ -500,6 +511,13 @@ public sealed partial class GameSessionController : ObservableObject
             config = config with { GameBuild = title.Device.Entry?.Id.ExeSha256 is [var build, ..] ? build : null };
         }
 
+        // What the session record says besides the settings in the configuration.
+        config = config with
+        {
+            ScanCost = steam?.ScanCost,
+            LastDownload = steam?.LastDownload,
+        };
+
         // The session's start publishes every drive letter that the prefix holds, so the drive of an
         // earlier Dock session goes before every session. One that cannot be removed would show another
         // title's files to this game, so no game starts with it.
@@ -515,7 +533,15 @@ public sealed partial class GameSessionController : ObservableObject
             return null;
         }
 
-        return (config, prefixFolder);
+        // The size of the screen becomes the game's monitor now. iOS may have refused the first turn, and a
+        // return to the app during the preparation can show the screen upright for a moment.
+        await _screen.HoldLandscapeAsync(cancellationToken);
+
+        // The touch mode of the record is read last, right before the game screen reads the same setting,
+        // because everything above, a Dock title's client and sign-off too, can take longer than a change
+        // of it.
+        var touchMode = (await _settings.LoadAsync(cancellationToken)).TouchMouseMode;
+        return (config with { TouchMode = touchMode }, prefixFolder);
     }
 
     // Steps 7 and 8 of docs/design/dock-host.md section 4.1: the client, Valve's cached state and the
@@ -664,7 +690,6 @@ public sealed partial class GameSessionController : ObservableObject
         Cleanup = default;
         _sessionPrefixFolder = prefixFolder;
         Set(GameLaunchPhase.Starting, "Starting the Windows session.");
-        _screenShown = true;
         await _screen.ShowAsync(config.Graphics);
         try
         {
@@ -905,9 +930,9 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void HideScreen()
     {
-        if (_screenShown)
+        if (_screenHeld)
         {
-            _screenShown = false;
+            _screenHeld = false;
             _screen.Hide();
         }
     }

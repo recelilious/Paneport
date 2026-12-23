@@ -96,8 +96,13 @@ rm -rf "$work" "$install" "$stage"
 mkdir -p "$work"
 cd "$work"
 
-# Only what macOS itself provides is used, so the build is the same on every Mac: the optional
-# libraries that would come from Homebrew or similar are left out, and Wine builds its bundled
+# FreeType, which dwrite.so and sfnt2fon link statically, with its symbols hidden, so that the
+# library that dwrite.so carries is nobody else's (docs/design/fonts.md).
+freetype="$build_dir/freetype"
+"$repo/eng/mac/build-freetype.sh" --platform macos || fail "FreeType could not be built."
+
+# Beside it only what macOS itself provides is used, so the build is the same on every Mac: the
+# optional libraries that would come from Homebrew or similar are left out, and Wine builds its bundled
 # copies of the libraries that its PE side needs. The tests of Wine are not built. The Unix
 # libraries keep room in their headers for longer install names, because the harness's case of
 # the app's layout renames them (eng/mac/package-wine-frameworks.sh).
@@ -110,9 +115,11 @@ say "configuring"
 if ! "$source/configure" --prefix=/usr --enable-archs=arm64ec,aarch64,i386 \
     --with-mingw=clang --disable-tests CFLAGS="-g -O2 $maps -I$repo/src/native/include" \
     CROSSCFLAGS="-g -O2 $maps" \
+    --with-freetype=static FREETYPE_CFLAGS="-I$freetype/include" \
+    FREETYPE_LIBS="-Wl,-load_hidden,$freetype/macos/libfreetype.a" \
     LDFLAGS="-Wl,-headerpad_max_install_names" \
     --without-alsa --without-capi --without-cups --without-dbus --without-ffmpeg \
-    --without-fontconfig --without-freetype --without-gettext --without-gettextpo \
+    --without-fontconfig --without-gettext --without-gettextpo \
     --without-gphoto --without-gnutls --without-gssapi --without-gstreamer --without-hwloc \
     --without-inotify --without-krb5 --without-netapi --without-opencl --without-oss \
     --without-pcap --without-pcsclite --without-pulse --without-sane --without-sdl \
@@ -160,6 +167,25 @@ for program in bin/wine lib/wine/aarch64-unix/wine; do
         || fail "the installed $program reports \"$version\", not wine-$wine_version."
     say "$program reports $version"
 done
+
+# The notices carry the copyright line of each font (C-0003 section 5), in a list of our own, since
+# the sources are not made of comments that tools/GenerateNotices.cs could take.
+for font in "$source"/fonts/*.sfd; do
+    notice=$(sed -n 's/^Copyright: //p' "$font" | head -n 1)
+    [ -n "$notice" ] && grep -F -q -x "  $notice" "$repo/eng/release/texts/Wine-fonts.txt" \
+        || fail "eng/release/texts/Wine-fonts.txt lacks the copyright line of $(basename "$font")."
+done
+# The fonts of Wine, which the app carries, and FreeType inside dwrite.so, which exports none of it.
+for font in tahoma.ttf tahomabd.ttf; do
+    [ -f "$install/share/wine/fonts/$font" ] || fail "the install has no share/wine/fonts/$font."
+done
+dwrite=$(nm -g "$install/lib/wine/aarch64-unix/dwrite.so") || fail "nm cannot read dwrite.so."
+if grep -q '_FT_' <<< "$dwrite"; then
+    fail "dwrite.so exports or imports FreeType's symbols instead of holding them."
+fi
+grep -q '^#define HAVE_STATIC_FREETYPE 1' "$work/include/config.h" \
+    || fail "the fork's configure did not take the static FreeType."
+say "dwrite.so holds FreeType, and the install has $(find "$install/share/wine/fonts" -type f | wc -l | tr -d ' ') fonts"
 
 # S4.3.2: single-process mode loads the wineserver as a library from Wine's bin folder, and
 # finds its entry points by name.

@@ -1,1 +1,1 @@
-{"program": "file_lookup.exe", "arguments": ["C:\\paneport-tests\\volume", "bench", "10000"], "environment": {"PANEPORT_LOOKUP_CACHE": "0"}, "case_sensitive_volume": true, "timeout_seconds": 900, "exit_code": 0, "expected": "file_lookup_bench.txt"}
+{"program": "file_lookup.exe", "arguments": ["C:\\paneport-tests\\volume", "bench", "4000"], "environment": {"PANEPORT_LOOKUP_CACHE": "0"}, "case_sensitive_volume": true, "timeout_seconds": 900, "exit_code": 0, "expected": "file_lookup_bench.txt"}

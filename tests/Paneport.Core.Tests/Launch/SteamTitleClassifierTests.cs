@@ -119,11 +119,13 @@ public sealed class SteamTitleClassifierTests : IDisposable
         var builder = Install("clean");
         await builder.SaveManifestAsync();
 
-        await Classifier(builder).ClassifyAsync(AppId, Token);
+        var scan = await Classifier(builder).ClassifyAsync(AppId, Token);
 
-        var line = Assert.Single(_log.Lines, line => line.Message.StartsWith("Classified a Steam title in ", StringComparison.Ordinal));
-        Assert.Contains(" files, ", line.Message, StringComparison.Ordinal);
-        Assert.Contains(" bytes read: ", line.Message, StringComparison.Ordinal);
+        // The session record takes the same numbers from the scan.
+        var cost = scan!.Cost!;
+        Assert.True(cost is { Files: > 0, BytesRead: > 0 });
+        Assert.Single(_log.Lines, line => line.Message.StartsWith(
+            $"Classified a Steam title in {cost.Milliseconds} ms, {cost.Files} files, {cost.BytesRead} bytes read: ", StringComparison.Ordinal));
         Assert.All(_log.Lines, each =>
         {
             Assert.DoesNotContain(builder.InstallFolder, each.Message, StringComparison.OrdinalIgnoreCase);
@@ -228,6 +230,7 @@ public sealed class SteamTitleClassifierTests : IDisposable
         var scan = await classifier.ClassifyAsync(AppId, Token);
 
         Assert.True(scan!.Failed);
+        Assert.Null(scan.Cost);
         Assert.False(File.Exists(DeviceFileOf()));
     }
 

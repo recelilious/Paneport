@@ -61,18 +61,25 @@ public sealed class ImportedLibrary : ILibraryService
                 continue;
             }
 
-            var installed = Directory.Exists(_importer.InstallFolderOf(id));
-            var direct = title.Effective.Launch == LaunchDecision.Direct;
-            titles.Add(new Title(
-                id,
-                string.IsNullOrWhiteSpace(title.Effective.Name) ? id.Slug! : title.Effective.Name,
-                installed ? InstallState.Installed : InstallState.NotInstalled,
-                direct ? LaunchPath.Direct : LaunchPath.Unclassified)
-            {
-                Refused = !direct,
-            });
+            titles.Add(TitleOf(title, id.Slug!, _importer));
         }
 
         return titles;
+    }
+
+    // An imported title as the library lists it and as its own page shows it.
+    internal static Title TitleOf(CompatTitle title, string nameWithoutOne, GameImporter importer)
+    {
+        var id = title.Effective.Id;
+        var installed = Directory.Exists(importer.InstallFolderOf(id));
+        var direct = title.Effective.Launch == LaunchDecision.Direct;
+        return new Title(
+            id,
+            string.IsNullOrWhiteSpace(title.Effective.Name) ? nameWithoutOne : title.Effective.Name,
+            installed ? InstallState.Installed : InstallState.NotInstalled,
+            direct ? LaunchPath.Direct : LaunchPath.Unclassified)
+        {
+            Refused = !direct,
+        };
     }
 }

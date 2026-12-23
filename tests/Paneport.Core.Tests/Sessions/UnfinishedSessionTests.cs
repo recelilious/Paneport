@@ -111,13 +111,82 @@ public sealed class UnfinishedSessionTests : IDisposable
     {
         Write("20261223T100000Z-local-orchard", Header, Active);
         var store = Store();
-        using var recorder = store.Create(new SessionHeader(
-            new DateTimeOffset(2026, 12, 23, 11, 0, 0, TimeSpan.Zero), "local-orchard", null, "0.1.0", "c", "Release", "iPhone18,1",
-            "26.1", "23B85", [], null, null, null, null, GameGraphics.Default, TouchMouseMode.Direct, null, null));
+        using var recorder = store.Create(SessionOfThisRun);
         recorder!.App(0, AppPresence.Active, null);
         recorder.Flush();
 
         Assert.Null(await store.TakeUnfinishedAsync(Token));
+    }
+
+    // The record stops at a write that fails, and what the session does later is missing in it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARecordThatAFailedWriteStoppedSaysNothing(bool ends)
+    {
+        using var file = new FailingFile(RecordPath);
+        using var recorder = Recorder(file);
+        file.Fails = true;
+        recorder.Measurement(1, started: true);
+        recorder.Flush();
+        file.Fails = false;
+        if (ends)
+        {
+            recorder.End(2, "The game was quit.", 0);
+        }
+
+        // Without the note the record would be one of a session that was cut off.
+        Assert.EndsWith("\"state\":\"active\"}\n", await File.ReadAllTextAsync(RecordPath, Token), StringComparison.Ordinal);
+        Assert.Null(await Store().TakeUnfinishedAsync(Token));
+        File.Delete(NoticedPath);
+        Assert.NotNull(await Store().TakeUnfinishedAsync(Token));
+    }
+
+    // Full storage can keep the note from being written as well, so it is tried again.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheNoteOnAStoppedRecordIsTriedAgain(bool ends)
+    {
+        using var file = new FailingFile(RecordPath);
+        using var recorder = Recorder(file);
+
+        // No file can be written where a folder stands.
+        Directory.CreateDirectory(NoticedPath);
+        file.Fails = true;
+        recorder.Measurement(1, started: true);
+        recorder.Flush();
+        Assert.Contains(_log.Lines, line => line.Message.StartsWith("Noting the unfinished session failed", StringComparison.Ordinal));
+
+        Directory.Delete(NoticedPath);
+        if (ends)
+        {
+            recorder.End(2, "The game was quit.", 0);
+        }
+        else
+        {
+            recorder.App(2, AppPresence.Inactive, null);
+        }
+
+        Assert.Equal(Path.GetFileName(RecordPath), await File.ReadAllTextAsync(NoticedPath, Token));
+        Assert.Null(await Store().TakeUnfinishedAsync(Token));
+    }
+
+    private static SessionHeader SessionOfThisRun { get; } = new(
+        new DateTimeOffset(2026, 12, 23, 11, 0, 0, TimeSpan.Zero), "local-orchard", null, "0.1.0", "c", "Release", "iPhone18,1",
+        "26.1", "23B85", [], null, null, null, null, GameGraphics.Default, TouchMouseMode.Direct, null, null);
+
+    private string RecordPath => _folder.FileOf("20261223T110000Z-local-orchard" + SessionRecordStore.Extension);
+
+    private string NoticedPath => _folder.FileOf(SessionRecordStore.NoticedFileName);
+
+    // A session that runs with the app in front.
+    private SessionRecorder Recorder(FailingFile file)
+    {
+        var recorder = new SessionRecorder(RecordPath, SessionOfThisRun, _log, file);
+        recorder.App(0, AppPresence.Active, null);
+        recorder.Flush();
+        return recorder;
     }
 
     private SessionRecordStore Store() => new(_folder.Path, _log);
@@ -127,5 +196,21 @@ public sealed class UnfinishedSessionTests : IDisposable
         var path = _folder.FileOf(name + SessionRecordStore.Extension);
         File.WriteAllText(path, string.Join('\n', lines));
         return path;
+    }
+
+    // A file on a storage that can be full.
+    private sealed class FailingFile(string path) : FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read)
+    {
+        public bool Fails { get; set; }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (Fails)
+            {
+                throw new IOException("The storage is full.");
+            }
+
+            base.Write(buffer);
+        }
     }
 }

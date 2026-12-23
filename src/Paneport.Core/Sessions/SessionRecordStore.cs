@@ -23,7 +23,10 @@ public sealed class SessionRecordStore
     /// <summary>The ending of a record's file name.</summary>
     public const string Extension = ".jsonl";
 
-    /// <summary>The file that keeps which record without an end the player was told of: the record's name.</summary>
+    /// <summary>
+    /// The file that keeps the name of the record without an end that no start has to tell of: the player
+    /// was told already, or the app was there when the record stopped.
+    /// </summary>
     public const string NoticedFileName = "unfinished.noticed";
 
     private const string ExportFolderName = "export";
@@ -144,17 +147,28 @@ public sealed class SessionRecordStore
         _lookedForUnfinished = true;
         if (unfinished is not null)
         {
-            try
-            {
-                await File.WriteAllTextAsync(NoticedPath, Path.GetFileName(latest), CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                _log.Write(LogLevel.Warning, LogSource, $"Noting the unfinished session failed with {exception.GetType().Name}.");
-            }
+            TryMarkNoticed(latest, _log);
         }
 
         return unfinished;
+    }
+
+    /// <summary>Notes that no later start has to tell of a record without an end.</summary>
+    /// <param name="record">The record's full path.</param>
+    /// <param name="log">The log, which says when that fails.</param>
+    /// <returns>Whether it is noted.</returns>
+    internal static bool TryMarkNoticed(string record, ILog log)
+    {
+        try
+        {
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(record)!, NoticedFileName), Path.GetFileName(record));
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            log.Write(LogLevel.Warning, LogSource, $"Noting the unfinished session failed with {exception.GetType().Name}.");
+            return false;
+        }
     }
 
     /// <summary>

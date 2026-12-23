@@ -114,7 +114,7 @@ Once the session has ended, whether the game quit, exited or crashed, a prompt c
 
 **The crash notice.** When the previous launch left a crash record (C-0005 section 2), the host's record or the [managed exception record](managed-exception-record.md), the Library says so once. `crash-record.noticed` beside the records holds the SHA-256 of the announced records' bytes, so a later launch does not repeat it. The records stay on Diagnostics until the user dismisses them.
 
-**A session that was cut off.** When iOS ends the app for its memory, no crash record is left, and the next start would look as if nothing had happened. So the first look at the Library after a start reads the newest session record (`SessionRecordStore.TakeUnfinishedAsync`). If the record has no `end` line and its last `app` line says `active`, the page says once that the last game session stopped without an end, with the footprint and the limit of the last reading, and that the export holds more. It names no cause, because the record holds none. A new crash record's notice takes its place, since it says more. `unfinished.noticed` beside the session records holds the name of the record that was announced.
+**A session that was cut off.** When iOS ends the app for its memory, no crash record is left, and the next start would look as if nothing had happened. So the first look at the Library after a start reads the newest session record (`SessionRecordStore.TakeUnfinishedAsync`). If the record has no `end` line and its last `app` line says `active`, the page says once that the last game session stopped without an end, with the footprint and the limit of the last reading, and that the export holds more. It names no cause, because the record holds none. A new crash record's notice takes its place, since it says more. `unfinished.noticed` beside the session records holds the name of the record that was announced, or of one that a failed write stopped (below).
 
 An ordinary swipe leaves no notice:
 
@@ -122,7 +122,12 @@ An ordinary swipe leaves no notice:
 - The relaunch prompt shows before the record has its end: `CloseRecord` runs when the host's session-ended event arrives, which is background work of the UI thread, or after 2 seconds without one (section 8). An app that leaves in that time still writes its `app` line, and the prompt's button ends the record first.
 - A record of a version without `app` lines cannot tell a swipe from a kill, so it gives no notice.
 
-One case is left. While `pp_session_start` or `pp_session_stop` holds the UI thread, the app cannot note that it leaves. A player who closes it then sees the notice at the next start.
+A failed write, for example on full storage, stops the record while the session goes on (section 8). Its last `app` line can then say `active` although the player quit normally. So the recorder writes the record's name to `unfinished.noticed` when the write fails, and tries again when the app leaves and when the session ends. Such a session never gives a notice, not even when iOS ends the app later, because the record cannot tell the two apart.
+
+Two cases are left in which the next start gives the notice although the player quit normally:
+
+- A write of the record failed, and none of the tries could write its name to `unfinished.noticed`.
+- The player closed the app while `pp_session_start` or `pp_session_stop` held the UI thread. The app cannot note then that it leaves.
 
 ### 3.4 The Dock path
 
@@ -226,7 +231,7 @@ The recent rates cover the newest frames whose times add up to about five second
 
 `s` is the time since the session started, in seconds, on a clock that can stand still while the phone sleeps. `awaySeconds` therefore follows the wall clock, and is never less than the time on the other one. The `app` line of a change is in the file at once, because iOS may suspend or end the app right after it. A record without such lines comes from an older version, and its frame times and its measurement can hold trips that nothing marks; the summary tool then shows the trips as "not recorded".
 
-A record keeps the first 4000 log lines, which say how the game started, and after that up to 1000 warnings and errors; `end` counts what was left out. A write that fails stops the record, and never the game.
+A record keeps the first 4000 log lines, which say how the game started, and after that up to 1000 warnings and errors; `end` counts what was left out. A write that fails stops the record, and never the game; section 3.3 says what the next start makes of such a record.
 
 **The reason of a failure.** Wine and DXMT print why a program failed to the app's descriptor 2 alone, so a session captures it, in the app that ships too ([native-host.md](native-host.md) section 6). Its lines are `log` lines from `runtime` with the prefix `stderr: `, at the level of a warning. The host hands over at most the first 500 and the last 200 of a session, which together stay below the 1000 warnings that a full record still takes. The last ones come when the session ends, so their `s` is the end's. The start and the stop of a session hold the UI thread, so the lines that they bring reach the app only after the launch flow has ended: the record stays open until the host's session-ended event, which comes after the last line, or for 2 seconds after a start that the host refused before it began, which brings no such event. These lines go into the record and nowhere else: the app's own log file leaves them out, except in the device test flavor, whose Previous run page shows them.
 
@@ -262,7 +267,7 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 | The settings, the scan and the download in the record, its export and the table; an export without them | `SessionMonitorTests`, `GameSessionControllerTests`, `SteamFlowTests`, `GamePageTests` |
 | Frame rates, monitor, record, the last lines of a session that failed or stopped, export with planted personal values, summary tool | `tests/Paneport.Core.Tests/Display/` and `Sessions/` |
 | Trips out of the app: outside and inside a measurement, across its end, without a return; an old record | `SessionMonitorTests`, `GamePageTests` |
-| A session that was cut off: with an end, a trip, a cut line, no `app` line, no lines or an unreadable file; said once; the end that the prompt's button writes | `UnfinishedSessionTests`, `GamePageTests` |
+| A session that was cut off: with an end, a trip, a cut line, no `app` line, no lines, an unreadable file or a failed write; said once; a crash record's notice in its place; the end that the prompt's button writes | `UnfinishedSessionTests`, `GamePageTests` |
 | Menu combination | `tests/Paneport.Core.Tests/Input/` |
 | Import page, declaration, change of the program, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |
 | The frame ring with concurrent writes and reads, and with a writer held up while the ring is lapped, under `asan-ubsan` and `tsan` | `tests/native/test_frames.c` |

@@ -331,6 +331,90 @@ public sealed class GameSessionControllerTests : IDisposable
             line.Level == LogLevel.Warning && line.Message.Contains("MetalFX", StringComparison.Ordinal)));
     }
 
+    // A game is always landscape: a launch with the phone upright turns the screen first, so MetalFX and the
+    // game's monitor get one size.
+    [Fact]
+    public async Task ALaunchWithThePhoneUprightGivesTheGameTheTurnedScreen()
+    {
+        var id = await PlayableAsync();
+        _session.Pixels = new ScreenPixels(1206, 2622);
+        _session.DuringHold = async cancellationToken =>
+        {
+            await Task.Delay(20, cancellationToken);
+            _session.Pixels = new ScreenPixels(2622, 1206);
+        };
+        await _workspace.Device.UpdateAsync(
+            id, entry => entry! with { Graphics = new GraphicsSettings { MetalFx = MetalFxMode.Spatial } }, Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Contains(
+            new KeyValuePair<string, string>("DXMT_CONFIG", "d3d11.metalSpatialUpscaleSize=2622x1206"), _session.Config!.Environment);
+        Assert.Equal(new ScreenPixels(2622, 1206), _session.ShownAt);
+        Assert.True(_session.HoldsLandscape);
+
+        _controller.Quit();
+        _dispatcher.RunPending();
+
+        Assert.False(_session.HoldsLandscape);
+        Assert.Equal(1, _session.LandscapeHolds);
+    }
+
+    // A launch that ends at a refusal or at the JIT setup leaves the page as the phone is held.
+    [Fact]
+    public async Task ALaunchThatIsNotReadyDoesNotTurnTheScreen()
+    {
+        var id = await PlayableAsync();
+        _host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+        await _controller.LaunchAsync(id, Token);
+        Assert.Equal(GameLaunchPhase.NeedsJit, _controller.Phase);
+
+        await _controller.LaunchAsync(await _workspace.ImportAsync("Marked", "steam-api-file"), Token);
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+
+        Assert.Equal(0, _session.LandscapeHolds);
+        Assert.Empty(_session.Calls);
+    }
+
+    [Fact]
+    public async Task ALaunchCancelledWhileTheScreenTurnsGivesTheOrientationsBack()
+    {
+        var id = await PlayableAsync();
+        using var cancellation = new CancellationTokenSource();
+        _session.DuringHold = async cancellationToken =>
+        {
+            await cancellation.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _controller.LaunchAsync(id, cancellation.Token));
+
+        Assert.Equal(GameLaunchPhase.Idle, _controller.Phase);
+        Assert.Equal(1, _session.LandscapeHolds);
+        Assert.False(_session.HoldsLandscape);
+        Assert.Equal(["Hide"], _session.Calls);
+        Assert.True(_controller.CanLaunch);
+    }
+
+    // The host refuses the start, or the screen cannot be shown: no session ran, and the page is back.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALaunchThatFailsAfterTheTurnGivesTheOrientationsBack(bool hostRefuses)
+    {
+        var id = await PlayableAsync();
+        _session.StartFailure = hostRefuses ? "InvalidArgument" : null;
+        _session.ShowFailure = hostRefuses ? null : new InvalidOperationException("planted");
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
+        Assert.Equal(1, _session.LandscapeHolds);
+        Assert.False(_session.HoldsLandscape);
+        Assert.Single(_session.Calls, "Hide");
+    }
+
     [Fact]
     public async Task ATitleWithNoCapGetsNoCapWarning()
     {
@@ -596,7 +680,8 @@ public sealed class GameSessionControllerTests : IDisposable
         await _controller.LaunchAsync(id, Token);
 
         Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
-        Assert.Empty(_session.Calls);
+        Assert.Equal(["Hide"], _session.Calls);
+        Assert.False(_session.HoldsLandscape);
     }
 
     // M7.2: the Steam branch of the launch flow.

@@ -27,6 +27,7 @@ internal sealed class RootViewController : UIViewController
     private RenderLoop? _renderLoop;
     private bool _shellViewFailed;
     private bool _gameShown;
+    private bool _landscapeOnly;
     private IDisposable? _gameAwake;
     private bool _pointerLockWanted;
     private NSObject? _pointerLockObserver;
@@ -150,6 +151,11 @@ internal sealed class RootViewController : UIViewController
     // The shell fills the screen, as a game's view does.
     public override bool PrefersStatusBarHidden() => true;
 
+    // Info.plist's orientations, and landscape only while a game is prepared and shows (SetLandscapeOnly).
+    // The views are subviews of this controller's view, so UIKit asks no controller of Avalonia's.
+    public override UIInterfaceOrientationMask GetSupportedInterfaceOrientations() =>
+        _landscapeOnly ? UIInterfaceOrientationMask.Landscape : UIInterfaceOrientationMask.AllButUpsideDown;
+
     // While a game shows, a first swipe from an edge goes to the game rather than to the system, the
     // home indicator hides, and the screen does not turn itself off (docs/design/session-flow.md
     // section 5).
@@ -172,6 +178,25 @@ internal sealed class RootViewController : UIViewController
 
         _pointerLockWanted = wanted;
         SetNeedsUpdateOfPrefersPointerLocked();
+    }
+
+    // Allows landscape only and asks iOS to turn the scene, or allows the orientations of Info.plist again
+    // (docs/design/session-flow.md section 4.1). iOS chooses from the orientations that are both asked for
+    // and supported, so it hears of the supported ones first. It may refuse, and says so in the handler.
+    public void SetLandscapeOnly(bool wanted)
+    {
+        if (wanted == _landscapeOnly)
+        {
+            return;
+        }
+
+        _landscapeOnly = wanted;
+        SetNeedsUpdateOfSupportedInterfaceOrientations();
+        if (wanted && View?.Window?.WindowScene is { } scene)
+        {
+            using var landscape = new UIWindowSceneGeometryPreferencesIOS(UIInterfaceOrientationMask.Landscape);
+            scene.RequestGeometryUpdate(landscape, OnLandscapeRefused);
+        }
     }
 
     public void SetGameShown(bool shown)
@@ -240,6 +265,9 @@ internal sealed class RootViewController : UIViewController
 
         _composition.Lifecycle.Activated -= OnSceneActivated;
     }
+
+    private void OnLandscapeRefused(NSError error) => _composition.Log.Write(
+        LogLevel.Warning, nameof(RootViewController), $"iOS refused to turn to landscape ({error.Domain} {error.Code}).");
 
     private void OnPointerLockChanged(NSNotification notification) => AskForPointerLock();
 

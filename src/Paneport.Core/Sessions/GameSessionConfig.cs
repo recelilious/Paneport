@@ -296,6 +296,12 @@ public readonly record struct ScreenPixels(int Width, int Height)
     /// <summary>Gets whether the size is one that a picture can be made for.</summary>
     public bool IsKnown => Width is >= 1 and <= Largest && Height is >= 1 and <= Largest;
 
+    /// <summary>Gets whether the size is wider than high.</summary>
+    public bool IsLandscape => Width > Height;
+
+    /// <summary>Gets the size of the same screen in landscape, the longer side across.</summary>
+    public ScreenPixels Landscape => Height > Width ? new(Height, Width) : this;
+
     /// <summary>
     /// Makes the size from points and the screen's scale, rounded as the host rounds the size of the
     /// monitor (docs/design/display-driver.md section 3), so that at full render scale the two are equal

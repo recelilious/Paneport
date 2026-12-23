@@ -95,7 +95,9 @@ public sealed partial class GameSessionController : ObservableObject
     private DockRun? _dockRun;
     private string? _sessionPrefixFolder;
     private ulong? _process;
-    private bool _screenShown;
+
+    // Whether the screen is held in landscape for a launch or shows its game, so that it has to be hidden.
+    private bool _screenHeld;
 
     // Whether the launch flow itself started a session, which it then has to stop. SessionUsed is also
     // true when something else of the app used the launch's one session.
@@ -289,6 +291,10 @@ public sealed partial class GameSessionController : ObservableObject
         {
             // Nothing happens here once the session was used.
             _launchSession.Release(SessionUser.Game);
+            if (!_startedSession)
+            {
+                HideScreen();
+            }
         }
     }
 
@@ -330,7 +336,9 @@ public sealed partial class GameSessionController : ObservableObject
         // Read once, so that the check of the cap and the warning that says why a cap was left out
         // look at the same rate.
         var refreshRate = _screen.RefreshRate;
-        var pixels = _screen.Pixels;
+
+        // A game is always landscape. The screen turns only after the checks, when the launch is prepared.
+        var pixels = _screen.Pixels.Landscape;
         CompatTitle title;
         GameSessionConfig? config;
         string? problem;
@@ -485,6 +493,8 @@ public sealed partial class GameSessionController : ObservableObject
         // A game needs the memory and the cores, as for the downloads of the library.
         Dock?.Download.Cancel(DockTexts.DownloadStoppedForGame);
         Set(GameLaunchPhase.Preparing, "Preparing the Windows files.");
+        _screenHeld = true;
+        await _screen.HoldLandscapeAsync(cancellationToken);
         var prefix = await _prefixes.InstallAsync(config.PrefixName, cancellationToken);
         if (!prefix.PrefixExists)
         {
@@ -676,7 +686,6 @@ public sealed partial class GameSessionController : ObservableObject
         Cleanup = default;
         _sessionPrefixFolder = prefixFolder;
         Set(GameLaunchPhase.Starting, "Starting the Windows session.");
-        _screenShown = true;
         await _screen.ShowAsync(config.Graphics);
         try
         {
@@ -917,9 +926,9 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void HideScreen()
     {
-        if (_screenShown)
+        if (_screenHeld)
         {
-            _screenShown = false;
+            _screenHeld = false;
             _screen.Hide();
         }
     }

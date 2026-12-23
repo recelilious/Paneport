@@ -43,6 +43,9 @@ internal sealed class ConsoleScreen : IGameScreen
 
     public ScreenPixels Pixels => GameDisplay.PixelsOf(_root());
 
+    // The console's programs keep every orientation: the steps of the device runs turn the phone on purpose.
+    public Task HoldLandscapeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
     // The touch mode is read before anything on screen changes. A failure after that undoes what was done,
     // because the console hides only a screen that was shown.
     public async Task ShowAsync(GameGraphics graphics)

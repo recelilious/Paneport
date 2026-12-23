@@ -639,6 +639,7 @@ public sealed class DockLaunchTests : IDisposable
     private void NothingStarted()
     {
         Assert.DoesNotContain("Start", _session.Calls);
+        Assert.False(_session.HoldsLandscape);
         Assert.False(_controller.SessionUsed);
         Assert.True(_controller.CanLaunch);
     }

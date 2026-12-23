@@ -39,7 +39,8 @@ SPDX-License-Identifier: MIT
   test can run. The session configuration test reads the runtime harness's case, its expected
   output and its title fixture. The performance case test reads the cases of the checksum benchmark
   and of the triangle, which are the ones that set translator options, a render scale or a cap, and
-  the triangle's expected output.
+  the triangle's expected output. The Dock tests read the cases and outputs of dockhost.exe, its
+  design, the interface record and the table of the second round.
   -->
   <ItemGroup>
     <None Include="..\runtime\fixtures\local-session-config.json" Link="Repository\tests\runtime\fixtures\local-session-config.json" CopyToOutputDirectory="PreserveNewest" />
@@ -54,6 +55,8 @@ SPDX-License-Identifier: MIT
     <None Include="..\..\compat\schema\title.schema.json" Link="Repository\compat\schema\title.schema.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\compat\titles\*.json;..\..\compat\titles\README.md" LinkBase="Repository\compat\titles" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\docs\design\compat-db.md" Link="Repository\docs\design\compat-db.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\docs\design\dock-interfaces.md" Link="Repository\docs\design\dock-interfaces.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\guest\dockhost\round_entries.h" Link="Repository\src\guest\dockhost\round_entries.h" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\docs\design\dock-host.md" Link="Repository\docs\design\dock-host.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\docs\contracts\C-0004-architecture-and-layout.md" Link="Repository\docs\contracts\C-0004-architecture-and-layout.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\compat\ios-builds.json" Link="Repository\compat\ios-builds.json" CopyToOutputDirectory="PreserveNewest" />

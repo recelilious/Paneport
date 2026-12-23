@@ -215,6 +215,8 @@ L5 runs `d3d11_clear` and `d3d11_triangle` from the same tree in both modes, S6.
 
 **TLS (L8).** The cases `tls` and `tls_host_roots` run from this tree too, so `winhttp` and Schannel use the Unix libraries that the phone has ([tls.md](tls.md) section 6). They ask no outside host.
 
+**Legal calls of Direct3D 11 (L8).** The cases `d3d11_calls` and `d3d11_calls_d3d12_first` run from this tree as well. They need no display. The second one asks for a Direct3D 12 device, and only this tree lacks the Vulkan library of the macOS build, as the phone does ([graphics-dxmt.md](graphics-dxmt.md) section 4).
+
 ### 5.6 The small address map
 
 The map of an iOS app may end at 63 GiB, which leaves it about 59 GiB above the page zero, and no supported call makes the map of a macOS process end early. `--address-map small`, which pool mode alone takes, is a stand-in with a limit of its own: the parent passes it to its child, and before the child starts the host it maps inaccessible memory, which can gain no access, over every free range from 512 GiB up to where `task_info` says that the map ends (`harness/address_map.c`). Neither the host nor the runtime can place anything there afterwards. The child then tells the session that its addresses end at 512 GiB and that its window may take 8 GiB, through a setter of the host's test build, and the Wine fork reserves its bounded window below that ([runtime-ios.md](runtime-ios.md) section 6.3). When the session has ended, the child fails the case unless at least 16 GiB of addresses are free below the limit.

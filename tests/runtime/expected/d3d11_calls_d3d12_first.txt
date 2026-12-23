@@ -1,0 +1,6 @@
+calls: an x86-64 build
+calls: d3d12.dll loads and has D3D12CreateDevice: pass
+calls: it refuses a Direct3D 12 device: pass
+calls: it does so at once: pass
+calls: Direct3D 11 works after that: pass
+result: pass

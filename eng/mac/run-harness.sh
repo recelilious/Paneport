@@ -762,6 +762,8 @@ fi
 # So do crypto and the four cases of modules.exe (L6), which show which modules of Wine load with
 # the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
 # from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
+# d3d11_calls and d3d11_calls_d3d12_first (L8) need the app's shape for its modules: without the
+# Vulkan library of the macOS build, Direct3D 12 is refused as on the phone.
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
@@ -774,6 +776,7 @@ runs_from_app() {
             d3d11_triangle_cap | d3d11_triangle_cap_ended | \
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
             smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
+            d3d11_calls | d3d11_calls_d3d12_first | \
             modules_unity | modules_unreal | modules_launcher | modules_unix) return 0 ;;
         *) return 1 ;;
     esac

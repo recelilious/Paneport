@@ -300,16 +300,21 @@ say "$pe_count PE modules, with i386 ones: $([ -n "$pe32" ] && echo yes || echo 
 
 # The debug sections of the PE modules, which hold DWARF, are most of their size (1.6 GB for the
 # 748 modules of a Wine build, which an app cannot carry). With --strip, the tool removes them
-# from the copies, and only them: no section that holds code or data, and no table, is touched,
-# so the modules differ from those that the runtime job tested by their debug sections only. A module that the tool cannot strip stays
-# whole, and is named.
+# from the copies: no section that holds code or data, and no table that the loader reads, is
+# touched. An i386 module loses its symbol table too, which nothing reads at run time: there clang
+# names a variable of a function <function>@<bytes of arguments>.<variable>, which has the form of
+# an e-mail address, and tools/ScanPackage.cs found hundreds of them. strip_module of
+# make-template-prefix.sh does the same, since the template's copies must stay identical to these.
+# A module that the tool cannot strip stays whole, and is named.
 if [ -n "$strip" ]; then
     for folder in "${folders[@]}"; do
         before=$(du -sk "$out/wine/$folder" | cut -f 1)
         stripped=0
         kept=""
+        option=--strip-debug
+        [ "$folder" != i386-windows ] || option=--strip-all
         for file in "$out/wine/$folder"/*; do
-            if "$strip" --strip-debug "$file" 2> /dev/null; then
+            if "$strip" "$option" "$file" 2> /dev/null; then
                 stripped=$((stripped + 1))
             else
                 kept="$kept $(basename "$file")"

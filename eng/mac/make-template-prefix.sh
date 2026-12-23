@@ -182,6 +182,17 @@ prepare_modules() {
     copy_modules i386-windows "$wine_install"/lib/wine/i386-windows/* "$dxmt_i386"/*.dll
 }
 
+# Takes the debug sections off the PE module $1, and off an i386 one (machine 0x014c) its symbol
+# table too, as package-wine-frameworks.sh does and for its reason: the copies must stay identical.
+strip_module() {
+    local file=$1 header option=--strip-debug
+    header=$(od -An -t u4 -j 60 -N 4 "$file" | tr -d " ")
+    if [ "$(od -An -t x1 -j "$((header + 4))" -N 2 "$file" 2> /dev/null | tr -d " ")" = 4c01 ]; then
+        option=--strip-all
+    fi
+    "$strip_tool" "$option" "$file" 2> /dev/null
+}
+
 # Copies PE modules into the folder $1 of $bundle_wine, without their debug sections.
 copy_modules() {
     local folder="$bundle_wine/$1" module
@@ -191,7 +202,7 @@ copy_modules() {
         [ -f "$module" ] || continue
         cp -f "$module" "$folder/"
         if [ -n "$strip_tool" ]; then
-            "$strip_tool" --strip-debug "$folder/$(basename "$module")" 2> /dev/null || true
+            strip_module "$folder/$(basename "$module")" || true
         fi
     done
 }
@@ -387,7 +398,8 @@ rm -rf "$out/.paneport-server"
 
 # wineboot puts a copy of each PE module of Wine's build in drive_c/windows, with the DWARF of the
 # build, 1.7 GB of it. The app's own copies of the modules lose their debug sections
-# (package-wine-frameworks.sh), and so do these: no section of code or data changes. llvm-mingw's
+# (package-wine-frameworks.sh), and so do these: no section of code or data changes. The 32-bit
+# programs in Program Files (x86) are copies of such modules too. llvm-mingw's
 # llvm-strip comes from LLVM_MINGW, as in the ios job; without it, as on a workstation, the
 # template keeps the sections and the step says so.
 if [ -n "$strip_tool" ]; then
@@ -396,13 +408,13 @@ if [ -n "$strip_tool" ]; then
     kept=0
     while IFS= read -r file; do
         if [ "$(head -c 2 "$file")" = MZ ]; then
-            if "$strip_tool" --strip-debug "$file" 2> /dev/null; then
+            if strip_module "$file"; then
                 stripped=$((stripped + 1))
             else
                 kept=$((kept + 1))
             fi
         fi
-    done < <(find "$out/drive_c/windows" -type f)
+    done < <(find "$out/drive_c/windows" "$out/drive_c/Program Files (x86)" -type f)
     say "stripped the debug sections of $stripped PE modules ($kept could not be), $before KiB to $(du -sk "$out" | cut -f 1) KiB"
 else
     say "note: llvm-strip is not available (LLVM_MINGW), so the PE modules keep their debug sections"

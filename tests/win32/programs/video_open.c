@@ -69,6 +69,8 @@ struct way {
 };
 
 static WCHAR s_clip_path[MAX_PATH];
+// Whether a way passed its time limit. Its thread then still runs.
+static bool s_any_way_hangs;
 
 // The callback of the source resolver: it keeps the result and sets the event.
 struct resolver_callback {
@@ -264,7 +266,9 @@ static void try_way(struct pp_test_run *run, struct way *way) {
     }
     if (WaitForSingleObject(way->done, WAY_LIMIT_MS) != WAIT_OBJECT_0) {
         // The thread stays where it is, and ends with the process.
-        pp_test_line(run, "video_open: %s: hangs in %s", way->name, way->call);
+        pp_test_line(run, "video_open: %s: did not end within %u s, in %s", way->name,
+                     WAY_LIMIT_MS / 1000U, way->call);
+        s_any_way_hangs = true;
         (void)pp_test_check(run, false, way->name);
         return;
     }
@@ -534,5 +538,10 @@ int main(int argc, char **argv) {
         (void)DeleteFileW(s_clip_path);
     }
     // MFShutdown is not called: a way that hangs would still use Media Foundation.
-    return pp_test_finish(&run, 0);
+    const int code = pp_test_finish(&run, 0);
+    if (s_any_way_hangs) {
+        // An ordinary end would wait for a lock of the loader that the hanging thread may hold.
+        (void)TerminateProcess(GetCurrentProcess(), (UINT)code);
+    }
+    return code;
 }

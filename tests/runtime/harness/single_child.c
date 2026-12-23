@@ -131,6 +131,15 @@
 #define PP_CHILD_WINESERVER_CLASS_LINE "The thread class of the wineserver is user-interactive."
 #define PP_CHILD_GUEST_CLASS_LINE "The thread class of the guest threads is user-initiated."
 
+// How the host's line ends that says it made up the end of a process, with exit code 1, because the
+// runtime stopped without a report of it (end_unreported_processes of src/native/host/session.c).
+#define PP_CHILD_UNREPORTED_TEXT "the Wine runtime stopped without reporting its end."
+
+// The most that pp_session_stop may take while processes run (stop_at). The fork gives up on the
+// threads that do not leave after 2 s and on the Dock host after 5 s, and the host stops waiting
+// for the fork only after 30 s, a stop that no case may need.
+#define PP_CHILD_STOP_MS 15000.0
+
 // The check of a case with frame_rate_cap (S6.6.3, S8.4.2). It leaves out the first presents, for
 // the shader compiles and the first frames, and needs at least this many presents in all; the
 // program of the case draws more, as its arguments say. DXMT passes the cap to Metal as the least
@@ -234,6 +243,8 @@ typedef struct child_t {
     // threads.
     bool wineserver_class_seen;
     bool guest_class_seen;
+    // How many processes counted as ended although the runtime never reported their end.
+    uint32_t unreported;
     // The case's log folder, for the list of images, and whether the list was written again
     // once the program printed its first line. Only the host's event thread reads the flag.
     const char *logs;
@@ -533,6 +544,16 @@ static void note_thread_class(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Counts the host's lines about a process whose end the runtime did not report.
+static void note_unreported(child_t *child, const char *text) {
+    if (strstr(text, PP_CHILD_UNREPORTED_TEXT) == NULL) {
+        return;
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    child->unreported++;
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // Takes the number of frames from the program's line that says how many it drew.
 static void note_frames(child_t *child, const char *text) {
     const size_t prefix = sizeof PP_CHILD_FRAMES_PREFIX - 1U;
@@ -635,6 +656,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
     } else if (source == PP_LOG_SOURCE_HOST) {
         write_line(s_diagnostics, "paneport host: ", text);
         note_thread_class(child, text);
+        note_unreported(child, text);
     } else {
         write_line(s_diagnostics, "", text);
         const size_t prefix = sizeof PP_CHILD_POOL_PREFIX - 1U;
@@ -2589,7 +2611,20 @@ static void stop_at_line(run_t *run) {
     } else if (!seen) {
         fail(run, "the line of \"stop_at\" did not arrive within %u s", run->test->timeout_seconds);
     }
+    struct timespec before;
+    struct timespec after;
+    (void)clock_gettime(CLOCK_MONOTONIC, &before);
     (void)expect(run, "pp_session_stop", pp_session_stop(), PP_OK);
+    (void)clock_gettime(CLOCK_MONOTONIC, &after);
+    const double took_ms = ((double)(after.tv_sec - before.tv_sec) * 1.0e3) +
+                           ((double)(after.tv_nsec - before.tv_nsec) / 1.0e6);
+    char summary[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(summary, sizeof summary, "the stop at the program's line took %.0f ms", took_ms);
+    write_line(s_diagnostics, "paneport harness: ", summary);
+    if (took_ms > PP_CHILD_STOP_MS) {
+        fail(run, "pp_session_stop took %.0f ms while the program ran, not %.0f or less", took_ms,
+             PP_CHILD_STOP_MS);
+    }
 }
 
 // A program case: the session starts, the program runs in it with its output captured, and the
@@ -2942,6 +2977,7 @@ static void run_case(run_t *run) {
     const bool driver_seen = run->child->driver_seen;
     const bool wineserver_class_seen = run->child->wineserver_class_seen;
     const bool guest_class_seen = run->child->guest_class_seen;
+    const uint32_t unreported = run->child->unreported;
     (void)pthread_mutex_unlock(&run->child->mutex);
     // Every line has arrived by now. A case without a display must run without the driver.
     if (run->test->has_display != driver_seen) {
@@ -2958,6 +2994,10 @@ static void run_case(run_t *run) {
         if (!guest_class_seen && run->test->launch_refused != PP_CASE_REFUSED_LAUNCH) {
             fail(run, "the host did not say that a guest thread got its class of service");
         }
+    }
+    // The host makes up an end that the runtime does not report, so its events look right.
+    if (unreported != 0U) {
+        fail(run, "the runtime did not report the end of %u processes", (unsigned)unreported);
     }
     char reason[PP_RESULT_TEXT_SIZE];
     if (!pp_event_log_judge(&run->child->events, run->process, run->test, reason, sizeof reason)) {

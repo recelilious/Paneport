@@ -504,7 +504,11 @@ public sealed class SessionMonitor : IDisposable
             status?.Budget.GameModeLevelReached,
             status?.Budget.LimitBytes / (1024 * 1024),
             status is { JitPoolBytes: > 0 } jit ? jit.JitPoolBytes / (1024 * 1024) : null,
-            locale);
+            locale,
+            config.Graphics,
+            config.TouchMode,
+            config.ScanCost,
+            config.LastDownload);
     }
 
     // How a session ended, while its record waits for the last lines.

@@ -328,13 +328,14 @@ public sealed partial class GameSessionController : ObservableObject
         CompatTitle title;
         GameSessionConfig? config;
         string? problem;
+        SteamLaunchPreparation? steam = null;
         DockPlan? dockPlan = null;
         if (id is { Source: TitleSource.Steam, SteamAppId: { } appId } && _steam is not null)
         {
             // A Steam title is classified unless this run scanned its installed content, and starts on
             // the Direct path (docs/design/steam-classification.md sections 8 and 9) or, where this head
             // has one, on the Dock path (docs/design/dock-host.md section 4.1).
-            var prepared = await _steam.PrepareAsync(appId, cancellationToken);
+            var prepared = steam = await _steam.PrepareAsync(appId, cancellationToken);
             title = prepared.Title;
             if (Dock is { } dock && prepared is { Decision.Verdict: SteamLaunchVerdict.Dock, Install: { } dockInstall })
             {
@@ -493,6 +494,15 @@ public sealed partial class GameSessionController : ObservableObject
         {
             config = config with { GameBuild = title.Device.Entry?.Id.ExeSha256 is [var build, ..] ? build : null };
         }
+
+        // What the session record says besides the settings in the configuration. The touch mode is read
+        // again, because the preparation above can take longer than a change of the setting.
+        config = config with
+        {
+            TouchMode = (await _settings.LoadAsync(cancellationToken)).TouchMouseMode,
+            ScanCost = steam?.ScanCost,
+            LastDownload = steam?.LastDownload,
+        };
 
         // The session's start publishes every drive letter that the prefix holds, so the drive of an
         // earlier Dock session goes before every session. One that cannot be removed would show another

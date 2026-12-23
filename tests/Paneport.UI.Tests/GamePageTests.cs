@@ -12,12 +12,14 @@ using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
 using Paneport.Core.Sessions;
+using Paneport.Core.Settings;
 using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
 using Paneport.UI.Input;
 using Paneport.UI.Views;
 using Xunit;
+using TouchMouseMode = Paneport.Core.Input.TouchMouseMode;
 
 namespace Paneport.UI.Tests;
 
@@ -319,6 +321,41 @@ public sealed class GamePageTests
             saved.Device.Entry!.Graphics);
         Assert.Equal(5, resolutions.SelectedIndex);
         Assert.True(Find<Button>(page, "Reset").IsEffectivelyEnabled);
+        Assert.Empty(warnings.Entries);
+    }
+
+    // A tester fills in an evidence record from the export, so what was chosen on the pages is in it.
+    [AvaloniaFact]
+    public async Task TheExportOfASessionHoldsTheSettingsThatThePagesSet()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        game.Session.RefreshRate = 120;
+        await game.PlayableAsync();
+        game.Fakes.Settings.Saved = AppSettings.Default with { TouchMouseMode = TouchMouseMode.Trackpad };
+        using var harness = ShellHarness.Show(game.Fakes);
+        var title = await OpenTitleAsync(harness);
+        Press(Find<Button>(title, "Graphics"));
+        await WaitAsync(harness, () => harness.Shell.CurrentPage is GameGraphicsViewModel { CanChange: true });
+        Find<ListBox>(harness.Page<GameGraphicsPage>(), "ResolutionChoice").SelectedIndex = 2;
+        await ((GameGraphicsViewModel)harness.Shell.CurrentPage).Saved;
+        harness.Click(Find<Button>(harness.View, "BackButton"));
+        Press(Find<Button>(harness.Page<TitleDetailsPage>(), "Launch"));
+        await WaitAsync(harness, () => game.Controller.Phase == GameLaunchPhase.Running);
+        game.Fakes.Host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+        game.Dispatcher.RunPending();
+        harness.Settle();
+
+        // The next start of the app offers the export on its Library page.
+        using var next = ShellHarness.Show(game.Fakes);
+        await WaitAsync(next, () => Find<Button>(next.Page<LibraryPage>(), "ExportSession").IsVisible);
+        Press(Find<Button>(next.Page<LibraryPage>(), "ExportSession"));
+        await WaitAsync(next, () => game.Share.Shared.Count == 1);
+
+        var text = await File.ReadAllTextAsync(game.Share.Shared[0], TestContext.Current.CancellationToken);
+        Assert.Contains("""
+            "graphics":{"renderScale":0.8,"metalFx":"off"},"touchMode":"trackpad"
+            """, text, StringComparison.Ordinal);
         Assert.Empty(warnings.Entries);
     }
 

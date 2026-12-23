@@ -193,12 +193,21 @@ From the times between presents, over a set of *n* frame times sorted from short
 
 | `type` | Members |
 |---|---|
-| `session` (first line) | `format` 1, `startedUtc`, `titleId`, `gameBuild` (the SHA-256 of a local title's program), `paneportVersion`, `commit`, `configuration`, `device` (model identifier), `iosVersion`, `iosBuild`, `entitlements`, `gameMode`, `memoryLimitMiB`, `jitPoolMiB`, `locale` |
+| `session` (first line) | `format` 1, `startedUtc`, `titleId`, `gameBuild` (the SHA-256 of a local title's program), `paneportVersion`, `commit`, `configuration`, `device` (model identifier), `iosVersion`, `iosBuild`, `entitlements`, `gameMode`, `memoryLimitMiB`, `jitPoolMiB`, `locale`, `graphics` (`renderScale`, `metalFx`, `frameRateCap`), `touchMode`, and for a Steam title `scan` (`ms`, `files`, `bytes`) and `download` (`startedUtc`, `finishedUtc`) |
 | `frames` | `ms`: up to 600 times between presents, in milliseconds |
 | `memory` (every second) | `s`, `footprintMiB`, `peakFootprintMiB`, `availableMiB`, `limitMiB`, `thermal`, `pressure`, `gameMode` |
 | `measurement` | `s`, `state`: `start` or `end` |
 | `log` | `s`, `level`, `from`, `text`, `continuation`, `dropped` |
 | `end` | `s`, `reason`, `exitCode`, `logLinesLeftOut` |
+
+**The settings and the Steam values.** They are here so that a tester can fill in an evidence record from the export.
+
+- `graphics` is what the session applies (section 4), not what was asked for: a limit that does not divide the refresh rate is left out, and so is MetalFX on a screen whose size is not known. No `frameRateCap` means no limit.
+- `touchMode` is `direct`, `trackpad` or `off`, read when the Windows files are ready, right before the game screen reads the same setting ([input.md](input.md) section 9).
+- `scan` is the cost of this run's scan of the title's folder ([steam-classification.md](steam-classification.md) section 6). A title that the user brought in has none: its files are read again at each launch, and nothing measures that.
+- `download` gives when the title was put into the queue and when its files were in the library, pauses included ([library-and-downloads.md](library-and-downloads.md) section 8). It is there only when the download, or the latest update, ended in the same run of the app as the session, because nothing keeps the times after that. A record without it says nothing about the download.
+
+`format` stays 1: the older members did not change, and a reader ignores a member that it does not know. An export of an older build has none of the new ones, which the summary tool shows as "unknown".
 
 `s` is the time since the session started, in seconds. A record keeps the first 4000 log lines, which say how the game started, and after that up to 1000 warnings and errors; `end` counts what was left out. A write that fails stops the record, and never the game.
 
@@ -218,7 +227,7 @@ L2's gate texts use the same redactor, line by line (`RedactReport`): the summar
 dotnet run tools/SessionMetrics.cs -- <export.jsonl> --rating playable --evidence docs/evidence/<name>.md
 ```
 
-It prints the metrics table of an evidence record, a `reports` entry for the title file (C-0008 section 4), with placeholders where the app cannot know a value, and a summary of the log: the counts of warnings and errors, the first errors, and the **Direct3D device lines**. The frame rates of the table and the entry are those of the last measurement, or of the whole session when there was none, which the table says.
+It prints the metrics table of an evidence record, with the settings of the session and, for a Steam title, the scan and the download when the export holds them, a `reports` entry for the title file (C-0008 section 4), with placeholders where the app cannot know a value, and a summary of the log: the counts of warnings and errors, the first errors, and the **Direct3D device lines**. The frame rates of the table and the entry are those of the last measurement, or of the whole session when there was none, which the table says.
 
 A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  ` or `err:   `, and names `D3D11`, `D3D10`, `D3D_FEATURE_LEVEL` or `DXGI`. On a phone it comes from the runtime with the prefix `stderr: ` (section 8), which the summary leaves out; a line of the program's own output or standard error counts too. The device runs of [L5](../evidence/2026-12-20-l5-one-triangle.md) showed what DXMT writes when a program makes its device: `info:  Maximum supported feature level: D3D_FEATURE_LEVEL_11_1` and `info:  Using feature level D3D_FEATURE_LEVEL_11_0`.
 
@@ -229,9 +238,11 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 | Import: progress to 100%, cancel, free space, backup mark, removal, slugs, matching a bundled entry, refusals, the declaration | `tests/Paneport.Core.Tests/Library/` |
 | What an interrupted import leaves: the look deletes it before it measures the free space, the sweep at the start, the entry without files, a copy that runs | `GameImporterTests`, `AppStartTests` |
 | The hold of a copy: taken for a copy that ends, is cancelled or fails, never for a move; the screen beside a game's hold; background time used up, refused and asked for again | `GameImporterTests`, `CopyHoldTests` |
+| The launch path on the title's page after an import, the declaration and a change of the program | `TitleDetailsViewModelTests`, `GamePageTests` |
 | Changing the program: the new hash and classification, the lost declaration, the files that stay, a program outside the folder, one that is gone, a launch that is live or follows at once | `GameImporterTests`, `TitleDetailsViewModelTests`, `GamePageTests` |
 | Launch flow against a fake host and session; the configuration; the harness case | `tests/Paneport.Core.Tests/Sessions/` |
 | The Dock path: the order of its steps, each refusal, each way out, the drive, the messages, the offer of the packages | `DockLaunchTests` there, `tests/Paneport.Core.Tests/Dock/`, `SteamTitleDockTests` and `SteamTitleDockPageTests` |
+| The settings, the scan and the download in the record, its export and the table; an export without them | `SessionMonitorTests`, `GameSessionControllerTests`, `SteamFlowTests`, `GamePageTests` |
 | Frame rates, monitor, record, the last lines of a session that failed or stopped, export with planted personal values, summary tool | `tests/Paneport.Core.Tests/Display/` and `Sessions/` |
 | Menu combination | `tests/Paneport.Core.Tests/Input/` |
 | Import page, declaration, change of the program, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |

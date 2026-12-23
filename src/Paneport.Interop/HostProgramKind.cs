@@ -3,7 +3,7 @@
 
 namespace Paneport.Interop;
 
-/// <summary>What the launched program is to the session (<c>PP_PROGRAM_</c> values of <c>paneport/session.h</c>, version 1.22).</summary>
+/// <summary>What the launched program is to the session (<c>PP_PROGRAM_</c> values of <c>paneport/session.h</c>, version 1.23).</summary>
 public enum HostProgramKind
 {
     /// <summary>A program of the title, such as the game or its launcher, which keeps the session (<c>PP_PROGRAM_TITLE</c>).</summary>

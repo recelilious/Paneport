@@ -765,7 +765,7 @@ static void older_structs_have_no_policy(void) {
     PP_CHECK_TEXT(fixture.policy_report(), "install=- blocked=- helpers=-");
     pp_process_config_t launch = process_config(0U);
     launch.kind = 7U;
-    launch.struct_size = (uint32_t)offsetof(pp_process_config_t, kind) - 1U;
+    launch.struct_size = (uint32_t)offsetof(pp_process_config_t, working_folder) - 1U;
     PP_CHECK_EQUAL(pp_process_launch(&launch, &fixture.launched), PP_E_INVALID_ARGUMENT);
     // One byte short of the member's end.
     launch.struct_size = (uint32_t)(offsetof(pp_process_config_t, kind) + sizeof launch.kind) - 1U;

@@ -6,7 +6,7 @@ namespace Paneport.Interop;
 /// <summary>
 /// The session and process groups of the host interface (<c>paneport/session.h</c>, C-0005
 /// section 2): the launch's one Wine session, the Windows program that the host launches in it, and
-/// since version 1.22 the programs that its processes start. A launch runs at most one session, and
+/// since version 1.23 the programs that its processes start. A launch runs at most one session, and
 /// a session that ended cannot start again. Each call turns a failed status into a
 /// <see cref="HostException"/>.
 /// </summary>

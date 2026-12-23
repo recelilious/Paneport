@@ -228,6 +228,8 @@ paneport_native_test(test_session CASES
     launch_needs_a_session terminate_sets_the_exit_code get_state_asks_the_fork
     stop_ends_a_running_process stop_during_a_launch stop_counts_an_unreported_end
     stop_wakes_a_reader_without_an_end failed_start_is_reported launch_refusal_is_reported
+    working_folder_is_the_install_folder working_folder_takes_both_slashes
+    working_folder_follows_a_link_inside working_folder_is_checked
     refusal_overrides_a_reported_exit refusal_overrides_a_reported_exit_captured
     shutdown_refused_while_a_launch_runs stop_waits_for_a_launch_in_the_runtime
     quick_program_still_started a_flood_of_lines_loses_none exit_waits_for_the_last_line
@@ -243,7 +245,7 @@ paneport_native_test(test_session CASES
     session_sets_the_shader_cache session_turns_the_shader_cache_off
     session_takes_the_older_struct session_replaces_shader_variables
     session_drops_the_callers_shader_variables session_refuses_a_bad_shader_cache_folder
-    install_layout_names_no_folder
+    install_layout_names_no_folder architecture_reaches_the_runtime
     framework_layout_names_the_folders runtime_folder_may_end_in_slashes
     threads_get_their_classes
     wrong_thread)

@@ -383,12 +383,12 @@ public static unsafe class NativeHost
         }
     }
 
-    // Where the members that version 1.22 appended to pp_event_t end. The conformance test checks
+    // Where the members that version 1.23 appended to pp_event_t end. The conformance test checks
     // the offsets that they rest on, 32 for parent and 40 for left_behind.
     private const uint ParentEnd = 40;
     private const uint LeftBehindEnd = 44;
 
-    // An event as its handler gets it. A host older than version 1.22 sends a shorter one, without
+    // An event as its handler gets it. A host older than version 1.23 sends a shorter one, without
     // the parent and the count, whose members then lie past the host's struct and are not read.
     internal static HostEvent ReadEvent(in NativeEvent nativeEvent) => new(
         nativeEvent.Kind,

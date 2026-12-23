@@ -53,17 +53,17 @@ typedef struct pp_event_t {
     uint64_t address;
     /**
      * For an event about a process: the handle of the process that started it, or 0 for the
-     * program that the host launched. Version 1.22 appended it.
+     * program that the host launched. Version 1.23 appended it.
      */
     uint64_t parent;
     /**
      * For the session-ended event: how many processes were left behind, because one of their
      * threads had not ended within the runtime's bounded wait at the session's end
-     * (paneport/session.h). Their memory stays in use until the app restarts. Version 1.22
+     * (paneport/session.h). Their memory stays in use until the app restarts. Version 1.23
      * appended it.
      */
     uint32_t left_behind;
-    /** 0. Version 1.22 appended it. */
+    /** 0. Version 1.23 appended it. */
     uint32_t reserved;
 } pp_event_t;
 

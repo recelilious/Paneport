@@ -3,8 +3,6 @@
 
 #include "jit_emit.h"
 
-#ifdef __x86_64__
-
 // The instruction bytes, by the names of the Intel SDM volume 2's opcode tables.
 #define OP_REX 0x40U
 #define OP_REX_W 0x08U
@@ -18,6 +16,7 @@
 #define OP_CMP_R32_RM32 0x3BU
 #define OP_PUSH_R 0x50U
 #define OP_POP_R 0x58U
+#define OP_PUSH_IMM32 0x68U
 #define OP_JCC_REL8 0x70U
 #define OP_GROUP1_RM_IMM8 0x83U
 #define OP_MOV_RM_R 0x89U
@@ -35,6 +34,7 @@
 #define OP_MOVAPS_STORE 0x29U
 #define OP_PUNPCKLQDQ 0x6CU
 #define OP_MOVQ_XMM_RM 0x6EU
+#define OP_MOVDQU_LOAD 0x6FU
 #define OP_MOVDQU_STORE 0x7FU
 
 // The /digit of an opcode group: the ModRM reg field that selects the operation.
@@ -49,13 +49,14 @@
 
 // ModRM: mod in bits 7-6, reg in 5-3, rm in 2-0. mod 0, 1 and 2 address memory with no
 // displacement, disp8 and disp32; mod 3 names a register. rm 4 asks for a SIB byte, and rm 5 with
-// mod 0 is RIP-relative; the SIB byte 0x24 means base RSP (or R12) and no index.
+// mod 0 is a disp32 alone, relative to RIP in x86-64 and an absolute address in i686; the SIB byte
+// 0x24 means base RSP (or R12) and no index.
 #define MOD_INDIRECT 0U
 #define MOD_DISP8 1U
 #define MOD_DISP32 2U
 #define MOD_REGISTER 3U
 #define RM_SIB 4U
-#define RM_RIP 5U
+#define RM_DISP32 5U
 #define SIB_NO_INDEX 0x24U
 
 void pp_jit_emitter_init(struct pp_jit_emitter *emitter, uint8_t *base, size_t size) {
@@ -114,9 +115,12 @@ static uint64_t next_address(const struct pp_jit_emitter *emitter) {
     return (uint64_t)(uintptr_t)(emitter->base + emitter->at);
 }
 
-// A REX prefix when the instruction needs one: W for a 64-bit operand, R for a ModRM reg of 8 or
-// more, B for a ModRM rm (or opcode register) of 8 or more.
+// A REX prefix when the instruction needs one: W for an operand of the program's width, R for a
+// ModRM reg of 8 or more, B for a ModRM rm (or opcode register) of 8 or more. An i686 program has
+// none, since 40 to 4F are other instructions there: its width is that of the plain opcodes, and it
+// has no register above 7.
 static void emit_rex(struct pp_jit_emitter *emitter, bool wide, unsigned reg, unsigned rm) {
+#ifdef __x86_64__
     unsigned rex = OP_REX;
     if (wide) {
         rex |= OP_REX_W;
@@ -130,6 +134,12 @@ static void emit_rex(struct pp_jit_emitter *emitter, bool wide, unsigned reg, un
     if (rex != OP_REX) {
         pp_jit_byte(emitter, (uint8_t)rex);
     }
+#else
+    (void)wide;
+    if (((reg | rm) & 8U) != 0U) {
+        emitter->overflow = true;
+    }
+#endif
 }
 
 static uint8_t modrm(unsigned mod, unsigned reg, unsigned rm) {
@@ -142,7 +152,7 @@ static uint8_t modrm(unsigned mod, unsigned reg, unsigned rm) {
 static void emit_memory_operand(struct pp_jit_emitter *emitter, unsigned reg, unsigned base,
                                 int32_t displacement) {
     unsigned mod = MOD_DISP32;
-    if (displacement == 0 && (base & 7U) != RM_RIP) {
+    if (displacement == 0 && (base & 7U) != RM_DISP32) {
         mod = MOD_INDIRECT;
     } else if (displacement >= INT8_MIN && displacement <= INT8_MAX) {
         mod = MOD_DISP8;
@@ -204,14 +214,18 @@ size_t pp_jit_mov_r32_imm32(struct pp_jit_emitter *emitter, enum pp_jit_register
     return immediate;
 }
 
-size_t pp_jit_mov_r64_imm64(struct pp_jit_emitter *emitter, enum pp_jit_register reg,
-                            uint64_t value) {
+size_t pp_jit_mov_reg_imm(struct pp_jit_emitter *emitter, enum pp_jit_register reg,
+                          uintptr_t value) {
+#ifdef __x86_64__
     // REX.W B8+rd io.
     emit_rex(emitter, true, 0U, (unsigned)reg);
     pp_jit_byte(emitter, (uint8_t)(OP_MOV_R_IMM + ((unsigned)reg & 7U)));
     size_t immediate = pp_jit_mark(emitter);
     pp_jit_u64(emitter, value);
     return immediate;
+#else
+    return pp_jit_mov_r32_imm32(emitter, reg, value);
+#endif
 }
 
 void pp_jit_add_r32(struct pp_jit_emitter *emitter, enum pp_jit_register target,
@@ -230,15 +244,17 @@ void pp_jit_xor_r32(struct pp_jit_emitter *emitter, enum pp_jit_register target,
 
 void pp_jit_ret(struct pp_jit_emitter *emitter) { pp_jit_byte(emitter, OP_RET); }
 
-// The rel32 of a jump or call whose 4 bytes start at the next byte, or overflow when the target
-// lies beyond 2 GiB.
+// The rel32 of a jump or call whose 4 bytes start at the next byte. In x86-64 a target beyond
+// 2 GiB overflows; in i686 the sum wraps at 4 GiB, so every target is in reach.
 static void emit_rel32(struct pp_jit_emitter *emitter, uint64_t target) {
     const int64_t distance = (int64_t)(target - (next_address(emitter) + 4U));
+#ifdef __x86_64__
     if (distance < INT32_MIN || distance > INT32_MAX) {
         emitter->overflow = true;
         return;
     }
-    pp_jit_u32(emitter, (uint32_t)(int32_t)distance);
+#endif
+    pp_jit_u32(emitter, (uint32_t)distance);
 }
 
 size_t pp_jit_call_rel32(struct pp_jit_emitter *emitter, uint64_t target) {
@@ -255,26 +271,15 @@ size_t pp_jit_jmp_rel32(struct pp_jit_emitter *emitter, uint64_t target) {
     return rel32;
 }
 
-void pp_jit_call_memory(struct pp_jit_emitter *emitter, enum pp_jit_register base,
-                        int32_t displacement) {
-    // FF /2: CALL r/m64; the operand size is 64 bits without REX.W.
-    const struct memory_form form = {0U, false, false, OP_GROUP5_RM};
-    emit_memory(emitter, form, DIGIT_CALL, (unsigned)base, displacement);
-}
-
 void pp_jit_call_slot(struct pp_jit_emitter *emitter, uint64_t slot) {
-    // FF /2 with mod 0 and rm 5: CALL qword [rip + disp32].
+    // FF /2 with mod 0 and rm 5: CALL qword [rip + disp32] in x86-64, CALL dword [disp32] in i686.
     pp_jit_byte(emitter, OP_GROUP5_RM);
-    pp_jit_byte(emitter, modrm(MOD_INDIRECT, DIGIT_CALL, RM_RIP));
+    pp_jit_byte(emitter, modrm(MOD_INDIRECT, DIGIT_CALL, RM_DISP32));
+#ifdef __x86_64__
     emit_rel32(emitter, slot);
-}
-
-void pp_jit_jmp_absolute(struct pp_jit_emitter *emitter, uint64_t target) {
-    // FF /4 with mod 0 and rm 5: JMP qword [rip + 0], the slot right after the instruction.
-    pp_jit_byte(emitter, OP_GROUP5_RM);
-    pp_jit_byte(emitter, modrm(MOD_INDIRECT, DIGIT_JMP, RM_RIP));
-    pp_jit_u32(emitter, 0U);
-    pp_jit_u64(emitter, target);
+#else
+    pp_jit_u32(emitter, (uint32_t)slot);
+#endif
 }
 
 void pp_jit_push(struct pp_jit_emitter *emitter, enum pp_jit_register reg) {
@@ -289,7 +294,7 @@ void pp_jit_pop(struct pp_jit_emitter *emitter, enum pp_jit_register reg) {
     pp_jit_byte(emitter, (uint8_t)(OP_POP_R + ((unsigned)reg & 7U)));
 }
 
-// REX.W 83 /digit ib on RSP: 48 83 EC ib for sub, 48 83 C4 ib for add.
+// REX.W 83 /digit ib on RSP: 48 83 EC ib for sub, 48 83 C4 ib for add, without the 48 in i686.
 static void emit_rsp_imm8(struct pp_jit_emitter *emitter, unsigned digit, uint8_t size) {
     if (size > (uint8_t)INT8_MAX) {
         emitter->overflow = true;
@@ -308,32 +313,6 @@ void pp_jit_add_rsp(struct pp_jit_emitter *emitter, uint8_t size) {
     emit_rsp_imm8(emitter, DIGIT_ADD, size);
 }
 
-void pp_jit_movq_xmm_r64(struct pp_jit_emitter *emitter, unsigned xmm, enum pp_jit_register reg) {
-    // 66 REX.W 0F 6E /r: MOVQ xmm, r/m64.
-    const struct memory_form form = {OP_OPERAND_SIZE, true, true, OP_MOVQ_XMM_RM};
-    emit_register(emitter, form, xmm, (unsigned)reg);
-}
-
-void pp_jit_punpcklqdq(struct pp_jit_emitter *emitter, unsigned target, unsigned source) {
-    // 66 0F 6C /r: PUNPCKLQDQ xmm1, xmm2/m128.
-    const struct memory_form form = {OP_OPERAND_SIZE, false, true, OP_PUNPCKLQDQ};
-    emit_register(emitter, form, target, source);
-}
-
-void pp_jit_movaps_store(struct pp_jit_emitter *emitter, enum pp_jit_register base,
-                         int32_t displacement, unsigned xmm) {
-    // 0F 29 /r: MOVAPS xmm2/m128, xmm1.
-    const struct memory_form form = {0U, false, true, OP_MOVAPS_STORE};
-    emit_memory(emitter, form, xmm, (unsigned)base, displacement);
-}
-
-void pp_jit_movaps_load(struct pp_jit_emitter *emitter, unsigned xmm, enum pp_jit_register base,
-                        int32_t displacement) {
-    // 0F 28 /r: MOVAPS xmm1, xmm2/m128.
-    const struct memory_form form = {0U, false, true, OP_MOVAPS_LOAD};
-    emit_memory(emitter, form, xmm, (unsigned)base, displacement);
-}
-
 void pp_jit_movdqu_store(struct pp_jit_emitter *emitter, enum pp_jit_register base,
                          int32_t displacement, unsigned xmm) {
     // F3 0F 7F /r: MOVDQU xmm2/m128, xmm1.
@@ -341,16 +320,9 @@ void pp_jit_movdqu_store(struct pp_jit_emitter *emitter, enum pp_jit_register ba
     emit_memory(emitter, form, xmm, (unsigned)base, displacement);
 }
 
-void pp_jit_lea(struct pp_jit_emitter *emitter, enum pp_jit_register target,
-                enum pp_jit_register base, int32_t displacement) {
-    // REX.W 8D /r: LEA r64, m.
-    const struct memory_form form = {0U, true, false, OP_LEA};
-    emit_memory(emitter, form, (unsigned)target, (unsigned)base, displacement);
-}
-
-void pp_jit_store_r64(struct pp_jit_emitter *emitter, enum pp_jit_register base,
+void pp_jit_store_reg(struct pp_jit_emitter *emitter, enum pp_jit_register base,
                       int32_t displacement, enum pp_jit_register source) {
-    // REX.W 89 /r: MOV r/m64, r64.
+    // REX.W 89 /r: MOV r/m64, r64; 89 /r: MOV r/m32, r32 in i686.
     const struct memory_form form = {0U, true, false, OP_MOV_RM_R};
     emit_memory(emitter, form, (unsigned)source, (unsigned)base, displacement);
 }
@@ -362,9 +334,9 @@ void pp_jit_store_r32(struct pp_jit_emitter *emitter, enum pp_jit_register base,
     emit_memory(emitter, form, (unsigned)source, (unsigned)base, displacement);
 }
 
-void pp_jit_load_r64(struct pp_jit_emitter *emitter, enum pp_jit_register target,
+void pp_jit_load_reg(struct pp_jit_emitter *emitter, enum pp_jit_register target,
                      enum pp_jit_register base, int32_t displacement) {
-    // REX.W 8B /r: MOV r64, r/m64.
+    // REX.W 8B /r: MOV r64, r/m64; 8B /r: MOV r32, r/m32 in i686.
     const struct memory_form form = {0U, true, false, OP_MOV_R_RM};
     emit_memory(emitter, form, (unsigned)target, (unsigned)base, displacement);
 }
@@ -376,9 +348,9 @@ void pp_jit_inc_m32(struct pp_jit_emitter *emitter, enum pp_jit_register base,
     emit_memory(emitter, form, DIGIT_INC, (unsigned)base, displacement);
 }
 
-void pp_jit_inc_m64(struct pp_jit_emitter *emitter, enum pp_jit_register base,
+void pp_jit_inc_mem(struct pp_jit_emitter *emitter, enum pp_jit_register base,
                     int32_t displacement) {
-    // REX.W FF /0: INC r/m64.
+    // REX.W FF /0: INC r/m64; FF /0: INC r/m32 in i686.
     const struct memory_form form = {0U, true, false, OP_GROUP5_RM};
     emit_memory(emitter, form, DIGIT_INC, (unsigned)base, displacement);
 }
@@ -398,15 +370,15 @@ void pp_jit_cmp_m32_imm8(struct pp_jit_emitter *emitter, enum pp_jit_register ba
     pp_jit_byte(emitter, (uint8_t)value);
 }
 
-void pp_jit_dec_r64(struct pp_jit_emitter *emitter, enum pp_jit_register reg) {
-    // REX.W FF /1: DEC r/m64.
+void pp_jit_dec_reg(struct pp_jit_emitter *emitter, enum pp_jit_register reg) {
+    // REX.W FF /1: DEC r/m64; FF /1: DEC r/m32 in i686.
     const struct memory_form form = {0U, true, false, OP_GROUP5_RM};
     emit_register(emitter, form, DIGIT_DEC, (unsigned)reg);
 }
 
-void pp_jit_div_m64(struct pp_jit_emitter *emitter, enum pp_jit_register base,
+void pp_jit_div_mem(struct pp_jit_emitter *emitter, enum pp_jit_register base,
                     int32_t displacement) {
-    // REX.W F7 /6: DIV r/m64, unsigned RDX:RAX by the operand.
+    // REX.W F7 /6: DIV r/m64, unsigned RDX:RAX by the operand; F7 /6: DIV r/m32, EDX:EAX, in i686.
     const struct memory_form form = {0U, true, false, OP_GROUP3_RM};
     emit_memory(emitter, form, DIGIT_DIV, (unsigned)base, displacement);
 }
@@ -435,6 +407,56 @@ void pp_jit_link8(struct pp_jit_emitter *emitter, size_t rel8, size_t target) {
         return;
     }
     emitter->base[rel8] = (uint8_t)(int8_t)distance;
+}
+
+#ifdef __x86_64__
+
+void pp_jit_call_memory(struct pp_jit_emitter *emitter, enum pp_jit_register base,
+                        int32_t displacement) {
+    // FF /2: CALL r/m64; the operand size is 64 bits without REX.W.
+    const struct memory_form form = {0U, false, false, OP_GROUP5_RM};
+    emit_memory(emitter, form, DIGIT_CALL, (unsigned)base, displacement);
+}
+
+void pp_jit_jmp_absolute(struct pp_jit_emitter *emitter, uint64_t target) {
+    // FF /4 with mod 0 and rm 5: JMP qword [rip + 0], the slot right after the instruction.
+    pp_jit_byte(emitter, OP_GROUP5_RM);
+    pp_jit_byte(emitter, modrm(MOD_INDIRECT, DIGIT_JMP, RM_DISP32));
+    pp_jit_u32(emitter, 0U);
+    pp_jit_u64(emitter, target);
+}
+
+void pp_jit_movq_xmm_r64(struct pp_jit_emitter *emitter, unsigned xmm, enum pp_jit_register reg) {
+    // 66 REX.W 0F 6E /r: MOVQ xmm, r/m64.
+    const struct memory_form form = {OP_OPERAND_SIZE, true, true, OP_MOVQ_XMM_RM};
+    emit_register(emitter, form, xmm, (unsigned)reg);
+}
+
+void pp_jit_punpcklqdq(struct pp_jit_emitter *emitter, unsigned target, unsigned source) {
+    // 66 0F 6C /r: PUNPCKLQDQ xmm1, xmm2/m128.
+    const struct memory_form form = {OP_OPERAND_SIZE, false, true, OP_PUNPCKLQDQ};
+    emit_register(emitter, form, target, source);
+}
+
+void pp_jit_movaps_store(struct pp_jit_emitter *emitter, enum pp_jit_register base,
+                         int32_t displacement, unsigned xmm) {
+    // 0F 29 /r: MOVAPS xmm2/m128, xmm1.
+    const struct memory_form form = {0U, false, true, OP_MOVAPS_STORE};
+    emit_memory(emitter, form, xmm, (unsigned)base, displacement);
+}
+
+void pp_jit_movaps_load(struct pp_jit_emitter *emitter, unsigned xmm, enum pp_jit_register base,
+                        int32_t displacement) {
+    // 0F 28 /r: MOVAPS xmm1, xmm2/m128.
+    const struct memory_form form = {0U, false, true, OP_MOVAPS_LOAD};
+    emit_memory(emitter, form, xmm, (unsigned)base, displacement);
+}
+
+void pp_jit_lea(struct pp_jit_emitter *emitter, enum pp_jit_register target,
+                enum pp_jit_register base, int32_t displacement) {
+    // REX.W 8D /r: LEA r64, m.
+    const struct memory_form form = {0U, true, false, OP_LEA};
+    emit_memory(emitter, form, (unsigned)target, (unsigned)base, displacement);
 }
 
 void pp_jit_unwind_begin(struct pp_jit_unwind_codes *codes) {
@@ -518,6 +540,21 @@ void pp_jit_unwind_info(struct pp_jit_emitter *emitter, size_t prolog_size, unsi
         pp_jit_byte(emitter, 0U);
         pp_jit_byte(emitter, 0U);
     }
+}
+
+#else
+
+void pp_jit_push_imm32(struct pp_jit_emitter *emitter, uint32_t value) {
+    // 68 id.
+    pp_jit_byte(emitter, OP_PUSH_IMM32);
+    pp_jit_u32(emitter, value);
+}
+
+void pp_jit_movdqu_load(struct pp_jit_emitter *emitter, unsigned xmm, enum pp_jit_register base,
+                        int32_t displacement) {
+    // F3 0F 6F /r: MOVDQU xmm1, xmm2/m128.
+    const struct memory_form form = {OP_REP, false, true, OP_MOVDQU_LOAD};
+    emit_memory(emitter, form, xmm, (unsigned)base, displacement);
 }
 
 #endif

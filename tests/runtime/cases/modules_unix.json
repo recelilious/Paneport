@@ -1,0 +1,1 @@
+{"program": "modules.exe", "arguments": ["unix"], "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "modules_unix.txt"}

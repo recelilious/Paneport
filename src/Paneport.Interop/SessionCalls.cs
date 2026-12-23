@@ -72,10 +72,11 @@ internal static unsafe class SessionCalls
     // pp_session_stop. Main thread only.
     internal static void Stop() => HostCalls.Check(NativeMethods.SessionStop());
 
-    // pp_process_launch with UTF-8 copies of the program and its folder, which are freed once the
-    // call returns, and an arguments block, or none for an empty list. A null folder means that
-    // the program is a Windows path on a drive of the prefix. When the host failed the launch after
-    // it had given the process a handle, the exception carries the handle. Any thread.
+    // pp_process_launch with UTF-8 copies of the program and its folders, which are freed once the
+    // call returns, and an arguments block, or none for an empty list. A null program folder means
+    // that the program is a Windows path on a drive of the prefix, and a null working folder that it
+    // starts in its own folder. When the host failed the launch after it had given the process a
+    // handle, the exception carries the handle. Any thread.
     internal static ulong Launch(HostProcessOptions options) => Launch(
         static (NativeProcessConfig config, out ulong process) =>
         {
@@ -90,13 +91,16 @@ internal static unsafe class SessionCalls
     internal static ulong Launch(LaunchCall call, HostProcessOptions options)
     {
         RequireNoNulUnlessNull(options.ProgramFolder, nameof(options.ProgramFolder));
+        RequireNoNulUnlessNull(options.WorkingFolder, nameof(options.WorkingFolder));
         StringBlock.RequireNoNul(options.Program, nameof(options.Program));
         var block = StringBlock.Arguments(options.Arguments);
 
         byte* folder = null;
         byte* text = null;
+        byte* start = null;
         try
         {
+            start = Utf8StringMarshaller.ConvertToUnmanaged(options.WorkingFolder);
             folder = Utf8StringMarshaller.ConvertToUnmanaged(options.ProgramFolder);
             text = Utf8StringMarshaller.ConvertToUnmanaged(options.Program);
             fixed (byte* list = block)
@@ -108,6 +112,7 @@ internal static unsafe class SessionCalls
                     ProgramFolder = (nint)folder,
                     Program = (nint)text,
                     Arguments = (nint)list,
+                    WorkingFolder = (nint)start,
                     Kind = (uint)options.Kind,
                 };
                 var status = call(config, out var process);
@@ -123,6 +128,7 @@ internal static unsafe class SessionCalls
         {
             Utf8StringMarshaller.Free(folder);
             Utf8StringMarshaller.Free(text);
+            Utf8StringMarshaller.Free(start);
         }
     }
 

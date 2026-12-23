@@ -74,6 +74,18 @@ public sealed record GameSessionConfig(
     private const string DxmtUpscaleSizeOption = "d3d11.metalSpatialUpscaleSize";
 
     /// <summary>
+    /// The longest path of a folder to start in, in UTF-16 units, as the host checks it: Windows holds 260
+    /// for the current folder, with the drive, the final backslash and the end.
+    /// </summary>
+    private const int MaxWorkingFolder = 255;
+
+    /// <summary>
+    /// Gets the folder that the program starts in, relative to <see cref="ProgramFolder"/>, with <c>.</c>
+    /// for that folder itself; or null for the folder that holds the program.
+    /// </summary>
+    public string? WorkingFolder { get; init; }
+
+    /// <summary>
     /// Gets the build of the title's files, which a session record names: the SHA-256 of a local
     /// title's program, the Steam build ID of a Steam title, or null.
     /// </summary>
@@ -90,7 +102,10 @@ public sealed record GameSessionConfig(
     /// checked by the caller.
     /// </summary>
     /// <param name="settings">The title's effective settings.</param>
-    /// <param name="installFolder">The full path of the title's files.</param>
+    /// <param name="installFolder">
+    /// The full path of the title's files. It is read only for an entry that starts its program in another
+    /// folder than the program's own.
+    /// </param>
     /// <param name="locale">The locale of the app's settings.</param>
     /// <param name="shaderCacheRoot">The folder that holds every title's shader cache.</param>
     /// <param name="refreshRate">
@@ -126,19 +141,9 @@ public sealed record GameSessionConfig(
             return (null, "The program's architecture is not one that Paneport runs.");
         }
 
-        if (architecture != TitleArchitecture.X64)
+        if (!TryFindWorkingFolder(executable.WorkingDirectory, program, installFolder, out var workingFolder))
         {
-            return (null, "This is a 32-bit program, which Paneport does not run yet.");
-        }
-
-        // The fork starts a process in the program's folder (single-process-wine.md section 5), and
-        // the host takes no other working directory yet. A missing one means that folder, and so does
-        // one that names it: "." for a program in the install folder, "bin" for bin/game.exe
-        // (steam-classification.md section 10).
-        if (!IsProgramFolder(executable.WorkingDirectory, program))
-        {
-            return (null, "This game's settings ask to start it in another folder than the one that holds its program. "
-                + "Paneport can start a program only in its own folder, so the setting must be left out or name that folder.");
+            return (null, "This game's settings name a folder to start in that is not among its files.");
         }
 
         var environment = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -218,7 +223,10 @@ public sealed record GameSessionConfig(
             settings.MemoryEstimateMiB,
             settings.BlockedExecutables,
             graphics,
-            settings.TouchLayout), null);
+            settings.TouchLayout)
+        {
+            WorkingFolder = workingFolder,
+        }, null);
     }
 
     // Adds an option to DXMT_CONFIG. DXMT reads the variable as entries apart by semicolons and keeps the
@@ -234,11 +242,17 @@ public sealed record GameSessionConfig(
         environment[DxmtConfig] = string.IsNullOrEmpty(kept) ? option : kept + ";" + option;
     }
 
-    // Whether a working directory of an entry is the folder of the program, both relative to the
-    // install folder. Missing means the program's folder; "" means ".", the install folder itself; a
-    // trailing "/" does not count.
-    private static bool IsProgramFolder(string? workingDirectory, string program)
+    // The folder that an entry's working directory names, relative to the install folder, or null for the
+    // folder of the program, where the fork starts a process unless the launch names another one
+    // (single-process-wine.md section 5): a missing one means that folder, and so does one that names it,
+    // "." for a program in the install folder and "bin" for bin/game.exe (steam-classification.md section
+    // 10). "" means ".", the install folder itself; a trailing "/" does not count. False when the folder is
+    // no folder of the title. The host checks it again (session.h) and follows links; none is taken here,
+    // since the files of a title hold none that the app made.
+    private static bool TryFindWorkingFolder(
+        string? workingDirectory, string program, string installFolder, out string? folder)
     {
+        folder = null;
         if (workingDirectory is null)
         {
             return true;
@@ -247,12 +261,42 @@ public sealed record GameSessionConfig(
         var wanted = workingDirectory.TrimEnd('/');
         if (wanted.Length == 0)
         {
+            // "/" alone is no path of the install folder.
+            if (workingDirectory.Length != 0)
+            {
+                return false;
+            }
+
             wanted = ".";
         }
 
         var slash = program.LastIndexOf('/');
-        var folder = slash < 0 ? "." : program[..slash];
-        return string.Equals(wanted, folder, StringComparison.Ordinal);
+        if (string.Equals(wanted, slash < 0 ? "." : program[..slash], StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (wanted != ".")
+        {
+            if (wanted.Length > MaxWorkingFolder || !TitleEntryRules.IsRelativePath(wanted))
+            {
+                return false;
+            }
+
+            var path = installFolder;
+            foreach (var name in wanted.Split('/'))
+            {
+                path = Path.Combine(path, name);
+                var found = new DirectoryInfo(path);
+                if (!found.Exists || found.LinkTarget is not null)
+                {
+                    return false;
+                }
+            }
+        }
+
+        folder = wanted;
+        return true;
     }
 
     /// <summary>Writes a locale tag of the settings as a Unix locale name.</summary>

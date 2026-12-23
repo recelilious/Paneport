@@ -83,7 +83,8 @@ static const pp_test_layout_member_t k_session_config_members[] = {
 static const pp_test_layout_member_t k_process_config_members[] = {
     PP_MEMBER(pp_process_config_t, struct_size),    PP_MEMBER(pp_process_config_t, capture_output),
     PP_MEMBER(pp_process_config_t, program_folder), PP_MEMBER(pp_process_config_t, program),
-    PP_MEMBER(pp_process_config_t, arguments),      PP_MEMBER(pp_process_config_t, kind),
+    PP_MEMBER(pp_process_config_t, arguments),      PP_MEMBER(pp_process_config_t, working_folder),
+    PP_MEMBER(pp_process_config_t, kind),
 };
 
 static const pp_test_layout_member_t k_process_state_members[] = {

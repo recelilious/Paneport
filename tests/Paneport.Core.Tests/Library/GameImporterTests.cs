@@ -494,7 +494,7 @@ public sealed class GameImporterTests : IDisposable
               "schemaVersion": 1,
               "id": { "exeSha256": ["{{hash}}"], "slug": "lantern" },
               "name": "Lantern",
-              "executable": { "path": "game.exe" },
+              "executable": { "path": "game.exe", "workingDirectory": "data", "arguments": ["-windowed"] },
               "architecture": "x86_64",
               "drm": { "steamApi": false, "steamStub": false, "steamAppIdFile": false, "ceg": "no" },
               "launch": "direct",
@@ -511,6 +511,10 @@ public sealed class GameImporterTests : IDisposable
         Assert.Equal(ReviewedClassificationUse.Used, title.Effective.ReviewedClassification);
         Assert.Equal(LaunchDecision.Direct, title.Effective.Launch);
         Assert.Equal(700, title.Effective.MemoryEstimateMiB);
+
+        // The import writes the program's path alone, and the program is the reviewed one.
+        Assert.Equal("data", title.Effective.Executable!.WorkingDirectory);
+        Assert.Equal(["-windowed"], title.Effective.Executable.Arguments!);
 
         var twice = await _workspace.Importer.InspectAsync(_workspace.Outside("again", "clean"), Token);
         await Assert.ThrowsAsync<ImportException>(

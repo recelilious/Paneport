@@ -201,16 +201,17 @@ The request is refused, with a reason for the page, when the verdict is not Dire
 
 M6.5's mapping covers Steam titles without anything new: the launch names the install folder as `program_folder`, the fork points `dosdevices/d:` at it, and the program runs as `D:\<program>` with backslashes ([single-process-wine.md](single-process-wine.md) sections 5 and 9). So a Steam title sees its install folder as `D:\`, and the rest of `library/` stays out of sight: neither other titles, nor `steamapps/`, nor the app manifests, nor `.paneport/`.
 
-**The working directory.** The fork starts the process with "its current folder [as] the program's folder" (single-process-wine.md section 5), that is the folder that holds `executable.path`, and the host takes no other (session-flow.md section 12). C-0008 section 2 makes `workingDirectory` relative to the install folder. The request therefore accepts:
+**The working directory.** C-0008 section 2 makes `workingDirectory` relative to the install folder. Without one, the fork starts the process in the folder that holds `executable.path`; with another folder than that, the app names it to the host as `working_folder` of `pp_process_config_t`, which version 1.22 of the host interface added (single-process-wine.md section 5):
 
 | `executable.workingDirectory` | Program `game.exe` | Program `bin/game.exe` |
 |---|---|---|
 | Missing | Starts in `D:\` | Starts in `D:\bin` |
-| `""` (means `.`: the install folder itself) | Starts in `D:\` | Refused, as `.` is |
-| The program's folder: `.` or `bin` | `.` starts in `D:\` | `bin` starts in `D:\bin` |
-| Any other folder | Refused | Refused, `.` included |
+| `.`, or `""`, which means the same: the install folder itself | Starts in `D:\` | Starts in `D:\` |
+| `bin` | Starts in `D:\bin` | Starts in `D:\bin` |
+| Any other folder of the title, such as `data/en` | Starts in `D:\data\en` | Starts in `D:\data\en` |
+| A folder that the title does not have, a link, or a path that leaves the install folder | Refused | Refused |
 
-A missing working directory means the program's folder, as a Windows shortcut or Steam's launch option without one does. M6.5 took `.` for a program in a subfolder, which would have started it in another folder than the entry asked for; `GameSessionConfig.Create` now applies this table to imported titles too. A game that needs another folder waits for a member of `pp_process_config_t` (C-0005 section 2), which needs a host interface version and is not part of this stage.
+A missing working directory means the program's folder, as a Windows shortcut or Steam's launch option without one does. M6.5 took `.` for a program in a subfolder, which would have started it in another folder than the entry asked for; `GameSessionConfig.Create` now applies this table to imported titles too. The app looks at the disk only for a folder other than the program's own, and takes no link there; the host checks the folder again and follows links as long as they stay in the install folder. The names must have the letter case of the files, because iOS tells the two apart, as for `executable.path`.
 
 ## 11. The title page
 

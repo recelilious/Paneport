@@ -14,12 +14,12 @@ namespace Paneport.Interop;
 /// <param name="Address">An address whose meaning the kind defines, or 0.</param>
 /// <param name="Parent">
 /// For an event about a process, the handle of the process that started it, or 0 for the program that
-/// the host launched. A host older than version 1.22 reports 0.
+/// the host launched. A host older than version 1.23 reports 0.
 /// </param>
 /// <param name="LeftBehind">
 /// For the session-ended event, how many processes were left behind: one of their threads had not
 /// ended within a bounded wait, so their memory stays in use until the app restarts. A host older than
-/// version 1.22 reports 0.
+/// version 1.23 reports 0.
 /// </param>
 public readonly record struct HostEvent(
     uint Kind, long Code, ulong Handle, ulong Address, ulong Parent = 0, uint LeftBehind = 0);

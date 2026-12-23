@@ -1,0 +1,10 @@
+= file_lookup: an i686 build
+= file_lookup: made 9 files and nested folders with names in mixed case
+= file_lookup: open, attributes and content are the same in every case: pass
+= file_lookup: the listing holds the names as stored, and each finds its entry in every case: pass
+= file_lookup: names that do not exist are missing in every case: pass
+= file_lookup: a file made in one case is found in every case, and a second make fails: pass
+= file_lookup: a rename takes the old name away in every case: pass
+= file_lookup: a delete takes the name away, and a new file takes it in another spelling: pass
+= file_lookup: the files and the folders are removed: pass
+= result: pass

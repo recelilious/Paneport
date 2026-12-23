@@ -11,7 +11,8 @@
 #   eng/mac/make-template-prefix.sh --self-test <folder>
 #
 #   --wine       Wine's install, build/wine/install under $PANEPORT_BUILD_DIR by default
-#   --fex        FEX's libarm64ecfex.dll, build/fex/install by default
+#   --fex        FEX's libarm64ecfex.dll, with its libwow64fex.dll beside it, build/fex/install by
+#                default
 #   --dxmt       DXMT's PE modules, build/dxmt/install/aarch64-windows by default
 #   --out        the folder that gets the template, build/prefix-template by default; it is
 #                removed first
@@ -36,14 +37,18 @@
 #    the app's bundle has no use for links), and .update-timestamp says disable, as M4.3 needs.
 #    An empty folder gets a file .paneport-keep, which Wine hides, because the app's bundle
 #    holds files and no empty folder. A symbolic link anywhere else fails the step.
-#    wineboot runs from a clone of Wine's install with FEX's module beside Wine's own and DXMT's
-#    modules in place of Wine's modules of the same names, which wineboot copies into system32 where Wine's ARM64EC loader reads it, and it also copies Wine's
-#    PE modules there, whose debug sections this step strips with llvm-strip from LLVM_MINGW. The
-#    app holds those modules in wine/aarch64-windows already, so each file of the template that
-#    is byte-identical (SHA-256) to one of them, stripped the same way, is removed and listed in
-#    the marker's materialize member, from which the app's installer copies it.
+#    wineboot runs from a clone of Wine's install with FEX's two modules beside Wine's own and
+#    DXMT's modules in place of Wine's modules of the same names. It copies them, with Wine's PE
+#    modules, into system32, where Wine's loader reads them, and a 32-bit process that it starts
+#    fills syswow64 with the i386 modules and registers them (S7.3.6). This step strips the debug
+#    sections of them all with llvm-strip from LLVM_MINGW. The app holds those modules in
+#    wine/aarch64-windows and wine/i386-windows already, so each file of the template that is
+#    byte-identical (SHA-256) to one of them, stripped the same way, is removed and listed in the
+#    marker's materialize member, from which the app's installer copies it.
 # 4. paneport-template.json: schema 1, the version that eng/template-version.txt holds, the Wine
-#    fork's commit that this repository records, replaceOnUpdate drive_c/windows/, and
+#    fork's commit that this repository records; what an update of an installed prefix takes from
+#    a newer template: replaceOnUpdate, the folders of Wine's own files, and registry, the keys
+#    that a prefix from before 32-bit programs lacks (S7.3.6); and
 #    materialize: the files that the installer copies, each as a path in the prefix and its
 #    source relative to the bundle's wine folder.
 # 5. tools/CheckBundle.cs --template checks the result against eng/bundle-layout.json, with the
@@ -99,6 +104,7 @@ for name in wine_install fex dxmt out logs subject; do
         *) printf -v "$name" '%s' "$repo/$value" ;;
     esac
 done
+fex_wow64="$(dirname "$fex")/libwow64fex.dll"
 real_home=${HOME:-}
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/paneport-template.XXXXXX")
@@ -153,23 +159,31 @@ if [ -n "${LLVM_MINGW:-}" ] && [ -x "$LLVM_MINGW/bin/llvm-strip" ]; then
     strip_tool="$LLVM_MINGW/bin/llvm-strip"
 fi
 
-# The PE modules that the bundle's wine/aarch64-windows holds, as the packaging script makes them
-# from this Wine install, FEX's module and DXMT's modules: copies without their debug sections, in
-# $bundle_wine/aarch64-windows, which stands for the bundle's wine folder. The template must hold
-# none of them, and the marker's sources name them.
+# The PE modules that the bundle's wine/aarch64-windows and wine/i386-windows hold, as the packaging
+# script makes them from this Wine install, FEX's modules and DXMT's modules: copies without their
+# debug sections, in $bundle_wine, which stands for the bundle's wine folder. The template must
+# hold none of them, and the marker's sources name them.
 bundle_wine="$scratch/bundle-wine"
 prepare_modules() {
     [ -d "$bundle_wine/aarch64-windows" ] && return 0
     [ -f "$fex" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
     [ -f "$dxmt/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-dxmt.sh."
-    mkdir -p "$bundle_wine/aarch64-windows"
-    local module
+    [ -f "$fex_wow64" ] || fail "FEX's module for 32-bit programs is not beside $fex; run eng/mac/build-fex.sh."
     # DXMT's modules come last and replace Wine's modules of the same names.
-    for module in "$wine_install"/lib/wine/aarch64-windows/* "$fex" "$dxmt"/*.dll; do
+    copy_modules aarch64-windows "$wine_install"/lib/wine/aarch64-windows/* "$fex" "$fex_wow64" "$dxmt"/*.dll
+    copy_modules i386-windows "$wine_install"/lib/wine/i386-windows/*
+}
+
+# Copies PE modules into the folder $1 of $bundle_wine, without their debug sections.
+copy_modules() {
+    local folder="$bundle_wine/$1" module
+    shift
+    mkdir -p "$folder"
+    for module in "$@"; do
         [ -f "$module" ] || continue
-        cp -f "$module" "$bundle_wine/aarch64-windows/"
+        cp -f "$module" "$folder/"
         if [ -n "$strip_tool" ]; then
-            "$strip_tool" --strip-debug "$bundle_wine/aarch64-windows/$(basename "$module")" 2> /dev/null || true
+            "$strip_tool" --strip-debug "$folder/$(basename "$module")" 2> /dev/null || true
         fi
     done
 }
@@ -260,14 +274,16 @@ fi
 [ -x "$wine_install/bin/wine" ] || fail "Wine is not built; run eng/mac/build-wine.sh."
 fex_name=libarm64ecfex.dll
 [ -f "$fex" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
+[ -f "$fex_wow64" ] || fail "FEX's module for 32-bit programs is not beside $fex; run eng/mac/build-fex.sh."
 [ -f "$dxmt/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-dxmt.sh."
 # Wine's ARM64EC loader reads FEX's module by name from C:\windows\system32, where wineboot
 # copies the PE modules that it finds beside Wine's own, so the install that runs wineboot is a
-# clone with FEX's module among them, as the harness's runtime is (run-harness.sh). The clone is
+# clone with FEX's modules among them, as the harness's runtime is (run-harness.sh). The clone is
 # cheap on APFS and Wine's install stays as its build left it.
 clone="$scratch/wine"
 cp -Rc "$wine_install" "$clone" 2> /dev/null || cp -R "$wine_install" "$clone"
 cp "$fex" "$clone/lib/wine/aarch64-windows/$fex_name"
+cp "$fex_wow64" "$clone/lib/wine/aarch64-windows/"
 cp -f "$dxmt"/*.dll "$clone/lib/wine/aarch64-windows/"
 loader="$clone/bin/wine"
 server="$clone/bin/wineserver"
@@ -308,6 +324,11 @@ if [ "$status" -ne 0 ] || [ ! -d "$out/drive_c/windows/system32" ]; then
     tail -n 40 "$log" >&2
     fail "wineboot did not create the prefix (status $status); the end of its log is above."
 fi
+# wineboot starts a 32-bit process for the 32-bit half of the prefix, and goes on when that fails.
+if [ ! -f "$out/drive_c/windows/syswow64/kernel32.dll" ]; then
+    tail -n 40 "$log" >&2
+    fail "wineboot did not fill syswow64, so no 32-bit process ran; the end of its log is above."
+fi
 
 reg_add() {
     with_timeout 120 "$loader" reg add "$@" /f >> "$log" 2>&1 || fail "reg add for $1 failed."
@@ -315,6 +336,10 @@ reg_add() {
 # FEX's module is the emulator of x86-64 code, as Wine reads it from the registry
 # (dlls/ntdll/loader.c, load_arm64ec_module), and the null driver is the display driver.
 reg_add 'HKLM\Software\Microsoft\Wow64\amd64' /ve /t REG_SZ /d "$fex_name"
+# The emulator of 32-bit programs comes from Wine's own setup file (loader/wine.inf.in of the fork,
+# read by dlls/wow64/syscall.c), so that the 32-bit process of wineboot finds it already.
+grep -q '^@="libwow64fex.dll"' <<< "$(grep -A 3 -F '[Software\\Microsoft\\Wow64\\x86]' "$out/system.reg")" ||
+    fail "the registry of the prefix does not name libwow64fex.dll as the emulator of 32-bit programs."
 reg_add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ /d null
 # The computer name that Wine wrote from the machine's host name, and the host name of the
 # network parameters, which Wine wrote from it as well.
@@ -356,15 +381,14 @@ else
     say "note: llvm-strip is not available (LLVM_MINGW), so the PE modules keep their debug sections"
 fi
 
-# The app holds every PE module of Wine's build in wine/aarch64-windows already, so the template
-# does not hold a second copy of one (S4.4.6): a file of the template that is byte-identical, by
+# The app holds every PE module of Wine's build in wine/aarch64-windows and wine/i386-windows
+# already, so the template does not hold a second copy of one (S4.4.6): a file of the template that is byte-identical, by
 # SHA-256, to a module of the bundle, after both lost their debug sections the same way, is
 # removed and listed in the marker's materialize member, and the app's installer copies it from
-# the bundle into the prefix. The bundle's modules are the files of the clone's folder, FEX's
+# the bundle into the prefix. The bundle's modules are the files of the clone's folders, FEX's
 # among them, stripped here as package-wine-frameworks.sh strips its copies.
 prepare_modules
-pe_copies="$bundle_wine/aarch64-windows"
-(cd "$pe_copies" && shasum -a 256 -- *) > "$scratch/module-hashes.txt"
+(cd "$bundle_wine" && shasum -a 256 -- aarch64-windows/* i386-windows/*) > "$scratch/module-hashes.txt"
 find "$out" -type f -exec shasum -a 256 {} + > "$scratch/template-hashes.txt"
 # Each line of the template's hashes is "<64 hex digits>  <path>"; a hash of the modules names the
 # module's file. The output is one tab-separated line for each file: its path in the prefix and its
@@ -380,7 +404,7 @@ awk -v root="$out/" -v list="$scratch/module-hashes.txt" '
         hash = substr($0, 1, 64)
         path = substr($0, 67)
         if ((hash in source) && index(path, root) == 1) {
-            printf "%s\t%s\n", substr(path, length(root) + 1), "aarch64-windows/" source[hash]
+            printf "%s\t%s\n", substr(path, length(root) + 1), source[hash]
         }
     }' "$scratch/template-hashes.txt" | LC_ALL=C sort > "$scratch/materialize.tsv"
 materialized=$(wc -l < "$scratch/materialize.tsv" | tr -d ' ')
@@ -393,9 +417,12 @@ while IFS="$(printf '\t')" read -r path from; do
     rm -f "$out/$path"
 done < "$scratch/materialize.tsv"
 say "$materialized files are byte-identical to a module of the bundle ($((duplicated_bytes / 1024)) KiB) and are listed in the marker instead"
-if [ "$materialized" -eq 0 ]; then
-    fail "no file of the template is identical to a module of the bundle; the comparison is wrong, or the stripping differs."
-fi
+for folder in aarch64-windows i386-windows; do
+    count=$(grep -c "$(printf '\t')$folder/" "$scratch/materialize.tsv" || true)
+    [ "$count" -gt 0 ] ||
+        fail "no file of the template is identical to a module of the bundle's $folder; the comparison is wrong, or the stripping differs."
+    say "$count of them come from wine/$folder"
+done
 materialize_json=$(awk -F'\t' 'BEGIN { printf "[" }
     { printf "%s{ \"path\": \"%s\", \"from\": \"%s\" }", (NR > 1 ? ", " : ""), $1, $2 }
     END { printf "]" }' "$scratch/materialize.tsv")
@@ -413,8 +440,14 @@ while IFS= read -r folder; do
 done < <(find "$out" -type d -empty)
 say "$empty empty folders hold a .paneport-keep file"
 
-printf '{ "schema": 1, "version": %s, "wineRevision": "%s", "replaceOnUpdate": ["drive_c/windows/"], "materialize": %s }\n' \
-    "$version" "$revision" "$materialize_json" > "$out/paneport-template.json"
+# The lists are those of eng/bundle-layout.json, which the check compares.
+registry_json='[
+  { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" },
+  { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" },
+  { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
+]'
+printf '{ "schema": 1, "version": %s, "wineRevision": "%s", "replaceOnUpdate": ["drive_c/windows/", "drive_c/Program Files (x86)/"], "registry": %s, "materialize": %s }\n' \
+    "$version" "$revision" "$registry_json" "$materialize_json" > "$out/paneport-template.json"
 
 run_check "$out"
 files=$(find "$out" -type f | wc -l | tr -d ' ')

@@ -230,6 +230,10 @@ static void exit_code_compared_whole(void) {
     PP_CHECK_TEXT(reason, "exited with 259, not 3 (Windows exit code 0x103)");
     PP_CHECK(!pp_run_result_exit_code_matches(0xC0000100U, 0, reason, sizeof reason));
     PP_CHECK_TEXT(reason, "exited with 3221225728, not 0 (Windows exit code 0xc0000100)");
+    // The status of a refused start is compared whole too.
+    PP_CHECK(pp_run_result_exit_code_matches(0xC0000018U, 0xC0000018U, reason, sizeof reason));
+    PP_CHECK(!pp_run_result_exit_code_matches(1U, 0xC0000018U, reason, sizeof reason));
+    PP_CHECK_TEXT(reason, "exited with 1, not 3221225496");
 }
 
 static void missing_file_named(void) {

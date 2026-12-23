@@ -37,7 +37,7 @@ Every row of C-0008 section 2, and of section 4 for the reports, maps to a claus
 | `name` | string with a character other than white space, white space being every unit that any dialect of regular expression counts as such, U+0085 and U+FEFF included (section 9); required | The same; and text without an unpaired surrogate (section 6) |
 | `executable` | `$defs/executable`: `path` required; the whole object is required for a local title and for an entry that states `direct` (section 5) | The same |
 | `executable.path` | `$defs/relativePath`: relative, forward slashes, no empty, `.` or `..` segment, no segment ending in a dot or a space (Windows trims them), none of `\ : * ? " < > \|` or U+0000 to U+001F | The same rule |
-| `executable.workingDirectory` | `.` for the install folder, or `$defs/relativePath` | The same. The app accepts only the program's own folder (steam-classification.md section 10) |
+| `executable.workingDirectory` | `.` for the install folder, or `$defs/relativePath` | The same. The game does not start when the title has no such folder (steam-classification.md section 10) |
 | `executable.arguments` | array of `$defs/text` (no U+0000); default `[]` | The same |
 | `architecture` | `x86_64` or `x86` | The same names |
 | `drm` | `$defs/drm`: four optional members, no default | The same; per-layer rules in section 3 |
@@ -145,7 +145,7 @@ Both layers use the fields and types of the schema. Each has rules of its own, w
 | Field | How the layers merge |
 |---|---|
 | Scalars: `name`, `architecture`, `memoryEstimateMiB`, `jitPoolMiB`, `prefix`, `touchLayout` | The device layer's value when it has one, else the bundled entry's, else the schema default or none |
-| `executable` | Replaced as a whole: a device `executable` replaces the reviewed program together with its working directory and arguments, because they belong to the program they were set for. The effective arguments are never null. |
+| `executable` | Replaced as a whole: a device `executable` replaces the reviewed program together with its working directory and arguments, because they belong to the program they were set for. One case keeps them: an imported title's entry names its program and sets neither, and while its hashes are all among the reviewed ones the program is the reviewed one, wherever it lies. The reviewed arguments then apply, and so does the working directory, moved to where it lies on the device when the user imported the folder around the reviewed install folder or one inside it. The import stores no copy, so a later correction of the reviewed entry reaches titles that are already imported. The effective arguments are never null. |
 | `graphics` | Member by member, so that a user's render scale keeps the reviewed frame-rate cap |
 | `helperPolicy` | Member by member; its one member is a list |
 | `translator`, `environment` | Key by key: the device layer's keys replace the bundled entry's, and the others stay. A key cannot be removed, only given another allowed value. The allow-lists are enforced where an entry is read or written, not in the merge. |

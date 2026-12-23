@@ -6,7 +6,7 @@
  * The session and process groups of the host interface (C-0005 section 2): starting and
  * stopping the launch's one Wine session, launching its first Windows program, and following and
  * terminating that program and those that the session's programs start. Version 1.4 of the
- * interface added them, and version 1.22 the programs that a program starts.
+ * interface added them, and version 1.23 the programs that a program starts.
  *
  * A launch of the app runs at most one session, and a session that ended cannot start again:
  * switching games needs a relaunch (C-0004 section 1). A session runs the program that
@@ -93,7 +93,10 @@ enum {
 enum {
     /** 64-bit x86 programs, translated by the FEX fork's ARM64EC module. */
     PP_ARCHITECTURE_X86_64 = 1,
-    /** 32-bit x86 programs. Refused with PP_E_UNSUPPORTED until 32-bit guests are built. */
+    /**
+     * 32-bit x86 programs, translated by the FEX fork's WoW64 module. Each gets 4 GiB of
+     * addresses at a multiple of 4 GiB, and does not start when none are free.
+     */
     PP_ARCHITECTURE_I686 = 2,
 };
 
@@ -110,7 +113,7 @@ enum {
     PP_EVENT_PROCESS_EXITED = 4,
 };
 
-/** What the launched program is to the session, in pp_process_config_t. Version 1.22 added it. */
+/** What the launched program is to the session, in pp_process_config_t. Version 1.23 added it. */
 enum {
     /** A program of the title, such as the game or its launcher, which keeps the session. */
     PP_PROGRAM_TITLE = 0,
@@ -174,7 +177,7 @@ typedef struct pp_session_config_t {
      * NUL-terminated: "D:\\" for a title whose folder pp_process_launch maps as program_folder,
      * or a folder such as "L:\\steamapps\\common\\Name" for one that the Dock host starts; or
      * NULL, and then both lists below must be empty. The host copies it. Shorter than PATH_MAX. A
-     * caller whose struct_size ends before this member counts as NULL. Version 1.22 appended it.
+     * caller whose struct_size ends before this member counts as NULL. Version 1.23 appended it.
      */
     const char *install_folder;
     /**
@@ -184,7 +187,7 @@ typedef struct pp_session_config_t {
      * them without case, and CreateProcess fails for such a program with ERROR_ACCESS_DENIED.
      * The list must never name a program that performs a license or DRM check (C-0005 section 2).
      * The host copies the block. At most 32 KiB. A caller whose struct_size ends before this member
-     * counts as NULL. Version 1.22 appended it.
+     * counts as NULL. Version 1.23 appended it.
      */
     const char *blocked_programs;
     /**
@@ -193,7 +196,7 @@ typedef struct pp_session_config_t {
      * are left, the session begins to end. Any other program that a program starts keeps it, and
      * the launched program is never a helper, whatever the list names. The host copies the block.
      * At most 32 KiB. A caller whose struct_size ends before this member counts as NULL. Version
-     * 1.22 appended it.
+     * 1.23 appended it.
      */
     const char *helper_programs;
 } pp_session_config_t;
@@ -225,8 +228,18 @@ typedef struct pp_process_config_t {
      */
     const char *arguments;
     /**
+     * The folder that the program starts in, its first current folder, UTF-8 and NUL-terminated:
+     * "." for program_folder itself, or the path of a folder below it, with forward or backward
+     * slashes and no "." or ".." in it, such as "data/en"; or NULL for the folder that holds the
+     * program. It must be NULL when program_folder is. The folder must exist, by its names in
+     * their own letter case, and lie in program_folder once its links are followed. At most 255
+     * UTF-16 units, which is what Windows takes with the drive. The host copies it. Version 1.22
+     * added it.
+     */
+    const char *working_folder;
+    /**
      * One of the PP_PROGRAM_ values. A caller whose struct_size ends before this member launches a
-     * program of the title. Version 1.22 appended it.
+     * program of the title. Version 1.23 appended it.
      */
     uint32_t kind;
 } pp_process_config_t;
@@ -263,17 +276,16 @@ typedef struct pp_process_state_t {
  * @return PP_OK; PP_E_NOT_INITIALIZED; PP_E_WRONG_THREAD; PP_E_JIT_NOT_READY unless the JIT
  *         state is ready; PP_E_SESSION_EXISTS when a session has already run in this process,
  *         also one whose start failed; PP_E_INVALID_ARGUMENT for a missing or malformed member,
- *         a path that is relative, too long or not a folder, a runtime folder without the
- *         runtime's library, an environment block that is malformed or too long, a
- *         shader_cache_folder that is relative or too long, an install_folder that is no
+ *         an unknown architecture, a path that is relative, too long or not a folder, a runtime
+ *         folder without the runtime's library, an environment block that is malformed or too
+ *         long, a shader_cache_folder that is relative or too long, an install_folder that is no
  *         absolute Windows path or too long, or a list of programs that is malformed, too long
- *         or, without an install_folder, not empty; PP_E_UNSUPPORTED for an architecture that
- *         this build does not run; PP_E_IO when the runtime cannot be loaded or lacks one of its
- *         entry points; when the runtime refuses to start the session, its own negative status, a
- *         PP_WINE_E_ code of paneport/wine_bridge.h, whose values are those of the host, such as
- *         PP_E_IO for a prefix that it cannot prepare or PP_E_OUT_OF_MEMORY, and PP_E_SYSTEM for
- *         any other answer; in test builds PP_E_SYSTEM when the ownership check failed, such as
- *         when a signal handler of the dispatcher was replaced.
+ *         or, without an install_folder, not empty; PP_E_IO when the runtime cannot be loaded or
+ *         lacks one of its entry points; when the runtime refuses to start the session, its own
+ *         negative status, a PP_WINE_E_ code of paneport/wine_bridge.h, whose values are those of
+ *         the host, such as PP_E_IO for a prefix that it cannot prepare or PP_E_OUT_OF_MEMORY,
+ *         and PP_E_SYSTEM for any other answer; in test builds PP_E_SYSTEM when the ownership
+ *         check failed, such as when a signal handler of the dispatcher was replaced.
  */
 PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config);
 
@@ -322,16 +334,18 @@ PP_EXPORT pp_status_t pp_session_stop(void);
  * config.
  *
  * @param config The settings. Must not be NULL, and struct_size must cover every member up to
- *               arguments; kind counts as PP_PROGRAM_TITLE when it lies past struct_size.
+ *               arguments; when it ends before them, working_folder counts as NULL and kind as
+ *               PP_PROGRAM_TITLE.
  * @param process Receives the process's handle, which is never 0. Must not be NULL.
  * @return PP_OK; PP_E_NO_SESSION unless a session runs, also when the session's stop began during
  *         the launch, before the runtime heard of the process, which then counts as ended with
  *         exit code 1, with *process set; PP_E_UNSUPPORTED when the session has already had its
  *         launch; PP_E_INVALID_ARGUMENT for a missing or malformed member, a folder that is
- *         relative, too long or not a folder, a block that is malformed or too long, or an
- *         unknown kind. With *process set: PP_E_SYSTEM or PP_E_OUT_OF_MEMORY when the host cannot
- *         set up the capture of the output, and, when the runtime refuses the launch, its own
- *         negative status, a PP_WINE_E_ code of paneport/wine_bridge.h such as
+ *         relative, too long or not a folder, a block that is malformed or too long, a
+ *         working_folder that is missing, too long, not below program_folder or given without
+ *         one, or an unknown kind. With *process set: PP_E_SYSTEM or PP_E_OUT_OF_MEMORY when the
+ *         host cannot set up the capture of the output, and, when the runtime refuses the launch,
+ *         its own negative status, a PP_WINE_E_ code of paneport/wine_bridge.h such as
  *         PP_E_OUT_OF_MEMORY or PP_E_IO, or PP_E_SYSTEM for any other answer; the process
  *         then counts as ended with exit code 1, also when the runtime reported an end of the
  *         process with a code of its own during the refused launch, since the host holds the

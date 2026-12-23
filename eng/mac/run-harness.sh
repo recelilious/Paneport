@@ -160,6 +160,7 @@ wine_install="$build_dir/wine/install"
 fex_install="$build_dir/fex/install"
 dxmt_install="$build_dir/dxmt/install"
 programs="$build_dir/win32/x86_64"
+programs_x86="$build_dir/win32/i686"
 harness="$build_dir/native/macos-harness/runtime/paneport_harness"
 runtime="$build_dir/runtime"
 logs="$runtime/logs"
@@ -683,22 +684,27 @@ fi
 
 if [ "$build" = true ]; then
     [ -x "$wine_install/bin/wine" ] || eng/mac/build-wine.sh
-    [ -f "$fex_install/libarm64ecfex.dll" ] || eng/mac/build-fex.sh
+    { [ -f "$fex_install/libarm64ecfex.dll" ] && [ -f "$fex_install/libwow64fex.dll" ]; } ||
+        eng/mac/build-fex.sh
     if [ ! -f "$dxmt_install/aarch64-windows/d3d11.dll" ]; then
         [ -f "$build_dir/llvm/install/macos/lib/libLLVMCore.a" ] || eng/mac/build-llvm.sh --platform macos
         eng/mac/build-dxmt.sh
     fi
     # The test programs and the harness take seconds, so they are always built again.
     eng/mac/build-win32-tests.sh x86_64
+    eng/mac/build-win32-tests.sh i686
     # The preset builds into build/native/macos-harness; -B moves that under PANEPORT_BUILD_DIR.
     (cd src/native && cmake --preset macos-harness -B "$build_dir/native/macos-harness" > /dev/null &&
         cmake --build "$build_dir/native/macos-harness" --parallel > /dev/null) ||
         fail "the harness does not build; run cmake --preset macos-harness -B $build_dir/native/macos-harness in src/native to see why."
 fi
 [ -x "$wine_install/bin/wine" ] || fail "Wine is not built; run eng/mac/build-wine.sh."
-[ -f "$fex_install/libarm64ecfex.dll" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
+for module in libarm64ecfex.dll libwow64fex.dll; do
+    [ -f "$fex_install/$module" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
+done
 [ -f "$dxmt_install/aarch64-windows/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-llvm.sh --platform macos and eng/mac/build-dxmt.sh."
 [ -f "$programs/console.exe" ] || fail "the test programs are not built; run eng/mac/build-win32-tests.sh x86_64."
+[ -f "$programs_x86/loader_report.exe" ] || fail "the 32-bit test programs are not built; run eng/mac/build-win32-tests.sh i686."
 [ -x "$harness" ] || fail "the harness is not built; run this script without --no-build, which builds it in $build_dir/native/macos-harness."
 
 rm -rf "$logs"
@@ -706,20 +712,20 @@ mkdir -p "$logs"
 
 # --- The runtime: Wine's install with FEX and DXMT beside its modules -----------------------
 
-# A clone of Wine's install, which APFS makes without copying the data, receives FEX's module
-# among Wine's own PE modules, where Wine's loader finds it by name. Wine's install itself
+# A clone of Wine's install, which APFS makes without copying the data, receives FEX's
+# modules among Wine's own PE modules, where Wine's loader finds it by name. Wine's install itself
 # stays as its build left it. DXMT's modules replace Wine's own d3d11.dll, dxgi.dll and
 # d3d10core.dll, and bring winemetal.dll with its Unix side.
 wine="$runtime/wine"
 rm -rf "$wine"
 mkdir -p "$runtime"
 cp -Rc "$wine_install" "$wine" 2>/dev/null || cp -R "$wine_install" "$wine"
-cp "$fex_install/libarm64ecfex.dll" "$wine/lib/wine/aarch64-windows/libarm64ecfex.dll"
+cp "$fex_install/libarm64ecfex.dll" "$fex_install/libwow64fex.dll" "$wine/lib/wine/aarch64-windows/"
 cp -f "$dxmt_install"/aarch64-windows/*.dll "$wine/lib/wine/aarch64-windows/"
 cp -f "$dxmt_install"/aarch64-unix/winemetal.so "$wine/lib/wine/aarch64-unix/"
 loader="$wine/bin/wine"
 server="$wine/bin/wineserver"
-say "$("$loader" --version), with libarm64ecfex.dll $(shasum -a 256 "$fex_install/libarm64ecfex.dll" | cut -c1-12)"
+say "$("$loader" --version), with libarm64ecfex.dll $(shasum -a 256 "$fex_install/libarm64ecfex.dll" | cut -c1-12) and libwow64fex.dll $(shasum -a 256 "$fex_install/libwow64fex.dll" | cut -c1-12)"
 
 # No Mono and no Gecko installers, and no display driver: console programs need none
 # (docs/design/runtime-macos-harness.md).
@@ -863,6 +869,9 @@ fi
 # d3d11_triangle_resize, which resizes its window.
 # The console cases console_device_captured and console_device_dev_null run from it as well, as
 # session_bundle_layout does (runtime-ios.md section 5.7).
+#
+# So do crypto and the four cases of modules.exe (L6), which show which modules of Wine load with
+# the Unix libraries of the phone (runtime-ios.md section 2).
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
@@ -874,7 +883,9 @@ runs_from_app() {
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
             d3d11_triangle_cap | d3d11_triangle_cap_ended | \
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
-            smoke | smoke_pixel_constants) return 0 ;;
+            smoke | smoke_pixel_constants | crypto | modules_unity | modules_unreal | \
+            modules_launcher | modules_unix | \
+            x86_crypto | x86_modules_unity | x86_modules_unreal) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -914,11 +925,12 @@ for name in "${names[@]}"; do
             say "note: LLVM_MINGW names no llvm-strip, so the app's shape keeps the debug sections of its modules"
         fi
         eng/mac/package-wine-frameworks.sh --platform macos --unix "$runtime/app-unix" \
-            ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --nls "$wine/share/wine/nls" \
+            ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --pe32 "$wine/lib/wine/i386-windows" --nls "$wine/share/wine/nls" \
             --identifier io.github.recelilious.paneport --out "$app" > "$logs/app-shape.log" 2>&1 ||
             { tail -n 30 "$logs/app-shape.log" >&2; fail "the app's shape of the runtime could not be made."; }
         tail -n 3 "$logs/app-shape.log"
-        # The marker names its sources aarch64-windows/<module>, which wine/ of the app holds.
+        # The marker names its sources aarch64-windows/<module> and i386-windows/<module>, which
+        # wine/ of the app holds.
         materialize_template "$app/wine" "$app_template"
         break
     fi
@@ -982,7 +994,7 @@ for name in "${names[@]}"; do
             case_template=$app_template
         fi
         line=$("$harness" --mode "$mode" --case "$case_file" --programs "$programs" \
-            --expected "$expected" --template "$case_template" --prefix "$prefix" \
+            --programs-x86 "$programs_x86" --expected "$expected" --template "$case_template" --prefix "$prefix" \
             --loader "$case_loader" --logs "$logs" ${map_options[@]+"${map_options[@]}"}) || true
         trap - INT TERM
     else
@@ -998,7 +1010,7 @@ for name in "${names[@]}"; do
         trap 'end_case_server; exit 130' INT
         trap 'end_case_server; exit 143' TERM
         line=$("$harness" --mode multi --case "$case_file" --programs "$programs" \
-            --expected "$expected" --prefix "$prefix" --loader "$loader" --logs "$logs") || true
+            --programs-x86 "$programs_x86" --expected "$expected" --prefix "$prefix" --loader "$loader" --logs "$logs") || true
         end_case_server
         trap - EXIT INT TERM
     fi

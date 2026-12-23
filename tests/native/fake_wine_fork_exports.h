@@ -65,6 +65,9 @@ int fake_fork_pool_copy(pp_wine_jit_region_t *regions, uint32_t capacity);
 // nls=<folder>", with - for a folder that was not given.
 const char *fake_fork_session_report(void);
 
+// The working folder that the last launch named, or - for none.
+const char *fake_fork_launch_report(void);
+
 // What the session's environment held of USER: "count=<number of USER entries> value=<the last>",
 // with - for no value.
 const char *fake_fork_user_report(void);

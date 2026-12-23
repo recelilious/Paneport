@@ -656,24 +656,35 @@ Sizes are the plan's: XS part of a session, S one session, M one or two, L two t
 
 ## 12. Contract passages that M8.1 needs
 
-These are the passages that would change, not the changes. Each would be a `contract` commit of its own, made by the stage that needs it, after recelilious's approval. Three of them are in force since 2026-12-22 ([#216](https://github.com/recelilious/Paneport/pull/216)): the one of C-0007 section 6 and the two of C-0011 section 4. The changes that S8.1.4 needs are drafted and wait for recelilious's approval.
+These are the passages that M8.1 needs, not their text. Each is a `contract` commit of its own, made by the stage that needs it, after recelilious's approval. The passage of C-0007 section 6 and the two of C-0011 section 4 are in force since 2026-12-22 ([#216](https://github.com/recelilious/Paneport/pull/216)). Those that S8.1.4 needed are in force since 2026-12-23, as C-0004 1.7, C-0005 1.7 and C-0006 1.4 ([#242](https://github.com/recelilious/Paneport/pull/242)).
+
+**In force:**
 
 | Contract | Passage | Why, and which stage |
 |---|---|---|
-| C-0005 section 2 | The events of a process's start and end, and of the session's end | A session runs the launched program and its children: the events of a process's start and end carry the parent's handle, and the session ends by Q1's answer (b), when its last process that is neither a helper nor the Dock host ends (section 7.4). S8.1.4 |
-| C-0005 section 2 | The event of a process's end | Q8 was answered (c): a way to tell that a process did not end cleanly. A member appended to an event's struct raises the minor version by C-0005 section 1's rule; a new kind of event also changes the list of events in section 2. S8.1.4 chooses between them |
-| C-0005 section 2 | The session's configuration, which already carries the blocked helper programs | It also carries the rest of the helper policy and the classes of generated code. S8.1.4 and S8.1.6 |
-| C-0005 section 3 | The members of the bridge | A member that registers a child and returns the host's handle for it; the fork's reaper is a thread that it starts through `start_thread`. S8.1.4 and S8.1.2 |
-| C-0006 section 3, steps 7 and 8, and section 4 | The pool's code part and its hand-off to FEX; the limit itself is described in runtime-ios.md section 4.2, which changes with them | ntdll reports a budget for each process, keeps it free and admits a child only when its budget fits (section 9.2). S8.1.2 |
-| C-0007 sections 3 and 4 | What happens at the end of a Dock session: the login cache is deleted and the host connects again | Their moment follows the session's end of Q1 (b): when the game and its programs that are neither helpers nor the Dock host have ended, and the Dock host and the helpers have been ended with the session. M8.2, with S8.1.4 |
-| C-0007 section 6 | The Dock host never loads `steam.exe` or Steam's web helper | Q5 was answered (a): no program of any session starts them. S8.1.6; in the contract since version 1.4 |
-| C-0011 section 4 | The steps of the `ios` job | The job runs the check of the Unix libraries' state (section 3.3). S8.1.7; in the contract since version 1.10 |
-| C-0011 section 4 | The harness's modes in the `runtime` job | A step that runs the multi-process cases in multi mode (section 11). S8.1.7; in the contract since version 1.10 |
-| C-0008 section 2 | `memoryEstimateMiB` | Whether the estimate covers every process of the title's session or only its main program. K comes from a field of its own (Q7 (a), section 9.4). S8.1.4 |
-| C-0005 section 2, the JIT group, and C-0006 sections 3 and 4 | The pool's request, which names a size in MiB | It also names K, from the entry's field (Q7 (a), section 9.4). The stage that first runs a title that needs K = 2 or 3 |
-| C-0004 section 1 | One iOS process, pseudo-processes | Optional: that a fault outside the guest exception path ends the app, whichever process caused it, is a property of the design (section 10.1), which the contract could say. S8.1.6 |
+| C-0004 section 1, version 1.7 | The programs that a title starts, and the Dock host | They run in the title's session. The contract used to call them helper programs, a word that has a narrower meaning now. S8.1.4 |
+| C-0005 section 2, version 1.7 | Several processes, the helper policy and the helper, the end of a session, a process left behind | The answers to Q1, Q2 and Q8: which programs a session refuses, which ones do not keep it, when it begins to end and when it has ended (sections 7.4 and 10.2). S8.1.4 and S8.1.6 |
+| C-0005 section 2, version 1.7 | The Dock host's sign-off | Its short time to sign off from Steam, also when the player stops the session. This comes from [dock-host.md](dock-host.md) section 4.4 and not from an answer. S8.1.4, for M8.2 |
+| C-0005 section 2, version 1.7 | The session's configuration and the events | The title's part of the helper policy and the sizes of the shares; the process that started another one, and the number of processes left behind (section 7.4). S8.1.4 |
+| C-0005 section 3, version 1.7 | The bridge registers each process that a process of the session starts | The host's handle for it (section 7.4). S8.1.4 |
+| C-0006 section 3 step 8, version 1.4 | How the processes of a session use the one pool | The shares, their sizes, no room, and the part for images (sections 9.2 and 9.3). S8.1.4 |
+| C-0007 section 6, version 1.4 | No session starts `steam.exe` or `steamwebhelper.exe` | The answer to Q5 (section 10.2). S8.1.6 |
+| C-0011 section 4, version 1.10 | The `ios` job runs the check of the Unix libraries' state | Section 3.3. S8.1.7 |
+| C-0011 section 4, version 1.10 | The `runtime` job runs the harness in multi mode too | Section 11. S8.1.7 |
 
-Beside the contracts, single-process-wine.md section 8 changes at S8.1.4: who closes a process's descriptors, how its other threads end, and the session's end. Q8 (c) was chosen, so the order rule of the host's `src/native/include/paneport/session.h` (27-32), of native-host.md section 5 and of interop.md section 4, its session events, that a program's lines arrive before its exit event, changes too, at S8.1.4, for a session that has registered a child (section 7.4). S8.1.4 also changes the DXMT fork, on `paneport/M8.1`: winemetal's event listeners get a slot in the record, a stop flag and a reap hook (section 7.5). The new optional fields that the answers bring change the schema only (C-0008 section 5), so they need no passage: the title's helper programs (Q1 (b), section 10.2) and K (Q7 (a), section 9.4). The field of Q4 (b), the game's program for the Dock path, is not added.
+C-0007 sections 3 and 4 tie two steps to the end of a Dock session: the login cache is deleted, and the host connects again. Their text stays, because C-0005 section 2 now says which moment every contract means by the end of a session. M8.2 builds on that.
+
+**Not decided yet:**
+
+| Contract | Passage | What is open, and which stage |
+|---|---|---|
+| C-0008 section 2 | `memoryEstimateMiB` | Whether the estimate is for every process of the title's session. It is measured as the footprint of the app's one iOS process, so a measurement covers them all, but the contract does not say so. S8.1.4 needed no answer |
+| C-0005 section 2, the JIT group, and C-0006 sections 3 and 4 | The pool's request, which names a size in MiB | It also names K, from the entry's field (Q7 (a), section 9.4). The stage that first runs a title that needs K = 2 or 3 |
+| C-0005 section 2 and C-0008 section 2 | A switch for the two rules on Chromium | Only if M8.4's measurement asks for the rules (section 10.2) |
+
+That a fault outside the guest exception path ends the app, whichever process caused it (section 10.1), stands in C-0005 section 2 already.
+
+Other documents change with S8.1.4: [native-host.md](native-host.md) section 5 and [interop.md](interop.md) section 4 for the order of a program's lines and its exit event (Q8 (c), section 7.4), [dock-host.md](dock-host.md) section 4.4 and [session-flow.md](session-flow.md) section 3 for the end of a session, and [single-process-wine.md](single-process-wine.md) section 8 for both and for who closes a process's descriptors. The new optional fields that the answers bring change the schema only (C-0008 section 5), so they need no passage: the title's helper programs (Q1 (b), section 10.2) and K (Q7 (a), section 9.4). The field of Q4 (b), the game's program for the Dock path, is not added.
 
 ## 13. Questions for recelilious
 
@@ -681,14 +692,14 @@ Beside the contracts, single-process-wine.md section 8 changes at S8.1.4: who cl
 
 | # | Answer of 2026-12-21 | Where it applies |
 |---|---|---|
-| Q1 | (b): the session ends when its last process that is neither a helper nor the Dock host ends, once such a process has run; the set of helpers is created | Sections 7.4 and 10.2; S8.1.4 builds the end and S8.1.6 the set; C-0005 section 2 and C-0007 sections 3 and 4 follow it (section 12); M8.2 builds on it |
-| Q2 | (b): an updater is refused only when the title's `blockedExecutables` names it; crash reporters are refused by exact names | Section 10.2; S8.1.6 |
-| Q3 | (a): the stress test with many children runs in single mode, with the two pool cases `pool_children` and `pool_images` | Sections 9.4 and 11; S8.1.7, with the pool cases at S8.1.4 |
-| Q4 | (a): the host sets the classes, large for the title's program, medium for the Dock host and any other child, small for a helper; on the Dock path the first program that the Dock host starts that is not a helper gets the large class | Sections 7.4 and 9.2; S8.1.4 and S8.1.6 |
+| Q1 | (b): the session ends when its last process that is neither a helper nor the Dock host ends, once such a process has run; the set of helpers is created | Sections 7.4 and 10.2; S8.1.4 built the end, S8.1.6 brings the set; C-0005 section 2 since version 1.7; M8.2 builds on it |
+| Q2 | (b): an updater is refused only when the title's `blockedExecutables` names it; crash reporters are refused by exact names | Section 10.2; C-0005 section 2 since version 1.7; S8.1.6 |
+| Q3 | (a): the stress test with many children runs in single mode, with the two pool cases `pool_children` and `pool_images` | Sections 9.4 and 11; S8.1.7. The two pool cases are still to be written |
+| Q4 | (a): the host sets the classes, large for the title's program, medium for the Dock host and any other child, small for a helper; on the Dock path the first program that the Dock host starts that is not a helper gets the large class | Sections 7.4 and 9.2, where a class is now called a share; C-0006 section 3 step 8 since version 1.4; S8.1.4 |
 | Q5 | (a): `steam.exe` and `steamwebhelper.exe` are refused by base name in every session. C-0007 section 6 says so since version 1.4 | Sections 10.2 and 12; S8.1.6 builds the refusal |
 | Q6 | No answer needed: D2 has run on the phone, and recelilious approved the fork changes on 2026-12-22 | Sections 1, 9.5 and 11 |
 | Q7 | (a): K comes from a new optional field of the title's entry, set from measurements, with K = 1 by default | Sections 9.4 and 12; the stage that first runs a title that needs K = 2 or 3; M8.4 measures |
-| Q8 | (c): in a session that has registered a child, the host posts the exit event at the server's report without waiting for the end of file, and a session that ends with a process left behind shows a notice; the order rule of the host's output changes for such a session | Sections 5.4, 7.4 and 12; S8.1.4 |
+| Q8 | (c): in a session that has registered a child, the host posts the exit event at the server's report without waiting for the end of file, and a session that ends with a process left behind shows a notice; the order rule of the host's output changes for such a session | Sections 5.4, 7.4 and 12; C-0005 section 2 since version 1.7; S8.1.4 |
 
 **What was asked**, as the questions stood when recelilious answered them:
 

@@ -171,7 +171,6 @@ public sealed class DockSecondRoundTests : IDisposable
         Assert.DoesNotContain(DockRoundPrefix.Name, new[] { PrefixNames.Shared, DockTry.PrefixName });
     }
 
-    // A first round that ended in any other way than whole, with 81 and the known report, gives no pass.
     // A candidate is set and no first round has passed: no way starts the second one, also not one that leaves
     // the button out and calls its command or the round itself.
     [Fact]
@@ -189,6 +188,7 @@ public sealed class DockSecondRoundTests : IDisposable
         Assert.Empty(Try.Record);
     }
 
+    // A first round that ended in any other way than whole, with 81 and the known report, gives no pass.
     [Theory]
     [InlineData(81, 0, 25, "- exit 81")]
     [InlineData(81, 1, 26, "- version 1")]

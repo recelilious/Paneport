@@ -439,7 +439,7 @@ Nearly everything that two Windows processes share lives in the wineserver, whic
 - **`child_window`,** in single and pool mode with a display. A child shows a window in front of the parent's and ends: by itself, by `TerminateProcess`, and by `TerminateProcess` while it draws. The child's window must be gone, and the parent's must be back with the keys. The harness reads the layer to see it.
 - **`launcher_restored`** is the same with a parent that minimizes its window before it starts each child, as a launcher does (section 7.5), and with one child more, which never has a window.
 
-**What does not work, by design.** For each event of a debugged process the server stops all its threads, wherever they are, and one of them can hold a lock that the threads of every process need. So no debugger attaches: `NtCreateUserProcess` refuses a debug object (section 7.2), and `NtDebugActiveProcess` refuses a process that runs, both with `STATUS_NOT_SUPPORTED`.
+**What does not work, by design.** No debugger attaches: `NtCreateUserProcess` refuses a debug object (section 7.2), and `NtDebugActiveProcess` refuses a process that runs, both with `STATUS_NOT_SUPPORTED`. For each event of a debugged process the server stops all its threads, and when this was decided, a stopped thread could hold a lock that the threads of every process need. Since then a suspended thread goes on to the end of its call before it stops (section 10.1), so that reason is gone. But no program has shown a need, and nobody has tried a debugger here.
 
 ## 9. The JIT code pool with several processes
 

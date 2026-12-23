@@ -215,7 +215,7 @@ S8.2.1 wrote sections 3 to 10. The model is M8.1's ([pseudo-processes.md](pseudo
 `GameSessionController` runs these steps in this order (S8.0.1). The page of the title makes the checks of steps 2 to 4 too, through the same `DockReadinessCheck`, so the two never disagree. Any refusal before step 8 leaves the app's one session unused, so the player can try again without a relaunch.
 
 1. **The title.** The classification and the launch decision run as for every Steam title ([steam-classification.md](steam-classification.md) section 8). A verdict of Dock takes this path.
-2. **The game's architecture.** It is the `architecture` of the merged entry, which the classifier reads from the main program's header where it knows the main program. Known 32-bit x86 is refused, with a message of its own when the title uses the Steam API, which C-0007 section 6 does not support yet. Many titles have no known main program, and Valve's default launch option may start another one, so an unknown architecture goes on. If the program that Valve's library then starts is one that the session cannot run, its start fails and reads as a failed launch (section 6).
+2. **The game's architecture.** It is the `architecture` of the merged entry, which the classifier reads from the main program's header where it knows the main program. Known 32-bit x86 is refused, with a message of its own when the title uses the Steam API, which C-0007 section 6 does not support yet. A 32-bit title of the Direct path or an import starts without the Dock host ([wow64.md](wow64.md)). Many titles have no known main program, and Valve's default launch option may start another one, so an unknown architecture goes on. If the program that Valve's library then starts is one that the session cannot run, its start fails and reads as a failed launch (section 6).
 3. **The build and the sign-in.** The build that this app version supports is the last one of the pin table. No build means a refusal. It comes before the sign-in, so that nobody is asked to sign in for a game that cannot start then either. Without a saved sign-in the launch is refused.
 4. **The packages.** Packages that are missing are offered as a download, with their total size, and nothing is fetched without the player's tap. Nothing is written into the prefix yet.
 5. **JIT and memory,** as for every launch. The Dock session holds the Dock host with Valve's library beside the game, so the memory check adds an allowance for them. Its size is not known before the first device run, and until then the check uses 512 MiB, a guess that `DockLaunchRequest.MemoryAllowanceMiB` holds. A title whose entry has no estimate gets no check, as on the Direct path, so the allowance changes nothing for it.
@@ -346,6 +346,7 @@ The refusals that come before the session (section 4.1) have messages of their o
 | Refusal | What the player reads |
 |---|---|
 | A 32-bit title that uses the Steam API | "This is a 32-bit game that needs Steam. Paneport cannot run these yet." |
+| Another 32-bit title | "Paneport cannot start 32-bit games through Steam yet." |
 | Not signed in | "Sign in to Steam to play this game." |
 | No build is pinned | "This game needs Steam's own software to run, and this version of Paneport does not support it yet." |
 | The packages are missing | "This game needs Steam's own software. Download it (size)?" |

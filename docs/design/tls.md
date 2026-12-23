@@ -77,6 +77,8 @@ A root profile that the player has installed and fully trusts in the iOS setting
 
 `tls.exe` ([tests/win32](../../tests/win32/README.md)) asks no outside host itself. It makes a key and a certificate for `localhost`, serves TLS on the loopback interface and connects to itself, through Schannel and then through `winhttp`. The certificate is one that nobody trusts, so `winhttp` must refuse it before it sends the request, and must accept it once the program says to ignore the unknown issuer. The program prints no address and no port. It passed on Windows 11 for x86-64 and i686, so what it expects is what Windows does.
 
+Its first run on the Mac found two faults of Wine that Windows does not have, both fixed in the fork. An engine with exclusive roots of its own ignored them when the program's structure ended before `dwExclusiveFlags`, as it does in a program built for Windows 7. And `CryptGenKey` kept a new key in memory until its container was closed, so Schannel, which looks for the key in the registry, found none.
+
 `tls.exe host-roots` checks section 4. It takes a root out of the prefix's store, checks that the chain is refused when the host may not be asked, and that it is accepted when it may. It runs only under Wine, because on Windows it would change the user's store.
 
 The cases `tls` and `tls_host_roots` run in single and pool mode from the tree of the app's shape ([runtime-macos-harness.md](runtime-macos-harness.md) section 5.5).

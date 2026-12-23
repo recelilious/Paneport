@@ -381,20 +381,6 @@ static uint64_t h4(const void *self, uint64_t first, uint64_t second, uint64_t t
     return number_of(plays("h4_spelled") ? own_folder_spelled() : own_folder(""));
 }
 
-// Memory whose address fits into 32 bits and is below every number of a build.
-static uint64_t low_address(void) {
-    for (uintptr_t place = 0x10000000U; place < 0x3B000000U; place += 0x1000000U) {
-        // NOLINTNEXTLINE(performance-no-int-to-ptr)
-        void *wanted = (void *)place;
-        const void *memory = VirtualAlloc(wanted, 1U, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-        if (memory != NULL) {
-            return number_of(memory);
-        }
-    }
-    say("there is no memory at a low address");
-    return 1U;
-}
-
 static uint64_t h5(const void *self, uint64_t first, uint64_t second, uint64_t third) {
     enter("h5", self == &utilities, first | second | third);
     if (plays("h5_other")) {
@@ -407,7 +393,9 @@ static uint64_t h5(const void *self, uint64_t first, uint64_t second, uint64_t t
         // The right number in its lower half.
         return (1ULL << 40U) + BUILD_NUMBER;
     }
-    return plays("h5_address") ? low_address() : BUILD_NUMBER;
+    // An address of the library itself. One below 4 GiB would show no more, and a macOS process has
+    // none.
+    return plays("h5_address") ? number_of(self) : BUILD_NUMBER;
 }
 
 // The user.

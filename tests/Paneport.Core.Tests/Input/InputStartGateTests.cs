@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using Paneport.DeviceTest;
+using Paneport.Core.Input;
 using Xunit;
 
-namespace Paneport.Core.Tests;
+namespace Paneport.Core.Tests.Input;
 
-// How the Input page starts (tests/device/InputStartGate.cs): the question to GameController, the slow
+// How a page that reads the input itself starts (InputStartGate): the question to GameController, the slow
 // text, the page that is left or opened again, and the answers that come late or twice. The question is a
 // task that a test completes, the post to the UI thread is a queue that a test runs, and the timer is a
 // callback that a test fires.

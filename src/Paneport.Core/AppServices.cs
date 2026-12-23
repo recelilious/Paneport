@@ -4,6 +4,7 @@
 using Paneport.Core.About;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
@@ -119,4 +120,10 @@ public sealed class AppServices
     /// Settings uses, or null in a head or a test that has no prefixes.
     /// </summary>
     public ISaveExporter? SaveExporter { get; init; }
+
+    /// <summary>
+    /// Gets what the Input check page reads, which Settings opens, or null in a head or a test that has
+    /// no input.
+    /// </summary>
+    public IInputCheckSource? InputCheck { get; init; }
 }

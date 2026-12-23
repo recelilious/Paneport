@@ -185,7 +185,7 @@ Apple's documentation says that the system chooses from the orientations that ar
 The overlay is a transparent Avalonia view over the game view ([game-view-and-overlay.md](game-view-and-overlay.md) section 2): a small menu button, the HUD, a status line while the game starts or stops, and the menu.
 
 - **Opening.** The button, or a controller: **View and Menu held together for half a second** (`MenuChord`). Both must be released before the combination fires again. These two buttons are rarely held together in a game. The input layer of M6.1 feeds `MenuChord` and raises `IGameInput.MenuRequested`.
-- **Entries.** Resume, Quit game, the performance HUD on or off, the on-screen gamepad on or off (only where there is one), and the 10-minute measurement, whose start closes the menu.
+- **Entries.** Resume, the phone's keyboard shown or hidden ([input.md](input.md) section 7.1), Quit game, the performance HUD on or off, the on-screen gamepad on or off (only where there is one), and the 10-minute measurement, whose start closes the menu.
 - **Input.** While the menu is open, `IGameInput.IsBlocked` is true, so nothing reaches the game. On the device `GameInputRouter` is that input (M6.1); `NoGameInput` remains for a head or a test that sends none to a game.
 - **The game keeps running.** The menu does not freeze the game's threads. A freeze would need a new host function (C-0005 section 1), could stop a thread while it holds a lock that the audio or the presentation needs, and would hide the load that the HUD and a measurement report. Games that need a pause have their own.
 - **System gestures.** While the game shows, the home indicator hides, a first swipe from any edge goes to the game instead of the system, and the screen does not turn itself off.

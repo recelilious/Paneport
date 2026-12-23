@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// S6.1.3, S6.1.4, S6.0.1, S8.1.4: the scripted input of the cases "input", "smoke" and
-// "kill_in_input_drain" (harness/input_script.c) is well formed, follows the rules of the host's
-// input queue and the program's format, and equals the expected output of the case; the log and the
-// summary of the delays that the child uses work.
+// S6.1.3, S6.1.4, S6.0.1, S8.1.4: the scripted input of the cases "input", "input_text", "smoke"
+// and "kill_in_input_drain" (harness/input_script.c) is well formed, follows the rules of the
+// host's input queue and the program's format, and equals the expected output of the case; the
+// log and the summary of the delays that the child uses work.
 
 #include <pthread.h>
 #include <stdbool.h>
@@ -239,9 +239,12 @@ static void pads_follow_the_program(void) {
     }
 }
 
+// One of the scripts: gives a step, or NULL after the last one.
+typedef const pp_input_step_t *(*script_t)(size_t index);
+
 // Whether the file of a case's expected output holds the lines of the script, those of its gamepad
 // states alone with pads_only, between the program's first and last line.
-static void expect_file(const char *name, bool pads_only) {
+static void expect_file(const char *name, script_t script, bool pads_only) {
     char path[1024];
     (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/%s", PP_REPOSITORY_ROOT, name);
     FILE *file = fopen(path, "r");
@@ -254,8 +257,8 @@ static void expect_file(const char *name, bool pads_only) {
     (void)snprintf(want, sizeof want, "= %s\n", PP_INPUT_READY_LINE);
     PP_CHECK(fgets(line, sizeof line, file) != NULL);
     PP_CHECK_TEXT(line, want);
-    for (size_t index = 0U; index < pp_input_script_count(); index++) {
-        const pp_input_step_t *step = pp_input_script_step(index);
+    const pp_input_step_t *step = NULL;
+    for (size_t index = 0U; (step = script(index)) != NULL; index++) {
         if (pads_only && step->kind != PP_INPUT_STEP_PAD) {
             continue;
         }
@@ -289,19 +292,24 @@ static void expect_case(const char *name, pp_case_input_t input) {
     char error[256] = "";
     PP_CHECK(pp_case_read(path, &test, error, sizeof error));
     PP_CHECK(test.input == input);
-    PP_CHECK(test.has_display == (input == PP_CASE_INPUT_SEQUENCE));
+    PP_CHECK(test.has_display == (input != PP_CASE_INPUT_PADS));
     unsigned long seconds = 0U;
     bool stalls = false;
+    bool no_raw = false;
     for (size_t index = 0U; index < test.argument_count; index++) {
         if (strcmp(test.arguments[index], "--seconds") == 0 && index + 1U < test.argument_count) {
             seconds = strtoul(test.arguments[index + 1U], NULL, 10);
         } else if (strcmp(test.arguments[index], "--stall") == 0) {
             stalls = true;
+        } else if (strcmp(test.arguments[index], "--no-raw") == 0) {
+            no_raw = true;
         }
     }
     PP_CHECK(seconds > (unsigned long)PP_INPUT_SEQUENCE_SECONDS + PP_INPUT_STEP_SECONDS);
     // The whole script has the loss, for which the program must stop reading.
     PP_CHECK(stalls == (input == PP_CASE_INPUT_SEQUENCE));
+    // The text's lines name no raw input.
+    PP_CHECK(no_raw == (input == PP_CASE_INPUT_TEXT));
     if (test.has_display) {
         PP_CHECK_EQUAL(test.display.width * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_WIDTH);
         PP_CHECK_EQUAL(test.display.height * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_HEIGHT);
@@ -310,12 +318,53 @@ static void expect_case(const char *name, pp_case_input_t input) {
 }
 
 static void lines_match_expected_output(void) {
-    expect_file("input.txt", false);
+    expect_file("input.txt", pp_input_script_step, false);
     expect_case("input.json", PP_CASE_INPUT_SEQUENCE);
-    expect_file("input_pads.txt", true);
+    expect_file("input_pads.txt", pp_input_script_step, true);
     expect_case("input_xinput1_3.json", PP_CASE_INPUT_PADS);
     expect_case("input_xinput9_1_0.json", PP_CASE_INPUT_PADS);
     expect_case("input_game_xinput.json", PP_CASE_INPUT_PADS);
+    expect_file("input_text.txt", pp_input_text_step, false);
+    expect_case("input_text.json", PP_CASE_INPUT_TEXT);
+}
+
+// --- The text ------------------------------------------------------------------------------
+
+#define LEFT_SHIFT_USAGE 0xe1U
+
+static void check_key(const pp_input_event_t *event, uint32_t usage, uint32_t state) {
+    check_event(event);
+    PP_CHECK_EQUAL(event->kind, (uint32_t)PP_INPUT_KEY);
+    PP_CHECK_EQUAL(event->code, usage);
+    PP_CHECK_EQUAL(event->state, state);
+}
+
+// Every printable ASCII character comes once and in order, then Tab, Backspace and Return, and a
+// step is one press of a key, inside a press of Shift or alone, whose character is its middle line.
+static void text_is_well_formed(void) {
+    static const unsigned after[] = {0x09U, 0x08U, 0x0dU};
+    const size_t printable = (size_t)('~' - ' ') + 1U;
+    PP_CHECK_EQUAL(pp_input_text_count(), printable + 3U);
+    PP_CHECK(pp_input_text_step(pp_input_text_count()) == NULL);
+    for (size_t index = 0U; index < pp_input_text_count(); index++) {
+        const pp_input_step_t *step = pp_input_text_step(index);
+        PP_CHECK(step->kind == PP_INPUT_STEP_DEVICE);
+        const size_t events = pp_input_step_event_count(step);
+        PP_CHECK(events == 2U || events == 4U);
+        const size_t key = (events / 2U) - 1U;
+        if (events == 4U) {
+            check_key(&step->events[0], LEFT_SHIFT_USAGE, 1U);
+            check_key(&step->events[3], LEFT_SHIFT_USAGE, 0U);
+        }
+        check_key(&step->events[key], step->events[key].code, 1U);
+        check_key(&step->events[key + 1U], step->events[key].code, 0U);
+        PP_CHECK_EQUAL(pp_input_step_line_count(step), events + 1U);
+        const unsigned character =
+            index < printable ? (unsigned)' ' + (unsigned)index : after[index - printable];
+        char want[32];
+        (void)snprintf(want, sizeof want, "input: char %04x", character);
+        PP_CHECK_TEXT(step->lines[events / 2U], want);
+    }
 }
 
 // --- The loss ------------------------------------------------------------------------------
@@ -963,6 +1012,7 @@ int main(int argc, char **argv) {
         {"script_is_well_formed", script_is_well_formed},
         {"pads_follow_the_program", pads_follow_the_program},
         {"lines_match_expected_output", lines_match_expected_output},
+        {"text_is_well_formed", text_is_well_formed},
         {"loss_drops_the_releases", loss_drops_the_releases},
         {"loss_needs_a_full_queue", loss_needs_a_full_queue},
         {"smoke_is_well_formed", smoke_is_well_formed},

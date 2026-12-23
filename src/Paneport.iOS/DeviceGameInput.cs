@@ -31,6 +31,10 @@ internal sealed class DeviceGameInput
         _log = log;
     }
 
+    // Raised at each start, before this capture turns on, so that whoever reads GameController gives it
+    // back first (DeviceInputCheck). IsStarted is true by then.
+    public event EventHandler? Starting;
+
     public GameInputRouter Router { get; }
 
     public GameInputCapture Capture { get; }
@@ -61,6 +65,7 @@ internal sealed class DeviceGameInput
     {
         Stop();
         _root = root;
+        Starting?.Invoke(this, EventArgs.Empty);
         var bounds = root.GameView.Bounds;
         _touch = new GameTouchInput(Router, (double)bounds.Width, (double)bounds.Height, mode, RunLater);
 
@@ -73,6 +78,7 @@ internal sealed class DeviceGameInput
         Capture.MouseConnectionChanged += OnMouseConnectionChanged;
         _lifecycle.Deactivated += OnDeactivated;
         Router.IsBlockedChanged += OnBlockedChanged;
+        Router.Released += OnReleased;
         UpdatePointerLock();
     }
 
@@ -84,6 +90,7 @@ internal sealed class DeviceGameInput
         }
 
         _root = null;
+        Router.Released -= OnReleased;
         Router.IsBlockedChanged -= OnBlockedChanged;
         _lifecycle.Deactivated -= OnDeactivated;
         Capture.MouseConnectionChanged -= OnMouseConnectionChanged;
@@ -124,11 +131,11 @@ internal sealed class DeviceGameInput
 
     // A scene that goes inactive may not report the release of a key or a button, so everything that
     // is held is let go of (docs/design/input.md section 7).
-    private void OnDeactivated(object? sender, EventArgs e)
-    {
-        Router.ReleaseAll();
-        _touch?.ReleaseAll();
-    }
+    private void OnDeactivated(object? sender, EventArgs e) => Router.ReleaseAll();
+
+    // The router let go of the button that a touch held, so the touches in flight are dropped too: when
+    // the scene deactivates, when the menu opens and when the phone's keyboard opens.
+    private void OnReleased(object? sender, EventArgs e) => _touch?.ReleaseAll();
 
     // The menu opened or closed. The pointer is free while it is open, since a locked one cannot
     // press its buttons.

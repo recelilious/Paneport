@@ -76,14 +76,14 @@ static void check_output(const char *path, const char *output, bool planted) {
 }
 
 // Checks the files that a program case names: its program, its companions and its expected output,
-// and the program and the expected output of its second process. The program of a case with taken
-// addresses does not start, so that case has no expected output.
+// and the program and the expected output of its second process. A case whose program never runs
+// has no expected output.
 static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
     check_source(path, test->program);
     for (size_t index = 0U; index < test->companion_count; index++) {
         check_source(path, test->companions[index]);
     }
-    if (test->taken != PP_CASE_TAKEN_NONE) {
+    if (pp_case_never_runs(test)) {
         PP_CHECK(test->expected == NULL);
         return;
     }

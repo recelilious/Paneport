@@ -15,7 +15,7 @@ This document describes how a 32-bit x86 program runs on Apple silicon, where no
 | `wow64.dll`, `wow64win.dll` | Wine fork, ARM64 PE | Turn the system calls of 32-bit code into 64-bit ones, with their pointers |
 | `libwow64fex.dll` | FEX fork, ARM64 PE | Translates the 32-bit code. Wine names it in `HKLM\Software\Microsoft\Wow64\x86`, whose value comes from `loader/wine.inf.in` |
 | `ntdll.so` and the other Unix libraries | Wine fork | Reserve the window, map the program into it, and serve the 32-bit Unix calls |
-| The i386 modules | `lib/wine/i386-windows` of the Wine build, `wine/i386-windows` of the app | The DLLs that the program loads |
+| The i386 modules | `lib/wine/i386-windows` of the Wine build, `wine/i386-windows` of the app | The DLLs that the program loads. DXMT's `d3d11.dll`, `dxgi.dll` and `d3d10core.dll` take the place of Wine's, and `winemetal.dll` joins them ([graphics-dxmt.md](graphics-dxmt.md) section 6) |
 
 `wow64.dll` loads the emulator by the registry value and calls 22 of its exports. `eng/mac/build-fex.sh` holds that list and fails when one is missing.
 
@@ -42,6 +42,8 @@ Wine's WoW64 layer takes a 32-bit pointer for a host address whose upper half is
 - **Pointers in 64-bit fields.** Winsock passes the addresses of its buffers to the Unix side in fields of 64 bits (`include/wine/afd.h`), so they go past `wow64.dll`. `socket.c` moves a value below 4 GiB, which can only come from a 32-bit program.
 - **The 64-bit PEB.** The 32-bit `ntdll` writes the addresses of the code page tables into it, for `win32u` on the Unix side, and adds `B` itself (`dlls/ntdll/locale.c`). Without that, a 32-bit process had no window station and could make no window.
 - **Shared user data.** 32-bit code reads `KUSER_SHARED_DATA` at `0x7ffe0000`. The page has a second, read-only view at `B + 0x7ffe0000`, so those reads need no help from FEX, unlike those of 64-bit programs ([runtime-macos-harness.md](runtime-macos-harness.md) section 3).
+- **The display driver.** `wineios.drv` has one Unix call, which takes no argument, and never calls back into the PE side. Its i386 module needs no conversion.
+- **DXMT** has its own rule for the pointers in its Unix calls ([graphics-dxmt.md](graphics-dxmt.md) section 6).
 
 A cross-process memory call of a 32-bit program uses the caller's base for the other process. One session runs one Windows process today, so this is left to M8.1.
 
@@ -55,6 +57,13 @@ The memory of the generated code comes from Wine with the attribute `MEM_EXTENDE
 
 **Code that the program changes.** The WoW64 module watches the program's code as the ARM64EC module does ([runtime-macos-harness.md](runtime-macos-harness.md) sections 2.1 and 3.1): Wine takes the write permission from the 16 KB host page that holds translated code. A write by the program faults, and FEX drops the translations of the page and lets the write run again. A write by a system call, such as a `ReadFile` into code, ends the watch in Wine. FEX then drops the translations when the call returns, and also when 32-bit code runs inside the call, as a completion routine, a window procedure or an exception handler does. The watch works with host addresses, so FEX moves them out of the window before it looks for its translations. The case `x86_jit` checks writes by the program, a write by a system call (`syscall-write`) and a completion routine that runs code which arrived inside its own call (`apc-write`). FEX also looks for ended watches each time it enters its compiler: with that look alone `apc-write` still passes, and with neither it fails. No case checks a window procedure or an exception handler there.
 
+**Code that another process changes.** An emulator keeps its translation of code, so Wine leaves a note in shared memory for the emulator of the process whose memory another one changed. The note holds the program's own address, and the reader adds the base of its own window.
+
+Two gaps are the same for 64-bit programs, come from the sources that the forks started from, and are open:
+
+- **A view of a section that is mapped with the right to run.** Wine tells the emulator of views of images only, so code in a view of data faults until the program calls `VirtualProtect` on it. Runtimes that keep one writable and one runnable view of their code need this.
+- **When a note is read.** The emulator reads the notes when a system call begins and before it translates new code. A program that waits for the one that changes its code runs the old translation until its next system call.
+
 ## 5. Programs without relocations
 
 A program that was linked without relocations runs only at its preferred base.
@@ -63,7 +72,7 @@ A program that was linked without relocations runs only at its preferred base.
 - **32-bit.** The usual base is `0x400000`, in the program's own new window, where nothing else has been mapped.
 - **When the base is taken.** Upstream starts such a program in another process, which a session cannot do. The fork refuses it: the log says `main image: the program has no relocations, and its base 0x… is taken`, and the exit code is `STATUS_CONFLICTING_ADDRESSES`. A program with relocations is moved, as before.
 
-Every start in a session logs one line with the address of the program, the base that it wants, and whether it has relocations.
+**What a tester reads.** Every start in a session logs one line with the address of the program, the base that it wants, and whether it has relocations: `main image: mapped at 0x…, wants 0x…, with relocations`. A 32-bit program logs its window before it: `wow64 window: base 0x… size 0x100000000`. Both are lines of information, so they are in the in-app console, in the session record and in its export ([session-flow.md](session-flow.md) section 8), and neither holds a path.
 
 ## 6. The prefix and the app
 
@@ -88,14 +97,17 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Generated and changed code, and no executable page outside the pool | `x86_pool_requests`, `x86_pool_evict` |
 | Winsock over the loopback address, with each kind of pointer that it passes on | `sockets`, `x86_sockets` |
 | The modules that Unity and large C++ games import, and `crypt32`'s Unix library, from the app's shape of the runtime | `x86_crypto`, `x86_modules_unity`, `x86_modules_unreal` |
-| A window on the screen, which needs `win32u` and the display driver | `x86_window` |
+| The display driver: the monitor, its modes, a window, its messages and its image | `x86_window` |
 | A dialog with the system's controls, whose state and window procedures are pointers that go to `win32u` as numbers | `controls`, `x86_controls` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
 | No room for a window | `x86_no_window` |
-| A 32-bit program that starts 32-bit programs, in multi mode until M8.1, whose S8.1.7 brings the CI step that runs them | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
+| Direct3D 11 through DXMT's i386 modules, with the layer's pixels read back | `x86_d3d11_triangle` |
+| A 32-bit program that starts 32-bit programs, in every mode since S8.1.4 | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
+| A program that changes code which its 32-bit child has already run, in every mode since S8.1.4 | `x86_child_code`, and `child_code` for 64-bit programs |
+| The lines of the host's log about the program's address and its window | `main_image_line`, `x86_main_image_line` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
-The device test flavor carries eleven of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
+The device test flavor carries twelve of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
 
 **32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
 

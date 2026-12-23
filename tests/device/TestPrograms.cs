@@ -64,6 +64,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("x86_jit.exe", [], "Code that a 32-bit program generates, patches and faults in at run time: 14 checks.", false),
         ("x86_window.exe", [], "The borderless window of window.exe, made by a 32-bit program.", true),
         ("x86_controls.exe", [], "The dialogs of controls.exe in a 32-bit program.", true),
+        ("x86_d3d11_triangle.exe", [], "The Direct3D 11 triangle of d3d11_triangle.exe for 10 seconds, drawn by a 32-bit program.", true),
     ];
 
     public GuestProgram? Sample => Programs.FirstOrDefault(program => program.File == SampleFile);

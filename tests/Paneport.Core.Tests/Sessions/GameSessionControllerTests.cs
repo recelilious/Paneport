@@ -359,6 +359,176 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal("The game stopped with exit code 0xC0000005.", _controller.Message);
     }
 
+    // C-0005 section 2: a launcher that starts the game and ends does not end the session. The game does.
+    [Fact]
+    public async Task AGameThatItsLauncherStartedRunsOnUntilTheSessionHasEnded()
+    {
+        var id = await PlayableAsync();
+        await _controller.LaunchAsync(id, Token);
+
+        Start(8, parent: 7);
+        Exit(7, 0);
+        Start(9, parent: 8);
+        Exit(9, 0, parent: 8);
+        Exit(8, 3, parent: 7);
+        _dispatcher.RunPending();
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Empty(_controller.Message);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+
+        EndSession();
+        Assert.Equal(GameLaunchPhase.Stopping, _controller.Phase);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The game ended with exit code 3.", _controller.Message);
+        Assert.Equal(3, _controller.ExitCode);
+        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+    }
+
+    [Fact]
+    public async Task ALauncherThatEndsBeforeItsLaunchReturnsLeavesItsGameRunning()
+    {
+        var id = await PlayableAsync();
+        _session.DuringLaunch = () =>
+        {
+            Start(7);
+            Start(8, parent: 7);
+            Exit(7, 0);
+        };
+
+        await _controller.LaunchAsync(id, Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+    }
+
+    // A program that could not be created was asked for all the same, so the session decides here too.
+    [Fact]
+    public async Task AChildThatNeverRanLeavesTheEndToTheSession()
+    {
+        var id = await PlayableAsync();
+        await _controller.LaunchAsync(id, Token);
+
+        Exit(8, 1, parent: 7);
+        Exit(7, 0);
+        _dispatcher.RunPending();
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+
+        EndSession();
+        _dispatcher.RunPending();
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The game ended.", _controller.Message);
+    }
+
+    [Fact]
+    public async Task QuitAfterTheLauncherEndedStopsTheSessionAlone()
+    {
+        var id = await PlayableAsync();
+        await _controller.LaunchAsync(id, Token);
+        Start(8, parent: 7);
+        Exit(7, 0);
+
+        _controller.Quit();
+        _dispatcher.RunPending();
+
+        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+        Assert.Equal("The game was quit.", _controller.Message);
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+    }
+
+    // The session ends by itself with its last program, and its event can come before the launch returns.
+    [Theory]
+    [InlineData(true, 5L, "The game ended with exit code 5.")]
+    [InlineData(false, null, "The Windows session ended.")]
+    public async Task ASessionThatEndsDuringTheLaunchTellsTheExitCodeOfAProgramThatRan(bool ran, long? exitCode, string message)
+    {
+        var id = await PlayableAsync();
+        _session.DuringLaunch = () =>
+        {
+            if (ran)
+            {
+                Start(7);
+            }
+
+            Exit(7, 5);
+            EndSession();
+        };
+
+        await _controller.LaunchAsync(id, Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal(message, _controller.Message);
+        Assert.Equal(exitCode, _controller.ExitCode);
+    }
+
+    // C-0005 section 2, processes left behind. The app stops the session at the program's exit, so the host's
+    // last event, which has the count, comes after the stop.
+    [Theory]
+    [InlineData(0u, null)]
+    [InlineData(1u, GameSessionController.LeftBehindNotice)]
+    [InlineData(3u, GameSessionController.LeftBehindNotice)]
+    public async Task AProcessThatWasLeftBehindIsToldEvenAfterTheEnd(uint leftBehind, string? notice)
+    {
+        var id = await PlayableAsync();
+        await _controller.LaunchAsync(id, Token);
+        Exit(7, 0);
+        _dispatcher.RunPending();
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Null(_controller.Notice);
+
+        EndSession(leftBehind);
+
+        Assert.Equal(notice, _controller.Notice);
+        Assert.Equal("The game ended.", _controller.Message);
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal(notice is null ? 0 : 1, _workspace.Log.Lines.Count(line => line.Message.Contains("left behind", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task TheNoticeIsThereWhenTheSessionsEndEndsTheGame()
+    {
+        var id = await PlayableAsync();
+        await _controller.LaunchAsync(id, Token);
+        Start(8, parent: 7);
+        Exit(7, 0);
+
+        EndSession(leftBehind: 1);
+        Assert.Equal(GameSessionController.LeftBehindNotice, _controller.Notice);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The game ended.", _controller.Message);
+    }
+
+    // The console's sessions end on the same host.
+    [Fact]
+    public void ASessionThatIsNoGamesLeavesNoNotice()
+    {
+        EndSession(leftBehind: 1);
+
+        Assert.Null(_controller.Notice);
+    }
+
+    // A session that failed says so, whatever its programs ended with.
+    [Fact]
+    public async Task AFailedSessionWithSeveralProgramsNamesItsStatus()
+    {
+        var id = await PlayableAsync();
+        await _controller.LaunchAsync(id, Token);
+        Start(8, parent: 7);
+        Exit(8, 1, parent: 7);
+        Exit(7, 1);
+
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, -9, 0, 0));
+        _dispatcher.RunPending();
+
+        Assert.Equal("The Windows session ended with status -9.", _controller.Message);
+        Assert.Equal(1, _controller.ExitCode);
+    }
+
     [Fact]
     public async Task ARefusedTitleStartsNothingAndNamesTheValue()
     {
@@ -752,4 +922,14 @@ public sealed class GameSessionControllerTests : IDisposable
         await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         return id;
     }
+
+    // What the host reports of the session's processes. The launched program, 7, has no parent.
+    private void Start(ulong process, ulong parent = 0) =>
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, process, 0, parent));
+
+    private void Exit(ulong process, long code, ulong parent = 0) =>
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, code, process, 0, parent));
+
+    private void EndSession(uint leftBehind = 0) =>
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0, LeftBehind: leftBehind));
 }

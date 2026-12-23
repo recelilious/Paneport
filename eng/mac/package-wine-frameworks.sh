@@ -20,7 +20,8 @@
 #   --fex     FEX's libarm64ecfex.dll, which goes among the PE modules; its libwow64fex.dll, the
 #             module for 32-bit programs, must be beside it and goes with it
 #   --dxmt    the folder of DXMT's PE modules, build/dxmt/install/aarch64-windows, which replace
-#             Wine's modules of the same names
+#             Wine's modules of the same names; with --pe32, the folder i386-windows beside it must
+#             hold the i386 ones, which replace those of --pe32 (S7.0.4)
 #   --dxmt-unix  the folder of DXMT's winemetal.so for the platform, which joins those of --unix
 #   --strip   llvm-strip of the pinned llvm-mingw, which removes the debug sections of the PE
 #             modules in the copies (about 1.6 GB of 748 ARM64 modules)
@@ -35,8 +36,8 @@
 # section 11):
 #
 #   <out>/Frameworks/wine_<module>.framework/wine_<module> and Info.plist, one for each library
-#   <out>/wine/aarch64-windows/    the PE modules, ARM64 and ARM64X, and FEX's two modules
-#   <out>/wine/i386-windows/       the i386 PE modules, with --pe32
+#   <out>/wine/aarch64-windows/    the PE modules, ARM64 and ARM64X, with FEX's two and DXMT's
+#   <out>/wine/i386-windows/       the i386 PE modules, with --pe32, and DXMT's among them
 #   <out>/wine/nls/                the NLS files
 #   <out>/wine/prefix-template/    the template prefix, with --template
 #
@@ -110,7 +111,14 @@ if [ -n "$fex" ]; then
     [ -f "$fex" ] || fail "$fex is not a file."
     [ -f "$fex_wow64" ] || fail "$fex has no libwow64fex.dll beside it."
 fi
-[ -z "$dxmt" ] || [ -f "$dxmt/d3d11.dll" ] || fail "$dxmt holds no d3d11.dll."
+dxmt_i386=""
+if [ -n "$dxmt" ]; then
+    [ -f "$dxmt/d3d11.dll" ] || fail "$dxmt holds no d3d11.dll."
+    if [ -n "$pe32" ]; then
+        dxmt_i386="$(dirname "$dxmt")/i386-windows"
+        [ -f "$dxmt_i386/d3d11.dll" ] || fail "$dxmt has no i386-windows/d3d11.dll beside it, which --pe32 needs."
+    fi
+fi
 [ -z "$dxmt_unix" ] || [ -f "$dxmt_unix/winemetal.so" ] || fail "$dxmt_unix holds no winemetal.so."
 [ -z "$template" ] || [ -f "$template/paneport-template.json" ] || fail "$template is no template prefix: it has no paneport-template.json."
 [ -z "$strip" ] || [ -x "$strip" ] || fail "$strip is not a program."
@@ -274,12 +282,15 @@ if [ -n "$fex" ]; then
     pe_count=$((pe_count + 2))
 fi
 # DXMT's modules replace those that came from Wine's build; winemetal.dll is new.
-if [ -n "$dxmt" ]; then
-    for file in "$dxmt"/*.dll; do
-        [ -f "$out/wine/aarch64-windows/$(basename "$file")" ] || pe_count=$((pe_count + 1))
-        cp -f "$file" "$out/wine/aarch64-windows/"
+replace_modules() {
+    local from=$1 to=$2 file
+    for file in "$from"/*.dll; do
+        [ -f "$to/$(basename "$file")" ] || pe_count=$((pe_count + 1))
+        cp -f "$file" "$to/"
     done
-fi
+}
+[ -z "$dxmt" ] || replace_modules "$dxmt" "$out/wine/aarch64-windows"
+[ -z "$dxmt_i386" ] || replace_modules "$dxmt_i386" "$out/wine/i386-windows"
 say "$pe_count PE modules, with i386 ones: $([ -n "$pe32" ] && echo yes || echo no), with FEX's: $([ -n "$fex" ] && echo yes || echo no), with DXMT's: $([ -n "$dxmt" ] && echo yes || echo no); $skipped other files left out"
 
 # The debug sections of the PE modules, which hold DWARF, are most of their size (1.6 GB for the

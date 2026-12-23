@@ -33,10 +33,10 @@
 // At the end the program waits for the file C:\paneport-tests\input-done, which the harness makes
 // once it has read the last line.
 //
-// Without "harness", for a run by hand and for the case kill_in_input_drain_posted of multi mode,
-// no window is shown and no input is made, so that the run disturbs nobody: the parent posts the
-// keys to its own window and the moves to the children's, and sends the first child the message
-// that a move causes. That tests this program, and not the way of the input.
+// Without "harness", for a run by hand and for the case kill_in_input_drain_posted, no window is
+// shown and no input is made, so that the run disturbs nobody: the parent posts the keys to its own
+// window and the moves to the children's, and sends the first child the message that a move causes.
+// That tests this program, and not the way of the input.
 
 #include <stdbool.h>
 #include <string.h>

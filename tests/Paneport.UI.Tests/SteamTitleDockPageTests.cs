@@ -113,7 +113,7 @@ public sealed class SteamTitleDockPageTests : IDisposable
         Assert.True(overlay.IsRunning);
         Assert.Equal(DockTexts.PreparingGame, overlay.StatusText);
 
-        _games.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, 8, FakeDock.TitleAddress));
+        _games.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, 8, 0, Parent: 7));
 
         Assert.True(overlay.IsRunning);
         Assert.Empty(overlay.StatusText);

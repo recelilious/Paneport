@@ -245,8 +245,39 @@ static void second_process_prepared(void) {
                  "ERROR no_program: cannot copy the second program no.exe into the prefix\n");
     check_second(&folders, "multi", "in_multi_mode", other, 3,
                  "SKIP in_multi_mode: it has a display, a memory stub, program_folder, audio, "
-                 "input, steam_token or a second process, which needs a session of single or pool "
-                 "mode\n");
+                 "input, steam_token, a second process, taken addresses or a refused launch, which "
+                 "needs a session of single or pool mode\n");
+    char error[512] = "";
+    PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
+}
+
+// Runs the harness on a case of the fake program that is started under another name, with arguments
+// and other members, JSON text.
+static void check_launch(const folders_t *folders, const char *name, const char *arguments_text,
+                         const char *members, int status, const char *line) {
+    char text[512];
+    const int length = snprintf(text, sizeof text,
+                                "{\"program\": \"fake.exe\", \"launch_as\": \"other.exe\", "
+                                "\"arguments\": [%s], \"timeout_seconds\": 60, %s}\n",
+                                arguments_text, members);
+    PP_CHECK(length > 0 && (size_t)length < sizeof text);
+    check_case(folders, "single", name, text, status, line, strlen(line));
+}
+
+// The parent puts the program into the prefix under the name of "launch_as" alone, which the fake
+// child checks. A case whose launch is refused passes with the exit code that the host gives and
+// without a line, and with nothing else.
+static void other_name_and_refused_launch(void) {
+    folders_t folders;
+    make_folders(&folders);
+    check_launch(&folders, "renamed", "\"0\"", "\"exit_code\": 0, \"expected\": \"fake.txt\"", 0,
+                 "PASS renamed (");
+    static const char refused[] = "\"launch_refused\": true";
+    check_launch(&folders, "refused", "\"1\"", refused, 0, "PASS refused (");
+    check_launch(&folders, "refused_with_0", "\"0\"", refused, 1,
+                 "FAIL refused_with_0: exited with 0, not 1\n");
+    check_launch(&folders, "refused_with_a_line", "\"1\", \"line\"", refused, 1,
+                 "FAIL refused_with_a_line: ");
     char error[512] = "";
     PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
 }
@@ -256,6 +287,7 @@ int main(int argc, char **argv) {
         {"whole_exit_code_judged", whole_exit_code_judged},
         {"lock_check_judged", lock_check_judged},
         {"second_process_prepared", second_process_prepared},
+        {"other_name_and_refused_launch", other_name_and_refused_launch},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

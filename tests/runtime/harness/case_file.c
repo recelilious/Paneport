@@ -192,8 +192,9 @@ static bool read_arguments(reader_t *reader, char **arguments, size_t *count) {
 }
 
 // Reads the value of a member that is an array of at least 1 and at most max strings, none empty,
-// since an empty string is in every text and names no program: "error_contains" and
-// "blocked_programs". The strings go into items, which the case frees, and count counts them.
+// since an empty string is in every text and names no program: "error_contains",
+// "blocked_programs" and "helper_programs". The strings go into items, which the case frees, and
+// count counts them.
 static bool read_text_list(reader_t *reader, const char *member, char **items, size_t *count,
                            size_t max) {
     char message[128];
@@ -443,6 +444,9 @@ typedef struct seen_t {
     bool error_contains;
     bool children;
     bool blocked_programs;
+    bool helper_programs;
+    bool launch_as;
+    bool launch_refused;
     bool modes;
     bool environment;
     bool runs;
@@ -498,10 +502,21 @@ bool pp_case_needs_pool(const pp_case_t *test) {
 bool pp_case_needs_session(const pp_case_t *test) {
     if (test->has_display || test->program_folder || test->audio != PP_CASE_AUDIO_NONE ||
         test->input != PP_CASE_INPUT_NONE || test->steam_token || test->has_second_process ||
-        test->taken != PP_CASE_TAKEN_NONE) {
+        pp_case_never_runs(test)) {
         return true;
     }
     return test->has_memory;
+}
+
+bool pp_case_never_runs(const pp_case_t *test) {
+    if (test->launch_refused) {
+        return true;
+    }
+    return test->taken != PP_CASE_TAKEN_NONE;
+}
+
+const char *pp_case_launch_name(const pp_case_t *test) {
+    return test->launch_as == NULL ? test->program : test->launch_as;
 }
 
 const char *pp_case_kind_name(pp_case_kind_t kind) {
@@ -559,8 +574,10 @@ static void read_pool_check(reader_t *reader, pp_case_t *result) {
         result->pool_check = PP_POOL_CHECK_REFUSAL;
     } else if (strcmp(name, "evict") == 0) {
         result->pool_check = PP_POOL_CHECK_EVICT;
+    } else if (strcmp(name, "images") == 0) {
+        result->pool_check = PP_POOL_CHECK_IMAGES;
     } else {
-        fail_at(reader, "\"pool_check\" must be refusal or evict");
+        fail_at(reader, "\"pool_check\" must be refusal, evict or images");
     }
     free(name);
 }
@@ -801,12 +818,14 @@ static bool read_boolean(reader_t *reader, bool *value) {
     return true;
 }
 
-// Reads the value of "children": an object with ended and, optionally, started and
+// Reads the value of "children": an object with ended and, optionally, started, helpers and
 // outlives_program.
 static void read_children(reader_t *reader, pp_case_children_t *children) {
     bool ended = false;
+    bool helpers = false;
     bool outlives = false;
-    if (!take(reader, '{', "\"children\" is an object of ended, started and outlives_program")) {
+    if (!take(reader, '{',
+              "\"children\" is an object of ended, started, helpers and outlives_program")) {
         return;
     }
     while (!reader->failed) {
@@ -824,10 +843,14 @@ static void read_children(reader_t *reader, pp_case_children_t *children) {
             read_bounded(reader, 0, PP_CASE_MAX_CHILDREN, &number,
                          "\"started\" must be from 0 to 2000");
             children->started = (unsigned)number;
+        } else if (strcmp(name, "helpers") == 0 && first_time(reader, &helpers)) {
+            read_bounded(reader, 0, PP_CASE_MAX_CHILDREN, &number,
+                         "\"helpers\" must be from 0 to 2000");
+            children->helpers = (unsigned)number;
         } else if (strcmp(name, "outlives_program") == 0 && first_time(reader, &outlives)) {
             (void)read_boolean(reader, &children->outlives_program);
         } else if (!reader->failed) {
-            fail_at(reader, "\"children\" has ended, started and outlives_program");
+            fail_at(reader, "\"children\" has ended, started, helpers and outlives_program");
         }
         free(name);
         if (reader->failed) {
@@ -835,8 +858,10 @@ static void read_children(reader_t *reader, pp_case_children_t *children) {
         }
         if (at(reader, '}')) {
             reader->position++;
-            if (!ended || children->started > children->ended) {
-                fail_at(reader, "\"children\" needs ended, and started is not above it");
+            if (!ended || children->started > children->ended ||
+                children->helpers > children->ended) {
+                fail_at(reader,
+                        "\"children\" needs ended, and neither started nor helpers is above it");
             }
             return;
         }
@@ -1098,6 +1123,26 @@ static bool read_address_member(reader_t *reader, const char *name, pp_case_t *r
     return true;
 }
 
+// Reads a member that says how the program is launched, when name is one: launch_as or
+// launch_refused, which brings the program's exit code along. Returns whether it was one; a failure
+// shows in reader->failed.
+static bool read_launch_member(reader_t *reader, const char *name, pp_case_t *result,
+                               seen_t *seen) {
+    if (strcmp(name, "launch_as") == 0) {
+        if (first_time(reader, &seen->launch_as)) {
+            result->launch_as = read_string(reader);
+        }
+    } else if (strcmp(name, "launch_refused") == 0) {
+        if (first_time(reader, &seen->launch_refused) &&
+            read_boolean(reader, &result->launch_refused) && result->launch_refused) {
+            result->exit_code = PP_CASE_EXIT_REFUSED;
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
 // Reads a member that describes what the program is given or does, when name is one: audio,
 // input, device_like, steam_token or second_process. Returns whether it was one; a failure shows in
 // reader->failed.
@@ -1131,12 +1176,13 @@ static bool read_environment_member(reader_t *reader, const char *name, pp_case_
 }
 
 // Reads a member that describes the program, when name is one: program, arguments,
-// error_contains, exit_code, expected, program_folder, working_folder, case_sensitive_volume,
-// audio, input, device_like, steam_token, second_process, architecture or taken_addresses. Returns
-// whether it was one; a failure shows in reader->failed.
+// error_contains, exit_code, expected, launch_as, launch_refused, program_folder, working_folder,
+// case_sensitive_volume, audio, input, device_like, steam_token, second_process, architecture or
+// taken_addresses. Returns whether it was one; a failure shows in reader->failed.
 static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     if (read_command_member(reader, name, result, seen) ||
+        read_launch_member(reader, name, result, seen) ||
         read_environment_member(reader, name, result, seen) ||
         read_address_member(reader, name, result, seen)) {
         return true;
@@ -1194,9 +1240,9 @@ static bool read_run_member(reader_t *reader, const char *name, pp_case_t *resul
     return true;
 }
 
-// Reads a member that says where the case runs and what it expects of the session's processes, when
-// name is one: modes, children or blocked_programs. Returns whether it was one; a failure shows in
-// reader->failed.
+// Reads a member that says where the case runs, or what the session makes of the processes and
+// what the case expects of them, when name is one: modes, children, blocked_programs or
+// helper_programs. Returns whether it was one; a failure shows in reader->failed.
 static bool read_place_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
     if (strcmp(name, "modes") == 0) {
         if (first_time(reader, &seen->modes)) {
@@ -1210,6 +1256,11 @@ static bool read_place_member(reader_t *reader, const char *name, pp_case_t *res
         if (first_time(reader, &seen->blocked_programs)) {
             (void)read_text_list(reader, "blocked_programs", result->blocked_programs,
                                  &result->blocked_program_count, PP_CASE_MAX_BLOCKED);
+        }
+    } else if (strcmp(name, "helper_programs") == 0) {
+        if (first_time(reader, &seen->helper_programs)) {
+            (void)read_text_list(reader, "helper_programs", result->helper_programs,
+                                 &result->helper_program_count, PP_CASE_MAX_HELPERS);
         }
     } else {
         return false;
@@ -1279,14 +1330,14 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         !read_place_member(reader, name, result, seen) &&
         !read_display_member(reader, name, result, seen)) {
         fail_at(reader,
-                "unknown member; a case has program, arguments, companions, second_process, "
-                "error_contains, environment, runs, "
+                "unknown member; a case has program, arguments, companions, launch_as, "
+                "launch_refused, second_process, error_contains, environment, runs, "
                 "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
                 "case_sensitive_volume, memory, memory_tier, audio, input, device_like, "
-                "steam_token, architecture, taken_addresses, children, blocked_programs, modes "
-                "and dead_names_max");
+                "steam_token, architecture, taken_addresses, children, blocked_programs, "
+                "helper_programs, modes and dead_names_max");
     }
     free(name);
 }
@@ -1474,7 +1525,8 @@ static bool has_program_member(const seen_t *seen) {
         seen->error_contains || seen->exit_code || seen->expected || seen->program_folder ||
         seen->working_folder || seen->case_sensitive_volume || seen->audio || seen->input ||
         seen->device_like || seen->steam_token || seen->architecture || seen->taken_addresses ||
-        seen->children || seen->blocked_programs) {
+        seen->children || seen->blocked_programs || seen->helper_programs || seen->launch_as ||
+        seen->launch_refused) {
         return true;
     }
     return false;
@@ -1495,11 +1547,12 @@ static void check_session(reader_t *reader, const seen_t *seen) {
     if (has_program_member(seen) || has_display_or_memory_member(seen)) {
         fail_at(reader,
                 "a session case runs no program, so it has no program, arguments, companions, "
-                "second_process, error_contains, exit_code, expected, pool_check, "
-                "pool_image_regions, display, resize, image, drawable, shader_cache, "
+                "launch_as, launch_refused, second_process, error_contains, exit_code, expected, "
+                "pool_check, pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
                 "case_sensitive_volume, memory, memory_tier, audio, input, device_like, "
-                "steam_token, architecture, taken_addresses, children or blocked_programs");
+                "steam_token, architecture, taken_addresses, children, blocked_programs or "
+                "helper_programs");
     } else if (!seen->timeout) {
         fail_at(reader, "a session case needs timeout_seconds");
     }
@@ -1540,6 +1593,27 @@ static bool check_taken(reader_t *reader, const pp_case_t *result, const seen_t 
     return true;
 }
 
+// What a case with "launch_as" and "launch_refused" needs: a file name of another program, and
+// nothing that a program which the session never runs could use or show.
+static bool check_launch(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (seen->launch_as && !is_file_name(result->launch_as, ".exe")) {
+        fail_at(reader, "\"launch_as\" must be a file name ending in .exe, without a folder");
+        return false;
+    }
+    if (!result->launch_refused) {
+        return true;
+    }
+    if (seen->exit_code || seen->expected || seen->display || seen->audio || seen->input ||
+        seen->device_like || seen->memory || seen->memory_tier || seen->pool_check ||
+        seen->second_process || seen->steam_token || seen->children || seen->taken_addresses) {
+        fail_at(reader, "\"launch_refused\" is for a program that never runs, without exit_code, "
+                        "expected, display, audio, input, device_like, memory, memory_tier, "
+                        "pool_check, second_process, steam_token, children or taken_addresses");
+        return false;
+    }
+    return true;
+}
+
 // Checks the members that need another one, or do not go with another one. Returns whether
 // they are fine.
 static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
@@ -1563,9 +1637,9 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
                         "does not see the session's processes");
         return false;
     }
-    if (seen->blocked_programs && !result->program_folder) {
-        fail_at(reader, "\"blocked_programs\" needs \"program_folder\": true, the folder that its "
-                        "paths start from");
+    if ((seen->blocked_programs || seen->helper_programs) && !result->program_folder) {
+        fail_at(reader, "\"blocked_programs\" and \"helper_programs\" need \"program_folder\": "
+                        "true, the folder that their paths start from");
         return false;
     }
     if ((seen->image || seen->shader_cache) && !seen->display) {
@@ -1594,7 +1668,7 @@ static bool check_modes(reader_t *reader, const pp_case_t *result) {
         (result->kind != PP_CASE_PROGRAM || pp_case_needs_session(result))) {
         fail_at(reader, "\"modes\" names \"multi\", which skips a session case and a case with a "
                         "display, a memory stub, program_folder, audio, input, steam_token, a "
-                        "second process or taken_addresses");
+                        "second process, taken_addresses or launch_refused");
         return false;
     }
     if ((result->modes & (PP_CASE_MODE_SINGLE | PP_CASE_MODE_MULTI)) != 0U &&
@@ -1607,7 +1681,7 @@ static bool check_modes(reader_t *reader, const pp_case_t *result) {
 }
 
 // Checks the file names of "companions": each is a name like the program's, or that of a library,
-// none is the program, and none appears twice.
+// none is the program's, also not that of "launch_as", and none appears twice.
 static void check_companions(reader_t *reader, const pp_case_t *result) {
     for (size_t index = 0; index < result->companion_count; index++) {
         const char *name = result->companions[index];
@@ -1616,8 +1690,9 @@ static void check_companions(reader_t *reader, const pp_case_t *result) {
                             "without a folder");
             return;
         }
-        if (strcmp(name, result->program) == 0) {
-            fail_at(reader, "a name of \"companions\" must not be the \"program\"");
+        if (strcmp(name, result->program) == 0 || strcmp(name, pp_case_launch_name(result)) == 0) {
+            fail_at(reader, "a name of \"companions\" must not be the \"program\" or its "
+                            "\"launch_as\"");
             return;
         }
         for (size_t other = 0; other < index; other++) {
@@ -1684,7 +1759,8 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
     }
     if (!check_input(reader, result, seen) || !check_device_like(reader, result, seen) ||
         !check_second_process(reader, result, seen) ||
-        !check_working_folder(reader, result, seen) || !check_taken(reader, result, seen)) {
+        !check_working_folder(reader, result, seen) || !check_taken(reader, result, seen) ||
+        !check_launch(reader, result, seen)) {
         return;
     }
     // Two image regions leave at least one region of generated code, so the pool has three.
@@ -1694,12 +1770,12 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
                         "three regions or more");
         return;
     }
-    const bool refused = seen->taken_addresses;
-    if (!seen->program || !seen->timeout || (!refused && (!seen->exit_code || !seen->expected))) {
+    const bool idle = pp_case_never_runs(result);
+    if (!seen->program || !seen->timeout || (!idle && (!seen->exit_code || !seen->expected))) {
         fail_at(reader, "a case needs program, timeout_seconds, exit_code and expected");
     } else if (!is_file_name(result->program, ".exe")) {
         fail_at(reader, "\"program\" must be a file name ending in .exe, without a folder");
-    } else if (!refused && !is_file_name(result->expected, ".txt")) {
+    } else if (!idle && !is_file_name(result->expected, ".txt")) {
         fail_at(reader, "\"expected\" must be a file name ending in .txt, without a folder");
     } else {
         check_companions(reader, result);
@@ -1914,6 +1990,7 @@ bool pp_case_read(const char *path, pp_case_t *result, char *error, size_t error
 
 void pp_case_free(pp_case_t *value) {
     free(value->program);
+    free(value->launch_as);
     for (size_t index = 0; index < value->argument_count; index++) {
         free(value->arguments[index]);
     }
@@ -1930,6 +2007,9 @@ void pp_case_free(pp_case_t *value) {
     }
     for (size_t index = 0; index < value->blocked_program_count; index++) {
         free(value->blocked_programs[index]);
+    }
+    for (size_t index = 0; index < value->helper_program_count; index++) {
+        free(value->helper_programs[index]);
     }
     for (size_t index = 0; index < value->variable_count; index++) {
         free(value->variables[index]);

@@ -47,8 +47,16 @@ internal sealed class InteropNativeHost : INativeHost
 
     public void Initialize(string crashRecordFolder) => Call(() => NativeHost.Initialize(crashRecordFolder));
 
+    // HostProgramKind has the values of Paneport.Core's ProgramRole (interop.md section 4).
     public void SetEventHandler(Action<HostEventInfo>? handler) => Call(() => NativeHost.SetEventHandler(
-        handler is null ? null : hostEvent => handler(new HostEventInfo(hostEvent.Kind, hostEvent.Code, hostEvent.Handle, hostEvent.Address))));
+        handler is null ? null : hostEvent => handler(new HostEventInfo(
+            hostEvent.Kind,
+            hostEvent.Code,
+            hostEvent.Handle,
+            hostEvent.Address,
+            hostEvent.Parent,
+            hostEvent.LeftBehind,
+            (ProgramRole)(int)hostEvent.Role))));
 
     // HostLogLevel has the values of Paneport.Core's LogLevel (interop.md section 4).
     public void SetLogHandler(Action<HostLogEntry>? handler) => Call(() => NativeHost.SetLogHandler(

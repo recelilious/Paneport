@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Settings;
@@ -88,6 +89,17 @@ public sealed record GameSessionConfig(
     /// for that folder itself; or null for the folder that holds the program.
     /// </summary>
     public string? WorkingFolder { get; init; }
+
+    /// <summary>
+    /// Gets the title's install folder as Windows programs see it, which the paths of
+    /// <see cref="BlockedExecutables"/> and <see cref="HelperExecutables"/> start from: the drive of
+    /// <see cref="ProgramFolder"/>, or, on the Dock path, where that is the Dock host's folder, the title's
+    /// folder on the library drive.
+    /// </summary>
+    public string InstallFolder { get; init; } = @"D:\";
+
+    /// <summary>Gets what the launched program is to the session: a program of the title, or the Dock host.</summary>
+    public ProgramRole Role { get; init; } = ProgramRole.Title;
 
     /// <summary>
     /// Gets the build of the title's files, which a session record names: the SHA-256 of a local
@@ -247,6 +259,31 @@ public sealed record GameSessionConfig(
         environment[DxmtConfig] = string.IsNullOrEmpty(kept) ? option : kept + ";" + option;
     }
 
+    /// <summary>
+    /// Gets the folder that a program starts in, relative to the install folder: <c>.</c> for the install
+    /// folder itself, which <c>""</c> means too, and the program's folder without a working directory. A
+    /// trailing slash does not count, except in <c>/</c>, which is no folder of a title.
+    /// </summary>
+    /// <param name="program">The program, relative to the install folder.</param>
+    /// <param name="workingDirectory">The entry's working directory, or null.</param>
+    /// <returns>The folder, which nothing has checked.</returns>
+    internal static string StartFolderOf(string program, string? workingDirectory)
+    {
+        if (workingDirectory is null)
+        {
+            var slash = program.LastIndexOf('/');
+            return slash < 0 ? "." : program[..slash];
+        }
+
+        if (workingDirectory.Length == 0)
+        {
+            return ".";
+        }
+
+        var folder = workingDirectory.TrimEnd('/');
+        return folder.Length == 0 ? "/" : folder;
+    }
+
     // The folder that an entry's working directory names, relative to the install folder, or null for the
     // folder of the program, where the fork starts a process unless the launch names another one
     // (single-process-wine.md section 5): a missing one means that folder, and so does one that names it,
@@ -258,25 +295,8 @@ public sealed record GameSessionConfig(
         string? workingDirectory, string program, string installFolder, out string? folder)
     {
         folder = null;
-        if (workingDirectory is null)
-        {
-            return true;
-        }
-
-        var wanted = workingDirectory.TrimEnd('/');
-        if (wanted.Length == 0)
-        {
-            // "/" alone is no path of the install folder.
-            if (workingDirectory.Length != 0)
-            {
-                return false;
-            }
-
-            wanted = ".";
-        }
-
-        var slash = program.LastIndexOf('/');
-        if (string.Equals(wanted, slash < 0 ? "." : program[..slash], StringComparison.Ordinal))
+        var wanted = StartFolderOf(program, workingDirectory);
+        if (wanted == StartFolderOf(program, null))
         {
             return true;
         }

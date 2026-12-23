@@ -36,7 +36,7 @@ fail() {
 }
 
 folders='dlls/ntdll/unix dlls/win32u dlls/wineios.drv dlls/winecoreaudio.drv dlls/opengl32
-dlls/ws2_32 include/wine'
+dlls/ws2_32 dlls/crypt32 dlls/secur32 dlls/nsiproxy.sys dlls/dwrite include/wine'
 
 # The names that count, each with what to use instead. A * stands for any ending but that of a
 # type, _t. A semaphore and a dispatch queue have no owner that could end, so they are not here.
@@ -86,7 +86,11 @@ include/wine/unix_process.h|os_unfair_lock_trylock|1|the helper unix_unfair_tryl
 include/wine/unix_process.h|os_unfair_lock_unlock|1|the helper unix_unfair_unlock
 dlls/ntdll/unix/unix_private.h|pthread_mutex_lock|1|the helper mutex_lock
 dlls/ntdll/unix/unix_private.h|pthread_mutex_unlock|1|the helper mutex_unlock
-dlls/ntdll/unix/virtual.c|enter_unix_lock|1|lock_virtual_mutex, which counts the lock itself
+dlls/ntdll/unix/paneport.c|pthread_mutex_lock|2|interrupt_mutex, which only the server and the reaper take
+dlls/ntdll/unix/paneport.c|pthread_mutex_unlock|2|the end of the two
+dlls/ntdll/unix/unix_process.c|pthread_mutex_unlock|1|paneport_fault_in_call, for a system call that crashed
+dlls/ntdll/unix/unix_process.c|os_unfair_lock_unlock|1|the same, for the other kind of lock
+dlls/ntdll/unix/virtual.c|enter_unix_lock_type|1|lock_virtual_mutex, which counts the lock itself
 dlls/ntdll/unix/virtual.c|pthread_mutex_trylock|1|lock_virtual_mutex, after it counted the lock
 dlls/ntdll/unix/virtual.c|pthread_mutex_lock|1|lock_virtual_mutex, when the lock was not free
 dlls/win32u/vulkan.c|__wine_unix_lock_enter|3|before each of the three locks below
@@ -98,6 +102,9 @@ dlls/win32u/vulkan.c|pthread_rwlock_unlock|3|the end of the three
 dlls/win32u/vulkan.c|pthread_rwlock_destroy|1|the end of the lock, which takes nothing
 dlls/wineios.drv/iosdrv_main.c|pthread_cond_timedwait|1|iosdrv_wait: its deadline ends the wait
 dlls/winecoreaudio.drv/coremidi.c|pthread_cond_wait|1|unix_midi_notify_wait: the reap step STOP signals it
+dlls/nsiproxy.sys/icmp_echo.c|pthread_mutex_lock|8|echo requests of the driver, which single-process mode does not run
+dlls/nsiproxy.sys/icmp_echo.c|pthread_mutex_unlock|13|the same
+dlls/nsiproxy.sys/icmp_echo.c|pthread_once|2|the same
 '
 
 # Checks a source tree. Prints each finding and returns 1 when there is one.
@@ -391,9 +398,9 @@ self_test() {
     # So are the rows of a function that counts its lock itself: a lock without its count, and a
     # count that is not on the list.
     cp -R "$tree" "$folder/uncounted"
-    grep -v enter_unix_lock "$tree/dlls/ntdll/unix/virtual.c" > "$folder/uncounted/dlls/ntdll/unix/virtual.c"
+    grep -v enter_unix_lock_type "$tree/dlls/ntdll/unix/virtual.c" > "$folder/uncounted/dlls/ntdll/unix/virtual.c"
     expect_finding "$folder/uncounted" "check-unix-locks: 1 finding:" \
-        "virtual.c: enter_unix_lock: the list allows 1 in this file, which has 0: correct the list"
+        "virtual.c: enter_unix_lock_type: the list allows 1 in this file, which has 0: correct the list"
     cp -R "$tree" "$folder/counted"
     printf '    __wine_unix_lock_enter();\n' >> "$folder/counted/dlls/win32u/vulkan.c"
     expect_finding "$folder/counted" "vulkan.c:15: __wine_unix_lock_enter: use it only as often as this script" \

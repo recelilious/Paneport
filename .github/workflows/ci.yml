@@ -454,8 +454,8 @@ jobs:
           path: build/dxmt/install
           key: ${{ steps.keys.outputs.dxmt }}
 
-      # S5.2.1: DXMT's ARM64X modules and its Unix side for macOS. The script fetches the fork's
-      # submodule of DirectX headers.
+      # S5.2.1 and S7.0.4: DXMT's ARM64X modules, its i386 modules for 32-bit programs, and its Unix
+      # side for macOS. The script fetches the fork's submodule of DirectX headers.
       - name: Build DXMT (eng/mac/build-dxmt.sh)
         id: dxmt
         if: ${{ !cancelled() && steps.tools.outcome == 'success' && steps.dxmt-cache.outputs.cache-hit != 'true' && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.llvm-macos-cache.outputs.cache-hit == 'true' || steps.llvm-macos.outcome == 'success') }}
@@ -1282,8 +1282,9 @@ jobs:
             -DBUILD_TESTING=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False -DTUNE_CPU=none -DTUNE_ARCH=generic \
             -DPython_EXECUTABLE="$(command -v python3)"
 
-      # The ARM64EC side also builds DXMT's shader converter for the Mac, which needs LLVM 15;
-      # M5.2 pins it and sets that side up (docs/design/forks.md section 7).
+      # A setup against Wine's build folder, which needs no installed Wine. The modules that ship, for
+      # both architectures, come from the runtime job, where eng/mac/build-dxmt.sh builds them against
+      # Wine's install (docs/design/forks.md section 7).
       - name: Set up DXMT's 32-bit PE side against that Wine build (Meson)
         if: ${{ !cancelled() }}
         run: |

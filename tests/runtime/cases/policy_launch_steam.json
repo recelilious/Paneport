@@ -1,0 +1,1 @@
+{"program": "proc_policy.exe", "arguments": ["exit", "41"], "launch_as": "steam.exe", "launch_refused": true, "timeout_seconds": 120}

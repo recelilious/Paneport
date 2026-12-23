@@ -121,6 +121,21 @@ public sealed class DockLaunchTests : IDisposable
         Assert.Equal(3, _controller.ExitCode);
     }
 
+    // Neither the Dock host's own start nor that of a helper which it started is the title's.
+    [Fact]
+    public async Task OnlyAProcessOfTheTitleEndsThePreparation()
+    {
+        await LaunchAsync();
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, Host, 0, Role: ProgramRole.DockHost));
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, 9, 0, Parent: Host, Role: ProgramRole.Helper));
+        Assert.Equal(DockTexts.PreparingGame, _controller.Message);
+
+        StartTitle();
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Empty(_controller.Message);
+    }
+
     // The events can arrive before the launch call has returned here.
     [Fact]
     public async Task ADockHostThatEndedDuringItsLaunchIsStillTold()
@@ -173,6 +188,23 @@ public sealed class DockLaunchTests : IDisposable
         Assert.False(_dock.HostHasToken);
         Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
         Assert.EndsWith(DockTexts.CloseNow, _controller.Message, StringComparison.Ordinal);
+    }
+
+    // A Dock host that was left behind may write its login state again, and still holds its memory
+    // (C-0005 section 2).
+    [Fact]
+    public async Task ADockHostThatWasLeftBehindIsTold()
+    {
+        await LaunchAsync();
+        StartTitle();
+        _controller.Quit();
+        _dispatcher.RunPending();
+        Assert.Null(_controller.Notice);
+
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0, LeftBehind: 1));
+
+        Assert.Equal(GameSessionController.LeftBehindNotice, _controller.Notice);
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
     }
 
     public static TheoryData<string> StartFailures => ["JitNotReady", "SessionExists", "InvalidArgument", "SystemFailure"];
@@ -588,9 +620,11 @@ public sealed class DockLaunchTests : IDisposable
     private Task LaunchAsync() => _controller.LaunchAsync(TestEntries.SteamId, Token);
 
     private void StartTitle() =>
-        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, Title, FakeDock.TitleAddress));
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, Title, 0, Parent: Host));
 
-    private void Exit(ulong process, long code) => _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, code, process, 0));
+    private void Exit(ulong process, long code) => _host.Raise(process == Host
+        ? new HostEventInfo(SessionEvents.ProcessExited, code, Host, 0, Role: ProgramRole.DockHost)
+        : new HostEventInfo(SessionEvents.ProcessExited, code, process, 0, Parent: Host));
 
     private void EndSession() => _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
 

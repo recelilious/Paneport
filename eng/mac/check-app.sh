@@ -180,6 +180,9 @@ for file in wine/aarch64-windows/ntdll.dll wine/aarch64-windows/kernel32.dll \
     wine/aarch64-windows/libarm64ecfex.dll wine/aarch64-windows/libwow64fex.dll \
     wine/i386-windows/ntdll.dll wine/i386-windows/kernel32.dll \
     wine/i386-windows/kernelbase.dll wine/i386-windows/win32u.dll \
+    wine/i386-windows/wineios.drv \
+    wine/i386-windows/d3d11.dll wine/i386-windows/dxgi.dll \
+    wine/i386-windows/d3d10core.dll wine/i386-windows/winemetal.dll \
     wine/aarch64-windows/d3d11.dll wine/aarch64-windows/dxgi.dll \
     wine/aarch64-windows/d3d10core.dll wine/aarch64-windows/winemetal.dll \
     wine/nls/locale.nls wine/nls/l_intl.nls wine/nls/sortdefault.nls; do

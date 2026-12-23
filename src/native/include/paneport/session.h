@@ -274,11 +274,13 @@ typedef struct pp_process_config_t {
     /**
      * The folder that the program starts in, its first current folder, UTF-8 and NUL-terminated:
      * "." for program_folder itself, or the path of a folder below it, with forward or backward
-     * slashes and no "." or ".." in it, such as "data/en"; or NULL for the folder that holds the
-     * program. It must be NULL when program_folder is. The folder must exist, by its names in
-     * their own letter case, and lie in program_folder once its links are followed. At most 255
-     * UTF-16 units, which is what Windows takes with the drive. The host copies it. Version 1.22
-     * added it.
+     * slashes, such as "data/en"; or NULL for the folder that holds the program, for which the
+     * same length counts. It must be NULL when program_folder is. No name in it may be one that
+     * Windows changes or refuses: "." and "..", one that ends with a dot or a space, or one with
+     * a control character or any of <>:"|?*. The folder must exist, by its names in their own
+     * letter case, and lie in program_folder once its links are followed. At most 255 UTF-16
+     * units, which is what Windows takes with the drive. The host copies it. Version 1.22 added
+     * it.
      */
     const char *working_folder;
     /**
@@ -404,8 +406,9 @@ PP_EXPORT pp_status_t pp_session_stop(void);
  *         code 1, with *process set; PP_E_UNSUPPORTED when the session has already had its launch;
  *         PP_E_INVALID_ARGUMENT for a missing or malformed member, a folder that is relative, too
  *         long or not a folder, a block that is malformed or too long, a working_folder that is
- *         missing, too long, not below program_folder or given without one, PP_PROGRAM_HELPER or an
- *         unknown kind, or a reserved member that is not 0. With *process set: PP_E_SYSTEM or
+ *         missing, too long, not below program_folder or given without one, a program whose own
+ *         folder is too long to start in, PP_PROGRAM_HELPER or an unknown kind, or a reserved
+ *         member that is not 0. With *process set: PP_E_SYSTEM or
  *         PP_E_OUT_OF_MEMORY when the host cannot set up the capture of the output, and, when the
  *         runtime refuses the launch, its own negative status, a PP_WINE_E_ code of
  *         paneport/wine_bridge.h such as PP_E_OUT_OF_MEMORY or PP_E_IO, or PP_E_SYSTEM for any

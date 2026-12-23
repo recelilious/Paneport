@@ -686,7 +686,7 @@ if [ "$build" = true ]; then
     [ -x "$wine_install/bin/wine" ] || eng/mac/build-wine.sh
     { [ -f "$fex_install/libarm64ecfex.dll" ] && [ -f "$fex_install/libwow64fex.dll" ]; } ||
         eng/mac/build-fex.sh
-    if [ ! -f "$dxmt_install/aarch64-windows/d3d11.dll" ]; then
+    if [ ! -f "$dxmt_install/aarch64-windows/d3d11.dll" ] || [ ! -f "$dxmt_install/i386-windows/d3d11.dll" ]; then
         [ -f "$build_dir/llvm/install/macos/lib/libLLVMCore.a" ] || eng/mac/build-llvm.sh --platform macos
         eng/mac/build-dxmt.sh
     fi
@@ -702,7 +702,9 @@ fi
 for module in libarm64ecfex.dll libwow64fex.dll; do
     [ -f "$fex_install/$module" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
 done
-[ -f "$dxmt_install/aarch64-windows/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-llvm.sh --platform macos and eng/mac/build-dxmt.sh."
+for folder in aarch64-windows i386-windows; do
+    [ -f "$dxmt_install/$folder/d3d11.dll" ] || fail "DXMT's $folder is not built; run eng/mac/build-llvm.sh --platform macos and eng/mac/build-dxmt.sh."
+done
 [ -f "$programs/console.exe" ] || fail "the test programs are not built; run eng/mac/build-win32-tests.sh x86_64."
 [ -f "$programs_x86/loader_report.exe" ] || fail "the 32-bit test programs are not built; run eng/mac/build-win32-tests.sh i686."
 [ -x "$harness" ] || fail "the harness is not built; run this script without --no-build, which builds it in $build_dir/native/macos-harness."
@@ -715,13 +717,15 @@ mkdir -p "$logs"
 # A clone of Wine's install, which APFS makes without copying the data, receives FEX's
 # modules among Wine's own PE modules, where Wine's loader finds it by name. Wine's install itself
 # stays as its build left it. DXMT's modules replace Wine's own d3d11.dll, dxgi.dll and
-# d3d10core.dll, and bring winemetal.dll with its Unix side.
+# d3d10core.dll, for 64-bit and for 32-bit programs, and bring winemetal.dll with its Unix side.
 wine="$runtime/wine"
 rm -rf "$wine"
 mkdir -p "$runtime"
 cp -Rc "$wine_install" "$wine" 2>/dev/null || cp -R "$wine_install" "$wine"
 cp "$fex_install/libarm64ecfex.dll" "$fex_install/libwow64fex.dll" "$wine/lib/wine/aarch64-windows/"
-cp -f "$dxmt_install"/aarch64-windows/*.dll "$wine/lib/wine/aarch64-windows/"
+for folder in aarch64-windows i386-windows; do
+    cp -f "$dxmt_install/$folder"/*.dll "$wine/lib/wine/$folder/"
+done
 cp -f "$dxmt_install"/aarch64-unix/winemetal.so "$wine/lib/wine/aarch64-unix/"
 loader="$wine/bin/wine"
 server="$wine/bin/wineserver"
@@ -885,7 +889,8 @@ runs_from_app() {
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
             smoke | smoke_pixel_constants | crypto | modules_unity | modules_unreal | \
             modules_launcher | modules_unix | \
-            x86_crypto | x86_modules_unity | x86_modules_unreal) return 0 ;;
+            x86_crypto | x86_modules_unity | x86_modules_unreal | \
+            x86_d3d11_triangle) return 0 ;;
         *) return 1 ;;
     esac
 }

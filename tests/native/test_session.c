@@ -728,10 +728,16 @@ static void working_folder_is_checked(void) {
     char too_long[300];
     memset(too_long, 'a', sizeof too_long - 1U);
     too_long[sizeof too_long - 1U] = '\0';
+    // Bytes that are no UTF-8 take room too, one unit each.
+    char no_text[300];
+    memset(no_text, 0x80, sizeof no_text - 1U);
+    no_text[sizeof no_text - 1U] = '\0';
     const char *const refused[] = {
-        "",           "/",       "/bin",    "bin/",        "data//en", "..",    "../bin",
-        "data/../..", "bin/.",   "./bin",   "C:",          "C:\\bin",  "\\bin", "data\\..",
-        "file",       "missing", "outside", "outside/tmp", too_long,
+        "",       "/",          "/bin",  "bin/",    "data//en", "..",
+        "../bin", "data/../..", "bin/.", "./bin",   "C:",       "C:\\bin",
+        "\\bin",  "data\\..",   "file",  "missing", "outside",  "outside/tmp",
+        too_long, no_text,      "bin.",  "bin ",    "bin./x",   "bin?",
+        "b*",     "a|b",        "a<b",   "a>b",     "a\"b",     "a\tb",
     };
     uint64_t process = 0U;
     for (size_t index = 0U; index < sizeof refused / sizeof refused[0]; index++) {
@@ -745,6 +751,20 @@ static void working_folder_is_checked(void) {
     PP_CHECK_EQUAL(pp_process_launch(&on_drive, &process), PP_E_INVALID_ARGUMENT);
     PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_launches"), 0);
 
+    // The program's own folder has to fit too, unless the program starts in another one.
+    char deep[320];
+    (void)snprintf(deep, sizeof deep, "%s/fake.exe", too_long);
+    config.program = deep;
+    config.working_folder = NULL;
+    PP_CHECK_EQUAL(pp_process_launch(&config, &process), PP_E_INVALID_ARGUMENT);
+    PP_CHECK(strstr(pp_last_error(), "a program in a folder with a shorter path") != NULL);
+    (void)snprintf(deep, sizeof deep, "C:\\%s\\fake.exe", too_long);
+    on_drive.program = deep;
+    on_drive.working_folder = NULL;
+    PP_CHECK_EQUAL(pp_process_launch(&on_drive, &process), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_launches"), 0);
+
+    config.program = "bin/fake.exe";
     config.struct_size = (uint32_t)offsetof(pp_process_config_t, working_folder);
     config.working_folder = "missing";
     PP_CHECK_EQUAL(pp_process_launch(&config, &process), PP_OK);

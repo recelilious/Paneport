@@ -2051,7 +2051,7 @@ internal static class SelfTest
         string[] rows =
         [
             "| Frameworks/paneport_host.framework | 1 |", "| wine/aarch64-windows | 2 |", "| wine/prefix-template | 6 |",
-            "| test-programs | 27 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
+            "| test-programs | 28 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
         ];
         Check("the size report has a row for each part of the bundle",
             rows.All(row => table.Contains(row, StringComparison.Ordinal)), table);
@@ -2118,7 +2118,7 @@ internal static class SelfTest
     private static readonly string[] s_allTestPrograms =
     [
         "checksum.exe", "console.exe", "cpu_features.exe", "d3d11_triangle.exe", "file_io.exe", "input.exe", "jit.exe", "pool.exe", "seh.exe", "shared_data.exe", "smoke.exe", "threads.exe", "tone.exe", "vectored.exe", "window.exe",
-        "x86_checksum.exe", "x86_controls.exe", "x86_cpu_features.exe", "x86_file_io.exe", "x86_jit.exe", "x86_loader_report.exe", "x86_loader_report_fixed.exe", "x86_pool.exe", "x86_threads.exe", "x86_vectored.exe", "x86_window.exe",
+        "x86_checksum.exe", "x86_controls.exe", "x86_cpu_features.exe", "x86_d3d11_triangle.exe", "x86_file_io.exe", "x86_jit.exe", "x86_loader_report.exe", "x86_loader_report_fixed.exe", "x86_pool.exe", "x86_threads.exe", "x86_vectored.exe", "x86_window.exe",
     ];
 
     // Writes the programs and lists every .exe of the folder in the hash list, those from earlier calls included.
@@ -2151,7 +2151,7 @@ internal static class SelfTest
         {
             // What the repository's layout file requires of the runtime that M4.4 brings: the
             // Unix libraries as frameworks, the 64-bit PE modules with FEX's and DXMT's, the i386 PE
-            // modules (S7.3.6), and the NLS files.
+            // modules (S7.3.6) with DXMT's, and the NLS files.
             foreach (var module in new[] { "ntdll", "wineserver", "win32u", "ws2_32", "wineios", "winecoreaudio", "opengl32", "crypt32", "winemetal" })
             {
                 Put(app, $"Frameworks/wine_{module}.framework/wine_{module}", MachO(Images.CpuArm64, BuildVersion(2)));
@@ -2164,7 +2164,7 @@ internal static class SelfTest
 
             Put(app, "wine/aarch64-windows/libarm64ecfex.dll", Pe(0xA641));
             Put(app, "wine/aarch64-windows/libwow64fex.dll", Pe(0xAA64));
-            foreach (var module in new[] { "ntdll.dll", "kernel32.dll", "kernelbase.dll", "win32u.dll", "ws2_32.dll", "ucrtbase.dll" })
+            foreach (var module in new[] { "ntdll.dll", "kernel32.dll", "kernelbase.dll", "win32u.dll", "ws2_32.dll", "wineios.drv", "ucrtbase.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll", "winemetal.dll" })
             {
                 Put(app, $"wine/i386-windows/{module}", Pe(0x014C, wine: true));
             }

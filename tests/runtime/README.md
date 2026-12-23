@@ -153,7 +153,9 @@ Two optional members make the case a check of the graphics layer's image instead
 {"program": "d3d11_triangle.exe", "arguments": ["--frames", "1000", "--self-check", "--hold"], "runs": 2, "display": {"width": 874, "height": 402, "scale": 3, "refresh_rate": 120}, "image": {"center": [230, 120, 20], "corners": [20, 40, 90]}, "shader_cache": true, "present_count": true, "timeout_seconds": 300, "exit_code": 0, "expected": "d3d11_triangle.txt"}
 ```
 
-In the modes that run a session, the cases `console_device_captured`, `console_device_dev_null`, `d3d11_clear`, `d3d11_triangle`, `d3d11_triangle_half`, `d3d11_triangle_cap`, `d3d11_triangle_cap_ended`, `d3d11_triangle_upscaled`, `d3d11_triangle_resize`, `smoke`, `smoke_pixel_constants`, `crypto` and the four `modules_` cases start from the app's shape of the runtime, as `session_bundle_layout` does ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md) section 5.5), so they load the modules that the phone loads.
+In the modes that run a session, the cases `console_device_captured`, `console_device_dev_null`, `d3d11_clear`, `d3d11_triangle`, `d3d11_triangle_half`, `d3d11_triangle_cap`, `d3d11_triangle_cap_ended`, `d3d11_triangle_upscaled`, `d3d11_triangle_resize`, `smoke`, `smoke_pixel_constants`, `crypto`, the four `modules_` cases, `x86_crypto`, `x86_modules_unity`, `x86_modules_unreal` and `x86_d3d11_triangle` start from the app's shape of the runtime, as `session_bundle_layout` does ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md) section 5.5), so they load the modules that the phone loads.
+
+Two cases show the graphics of 32-bit programs (S7.0.4). `x86_d3d11_triangle` is `d3d11_triangle` with the i686 build of the program: the same arguments, colors, cache folder and count of presents, so a pass is the same pixel check on DXMT's modules of `wine/i386-windows`. `x86_window` is `display_landscape` with the i686 build of `window.exe` and shares its expected output. It uses the display driver and nothing of DXMT, so when only the triangle fails, the driver is not the cause.
 
 The case `d3d11_triangle_resize` runs `d3d11_triangle.exe` with `--resize-to 1311x603`: after 10 frames the program sets its window, which covers the monitor of 2,622 by 1,206 pixels, to the client size of half of it, follows with `ResizeBuffers`, draws the last frame and its self-check at the new size, and checks with `GetDesc` that the buffers have it. The expected output holds the line `resized the swap chain to 1311x603` and `resize = passed`, and the case's image check reads the layer after the resize.
 
@@ -185,9 +187,7 @@ The monitor of the display of `input` is 1024 by 512 pixels; the script's positi
 {"program": "smoke.exe", "arguments": ["--tone-seconds", "2", "--hold", "--seconds", "120"], "input": "smoke", "display": {"width": 512, "height": 256, "scale": 2, "refresh_rate": 60}, "image": {"center": [40, 200, 90], "corners": [20, 40, 90]}, "audio": "tone", "memory": {"available_mib": 5000, "footprint_mib": 1144}, "timeout_seconds": 300, "exit_code": 0, "expected": "smoke.txt"}
 ```
 
-The case `smoke_pixel_constants` is the same with `--pixel-constants`, whose pixel shader reads the color from the constant buffer, so both stages of the draw read their argument tables under Metal's API validation ([graphics-dxmt.md](../../docs/design/graphics-dxmt.md) section 7).
-
-The case `x86_window` is `display_landscape` with the i686 build of `window.exe` and shares its expected output. It shows that a 32-bit program reaches `win32u` and the display driver.
+The case `smoke_pixel_constants` is the same with `--pixel-constants`, whose pixel shader reads the color from the constant buffer, so both stages of the draw read their argument tables under Metal's API validation ([graphics-dxmt.md](../../docs/design/graphics-dxmt.md) section 8).
 
 ## Expected outputs
 

@@ -207,6 +207,11 @@ public sealed class GameInputRouter : IGameInput
         Finish();
     }
 
+    /// <summary>Finds the controller of a player slot.</summary>
+    /// <param name="slot">The slot, 0 to 3.</param>
+    /// <returns>The object that stands for it, or null when no controller has the slot.</returns>
+    public object? ControllerAt(int slot) => _slots.KeyOf(slot);
+
     /// <summary>Takes the state of the on-screen gamepad. It counts only while that gamepad is visible.</summary>
     /// <param name="state">The state.</param>
     public void UpdateOnScreen(PadState state)

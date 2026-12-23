@@ -7,6 +7,7 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Paneport.Core.Input;
 
 namespace Paneport.UI.Input;
@@ -183,9 +184,19 @@ internal sealed class PadElementView : Control
     private void DrawPill(DrawingContext context, Rect shape)
     {
         var pressed = _state.Pressed;
-        DrawBase(context, shape, pressed ? _palette.PressedFill : _palette.Fill, pressed, ellipse: false);
+        var fill = pressed ? _palette.PressedFill : _state.Fill > 0 ? PartlyFilled(_state.Fill) : _palette.Fill;
+        DrawBase(context, shape, fill, pressed, ellipse: false);
         DrawText(context, shape, Element.Label, shape.Height * 0.44, pressed ? _palette.PressedGlyph : _palette.Glyph);
     }
+
+    // A real trigger that is partly down fills from its left end, with a sharp edge.
+    private ImmutableLinearGradientBrush PartlyFilled(double part) => new(
+        [
+            new ImmutableGradientStop(part, _palette.Knob.Color),
+            new ImmutableGradientStop(part, _palette.Fill.Color),
+        ],
+        startPoint: new RelativePoint(0, 0.5, RelativeUnit.Relative),
+        endPoint: new RelativePoint(1, 0.5, RelativeUnit.Relative));
 
     // Two overlapping squares, as the View button is usually drawn.
     private static void DrawViewGlyph(DrawingContext context, Rect shape, IBrush ink)

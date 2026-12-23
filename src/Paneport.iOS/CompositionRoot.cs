@@ -231,6 +231,7 @@ internal static partial class CompositionRoot
         {
             Games = games,
             SaveExporter = saveExporter,
+            InputCheck = new DeviceInputCheck(gameInput, lifecycle, log),
             ValveCache = valveCache,
             DockSteam = dockHandoff,
 

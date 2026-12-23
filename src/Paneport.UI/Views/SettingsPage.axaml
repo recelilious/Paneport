@@ -65,6 +65,17 @@ SPDX-License-Identifier: MIT
         </ListBox>
       </StackPanel>
 
+      <StackPanel x:Name="Input" Spacing="6" IsVisible="{Binding OffersInputCheck}">
+        <TextBlock Classes="section" Text="Controllers, keyboard and mouse" />
+        <TextBlock Classes="secondary"
+                   Text="See what a game gets from them, without starting one."
+                   TextWrapping="Wrap" />
+        <Button x:Name="OpenInputCheck"
+                HorizontalAlignment="Left"
+                Content="Input check"
+                Command="{Binding OpenInputCheckCommand}" />
+      </StackPanel>
+
       <StackPanel Spacing="6">
         <TextBlock Classes="section" Text="Steam account" />
         <TextBlock x:Name="SteamAccount" Text="{Binding SteamAccountText}" />

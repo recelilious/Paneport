@@ -267,6 +267,19 @@ public sealed class GamePageTests
     }
 
     [AvaloniaFact]
+    public async Task TheRemovalQuestionSaysWhatGoesWithTheFiles()
+    {
+        using var game = new GameFixture();
+        await game.Workspace.ImportAsync("Orchard", "clean");
+        using var harness = ShellHarness.Show(game.Fakes);
+        var title = await OpenTitleAsync(harness);
+
+        Press(Find<Button>(title, "Remove"));
+
+        Assert.Contains("Saves inside the game's folder go with it.", Find<TextBlock>(title, "RemovalQuestion").Text, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
     public async Task TheMenuButtonAndTheControllerOpenTheMenuWhichHoldsInputBack()
     {
         using var warnings = AvaloniaWarnings.Record();

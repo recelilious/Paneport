@@ -1,0 +1,7 @@
+= child_code: the child's own code: ran
+= child_code: written in a shared view: ran
+= child_code: written in the child's memory: ran
+= child_code: protected, written and protected again: ran
+= child_code: given back, made again and written: ran
+= child_code: the child exited with 0
+= result: pass

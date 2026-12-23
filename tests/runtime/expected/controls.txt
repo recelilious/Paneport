@@ -1,0 +1,16 @@
+= controls: an x86-64 build
+= controls: an ANSI dialog: the edit box keeps its text: pass
+= controls: an ANSI dialog: the list box sorts: pass
+= controls: an ANSI dialog: the combo box selects: pass
+= controls: an ANSI dialog: the check box is checked: pass
+= controls: an ANSI dialog: the label keeps its text: pass
+= controls: an ANSI dialog: the edit box takes a procedure of the program: pass
+= controls: an ANSI dialog: it ends with its result: pass
+= controls: a Unicode dialog: the edit box keeps its text: pass
+= controls: a Unicode dialog: the list box sorts: pass
+= controls: a Unicode dialog: the combo box selects: pass
+= controls: a Unicode dialog: the check box is checked: pass
+= controls: a Unicode dialog: the label keeps its text: pass
+= controls: a Unicode dialog: the edit box takes a procedure of the program: pass
+= controls: a Unicode dialog: it ends with its result: pass
+= result: pass

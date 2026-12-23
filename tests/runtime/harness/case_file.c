@@ -451,15 +451,19 @@ typedef struct seen_t {
     bool image;
     bool drawable;
     bool shader_cache;
+    bool ends_itself;
     bool memory;
     bool memory_tier;
     bool program_folder;
+    bool working_folder;
     bool case_sensitive_volume;
     bool present_count;
     bool frame_rate_cap;
     bool audio;
     bool input;
     bool device_like;
+    bool architecture;
+    bool taken_addresses;
     bool steam_token;
 } seen_t;
 
@@ -485,7 +489,8 @@ bool pp_case_needs_pool(const pp_case_t *test) {
 
 bool pp_case_needs_session(const pp_case_t *test) {
     if (test->has_display || test->program_folder || test->audio != PP_CASE_AUDIO_NONE ||
-        test->input != PP_CASE_INPUT_NONE || test->steam_token) {
+        test->input != PP_CASE_INPUT_NONE || test->steam_token ||
+        test->taken != PP_CASE_TAKEN_NONE) {
         return true;
     }
     return test->has_memory;
@@ -881,6 +886,38 @@ static void read_device_like(reader_t *reader, pp_case_t *result) {
     free(value);
 }
 
+// Reads the value of "architecture".
+static void read_architecture(reader_t *reader, pp_case_t *result) {
+    char *value = read_string(reader);
+    if (value == NULL) {
+        return;
+    }
+    if (strcmp(value, "x86") == 0) {
+        result->architecture = PP_CASE_X86;
+    } else if (strcmp(value, "x86_64") != 0) {
+        fail_at(reader, "\"architecture\" must be \"x86\" or \"x86_64\"");
+    }
+    free(value);
+}
+
+// Reads the value of "taken_addresses", and with it the exit code of the start that they refuse.
+static void read_taken(reader_t *reader, pp_case_t *result) {
+    char *value = read_string(reader);
+    if (value == NULL) {
+        return;
+    }
+    if (strcmp(value, "image_base") == 0) {
+        result->taken = PP_CASE_TAKEN_IMAGE_BASE;
+        result->exit_code = PP_CASE_EXIT_NO_BASE;
+    } else if (strcmp(value, "windows") == 0) {
+        result->taken = PP_CASE_TAKEN_WINDOWS;
+        result->exit_code = PP_CASE_EXIT_NO_WINDOW;
+    } else {
+        fail_at(reader, "\"taken_addresses\" must be \"image_base\" or \"windows\"");
+    }
+    free(value);
+}
+
 // Reads a member that says what runs, when name is one: program, arguments, companions,
 // error_contains, exit_code or expected. Returns whether it was one; a failure shows in
 // reader->failed.
@@ -908,11 +945,29 @@ static bool read_command_member(reader_t *reader, const char *name, pp_case_t *r
     } else if (strcmp(name, "exit_code") == 0) {
         if (first_time(reader, &seen->exit_code)) {
             read_bounded(reader, 0, 255, &number, "\"exit_code\" must be from 0 to 255");
-            result->exit_code = (int)number;
+            result->exit_code = (uint32_t)number;
         }
     } else if (strcmp(name, "expected") == 0) {
         if (first_time(reader, &seen->expected)) {
             result->expected = read_string(reader);
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// Reads a member that says how the program's addresses are, when name is one: architecture or
+// taken_addresses. Returns whether it was one; a failure shows in reader->failed.
+static bool read_address_member(reader_t *reader, const char *name, pp_case_t *result,
+                                seen_t *seen) {
+    if (strcmp(name, "architecture") == 0) {
+        if (first_time(reader, &seen->architecture)) {
+            read_architecture(reader, result);
+        }
+    } else if (strcmp(name, "taken_addresses") == 0) {
+        if (first_time(reader, &seen->taken_addresses)) {
+            read_taken(reader, result);
         }
     } else {
         return false;
@@ -947,17 +1002,23 @@ static bool read_environment_member(reader_t *reader, const char *name, pp_case_
 }
 
 // Reads a member that describes the program, when name is one: program, arguments,
-// error_contains, exit_code, expected, program_folder, case_sensitive_volume, audio, input,
-// device_like or steam_token. Returns whether it was one; a failure shows in reader->failed.
+// error_contains, exit_code, expected, program_folder, working_folder, case_sensitive_volume,
+// audio, input, device_like, steam_token, architecture or taken_addresses. Returns whether it was
+// one; a failure shows in reader->failed.
 static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     if (read_command_member(reader, name, result, seen) ||
-        read_environment_member(reader, name, result, seen)) {
+        read_environment_member(reader, name, result, seen) ||
+        read_address_member(reader, name, result, seen)) {
         return true;
     }
     if (strcmp(name, "program_folder") == 0) {
         if (first_time(reader, &seen->program_folder)) {
             (void)read_boolean(reader, &result->program_folder);
+        }
+    } else if (strcmp(name, "working_folder") == 0) {
+        if (first_time(reader, &seen->working_folder)) {
+            result->working_folder = read_string(reader);
         }
     } else if (strcmp(name, "case_sensitive_volume") == 0) {
         if (first_time(reader, &seen->case_sensitive_volume)) {
@@ -1044,6 +1105,10 @@ static bool read_display_member(reader_t *reader, const char *name, pp_case_t *r
         if (first_time(reader, &seen->shader_cache)) {
             (void)read_boolean(reader, &result->shader_cache);
         }
+    } else if (strcmp(name, "ends_itself") == 0) {
+        if (first_time(reader, &seen->ends_itself)) {
+            (void)read_boolean(reader, &result->ends_itself);
+        }
     } else if (strcmp(name, "present_count") == 0) {
         if (first_time(reader, &seen->present_count)) {
             (void)read_boolean(reader, &result->present_count);
@@ -1077,8 +1142,9 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
                 "environment, runs, "
                 "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
-                "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
-                "memory_tier, audio, input, device_like, steam_token, modes and trap_expected");
+                "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
+                "case_sensitive_volume, memory, memory_tier, audio, input, device_like, "
+                "steam_token, architecture, taken_addresses, modes and trap_expected");
     }
     free(name);
 }
@@ -1264,8 +1330,8 @@ static bool check_device_like(reader_t *reader, const pp_case_t *result, const s
 static bool has_program_member(const seen_t *seen) {
     if (seen->program || seen->arguments || seen->companions || seen->error_contains ||
         seen->trap_expected || seen->exit_code || seen->expected || seen->program_folder ||
-        seen->case_sensitive_volume || seen->audio || seen->input || seen->device_like ||
-        seen->steam_token) {
+        seen->working_folder || seen->case_sensitive_volume || seen->audio || seen->input ||
+        seen->device_like || seen->steam_token || seen->architecture || seen->taken_addresses) {
         return true;
     }
     return false;
@@ -1274,8 +1340,8 @@ static bool has_program_member(const seen_t *seen) {
 // Whether a session case has a member that describes what a program shows or keeps in memory.
 static bool has_display_or_memory_member(const seen_t *seen) {
     if (seen->pool_check || seen->pool_image_regions || seen->display || seen->resize ||
-        seen->image || seen->drawable || seen->shader_cache || seen->present_count ||
-        seen->frame_rate_cap || seen->memory || seen->memory_tier) {
+        seen->image || seen->drawable || seen->shader_cache || seen->ends_itself ||
+        seen->present_count || seen->frame_rate_cap || seen->memory || seen->memory_tier) {
         return true;
     }
     return false;
@@ -1288,16 +1354,57 @@ static void check_session(reader_t *reader, const seen_t *seen) {
                 "a session case runs no program, so it has no program, arguments, companions, "
                 "error_contains, trap_expected, exit_code, expected, pool_check, "
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
-                "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
-                "memory_tier, audio, input, device_like or steam_token");
+                "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
+                "case_sensitive_volume, memory, memory_tier, audio, input, device_like, "
+                "steam_token, architecture or taken_addresses");
     } else if (!seen->timeout) {
         fail_at(reader, "a session case needs timeout_seconds");
     }
 }
 
+// What a working folder needs: the program folder that it is relative to, and a name. The host
+// checks the rest.
+static bool check_working_folder(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (!seen->working_folder) {
+        return true;
+    }
+    if (!result->program_folder || result->working_folder[0] == '\0') {
+        fail_at(reader, "\"working_folder\" needs \"program_folder\": true and must not be empty");
+        return false;
+    }
+    return true;
+}
+
+// What a case with taken addresses needs: a program that never runs has no output, no exit code
+// of its own and nothing to show, and only a 32-bit program needs a window.
+static bool check_taken(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (!seen->taken_addresses) {
+        return true;
+    }
+    if (seen->exit_code || seen->expected || seen->display || seen->audio || seen->input ||
+        seen->device_like || seen->memory_tier || seen->pool_check) {
+        fail_at(reader, "\"taken_addresses\" is for a program that cannot start, without "
+                        "exit_code, expected, display, audio, input, device_like, memory_tier or "
+                        "pool_check");
+        return false;
+    }
+    if ((result->taken == PP_CASE_TAKEN_WINDOWS) != (result->architecture == PP_CASE_X86)) {
+        fail_at(reader, "\"taken_addresses\" is \"windows\" for a program of \"architecture\" "
+                        "\"x86\", and \"image_base\" for any other");
+        return false;
+    }
+    return true;
+}
+
 // Checks the members that need another one, or do not go with another one. Returns whether
 // they are fine.
 static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (seen->ends_itself &&
+        (!seen->display || seen->resize || seen->image || seen->input || seen->frame_rate_cap)) {
+        fail_at(reader, "\"ends_itself\" needs \"display\", and none of \"resize\", \"image\", "
+                        "\"input\" and \"frame_rate_cap\"");
+        return false;
+    }
     if (seen->resize && !seen->display) {
         fail_at(reader, "\"resize\" needs \"display\"");
         return false;
@@ -1342,7 +1449,8 @@ static bool check_modes(reader_t *reader, const pp_case_t *result, const seen_t 
     if ((result->modes & PP_CASE_MODE_MULTI) != 0U &&
         (result->kind != PP_CASE_PROGRAM || pp_case_needs_session(result))) {
         fail_at(reader, "\"modes\" names \"multi\", which skips a session case and a case with a "
-                        "display, a memory stub, program_folder, audio, input or steam_token");
+                        "display, a memory stub, program_folder, audio, input, steam_token or "
+                        "taken_addresses");
         return false;
     }
     if ((result->modes & (PP_CASE_MODE_SINGLE | PP_CASE_MODE_MULTI)) != 0U &&
@@ -1396,7 +1504,8 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
         fail_at(reader, "\"image\" and \"resize\" do not go together");
         return;
     }
-    if (!check_input(reader, result, seen) || !check_device_like(reader, result, seen)) {
+    if (!check_input(reader, result, seen) || !check_device_like(reader, result, seen) ||
+        !check_working_folder(reader, result, seen) || !check_taken(reader, result, seen)) {
         return;
     }
     // Two image regions leave at least one region of generated code, so the pool has three.
@@ -1406,11 +1515,12 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
                         "three regions or more");
         return;
     }
-    if (!seen->program || !seen->timeout || !seen->exit_code || !seen->expected) {
+    const bool refused = seen->taken_addresses;
+    if (!seen->program || !seen->timeout || (!refused && (!seen->exit_code || !seen->expected))) {
         fail_at(reader, "a case needs program, timeout_seconds, exit_code and expected");
     } else if (!is_file_name(result->program, ".exe")) {
         fail_at(reader, "\"program\" must be a file name ending in .exe, without a folder");
-    } else if (!is_file_name(result->expected, ".txt")) {
+    } else if (!refused && !is_file_name(result->expected, ".txt")) {
         fail_at(reader, "\"expected\" must be a file name ending in .txt, without a folder");
     } else {
         check_companions(reader, result);
@@ -1622,6 +1732,7 @@ void pp_case_free(pp_case_t *value) {
     for (size_t index = 0; index < value->variable_count; index++) {
         free(value->variables[index]);
     }
+    free(value->working_folder);
     free(value->expected);
     memset(value, 0, sizeof *value);
 }

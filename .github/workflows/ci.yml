@@ -456,8 +456,8 @@ jobs:
           path: build/dxmt/install
           key: ${{ steps.keys.outputs.dxmt }}
 
-      # S5.2.1: DXMT's ARM64X modules and its Unix side for macOS. The script fetches the fork's
-      # submodule of DirectX headers.
+      # S5.2.1 and S7.0.4: DXMT's ARM64X modules, its i386 modules for 32-bit programs, and its Unix
+      # side for macOS. The script fetches the fork's submodule of DirectX headers.
       - name: Build DXMT (eng/mac/build-dxmt.sh)
         id: dxmt
         if: ${{ !cancelled() && steps.tools.outcome == 'success' && steps.dxmt-cache.outputs.cache-hit != 'true' && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.llvm-macos-cache.outputs.cache-hit == 'true' || steps.llvm-macos.outcome == 'success') }}
@@ -501,13 +501,12 @@ jobs:
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/win32/x86_64
 
-      # S7.3.1: the same programs for i686, but pool.exe, shared_data.exe and jit.exe, whose checks
-      # are for 64-bit programs, and seh.exe and console.exe, which run a check that clang cannot
-      # compile for i686-w64-mingw32 (its __try blocks stop the backend); the script says why for
-      # each. The two loader programs, built for both targets, are linked with the options that
-      # M7.3 needs: without dynamicbase, and loader_report_fixed.exe without base relocations. No
-      # case runs an i686 program before S7.3.2 and S7.3.3 have made the runtime load one, so no
-      # step below depends on this one.
+      # S7.3.1: the same programs for i686, but shared_data.exe, whose checks are for 64-bit
+      # programs, and seh.exe and console.exe, which run a check that clang cannot compile for
+      # i686-w64-mingw32 (its __try blocks stop the backend); the script says why for each. The two
+      # loader programs, built for both targets, are linked with the options that M7.3 needs:
+      # without dynamicbase, and loader_report_fixed.exe without base relocations. The x86_ cases
+      # of the harness run them (S7.3.3).
       - name: Build the i686 Win32 test programs (eng/mac/build-win32-tests.sh)
         id: win32-i686
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
@@ -618,7 +617,8 @@ jobs:
         run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template
 
       # S4.0.3: the hashes of the programs that the cases ran, which the ios job compares with those
-      # that it bundles into the device test flavor. The harness ran the files of build/win32/x86_64.
+      # that it bundles into the device test flavor. The harness ran the files of build/win32/x86_64
+      # and, as x86_<name> in the list, some of build/win32/i686.
       - name: List the SHA-256 hashes of the test programs that the cases ran (eng/mac/stage-test-programs.sh)
         id: program-hashes
         if: ${{ !cancelled() && steps.cases.outcome == 'success' }}
@@ -658,7 +658,8 @@ jobs:
       # from it. The pool's execute view is not writable and nothing else is executable, so a
       # write of the translator that misses the alias faults here. The cases pool_refusal and
       # pool_evict run in this mode only (docs/design/runtime-ios.md section 4), and so do
-      # tier_on and tier_refused, whose large commits go to the memory tier (memory.md section 9).
+      # tier_on and tier_refused, whose large commits go to the memory tier (memory.md section 9),
+      # and compile_threads and compile_l2, whose code buffers fill many times.
       - name: Run the harness's cases with the JIT code pool (eng/mac/run-harness.sh --mode pool)
         id: pool
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
@@ -672,15 +673,16 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/pool
           fi
 
-      # S4.4.5: console and threads pass in pool mode with the small address map, in which the
+      # S4.4.5 and L6: three cases pass in pool mode with the small address map, in which the
       # harness's child leaves nothing free from 512 GiB up and tells the session that its
       # addresses end there, which leaves about as many free addresses as the map of an iOS app
       # that ends at 63 GiB. The Wine fork then reserves a bounded
       # window of addresses, not every free range (docs/design/runtime-ios.md section 6).
-      - name: Run console and threads with the small address map (eng/mac/run-harness.sh --mode pool --address-map small)
+      # compile_threads holds 80 idle threads, whose addresses for FEX must fit into what is left.
+      - name: Run console, threads and compile_threads with the small address map (eng/mac/run-harness.sh --mode pool --address-map small)
         id: small-map
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
-        run: eng/mac/run-harness.sh --mode pool --address-map small --no-build --template build/prefix-template console threads
+        run: eng/mac/run-harness.sh --mode pool --address-map small --no-build --template build/prefix-template console threads compile_threads
 
       - name: Keep the logs of the cases with the small address map
         if: ${{ always() && steps.small-map.outcome != 'skipped' }}
@@ -1250,7 +1252,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
-            --pe build/wine/install/lib/wine/aarch64-windows --nls build/wine/install/share/wine/nls \
+            --pe build/wine/install/lib/wine/aarch64-windows \
+            --pe32 build/wine/install/lib/wine/i386-windows --nls build/wine/install/share/wine/nls \
             --fonts build/wine/install/share/wine/fonts \
             --fex build/fex/install/libarm64ecfex.dll --dxmt build/dxmt/install/aarch64-windows \
             --dxmt-unix build/dxmt-ios/unix --identifier io.github.recelilious.paneport \
@@ -1275,8 +1278,9 @@ jobs:
             -DBUILD_TESTING=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False -DTUNE_CPU=none -DTUNE_ARCH=generic \
             -DPython_EXECUTABLE="$(command -v python3)"
 
-      # The ARM64EC side also builds DXMT's shader converter for the Mac, which needs LLVM 15;
-      # M5.2 pins it and sets that side up (docs/design/forks.md section 7).
+      # A setup against Wine's build folder, which needs no installed Wine. The modules that ship, for
+      # both architectures, come from the runtime job, where eng/mac/build-dxmt.sh builds them against
+      # Wine's install (docs/design/forks.md section 7).
       - name: Set up DXMT's 32-bit PE side against that Wine build (Meson)
         if: ${{ !cancelled() }}
         run: |
@@ -1323,6 +1327,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           eng/mac/build-win32-tests.sh x86_64
+          eng/mac/build-win32-tests.sh i686
           eng/mac/stage-test-programs.sh
 
       # S4.0.3: the bundled programs are the files that the runtime job ran, hash by hash. Both jobs

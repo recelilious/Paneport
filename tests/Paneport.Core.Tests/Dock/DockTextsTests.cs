@@ -91,6 +91,7 @@ public sealed class DockTextsTests
         Assert.Equal(
             "This is a 32-bit game that needs Steam. Paneport cannot run these yet.",
             new DockReadiness(DockRefusal.ThirtyBitSteam).Text);
+        Assert.Equal("Paneport cannot start 32-bit games through Steam yet.", new DockReadiness(DockRefusal.ThirtyBit).Text);
         Assert.Equal("Sign in to Steam to play this game.", new DockReadiness(DockRefusal.NotSignedIn).Text);
         Assert.Equal(
             "This game needs Steam's own software to run, and this version of Paneport does not support it yet.",

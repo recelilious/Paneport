@@ -1,0 +1,1 @@
+{"program": "crypto.exe", "architecture": "x86", "modes": ["single", "pool"], "timeout_seconds": 120, "exit_code": 0, "expected": "x86_crypto.txt"}

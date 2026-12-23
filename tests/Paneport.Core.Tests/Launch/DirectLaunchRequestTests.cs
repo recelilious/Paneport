@@ -117,8 +117,39 @@ public sealed class DirectLaunchRequestTests : IDisposable
 
         Assert.NotNull(equal);
         Assert.Null(differ);
-        Assert.Equal("The program's arguments on this device are not the reviewed ones.", problem);
+        Assert.Equal("The program's arguments or working directory on this device are not the reviewed ones.", problem);
         Assert.Null(extra);
+    }
+
+    // The helper's reviewed entry starts bin/game.exe in "bin", which is the program's own folder.
+    [Theory]
+    [InlineData("bin", "bin", true)]
+    [InlineData("bin", "bin/", true)]
+    [InlineData("bin", null, true)]
+    [InlineData(null, "bin", true)]
+    [InlineData(".", "", true)]
+    [InlineData("bin", ".", false)]
+    [InlineData("bin", "mods", false)]
+    [InlineData(".", null, false)]
+    [InlineData(null, "/", false)]
+    public void ADeviceWorkingDirectoryMustBeTheReviewedOne(string? reviewed, string? device, bool starts)
+    {
+        var install = Install();
+        Directory.CreateDirectory(Path.Combine(install.InstallFolder, "mods"));
+
+        var (config, problem) = DirectLaunchRequest.Create(
+            s_direct,
+            Title(["-a"], deviceArguments: ["-a"], reviewed, device),
+            install,
+            "en-US",
+            "/caches",
+            120,
+            ScreenPixels.Unknown);
+
+        Assert.Equal(starts, config is not null);
+        Assert.Equal(
+            starts ? null : "The program's arguments or working directory on this device are not the reviewed ones.",
+            problem);
     }
 
     [Fact]
@@ -190,9 +221,18 @@ public sealed class DirectLaunchRequestTests : IDisposable
         return new SteamInstall(TestEntries.SteamAppId, folder, "content");
     }
 
-    private static CompatTitle Title(string[]? arguments, string[]? deviceArguments = null)
+    private static CompatTitle Title(
+        string[]? arguments,
+        string[]? deviceArguments = null,
+        string? workingDirectory = "bin",
+        string? deviceWorkingDirectory = "bin")
     {
-        var executable = new ExecutableSpec { Path = "bin/game.exe", WorkingDirectory = "bin", Arguments = arguments };
+        var executable = new ExecutableSpec
+        {
+            Path = "bin/game.exe",
+            WorkingDirectory = workingDirectory,
+            Arguments = arguments,
+        };
         var bundled = TestEntries.Steam() with
         {
             Executable = executable,
@@ -201,7 +241,9 @@ public sealed class DirectLaunchRequestTests : IDisposable
         };
         var device = TestEntries.Steam() with
         {
-            Executable = deviceArguments is null ? null : executable with { Arguments = deviceArguments },
+            Executable = deviceArguments is null
+                ? null
+                : executable with { Arguments = deviceArguments, WorkingDirectory = deviceWorkingDirectory },
             Drm = new DrmClassification { SteamApi = false, SteamStub = false, SteamAppIdFile = false },
         };
         return new CompatTitle(

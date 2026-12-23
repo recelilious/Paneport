@@ -81,9 +81,9 @@ Its first run on the Mac found two faults of Wine that Windows does not have, bo
 
 `tls.exe host-roots` checks section 4. It takes a root out of the prefix's store, checks that the chain is refused when the host may not be asked, and that it is accepted when it may. It runs only under Wine, because on Windows it would change the user's store.
 
-The cases `tls` and `tls_host_roots` run in single and pool mode from the tree of the app's shape ([runtime-macos-harness.md](runtime-macos-harness.md) section 5.5).
+The cases `tls` and `tls_host_roots` run in single and pool mode from the tree of the app's shape ([runtime-macos-harness.md](runtime-macos-harness.md) section 5.5). `x86_tls` and `x86_tls_host_roots` run the i686 build there, for the 32-bit path of the new calls.
 
-**Not covered:** the server's answer to a client's application protocol, the certificate of a client, a renegotiation, `wininet`, and the 32-bit path of the new calls, for which the harness has no case.
+**Not covered:** the server's answer to a client's application protocol, the certificate of a client, a renegotiation, and `wininet`.
 
 **Not yet verified on device:** all of it. On the phone, `tls.exe` in the developer menu shows Schannel and `winhttp`. That iOS vouches for a real server's chain needs a program that opens a real site.
 

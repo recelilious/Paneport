@@ -76,9 +76,11 @@ public static class DirectLaunchRequest
             var reviewed = title.Bundled.Entry?.Executable;
             if (reviewed is null
                 || !string.Equals(device.Path, reviewed.Path, StringComparison.Ordinal)
-                || !(device.Arguments ?? []).SequenceEqual(reviewed.Arguments ?? [], StringComparer.Ordinal))
+                || !(device.Arguments ?? []).SequenceEqual(reviewed.Arguments ?? [], StringComparer.Ordinal)
+                || GameSessionConfig.StartFolderOf(program, device.WorkingDirectory)
+                    != GameSessionConfig.StartFolderOf(program, reviewed.WorkingDirectory))
             {
-                return (null, "The program's arguments on this device are not the reviewed ones.");
+                return (null, "The program's arguments or working directory on this device are not the reviewed ones.");
             }
         }
 

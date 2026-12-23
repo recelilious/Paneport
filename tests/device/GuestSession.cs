@@ -63,6 +63,9 @@ internal sealed class GuestSession : IGuestSession
         {
             Call(() =>
             {
+                // The session starts before a program is chosen. Its architecture names the first
+                // program only and changes nothing for the others, so 32-bit programs run in it too
+                // (docs/design/wow64.md section 7).
                 HostSession.Start(new HostSessionOptions
                 {
                     PrefixFolder = _prefixFolder,

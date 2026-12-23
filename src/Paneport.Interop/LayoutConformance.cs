@@ -100,6 +100,7 @@ public static class LayoutConformance
             .Member("program_folder", (ref NativeProcessConfig value) => ref value.ProgramFolder)
             .Member("program", (ref NativeProcessConfig value) => ref value.Program)
             .Member("arguments", (ref NativeProcessConfig value) => ref value.Arguments)
+            .Member("working_folder", (ref NativeProcessConfig value) => ref value.WorkingFolder)
             .Build(),
         new StructLayoutBuilder<NativeProcessState>("pp_process_state_t")
             .Member("struct_size", (ref NativeProcessState value) => ref value.StructSize)

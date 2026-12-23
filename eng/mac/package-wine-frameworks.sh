@@ -7,20 +7,25 @@
 # Wine's fonts.
 #
 #   eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> \
-#       --fonts <folder> --identifier <bundle identifier> --out <folder> [--fex <file>] [--dxmt <folder>] \
+#       --fonts <folder> --identifier <bundle identifier> --out <folder> [--pe32 <folder>] [--fex <file>] \
+#       [--dxmt <folder>] \
 #       [--dxmt-unix <folder>] [--strip <llvm-strip>] [--template <folder>] [--platform ios|macos]
 #
 #   --unix    a folder of <module>.so files, such as eng/mac/build-wine-ios.sh's, or the
 #             lib/wine/aarch64-unix folder of a macOS install together with its wineserver.so
 #   --pe      the folder of the PE modules, such as lib/wine/aarch64-windows of a Wine install
+#   --pe32    the folder of the i386 PE modules, lib/wine/i386-windows of the same install, for
+#             32-bit programs (S7.3.6); without it the tree has none
 #   --nls     the folder of the NLS files, share/wine/nls of an install
 #   --fonts   the folder of Wine's own fonts, share/wine/fonts of an install
-#   --fex     FEX's libarm64ecfex.dll, which goes among the PE modules
+#   --fex     FEX's libarm64ecfex.dll, which goes among the PE modules; its libwow64fex.dll, the
+#             module for 32-bit programs, must be beside it and goes with it
 #   --dxmt    the folder of DXMT's PE modules, build/dxmt/install/aarch64-windows, which replace
-#             Wine's modules of the same names
+#             Wine's modules of the same names; with --pe32, the folder i386-windows beside it must
+#             hold the i386 ones, which replace those of --pe32 (S7.0.4)
 #   --dxmt-unix  the folder of DXMT's winemetal.so for the platform, which joins those of --unix
 #   --strip   llvm-strip of the pinned llvm-mingw, which removes the debug sections of the PE
-#             modules in the copies (about 1.6 GB of 748 modules)
+#             modules in the copies (about 1.6 GB of 748 ARM64 modules)
 #   --template  the template prefix that eng/mac/make-template-prefix.sh made, which becomes
 #             wine/prefix-template (S4.4.6); without it the tree has none
 #   --out     the folder that gets the tree below; it is removed first
@@ -32,7 +37,8 @@
 # section 11):
 #
 #   <out>/Frameworks/wine_<module>.framework/wine_<module> and Info.plist, one for each library
-#   <out>/wine/aarch64-windows/    the PE modules, ARM64 and ARM64X, and libarm64ecfex.dll
+#   <out>/wine/aarch64-windows/    the PE modules, ARM64 and ARM64X, with FEX's two and DXMT's
+#   <out>/wine/i386-windows/       the i386 PE modules, with --pe32, and DXMT's among them
 #   <out>/wine/nls/                the NLS files
 #   <out>/wine/fonts/              Wine's fonts (docs/design/fonts.md)
 #   <out>/wine/prefix-template/    the template prefix, with --template
@@ -57,9 +63,10 @@ fail() {
     exit 1
 }
 
-usage="Usage: eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> --fonts <folder> --identifier <id> --out <folder> [--fex <file>] [--dxmt <folder>] [--dxmt-unix <folder>] [--strip <llvm-strip>] [--template <folder>] [--platform ios|macos]"
+usage="Usage: eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> --fonts <folder> --identifier <id> --out <folder> [--pe32 <folder>] [--fex <file>] [--dxmt <folder>] [--dxmt-unix <folder>] [--strip <llvm-strip>] [--template <folder>] [--platform ios|macos]"
 unix=""
 pe=""
+pe32=""
 nls=""
 fonts=""
 template=""
@@ -75,6 +82,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --unix) unix=$2 ;;
         --pe) pe=$2 ;;
+        --pe32) pe32=$2 ;;
         --nls) nls=$2 ;;
         --fonts) fonts=$2 ;;
         --template) template=$2 ;;
@@ -99,10 +107,23 @@ esac
 [ "$(uname -s)" = Darwin ] || fail "this script needs macOS."
 [ -d "$unix" ] || fail "$unix is not a folder."
 [ -d "$pe" ] || fail "$pe is not a folder."
+[ -z "$pe32" ] || [ -d "$pe32" ] || fail "$pe32 is not a folder."
 [ -d "$nls" ] || fail "$nls is not a folder."
 [ -d "$fonts" ] || fail "$fonts is not a folder."
-[ -z "$fex" ] || [ -f "$fex" ] || fail "$fex is not a file."
-[ -z "$dxmt" ] || [ -f "$dxmt/d3d11.dll" ] || fail "$dxmt holds no d3d11.dll."
+fex_wow64=""
+if [ -n "$fex" ]; then
+    fex_wow64="$(dirname "$fex")/libwow64fex.dll"
+    [ -f "$fex" ] || fail "$fex is not a file."
+    [ -f "$fex_wow64" ] || fail "$fex has no libwow64fex.dll beside it."
+fi
+dxmt_i386=""
+if [ -n "$dxmt" ]; then
+    [ -f "$dxmt/d3d11.dll" ] || fail "$dxmt holds no d3d11.dll."
+    if [ -n "$pe32" ]; then
+        dxmt_i386="$(dirname "$dxmt")/i386-windows"
+        [ -f "$dxmt_i386/d3d11.dll" ] || fail "$dxmt has no i386-windows/d3d11.dll beside it, which --pe32 needs."
+    fi
+fi
 [ -z "$dxmt_unix" ] || [ -f "$dxmt_unix/winemetal.so" ] || fail "$dxmt_unix holds no winemetal.so."
 [ -z "$template" ] || [ -f "$template/paneport-template.json" ] || fail "$template is no template prefix: it has no paneport-template.json."
 [ -z "$strip" ] || [ -x "$strip" ] || fail "$strip is not a program."
@@ -235,54 +256,78 @@ EOF
 done
 
 # The PE modules and the import libraries and files that the install keeps beside them: only the
-# modules go in. FEX's module goes beside them, where Wine's loader finds it by name.
+# modules go in. FEX's modules go beside the ARM64 ones, where Wine's loader finds them by name.
 pe_count=0
 skipped=0
-for file in "$pe"/*; do
-    [ -f "$file" ] || continue
-    case "$file" in
-        *.dll | *.exe | *.drv | *.sys | *.acm | *.cpl | *.ocx | *.tlb | *.ax | *.ds | *.com | *.msstyles | *.vxd | *.mod16 | *.dll16 | *.exe16 | *.drv16)
-            cp "$file" "$out/wine/aarch64-windows/"
-            pe_count=$((pe_count + 1))
-            ;;
-        *) skipped=$((skipped + 1)) ;;
-    esac
-done
-[ "$pe_count" -gt 0 ] || fail "$pe holds no PE module."
+# Copies the PE modules of the folder $1 into the folder $2.
+copy_modules() {
+    local from=$1 to=$2 file count=$pe_count
+    mkdir -p "$to"
+    for file in "$from"/*; do
+        [ -f "$file" ] || continue
+        case "$file" in
+            *.dll | *.exe | *.drv | *.sys | *.acm | *.cpl | *.ocx | *.tlb | *.ax | *.ds | *.com | *.msstyles | *.vxd | *.mod16 | *.dll16 | *.exe16 | *.drv16)
+                cp "$file" "$to/"
+                pe_count=$((pe_count + 1))
+                ;;
+            *) skipped=$((skipped + 1)) ;;
+        esac
+    done
+    [ "$pe_count" -gt "$count" ] || fail "$from holds no PE module."
+}
+folders=(aarch64-windows)
+copy_modules "$pe" "$out/wine/aarch64-windows"
+if [ -n "$pe32" ]; then
+    folders+=(i386-windows)
+    copy_modules "$pe32" "$out/wine/i386-windows"
+fi
 if [ -n "$fex" ]; then
     cp "$fex" "$out/wine/aarch64-windows/libarm64ecfex.dll"
-    pe_count=$((pe_count + 1))
+    cp "$fex_wow64" "$out/wine/aarch64-windows/libwow64fex.dll"
+    pe_count=$((pe_count + 2))
 fi
 # DXMT's modules replace those that came from Wine's build; winemetal.dll is new.
-if [ -n "$dxmt" ]; then
-    for file in "$dxmt"/*.dll; do
-        [ -f "$out/wine/aarch64-windows/$(basename "$file")" ] || pe_count=$((pe_count + 1))
-        cp -f "$file" "$out/wine/aarch64-windows/"
+replace_modules() {
+    local from=$1 to=$2 file
+    for file in "$from"/*.dll; do
+        [ -f "$to/$(basename "$file")" ] || pe_count=$((pe_count + 1))
+        cp -f "$file" "$to/"
     done
-fi
-say "$pe_count PE modules, with FEX's: $([ -n "$fex" ] && echo yes || echo no), with DXMT's: $([ -n "$dxmt" ] && echo yes || echo no); $skipped other files left out"
+}
+[ -z "$dxmt" ] || replace_modules "$dxmt" "$out/wine/aarch64-windows"
+[ -z "$dxmt_i386" ] || replace_modules "$dxmt_i386" "$out/wine/i386-windows"
+say "$pe_count PE modules, with i386 ones: $([ -n "$pe32" ] && echo yes || echo no), with FEX's: $([ -n "$fex" ] && echo yes || echo no), with DXMT's: $([ -n "$dxmt" ] && echo yes || echo no); $skipped other files left out"
 
 # The debug sections of the PE modules, which hold DWARF, are most of their size (1.6 GB for the
 # 748 modules of a Wine build, which an app cannot carry). With --strip, the tool removes them
-# from the copies, and only them: no section that holds code or data, and no table, is touched,
-# so the modules differ from those that the runtime job tested by their debug sections only. A module that the tool cannot strip stays
-# whole, and is named.
+# from the copies: no section that holds code or data, and no table that the loader reads, is
+# touched. An i386 module loses its symbol table too, which nothing reads at run time: there clang
+# names a variable of a function <function>@<bytes of arguments>.<variable>, which has the form of
+# an e-mail address, and tools/ScanPackage.cs found hundreds of them. strip_module of
+# make-template-prefix.sh does the same, since the template's copies must stay identical to these.
+# A module that the tool cannot strip stays whole, and is named.
 if [ -n "$strip" ]; then
-    before=$(du -sk "$out/wine/aarch64-windows" | cut -f 1)
-    stripped=0
-    kept=""
-    for file in "$out"/wine/aarch64-windows/*; do
-        if "$strip" --strip-debug "$file" 2> /dev/null; then
-            stripped=$((stripped + 1))
-        else
-            kept="$kept $(basename "$file")"
-        fi
+    for folder in "${folders[@]}"; do
+        before=$(du -sk "$out/wine/$folder" | cut -f 1)
+        stripped=0
+        kept=""
+        option=--strip-debug
+        [ "$folder" != i386-windows ] || option=--strip-all
+        for file in "$out/wine/$folder"/*; do
+            if "$strip" "$option" "$file" 2> /dev/null; then
+                stripped=$((stripped + 1))
+            else
+                kept="$kept $(basename "$file")"
+            fi
+        done
+        say "stripped the debug sections of $stripped PE modules of $folder, $before KiB to $(du -sk "$out/wine/$folder" | cut -f 1) KiB"
+        [ -z "$kept" ] || say "note: the tool could not strip:$kept"
     done
-    say "stripped the debug sections of $stripped PE modules, $before KiB to $(du -sk "$out/wine/aarch64-windows" | cut -f 1) KiB"
-    [ -z "$kept" ] || say "note: the tool could not strip:$kept"
 fi
-for module in ntdll.dll kernel32.dll kernelbase.dll ucrtbase.dll user32.dll; do
-    [ -f "$out/wine/aarch64-windows/$module" ] || problem "the PE modules lack $module."
+for folder in "${folders[@]}"; do
+    for module in ntdll.dll kernel32.dll kernelbase.dll ucrtbase.dll user32.dll; do
+        [ -f "$out/wine/$folder/$module" ] || problem "the PE modules of $folder lack $module."
+    done
 done
 
 # The NLS files that ntdll and the server open by name.
@@ -314,6 +359,6 @@ if [ -n "$template" ]; then
     say "the template prefix: $(find "$out/wine/prefix-template" -type f | wc -l | tr -d ' ') files, $(du -sk "$out/wine/prefix-template" | cut -f 1) KiB"
 fi
 
-say "sizes: Frameworks $(du -sk "$out/Frameworks" | cut -f 1) KiB, wine/aarch64-windows $(du -sk "$out/wine/aarch64-windows" | cut -f 1) KiB, wine/nls $(du -sk "$out/wine/nls" | cut -f 1) KiB, wine/fonts $(du -sk "$out/wine/fonts" | cut -f 1) KiB"
+say "sizes: Frameworks $(du -sk "$out/Frameworks" | cut -f 1) KiB$(for folder in "${folders[@]}"; do printf ', wine/%s %s KiB' "$folder" "$(du -sk "$out/wine/$folder" | cut -f 1)"; done), wine/nls $(du -sk "$out/wine/nls" | cut -f 1) KiB, wine/fonts $(du -sk "$out/wine/fonts" | cut -f 1) KiB"
 [ "$problems" -eq 0 ] || fail "$problems problems; see above."
 say "ready: $out"

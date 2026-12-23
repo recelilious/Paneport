@@ -51,8 +51,8 @@
 # case fails with one line; a pair in which a case failed or was skipped prints one "not judged"
 # line. Before it judges, the script runs the judgment and its glue on planted figures and lines.
 #
-# The figures of the cases speed and speed_features_off are printed under their lines, and no one
-# judges them: a runner is as fast as its other tenants let it be.
+# The figures of the cases that run speed.exe and compile.exe are printed under their lines, and no
+# one judges them: a runner is as fast as its other tenants let it be.
 #
 # Build output lives under $PANEPORT_BUILD_DIR, by default build/ in the repository, and the
 # logs under $PANEPORT_BUILD_DIR/runtime/logs. The fork tools come from eng/mac/bootstrap.sh
@@ -149,6 +149,7 @@ wine_install="$build_dir/wine/install"
 fex_install="$build_dir/fex/install"
 dxmt_install="$build_dir/dxmt/install"
 programs="$build_dir/win32/x86_64"
+programs_x86="$build_dir/win32/i686"
 dockhost_programs="$build_dir/dockhost/x86_64"
 harness="$build_dir/native/macos-harness/runtime/paneport_harness"
 runtime="$build_dir/runtime"
@@ -590,13 +591,15 @@ fi
 
 if [ "$build" = true ]; then
     [ -x "$wine_install/bin/wine" ] || eng/mac/build-wine.sh
-    [ -f "$fex_install/libarm64ecfex.dll" ] || eng/mac/build-fex.sh
-    if [ ! -f "$dxmt_install/aarch64-windows/d3d11.dll" ]; then
+    { [ -f "$fex_install/libarm64ecfex.dll" ] && [ -f "$fex_install/libwow64fex.dll" ]; } ||
+        eng/mac/build-fex.sh
+    if [ ! -f "$dxmt_install/aarch64-windows/d3d11.dll" ] || [ ! -f "$dxmt_install/i386-windows/d3d11.dll" ]; then
         [ -f "$build_dir/llvm/install/macos/lib/libLLVMCore.a" ] || eng/mac/build-llvm.sh --platform macos
         eng/mac/build-dxmt.sh
     fi
     # The test programs and the harness take seconds, so they are always built again.
     eng/mac/build-win32-tests.sh x86_64
+    eng/mac/build-win32-tests.sh i686
     eng/mac/build-dockhost.sh
     # The preset builds into build/native/macos-harness; -B moves that under PANEPORT_BUILD_DIR.
     (cd src/native && cmake --preset macos-harness -B "$build_dir/native/macos-harness" > /dev/null &&
@@ -604,9 +607,14 @@ if [ "$build" = true ]; then
         fail "the harness does not build; run cmake --preset macos-harness -B $build_dir/native/macos-harness in src/native to see why."
 fi
 [ -x "$wine_install/bin/wine" ] || fail "Wine is not built; run eng/mac/build-wine.sh."
-[ -f "$fex_install/libarm64ecfex.dll" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
-[ -f "$dxmt_install/aarch64-windows/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-llvm.sh --platform macos and eng/mac/build-dxmt.sh."
+for module in libarm64ecfex.dll libwow64fex.dll; do
+    [ -f "$fex_install/$module" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
+done
+for folder in aarch64-windows i386-windows; do
+    [ -f "$dxmt_install/$folder/d3d11.dll" ] || fail "DXMT's $folder is not built; run eng/mac/build-llvm.sh --platform macos and eng/mac/build-dxmt.sh."
+done
 [ -f "$programs/console.exe" ] || fail "the test programs are not built; run eng/mac/build-win32-tests.sh x86_64."
+[ -f "$programs_x86/loader_report.exe" ] || fail "the 32-bit test programs are not built; run eng/mac/build-win32-tests.sh i686."
 [ -f "$dockhost_programs/dockhost_test.exe" ] || fail "the Dock host is not built; run eng/mac/build-dockhost.sh."
 [ -x "$harness" ] || fail "the harness is not built; run this script without --no-build, which builds it in $build_dir/native/macos-harness."
 
@@ -615,16 +623,18 @@ mkdir -p "$logs"
 
 # --- The runtime: Wine's install with FEX and DXMT beside its modules -----------------------
 
-# A clone of Wine's install, which APFS makes without copying the data, receives FEX's module
-# among Wine's own PE modules, where Wine's loader finds it by name. Wine's install itself
+# A clone of Wine's install, which APFS makes without copying the data, receives FEX's
+# modules among Wine's own PE modules, where Wine's loader finds it by name. Wine's install itself
 # stays as its build left it. DXMT's modules replace Wine's own d3d11.dll, dxgi.dll and
-# d3d10core.dll, and bring winemetal.dll with its Unix side.
+# d3d10core.dll, for 64-bit and for 32-bit programs, and bring winemetal.dll with its Unix side.
 wine="$runtime/wine"
 rm -rf "$wine"
 mkdir -p "$runtime"
 cp -Rc "$wine_install" "$wine" 2>/dev/null || cp -R "$wine_install" "$wine"
-cp "$fex_install/libarm64ecfex.dll" "$wine/lib/wine/aarch64-windows/libarm64ecfex.dll"
-cp -f "$dxmt_install"/aarch64-windows/*.dll "$wine/lib/wine/aarch64-windows/"
+cp "$fex_install/libarm64ecfex.dll" "$fex_install/libwow64fex.dll" "$wine/lib/wine/aarch64-windows/"
+for folder in aarch64-windows i386-windows; do
+    cp -f "$dxmt_install/$folder"/*.dll "$wine/lib/wine/$folder/"
+done
 cp -f "$dxmt_install"/aarch64-unix/winemetal.so "$wine/lib/wine/aarch64-unix/"
 # The template's marker names the sources of its files as the app's wine/ holds them, the fonts beside
 # the folder of the modules (docs/design/fonts.md section 4), so this runtime holds them there too.
@@ -632,7 +642,7 @@ cp -Rc "$wine/share/wine/fonts" "$wine/lib/wine/fonts" 2> /dev/null ||
     cp -R "$wine/share/wine/fonts" "$wine/lib/wine/fonts"
 loader="$wine/bin/wine"
 server="$wine/bin/wineserver"
-say "$("$loader" --version), with libarm64ecfex.dll $(shasum -a 256 "$fex_install/libarm64ecfex.dll" | cut -c1-12)"
+say "$("$loader" --version), with libarm64ecfex.dll $(shasum -a 256 "$fex_install/libarm64ecfex.dll" | cut -c1-12) and libwow64fex.dll $(shasum -a 256 "$fex_install/libwow64fex.dll" | cut -c1-12)"
 
 # No Mono and no Gecko installers, and no display driver: console programs need none
 # (docs/design/runtime-macos-harness.md).
@@ -776,11 +786,12 @@ fi
 # The console cases console_device_captured and console_device_dev_null run from it as well, as
 # session_bundle_layout does (runtime-ios.md section 5.7).
 #
-# So do crypto and the four cases of modules.exe (L6), which show which modules of Wine load with
+# So do crypto and the five cases of modules.exe (L6), which show which modules of Wine load with
 # the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
 # from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
 # d3d11_calls and d3d11_calls_d3d12_first (L8) ask for Direct3D 11 and 12 with the
-# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4).
+# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4). The x86_ cases below (M7.3,
+# S7.0.4) are the same programs built for 32-bit x86, whose pointers those libraries convert.
 #
 # text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
 # the fonts of the bundle (docs/design/fonts.md).
@@ -797,8 +808,11 @@ runs_from_app() {
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
             smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
             d3d11_calls | d3d11_calls_d3d12_first | \
-            modules_unity | modules_unreal | modules_launcher | modules_unix | \
-            text_directwrite) return 0 ;;
+            modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
+            text_directwrite | \
+            x86_crypto | x86_adapters | x86_tls | x86_tls_host_roots | \
+            x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \
+            x86_d3d11_triangle) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -838,12 +852,13 @@ for name in "${names[@]}"; do
             say "note: LLVM_MINGW names no llvm-strip, so the app's shape keeps the debug sections of its modules"
         fi
         eng/mac/package-wine-frameworks.sh --platform macos --unix "$runtime/app-unix" \
-            ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --nls "$wine/share/wine/nls" \
+            ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --pe32 "$wine/lib/wine/i386-windows" --nls "$wine/share/wine/nls" \
             --fonts "$wine/share/wine/fonts" \
             --identifier io.github.recelilious.paneport --out "$app" > "$logs/app-shape.log" 2>&1 ||
             { tail -n 30 "$logs/app-shape.log" >&2; fail "the app's shape of the runtime could not be made."; }
         tail -n 3 "$logs/app-shape.log"
-        # The marker names its sources aarch64-windows/<module>, which wine/ of the app holds.
+        # The marker names its sources aarch64-windows/<module> and i386-windows/<module>, which
+        # wine/ of the app holds.
         materialize_template "$app/wine" "$app_template"
         break
     fi
@@ -913,7 +928,7 @@ for name in "${names[@]}"; do
             case_template=$app_template
         fi
         line=$("$harness" --mode "$mode" --case "$case_file" --programs "$case_programs" \
-            --expected "$expected" --template "$case_template" --prefix "$prefix" \
+            --programs-x86 "$programs_x86" --expected "$expected" --template "$case_template" --prefix "$prefix" \
             --loader "$case_loader" --logs "$logs" ${map_options[@]+"${map_options[@]}"}) || true
         trap - INT TERM
     else
@@ -929,7 +944,7 @@ for name in "${names[@]}"; do
         trap 'end_case_server; exit 130' INT
         trap 'end_case_server; exit 143' TERM
         line=$("$harness" --mode multi --case "$case_file" --programs "$case_programs" \
-            --expected "$expected" --prefix "$prefix" --loader "$loader" --logs "$logs") || true
+            --programs-x86 "$programs_x86" --expected "$expected" --prefix "$prefix" --loader "$loader" --logs "$logs") || true
         end_case_server
         trap - EXIT INT TERM
     fi
@@ -1001,9 +1016,10 @@ for name in "${names[@]}"; do
             passed=$((passed + 1))
             # The delay from a submitted event to the program, which the case "input" measures.
             sed -n "s/^paneport_harness: input delay/    input delay/p" "$logs/$name/stderr.txt" 2> /dev/null || true
-            # The figures of speed.exe, which nothing judges.
+            # The figures of speed.exe and compile.exe, which nothing judges.
             case "$name" in
                 speed | speed_*) sed -n '/[nu]s$/s/^speed: /    speed: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
+                compile | compile_*) sed -n -E '/ (us|KiB|bytes)$/s/^compile: /    compile: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
             esac
             ;;
         "SKIP "*) skipped=$((skipped + 1)) ;;

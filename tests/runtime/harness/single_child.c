@@ -88,6 +88,11 @@
 #define PP_CHILD_POOL_PREFIX "jit pool: "
 #define PP_CHILD_ICACHE_PREFIX "icache_flushes "
 
+// How a line of the runtime's log starts that the Wine fork writes each time the pool hands out a
+// range for generated code. It starts otherwise than the counters, which are the last line of
+// their start.
+#define PP_CHILD_RANGE_PREFIX "jit code: "
+
 // The size of a region of the pool, the host's PP_JIT_REGION_MIB: the room that one image
 // region holds for the spans of images.
 #define PP_CHILD_REGION_BYTES (UINT64_C(128) * 1024U * 1024U)
@@ -216,6 +221,10 @@ typedef struct child_t {
     char pool[PP_RESULT_TEXT_SIZE];
     bool icache_seen;
     char icache[PP_RESULT_TEXT_SIZE];
+    // How many ranges for generated code the runtime said that the pool handed out, and whether
+    // each of those lines had the number after the line before it.
+    uint64_t code_ranges;
+    bool code_ranges_unordered;
     bool window_seen;
     char window[PP_RESULT_TEXT_SIZE];
     // The last image that a display case's program painted, by its number, and whether the
@@ -509,6 +518,19 @@ static void note_holding(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Counts a line about a range that the pool handed out for generated code, from its first name on,
+// and checks that its number follows the line before it.
+static void note_code_range(child_t *child, const char *line) {
+    uint64_t number = 0U;
+    const bool numbered = pp_pool_counter(line, "range", &number);
+    (void)pthread_mutex_lock(&child->mutex);
+    child->code_ranges++;
+    if (!numbered || number != child->code_ranges) {
+        child->code_ranges_unordered = true;
+    }
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // Notes the host's line that says the class of service of the wineserver's thread or of the guest
 // threads.
 static void note_thread_class(child_t *child, const char *text) {
@@ -587,6 +609,42 @@ static void note_tier(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Keeps what the checks of a run read in the runtime's own lines: the pool's counters and those of
+// the instruction cache, the ranges of generated code, the session's window, that the display
+// driver loaded, and that an audio output did not start.
+static void note_runtime_line(child_t *child, const char *text) {
+    const size_t prefix = sizeof PP_CHILD_POOL_PREFIX - 1U;
+    const size_t window = sizeof PP_CHILD_WINDOW_PREFIX - 1U;
+    if (strncmp(text, PP_CHILD_POOL_PREFIX, prefix) == 0) {
+        (void)pthread_mutex_lock(&child->mutex);
+        if (strncmp(text + prefix, PP_CHILD_ICACHE_PREFIX, sizeof PP_CHILD_ICACHE_PREFIX - 1U) ==
+            0) {
+            (void)snprintf(child->icache, sizeof child->icache, "%s", text + prefix);
+            child->icache_seen = true;
+        } else {
+            (void)snprintf(child->pool, sizeof child->pool, "%s", text + prefix);
+            child->pool_seen = true;
+        }
+        (void)pthread_mutex_unlock(&child->mutex);
+    } else if (strncmp(text, PP_CHILD_RANGE_PREFIX, sizeof PP_CHILD_RANGE_PREFIX - 1U) == 0) {
+        note_code_range(child, text + sizeof PP_CHILD_RANGE_PREFIX - 1U);
+    } else if (strncmp(text, PP_CHILD_WINDOW_PREFIX, window) == 0) {
+        (void)pthread_mutex_lock(&child->mutex);
+        (void)snprintf(child->window, sizeof child->window, "%s", text + window);
+        child->window_seen = true;
+        (void)pthread_mutex_unlock(&child->mutex);
+    } else if (strcmp(text, PP_CHILD_DRIVER_LINE) == 0) {
+        (void)pthread_mutex_lock(&child->mutex);
+        child->driver_seen = true;
+        (void)pthread_mutex_unlock(&child->mutex);
+    } else if (strncmp(text, PP_CHILD_OUTPUT_FAILED_PREFIX,
+                       sizeof PP_CHILD_OUTPUT_FAILED_PREFIX - 1U) == 0) {
+        (void)pthread_mutex_lock(&child->mutex);
+        child->output_failed_seen = true;
+        (void)pthread_mutex_unlock(&child->mutex);
+    }
+}
+
 // The program's output goes to standard output, which the parent compares; everything else goes
 // to standard error, the run's error output, where the host's own lines are marked.
 static void on_log(const pp_log_line_t *line, void *user_data) {
@@ -616,35 +674,8 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         note_thread_class(child, text);
     } else {
         write_line(s_diagnostics, "", text);
-        const size_t prefix = sizeof PP_CHILD_POOL_PREFIX - 1U;
-        const size_t window = sizeof PP_CHILD_WINDOW_PREFIX - 1U;
-        if (source == PP_LOG_SOURCE_RUNTIME && strncmp(text, PP_CHILD_POOL_PREFIX, prefix) == 0) {
-            (void)pthread_mutex_lock(&child->mutex);
-            if (strncmp(text + prefix, PP_CHILD_ICACHE_PREFIX,
-                        sizeof PP_CHILD_ICACHE_PREFIX - 1U) == 0) {
-                (void)snprintf(child->icache, sizeof child->icache, "%s", text + prefix);
-                child->icache_seen = true;
-            } else {
-                (void)snprintf(child->pool, sizeof child->pool, "%s", text + prefix);
-                child->pool_seen = true;
-            }
-            (void)pthread_mutex_unlock(&child->mutex);
-        } else if (source == PP_LOG_SOURCE_RUNTIME &&
-                   strncmp(text, PP_CHILD_WINDOW_PREFIX, window) == 0) {
-            (void)pthread_mutex_lock(&child->mutex);
-            (void)snprintf(child->window, sizeof child->window, "%s", text + window);
-            child->window_seen = true;
-            (void)pthread_mutex_unlock(&child->mutex);
-        } else if (source == PP_LOG_SOURCE_RUNTIME && strcmp(text, PP_CHILD_DRIVER_LINE) == 0) {
-            (void)pthread_mutex_lock(&child->mutex);
-            child->driver_seen = true;
-            (void)pthread_mutex_unlock(&child->mutex);
-        } else if (source == PP_LOG_SOURCE_RUNTIME &&
-                   strncmp(text, PP_CHILD_OUTPUT_FAILED_PREFIX,
-                           sizeof PP_CHILD_OUTPUT_FAILED_PREFIX - 1U) == 0) {
-            (void)pthread_mutex_lock(&child->mutex);
-            child->output_failed_seen = true;
-            (void)pthread_mutex_unlock(&child->mutex);
+        if (source == PP_LOG_SOURCE_RUNTIME) {
+            note_runtime_line(child, text);
         }
     }
 }
@@ -751,7 +782,8 @@ static char *make_block(char *const strings[], size_t count, bool *failed) {
 static pp_status_t start_session(const run_t *run) {
     const pp_session_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_session_config_t),
-        .architecture = PP_ARCHITECTURE_X86_64,
+        .architecture =
+            run->test->architecture == PP_CASE_X86 ? PP_ARCHITECTURE_I686 : PP_ARCHITECTURE_X86_64,
         .prefix_folder = run->paths->prefix,
         .runtime_folder = run->paths->runtime,
         .environment = run->environment,
@@ -836,6 +868,52 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
     return false;
 }
 
+// Whether the run used the JIT code pool, so that its counters say something: a program ran in pool
+// mode. Wine refuses the program of a case with taken addresses before it maps an image with native
+// code and before the translator starts, so there the pool stays unused. The walk of the address
+// map (check_addresses) covers those cases like the others.
+static bool used_pool(const run_t *run) {
+    if (!run->paths->pool || run->test->taken != PP_CASE_TAKEN_NONE) {
+        return false;
+    }
+    return (run->test->kind == PP_CASE_PROGRAM && run->result->has_exit_code) != 0;
+}
+
+// Checks what the runtime logged about the ranges for generated code that the pool handed out, and
+// that the fork flushed the instruction cache for them. The host has stopped, so every line of the
+// log has arrived.
+static void check_generated_code(run_t *run, uint64_t allocations, uint64_t icache_flushes,
+                                 uint64_t icache_flush_bytes) {
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const uint64_t code_ranges = run->child->code_ranges;
+    const bool code_ranges_unordered = run->child->code_ranges_unordered;
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    // Each range has a line of its own in the log when it is handed out, which is all that the log
+    // of a program holds that never got to its end. Another process of the session may get a range
+    // after the one whose counters these are, so there may be more lines than the counters say.
+    if (code_ranges < allocations || code_ranges_unordered) {
+        fail(run,
+             "the runtime logged %llu ranges for generated code%s, and the pool handed out %llu",
+             (unsigned long long)code_ranges, code_ranges_unordered ? ", out of order" : "",
+             (unsigned long long)allocations);
+    }
+    // Generated code is invalidated in the instruction cache by NtFlushInstructionCache, on its
+    // execute addresses (docs/design/runtime-ios.md section 4.3): FEX calls it for its dispatcher
+    // and for every block. A run in which the pool handed out ranges and the fork flushed nothing
+    // is what the iOS build did until it flushed anything: the cache may have held the code in its
+    // old form while it ran.
+    if (allocations > 0U && icache_flushes == 0U) {
+        fail(run,
+             "the JIT code pool handed out %llu ranges and the fork flushed the instruction "
+             "cache for none of them (icache_flushes 0)",
+             (unsigned long long)allocations);
+    }
+    if (icache_flush_bytes < icache_flushes) {
+        fail(run, "the fork counted %llu bytes in %llu flushes of the instruction cache",
+             (unsigned long long)icache_flush_bytes, (unsigned long long)icache_flushes);
+    }
+}
+
 // In pool mode, after a program ran and the host stopped, so that every log line has arrived:
 // puts the pool's counters into the result and checks them. The translator's code came from the
 // pool, at least its dispatcher and one code buffer, no host page outside the pool became
@@ -844,7 +922,7 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
 // simulated regions have the maximum that lets the fork's in-place path run, as an image region's
 // does on a device), no call on the pool's memory was refused, and the case's pool check holds.
 static void check_pool(run_t *run) {
-    if (!run->paths->pool || run->test->kind != PP_CASE_PROGRAM || !run->result->has_exit_code) {
+    if (!used_pool(run)) {
         return;
     }
     char counters[PP_RESULT_TEXT_SIZE];
@@ -946,21 +1024,7 @@ static void check_pool(run_t *run) {
         fail(run, "the JIT code pool handed out %llu ranges, fewer than the translator's two",
              (unsigned long long)allocations);
     }
-    // Generated code is invalidated in the instruction cache by NtFlushInstructionCache, on its
-    // execute addresses (docs/design/runtime-ios.md section 4.3): FEX calls it for its dispatcher
-    // and for every block. A run in which the pool handed out ranges and the fork flushed nothing
-    // is what the iOS build did until it flushed anything: the cache may have held the code in its
-    // old form while it ran.
-    if (allocations > 0U && icache_flushes == 0U) {
-        fail(run,
-             "the JIT code pool handed out %llu ranges and the fork flushed the instruction "
-             "cache for none of them (icache_flushes 0)",
-             (unsigned long long)allocations);
-    }
-    if (icache_flush_bytes < icache_flushes) {
-        fail(run, "the fork counted %llu bytes in %llu flushes of the instruction cache",
-             (unsigned long long)icache_flush_bytes, (unsigned long long)icache_flushes);
-    }
+    check_generated_code(run, allocations, icache_flushes, icache_flush_bytes);
     if (outside != 0U) {
         fail(run, "%llu host pages outside the JIT code pool became executable",
              (unsigned long long)outside);
@@ -1089,6 +1153,32 @@ static bool prepare_address_map(run_t *run) {
                                 ? PP_ADDRESS_MAP_UNBOUNDED_BUDGET
                                 : PP_ADDRESS_MAP_SMALL_BUDGET;
     pp_address_space_set_session_limits(PP_ADDRESS_MAP_SMALL_LIMIT, budget);
+    return true;
+}
+
+// Takes the addresses that the case's program needs, before the host can reserve them.
+static bool take_addresses(run_t *run) {
+    char error[PP_RESULT_TEXT_SIZE];
+    if (run->test->taken == PP_CASE_TAKEN_IMAGE_BASE) {
+        bool was_taken = false;
+        if (!pp_address_map_take_image_base(&was_taken, error, sizeof error)) {
+            fail(run, "the image base could not be taken: %s", error);
+            return false;
+        }
+        write_line(s_diagnostics, "paneport_harness: ",
+                   was_taken ? "the image base was taken already" : "took the image base");
+    }
+    if (run->test->taken == PP_CASE_TAKEN_WINDOWS) {
+        uint64_t pages = 0U;
+        if (!pp_address_map_take_windows(&pages, error, sizeof error)) {
+            fail(run, "the windows of 4 GiB could not be taken: %s", error);
+            return false;
+        }
+        char line[PP_RESULT_TEXT_SIZE];
+        (void)snprintf(line, sizeof line, "took a page in each of %llu ranges of 4 GiB",
+                       (unsigned long long)pages);
+        write_line(s_diagnostics, "paneport_harness: ", line);
+    }
     return true;
 }
 
@@ -1404,8 +1494,8 @@ static bool reattach_display(run_t *run, pp_layer_host_t *layer) {
 // holds the driver's lock, and the harness ends it there. The detach must return all the same.
 static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     (void)expect_image(run, layer, 1U, &run->test->display, PP_CHILD_REPAINTS);
-    (void)expect(run, "pp_process_terminate",
-                 pp_process_terminate(process, (uint32_t)run->test->exit_code), PP_OK);
+    (void)expect(run, "pp_process_terminate", pp_process_terminate(process, run->test->exit_code),
+                 PP_OK);
     pp_event_t exited;
     (void)wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited);
     struct timespec deadline;
@@ -1861,7 +1951,8 @@ static void accompany_program(run_t *run, pp_layer_host_t *layer, uint64_t proce
         }
         return;
     }
-    if (layer == NULL) {
+    // Without a display, and with a program that ends by itself, there is only the end to wait for.
+    if (layer == NULL || run->test->ends_itself) {
         return;
     }
     if (run->test->has_resize) {
@@ -1934,11 +2025,11 @@ static bool median_interval(run_t *run, uint64_t first, uint64_t last, double sl
     const size_t count = (size_t)(last - first);
     double *intervals = calloc(count, sizeof *intervals);
     uint64_t earlier = 0U;
-    bool read = intervals != NULL && present_time(run, first, &earlier);
+    bool read = (intervals != NULL && present_time(run, first, &earlier)) != 0;
     *slow = 0U;
     for (size_t index = 0U; read && index < count; index++) {
         uint64_t later = 0U;
-        read = present_time(run, first + index + 1U, &later) && later >= earlier;
+        read = (present_time(run, first + index + 1U, &later) && later >= earlier) != 0;
         if (read) {
             intervals[index] = (double)(later - earlier) / 1.0e6;
             *slow += intervals[index] > slow_ms ? 1U : 0U;
@@ -2254,7 +2345,7 @@ static void check_audio(run_t *run) {
 // Whether the display is still attached when the program of a display case has ended: the cases of
 // the display's own detach it while the program runs.
 static bool is_attached_at_the_end(const pp_case_t *test) {
-    if (test->has_image) {
+    if (test->has_image || test->ends_itself) {
         return true;
     }
     if (test->input == PP_CASE_INPUT_SEQUENCE) {
@@ -2330,6 +2421,24 @@ static bool set_steam_token(run_t *run) {
 
 // A program case: the session starts, the program runs in it with its output captured, and the
 // session ends after the program's end, as it does after its one process.
+// Names the program of a case, with the host folder that the session maps as D: for it. The program
+// is on drive C: of the prefix, and folder stays empty; a case with program_folder names the host
+// folder that holds it instead, as the app does for a game. One with a working_folder names the
+// folder above, so that the program lies in a folder of D:.
+static void name_program(const run_t *run, char program[PATH_MAX], char folder[PATH_MAX]) {
+    const pp_case_t *test = run->test;
+    folder[0] = '\0';
+    if (test->working_folder != NULL) {
+        (void)snprintf(folder, PATH_MAX, "%s/drive_c", run->paths->prefix);
+        (void)snprintf(program, PATH_MAX, "paneport-tests/%s", test->program);
+    } else if (test->program_folder) {
+        (void)snprintf(folder, PATH_MAX, "%s/drive_c/paneport-tests", run->paths->prefix);
+        (void)snprintf(program, PATH_MAX, "%s", test->program);
+    } else {
+        (void)snprintf(program, PATH_MAX, "C:\\paneport-tests\\%s", test->program);
+    }
+}
+
 static void run_program(run_t *run) {
     const pp_case_t *test = run->test;
     for (size_t index = 0; index < test->argument_count; index++) {
@@ -2372,28 +2481,24 @@ static void run_program(run_t *run) {
         close_tier(run);
         return;
     }
-    // The program is on drive C: of the prefix; a case with program_folder names the host folder
-    // that holds it instead, which the session maps as D:, as it does for a game.
     char program[PATH_MAX];
     char folder[PATH_MAX];
-    if (test->program_folder) {
-        (void)snprintf(folder, sizeof folder, "%s/drive_c/paneport-tests", run->paths->prefix);
-        (void)snprintf(program, sizeof program, "%s", test->program);
-    } else {
-        (void)snprintf(program, sizeof program, "C:\\paneport-tests\\%s", test->program);
-    }
+    name_program(run, program, folder);
     const pp_process_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_process_config_t),
         .capture_output = 1U,
-        .program_folder = test->program_folder ? folder : NULL,
+        .program_folder = folder[0] == '\0' ? NULL : folder,
         .program = program,
         .arguments = arguments,
+        .working_folder = test->working_folder,
     };
     uint64_t process = 0U;
     const uint64_t presents_before = presents_counted(run);
     (void)expect(run, "pp_frames_set_cap", pp_frames_set_cap(test->frame_rate_cap), PP_OK);
     status = launch_program(run, &config, &process);
-    (void)expect(run, "pp_process_launch", status, PP_OK);
+    // A program whose addresses are taken ends before it runs, and the host says so.
+    (void)expect(run, "pp_process_launch", status,
+                 test->taken == PP_CASE_TAKEN_NONE ? PP_OK : PP_E_SYSTEM);
     free(arguments);
     bool ended = false;
     // A process that got its handle reports its end, also after a launch that failed. Its start
@@ -2613,7 +2718,8 @@ static bool prepare_device_like(run_t *run) {
 // Runs the host and the session for a case that was read, stops the host, then makes the child's
 // own check.
 static void run_case(run_t *run) {
-    if (!prepare_address_map(run) || !prepare_capture(run) || !prepare_device_like(run)) {
+    if (!prepare_address_map(run) || !take_addresses(run) || !prepare_capture(run) ||
+        !prepare_device_like(run)) {
         return;
     }
     const pp_init_config_t config = {

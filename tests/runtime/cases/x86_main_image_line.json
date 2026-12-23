@@ -1,0 +1,1 @@
+{"program": "loader_report_fixed.exe", "architecture": "x86", "modes": ["single", "pool"], "error_contains": ["wow64 window: base 0x", " size 0x100000000", "main image: mapped at 0x", ", without relocations"], "timeout_seconds": 120, "exit_code": 0, "expected": "x86_loader_report_fixed.txt"}

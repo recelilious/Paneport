@@ -2274,8 +2274,8 @@ static bool set_steam_token(run_t *run) {
     }
     memset(token, 0, PP_CHILD_TOKEN_HEADER);
     token[0] = (uint8_t)PP_CHILD_NAME_LENGTH;
-    token[4] = (uint8_t)(PP_CHILD_TOKEN_LENGTH & 0xFF);
-    token[5] = (uint8_t)(PP_CHILD_TOKEN_LENGTH >> 8);
+    token[4] = (uint8_t)((uint32_t)PP_CHILD_TOKEN_LENGTH & 0xFFU);
+    token[5] = (uint8_t)((uint32_t)PP_CHILD_TOKEN_LENGTH >> 8U);
     token[PP_CHILD_TOKEN_HEADER + PP_CHILD_NAME_LENGTH] = 0U;
     token[PP_CHILD_TOKEN_SIZE - 1] = 0U;
     return expect(run, "pp_steam_set_token", pp_steam_set_token(token, (uint32_t)sizeof token),

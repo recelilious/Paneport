@@ -1,0 +1,1 @@
+{"program": "compile.exe", "architecture": "x86", "arguments": ["--copies", "2", "--threads", "80"], "environment": {"FEX_MAXCODEBUFFERSIZE": "1024"}, "pool_mib": 256, "pool_check": "evict", "timeout_seconds": 300, "exit_code": 0, "expected": "x86_compile_threads.txt"}

@@ -12,17 +12,38 @@
 
 #include "jit_emit.h"
 #include "jit_guard.h"
-#include "jit_unwind_check.h"
-
 #ifdef __x86_64__
+#include "jit_unwind_check.h"
+#endif
 
-// The functions that the checks generate, by their C types: one argument in ECX, none, a 64-bit
-// result, a block in RCX, and a block in RCX with a count in RDX.
-typedef uint32_t (*unary_function)(uint32_t argument);
+// The convention of the generated functions. fastcall passes the first two arguments of an i686
+// function in ECX and EDX, as x86-64 passes them in RCX and RDX, so that both targets run the same
+// instructions but for the operands of the program's width.
+#ifdef __x86_64__
+#define JIT_CALL
+#else
+#define JIT_CALL __attribute__((fastcall))
+#endif
+
+// The functions that the checks generate, by their C types: one argument in ECX, none, a result of
+// the program's width, a block in RCX, and a block in RCX with a count in RDX.
+typedef uint32_t(JIT_CALL *unary_function)(uint32_t argument);
 typedef uint32_t (*nullary_function)(void);
-typedef uint64_t (*wide_function)(void);
-typedef uint32_t (*block_function)(void *block);
-typedef uint32_t (*loop_function)(void *block, uint64_t limit);
+typedef uintptr_t (*wide_function)(void);
+typedef uint32_t(JIT_CALL *block_function)(void *block);
+typedef uint32_t(JIT_CALL *loop_function)(void *block, uintptr_t limit);
+
+// The names of the general registers by their encoding numbers, for failure lines.
+#ifdef __x86_64__
+static const char *const k_register_names[] = {
+    "RAX", "RCX", "RDX", "RBX", "RSP", "RBP", "RSI", "RDI",
+    "R8",  "R9",  "R10", "R11", "R12", "R13", "R14", "R15",
+};
+#else
+static const char *const k_register_names[] = {
+    "EAX", "ECX", "EDX", "EBX", "ESP", "EBP", "ESI", "EDI",
+};
+#endif
 
 static unary_function unary_at(const uint8_t *code) {
     unary_function function = NULL;
@@ -161,7 +182,7 @@ static void run_patch(struct pp_jit_env *env, const struct patch_plan *plan) {
     pp_jit_emitter_init(&emitter, code, PP_JIT_PAGE);
     const size_t immediate = write_add_function(&emitter, plan->first);
     if (emitted(env, &emitter, "function")) {
-        const unary_function function = unary_at(code);
+        unary_function function = unary_at(code);
         uint32_t current = plan->first;
         pp_jit_guard_stage("the warm-up");
         bool passed = warm_up(env, function, current, PATCH_WARM_CALLS);
@@ -232,7 +253,7 @@ static void check_protect_cycle(struct pp_jit_env *env) {
     struct pp_jit_emitter emitter;
     pp_jit_emitter_init(&emitter, code, PP_JIT_PAGE);
     const size_t immediate = write_add_function(&emitter, PROTECT_FIRST);
-    const unary_function function = unary_at(code);
+    unary_function function = unary_at(code);
     uint32_t current = PROTECT_FIRST;
     pp_jit_guard_stage("the warm-up");
     bool passed = (emitted(env, &emitter, "function") &&
@@ -256,8 +277,14 @@ static void check_protect_cycle(struct pp_jit_env *env) {
 // ---------------------------------------------------------------------------------------------
 // patch-call: a rel32 call and a call through a pointer slot, retargeted between A and B.
 
-#define CALL_CALLER_D 0x003U
 #define CALL_REL32 0x008U
+// D starts so that its rel32, after a sub of 4 bytes, or of 3 in i686, and the opcode of the call,
+// is 4-byte aligned.
+#ifdef __x86_64__
+#define CALL_CALLER_D 0x003U
+#else
+#define CALL_CALLER_D 0x004U
+#endif
 #define CALL_CALLER_E 0x040U
 #define CALL_TARGET_A 0x100U
 #define CALL_TARGET_B 0x140U
@@ -273,13 +300,13 @@ static bool write_call_code(struct pp_jit_env *env, uint8_t *code) {
     struct pp_jit_emitter emitter;
     pp_jit_emitter_init(&emitter, code, PP_JIT_PAGE);
     // D: sub rsp, 0x28 (48 83 EC 28); call rel32 A (E8 cd, its rel32 4-byte aligned at 0x008);
-    // add rsp, 0x28 (48 83 C4 28); ret.
+    // add rsp, 0x28 (48 83 C4 28); ret. An i686 program has no 48 in them.
     pp_jit_pad_to(&emitter, CALL_CALLER_D);
     pp_jit_sub_rsp(&emitter, CALL_FRAME);
     const size_t rel32 = pp_jit_call_rel32(&emitter, address_of(code + CALL_TARGET_A));
     pp_jit_add_rsp(&emitter, CALL_FRAME);
     pp_jit_ret(&emitter);
-    // E: the same around call qword [rip + disp32] (FF 15 cd) through the slot at 0x1000.
+    // E: the same around a call through the pointer in the slot at 0x1000 (FF 15 cd).
     pp_jit_pad_to(&emitter, CALL_CALLER_E);
     pp_jit_sub_rsp(&emitter, CALL_FRAME);
     pp_jit_call_slot(&emitter, address_of(code + CALL_SLOT));
@@ -300,12 +327,12 @@ static bool write_call_code(struct pp_jit_env *env, uint8_t *code) {
 
 // Points a caller at a target, with one aligned store: the rel32 of D, or the slot of E.
 static void point_rel32(uint8_t *code, size_t target) {
-    const int32_t rel32 = (int32_t)target - (int32_t)(CALL_CALLER_D + 9U);
+    const int32_t rel32 = (int32_t)target - (int32_t)(CALL_REL32 + 4U);
     InterlockedExchange((volatile LONG *)(code + CALL_REL32), (LONG)rel32);
 }
 
 static void point_slot(uint8_t *code, size_t target) {
-    InterlockedExchange64((volatile LONG64 *)(code + CALL_SLOT), (LONG64)address_of(code + target));
+    InterlockedExchangePointer((void *volatile *)(code + CALL_SLOT), code + target);
 }
 
 struct call_form {
@@ -371,16 +398,24 @@ static void check_patch_call(struct pp_jit_env *env) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// page-span: mov rax, imm64 from page0+0xFFC across into page 1, patched on page 1 only.
+// page-span: mov rax, imm64 from page0+0xFFC across into page 1, patched on page 1 only. In an i686
+// program it is mov eax, imm32 from page0+0xFFD.
 
-#define SPAN_START 0xFFCU
+// REX.W B8+rd or B8+rd, which stands with the first two bytes of the immediate on page 0.
+#ifdef __x86_64__
+static const uint8_t k_span_opcode[] = {0x48U, 0xB8U};
+#else
+static const uint8_t k_span_opcode[] = {0xB8U};
+#endif
+
+#define SPAN_START (PP_JIT_PAGE - sizeof k_span_opcode - 2U)
 #define SPAN_WARM_CALLS 1000U
 #define SPAN_ROUNDS 100U
 #define SPAN_CALLS 10U
 
 // The value of a round: 0x5AA5 in bits 0-15, which stay on page 0, and the round in the rest.
-static uint64_t span_value(unsigned round) {
-    return 0x5AA5U | ((((uint64_t)round + 1U) * 0x000100010001ULL) << 16U);
+static uintptr_t span_value(unsigned round) {
+    return (uintptr_t)(0x5AA5U | ((((uint64_t)round + 1U) * 0x000100010001ULL) << 16U));
 }
 
 static bool page_size_is_4096(struct pp_jit_env *env) {
@@ -395,15 +430,14 @@ static bool page_size_is_4096(struct pp_jit_env *env) {
     return true;
 }
 
-// Writes the instruction's first 4 bytes on page 0, commits page 1, and writes the rest there.
+// Writes the start of the instruction on page 0, commits page 1, and writes the rest there.
 static bool write_span(struct pp_jit_env *env, uint8_t *region) {
-    uint8_t bytes[8];
-    const uint64_t value = span_value(0U);
+    const uintptr_t value = span_value(0U);
+    uint8_t bytes[sizeof value];
     memcpy(bytes, &value, sizeof bytes);
     struct pp_jit_emitter emitter;
     pp_jit_emitter_init(&emitter, region + SPAN_START, PP_JIT_PAGE - SPAN_START);
-    pp_jit_byte(&emitter, 0x48U); // REX.W
-    pp_jit_byte(&emitter, 0xB8U); // B8+rd: mov rax, imm64
+    pp_jit_bytes(&emitter, k_span_opcode, sizeof k_span_opcode);
     pp_jit_bytes(&emitter, bytes, 2U);
     if (!emitted(env, &emitter, "start of the instruction") ||
         allocate(env, region + PP_JIT_PAGE, PP_JIT_PAGE, MEM_COMMIT, PAGE_EXECUTE_READWRITE,
@@ -411,13 +445,13 @@ static bool write_span(struct pp_jit_env *env, uint8_t *region) {
         return false;
     }
     pp_jit_emitter_init(&emitter, region + PP_JIT_PAGE, PP_JIT_PAGE);
-    pp_jit_bytes(&emitter, bytes + 2, 6U);
+    pp_jit_bytes(&emitter, bytes + 2, sizeof bytes - 2U);
     pp_jit_ret(&emitter); // C3
     return emitted(env, &emitter, "end of the instruction");
 }
 
 // "the value of round <n>" or the value itself.
-static void describe_span(char *buffer, size_t size, uint64_t got) {
+static void describe_span(char *buffer, size_t size, uintptr_t got) {
     for (unsigned round = 0U; round <= SPAN_ROUNDS; round++) {
         if (got == span_value(round)) {
             pp_jit_format(buffer, size, "the value of round %u", round);
@@ -430,7 +464,7 @@ static void describe_span(char *buffer, size_t size, uint64_t got) {
 static bool span_calls(struct pp_jit_env *env, wide_function function, unsigned round,
                        unsigned calls) {
     for (unsigned call = 0U; call < calls; call++) {
-        const uint64_t got = function();
+        const uintptr_t got = function();
         if (got != span_value(round)) {
             char seen[64];
             describe_span(seen, sizeof seen, got);
@@ -458,8 +492,8 @@ static void check_page_span(struct pp_jit_env *env) {
                    write_span(env, region) && span_calls(env, function, 0U, SPAN_WARM_CALLS)) != 0;
     for (unsigned round = 1U; passed && round <= SPAN_ROUNDS; round++) {
         pp_jit_guard_stage("round %u", round);
-        const uint64_t value = span_value(round);
-        memcpy(region + PP_JIT_PAGE, (const uint8_t *)&value + 2, 6U);
+        const uintptr_t value = span_value(round);
+        memcpy(region + PP_JIT_PAGE, (const uint8_t *)&value + 2, sizeof value - 2U);
         passed = span_calls(env, function, round, SPAN_CALLS + 1U);
     }
     release(env, region);
@@ -480,11 +514,12 @@ struct fetch_watch {
     DWORD parameters;
     uint64_t information[2];
     uint64_t address;
-    uint64_t rip;
+    uint64_t pc;
 };
 
-// Records the fault and simulates a return from the function that could not run: RIP takes the
-// return address at RSP, RSP moves past it and EAX holds FETCH_RETURN.
+// Records the fault and simulates a return from the function that could not run: the instruction
+// pointer takes the return address on the stack, the stack pointer moves past it and EAX holds
+// FETCH_RETURN.
 static LONG fetch_hook(void *exception, void *context) {
     EXCEPTION_POINTERS *pointers = exception;
     struct fetch_watch *watch = context;
@@ -506,12 +541,13 @@ static LONG fetch_hook(void *exception, void *context) {
     watch->information[0] = record->NumberParameters > 0U ? record->ExceptionInformation[0] : 0U;
     watch->information[1] = record->NumberParameters > 1U ? record->ExceptionInformation[1] : 0U;
     watch->address = address;
-    watch->rip = registers->Rip;
-    uint64_t return_address = 0U;
-    memcpy(&return_address, pp_jit_pointer(registers->Rsp), sizeof return_address);
-    registers->Rip = return_address;
-    registers->Rsp += 8U;
-    registers->Rax = FETCH_RETURN;
+    watch->pc = pp_jit_context_pc(registers);
+    const uint64_t stack = pp_jit_context_register(registers, PP_JIT_RSP);
+    uintptr_t return_address = 0U;
+    memcpy(&return_address, pp_jit_pointer(stack), sizeof return_address);
+    pp_jit_context_set_pc(registers, return_address);
+    pp_jit_context_set_register(registers, PP_JIT_RSP, stack + sizeof return_address);
+    pp_jit_context_set_register(registers, PP_JIT_RAX, FETCH_RETURN);
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
@@ -563,11 +599,12 @@ static void judge_fetch(struct pp_jit_env *env, const struct fetch_plan *plan,
         pp_jit_fail(env, "%s: the access violation names %s, not %s", plan->what, text,
                     plan->page_name);
     }
-    if (watch->address != plan->start || watch->rip != plan->start) {
+    if (watch->address != plan->start || watch->pc != plan->start) {
         describe_offset(text, sizeof text, watch->address, plan->start, "the instruction's start");
-        char rip[128];
-        describe_offset(rip, sizeof rip, watch->rip, plan->start, "the instruction's start");
-        pp_jit_fail(env, "%s: the exception address is %s and Rip is %s", plan->what, text, rip);
+        char pc[128];
+        describe_offset(pc, sizeof pc, watch->pc, plan->start, "the instruction's start");
+        pp_jit_fail(env, "%s: the exception address is %s and " PP_JIT_PC_NAME " is %s", plan->what,
+                    text, pc);
     }
 }
 
@@ -650,10 +687,11 @@ static void check_span_fault(struct pp_jit_env *env) {
     pp_jit_guard_add_range(env->name, region, PP_JIT_GRANULE);
     if (allocate(env, region, PP_JIT_PAGE, MEM_COMMIT, PAGE_EXECUTE_READWRITE, "the first page") !=
         NULL) {
-        // REX.W B8 and two bytes of the immediate: the first 4 bytes of mov rax, imm64, whose
-        // other 6 bytes would lie on the reserved page.
-        static const uint8_t start[] = {0x48U, 0xB8U, 0x11U, 0x22U};
-        memcpy(region + SPAN_START, start, sizeof start);
+        // The opcode and two bytes of the immediate of page-span's instruction, whose other bytes
+        // would lie on the reserved page.
+        static const uint8_t immediate[] = {0x11U, 0x22U};
+        memcpy(region + SPAN_START, k_span_opcode, sizeof k_span_opcode);
+        memcpy(region + SPAN_START + sizeof k_span_opcode, immediate, sizeof immediate);
         const struct fetch_plan plan = {
             "the instruction across the page boundary",
             (uintptr_t)region + SPAN_START,
@@ -673,9 +711,12 @@ static void check_span_fault(struct pp_jit_env *env) {
 // patch-noflush do.
 #define CROSS_ROUNDS 3000U
 #define CROSS_LOOPS_BEFORE 1000
-#define CROSS_LIMIT ((uint64_t)1U << 20U)
-#define CROSS_PATCHED 0x1003U
-#define CROSS_IMMEDIATE 0x1004U
+#define CROSS_LIMIT ((uintptr_t)1U << 20U)
+// P lies on another page than R, of 4 KiB and of 16 KiB. A translator that drops the code of the
+// whole host page of a patch then keeps its translation of R, and with it a direct branch to its
+// translation of P, which it has to undo also when R's thread makes it while P is patched.
+#define CROSS_PATCHED 0x5003U
+#define CROSS_IMMEDIATE 0x5004U
 #define CROSS_BLOCK 0x8000U
 #define CROSS_EXHAUSTED 0xFFFFFFFFU
 
@@ -712,18 +753,18 @@ _Static_assert(offsetof(struct cross_block, last) == 12U, "R keeps P's last valu
 static uint32_t cross_value(unsigned round) { return 0x5A000000U | round; }
 
 // R at 0: top: call P; mov [rcx+12], eax; inc dword [rcx+8]; cmp eax, [rcx]; je done; dec rdx;
-// jnz top; mov eax, -1; ret; done: ret. P at 0x1003: mov eax, imm32 (the immediate 4-byte
-// aligned at 0x1004); ret.
+// jnz top; mov eax, -1; ret; done: ret. P at 0x5003: mov eax, imm32 (the immediate 4-byte
+// aligned at 0x5004); ret.
 static bool write_cross_code(struct pp_jit_env *env, uint8_t *code) {
     struct pp_jit_emitter emitter;
-    pp_jit_emitter_init(&emitter, code, (size_t)2U * PP_JIT_PAGE);
+    pp_jit_emitter_init(&emitter, code, CROSS_BLOCK);
     const size_t top = pp_jit_mark(&emitter);
     (void)pp_jit_call_rel32(&emitter, address_of(code + CROSS_PATCHED)); // E8 cd
     pp_jit_store_r32(&emitter, PP_JIT_RCX, 12, PP_JIT_RAX);              // 89 41 0C
     pp_jit_inc_m32(&emitter, PP_JIT_RCX, 8);                             // FF 41 08
     pp_jit_cmp_r32_m32(&emitter, PP_JIT_RAX, PP_JIT_RCX, 0);             // 3B 01
     const size_t to_done = pp_jit_jcc8(&emitter, PP_JIT_CC_E);           // 74 cb
-    pp_jit_dec_r64(&emitter, PP_JIT_RDX);                                // 48 FF CA
+    pp_jit_dec_reg(&emitter, PP_JIT_RDX);                                // 48 FF CA, FF CA
     pp_jit_link8(&emitter, pp_jit_jcc8(&emitter, PP_JIT_CC_NE), top);    // 75 cb
     (void)pp_jit_mov_r32_imm32(&emitter, PP_JIT_RAX, CROSS_EXHAUSTED);   // B8 FF FF FF FF
     pp_jit_ret(&emitter);                                                // C3
@@ -910,39 +951,53 @@ static void check_cross_thread_noflush(struct pp_jit_env *env) { check_cross_thr
 #define FAULT_RESULT 0x600DU
 #define FAULT_XMM_LOW 16U
 #define FAULT_XMM_HIGH 17U
-#define FAULT_REGISTERS 9U
 #define FAULT_PATTERNS 18U
 #define FAULT_XMM 5U
+#define FAULT_SAVED 4U
 
-// The patterned registers in the order of their stores: RAX, then R8 to R15.
+// The patterned registers in the order of their stores, RAX first, and the nonvolatile ones among
+// them, which the function saves and restores. In an i686 program they are all but ESP and the two
+// that the code uses, ECX and EDX.
+#ifdef __x86_64__
+#define FAULT_REGISTERS 9U
 static const enum pp_jit_register k_fault_registers[FAULT_REGISTERS] = {
     PP_JIT_RAX, PP_JIT_R8,  PP_JIT_R9,  PP_JIT_R10, PP_JIT_R11,
     PP_JIT_R12, PP_JIT_R13, PP_JIT_R14, PP_JIT_R15,
 };
-
-// The nonvolatile registers among them, which the function saves and restores.
-static const enum pp_jit_register k_fault_saved[4] = {
+static const enum pp_jit_register k_fault_saved[FAULT_SAVED] = {
     PP_JIT_R12,
     PP_JIT_R13,
     PP_JIT_R14,
     PP_JIT_R15,
 };
-
-static const char *const k_register_names[16] = {
-    "RAX", "RCX", "RDX", "RBX", "RSP", "RBP", "RSI", "RDI",
-    "R8",  "R9",  "R10", "R11", "R12", "R13", "R14", "R15",
+#else
+#define FAULT_REGISTERS 5U
+static const enum pp_jit_register k_fault_registers[FAULT_REGISTERS] = {
+    PP_JIT_RAX, PP_JIT_RBX, PP_JIT_RBP, PP_JIT_RSI, PP_JIT_RDI,
 };
+static const enum pp_jit_register k_fault_saved[FAULT_SAVED] = {
+    PP_JIT_RBX,
+    PP_JIT_RBP,
+    PP_JIT_RSI,
+    PP_JIT_RDI,
+};
+#endif
 
 static uint64_t fault_pattern(unsigned number) {
     return 0x0F1E2D3C4B5A6978ULL + ((uint64_t)number * 0x0101010101010101ULL);
+}
+
+// The pattern of a general register: as much of it as the register holds.
+static uintptr_t register_pattern(enum pp_jit_register reg) {
+    return (uintptr_t)fault_pattern((unsigned)reg);
 }
 
 // The block in RCX: a zero divisor at +0x40, the stored registers at +0x48 and XMM5 at +0xA0.
 struct fault_block {
     uint64_t unused[8];
     uint64_t divisor;
-    uint64_t stored[FAULT_REGISTERS];
-    uint64_t gap[2];
+    uintptr_t stored[FAULT_REGISTERS];
+    uint8_t gap[0x58U - (FAULT_REGISTERS * sizeof(uintptr_t))];
     uint64_t stored_xmm[2];
 };
 
@@ -957,7 +1012,7 @@ struct fault_record {
     DWORD parameters;
     uint64_t information[2];
     uint64_t address;
-    uint64_t rip;
+    uint64_t pc;
     uint64_t rcx;
     uint64_t rdx;
     uint64_t registers[FAULT_REGISTERS];
@@ -973,40 +1028,49 @@ struct fault_watch {
 };
 
 static void load_xmm(struct pp_jit_emitter *emitter, unsigned xmm, uint64_t low, uint64_t high) {
-    (void)pp_jit_mov_r64_imm64(emitter, PP_JIT_RAX, low); // REX.W B8 io
-    pp_jit_movq_xmm_r64(emitter, xmm, PP_JIT_RAX);        // 66 REX.W 0F 6E /r
-    (void)pp_jit_mov_r64_imm64(emitter, PP_JIT_RAX, high);
+#ifdef __x86_64__
+    (void)pp_jit_mov_reg_imm(emitter, PP_JIT_RAX, low); // REX.W B8 io
+    pp_jit_movq_xmm_r64(emitter, xmm, PP_JIT_RAX);      // 66 REX.W 0F 6E /r
+    (void)pp_jit_mov_reg_imm(emitter, PP_JIT_RAX, high);
     pp_jit_movq_xmm_r64(emitter, 0U, PP_JIT_RAX);
     pp_jit_punpcklqdq(emitter, xmm, 0U); // 66 0F 6C /r: the high half from XMM0
+#else
+    pp_jit_push_imm32(emitter, (uint32_t)(high >> 32U)); // 68 id
+    pp_jit_push_imm32(emitter, (uint32_t)high);
+    pp_jit_push_imm32(emitter, (uint32_t)(low >> 32U));
+    pp_jit_push_imm32(emitter, (uint32_t)low);
+    pp_jit_movdqu_load(emitter, xmm, PP_JIT_RSP, 0); // F3 0F 6F /r: movdqu xmm, [esp]
+    pp_jit_add_rsp(emitter, 16U);                    // 83 C4 10
+#endif
 }
 
 static bool write_fault_code(struct pp_jit_env *env, uint8_t *code, struct fault_watch *watch) {
     struct pp_jit_emitter emitter;
     pp_jit_emitter_init(&emitter, code, PP_JIT_PAGE);
-    for (size_t index = 0U; index < 4U; index++) {
-        pp_jit_push(&emitter, k_fault_saved[index]); // 41 54 to 41 57
+    for (size_t index = 0U; index < FAULT_SAVED; index++) {
+        pp_jit_push(&emitter, k_fault_saved[index]); // 41 54 to 41 57; 53, 55, 56 and 57 in i686
     }
     load_xmm(&emitter, FAULT_XMM, fault_pattern(FAULT_XMM_LOW), fault_pattern(FAULT_XMM_HIGH));
     for (size_t index = FAULT_REGISTERS; index > 0U; index--) {
         const enum pp_jit_register reg = k_fault_registers[index - 1U];
-        (void)pp_jit_mov_r64_imm64(&emitter, reg, fault_pattern((unsigned)reg));
+        (void)pp_jit_mov_reg_imm(&emitter, reg, register_pattern(reg));
     }
     pp_jit_xor_r32(&emitter, PP_JIT_RDX, PP_JIT_RDX); // 31 D2: xor edx, edx
     watch->offset[0] = pp_jit_mark(&emitter);
-    pp_jit_load_r64(&emitter, PP_JIT_RAX, PP_JIT_RDX, 0); // 48 8B 02: mov rax, [rdx]
+    pp_jit_load_reg(&emitter, PP_JIT_RAX, PP_JIT_RDX, 0); // 48 8B 02: mov rax, [rdx]
     watch->offset[1] = pp_jit_mark(&emitter);
-    pp_jit_div_m64(&emitter, PP_JIT_RCX, 0x40); // 48 F7 71 40: div qword [rcx+0x40]
+    pp_jit_div_mem(&emitter, PP_JIT_RCX, 0x40); // 48 F7 71 40: div qword [rcx+0x40]
     watch->length[0] = watch->offset[1] - watch->offset[0];
     watch->length[1] = pp_jit_mark(&emitter) - watch->offset[1];
     for (size_t index = 0U; index < FAULT_REGISTERS; index++) {
-        // REX.W 89 /r: mov [rcx+0x48+8*index], reg.
-        pp_jit_store_r64(&emitter, PP_JIT_RCX, (int32_t)(0x48U + (8U * index)),
+        // REX.W 89 /r: mov [rcx+0x48+8*index], reg; 4*index in i686.
+        pp_jit_store_reg(&emitter, PP_JIT_RCX, (int32_t)(0x48U + (sizeof(uintptr_t) * index)),
                          k_fault_registers[index]);
     }
     pp_jit_movdqu_store(&emitter, PP_JIT_RCX, 0xA0, FAULT_XMM); // F3 0F 7F /r
     (void)pp_jit_mov_r32_imm32(&emitter, PP_JIT_RAX, FAULT_RESULT);
-    for (size_t index = 4U; index > 0U; index--) {
-        pp_jit_pop(&emitter, k_fault_saved[index - 1U]); // 41 5F to 41 5C
+    for (size_t index = FAULT_SAVED; index > 0U; index--) {
+        pp_jit_pop(&emitter, k_fault_saved[index - 1U]); // 41 5F to 41 5C; 5F, 5E, 5D and 5B
     }
     pp_jit_ret(&emitter);
     return emitted(env, &emitter, "function");
@@ -1023,15 +1087,14 @@ static void record_fault(struct fault_record *record, const EXCEPTION_POINTERS *
     record->information[1] =
         exception->NumberParameters > 1U ? exception->ExceptionInformation[1] : 0U;
     record->address = (uint64_t)(uintptr_t)exception->ExceptionAddress;
-    record->rip = registers->Rip;
-    record->rcx = registers->Rcx;
-    record->rdx = registers->Rdx;
+    record->pc = pp_jit_context_pc(registers);
+    record->rcx = pp_jit_context_register(registers, PP_JIT_RCX);
+    record->rdx = pp_jit_context_register(registers, PP_JIT_RDX);
     for (size_t index = 0U; index < FAULT_REGISTERS; index++) {
         record->registers[index] =
             pp_jit_context_register(registers, (unsigned)k_fault_registers[index]);
     }
-    record->xmm[0] = registers->Xmm5.Low;
-    record->xmm[1] = (uint64_t)registers->Xmm5.High;
+    pp_jit_context_xmm(registers, FAULT_XMM, record->xmm);
 }
 
 // Takes only the two faults at their own addresses, and continues after the instruction.
@@ -1043,22 +1106,24 @@ static LONG fault_hook(void *exception, void *context) {
         if (address == watch->function + watch->offset[index] &&
             pointers->ExceptionRecord->ExceptionCode == watch->code[index]) {
             if (watch->record[index].seen != 0) {
-                // The continuation did not take the new Rip: the guard ends the check.
-                pp_jit_guard_note("the fault came again after the handler moved Rip past it");
+                // The continuation did not take the new address: the guard ends the check.
+                pp_jit_guard_note("the fault came again after the handler moved " PP_JIT_PC_NAME
+                                  " past it");
                 return EXCEPTION_CONTINUE_SEARCH;
             }
             record_fault(&watch->record[index], pointers);
-            pointers->ContextRecord->Rip = address + watch->length[index];
+            pp_jit_context_set_pc(pointers->ContextRecord, address + watch->length[index]);
             return EXCEPTION_CONTINUE_EXECUTION;
         }
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-// "holds pattern(<n>)", "holds 0" or "holds another value".
+// "holds pattern(<n>)", "holds 0" or "holds another value", for a general register or a half of an
+// XMM register.
 static void describe_value(char *buffer, size_t size, uint64_t value) {
     for (unsigned number = 0U; number < FAULT_PATTERNS; number++) {
-        if (value == fault_pattern(number)) {
+        if (value == fault_pattern(number) || value == (uintptr_t)fault_pattern(number)) {
             pp_jit_format(buffer, size, "holds pattern(%u)", number);
             return;
         }
@@ -1083,11 +1148,12 @@ static void judge_fault_codes(struct pp_jit_env *env, const char *what,
                     (unsigned long)record->parameters, (unsigned long long)record->information[0],
                     (unsigned long long)record->information[1]);
     }
-    if (record->address != start || record->rip != start) {
-        char rip[128];
+    if (record->address != start || record->pc != start) {
+        char pc[128];
         describe_offset(text, sizeof text, record->address, start, "the instruction");
-        describe_offset(rip, sizeof rip, record->rip, start, "the instruction");
-        pp_jit_fail(env, "%s: the exception address is %s and Rip is %s", what, text, rip);
+        describe_offset(pc, sizeof pc, record->pc, start, "the instruction");
+        pp_jit_fail(env, "%s: the exception address is %s and " PP_JIT_PC_NAME " is %s", what, text,
+                    pc);
     }
 }
 
@@ -1095,17 +1161,19 @@ static void judge_fault_registers(struct pp_jit_env *env, const char *what,
                                   const struct fault_record *record, uintptr_t block) {
     char text[64];
     if (record->rcx != block) {
-        pp_jit_fail(env, "%s: RCX holds another value than the block's address", what);
+        pp_jit_fail(env, "%s: %s holds another value than the block's address", what,
+                    k_register_names[PP_JIT_RCX]);
     }
     if (record->rdx != 0U) {
         describe_value(text, sizeof text, record->rdx);
-        pp_jit_fail(env, "%s: RDX %s, not 0", what, text);
+        pp_jit_fail(env, "%s: %s %s, not 0", what, k_register_names[PP_JIT_RDX], text);
     }
     for (size_t index = 0U; index < FAULT_REGISTERS; index++) {
-        const unsigned reg = (unsigned)k_fault_registers[index];
-        if (record->registers[index] != fault_pattern(reg)) {
+        const enum pp_jit_register reg = k_fault_registers[index];
+        if (record->registers[index] != register_pattern(reg)) {
             describe_value(text, sizeof text, record->registers[index]);
-            pp_jit_fail(env, "%s: %s %s, not pattern(%u)", what, k_register_names[reg], text, reg);
+            pp_jit_fail(env, "%s: %s %s, not pattern(%u)", what, k_register_names[reg], text,
+                        (unsigned)reg);
         }
     }
     for (unsigned half = 0U; half < 2U; half++) {
@@ -1137,10 +1205,10 @@ static void judge_fault_run(struct pp_jit_env *env, const struct fault_watch *wa
         pp_jit_fail(env, "run %u: the function returned 0x%x, not 0x%x", run, result, FAULT_RESULT);
     }
     for (size_t index = 0U; index < FAULT_REGISTERS; index++) {
-        const unsigned reg = (unsigned)k_fault_registers[index];
-        if (block->stored[index] != fault_pattern(reg)) {
+        const enum pp_jit_register reg = k_fault_registers[index];
+        if (block->stored[index] != register_pattern(reg)) {
             pp_jit_fail(env, "run %u: after the faults %s held another value than pattern(%u)", run,
-                        k_register_names[reg], reg);
+                        k_register_names[reg], (unsigned)reg);
         }
     }
     if (block->stored_xmm[0] != fault_pattern(FAULT_XMM_LOW) ||
@@ -1159,7 +1227,7 @@ static void check_fault_context(struct pp_jit_env *env) {
     struct fault_watch layout;
     memset(&layout, 0, sizeof layout);
     if (write_fault_code(env, code, &layout)) {
-        const block_function function = block_at(code);
+        block_function function = block_at(code);
         for (unsigned run = 1U; run <= FAULT_RUNS && pp_jit_env_passed(env); run++) {
             struct fault_watch watch = layout;
             memset(watch.record, 0, sizeof watch.record);
@@ -1182,19 +1250,27 @@ static void check_fault_context(struct pp_jit_env *env) {
 // suspend-context: a thread looping in L, suspended, read and finally sent to an exit stub.
 
 #define SUSPEND_ROUNDS 200U
-#define SUSPEND_P1 0x5E5E1212A1A1A1A1ULL
-#define SUSPEND_P2 0x5E5E1313B2B2B2B2ULL
+#define SUSPEND_P1 ((uintptr_t)0x5E5E1212A1A1A1A1ULL)
+#define SUSPEND_P2 ((uintptr_t)0x5E5E1313B2B2B2B2ULL)
 #define SUSPEND_EXIT 0x5E1EC7EDU
 #define SUSPEND_STILL_MS 20U
 #define SUSPEND_BLOCK 0x8000U
 
+// The two nonvolatile registers that hold the patterns P1 and P2.
+#ifdef __x86_64__
+#define SUSPEND_R1 PP_JIT_R12
+#define SUSPEND_R2 PP_JIT_R13
+#else
+#define SUSPEND_R1 PP_JIT_RSI
+#define SUSPEND_R2 PP_JIT_RDI
+#endif
+
 // The block in RCX: L's counter at +0, the stop flag at +8 and its stack pointer at +16. It lies
 // in the check's own memory, at SUSPEND_BLOCK, which outlives the worker when the guard ends it.
 struct suspend_block {
-    volatile LONG64 counter;
-    volatile LONG stop;
-    LONG unused;
-    volatile uint64_t rsp;
+    _Alignas(8) volatile LONG_PTR counter;
+    _Alignas(8) volatile LONG stop;
+    _Alignas(8) volatile uintptr_t rsp;
     block_function loop;
     HANDLE thread;
 };
@@ -1212,18 +1288,19 @@ struct suspend_layout {
 
 // L: push r12; push r13; mov r12, P1; mov r13, P2; mov [rcx+16], rsp; top: inc qword [rcx];
 // cmp dword [rcx+8], 0; je top; xor eax, eax; jmp out; exit: mov eax, 0x5E1EC7ED; out:
-// pop r13; pop r12; ret.
+// pop r13; pop r12; ret. In an i686 program ESI and EDI take the place of R12 and R13, and the
+// counter has 32 bits. The bytes below are those of x86-64.
 static bool write_suspend_code(struct pp_jit_env *env, uint8_t *code,
                                struct suspend_layout *layout) {
     struct pp_jit_emitter emitter;
     pp_jit_emitter_init(&emitter, code, PP_JIT_PAGE);
-    pp_jit_push(&emitter, PP_JIT_R12);                            // 41 54
-    pp_jit_push(&emitter, PP_JIT_R13);                            // 41 55
-    (void)pp_jit_mov_r64_imm64(&emitter, PP_JIT_R12, SUSPEND_P1); // 49 BC io
-    (void)pp_jit_mov_r64_imm64(&emitter, PP_JIT_R13, SUSPEND_P2); // 49 BD io
-    pp_jit_store_r64(&emitter, PP_JIT_RCX, 16, PP_JIT_RSP);       // 48 89 61 10
+    pp_jit_push(&emitter, SUSPEND_R1);                          // 41 54
+    pp_jit_push(&emitter, SUSPEND_R2);                          // 41 55
+    (void)pp_jit_mov_reg_imm(&emitter, SUSPEND_R1, SUSPEND_P1); // 49 BC io
+    (void)pp_jit_mov_reg_imm(&emitter, SUSPEND_R2, SUSPEND_P2); // 49 BD io
+    pp_jit_store_reg(&emitter, PP_JIT_RCX, 16, PP_JIT_RSP);     // 48 89 61 10
     layout->loop_start = pp_jit_mark(&emitter);
-    pp_jit_inc_m64(&emitter, PP_JIT_RCX, 0);                                        // 48 FF 01
+    pp_jit_inc_mem(&emitter, PP_JIT_RCX, 0);                                        // 48 FF 01
     pp_jit_cmp_m32_imm8(&emitter, PP_JIT_RCX, 8, 0);                                // 83 79 08 00
     pp_jit_link8(&emitter, pp_jit_jcc8(&emitter, PP_JIT_CC_E), layout->loop_start); // 74 cb
     layout->loop_end = pp_jit_mark(&emitter);
@@ -1232,8 +1309,8 @@ static bool write_suspend_code(struct pp_jit_env *env, uint8_t *code,
     layout->exit_stub = pp_jit_mark(&emitter);
     (void)pp_jit_mov_r32_imm32(&emitter, PP_JIT_RAX, SUSPEND_EXIT); // B8 id
     pp_jit_link8(&emitter, to_out, pp_jit_mark(&emitter));
-    pp_jit_pop(&emitter, PP_JIT_R13); // 41 5D
-    pp_jit_pop(&emitter, PP_JIT_R12); // 41 5C
+    pp_jit_pop(&emitter, SUSPEND_R2); // 41 5D
+    pp_jit_pop(&emitter, SUSPEND_R1); // 41 5C
     pp_jit_ret(&emitter);             // C3
     layout->function = (uintptr_t)code;
     return emitted(env, &emitter, "loop");
@@ -1246,7 +1323,7 @@ static unsigned long suspend_body(void *argument) {
 
 struct counter_wait {
     const struct suspend_block *block;
-    LONG64 from;
+    LONG_PTR from;
 };
 
 static bool counter_moved(void *context) {
@@ -1270,22 +1347,27 @@ static bool judge_suspended(struct pp_jit_env *env, const CONTEXT *context,
                             unsigned round) {
     char text[128];
     bool passed = true;
-    if (context->Rip < layout->function + layout->loop_start ||
-        context->Rip >= layout->function + layout->loop_end) {
-        describe_offset(text, sizeof text, context->Rip, layout->function, "L");
-        pp_jit_fail(env, "round %u: Rip is %s, outside the loop", round, text);
+    const uint64_t pc = pp_jit_context_pc(context);
+    if (pc < layout->function + layout->loop_start || pc >= layout->function + layout->loop_end) {
+        describe_offset(text, sizeof text, pc, layout->function, "L");
+        pp_jit_fail(env, "round %u: " PP_JIT_PC_NAME " is %s, outside the loop", round, text);
         passed = false;
     }
-    if (context->R12 != SUSPEND_P1 || context->R13 != SUSPEND_P2) {
-        pp_jit_fail(env, "round %u: R12 %s P1 and R13 %s P2", round,
-                    context->R12 == SUSPEND_P1 ? "holds" : "does not hold",
-                    context->R13 == SUSPEND_P2 ? "holds" : "does not hold");
+    const uint64_t first = pp_jit_context_register(context, SUSPEND_R1);
+    const uint64_t second = pp_jit_context_register(context, SUSPEND_R2);
+    if (first != SUSPEND_P1 || second != SUSPEND_P2) {
+        pp_jit_fail(env, "round %u: %s %s P1 and %s %s P2", round, k_register_names[SUSPEND_R1],
+                    first == SUSPEND_P1 ? "holds" : "does not hold", k_register_names[SUSPEND_R2],
+                    second == SUSPEND_P2 ? "holds" : "does not hold");
         passed = false;
     }
-    if (context->Rcx != (uintptr_t)block || context->Rsp != block->rsp) {
-        pp_jit_fail(env, "round %u: RCX %s the block and RSP %s the loop's stack pointer", round,
-                    context->Rcx == (uintptr_t)block ? "holds" : "does not hold",
-                    context->Rsp == block->rsp ? "holds" : "does not hold");
+    const uint64_t rcx = pp_jit_context_register(context, PP_JIT_RCX);
+    const uint64_t rsp = pp_jit_context_register(context, PP_JIT_RSP);
+    if (rcx != (uintptr_t)block || rsp != block->rsp) {
+        pp_jit_fail(env, "round %u: %s %s the block and %s %s the loop's stack pointer", round,
+                    k_register_names[PP_JIT_RCX],
+                    rcx == (uintptr_t)block ? "holds" : "does not hold",
+                    k_register_names[PP_JIT_RSP], rsp == block->rsp ? "holds" : "does not hold");
         passed = false;
     }
     return passed;
@@ -1340,19 +1422,19 @@ static bool suspend_rounds(struct pp_jit_env *env, HANDLE thread, struct suspend
 static bool suspend_exit(struct pp_jit_env *env, HANDLE thread, struct suspend_block *block,
                          const struct suspend_layout *layout, bool *suspended) {
     const unsigned round = SUSPEND_ROUNDS + 1U;
-    pp_jit_guard_stage("the last round, with the new Rip");
+    pp_jit_guard_stage("the last round, with the new " PP_JIT_PC_NAME);
     CONTEXT context;
     if (!suspend_and_read(env, thread, &context, round, suspended) ||
         !judge_suspended(env, &context, block, layout, round)) {
         return false;
     }
-    const LONG64 counter = block->counter;
+    const LONG_PTR counter = block->counter;
     Sleep(SUSPEND_STILL_MS);
     if (block->counter != counter) {
         pp_jit_fail(env, "the counter moved while the thread was suspended");
         return false;
     }
-    context.Rip = layout->function + layout->exit_stub;
+    pp_jit_context_set_pc(&context, layout->function + layout->exit_stub);
     if (SetThreadContext(thread, &context) == FALSE) {
         pp_jit_fail(env, "SetThreadContext failed with error %lu", (unsigned long)GetLastError());
         return false;
@@ -1362,7 +1444,7 @@ static bool suspend_exit(struct pp_jit_env *env, HANDLE thread, struct suspend_b
 }
 
 // After a SetThreadContext that succeeded: waits for the thread to leave through the exit stub.
-// If it does not, the stop flag tells a thread that stayed in the loop, because the new Rip was
+// If it does not, the stop flag tells a thread that stayed in the loop, because the new address was
 // not applied, from one that is stuck. Returns whether the thread ended, with its exit code.
 static bool join_after_exit(struct pp_jit_env *env, int slot, struct suspend_block *block,
                             unsigned long *exit_code) {
@@ -1372,8 +1454,9 @@ static bool join_after_exit(struct pp_jit_env *env, int slot, struct suspend_blo
     InterlockedExchange(&block->stop, 1);
     if (pp_jit_guard_join(env, slot, PP_JIT_HANDSHAKE_MS, exit_code)) {
         pp_jit_fail(env,
-                    "the thread did not take the new Rip: it stayed in the loop for 30 s and "
-                    "ended with 0x%lx only when the loop was told to stop",
+                    "the thread did not take the new " PP_JIT_PC_NAME
+                    ": it stayed in the loop for 30 s and ended with 0x%lx only when the loop was "
+                    "told to stop",
                     *exit_code);
     } else {
         pp_jit_fail(env, "the thread did not end within 30 s, nor within 30 s after the loop "
@@ -1548,7 +1631,10 @@ static void check_reserve_commit(struct pp_jit_env *env) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// near-alloc: memory within 2 GiB of the image, whose code calls into the image through rel32.
+// near-alloc: memory within 2 GiB of the image, whose code calls into the image through rel32. An
+// i686 program has no such check, because a rel32 reaches every address there.
+
+#ifdef __x86_64__
 
 #define NEAR_REACH 0x7FFF0000U
 #define NEAR_ROUNDS 10U
@@ -1677,6 +1763,393 @@ static void check_near_alloc(struct pp_jit_env *env) {
     release(env, code);
 }
 
+#endif
+
+// ---------------------------------------------------------------------------------------------
+// syscall-write and apc-write: F(a) = imm32 + a, written over by the system.
+
+// Neither check calls FlushInstructionCache. Windows asks for that call after every change of code
+// and promises nothing without it, but on an x86 processor a program does not need it: a store to
+// the linear address that code runs from also discards what the processor has cached and fetched
+// of that code (Intel SDM volume 3, "Handling Self- and Cross-Modifying Code"), and a system call
+// that copies into the caller's buffer on the caller's thread makes such a store. When another
+// processor makes the store, as it may for the pipe of apc-write, the manual wants a serializing
+// instruction before the new code runs. That a thread meets one on its way out of a wait is what
+// Windows does, not what it documents. A translator has to give the same result, because programs
+// that load code this way run without a flush on every x86 processor.
+
+#define WRITE_FUNCTION 8U
+#define WRITE_FIRST 0x4000U
+#define WRITE_CALLS 10U
+
+// The rounds pass FEX's switch from watching a page to code that checks itself, as those of
+// patch-noflush do, for each of the two system calls on a page of its own.
+#define WRITE_ROUNDS 1500U
+
+static uint32_t version_value(unsigned round) { return WRITE_FIRST + (round * PATCH_STEP); }
+
+// Writes the version of F that a round runs: B8 id, 01 C8, C3, 8 bytes in all.
+static bool write_version(uint8_t *place, unsigned round) {
+    struct pp_jit_emitter emitter;
+    pp_jit_emitter_init(&emitter, place, WRITE_FUNCTION);
+    (void)write_add_function(&emitter, version_value(round));
+    return (!emitter.overflow && pp_jit_mark(&emitter) == WRITE_FUNCTION) != 0;
+}
+
+// Writes the versions of the rounds from 1 on into a file, one after the other.
+static bool write_versions(HANDLE file, unsigned rounds) {
+    uint8_t version[WRITE_FUNCTION];
+    for (unsigned round = 1U; round <= rounds; round++) {
+        DWORD written = 0U;
+        if (!write_version(version, round) ||
+            WriteFile(file, version, sizeof version, &written, NULL) == FALSE ||
+            written != sizeof version) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A new file in the temporary folder with the versions of the rounds, opened for reading with the
+// given flags. Windows deletes it when the handle is closed. NULL with a failure line on an error.
+static HANDLE open_versions(struct pp_jit_env *env, unsigned rounds, DWORD flags) {
+    wchar_t folder[MAX_PATH + 1];
+    wchar_t path[MAX_PATH + 1];
+    const DWORD length = GetTempPathW(MAX_PATH + 1, folder);
+    if (length == 0U || length > MAX_PATH || GetTempFileNameW(folder, L"ppj", 0U, path) == 0U) {
+        pp_jit_fail(env, "no temporary file could be made (error %lu)",
+                    (unsigned long)GetLastError());
+        return NULL;
+    }
+    HANDLE file = CreateFileW(path, GENERIC_WRITE, 0U, NULL, TRUNCATE_EXISTING, 0U, NULL);
+    bool written = false;
+    if (file != INVALID_HANDLE_VALUE) {
+        written = write_versions(file, rounds);
+        (void)CloseHandle(file);
+    }
+    file = INVALID_HANDLE_VALUE;
+    if (written) {
+        file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL,
+                           OPEN_EXISTING, flags | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    }
+    if (file == INVALID_HANDLE_VALUE) {
+        pp_jit_fail(env, "the temporary file could not be %s (error %lu)",
+                    written ? "opened" : "written", (unsigned long)GetLastError());
+        (void)DeleteFileW(path);
+        return NULL;
+    }
+    return file;
+}
+
+// The environment of one form of a check, which reports its failures under a name of its own.
+static struct pp_jit_env form_of(const struct pp_jit_env *env, const char *name) {
+    struct pp_jit_env form = *env;
+    form.name = name;
+    form.failures = env->run->failures;
+    return form;
+}
+
+// Allocates the memory of F, writes the version of round 0 there and warms it up. Returns NULL
+// after a failure line.
+static uint8_t *start_versions(struct pp_jit_env *env) {
+    uint8_t *code = allocate(env, NULL, PP_JIT_GRANULE, MEM_RESERVE | MEM_COMMIT,
+                             PAGE_EXECUTE_READWRITE, "64 KiB of PAGE_EXECUTE_READWRITE memory");
+    if (code == NULL) {
+        return NULL;
+    }
+    pp_jit_guard_add_range(env->name, code, PP_JIT_GRANULE);
+    pp_jit_guard_stage("%s, warm-up", env->name);
+    if (!write_version(code, 0U)) {
+        pp_jit_fail(env, "the generated function does not have 8 bytes");
+    } else if (warm_up(env, unary_at(code), version_value(0U), PATCH_WARM_CALLS)) {
+        return code;
+    }
+    release(env, code);
+    return NULL;
+}
+
+// Writes the version of a round over F through one system call.
+typedef bool (*system_write)(HANDLE file, uint8_t *code, unsigned round);
+
+// The next 8 bytes of the file, which is read in the order of the rounds.
+static bool write_by_read_file(HANDLE file, uint8_t *code, unsigned round) {
+    (void)round;
+    DWORD read = 0U;
+    return (ReadFile(file, code, WRITE_FUNCTION, &read, NULL) != FALSE && read == WRITE_FUNCTION) !=
+           0;
+}
+
+static bool write_by_read_memory(HANDLE file, uint8_t *code, unsigned round) {
+    (void)file;
+    uint8_t version[WRITE_FUNCTION];
+    SIZE_T read = 0U;
+    return (write_version(version, round) &&
+            ReadProcessMemory(GetCurrentProcess(), version, code, sizeof version, &read) != FALSE &&
+            read == sizeof version) != 0;
+}
+
+static void run_system_write(struct pp_jit_env *env, HANDLE file, system_write write) {
+    uint8_t *code = start_versions(env);
+    if (code == NULL) {
+        return;
+    }
+    bool passed = true;
+    for (unsigned round = 1U; passed && round <= WRITE_ROUNDS; round++) {
+        pp_jit_guard_stage("%s, round %u", env->name, round);
+        if (!write(file, code, round)) {
+            pp_jit_fail(env, "round %u: the call failed with error %lu", round,
+                        (unsigned long)GetLastError());
+            break;
+        }
+        passed = check_calls(env, unary_at(code), round, version_value(round - 1U),
+                             version_value(round), WRITE_CALLS);
+    }
+    release(env, code);
+}
+
+static void check_syscall_write(struct pp_jit_env *env) {
+    struct pp_jit_env by_file = form_of(env, "syscall-write with ReadFile");
+    HANDLE file = open_versions(&by_file, WRITE_ROUNDS, 0U);
+    if (file != NULL) {
+        run_system_write(&by_file, file, write_by_read_file);
+        (void)CloseHandle(file);
+    }
+    struct pp_jit_env by_memory = form_of(env, "syscall-write with ReadProcessMemory");
+    run_system_write(&by_memory, NULL, write_by_read_memory);
+}
+
+#define APC_ROUNDS 200U
+#define APC_BLOCK 0x8000U
+#define APC_ARGUMENT 7U
+#define APC_POLL_MS 100U
+
+// The read of a round, what its completion routine saw, and what the thread that writes to the
+// pipe needs. It lies in the check's own memory, at APC_BLOCK, on another host page than F, and
+// outlives the worker when the guard ends it.
+struct apc_block {
+    OVERLAPPED overlapped;
+    unary_function function;
+    unsigned completions;
+    DWORD error;
+    DWORD transferred;
+    uint32_t got;
+    HANDLE waiting;
+    HANDLE pipe;
+    HANDLE writer;
+    OVERLAPPED rest_overlapped;
+    uint8_t rest[WRITE_FUNCTION];
+    volatile LONG asked;
+    volatile LONG stop;
+};
+
+_Static_assert(offsetof(struct apc_block, overlapped) == 0U, "the completion routine finds it");
+
+// Runs inside the alertable wait, and calls F before the wait returns.
+static void CALLBACK read_completed(DWORD error, DWORD transferred, OVERLAPPED *overlapped) {
+    void *place = overlapped;
+    struct apc_block *block = place;
+    block->error = error;
+    block->transferred = transferred;
+    block->got = block->function(APC_ARGUMENT);
+    block->completions++;
+}
+
+// The other end of the pipe: writes the version of a round once the reader waits for it, so that
+// the bytes arrive inside the call of the wait. It goes by the round that the reader asked for, not
+// by the number of signals, because Wine can signal the event twice for one wait that an APC of its
+// own interrupts. Each write has 8 bytes more than the read of the round takes, and the pipe has no
+// buffer, so the thread stays in WriteFile until the reader took those too. A translator may look
+// for changed code whenever any thread comes back from a system call, as FEX does, and the return
+// of this thread would hide that the reader's own thread did not look. The thread ends only when it
+// is told to or on an error, because its end also ends the wait.
+static unsigned long apc_writer(void *argument) {
+    struct apc_block *block = argument;
+    LONG sent = 0;
+    while (block->stop == 0) {
+        const DWORD waited = WaitForSingleObject(block->waiting, APC_POLL_MS);
+        const LONG asked = block->asked;
+        if (waited == WAIT_TIMEOUT || (waited == WAIT_OBJECT_0 && asked == sent)) {
+            continue;
+        }
+        uint8_t bytes[WRITE_FUNCTION * 2U] = {0U};
+        DWORD written = 0U;
+        if (waited != WAIT_OBJECT_0 || !write_version(bytes, (unsigned)asked) ||
+            WriteFile(block->pipe, bytes, sizeof bytes, &written, NULL) == FALSE ||
+            written != sizeof bytes) {
+            return 1U;
+        }
+        sent = asked;
+    }
+    return 0U;
+}
+
+// Calls F between the start of the read from the pipe and the wait, when nothing was sent yet. The
+// start of a read may already touch its buffer, as it does in Wine, and a translator drops its
+// translation then. This call makes a new one, which the bytes that arrive in the wait make stale.
+static bool apc_still_old(struct pp_jit_env *env, const struct apc_block *block, unsigned round) {
+    const uint32_t before = version_value(round - 1U);
+    const uint32_t got = block->function(APC_ARGUMENT);
+    if (got != APC_ARGUMENT + before) {
+        pp_jit_fail(env, "round %u: before the wait the code returned 0x%x, not 0x%x", round, got,
+                    APC_ARGUMENT + before);
+        return false;
+    }
+    return true;
+}
+
+// Reads the rest of the write of a round, which lets the other thread go on.
+static bool apc_take_rest(struct pp_jit_env *env, HANDLE source, struct apc_block *block,
+                          unsigned round) {
+    memset(&block->rest_overlapped, 0, sizeof block->rest_overlapped);
+    DWORD read = 0U;
+    if ((ReadFile(source, block->rest, sizeof block->rest, NULL, &block->rest_overlapped) ==
+             FALSE &&
+         GetLastError() != ERROR_IO_PENDING) ||
+        GetOverlappedResult(source, &block->rest_overlapped, &read, TRUE) == FALSE ||
+        read != sizeof block->rest) {
+        pp_jit_fail(env, "round %u: the rest of the write could not be read (error %lu)", round,
+                    (unsigned long)GetLastError());
+        return false;
+    }
+    return true;
+}
+
+// Starts the read of a round and waits for it, from the file or from the pipe.
+static bool apc_round(struct pp_jit_env *env, HANDLE source, uint8_t *code, struct apc_block *block,
+                      unsigned round) {
+    memset(&block->overlapped, 0, sizeof block->overlapped);
+    if (block->writer == NULL) {
+        block->overlapped.Offset = (round - 1U) * WRITE_FUNCTION;
+    }
+    block->completions = 0U;
+    if (ReadFileEx(source, code, WRITE_FUNCTION, &block->overlapped, read_completed) == FALSE) {
+        pp_jit_fail(env, "round %u: ReadFileEx failed with error %lu", round,
+                    (unsigned long)GetLastError());
+        return false;
+    }
+    if (block->writer != NULL) {
+        if (!apc_still_old(env, block, round)) {
+            return false;
+        }
+        InterlockedExchange(&block->asked, (LONG)round);
+    }
+    // The wait for the pipe also ends when the writer does, which is a failure.
+    const DWORD waited = block->writer == NULL ? SleepEx(PP_JIT_HANDSHAKE_MS, TRUE)
+                                               : SignalObjectAndWait(block->waiting, block->writer,
+                                                                     PP_JIT_HANDSHAKE_MS, TRUE);
+    if (waited != WAIT_IO_COMPLETION || block->completions != 1U) {
+        pp_jit_fail(env, "round %u: the wait returned 0x%lx after %u completion routines", round,
+                    (unsigned long)waited, block->completions);
+        return false;
+    }
+    if (block->error != ERROR_SUCCESS || block->transferred != WRITE_FUNCTION) {
+        pp_jit_fail(env, "round %u: the read ended with error %lu and %lu bytes", round,
+                    (unsigned long)block->error, (unsigned long)block->transferred);
+        return false;
+    }
+    const uint32_t before = version_value(round - 1U);
+    const uint32_t after = version_value(round);
+    if (block->got != APC_ARGUMENT + after) {
+        pp_jit_fail(env,
+                    "round %u: the call in the completion routine returned 0x%x, the new code "
+                    "gives 0x%x; the old code gives 0x%x",
+                    round, block->got, APC_ARGUMENT + after, APC_ARGUMENT + before);
+        return false;
+    }
+    return (check_calls(env, block->function, round, before, after, WRITE_CALLS) &&
+            (block->writer == NULL || apc_take_rest(env, source, block, round))) != 0;
+}
+
+static bool apc_rounds(struct pp_jit_env *env, HANDLE source, uint8_t *code,
+                       struct apc_block *block) {
+    for (unsigned round = 1U; round <= APC_ROUNDS; round++) {
+        pp_jit_guard_stage("%s, round %u", env->name, round);
+        if (!apc_round(env, source, code, block, round)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static struct apc_block *apc_block_at(uint8_t *code) {
+    void *place = code + APC_BLOCK;
+    struct apc_block *block = place;
+    block->function = unary_at(code);
+    return block;
+}
+
+static void run_apc_file(struct pp_jit_env *env) {
+    HANDLE file = open_versions(env, APC_ROUNDS, FILE_FLAG_OVERLAPPED);
+    uint8_t *code = file == NULL ? NULL : start_versions(env);
+    // After a failure the memory stays, because a read may still be under way.
+    if (code != NULL && apc_rounds(env, file, code, apc_block_at(code))) {
+        release(env, code);
+    }
+    if (file != NULL) {
+        (void)CloseHandle(file);
+    }
+}
+
+// Runs the rounds with the thread that writes to the pipe, and closes the reader's end, which ends
+// a write that the reader left unfinished after a failure.
+static void run_apc_writer(struct pp_jit_env *env, HANDLE source, uint8_t *code,
+                           struct apc_block *block) {
+    const int slot = pp_jit_guard_start(env, apc_writer, block, &block->stop);
+    if (slot < 0) {
+        return;
+    }
+    block->writer = pp_jit_guard_handle(slot);
+    const bool passed = apc_rounds(env, source, code, block);
+    InterlockedExchange(&block->stop, 1);
+    (void)CloseHandle(source);
+    unsigned long exit_code = 0U;
+    if (!pp_jit_guard_join(env, slot, PP_JIT_HANDSHAKE_MS, &exit_code)) {
+        pp_jit_fail(env, "the writing thread did not end within 30 s");
+    } else if (passed && exit_code != 0U) {
+        pp_jit_fail(env, "the writing thread ended with %lu", exit_code);
+    } else if (passed) {
+        release(env, code);
+    }
+}
+
+static void run_apc_pipe(struct pp_jit_env *env) {
+    char name[64];
+    pp_jit_format(name, sizeof name, "\\\\.\\pipe\\paneport-jit-%lu",
+                  (unsigned long)GetCurrentProcessId());
+    HANDLE pipe = CreateNamedPipeA(name, PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                   PIPE_TYPE_BYTE | PIPE_WAIT, 1U, 0U, 0U, 0U, NULL);
+    HANDLE source = INVALID_HANDLE_VALUE;
+    if (pipe != INVALID_HANDLE_VALUE) {
+        source =
+            CreateFileA(name, GENERIC_READ, 0U, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    }
+    HANDLE waiting = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (source == INVALID_HANDLE_VALUE || waiting == NULL) {
+        pp_jit_fail(env, "the pipe or its event could not be made (error %lu)",
+                    (unsigned long)GetLastError());
+        return;
+    }
+    uint8_t *code = start_versions(env);
+    if (code != NULL) {
+        struct apc_block *block = apc_block_at(code);
+        block->waiting = waiting;
+        block->pipe = pipe;
+        run_apc_writer(env, source, code, block);
+    }
+    // They stay open after a failure: the writing thread may still use them.
+    if (pp_jit_env_passed(env)) {
+        (void)CloseHandle(pipe);
+        (void)CloseHandle(waiting);
+    }
+}
+
+static void check_apc_write(struct pp_jit_env *env) {
+    struct pp_jit_env from_file = form_of(env, "apc-write from a file");
+    run_apc_file(&from_file);
+    struct pp_jit_env from_pipe = form_of(env, "apc-write from a pipe");
+    run_apc_pipe(&from_pipe);
+}
+
 // ---------------------------------------------------------------------------------------------
 // The table of checks and the selection.
 
@@ -1686,9 +2159,7 @@ struct jit_check {
     const char *description;
 };
 
-#define JIT_CHECKS 16U
-
-static const struct jit_check k_checks[JIT_CHECKS] = {
+static const struct jit_check k_checks[] = {
     {
         "patch-flush",
         check_patch_flush,
@@ -1741,9 +2212,10 @@ static const struct jit_check k_checks[JIT_CHECKS] = {
     {
         "fault-context",
         check_fault_context,
-        "a null read and a divide by zero in generated code reach a vectored handler with Rip, "
-        "codes and registers, and continue, 10 runs",
+        "a null read and a divide by zero in generated code reach a vectored handler "
+        "with " PP_JIT_PC_NAME ", codes and registers, and continue, 10 runs",
     },
+#ifdef __x86_64__
     {
         "table-add",
         pp_jit_table_add,
@@ -1761,11 +2233,12 @@ static const struct jit_check k_checks[JIT_CHECKS] = {
         "RtlAddGrowableFunctionTable and RtlGrowFunctionTable: lookup, walk and exception through "
         "two generated prologues",
     },
+#endif
     {
         "suspend-context",
         check_suspend_context,
-        "a thread looping in generated code, suspended 200 times, shows its Rip and registers and "
-        "leaves through a new Rip",
+        "a thread looping in generated code, suspended 200 times, shows its " PP_JIT_PC_NAME
+        " and registers and leaves through a new " PP_JIT_PC_NAME,
     },
     {
         "reserve-commit",
@@ -1773,12 +2246,28 @@ static const struct jit_check k_checks[JIT_CHECKS] = {
         "a 64 MiB reservation committed page by page from a handler holds and runs code, and code "
         "written after a decommit runs",
     },
+#ifdef __x86_64__
     {
         "near-alloc",
         check_near_alloc,
         "memory within 2 GiB of the program's image calls into it through rel32, 10 rounds",
     },
+#endif
+    {
+        "syscall-write",
+        check_syscall_write,
+        "a function that ReadFile or ReadProcessMemory writes over runs its new code at the next "
+        "call without a flush, 1500 rounds each",
+    },
+    {
+        "apc-write",
+        check_apc_write,
+        "a completion routine of ReadFileEx runs the code that its read wrote over, from a file "
+        "and from a pipe, 200 rounds each",
+    },
 };
+
+#define JIT_CHECKS (sizeof k_checks / sizeof k_checks[0])
 
 // The index of the check whose name is the text of the given length, or -1.
 static int check_index(const char *text, size_t length) {
@@ -1858,21 +2347,3 @@ bool pp_jit_run(struct pp_test_run *run, const char *area, int argc, char *const
 void pp_jit_end_process(int exit_code) {
     (void)TerminateProcess(GetCurrentProcess(), (UINT)exit_code);
 }
-
-#else
-
-// The checks generate x86-64 code, and their function tables exist only on x64; i686 programs run
-// under FEX's WoW64 module, and stage M7.3 decides what a 32-bit version checks.
-bool pp_jit_run(struct pp_test_run *run, const char *area, int argc, char *const *argv) {
-    (void)argc;
-    (void)argv;
-    pp_test_check(run, false, "the jit checks have no i686 version before M7.3");
-    pp_test_line(run, "%s: the jit checks wait for M7.3: %s", area, pp_test_verdict(false));
-    return false;
-}
-
-void pp_jit_end_process(int exit_code) {
-    (void)TerminateProcess(GetCurrentProcess(), (UINT)exit_code);
-}
-
-#endif

@@ -58,6 +58,10 @@
 //                      then detaches the display. A case with "frame_rate_cap" runs
 //                      d3d11_triangle.exe with --until-ended instead: the harness ends it between
 //                      two presents, and the detach may take 1.5 seconds (single_child.c)
+//   "ends_itself"      optional, with "display" and without "resize", "image", "input" and
+//                      "frame_rate_cap": true for a program that paints no image for the harness
+//                      and ends by itself, such as one that shows a dialog. The harness then
+//                      waits for its end and looks at no picture
 //   "image"            optional, with "display" and without "resize": what the harness reads from
 //                      the last image of its layer while the program keeps its last frame (--hold
 //                      of d3d11_triangle.exe): an object with "center" and "corners", each
@@ -110,6 +114,11 @@
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
 //                      directory, instead of by its path on C:
+//   "working_folder"   optional, with program_folder: the working_folder of pp_process_config_t,
+//                      the folder that the program starts in. The harness then maps the whole of
+//                      drive_c as D:, so that the program lies in the folder paneport-tests of it
+//                      as a game's program lies in a folder such as bin. "." is D:\ itself, and
+//                      windows/system32 a folder that every prefix has (S6.5.4)
 //   "case_sensitive_volume"
 //                      optional, for a program: true makes the harness mount a case-sensitive
 //                      volume at C:\paneport-tests\volume for each run, a disk image that hdiutil
@@ -157,6 +166,17 @@
 //                      a fresh copy of the template. With "captured" the child's standard error
 //                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
 //                      the child's own lines go to a copy of the pipe that it made before
+//   "architecture"     optional, for a program: "x86" runs the program of the i686 build, from the
+//                      folder of --programs-x86, in a session of that architecture; "x86_64", as
+//                      without the member, that of the x86-64 build
+//   "taken_addresses"  optional, for a program: what the child maps before it starts the host, so
+//                      that the program cannot start (pp_case_taken_t). "image_base" takes the
+//                      page at 0x140000000, the default base of a 64-bit program, for a program
+//                      without relocations. "windows", with "architecture" as "x86", takes a page
+//                      in every 4 GiB of addresses, so that none is left for a 32-bit program. The
+//                      program must end before it runs, with the status that Wine gives, and
+//                      print nothing, so the case has no exit_code and no expected; what Wine says
+//                      of it is for error_contains. The case needs a session
 //   "steam_token"      optional, for a program: true makes the harness give the host a synthetic
 //                      Steam token with pp_steam_set_token before the session starts, in the place
 //                      of the app's saved sign-in, for steam_token.exe to take (S8.2.4)
@@ -203,6 +223,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define PP_CASE_MAX_ARGUMENTS 16U
 #define PP_CASE_MAX_COMPANIONS 4U
@@ -307,6 +328,27 @@ typedef enum pp_case_device_t {
     PP_CASE_DEVICE_DEV_NULL,
 } pp_case_device_t;
 
+// The build of the program that a case runs, and its session's architecture.
+typedef enum pp_case_architecture_t {
+    PP_CASE_X86_64 = 0,
+    // "x86": a 32-bit program, whose memory lies in a window of 4 GiB (docs/design/wow64.md).
+    PP_CASE_X86,
+} pp_case_architecture_t;
+
+// The addresses that the child takes before it starts the host.
+typedef enum pp_case_taken_t {
+    PP_CASE_TAKEN_NONE = 0,
+    // "image_base": the first page of the range that a 64-bit program without relocations needs.
+    PP_CASE_TAKEN_IMAGE_BASE,
+    // "windows": a page in every 4 GiB that starts at a multiple of 4 GiB.
+    PP_CASE_TAKEN_WINDOWS,
+} pp_case_taken_t;
+
+// The exit codes of a program that Wine refuses to start because of the taken addresses:
+// STATUS_CONFLICTING_ADDRESSES without its base, STATUS_NO_MEMORY without a window.
+#define PP_CASE_EXIT_NO_BASE 0xC0000018U
+#define PP_CASE_EXIT_NO_WINDOW 0xC0000017U
+
 // The bits of pp_case_t's modes, one for each mode of the harness.
 #define PP_CASE_MODE_SINGLE 1U
 #define PP_CASE_MODE_POOL 2U
@@ -327,7 +369,8 @@ typedef struct pp_case_image_t {
 } pp_case_image_t;
 
 // One case. The strings are owned by the case and freed by pp_case_free. A session case has no
-// program and no expected output, so both are NULL.
+// program and no expected output, so both are NULL. Nor does a case with taken addresses have an
+// expected output, since its program prints nothing.
 typedef struct pp_case_t {
     pp_case_kind_t kind;
     char *program;
@@ -350,7 +393,8 @@ typedef struct pp_case_t {
     size_t variable_count;
     unsigned runs;
     unsigned timeout_seconds;
-    int exit_code;
+    // The whole Windows exit code: from 0 to 255, or the status of a refused start.
+    uint32_t exit_code;
     char *expected;
     // The pool's size in MiB, or 0 for the default; and the pool check.
     unsigned pool_mib;
@@ -371,6 +415,8 @@ typedef struct pp_case_t {
     // The size of that image in pixels; both are 0 for a case without one.
     unsigned drawable_width;
     unsigned drawable_height;
+    // Whether a program with a display paints nothing for the harness and ends by itself.
+    bool ends_itself;
     // Whether the runs share a temporary shader cache folder.
     bool shader_cache;
     // The memory stub that the harness plants before the session starts, in MiB; has_memory is
@@ -382,6 +428,8 @@ typedef struct pp_case_t {
     pp_case_tier_t memory_tier;
     // Whether the program starts with its folder as program_folder.
     bool program_folder;
+    // The folder of drive_c that the program starts in, NULL for a case without one.
+    char *working_folder;
     // Whether the harness mounts a case-sensitive volume at C:\paneport-tests\volume for each
     // run (volume.h).
     bool case_sensitive_volume;
@@ -396,6 +444,10 @@ typedef struct pp_case_t {
     pp_case_input_t input;
     // Whether the program starts the way the app starts it on a device.
     pp_case_device_t device_like;
+    // Which build of the program runs.
+    pp_case_architecture_t architecture;
+    // Which addresses the child takes, so that the program cannot start.
+    pp_case_taken_t taken;
     // Whether the harness gives the host a Steam token before the session.
     bool steam_token;
 } pp_case_t;
@@ -407,7 +459,7 @@ typedef struct pp_case_t {
 bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
-// memory stub, program_folder, audio or input.
+// memory stub, program_folder, audio, input or taken addresses.
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Whether a case's "modes" allows a run in the mode, "single", "pool" or "multi"; true for a case

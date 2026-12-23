@@ -1,0 +1,8 @@
+= loader_report_fixed: an x86-64 build
+= loader: machine: x86-64 (0x8664)
+= loader: image base: 0x140000000
+= loader: relocation directory: none
+= loader: loaded at its preferred base: yes
+= loader: the headers of the file and of the image agree with the build: pass
+= loader: the pointers in the image's data hold the addresses of their objects: pass
+= result: pass

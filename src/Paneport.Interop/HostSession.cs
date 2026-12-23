@@ -77,7 +77,8 @@ public static class HostSession
     public static ulong Launch(HostProcessOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return SessionCalls.Launch(options.ProgramFolder, options.Program, options.Arguments, options.CaptureOutput);
+        return SessionCalls.Launch(
+            options.ProgramFolder, options.Program, options.Arguments, options.WorkingFolder, options.CaptureOutput);
     }
 
     /// <summary>Reads the state of a process, also after the session ended (<c>pp_process_get_state</c>). Thread rule: any thread.</summary>

@@ -188,7 +188,7 @@ After a restart, the device file holds true for both a found and an uncertain ma
 | Session record | `gameBuild` is the title's Steam build ID from the app manifest |
 | Program | The effective `executable.path`, which only the bundled entry names for a Steam title |
 | Arguments | The effective `executable.arguments`. When the device layer names an `executable` with the reviewed path, its arguments must equal the reviewed ones, or the request is refused: review checks arguments only in `compat/titles/` (compat-db.md section 8), and the app writes no device arguments |
-| Working directory | Section 10 |
+| Working directory | Section 10. When the device layer names an `executable` with the reviewed path, it must start in the reviewed folder too, or the request is refused |
 | Environment, prefix, shader cache, memory, JIT pool | As for an imported title ([session-flow.md](session-flow.md) section 4) |
 
 The request is refused, with a reason for the page, when the verdict is not Direct, when the install folder or the program file is missing, or when the environment that would reach the session names a Steam variable. That last check is defence in depth: the environment allow-list of C-0008 section 5 never holds one, and the session adds only `LANG`, `LC_ALL` and `WINEDLLOVERRIDES`. The check refuses `SteamAppId`, `SteamGameId`, `SteamAppPath`, `SteamClientLaunch`, `SteamEnv`, `SteamPath`, `SteamOverlayGameId`, `SteamNoOverlayUIDrawing` and any other name that starts with `Steam`, in any letter case.
@@ -201,16 +201,17 @@ The request is refused, with a reason for the page, when the verdict is not Dire
 
 M6.5's mapping covers Steam titles without anything new: the launch names the install folder as `program_folder`, the fork points `dosdevices/d:` at it, and the program runs as `D:\<program>` with backslashes ([single-process-wine.md](single-process-wine.md) sections 5 and 9). So a Steam title sees its install folder as `D:\`, and the rest of `library/` stays out of sight: neither other titles, nor `steamapps/`, nor the app manifests, nor `.paneport/`.
 
-**The working directory.** The fork starts the process with "its current folder [as] the program's folder" (single-process-wine.md section 5), that is the folder that holds `executable.path`, and the host takes no other (session-flow.md section 12). C-0008 section 2 makes `workingDirectory` relative to the install folder. The request therefore accepts:
+**The working directory.** C-0008 section 2 makes `workingDirectory` relative to the install folder. Without one, the fork starts the process in the folder that holds `executable.path`; with another folder than that, the app names it to the host as `working_folder` of `pp_process_config_t`, which version 1.22 of the host interface added (single-process-wine.md section 5):
 
 | `executable.workingDirectory` | Program `game.exe` | Program `bin/game.exe` |
 |---|---|---|
 | Missing | Starts in `D:\` | Starts in `D:\bin` |
-| `""` (means `.`: the install folder itself) | Starts in `D:\` | Refused, as `.` is |
-| The program's folder: `.` or `bin` | `.` starts in `D:\` | `bin` starts in `D:\bin` |
-| Any other folder | Refused | Refused, `.` included |
+| `.`, or `""`, which means the same: the install folder itself | Starts in `D:\` | Starts in `D:\` |
+| `bin` | Starts in `D:\bin` | Starts in `D:\bin` |
+| Any other folder of the title, such as `data/en` | Starts in `D:\data\en` | Starts in `D:\data\en` |
+| A folder that the title does not have, a link, or a path that leaves the install folder | Refused | Refused |
 
-A missing working directory means the program's folder, as a Windows shortcut or Steam's launch option without one does. M6.5 took `.` for a program in a subfolder, which would have started it in another folder than the entry asked for; `GameSessionConfig.Create` now applies this table to imported titles too. A game that needs another folder waits for a member of `pp_process_config_t` (C-0005 section 2), which needs a host interface version and is not part of this stage.
+A missing working directory means the program's folder, as a Windows shortcut or Steam's launch option without one does. M6.5 took `.` for a program in a subfolder, which would have started it in another folder than the entry asked for; `GameSessionConfig.Create` now applies this table to imported titles too. The app looks at the disk only for a folder other than the program's own, and takes no link there; the host checks the folder again and follows links as long as they stay in the install folder. The names must have the letter case of the files, because iOS tells the two apart, as for `executable.path`.
 
 ## 11. The title page
 

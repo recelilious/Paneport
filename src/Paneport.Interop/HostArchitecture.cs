@@ -10,8 +10,8 @@ public enum HostArchitecture
     X8664 = 1,
 
     /// <summary>
-    /// 32-bit x86 programs (<c>PP_ARCHITECTURE_I686</c>). The host refuses it with
-    /// <see cref="HostStatus.Unsupported"/> until 32-bit guests are built.
+    /// 32-bit x86 programs (<c>PP_ARCHITECTURE_I686</c>). Each gets 4 GiB of addresses, and does
+    /// not start when none are free.
     /// </summary>
     I686 = 2,
 }

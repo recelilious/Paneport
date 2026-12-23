@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.6 |
-| Date | 2026-12-17 |
+| Version | 1.7 |
+| Date | 2026-12-23 |
 | Owner | recelilious |
 
 This contract fixes how Paneport is split into components, who owns what at run time, and where every kind of file lives, both in the repository and on the device. Later contracts refine the individual interfaces. The reasoning behind these choices is in [the roadmap](../research/roadmap-2026-10.md).
@@ -12,7 +12,7 @@ This contract fixes how Paneport is split into components, who owns what at run 
 ## 1. Runtime model
 
 - Paneport's code runs in **one iOS process** and never creates child processes (C-0001 section 3). Adding any app-extension process, such as an in-app JIT enabler (C-0006) or a memory donor, needs a change to this contract.
-- Each app launch runs **at most one Wine session**. A session runs either one game title, together with the helper programs it starts, or one setup task, such as installing the runtimes a title needs (C-0008).
+- Each app launch runs **at most one Wine session**. A session runs either one game title or one setup task, such as installing the runtimes a title needs (C-0008). The programs that a title starts run in the same session, and so does the Dock host on the Dock path (C-0007).
 - **Switching games needs a relaunch.** iOS has no public API for an app to relaunch itself, so after a session ends the user relaunches Paneport, and JIT authorization (C-0006) is repeated on every launch. A design document decides how the app asks for the relaunch, and a device test confirms it (C-0012).
 - Every Windows process is a **pseudo-process**: a group of threads inside the iOS process, created by the Wine fork.
 - Code from a Windows program runs only on threads the Wine fork creates (the wineserver and pseudo-process threads) and on the translator's and graphics layers' own threads. **None of these threads ever attaches to the .NET runtime.**
@@ -177,3 +177,4 @@ All paths are inside the app container.
 | 1.4 | 2026-12-04 | Accepted by recelilious. Comes from stage M6.3. Section 4: `Library/Caches/Paneport/` also holds the unlinked backing file of the file-backed memory tier. |
 | 1.5 | 2026-12-17 | Accepted by recelilious. Comes from stages S7.0.2 and S7.3.5, and from recelilious's decisions of 2026-12-17 on plan decisions D10 and D11. D10: asked whether the notice and the export of a prefix's user folder are enough while saves are not backed up, recelilious answered that it is enough. Section 4: the table gains `Documents/Saves/`, where the exports go, and the open item becomes a rule. The app tells the user that saves inside the prefixes are not backed up and offers the export. The export only reads the prefix, replaces and deletes nothing in `Documents/Saves/`, and leaves no partial folder. D11, for 32-bit guests: recelilious decided that they run through FEX's WoW64 module, before the verdict of the phase 1 gate. Section 2: the open item on 32-bit guests and Box64 becomes that decision, and Box64 stays the fallback and is not a component. The open items on Direct3D 9, Direct3D 12 and extension processes stay. |
 | 1.6 | 2026-12-17 | Accepted by recelilious. Comes from the review of stage S7.0.2's pull request: the export staged its copy in hidden folders of `Documents/Saves/` and deleted the ones that a stopped export left behind, which cannot hold together with the rule that it deletes nothing there. Section 4: the export copies into a staging folder of `Library/Caches/Paneport/` and renames it into `Documents/Saves/` in one step, only when the copy is whole, so its only act in `Documents/Saves/` is that rename. The only things that it deletes are staging folders in `Library/Caches/Paneport/`, and the row of that folder names the unfinished copy of an export. |
+| 1.7 | 2026-12-23 | Accepted by recelilious, together with C-0005 1.7 and C-0006 1.4. Comes from stage M8.1 (S8.1.4). Section 1 speaks of the programs that a title starts, and names the Dock host, in place of "helper programs", because C-0005 section 2 now gives the word "helper" a narrower meaning. What a session may run does not change. |

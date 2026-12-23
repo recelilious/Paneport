@@ -1728,12 +1728,18 @@ static size_t script_count(const run_t *run) {
     if (run->test->input == PP_CASE_INPUT_SMOKE) {
         return pp_input_smoke_count();
     }
+    if (run->test->input == PP_CASE_INPUT_TEXT) {
+        return pp_input_text_count();
+    }
     return pp_input_script_count();
 }
 
 static const pp_input_step_t *script_step(const run_t *run, size_t index) {
     if (run->test->input == PP_CASE_INPUT_SMOKE) {
         return pp_input_smoke_step(index);
+    }
+    if (run->test->input == PP_CASE_INPUT_TEXT) {
+        return pp_input_text_step(index);
     }
     return pp_input_script_step(index);
 }
@@ -1773,10 +1779,10 @@ static bool submit_step(run_t *run, const pp_input_step_t *step) {
     return true;
 }
 
-// Plays the script of input_script.h, all of it, its gamepad states alone or the smoke script:
-// waits for the program's "ready", then submits each step and waits for its lines before the next
-// (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the case
-// and the script goes on from what the program has printed, so that one run names every wrong
+// Plays the script of input_script.h, all of it, its gamepad states alone, the smoke script or the
+// text: waits for the program's "ready", then submits each step and waits for its lines before the
+// next (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the
+// case and the script goes on from what the program has printed, so that one run names every wrong
 // step. The delay from each lockstep submit to the program's first line is summarized on the error
 // output and judges nothing.
 static void play_script(run_t *run) {
@@ -2211,7 +2217,7 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
     if (test->has_image) {
         return true;
     }
-    if (test->input == PP_CASE_INPUT_SEQUENCE) {
+    if (test->input == PP_CASE_INPUT_SEQUENCE || test->input == PP_CASE_INPUT_TEXT) {
         return true;
     }
     return test->input == PP_CASE_INPUT_SMOKE;

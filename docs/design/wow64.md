@@ -66,6 +66,8 @@ Two gaps are the same for 64-bit programs, come from the sources that the forks 
 - **A view of a section that is mapped with the right to run.** Wine tells the emulator of views of images only, so code in a view of data faults until the program calls `VirtualProtect` on it. Runtimes that keep one writable and one runnable view of their code need this.
 - **When a note is read.** The emulator reads the notes when a system call begins and before it translates new code. A program that waits for the one that changes its code runs the old translation until its next system call.
 
+**When a 32-bit game is slow, look at its copies through x87 first.** A pair such as `fld qword [a]` and `fstp qword [b]` was a plain load and store until the FEX fork's `c61e91b`. Since then FEX converts the number to 80 bits before the store, as a handler of a fault there must find it. On the Linux build under qemu each pair takes about 24 ns more, 8 times as long as before. The way to make it fast again, not built yet: leave the conversion out when the pair stands back to back and has one size, and note in the table from host to guest addresses which host register holds the number. FEX then converts it only after a fault, so the pair costs what it did before, and handlers still see the right state. `X87ReducedPrecision` avoids the cost too, but gives up the repair for x87.
+
 ## 5. Programs without relocations
 
 A program that was linked without relocations runs only at its preferred base.

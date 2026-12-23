@@ -156,6 +156,12 @@
 //                      a fresh copy of the template. With "captured" the child's standard error
 //                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
 //                      the child's own lines go to a copy of the pipe that it made before
+//   "keep_prefix"      optional, for a program, with "runs" of 2 or more: true makes the runs after
+//                      the first start in the prefix that the run before left, as the launches of
+//                      a game do, where the other cases start each run from a fresh copy of the
+//                      template. The program's file is copied into it again before each run. It
+//                      runs in single and pool mode. "device_like" does the same by itself, so the
+//                      two do not go together
 //   "steam_token"      optional, for a program: true makes the harness give the host a synthetic
 //                      Steam token with pp_steam_set_token before the session starts, in the place
 //                      of the app's saved sign-in, for steam_token.exe to take (S8.2.4)
@@ -393,6 +399,8 @@ typedef struct pp_case_t {
     pp_case_input_t input;
     // Whether the program starts the way the app starts it on a device.
     pp_case_device_t device_like;
+    // Whether the runs after the first reuse the prefix of the run before.
+    bool keep_prefix;
     // Whether the harness gives the host a Steam token before the session.
     bool steam_token;
 } pp_case_t;
@@ -404,7 +412,8 @@ typedef struct pp_case_t {
 bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
-// memory stub, program_folder, audio or input.
+// memory stub, program_folder, audio, input or steam_token, or it keeps its prefix, whose runs
+// multi mode does not tell apart.
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Whether a case's "modes" allows a run in the mode, "single", "pool" or "multi"; true for a case

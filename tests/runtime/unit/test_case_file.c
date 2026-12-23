@@ -948,6 +948,36 @@ static void device_like(void) {
             "appears twice");
 }
 
+// "keep_prefix" keeps the prefix between the runs of a program, so it needs a second run and a
+// session, and "device_like" has it already.
+static void keep_prefix_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"console.exe\", \"keep_prefix\": true, \"runs\": 2, "
+                   "\"environment\": {\"FEX_DISKCACHE\": \"1\"}, " PP_DEVICE_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK(result.keep_prefix);
+    PP_CHECK(pp_case_needs_session(&result) && !pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"console.exe\", \"keep_prefix\": false, " PP_DEVICE_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK(!result.keep_prefix && !pp_case_needs_session(&result));
+    pp_case_free(&result);
+    refused("{\"program\": \"console.exe\", \"keep_prefix\": true, " PP_DEVICE_TAIL,
+            "\"runs\" of 2 or more");
+    refused(PP_DEVICE_HEAD "\"device_like\": \"captured\", \"pool_mib\": 512, \"runs\": 2, "
+                           "\"keep_prefix\": true, " PP_DEVICE_TAIL,
+            "no \"device_like\"");
+    refused("{\"program\": \"console.exe\", \"keep_prefix\": 1, \"runs\": 2, " PP_DEVICE_TAIL,
+            "true or false");
+    refused("{\"program\": \"console.exe\", \"keep_prefix\": true, \"runs\": 2, "
+            "\"modes\": [\"multi\"], " PP_DEVICE_TAIL,
+            "keep_prefix");
+    refused("{\"session\": \"start_stop\", \"runs\": 2, \"timeout_seconds\": 5, "
+            "\"keep_prefix\": true}",
+            "runs no program");
+}
+
 #define PP_TOKEN_TAIL                                                                              \
     "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"steam_token.txt\"}"
 
@@ -1327,6 +1357,7 @@ int main(int argc, char **argv) {
         {"input_member", input_member},
         {"image_regions_member", image_regions_member},
         {"device_like", device_like},
+        {"keep_prefix_member", keep_prefix_member},
         {"steam_token_member", steam_token_member},
         {"modes_member", modes_member},
         {"modes_refused", modes_refused},

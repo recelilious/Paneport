@@ -460,6 +460,7 @@ typedef struct seen_t {
     bool audio;
     bool input;
     bool device_like;
+    bool keep_prefix;
     bool steam_token;
 } seen_t;
 
@@ -485,7 +486,7 @@ bool pp_case_needs_pool(const pp_case_t *test) {
 
 bool pp_case_needs_session(const pp_case_t *test) {
     if (test->has_display || test->program_folder || test->audio != PP_CASE_AUDIO_NONE ||
-        test->input != PP_CASE_INPUT_NONE || test->steam_token) {
+        test->input != PP_CASE_INPUT_NONE || test->keep_prefix || test->steam_token) {
         return true;
     }
     return test->has_memory;
@@ -969,8 +970,8 @@ static bool read_program_member(reader_t *reader, const char *name, pp_case_t *r
     return true;
 }
 
-// Reads a member that describes the runs, when name is one: session, environment, runs or
-// timeout_seconds. Returns whether it was one; a failure shows in reader->failed.
+// Reads a member that describes the runs, when name is one: session, environment, runs,
+// keep_prefix or timeout_seconds. Returns whether it was one; a failure shows in reader->failed.
 static bool read_run_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
     long number = 0;
     if (strcmp(name, "session") == 0) {
@@ -985,6 +986,10 @@ static bool read_run_member(reader_t *reader, const char *name, pp_case_t *resul
         if (first_time(reader, &seen->runs)) {
             read_bounded(reader, 1, PP_CASE_MAX_RUNS, &number, "\"runs\" must be from 1 to 100");
             result->runs = (unsigned)number;
+        }
+    } else if (strcmp(name, "keep_prefix") == 0) {
+        if (first_time(reader, &seen->keep_prefix)) {
+            (void)read_boolean(reader, &result->keep_prefix);
         }
     } else if (strcmp(name, "timeout_seconds") == 0) {
         if (first_time(reader, &seen->timeout)) {
@@ -1078,7 +1083,8 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
                 "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
-                "memory_tier, audio, input, device_like, steam_token, modes and trap_expected");
+                "memory_tier, audio, input, device_like, keep_prefix, steam_token, modes and "
+                "trap_expected");
     }
     free(name);
 }
@@ -1265,7 +1271,7 @@ static bool has_program_member(const seen_t *seen) {
     if (seen->program || seen->arguments || seen->companions || seen->error_contains ||
         seen->trap_expected || seen->exit_code || seen->expected || seen->program_folder ||
         seen->case_sensitive_volume || seen->audio || seen->input || seen->device_like ||
-        seen->steam_token) {
+        seen->keep_prefix || seen->steam_token) {
         return true;
     }
     return false;
@@ -1289,7 +1295,7 @@ static void check_session(reader_t *reader, const seen_t *seen) {
                 "error_contains, trap_expected, exit_code, expected, pool_check, "
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
-                "memory_tier, audio, input, device_like or steam_token");
+                "memory_tier, audio, input, device_like, keep_prefix or steam_token");
     } else if (!seen->timeout) {
         fail_at(reader, "a session case needs timeout_seconds");
     }
@@ -1323,6 +1329,11 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
         fail_at(reader, "\"frame_rate_cap\" needs \"display\"");
         return false;
     }
+    if (result->keep_prefix && (result->runs < 2U || seen->device_like)) {
+        fail_at(reader, "\"keep_prefix\" needs \"runs\" of 2 or more, and no \"device_like\", "
+                        "which keeps the prefix by itself");
+        return false;
+    }
     return true;
 }
 
@@ -1342,7 +1353,8 @@ static bool check_modes(reader_t *reader, const pp_case_t *result, const seen_t 
     if ((result->modes & PP_CASE_MODE_MULTI) != 0U &&
         (result->kind != PP_CASE_PROGRAM || pp_case_needs_session(result))) {
         fail_at(reader, "\"modes\" names \"multi\", which skips a session case and a case with a "
-                        "display, a memory stub, program_folder, audio, input or steam_token");
+                        "display, a memory stub, program_folder, audio, input, keep_prefix or "
+                        "steam_token");
         return false;
     }
     if ((result->modes & (PP_CASE_MODE_SINGLE | PP_CASE_MODE_MULTI)) != 0U &&

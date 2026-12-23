@@ -342,8 +342,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     public partial bool ConfirmsCancel { get; private set; }
 
     /// <summary>Gets what the removal's question says, which also tells what stays.</summary>
-    public string RemovalQuestion { get; } =
-        "Remove this game from this device? Its files are deleted. Saves inside the game's folder go with it. Saves in the Windows files stay.";
+    public string RemovalQuestion { get; } = LibraryText.RemovalQuestion;
 
     /// <summary>Gets what the cancel question says, with the size that was written.</summary>
     [ObservableProperty]

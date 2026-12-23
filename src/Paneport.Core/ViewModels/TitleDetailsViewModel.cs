@@ -122,6 +122,9 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool ConfirmsRemoval { get; private set; }
 
+    /// <summary>Gets what the removal's question says, which also tells what stays.</summary>
+    public string RemovalQuestion { get; } = LibraryText.RemovalQuestion;
+
     /// <summary>Gets whether the title was removed.</summary>
     [ObservableProperty]
     public partial bool IsRemoved { get; private set; }

@@ -104,7 +104,9 @@ public sealed partial class GameSessionController : ObservableObject
     private GameProcessTracker _processes;
     private string? _sessionPrefixFolder;
     private ulong? _process;
-    private bool _screenShown;
+
+    // Whether the screen is held in landscape for a launch or shows its game, so that it has to be hidden.
+    private bool _screenHeld;
 
     // The message of a Quit on the Dock path that waits for the end of the session, and its bound.
     private string? _quitMessage;
@@ -314,6 +316,10 @@ public sealed partial class GameSessionController : ObservableObject
         {
             // Nothing happens here once the session was used.
             _launchSession.Release(SessionUser.Game);
+            if (!_startedSession)
+            {
+                HideScreen();
+            }
         }
     }
 
@@ -389,7 +395,9 @@ public sealed partial class GameSessionController : ObservableObject
         // Read once, so that the check of the cap and the warning that says why a cap was left out
         // look at the same rate.
         var refreshRate = _screen.RefreshRate;
-        var pixels = _screen.Pixels;
+
+        // A game is always landscape. The screen turns only after the checks, when the launch is prepared.
+        var pixels = _screen.Pixels.ToLandscape();
         CompatTitle title;
         GameSessionConfig? config;
         string? problem;
@@ -544,6 +552,8 @@ public sealed partial class GameSessionController : ObservableObject
         // A game needs the memory and the cores, as for the downloads of the library.
         Dock?.Download.Cancel(DockTexts.DownloadStoppedForGame);
         Set(GameLaunchPhase.Preparing, "Preparing the Windows files.");
+        _screenHeld = true;
+        await _screen.HoldLandscapeAsync(cancellationToken);
         var prefix = await _prefixes.InstallAsync(config.PrefixName, cancellationToken);
         if (!prefix.PrefixExists)
         {
@@ -581,6 +591,10 @@ public sealed partial class GameSessionController : ObservableObject
         {
             return null;
         }
+
+        // The size of the screen becomes the game's monitor now. iOS may have refused the first turn, and a
+        // return to the app during the preparation can show the screen upright for a moment.
+        await _screen.HoldLandscapeAsync(cancellationToken);
 
         // The touch mode of the record is read last, right before the game screen reads the same setting,
         // because everything above, a Dock title's client and sign-off too, can take longer than a change
@@ -735,7 +749,6 @@ public sealed partial class GameSessionController : ObservableObject
         Cleanup = default;
         _sessionPrefixFolder = prefixFolder;
         Set(GameLaunchPhase.Starting, "Starting the Windows session.");
-        _screenShown = true;
         await _screen.ShowAsync(config.Graphics);
         try
         {
@@ -998,9 +1011,9 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void HideScreen()
     {
-        if (_screenShown)
+        if (_screenHeld)
         {
-            _screenShown = false;
+            _screenHeld = false;
             _screen.Hide();
         }
     }

@@ -39,7 +39,7 @@ Wine's WoW64 layer takes a 32-bit pointer for a host address whose upper half is
 - **Handles are not pointers.** A handle is sign-extended and never moved. The places that widened a handle with `ULongToPtr` use `LongToHandle` or `UlongToHandle` now.
 - **Messages.** `dlls/wow64win/window32.c` knows which parameters of a window message and of the one- and two-parameter window calls are pointers, and moves only those.
 - **The memory manager.** In a process with a window, an address or a limit below 4 GiB that reaches the memory manager is one of the program, because the host has nothing there. That covers the image bases, which are read from files, and the limits that the graphics libraries pass.
-- **Pointers in 64-bit fields.** Winsock passes the addresses of its buffers to the Unix side in fields of 64 bits (`include/wine/afd.h`), so they go past `wow64.dll`. `socket.c` moves a value below 4 GiB, which can only come from a 32-bit program.
+- **Pointers in 64-bit fields.** Winsock passes the addresses of its buffers to the Unix side in fields of 64 bits (`include/wine/afd.h`), so they go past `wow64.dll`. `socket.c` moves a value below 4 GiB, which can only come from a 32-bit program. `nsi.dll` does the same in single-process mode, where it calls the Unix library of `nsiproxy.sys` in place of the driver, and that library's entry for 32-bit programs moves the two addresses.
 - **The 64-bit PEB.** The 32-bit `ntdll` writes the addresses of the code page tables into it, for `win32u` on the Unix side, and adds `B` itself (`dlls/ntdll/locale.c`). Without that, a 32-bit process had no window station and could make no window.
 - **Shared user data.** 32-bit code reads `KUSER_SHARED_DATA` at `0x7ffe0000`. The page has a second, read-only view at `B + 0x7ffe0000`, so those reads need no help from FEX, unlike those of 64-bit programs ([runtime-macos-harness.md](runtime-macos-harness.md) section 3).
 - **The display driver.** `wineios.drv` has one Unix call, which takes no argument, and never calls back into the PE side. Its i386 module needs no conversion.
@@ -52,6 +52,8 @@ A cross-process memory call of a 32-bit program uses the caller's base for the o
 ## 4. Memory in FEX
 
 FEX's 32-bit mode computes an address in 32 bits and used it as a host address. With a window, one host register holds `B`, and every access to the program's memory adds it. The addresses that FEX keeps for its own use, such as the block lookup and the call stack, are the program's; those that Wine passes to it, in the memory notifications and in faults, are the host's, and the WoW64 module converts them at that border.
+
+FEX's other memory, such as its heaps and lookup caches, lies outside the window: the module asks Wine for addresses above those of the program (`ReserveAligned` and `VirtualAlloc` in `Source/Windows/Common/WinAPI/Alloc.cpp`).
 
 The memory of the generated code comes from Wine with the attribute `MEM_EXTENDED_PARAMETER_EC_CODE`, as that of the ARM64EC module does: from the JIT code pool in a session with one, else from `MAP_JIT`. The fork accepts the attribute in a 32-bit process on ARM64 only for a request that names no address and no limit, and `wow64.dll` refuses it in every request of the program, for its own process or another one, with `ERROR_INVALID_PARAMETER`. So no program gets memory that it cannot reach.
 
@@ -96,7 +98,10 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Exceptions, with faults in the program's own memory | `x86_vectored` |
 | Generated and changed code, and no executable page outside the pool | `x86_pool_requests`, `x86_pool_evict` |
 | Winsock over the loopback address, with each kind of pointer that it passes on | `sockets`, `x86_sockets` |
-| The modules that Unity and large C++ games import, and `crypt32`'s Unix library, from the app's shape of the runtime | `x86_crypto`, `x86_modules_unity`, `x86_modules_unreal` |
+| The modules that Unity, large C++ and GameMaker games import, and `crypt32`'s Unix library, from the app's shape of the runtime | `x86_crypto`, `x86_modules_unity`, `x86_modules_unreal`, `x86_modules_gamemaker` |
+| The network adapters and TLS, whose Unix libraries convert the program's pointers | `x86_adapters`, `x86_tls`, `x86_tls_host_roots` |
+| Aligned memory beside small gaps, from both ends of the window | `x86_aligned` |
+| A program with megabytes of code, and 80 threads of one, each with a heap of FEX's | `x86_compile`, `x86_compile_threads` |
 | The display driver: the monitor, its modes, a window, its messages and its image | `x86_window` |
 | A dialog with the system's controls, whose state and window procedures are pointers that go to `win32u` as numbers | `controls`, `x86_controls` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |

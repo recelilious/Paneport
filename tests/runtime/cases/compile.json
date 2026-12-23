@@ -1,0 +1,1 @@
+{"program": "compile.exe", "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "compile.txt"}

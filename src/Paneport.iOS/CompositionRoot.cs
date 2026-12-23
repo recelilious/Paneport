@@ -388,6 +388,11 @@ internal static partial class CompositionRoot
             dispatcher,
             TimeProvider.System,
             log);
+
+        // A trip out of the app spoils no frame time and shows in the record (session-flow.md section 8).
+        parts.Lifecycle.Deactivated += (_, _) => monitor.NotePresence(AppPresence.Inactive);
+        parts.Lifecycle.EnteredBackground += (_, _) => monitor.NotePresence(AppPresence.Background);
+        parts.Lifecycle.Activated += (_, _) => monitor.NotePresence(AppPresence.Active);
         return new GameServices
         {
             Compat = parts.Compat,

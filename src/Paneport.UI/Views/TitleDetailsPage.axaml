@@ -63,8 +63,7 @@ SPDX-License-Identifier: MIT
         <Button x:Name="Remove" Content="Remove from the library" Command="{Binding AskRemovalCommand}"
                 IsVisible="{Binding !IsRemoved}" />
         <StackPanel x:Name="RemovalConfirmation" Spacing="8" IsVisible="{Binding ConfirmsRemoval}">
-          <TextBlock TextWrapping="Wrap"
-                     Text="Remove this game and its files from Paneport? Saved games in the Windows files stay." />
+          <TextBlock x:Name="RemovalQuestion" Text="{Binding RemovalQuestion}" TextWrapping="Wrap" />
           <Button x:Name="ConfirmRemoval" Content="Remove it" Command="{Binding RemoveCommand}" />
           <Button x:Name="KeepTitle" Content="Keep it" Command="{Binding KeepTitleCommand}" />
         </StackPanel>

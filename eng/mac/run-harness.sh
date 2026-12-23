@@ -44,9 +44,9 @@
 #                  run the cases whose member modes names the mode of the run, and no others, as
 #                  the runtime job does in multi mode (S8.1.7). It takes no names of cases
 #   --no-build     use what is built, and fail when something is missing
-#   --self-test    run the judgment of the lookup cache's speed (below) on planted figures and the
-#                  choice of the cases of a mode on planted case files, and exit: nothing is built
-#                  or run
+#   --self-test    run the judgment of the lookup cache's speed (below) on planted figures, the
+#                  choice of the cases of a mode on planted case files and the watch for stacks on a
+#                  planted process, and exit: nothing is built or run
 #   <case>         the names of the cases to run, such as console; all of them by default
 #
 # The summary counts the cases that ran, passed, failed and were skipped. A run in which no case
@@ -180,6 +180,102 @@ end_case_server() {
 # the case's file.
 end_case_child() {
     pkill -KILL -f -- "--run-single $case_file " > /dev/null 2>&1 || true
+}
+
+# The seconds that the process $1 has run, or 0 when it is gone.
+age_of() {
+    ps -o etime= -p "$1" 2> /dev/null | awk '
+        { days = 0; text = $1
+          if (index(text, "-")) { split(text, parts, "-"); days = parts[1]; text = parts[2] }
+          count = split(text, parts, ":"); seconds = 0
+          for (i = 1; i <= count; i++) seconds = seconds * 60 + parts[i]
+          print days * 86400 + seconds; found = 1 }
+        END { if (!found) print 0 }' || true
+}
+
+# The age, in seconds, at which the stacks of a child of the case file $1 are due: a tenth of the
+# case's time before the end, and at least 15 s, which the tool needs. It is 0 or less when the time
+# is too short for that, or missing.
+stacks_due() {
+    local limit margin
+    limit=$(sed -n 's/.*"timeout_seconds" *: *\([0-9][0-9]*\).*/\1/p' "$1" | head -n 1)
+    margin=$((${limit:-0} / 10))
+    [ "$margin" -ge 15 ] || margin=15
+    printf '%s\n' $((${limit:-0} - margin))
+}
+
+# Writes where the threads of the process $1 stand into the file $2.
+take_stacks() {
+    /usr/bin/sample "$1" 1 -file "$2"
+}
+
+# Takes the stacks of the current case's child shortly before its time runs out, once for each run of
+# the case: the harness ends such a child with SIGKILL, and nothing else says where its threads stood.
+# $1 is the case's file, $2 the age at which the stacks are due, and $3 the folder for them. It sleeps
+# until a child can be that old, so a case that ends in time pays nothing for it.
+watch_case_child() {
+    local pause=$2
+    local taken=0
+    local last=
+    local step=
+    local pid age
+    trap 'kill "$step" 2> /dev/null; exit 0' TERM
+    # The shell of the script, which a signal may end without end_case_watch.
+    while kill -0 "$$" 2> /dev/null; do
+        sleep "$pause" &
+        step=$!
+        wait "$step" || true
+        pause=2
+        pid=$(pgrep -f -- "--run-single $1 " | head -n 1) || true
+        if [ -z "$pid" ] || [ "$pid" = "$last" ]; then
+            continue
+        fi
+        age=$(age_of "$pid")
+        if [ "$age" -lt "$2" ]; then
+            pause=$(($2 - age))
+            continue
+        fi
+        last=$pid
+        taken=$((taken + 1))
+        take_stacks "$pid" "$3/stacks-$taken.txt" &
+        step=$!
+        wait "$step" || true
+    done
+}
+
+# Starts the watch of the case file $1 with the due age $2 and the folder $3, unless the case's time
+# is too short for it, and ends it.
+case_watch=
+begin_case_watch() {
+    case_watch=
+    if [ "$2" -gt 0 ]; then
+        watch_case_child "$1" "$2" "$3" > /dev/null 2>&1 < /dev/null &
+        case_watch=$!
+    fi
+}
+end_case_watch() {
+    if [ -n "$case_watch" ]; then
+        kill "$case_watch" 2> /dev/null || true
+        wait "$case_watch" 2> /dev/null || true
+        case_watch=
+    fi
+}
+
+# Prints the stacks that the watch took of a failed case, which the logs hold whole; under GitHub
+# Actions in a group of its own.
+show_case_stacks() {
+    local file
+    for file in "$logs/$1"/stacks-*.txt; do
+        [ -s "$file" ] || continue
+        if [ -n "${GITHUB_ACTIONS:-}" ]; then
+            printf '::group::Where the threads of %s stood shortly before its time ran out\n' "$1"
+        fi
+        printf -- '--- the first 600 lines of the stacks in %s/%s\n' "$1" "${file##*/}"
+        awk '/^Call graph:/ { on = 1 } /^Total number in stack/ { exit } on && ++lines <= 600' "$file"
+        if [ -n "${GITHUB_ACTIONS:-}" ]; then
+            printf '::endgroup::\n'
+        fi
+    done
 }
 
 # Prints the end of a failed case's error output and output, those of its last run, so that the
@@ -724,9 +820,75 @@ case_choice_self_test() {
     say "the choice of a mode's cases passed its self-test on planted case files"
 }
 
+# Runs the watch for stacks on a planted process, and fails unless it takes the stacks of that
+# process, once and not before they are due, and ends when it is told to.
+stacks_self_test() {
+    local folder status=0
+    folder=$(mktemp -d "${TMPDIR:-/tmp}/paneport-case-stacks.XXXXXX") || fail "no folder for the self-test."
+    expect_due() {
+        printf '{"program": "a.exe", "timeout_seconds": %s, "exit_code": 0}\n' "$1" > "$folder/due.json"
+        if [ "$(stacks_due "$folder/due.json")" != "$2" ]; then
+            printf 'self-test: the stacks of a case of %s s are due at %s s, not at %s s\n' "$1" \
+                "$(stacks_due "$folder/due.json")" "$2" >&2
+            status=1
+        fi
+    }
+    expect_due 900 810
+    expect_due 120 105
+    expect_due 10 -5
+    printf '{"program": "a.exe"}\n' > "$folder/planted.json"
+    if [ "$(stacks_due "$folder/planted.json")" -gt 0 ]; then
+        echo "self-test: the stacks of a case without a time are due." >&2
+        status=1
+    fi
+    # The function of this shell stands in for the system's tool, which other systems lack.
+    (
+        take_stacks() {
+            printf '%s at %s\n' "$1" "$(age_of "$1")" >> "$2"
+        }
+        bash -c 'while :; do sleep 1; done' planted --run-single "$folder/planted.json" --next \
+            > /dev/null 2>&1 &
+        planted_child=$!
+        begin_case_watch "$folder/planted.json" 3 "$folder"
+        watch=$case_watch
+        waited=0
+        while [ ! -s "$folder/stacks-1.txt" ] && [ "$waited" -lt 20 ]; do
+            sleep 1
+            waited=$((waited + 1))
+        done
+        # Long enough for a second look of the watch.
+        sleep 3
+        end_case_watch
+        result=0
+        if kill -0 "$watch" 2> /dev/null; then
+            echo "self-test: the watch goes on after its end." >&2
+            result=1
+        fi
+        kill "$planted_child" 2> /dev/null || true
+        wait "$planted_child" 2> /dev/null || true
+        read -r pid at age < "$folder/stacks-1.txt" || true
+        if [ "${pid:-}" != "$planted_child" ] || [ "${age:-0}" -lt 3 ]; then
+            printf 'self-test: the stacks were of the process "%s" %s "%s" s, not of %s at 3 s or later\n' \
+                "${pid:-}" "${at:-at}" "${age:-}" "$planted_child" >&2
+            result=1
+        fi
+        if [ "$(cat "$folder"/stacks-*.txt | wc -l)" -ne 1 ]; then
+            echo "self-test: the watch took the stacks of one process more than once." >&2
+            result=1
+        fi
+        exit "$result"
+    ) || status=1
+    rm -rf "$folder"
+    if [ "$status" -ne 0 ]; then
+        fail "the self-test of the watch for stacks failed."
+    fi
+    say "the watch for stacks passed its self-test on a planted process"
+}
+
 if [ "$self_test" = true ]; then
     lookup_speed_self_test
     case_choice_self_test
+    stacks_self_test
     exit 0
 fi
 
@@ -1082,8 +1244,8 @@ for name in "${names[@]}"; do
         # child runs the session in a process of its own, with no wineserver beside it. The
         # child's process group, which Ctrl-C does not reach, ends here when the run is
         # interrupted.
-        trap 'end_case_child; exit 130' INT
-        trap 'end_case_child; exit 143' TERM
+        trap 'end_case_watch; end_case_child; exit 130' INT
+        trap 'end_case_watch; end_case_child; exit 143' TERM
         # The child takes the runtime folder from the loader's path, the folder above its bin/.
         # The app's shape has no loader, but its wine/ folder is the runtime folder, so the path
         # names where bin/wine would be.
@@ -1093,9 +1255,11 @@ for name in "${names[@]}"; do
             case_loader="$app/wine/bin/wine"
             case_template=$app_template
         fi
+        begin_case_watch "$case_file" "$(stacks_due "$case_file")" "$logs/$name"
         line=$("$harness" --mode "$mode" --case "$case_file" --programs "$case_programs" \
             --programs-x86 "$programs_x86" --expected "$expected" --template "$case_template" --prefix "$prefix" \
             --loader "$case_loader" --logs "$logs" ${map_options[@]+"${map_options[@]}"}) || true
+        end_case_watch
         trap - INT TERM
     else
         cp -Rc "$template" "$prefix" 2>/dev/null || cp -R "$template" "$prefix"
@@ -1193,6 +1357,7 @@ for name in "${names[@]}"; do
             failed=$((failed + 1))
             if [ "$planted" = false ]; then
                 show_case_logs "$name"
+                show_case_stacks "$name"
                 show_crash_records "$name"
                 keep_crash_reports "$name" "$line"
             fi

@@ -9,12 +9,13 @@
 //   unity     what the player of a Unity 2023 game imports, and what it and its Mono load later
 //   unreal    what a game of a large C++ engine imports or loads, the Visual C++ and the DirectX
 //             modules among them, which Wine brings itself
+//   gamemaker what a game of GameMaker with native code imports, and what it loads later
 //   launcher  what a launcher with a web view imports or loads
 //   unix      the modules of Wine that have a Unix library, whether or not a game asks for them
 //
-// A module of the first three groups that does not load fails the run. The fourth group only
-// reports, because the runtime leaves some of its libraries out on purpose
-// (docs/design/runtime-ios.md section 2).
+// A module of any other group than unix that does not load fails the run. That group only reports,
+// because the runtime leaves some of its libraries out on purpose (docs/design/runtime-ios.md
+// section 2).
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -119,6 +120,36 @@ static const char *const k_unreal[] = {
     NULL,
 };
 
+// Such a game also looks for openal32.dll, which is no module of Windows but comes with an
+// installer of its own, so the list leaves it out.
+static const char *const k_gamemaker[] = {
+    "wininet.dll",
+    "d3d11.dll",
+    "dbghelp.dll",
+    "winmm.dll",
+    "ws2_32.dll",
+    "gdiplus.dll",
+    "comctl32.dll",
+    "version.dll",
+    "rpcrt4.dll",
+    "mf.dll",
+    "mfplat.dll",
+    "kernel32.dll",
+    "user32.dll",
+    "gdi32.dll",
+    "comdlg32.dll",
+    "advapi32.dll",
+    "shell32.dll",
+    "ole32.dll",
+    "dwmapi.dll",
+    "imm32.dll",
+    // By name, while it runs.
+    "xinput1_4.dll",
+    "xinput1_3.dll",
+    "dinput8.dll",
+    NULL,
+};
+
 static const char *const k_launcher[] = {
     "winhttp.dll",
     "wininet.dll",
@@ -176,10 +207,8 @@ static const char *const k_unix[] = {
 };
 
 static const struct module_group k_groups[] = {
-    {"unity", true, k_unity},
-    {"unreal", true, k_unreal},
-    {"launcher", true, k_launcher},
-    {"unix", false, k_unix},
+    {"unity", true, k_unity},       {"unreal", true, k_unreal}, {"gamemaker", true, k_gamemaker},
+    {"launcher", true, k_launcher}, {"unix", false, k_unix},
 };
 
 // The group of this name, or NULL.

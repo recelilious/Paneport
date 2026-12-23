@@ -1,0 +1,1 @@
+{"program": "modules.exe", "architecture": "x86", "arguments": ["gamemaker"], "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "x86_modules_gamemaker.txt"}

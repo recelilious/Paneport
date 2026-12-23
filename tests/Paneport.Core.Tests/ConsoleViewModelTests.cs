@@ -1213,6 +1213,12 @@ public sealed class ConsoleViewModelTests
 
         public ScreenPixels Pixels => ScreenPixels.Unknown;
 
+        public Task HoldLandscapeAsync(CancellationToken cancellationToken)
+        {
+            Calls.Add("Hold");
+            return Task.CompletedTask;
+        }
+
         public Task ShowAsync(GameGraphics graphics)
         {
             Calls.Add("Show");

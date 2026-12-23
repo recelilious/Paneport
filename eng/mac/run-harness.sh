@@ -60,8 +60,8 @@
 # case fails with one line; a pair in which a case failed or was skipped prints one "not judged"
 # line. Before it judges, the script runs the judgment and its glue on planted figures and lines.
 #
-# The figures of the cases speed and speed_features_off are printed under their lines, and no one
-# judges them: a runner is as fast as its other tenants let it be.
+# The figures of the cases that run speed.exe and compile.exe are printed under their lines, and no
+# one judges them: a runner is as fast as its other tenants let it be.
 #
 # Build output lives under $PANEPORT_BUILD_DIR, by default build/ in the repository, and the
 # logs under $PANEPORT_BUILD_DIR/runtime/logs. The fork tools come from eng/mac/bootstrap.sh
@@ -894,11 +894,12 @@ fi
 # The console cases console_device_captured and console_device_dev_null run from it as well, as
 # session_bundle_layout does (runtime-ios.md section 5.7).
 #
-# So do crypto and the four cases of modules.exe (L6), which show which modules of Wine load with
+# So do crypto and the five cases of modules.exe (L6), which show which modules of Wine load with
 # the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
 # from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
 # d3d11_calls and d3d11_calls_d3d12_first (L8) ask for Direct3D 11 and 12 with the
-# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4).
+# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4). The x86_ cases below (M7.3,
+# S7.0.4) are the same programs built for 32-bit x86, whose pointers those libraries convert.
 #
 # text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
 # the fonts of the bundle (docs/design/fonts.md).
@@ -920,8 +921,11 @@ runs_from_app() {
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
             smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
             d3d11_calls | d3d11_calls_d3d12_first | \
-            modules_unity | modules_unreal | modules_launcher | modules_unix | text_directwrite | \
-            x86_crypto | x86_modules_unity | x86_modules_unreal | x86_d3d11_triangle) return 0 ;;
+            modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
+            text_directwrite | \
+            x86_crypto | x86_adapters | x86_tls | x86_tls_host_roots | \
+            x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \
+            x86_d3d11_triangle) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -1125,9 +1129,10 @@ for name in "${names[@]}"; do
             passed=$((passed + 1))
             # The delay from a submitted event to the program, which the case "input" measures.
             sed -n "s/^paneport_harness: input delay/    input delay/p" "$logs/$name/stderr.txt" 2> /dev/null || true
-            # The figures of speed.exe, which nothing judges.
+            # The figures of speed.exe and compile.exe, which nothing judges.
             case "$name" in
                 speed | speed_*) sed -n '/[nu]s$/s/^speed: /    speed: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
+                compile | compile_*) sed -n -E '/ (us|KiB|bytes)$/s/^compile: /    compile: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
             esac
             ;;
         "SKIP "*) skipped=$((skipped + 1)) ;;

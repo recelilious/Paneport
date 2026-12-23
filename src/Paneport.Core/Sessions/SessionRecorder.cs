@@ -80,12 +80,17 @@ public sealed class SessionRecorder : IDisposable
     private int _logProblems;
     private long _logLeftOut;
     private bool _ended;
+    private bool _markDue;
 
-    internal SessionRecorder(string path, SessionHeader header, ILog log)
+    // A test passes a file whose writes can fail.
+    internal SessionRecorder(string path, SessionHeader header, ILog log, Stream? file = null)
     {
         Path = path;
         _log = log;
-        _writer = new StreamWriter(path, append: false, new UTF8Encoding(false)) { NewLine = "\n" };
+        _writer = new StreamWriter(file ?? new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false))
+        {
+            NewLine = "\n",
+        };
         WriteHeader(header);
         Flush();
     }
@@ -137,6 +142,24 @@ public sealed class SessionRecorder : IDisposable
         WriteSeconds(writer, seconds);
         writer.WriteString("state", started ? "start" : "end");
     });
+
+    /// <summary>Notes that the app left the front or came back to it, and how the session began.</summary>
+    /// <param name="seconds">The seconds since the session started.</param>
+    /// <param name="presence">Where the app is from now on.</param>
+    /// <param name="awaySeconds">At a return, how long the app was away; otherwise null.</param>
+    public void App(double seconds, AppPresence presence, double? awaySeconds)
+    {
+        MarkStopped();
+        Line("app", writer =>
+        {
+            WriteSeconds(writer, seconds);
+            writer.WriteString("state", NameOf(presence));
+            if (awaySeconds is { } away)
+            {
+                writer.WriteNumber("awaySeconds", Math.Round(away, 3));
+            }
+        });
+    }
 
     /// <summary>Adds log lines of the host, up to the record's limits.</summary>
     /// <param name="seconds">The seconds since the session started.</param>
@@ -190,6 +213,7 @@ public sealed class SessionRecorder : IDisposable
         }
 
         _ended = true;
+        MarkStopped();
         Line("end", writer =>
         {
             WriteSeconds(writer, seconds);
@@ -225,6 +249,8 @@ public sealed class SessionRecorder : IDisposable
         {
             _log.Write(LogLevel.Warning, LogSource, $"Writing the session record failed with {exception.GetType().Name}; it stops here.");
             Close();
+            _markDue = true;
+            MarkStopped();
         }
     }
 
@@ -342,6 +368,17 @@ public sealed class SessionRecorder : IDisposable
         }
 
         _pending.Append(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length)).Append('\n');
+    }
+
+    // A record that a failed write stopped looks like one of a session that was cut off, however the
+    // session goes on. So the next start must not tell of it. What stopped the record, such as a full
+    // storage, can stop this note too, so it is tried again when the app leaves and when the session ends.
+    private void MarkStopped()
+    {
+        if (_markDue)
+        {
+            _markDue = !SessionRecordStore.TryMarkNoticed(Path, _log);
+        }
     }
 
     private void Close()

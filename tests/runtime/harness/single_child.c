@@ -2260,6 +2260,10 @@ static void check_audio(run_t *run) {
         write_line(s_diagnostics, "paneport harness: audio: ", gaps);
         if (passed && audio == PP_CASE_AUDIO_INTERRUPTED) {
             passed = pp_audio_check_pause(&signal, error, sizeof error);
+        } else if (passed && audio == PP_CASE_AUDIO_CHILDREN) {
+            passed = pp_audio_check_children(&signal, run->test->children.ended, summary,
+                                             sizeof summary, error, sizeof error);
+            write_line(s_diagnostics, "paneport harness: audio: ", summary);
         }
     }
     pp_audio_signal_free(&signal);

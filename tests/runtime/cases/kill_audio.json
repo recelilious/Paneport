@@ -1,0 +1,1 @@
+{"program": "proc_audio.exe", "arguments": ["kill", "harness"], "audio": "children", "children": {"started": 3, "ended": 3}, "timeout_seconds": 180, "exit_code": 0, "expected": "kill_audio.txt"}

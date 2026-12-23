@@ -921,9 +921,11 @@ static void read_audio(reader_t *reader, pp_case_t *result) {
         result->audio = PP_CASE_AUDIO_LATE;
     } else if (strcmp(value, "left") == 0) {
         result->audio = PP_CASE_AUDIO_LEFT;
+    } else if (strcmp(value, "children") == 0) {
+        result->audio = PP_CASE_AUDIO_CHILDREN;
     } else {
-        fail_at(reader,
-                "\"audio\" must be \"pattern\", \"tone\", \"interrupted\", \"late\" or \"left\"");
+        fail_at(reader, "\"audio\" must be \"pattern\", \"tone\", \"interrupted\", \"late\", "
+                        "\"left\" or \"children\"");
     }
     free(value);
 }
@@ -1635,6 +1637,11 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
     if (seen->children && result->modes == PP_CASE_MODE_MULTI) {
         fail_at(reader, "\"children\" does not go with \"modes\" that names \"multi\" alone, which "
                         "does not see the session's processes");
+        return false;
+    }
+    if (result->audio == PP_CASE_AUDIO_CHILDREN && !seen->children) {
+        fail_at(reader, "\"audio\" as \"children\" needs \"children\", which says how many "
+                        "streams there are");
         return false;
     }
     if ((seen->blocked_programs || seen->helper_programs) && !result->program_folder) {

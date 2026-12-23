@@ -770,6 +770,11 @@ static void audio_member(void) {
             "{\"program\": \"a.exe\", \"audio\": \"left\", " PP_TAIL_PROGRAM,
             PP_CASE_AUDIO_LEFT,
         },
+        {
+            "{\"program\": \"a.exe\", \"children\": {\"ended\": 3}, \"audio\": "
+            "\"children\", " PP_TAIL_PROGRAM,
+            PP_CASE_AUDIO_CHILDREN,
+        },
         {"{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, PP_CASE_AUDIO_NONE},
     };
     pp_case_t result;
@@ -782,6 +787,9 @@ static void audio_member(void) {
     }
     refused("{\"program\": \"a.exe\", \"audio\": \"loud\", " PP_TAIL_PROGRAM, "\"audio\" must be");
     refused("{\"program\": \"a.exe\", \"audio\": true, " PP_TAIL_PROGRAM, "expected a string");
+    // The number of streams that must have stopped is the number of children.
+    refused("{\"program\": \"a.exe\", \"audio\": \"children\", " PP_TAIL_PROGRAM,
+            "\"audio\" as \"children\" needs \"children\"");
     refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"audio\": \"tone\"}",
             "runs no program");
 }

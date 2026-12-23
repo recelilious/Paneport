@@ -158,7 +158,9 @@
 //                      --pattern, "tone" for its two seconds of 440 Hz, "interrupted" for the same
 //                      tone with the harness reporting audio inactive for a second during it,
 //                      "late" for the same tone through an output that cannot start at first,
-//                      "left" for the stream that tone.exe --leave leaves playing
+//                      "left" for the stream that tone.exe --leave leaves playing, "children", with
+//                      the member of that name, for the same tone beside a silent stream of each
+//                      child: no child's stream may play on once the child was ended
 //   "input"            optional, for a program: "sequence", with "display", makes the harness play
 //                      the scripted input of input_script.h through pp_input_submit once the
 //                      program says "input: ready", one step after another as the program prints
@@ -337,6 +339,10 @@ typedef enum pp_case_audio_t {
     // "left": the program ends without releasing its stream, whose output must have ended with the
     // process once the session has ended.
     PP_CASE_AUDIO_LEFT,
+    // "children": as "tone", while each of the program's children plays a stream without sound and
+    // is ended before the tone is. The capture must hold a stream for each child, and each must
+    // have stopped with its process (pp_audio_check_children).
+    PP_CASE_AUDIO_CHILDREN,
 } pp_case_audio_t;
 
 // What a case does with input.

@@ -1,6 +1,7 @@
 = adapters: an x86-64 build
 = adapters: the loopback and an adapter that is up have addresses: pass
 = adapters: the loopback has an IPv6 address and no gateway: pass
+= adapters: both tables of IP interfaces have the loopback: pass
 = adapters: a list of one family holds only its addresses: pass
 = adapters: GetAdaptersInfo has the same adapter, error 0: pass
 = adapters: GetIfTable has the same two, error 0: pass

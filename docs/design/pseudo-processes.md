@@ -51,7 +51,7 @@ A session holds one wineserver, one address space, one JIT code pool and one cop
 
 **Added with `crypt32.so`.** The library joined the list in stage L6 ([runtime-ios.md](runtime-ios.md) section 2) and was read at fork commit `0fa4fa2`. Its Unix side is one file, `dlls/crypt32/unixlib.c`, built without GnuTLS, whose handle and function pointers are therefore not compiled. What is left is two variables, which are one row in appendix A.4: the list of the host's root certificates and the flag that says that it was read. On iOS the list stays empty.
 
-**Added with `nsiproxy.so`.** The library joined the list in stage L6 too, and was read at fork commit `0b06c2c`. Its state is five rows in appendix A.4. The cache of the host's interfaces and its lock are Shared: every process sees the same host. The rest belongs to the ICMP echo calls and the notifications of the driver `nsiproxy.sys`, which no process of ours runs. A request that comes from `nsi.dll` inside the process reaches only the tables, and it runs with the signals of thread control blocked, so no thread is ended while it holds the lock.
+**Added with `nsiproxy.so`.** The library joined the list in stage L6 too, and was read at fork commit `82e6bcc`. Its state is five rows in appendix A.4. The cache of the host's interfaces and its lock are Shared: every process sees the same host. The rest belongs to the ICMP echo calls and the notifications of the driver `nsiproxy.sys`, which no process of ours runs. A request that comes from `nsi.dll` inside the process reaches only the tables, and it runs with the signals of thread control blocked, so no thread is ended while it holds the lock.
 
 **Added with `secur32.so`.** The library joined the list in stage L8 ([tls.md](tls.md)) and was read at fork commit `2f132fc`. Its Unix side for Apple's systems, `dlls/secur32/schannel_macosx.c`, has no writable variable at file scope: each session is an allocation of its own that the program's handle points to. The question to the host that `a13caa8` adds to `crypt32.so` has none either.
 
@@ -1527,7 +1527,7 @@ Paths of the Wine fork (`dlls/`, `server/`), of the FEX fork (`Source/`, `FEXCor
 |---|---|---|---|---|---|
 | root_cert_list, loaded (static in `enum_root_certs`) | 712; 1008 | Needs change | shared, lock |  | the host's root certificates, read once for the app and then handed out one by one, each taken from the list, with no lock; so the first process that opens the store `ROOT` gets all of them, and the next one gets none and deletes from the registry those that the first imported (`sync_trusted_roots_from_known_locations`, `rootstore.c`). On iOS the list is always empty and nothing was imported, so nothing is lost; on the Mac, and once the app has a list, each process needs the whole list |
 
-**dlls/nsiproxy.sys/ndis.c, nsi.c and icmp_echo.c** (lines at fork commit `0b06c2c`; the module tables of `ip.c`, `tcp.c` and `udp.c` and the multicast addresses of `ip.c:1188` are never written)
+**dlls/nsiproxy.sys/ndis.c, nsi.c and icmp_echo.c** (lines at fork commit `82e6bcc`; the module tables of `ip.c`, `tcp.c` and `udp.c` and the multicast addresses of `ip.c:1192` are never written)
 
 | Symbol | Line | Class | Re-index | Hot | What and why |
 |---|---|---|---|---|---|

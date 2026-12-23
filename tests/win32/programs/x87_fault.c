@@ -161,7 +161,7 @@ int main(int argc, char **argv) {
 
     page = VirtualAlloc(NULL, PP_FAULT_PAGE_BYTES, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     void *handler = AddVectoredExceptionHandler(1U, open_page);
-    pp_test_check(&run, page != NULL && handler != NULL, "a page and a handler");
+    pp_test_check(&run, (page != NULL && handler != NULL) != 0, "a page and a handler");
     if (page != NULL && handler != NULL) {
         page->number = PP_FAULT_NUMBER;
         page->addend = PP_FAULT_ADDEND;

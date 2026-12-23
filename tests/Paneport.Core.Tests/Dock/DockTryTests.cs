@@ -34,6 +34,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     private readonly TemporaryFolder _folder = new();
     private readonly RecordingLog _log = new();
     private readonly FakeUiDispatcher _dispatcher = new();
+    private readonly FakeUiThread _ui;
     private readonly FakeTimeProvider _time = new();
     private readonly FakeRuntimeHost _host = new() { JitStatus = new JitStatus { State = JitState.Ready, PoolMiB = 512 } };
     private readonly FakeGameSession _session = new() { Process = Program };
@@ -50,6 +51,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
 
     public DockTryTests()
     {
+        _ui = new FakeUiThread(_dispatcher);
         _prefixes = new FakePrefixInstaller { Root = Path.Combine(_folder.Path, "prefixes") };
         _signIns = new SecureTokenStore(_items, _log);
         _cleaner.OnCall = () => _calls.Add("CleanCache");
@@ -93,7 +95,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
             Exit(81);
         };
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.Equal(["get one.zip", "get two.zip", "Unpack", "ClearToken", "CleanCache"], _calls);
         Assert.Equal(["Start", "Launch", "Stop"], _session.Calls);
@@ -152,7 +154,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     {
         _session.DuringLaunch = () => Exit(81);
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         var config = _session.Config!;
         Assert.Equal("dockhost.exe", config.Program);
@@ -200,7 +202,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
             native.EventHandler!(new HostEventInfo(SessionEvents.ProcessExited, -1073741819, Program, 0));
         };
 
-        await FinishAsync(run.StartAsync());
+        await FinishAsync(run.StartAsync);
         write(HostLineSource.GuestOutput, Private);
         _dispatcher.RunPending();
 
@@ -234,7 +236,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     {
         _served = Encoding.ASCII.GetBytes(new string('x', 2000));
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.Equal(["get one.zip", "get two.zip"], _calls);
         Assert.Empty(_prefixes.Installed);
@@ -248,7 +250,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         _served = s_second;
         _calls.Clear();
         _session.DuringLaunch = () => Exit(81);
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
         Assert.Equal("get two.zip", _calls[0]);
         Assert.True(_try.SessionUsed);
         Assert.Equal("Run the first try (the packages are on this iPhone)", _try.StartLabel);
@@ -259,7 +261,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     {
         _unpacking = new DockTryUnpacking(null, "The packages do not hold what they should.");
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.Equal("The packages do not hold what they should.", _try.Status);
         Assert.Empty(_session.Calls);
@@ -271,7 +273,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     {
         await SaveSignInAsync(new SecureTokenStore(_items, _log));
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         // The app itself had not read it yet: the try's own look finds it.
         Assert.Equal(
@@ -280,7 +282,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         AssertNothingStarted();
 
         await _signIns.DeleteAsync(TestContext.Current.CancellationToken);
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.Equal("Close Paneport and open it again, then start this test first.", _try.Status);
         AssertNothingStarted();
@@ -291,7 +293,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     {
         Assert.True(_signIns.TryBeginSignIn());
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.Equal("Close Paneport and open it again, then start this test first.", _try.Status);
         AssertNothingStarted();
@@ -302,7 +304,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     {
         _duringUnpacking = () => SaveSignInAsync(_signIns);
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.StartsWith("This test runs without a Steam sign-in.", _try.Status, StringComparison.Ordinal);
         Assert.Empty(_session.Calls);
@@ -321,7 +323,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
             Exit(81);
         };
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.False(_signIns.HadSecret);
         Assert.Equal(stopFailure is null, _signIns.TryBeginSignIn());
@@ -331,14 +333,14 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     public async Task WithoutJitOrWithTheSessionTakenNothingIsDownloaded()
     {
         _host.JitStatus = new JitStatus { State = JitState.DebuggerAttached };
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
         Assert.Equal("Enable JIT first, then start the try again.", _try.Status);
 
         // The page says so as soon as the game takes the session, not only after a tap.
         Assert.True(_launchSession.TryHold(SessionUser.Game));
         Assert.StartsWith("This launch's one Windows session belongs to a game or to another test.", _try.Status, StringComparison.Ordinal);
         Assert.False(_try.CanStart);
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.Empty(_calls);
         Assert.Empty(_session.Calls);
@@ -357,12 +359,12 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
             Assert.Equal((SessionUser.FirstTry, false), (_launchSession.Holder, _launchSession.IsUsed));
             throw new IOException("The test fails the unpacking.");
         };
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
         Assert.Null(_launchSession.Holder);
 
         _duringUnpacking = null;
         _session.DuringLaunch = () => Exit(81);
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
         Assert.Equal((SessionUser.FirstTry, true), (_launchSession.Holder, _launchSession.IsUsed));
     }
 
@@ -384,7 +386,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
             }
         };
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.Equal("Start", _session.Calls[0]);
         Assert.Equal("Stop", _session.Calls[^1]);
@@ -403,7 +405,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     {
         _session.StartFailure = status;
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.Equal(["Start"], _session.Calls);
         Assert.Equal(used, _try.SessionUsed);
@@ -416,7 +418,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     {
         _session.LaunchFailure = "System";
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.Equal(["Start", "Launch", "Stop"], _session.Calls);
         Assert.Equal("CleanCache", _calls[^1]);
@@ -429,7 +431,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         _session.DuringLaunch = () => Exit(81);
         _session.StopFailure = "System";
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.DoesNotContain("CleanCache", _calls);
         Assert.DoesNotContain("Files in the client folder", _try.Record, StringComparison.Ordinal);
@@ -439,13 +441,13 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     [Fact]
     public async Task StopEndsATryWhoseProgramHangs()
     {
-        var run = _try.StartAsync();
-        await PumpUntilAsync(() => _try.Status == "Trying the library.");
+        var run = _ui.Begin(_try.StartAsync);
+        RunUntil(() => _try.Status == "Trying the library.");
         Assert.True(_try.IsRunning);
         Assert.False(_try.CanStart);
 
         _try.Stop();
-        await FinishAsync(run);
+        await FinishAsync(() => run);
 
         Assert.Equal(["Start", "Launch", "Stop"], _session.Calls);
         Assert.Equal("CleanCache", _calls[^1]);
@@ -457,7 +459,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     {
         _session.DuringLaunch = () => _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, -5, 0, 0));
 
-        await FinishAsync(_try.StartAsync());
+        await FinishAsync(_try.StartAsync);
 
         Assert.StartsWith("The Windows session ended with status -5, and the program reported no exit code.", _try.Status, StringComparison.Ordinal);
     }
@@ -533,13 +535,13 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Assert.True(page.StartCommand.CanExecute(null));
         Assert.False(page.StopCommand.CanExecute(null));
 
-        var run = page.StartCommand.ExecuteAsync(null);
-        await PumpUntilAsync(() => _try.Status == "Trying the library.");
+        var run = _ui.Begin(() => page.StartCommand.ExecuteAsync(null));
+        RunUntil(() => _try.Status == "Trying the library.");
         Assert.False(page.StartCommand.CanExecute(null));
         Assert.True(page.StopCommand.CanExecute(null));
 
         page.StopCommand.Execute(null);
-        await FinishAsync(run);
+        await FinishAsync(() => run);
         Assert.False(page.StartCommand.CanExecute(null));
         Assert.False(page.StopCommand.CanExecute(null));
     }
@@ -624,21 +626,14 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
 
     private void Exit(long code) => _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, code, Program, 0));
 
-    private async Task FinishAsync(Task run)
+    // Runs the UI thread until the work has ended. The task that comes back has completed, so an await of
+    // it does not leave the test's thread.
+    private Task FinishAsync(Func<Task> start)
     {
-        await PumpUntilAsync(() => run.IsCompleted);
-        await run;
+        var run = _ui.Begin(start);
+        RunUntil(() => run.IsCompleted);
+        return run;
     }
 
-    // The try waits for posts to the UI thread, which the test runs.
-    private async Task PumpUntilAsync(Func<bool> condition)
-    {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        limit.CancelAfter(TimeSpan.FromSeconds(20));
-        while (!condition())
-        {
-            _dispatcher.RunPending();
-            await Task.Delay(5, limit.Token);
-        }
-    }
+    private void RunUntil(Func<bool> condition) => _ui.RunUntil(condition, TestContext.Current.CancellationToken);
 }

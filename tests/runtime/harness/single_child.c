@@ -861,6 +861,19 @@ static bool used_pool(const run_t *run) {
     return (run->test->kind == PP_CASE_PROGRAM && run->result->has_exit_code) != 0;
 }
 
+// Checks how many images found no room in the pool's image regions. The number is 0, unless the
+// case's processes map more images than those regions hold, when at least one must be refused.
+static void check_image_refusals(run_t *run, uint64_t refusals) {
+    const bool wanted = run->test->pool_check == PP_POOL_CHECK_IMAGES;
+    if (wanted && refusals == 0U) {
+        fail(run, "the JIT code pool refused no image");
+    }
+    if (!wanted && refusals != 0U) {
+        fail(run, "%llu images found no room in the image regions of the JIT code pool",
+             (unsigned long long)refusals);
+    }
+}
+
 // In pool mode, after a program ran and the host stopped, so that every log line has arrived:
 // puts the pool's counters into the result and checks them. The translator's code came from the
 // pool, at least its dispatcher and one code buffer, no host page outside the pool became
@@ -933,8 +946,8 @@ static void check_pool(run_t *run) {
     // pool memory, which the fork reprotects in place and lowers the maximum of, so that it never
     // runs code again; an image lies in the image regions only, as many as the case asks for
     // (the fork reads that number from the maxima of the views that the host kept), and none was
-    // refused for want of room; and the system refused no call on the pool's memory, each of which
-    // the fork counts and logs.
+    // refused for want of room, unless the case wants that; and the system refused no call on the
+    // pool's memory, each of which the fork counts and logs.
     if (data_pages == 0U) {
         fail(run, "the JIT code pool reprotected no page of an image's data in place");
     }
@@ -952,10 +965,7 @@ static void check_pool(run_t *run) {
              "the fork kept %llu regions of the JIT code pool for images, and the case asks for %u",
              (unsigned long long)image_regions, run->test->pool_image_regions);
     }
-    if (image_refusals != 0U) {
-        fail(run, "%llu images found no room in the image regions of the JIT code pool",
-             (unsigned long long)image_refusals);
-    }
+    check_image_refusals(run, image_refusals);
     if (image_bytes > image_regions * PP_CHILD_REGION_BYTES) {
         fail(run, "the images' spans add up to %llu bytes, more than the %llu image regions hold",
              (unsigned long long)image_bytes, (unsigned long long)image_regions);

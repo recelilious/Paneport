@@ -559,8 +559,10 @@ static void read_pool_check(reader_t *reader, pp_case_t *result) {
         result->pool_check = PP_POOL_CHECK_REFUSAL;
     } else if (strcmp(name, "evict") == 0) {
         result->pool_check = PP_POOL_CHECK_EVICT;
+    } else if (strcmp(name, "images") == 0) {
+        result->pool_check = PP_POOL_CHECK_IMAGES;
     } else {
-        fail_at(reader, "\"pool_check\" must be refusal or evict");
+        fail_at(reader, "\"pool_check\" must be refusal, evict or images");
     }
     free(name);
 }

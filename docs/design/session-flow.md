@@ -24,6 +24,7 @@ This document describes how a game gets into the app, how it starts, what the ap
 | Translator options, the frame rate cap and the render scale from the entry | S6.6.2, S6.6.3 | Built (section 4); the harness cases run in CI's `runtime` job; the stretch of the smaller picture and the cap on the phone are device checks |
 | MetalFX, the host's pacing of the cap, and the player's graphics settings | S8.4.1, S8.4.2 | Built (section 4); how the upscaled picture looks and what it costs are device checks |
 | The Dock path of a Steam title | S8.0.1 | Built in the app (section 3.4); no Dock session can start yet |
+| Games whose programs start others: how such a game ends, its exit code, the helper policy, the notice of a process left behind | S8.1.4, S8.1.6 | Built (sections 3, 3.3 and 4); a game with a launcher is a device check |
 | Thread classes of service | S6.6.4 | Built in the host and in the Wine fork, which follows the threads' Windows priorities ([native-host.md](native-host.md) section 13); the harness checks the log lines of both; not measured on a device |
 
 **Nothing here is verified on a device yet.** The iOS code of section 11 is compiled only by CI. The device check is steps 5 to 18 of L6's acceptance.
@@ -83,8 +84,8 @@ A folder can hold several programs, and the user can choose the wrong one at the
 | `Preparing` | The title's prefix is made or brought up to date, and its shader cache folder made | `Starting`, `Failed` |
 | `Starting` | The game screen is shown and its layer attached, then `pp_session_start` | `Launching`, `NeedsJit`, `Ended`, `Failed` |
 | `Launching` | `pp_process_launch`, on a worker thread, since it returns up to 120 s later | `Running`, `Stopping` |
-| `Running` | The game runs | `Stopping` |
-| `Stopping` | The screen says so; then `pp_session_stop` | `Ended` |
+| `Running` | The game runs, its launched program or one that it started | `Stopping` |
+| `Stopping` | The screen says so; then `pp_session_stop`. Quit on the Dock path calls `pp_session_begin_stop` first (section 3.4) | `Ended` |
 | `Ended` | The relaunch prompt shows (section 3.3) | |
 | `Failed` | The launch failed before a session ran; the message says why | `Checking` |
 
@@ -93,8 +94,9 @@ A folder can hold several programs, and the user can choose the wrong one at the
 - Once `pp_session_start` returned, the run's one session is used, whatever happens next: a failed launch of the program stops the session and ends in `Ended`. A cancellation after that point does the same, and one that nobody asked for, such as a time limit, counts as a failure at every point.
 - `LaunchSession` says who has the run's one session. The flow takes it before its first check and gives it back when no session started. The test flavor's Console page and first try share the object, so no two of them prepare a session at once.
 - A program that exits before `pp_process_launch` returns is remembered and handled once the call returns.
-- The process-exited event stops the session; so does a session-ended event from the host. The message names the exit code, in hexadecimal when it is above 255.
-- **Quit** from the menu calls `pp_process_terminate` with exit code 0 and then `pp_session_stop`.
+- **The game ends with its session,** as C-0005 section 2 has it, and not with the launched program, because a launcher may start the game and end (S8.1.4). `GameProcessTracker` follows the session's programs through the host's events, which name the program that started each one. The launched program's process-exited event stops the session only when no program has started another one. Otherwise the flow stays in `Running` until the host's session-ended event, which comes when no program is left that keeps the session. That event stops the session in `Launching` and `Running` in every case.
+- **The message names the exit code** of the launched program, in hexadecimal when it is above 255. When that program started others and ended with 0, as a launcher does, the code is that of the title's program that ended last. A launcher can also wait for its game and end after it, so when it ends with 0 at most 10 seconds after another program ended with the code of a crash, that code counts. A helper's code never does.
+- **Quit** from the menu calls `pp_process_terminate` with exit code 0, unless the launched program has ended already, and then `pp_session_stop`, which ends every program that still runs.
 
 ### 3.1 The refusal rule
 
@@ -112,6 +114,8 @@ Before it asks for JIT, the controller sets the pool size to the title's `jitPoo
 
 Once the session has ended, whether the game quit, exited or crashed, a prompt covers the whole shell. It shows how the session ended and one button, which ends the process with `Environment.Exit(0)`, because iOS has no call for it. What the app keeps is on disk by then: each log line and each tick of the session record is written as it comes. Behind the prompt no launch is offered: `CanLaunch` is false for the rest of the run.
 
+**The notice of a process left behind.** When the session-ended event says that a thread of a program did not end (C-0005 section 2, "Processes left behind"), the prompt says below the message: "A program of this game did not end cleanly. Restarting Paneport frees its memory." The log gets a warning with the number of such processes. When the app stops the session, the event arrives after the stop has returned, so the prompt can show first and the notice a moment later (`GameSessionController.Notice`). It holds for both paths.
+
 **The crash notice.** When the previous launch left a crash record (C-0005 section 2), the host's record or the [managed exception record](managed-exception-record.md), the Library says so once. `crash-record.noticed` beside the records holds the SHA-256 of the announced records' bytes, so a later launch does not repeat it. The records stay on Diagnostics until the user dismisses them.
 
 ### 3.4 The Dock path
@@ -122,7 +126,7 @@ A Steam title that needs Valve's own client goes through the same phases with mo
 - `Preparing` also unpacks and checks the client, sets the drive `L:`, signs Paneport's Steam service off and hands the token to the host. Whatever fails here leaves the session unused.
 - `Running` begins with the Dock host, and its message is "Steam is preparing the game." until a process of the title runs.
 - The session-ended event ends the launch. The exit of the launched program, which is the Dock host, does not.
-- **Quit** calls only `pp_session_stop`.
+- **Quit** ends no program by itself first. It calls `pp_session_begin_stop`, which returns at once, so that the UI thread does not wait while the Dock host signs Valve's client off ([dock-host.md](dock-host.md) section 4.4), and the phase is `Stopping`. `pp_session_stop` follows with the session-ended event, or after 10 seconds without it (`GameSessionController.QuitBound`).
 
 Before **every** session, a Direct one too, the flow removes the drive `L:` that an earlier Dock session may have left in the prefix, because the session's start publishes each letter that it finds. If that fails, the launch ends in `Failed`.
 
@@ -142,9 +146,8 @@ Before **every** session, a Direct one too, the flow removes the drive `L:` that
 | Prefix | `shared`, or the title id for `prefix: isolated` (plan section 7.4) |
 | Shader cache folder | One per title below `Library/Caches/Paneport/shaders/` |
 | JIT pool, memory estimate | `jitPoolMiB`, `memoryEstimateMiB` |
+| Programs that may not start, and helpers | `helperPolicy.blockedExecutables` and `helperPolicy.helperExecutables`, paths below the install folder. They go to the host as `blocked_programs` and `helper_programs` of `pp_session_config_t`, with that folder's Windows path, `D:\` on the Direct path (`GameSessionConfig.InstallFolder`). The session refuses to start the first, and the second do not keep it. The lists that Paneport has itself are in the Wine fork ([pseudo-processes.md](pseudo-processes.md) section 10.2) |
 | On-screen gamepad layout | `touchLayout`, or `standard`. It goes to the overlay and not to the host: the view model of the overlay finds the layout by the name, and a name that this build does not ship shows the standard layout and writes one warning ([input.md](input.md) section 10) |
-
-`blockedExecutables` travels with the configuration, but the host does not take it yet: M8.1 blocks helpers.
 
 The drive of the install folder is the answer to the brief's question on drive letters: no mapping of the library folder is needed beyond `program_folder`.
 
@@ -241,6 +244,7 @@ A device line starts with one of the prefixes of DXMT's log, `info:  `, `warn:  
 | The launch path on the title's page after an import, the declaration, a change of the program and a refused launch | `TitleDetailsViewModelTests`, `GamePageTests` |
 | Changing the program: the new hash and classification, the lost declaration, the files that stay, a program outside the folder, one that is gone, a launch that is live or follows at once | `GameImporterTests`, `TitleDetailsViewModelTests`, `GamePageTests` |
 | Launch flow against a fake host and session; the configuration; the harness case | `tests/Paneport.Core.Tests/Sessions/` |
+| A launcher that ends before its game, one that waits for it, the exit code that counts, helpers, a process left behind | `GameProcessTrackerTests` and `GameSessionControllerTests` there; the notice on the prompt in `GamePageTests` |
 | The Dock path: the order of its steps, each refusal, each way out, the drive, the messages, the offer of the packages | `DockLaunchTests` there, `tests/Paneport.Core.Tests/Dock/`, `SteamTitleDockTests` and `SteamTitleDockPageTests` |
 | The settings, the scan and the download in the record, its export and the table; an export without them | `SessionMonitorTests`, `GameSessionControllerTests`, `SteamFlowTests`, `GamePageTests` |
 | Frame rates, monitor, record, the last lines of a session that failed or stopped, export with planted personal values, summary tool | `tests/Paneport.Core.Tests/Display/` and `Sessions/` |

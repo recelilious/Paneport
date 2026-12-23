@@ -1,0 +1,1 @@
+{"program": "proc_policy.exe", "arguments": ["chromium"], "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "policy_chromium.txt"}

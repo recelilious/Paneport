@@ -404,6 +404,7 @@ public sealed partial class DockTry : ObservableObject
             JitPoolMiB: null,
             MemoryEstimateMiB: null,
             BlockedExecutables: [],
+            HelperExecutables: [],
             GameGraphics.Default,
             Input.PadLayout.StandardName)
         {

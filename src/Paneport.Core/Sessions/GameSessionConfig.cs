@@ -32,6 +32,9 @@ namespace Paneport.Core.Sessions;
 /// <param name="BlockedExecutables">
 /// The programs that the session refuses to start, relative to the install folder.
 /// </param>
+/// <param name="HelperExecutables">
+/// The programs that run beside the game and do not keep the session, relative to the install folder.
+/// </param>
 /// <param name="Graphics">
 /// The graphics settings that the session applies: the entry's, except a frame rate cap that does not
 /// divide the screen's refresh rate, or that could not be checked against it, and MetalFX on a screen
@@ -56,6 +59,7 @@ public sealed record GameSessionConfig(
     uint? JitPoolMiB,
     int? MemoryEstimateMiB,
     IReadOnlyList<string> BlockedExecutables,
+    IReadOnlyList<string> HelperExecutables,
     GameGraphics Graphics,
     string TouchLayout)
 {
@@ -88,8 +92,9 @@ public sealed record GameSessionConfig(
 
     /// <summary>
     /// Gets the title's install folder as Windows programs see it, which the paths of
-    /// <see cref="BlockedExecutables"/> start from: the drive of <see cref="ProgramFolder"/>, or, on the
-    /// Dock path, where that is the Dock host's folder, the title's folder on the library drive.
+    /// <see cref="BlockedExecutables"/> and <see cref="HelperExecutables"/> start from: the drive of
+    /// <see cref="ProgramFolder"/>, or, on the Dock path, where that is the Dock host's folder, the title's
+    /// folder on the library drive.
     /// </summary>
     public string InstallFolder { get; init; } = @"D:\";
 
@@ -233,6 +238,7 @@ public sealed record GameSessionConfig(
             settings.JitPoolMiB is { } pool ? (uint)pool : null,
             settings.MemoryEstimateMiB,
             settings.BlockedExecutables,
+            settings.HelperExecutables,
             graphics,
             settings.TouchLayout)
         {

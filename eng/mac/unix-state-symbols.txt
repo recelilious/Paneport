@@ -58,6 +58,7 @@ ntdll.so         alloc_process.last_client                         1  shared    
 ntdll.so         alt_build_dir                                     1  shared       A.1 loader.c
 ntdll.so         arm64ec_view                                      1  shared       A.2 virtual.c
 ntdll.so         bin_dir                                           1  shared       A.1 loader.c
+ntdll.so         blocked_programs                                  1  shared       unix_process.c: the session's list, set before its first process
 ntdll.so         bridge                                            1  shared       A.1 paneport.c
 ntdll.so         build_dir                                         1  shared       A.1 loader.c
 ntdll.so         builtin_modules                                   1  shared       A.2 virtual.c
@@ -93,6 +94,8 @@ ntdll.so         get_thread_times.once                             1  shared    
 ntdll.so         get_timezone_info.cached_tzi                      1  shared       A.2 system.c
 ntdll.so         get_timezone_info.current_bias                    1  shared       A.2 system.c
 ntdll.so         get_timezone_info.current_year                    1  shared       A.2 system.c
+ntdll.so         helper_class                                      1  shared       unix_process.c: the session's share of the pool for helpers
+ntdll.so         helper_programs                                   1  shared       unix_process.c: the session's list, set before its first process
 ntdll.so         home_dir                                          1  shared       A.1 loader.c
 ntdll.so         host_addr_space_limit                             1  shared       A.2 virtual.c
 ntdll.so         host_page_mask                                    1  shared       A.2 virtual.c
@@ -101,18 +104,20 @@ ntdll.so         ignored_files                                     1  shared    
 ntdll.so         ignored_files_count                               1  shared       A.2 file.c
 ntdll.so         init_files.showdotfilesW                          1  shared       A.2 file.c
 ntdll.so         init_load_order.env_once                          1  shared       loadorder.c: guard of env_list
+ntdll.so         init_virtual_mutex.done                           1  shared       virtual.c: guard of the one virtual_mutex
 ntdll.so         initial_cwd                                       1  shared       A.1 server.c
 ntdll.so         initial_info                                      1  shared       A.1 debug.c
+ntdll.so         interrupt_mutex                                   1  shared       paneport.c: one interruption at a time, the server's or the reaper's
 ntdll.so         jit_image_slot_capacity                           1  shared       A.2 virtual.c
 ntdll.so         jit_image_slot_count                              1  shared       A.2 virtual.c
 ntdll.so         jit_image_slots                                   1  shared       A.2 virtual.c
-ntdll.so         jit_pool                                          1  needs-change A.2 virtual.c: until each process has its budget of generated code
+ntdll.so         jit_pool                                          1  shared       A.2 virtual.c: with the room that each process keeps for its generated code
 ntdll.so         jit_pool_code_regions                             1  shared       A.2 virtual.c
 ntdll.so         jit_pool_count                                    1  shared       A.2 virtual.c
 ntdll.so         jit_pool_icache_flush_bytes                       1  shared       A.2 virtual.c
 ntdll.so         jit_pool_icache_flushes                           1  shared       A.2 virtual.c
 ntdll.so         jit_pool_image_regions                            1  shared       A.2 virtual.c
-ntdll.so         jit_pool_stats                                    1  needs-change A.2 virtual.c: until each process has its budget of generated code
+ntdll.so         jit_pool_stats                                    1  shared       A.2 virtual.c: the pool of the session, and the views of each process
 ntdll.so         last_available_memory                             1  shared       A.1 paneport.c
 ntdll.so         lctable                                           1  shared       A.1 env.c
 ntdll.so         load_apiset_dll.path                              1  shared       A.1 loader.c
@@ -156,6 +161,7 @@ ntdll.so         paneport_mode                                     1  shared    
 ntdll.so         paneport_mutex                                    1  shared       A.1 paneport.c
 ntdll.so         paneport_physical_memory                          1  shared       A.1 paneport.c
 ntdll.so         paneport_set_thread_class.logged                  1  shared       paneport.c: one warning for each class of threads
+ntdll.so         paneport_spawn_process.loader_name                1  shared       unix_process.c: the first argument of every child, which nobody changes
 ntdll.so         paneport_start_process.session_once               1  shared       loader.c: guard of the session's start
 ntdll.so         paneport_threads                                  1  shared       A.1 paneport.c
 ntdll.so         paneport_umask                                    1  shared       A.1 paneport.c
@@ -164,9 +170,13 @@ ntdll.so         parse_samba_dos_attrib_data.once                  1  shared    
 ntdll.so         prefetch_memory.once                              1  shared       A.2 virtual.c
 ntdll.so         process_slots                                     1  shared       unix_process.c: the table of the processes
 ntdll.so         process_slots_mutex                               1  shared       unix_process.c: guards process_slots
+ntdll.so         program_class                                     1  shared       unix_process.c: the session's share of the pool for other programs
+ntdll.so         program_folder                                    1  shared       unix_process.c: the title's folder, set before its first process
 ntdll.so         reaper_pipe                                       1  shared       unix_process.c: wakes the one reaper
+ntdll.so         refusals                                          1  shared       unix_process.c: counts the programs that each rule refused
 ntdll.so         server_block_set                                  1  shared       A.1 server.c
 ntdll.so         server_dir                                        1  shared       A.1 server.c
+ntdll.so         server_drop_process_fds.null_fd                   1  shared       server.c: the descriptor of /dev/null, in place of those of an ended process
 ntdll.so         server_gone                                       1  shared       unix_process.c: the server's thread has left its main loop
 ntdll.so         server_init_process.signals_once                  1  shared       server.c: guard of the signals' setup
 ntdll.so         server_lib_connect                                1  shared       A.1 paneport.c
@@ -204,6 +214,7 @@ ntdll.so         tier_commits                                      1  shared    
 ntdll.so         tier_off                                          1  shared       A.1 paneport.c
 ntdll.so         tier_refused                                      1  shared       A.1 paneport.c
 ntdll.so         timezone_mutex                                    1  shared       A.2 system.c
+ntdll.so         title_class                                       1  shared       unix_process.c: the session's share of the pool for the title
 ntdll.so         uctable                                           1  shared       A.1 env.c
 ntdll.so         unix_folder                                       1  shared       A.1 loader.c
 ntdll.so         unix_libraries                                    1  shared       unix_process.c: the libraries, with the processes that use each
@@ -260,7 +271,6 @@ win32u.so        dibdrv_set_window_surface.bits                    1  shared    
 win32u.so        dibdrv_set_window_surface.info                    1  shared       dibdrv/dc.c: one pixel, for a surface whose bitmap is gone
 win32u.so        display_egl                                       1  shared       A.3 opengl.c
 win32u.so        display_funcs                                     1  shared       A.3 opengl.c
-win32u.so        display_lock                                      1  shared       A.3 sysparams.c
 win32u.so        draw_caption_bar.mesh                             1  shared       A.3 defwnd.c
 win32u.so        driver_funcs                                      1  shared       A.3 opengl.c
 win32u.so        driver_load_error                                 1  shared       A.3 driver.c
@@ -375,17 +385,14 @@ win32u.so        framebuffer_program_create.fragment_shader        1  shared    
 win32u.so        framebuffer_program_create.fragment_shader_compat   1  shared       A.3 opengl.c
 win32u.so        framebuffer_program_create.vertex_shader          1  shared       A.3 opengl.c
 win32u.so        framebuffer_program_create.vertex_shader_compat   1  shared       A.3 opengl.c
+win32u.so        gamma_lock                                        1  shared       sysparams.c: guards the ramp of the one display
 win32u.so        gamma_ramp                                        1  shared       A.3 sysparams.c
 win32u.so        gamma_ramp_i                                      1  shared       A.3 sysparams.c
 win32u.so        gamma_serial                                      1  shared       A.3 sysparams.c
 win32u.so        get_d3dkmt_vulkan_instance.once                   1  shared       A.3 d3dkmt.c
-win32u.so        gpus                                              1  shared       A.3 sysparams.c
 win32u.so        init_user.once                                    1  shared       class.c: guard of init_system_info
 win32u.so        last_frame                                        1  shared       A.3 input.c
-win32u.so        last_query_display_time                           1  shared       A.3 sysparams.c
 win32u.so        load_driver.ended_driver                          1  shared       driver.c: an ended process's functions, the same for each
-win32u.so        monitor_update_serial                             1  shared       A.3 sysparams.c
-win32u.so        monitors                                          1  shared       A.3 sysparams.c
 win32u.so        nodrv_CreateWindow.warned                         1  shared       A.3 driver.c
 win32u.so        null_user_driver                                  1  shared       A.3 driver.c
 win32u.so        onscreen_count                                    1  shared       A.3 opengl.c
@@ -395,11 +402,8 @@ win32u.so        root_compat                                       1  shared    
 win32u.so        root_context_lock                                 1  shared       A.3 opengl.c
 win32u.so        root_core                                         1  shared       A.3 opengl.c
 win32u.so        root_noerror                                      1  shared       A.3 opengl.c
-win32u.so        session_lock                                      1  shared       A.3 winstation.c
-win32u.so        sources                                           1  shared       A.3 sysparams.c
 win32u.so        spy_exclude                                       1  shared       A.3 spy.c
 win32u.so        subpixel_orientation                              1  shared       A.3 font.c
-win32u.so        surfaces_lock                                     1  shared       A.3 dce.c
 win32u.so        syscall_names                                     1  shared       A.3 syscall.c
 win32u.so        syscalls                                          1  shared       A.3 syscall.c
 win32u.so        sysparams_init.dpi_once                           1  shared       sysparams.c: guard of system_dpi
@@ -407,14 +411,11 @@ win32u.so        sysparams_init.gamma_once                         1  shared    
 win32u.so        system_colors                                     1  shared       A.3 sysparams.c
 win32u.so        system_dpi                                        1  shared       A.3 sysparams.c
 win32u.so        system_info                                       1  shared       A.3 class.c
+win32u.so        user_check_not_lock.reported                      1  shared       sysparams.c: one message for the session
 win32u.so        user_driver                                       1  shared       A.3 driver.c
-win32u.so        user_lock_rec                                     1  shared       A.3 sysparams.c
-win32u.so        user_lock_thread                                  1  shared       A.3 sysparams.c
-win32u.so        user_mutex                                        1  shared       A.3 sysparams.c
 win32u.so        user_prefs                                        1  shared       A.3 sysparams.c
 win32u.so        user_thread_info_key                              1  shared       A.3 syscall.c
 win32u.so        usercall_names                                    1  shared       A.3 syscall.c
-win32u.so        virtual_monitor                                   1  shared       A.3 sysparams.c
 win32u.so        window_surface_get_color.dummy_data               1  shared       A.3 dce.c
 
 winecoreaudio.so __wine_dbch_*                                     *  shared       the debug channels, which hold the session's WINEDEBUG
@@ -437,6 +438,7 @@ wineios.so       buttons_down                                      1  shared    
 wineios.so       committing                                        1  shared       layer_ios.m: the main thread's own
 wineios.so       current_frequency                                 1  shared       A.4 display.c
 wineios.so       current_ratio                                     1  shared       A.4 display.c
+wineios.so       cursor_late                                       1  shared       input.c: the one cursor's layer has yet to follow the mouse
 wineios.so       cursor_layer                                      1  shared       A.4 cursor_ios.m
 wineios.so       cursor_parent                                     1  shared       cursor_ios.m: the main thread's own, the layer that cursor_layer is in
 wineios.so       cursors                                           1  shared       A.4 cursor.c
@@ -444,6 +446,11 @@ wineios.so       dirty                                             1  shared    
 wineios.so       display                                           1  shared       A.4 display.c
 wineios.so       display_changed                                   1  shared       A.4 display.c
 wineios.so       drain_wanted                                      1  shared       A.4 input.c
+wineios.so       events                                            1  shared       input.c: what was read of the host's one queue, under input_mutex
+wineios.so       events_count                                      1  shared       input.c: how many of events were read
+wineios.so       events_lost                                       1  shared       input.c: the host's one queue has lost some
+wineios.so       events_pos                                        1  shared       input.c: the next of events
+wineios.so       focus_open                                        1  shared       window.c: a process ended, and nobody has looked where the one focus is
 wineios.so       hot_x                                             1  shared       A.4 cursor_ios.m
 wineios.so       hot_y                                             1  shared       A.4 cursor_ios.m
 wineios.so       image                                             1  shared       A.4 cursor_ios.m
@@ -490,6 +497,7 @@ wineios.so       thread_data_once                                  1  shared    
 wineios.so       threads                                           1  shared       A.4 event.c
 wineios.so       threads_mutex                                     1  shared       A.4 event.c
 wineios.so       threads_set                                       1  shared       A.4 event.c
+wineios.so       unfinished_size                                   1  shared       display.c: a change of the one display that not every window knows
 wineios.so       views                                             1  shared       A.4 metal_ios.m
 wineios.so       wanted                                            1  shared       layer_ios.m: what a presenter asked of the layer last
 wineios.so       windows                                           1  shared       A.4 window.c
@@ -498,6 +506,7 @@ wineios.so       windows_request                                   1  shared    
 winemetal.so     (anonymous)::*                                    *  shared       LLVM and the converter, names without a namespace of their own
 winemetal.so     (none)::*                                         *  shared       LLVM and the converter, statics outside of a namespace
 winemetal.so     _MTLRenderCommandEncoder_encodeCommands.reported   1  shared       winemetal_unix.c: one message
+winemetal.so     _WMTSetMetalShaderCachePath.once                  1  shared       cache.c: Metal has one path for the app, which the first program sets
 winemetal.so     _WMTSetMetalShaderCachePath.placed                1  shared       cache.c: the first program places Metal's cache for all
 winemetal.so     __wine_unix_call_funcs                            1  shared       A.4 winemetal_unix.c
 winemetal.so     __wine_unix_call_wow64_funcs                      1  shared       A.4 winemetal_unix.c

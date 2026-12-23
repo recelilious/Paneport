@@ -71,6 +71,7 @@ internal sealed class DeviceGameSession : IGameSession
                     ShaderCacheFolder = config.ShaderCacheFolder,
                     InstallFolder = config.InstallFolder,
                     BlockedPrograms = config.BlockedExecutables,
+                    HelperPrograms = config.HelperExecutables,
                 });
                 return true;
             });

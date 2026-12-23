@@ -58,11 +58,12 @@ public sealed class DockLaunchRequestTests : IDisposable
     {
         var config = Create(Title(entry => entry with
         {
-            HelperPolicy = new HelperPolicy { BlockedExecutables = ["Reporter.exe"] },
+            HelperPolicy = new HelperPolicy { BlockedExecutables = ["Reporter.exe"], HelperExecutables = ["Updater.exe"] },
         })).Config!;
 
         Assert.Equal(@"L:\steamapps\common\game", config.InstallFolder);
         Assert.Equal(["Reporter.exe"], config.BlockedExecutables);
+        Assert.Equal(["Updater.exe"], config.HelperExecutables);
         Assert.Equal(ProgramRole.DockHost, config.Role);
     }
 

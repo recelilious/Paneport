@@ -69,11 +69,13 @@ public sealed class GameSessionConfigTests
 
     // C-0008 section 2, helperPolicy: the host compares the programs below the folder that the process sees as D:.
     [Fact]
-    public void TheBlockedProgramsOfTheEntryStartFromTheProgramFoldersDrive()
+    public void TheProgramsOfTheHelperPolicyStartFromTheProgramFoldersDrive()
     {
-        var config = Create(Settings() with { BlockedExecutables = ["tools/Reporter.exe"] }, "en-US").Config!;
+        var config = Create(
+            Settings() with { BlockedExecutables = ["tools/Reporter.exe"], HelperExecutables = ["Updater.exe"] }, "en-US").Config!;
 
         Assert.Equal(["tools/Reporter.exe"], config.BlockedExecutables);
+        Assert.Equal(["Updater.exe"], config.HelperExecutables);
         Assert.Equal(@"D:\", config.InstallFolder);
         Assert.Equal(ProgramRole.Title, config.Role);
     }

@@ -90,7 +90,11 @@ internal static partial class TitleDocumentMapper
             Graphics = graphics,
             Environment = document.Environment,
             HelperPolicy = document.HelperPolicy is { } policy
-                ? new HelperPolicy { BlockedExecutables = policy.BlockedExecutables }
+                ? new HelperPolicy
+                {
+                    BlockedExecutables = policy.BlockedExecutables,
+                    HelperExecutables = policy.HelperExecutables,
+                }
                 : null,
             Prefix = FromName(document.Prefix, CompatNames.Prefix, "$.prefix", problems),
             TouchLayout = document.TouchLayout,
@@ -145,7 +149,11 @@ internal static partial class TitleDocumentMapper
             : null,
         Environment = ToSortedMap(entry.Environment),
         HelperPolicy = entry.HelperPolicy is { } policy
-            ? new TitleDocument.HelperPolicyDocument { BlockedExecutables = policy.BlockedExecutables?.ToList() }
+            ? new TitleDocument.HelperPolicyDocument
+            {
+                BlockedExecutables = policy.BlockedExecutables?.ToList(),
+                HelperExecutables = policy.HelperExecutables?.ToList(),
+            }
             : null,
         Prefix = NameOf(entry.Prefix, CompatNames.Prefix),
         TouchLayout = entry.TouchLayout,

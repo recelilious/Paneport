@@ -1917,12 +1917,18 @@ static script_t script_of(const pp_case_t *test) {
     } else if (test->input == PP_CASE_INPUT_DIRECT) {
         script.count = pp_input_direct_count;
         script.step = pp_input_direct_step;
+        script.step_seconds = PP_INPUT_DIRECT_STEP_SECONDS;
+        script.sequence_seconds = PP_INPUT_DIRECT_SEQUENCE_SECONDS;
     } else if (test->input == PP_CASE_INPUT_ONE_PAD) {
         script.count = pp_input_one_pad_count;
         script.step = pp_input_one_pad_step;
+        script.step_seconds = PP_INPUT_DIRECT_STEP_SECONDS;
+        script.sequence_seconds = PP_INPUT_DIRECT_SEQUENCE_SECONDS;
     } else if (test->input == PP_CASE_INPUT_JOYSTICKS) {
         script.count = pp_input_joysticks_count;
         script.step = pp_input_joysticks_step;
+        script.step_seconds = PP_INPUT_DIRECT_STEP_SECONDS;
+        script.sequence_seconds = PP_INPUT_DIRECT_SEQUENCE_SECONDS;
     } else if (test->input == PP_CASE_INPUT_DRAIN) {
         script.count = pp_input_drain_count;
         script.step = pp_input_drain_step;

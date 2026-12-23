@@ -43,6 +43,12 @@
 #define PP_INPUT_SEQUENCE_SECONDS 60U
 #define PP_INPUT_STEP_SECONDS 5U
 
+// The same for the scripts of direct_input.exe. In its first step the program describes the gamepad
+// through DirectInput, WMI, SetupDi and raw input, whose libraries it then loads and runs for the
+// first time, and it asks the three lists again whenever a gamepad comes or goes.
+#define PP_INPUT_DIRECT_SEQUENCE_SECONDS 120U
+#define PP_INPUT_DIRECT_STEP_SECONDS 30U
+
 // The same for the case "kill_in_input_drain", whose steps start and end processes. A step has more
 // time than the program's own bounds for it add up to, so that the program says itself which of
 // them failed.

@@ -1,1 +1,1 @@
-{"program": "direct_input.exe", "arguments": ["--by", "raw", "--seconds", "120"], "input": "one_pad", "timeout_seconds": 300, "exit_code": 0, "expected": "direct_input_by_raw.txt"}
+{"program": "direct_input.exe", "arguments": ["--by", "raw", "--seconds", "180"], "input": "one_pad", "timeout_seconds": 300, "exit_code": 0, "expected": "direct_input_by_raw.txt"}

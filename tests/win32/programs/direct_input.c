@@ -38,9 +38,14 @@
 //   path    "ig_" in the path that DirectInput gives for the device (DIPROP_GUIDANDPATH)
 //   ids     the vendor and the product of the device (DIPROP_VIDPID), against the known ones
 //
-// For the first gamepad the program also prints every name and property by which one device could
-// be told from another of its kind. The expected output holds that they come from the slot alone,
-// with no serial number and no address.
+// With each count the program prints how many gamepads the lists of the first three ways name,
+// which are as many as there are.
+//
+// For the first gamepad the program also prints the names and properties listed here: the instance
+// GUID, the product name and the instance name of DirectInput, the device ID, name and caption of
+// WMI, the path and the registry properties of SetupDi, the name, version and usage of raw input,
+// and the path and the IDs of the device. The expected output holds that these come from the slot
+// alone, with no serial number and no address.
 
 #define COBJMACROS
 #define INITGUID
@@ -91,6 +96,11 @@
 // them.
 #define XBOX_360_CONTROLLER 0x028e045eU
 #define LINE_CHARS 128U
+
+// DIERR_INPUTLOST and DIERR_NOTACQUIRED. The header builds them from numbers with a suffix that the
+// rules of clang-tidy refuse, at a place that no comment can excuse.
+#define INPUT_LOST ((HRESULT)0x8007001eU)
+#define NOT_ACQUIRED ((HRESULT)0x8007000cU)
 
 // dwDevType of DirectInput 7 and earlier, which the header hides from version 8.
 #define OLD_TYPE_JOYSTICK 4U
@@ -167,12 +177,14 @@ struct program {
     bool hat_failed;
 };
 
-static const struct pad_state s_rest = {.x = 32768,
-                                        .y = 32767,
-                                        .z = 32768,
-                                        .rx = 32768,
-                                        .ry = 32767,
-                                        .hats = {HAT_CENTERED, HAT_CENTERED}};
+static const struct pad_state s_rest = {
+    .x = 32768,
+    .y = 32767,
+    .z = 32768,
+    .rx = 32768,
+    .ry = 32767,
+    .hats = {HAT_CENTERED, HAT_CENTERED},
+};
 
 static const char *yes(bool answer) { return answer ? "yes" : "no"; }
 
@@ -313,8 +325,8 @@ static HRESULT open_wmi(struct wmi *wmi) {
     if (set_blanket == NULL || allocate == NULL || release == NULL) {
         return E_FAIL;
     }
-    const BSTR space = allocate(L"\\\\.\\root\\cimv2");
-    const BSTR class_name = allocate(L"Win32_PNPEntity");
+    BSTR space = allocate(L"\\\\.\\root\\cimv2");
+    BSTR class_name = allocate(L"Win32_PNPEntity");
     HRESULT status = create_locator(&wmi->locator);
     if (SUCCEEDED(status)) {
         status = IWbemLocator_ConnectServer(wmi->locator, space, NULL, NULL, NULL, 0, NULL, NULL,
@@ -367,15 +379,15 @@ static bool is_marked(const WCHAR *name, DWORD product) {
     return (DWORD)MAKELONG(hex_after(name, L"VID_"), hex_after(name, L"PID_")) == product;
 }
 
-// Looks for the product among the devices of WMI, as Microsoft's sample does. With say it also
-// prints the texts of the device that it found.
-static bool wmi_has(struct program *program, DWORD product, bool say) {
+// How many devices of WMI have the mark and the product, which Microsoft's sample looks for. With
+// say it also prints the texts of the first.
+static unsigned wmi_count(struct program *program, DWORD product, bool say) {
     struct wmi wmi = {NULL, NULL, NULL};
-    bool found = false;
+    unsigned found = 0U;
     // Wine fails the query when there is no device at all, which here says the same as an empty
     // list.
     const bool opened = SUCCEEDED(open_wmi(&wmi));
-    while (opened && !found) {
+    while (opened) {
         IWbemClassObject *entity = NULL;
         ULONG count = 0U;
         WCHAR id[PATH_CHARS];
@@ -383,8 +395,10 @@ static bool wmi_has(struct program *program, DWORD product, bool say) {
             count == 0U || entity == NULL) {
             break;
         }
-        found = wmi_text(entity, L"DeviceID", id, PATH_CHARS) && is_marked(id, product);
-        if (found && say) {
+        const bool marked =
+            (wmi_text(entity, L"DeviceID", id, PATH_CHARS) && is_marked(id, product)) != 0;
+        found += marked ? 1U : 0U;
+        if (marked && say && found == 1U) {
             WCHAR name[PATH_CHARS];
             WCHAR caption[PATH_CHARS];
             (void)wmi_text(entity, L"Name", name, PATH_CHARS);
@@ -398,13 +412,14 @@ static bool wmi_has(struct program *program, DWORD product, bool say) {
     return found;
 }
 
-// Whether raw input lists a game controller of the product whose name has the mark.
-static bool raw_input_has(struct program *program, DWORD product, bool say) {
+// How many game controllers of the product raw input lists whose names have the mark.
+static unsigned raw_input_count(struct program *program, DWORD product, bool say) {
     RAWINPUTDEVICELIST devices[64];
     UINT count = sizeof devices / sizeof devices[0];
     const UINT got = GetRawInputDeviceList(devices, &count, sizeof devices[0]);
+    unsigned found = 0U;
     if (got == (UINT)-1) {
-        return false;
+        return 0U;
     }
     for (UINT index = 0U; index < got; index++) {
         WCHAR name[PATH_CHARS] = L"";
@@ -421,13 +436,13 @@ static bool raw_input_has(struct program *program, DWORD product, bool say) {
             (DWORD)MAKELONG(info.hid.dwVendorId, info.hid.dwProductId) != product) {
             continue;
         }
-        if (say) {
+        found++;
+        if (say && found == 1U) {
             pp_test_line(program->run, "raw input: \"%ls\", version %lu, usage %x:%x", name,
                          info.hid.dwVersionNumber, info.hid.usUsagePage, info.hid.usUsage);
         }
-        return true;
     }
-    return false;
+    return found;
 }
 
 struct setup_functions {
@@ -450,8 +465,8 @@ static bool load_setup(struct setup_functions *functions) {
         library_function("setupapi.dll", "SetupDiGetDeviceRegistryPropertyW");
     *(void (**)(void))(void *)&functions->destroy =
         library_function("setupapi.dll", "SetupDiDestroyDeviceInfoList");
-    return functions->get != NULL && functions->next != NULL && functions->detail != NULL &&
-           functions->property != NULL && functions->destroy != NULL;
+    return (functions->get != NULL && functions->next != NULL && functions->detail != NULL &&
+            functions->property != NULL && functions->destroy != NULL) != 0;
 }
 
 // Prints every registry property that the device has, the serial number and the address of a real
@@ -475,22 +490,28 @@ static void say_setup_properties(struct program *program, const struct setup_fun
     }
 }
 
-// Whether SetupDi lists an interface of the HID class that has the mark and the product.
-static bool setup_has(struct program *program, DWORD product, bool say) {
+// How many interfaces of the HID class SetupDi lists that have the mark and the product.
+static unsigned setup_count(struct program *program, DWORD product, bool say) {
     static const GUID hid = {
-        0x4d1e55b2U, 0xf16fU, 0x11cfU, {0x88U, 0xcbU, 0x00U, 0x11U, 0x11U, 0x00U, 0x00U, 0x30U}};
+        0x4d1e55b2U,
+        0xf16fU,
+        0x11cfU,
+        {0x88U, 0xcbU, 0x00U, 0x11U, 0x11U, 0x00U, 0x00U, 0x30U},
+    };
     struct setup_functions functions = {NULL, NULL, NULL, NULL, NULL};
-    if (!pp_test_check(program->run, load_setup(&functions), "setupapi.dll has its functions")) {
-        return false;
+    const bool loaded = load_setup(&functions);
+    (void)pp_test_check(program->run, loaded, "setupapi.dll has its functions");
+    if (!loaded) {
+        return 0U;
     }
     HDEVINFO set = functions.get(&hid, NULL, NULL, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
     if (set == INVALID_HANDLE_VALUE) {
-        return false;
+        return 0U;
     }
-    bool found = false;
+    unsigned found = 0U;
     SP_DEVICE_INTERFACE_DATA interface_data = {.cbSize = sizeof interface_data};
-    for (DWORD index = 0U;
-         !found && functions.next(set, NULL, &hid, index, &interface_data) != FALSE; index++) {
+    for (DWORD index = 0U; functions.next(set, NULL, &hid, index, &interface_data) != FALSE;
+         index++) {
         union {
             SP_DEVICE_INTERFACE_DETAIL_DATA_W data;
             BYTE bytes[sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W) + (PATH_CHARS * sizeof(WCHAR))];
@@ -501,8 +522,9 @@ static bool setup_has(struct program *program, DWORD product, bool say) {
             continue;
         }
         (void)_wcsupr(buffer.data.DevicePath);
-        found = is_marked(buffer.data.DevicePath, product);
-        if (found && say) {
+        const bool marked = is_marked(buffer.data.DevicePath, product);
+        found += marked ? 1U : 0U;
+        if (marked && say && found == 1U) {
             pp_test_line(program->run, "SetupDi: \"%ls\"", buffer.data.DevicePath);
             say_setup_properties(program, &functions, set, &device);
         }
@@ -518,7 +540,8 @@ static HRESULT create_device(const struct program *program, const GUID *guid,
 static bool path_has(struct program *program, const GUID *instance, bool say) {
     IDirectInputDevice8W *device = NULL;
     DIPROPGUIDANDPATH path = {
-        .diph = {.dwSize = sizeof path, .dwHeaderSize = sizeof path.diph, .dwHow = DIPH_DEVICE}};
+        .diph = {.dwSize = sizeof path, .dwHeaderSize = sizeof path.diph, .dwHow = DIPH_DEVICE},
+    };
     if (FAILED(create_device(program, instance, &device)) || device == NULL) {
         return false;
     }
@@ -527,8 +550,8 @@ static bool path_has(struct program *program, const GUID *instance, bool say) {
     }
     (void)IDirectInputDevice8_Release(device);
     if (say) {
-        const HANDLE file = CreateFileW(path.wszPath, 0U, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                                        OPEN_EXISTING, 0U, NULL);
+        HANDLE file = CreateFileW(path.wszPath, 0U, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                  OPEN_EXISTING, 0U, NULL);
         pp_test_line(program->run, "path: \"%ls\", which %s", path.wszPath,
                      file == INVALID_HANDLE_VALUE ? "does not open" : "opens");
         if (file != INVALID_HANDLE_VALUE) {
@@ -544,7 +567,8 @@ static bool path_has(struct program *program, const GUID *instance, bool say) {
 static bool ids_have(struct program *program, const GUID *instance, bool say) {
     IDirectInputDevice8W *device = NULL;
     DIPROPDWORD ids = {
-        .diph = {.dwSize = sizeof ids, .dwHeaderSize = sizeof ids.diph, .dwHow = DIPH_DEVICE}};
+        .diph = {.dwSize = sizeof ids, .dwHeaderSize = sizeof ids.diph, .dwHow = DIPH_DEVICE},
+    };
     if (FAILED(create_device(program, instance, &device)) || device == NULL) {
         return false;
     }
@@ -563,11 +587,11 @@ static bool is_of_xinput(struct program *program, enum way way, const GUID *inst
                          const GUID *product, bool say) {
     switch (way) {
     case BY_WMI:
-        return wmi_has(program, product->Data1, say);
+        return wmi_count(program, product->Data1, say) > 0U;
     case BY_SETUP:
-        return setup_has(program, product->Data1, say);
+        return setup_count(program, product->Data1, say) > 0U;
     case BY_RAW_INPUT:
-        return raw_input_has(program, product->Data1, say);
+        return raw_input_count(program, product->Data1, say) > 0U;
     case BY_PATH:
         return path_has(program, instance, say);
     case BY_IDS:
@@ -613,14 +637,25 @@ static unsigned count_pads(struct program *program) {
     return count + served;
 }
 
+// Prints how many gamepads the lists of the devices name. All slots have one product, so a list
+// that left one out would still tell a game what it asks for.
+static void say_lists(struct program *program) {
+    const unsigned by_wmi = wmi_count(program, XBOX_360_CONTROLLER, false);
+    const unsigned by_setup = setup_count(program, XBOX_360_CONTROLLER, false);
+    const unsigned by_raw_input = raw_input_count(program, XBOX_360_CONTROLLER, false);
+    pp_test_line(program->run, "the lists name gamepads: wmi %u, setup %u, raw %u", by_wmi,
+                 by_setup, by_raw_input);
+}
+
 static void say_count(struct program *program) {
+    say_lists(program);
     pp_test_line(program->run, "input: a game counts %u gamepads", count_pads(program));
 }
 
 // Prints what every way finds of a gamepad.
 static void say_identity(struct program *program, const struct pad *pad) {
     char tail[17] = "";
-    for (unsigned index = 0U; index < 8U; index++) {
+    for (size_t index = 0U; index < 8U; index++) {
         (void)snprintf(tail + (2U * index), 3U, "%02x", pad->instance.Data4[index]);
     }
     pp_test_line(program->run, "instance: %08lx-%04x-%04x-%.4s-%s", pad->instance.Data1,
@@ -645,14 +680,20 @@ static HRESULT set_format(IDirectInputDevice8W *device) {
     unsigned count = 5U;
     for (unsigned hat = 0U; hat < FORMAT_HATS; hat++) {
         objects[count] = (DIOBJECTDATAFORMAT){
-            &GUID_POV, (DWORD)(offsetof(struct pad_state, hats) + (hat * sizeof(DWORD))),
-            0x80000000U | DIDFT_POV | DIDFT_ANYINSTANCE, 0U};
+            &GUID_POV,
+            (DWORD)(offsetof(struct pad_state, hats) + (hat * sizeof(DWORD))),
+            0x80000000U | DIDFT_POV | DIDFT_ANYINSTANCE,
+            0U,
+        };
         count++;
     }
     for (unsigned button = 0U; button < FORMAT_BUTTONS; button++) {
-        objects[count] =
-            (DIOBJECTDATAFORMAT){NULL, (DWORD)(offsetof(struct pad_state, buttons) + button),
-                                 0x80000000U | DIDFT_BUTTON | DIDFT_ANYINSTANCE, 0U};
+        objects[count] = (DIOBJECTDATAFORMAT){
+            NULL,
+            (DWORD)(offsetof(struct pad_state, buttons) + button),
+            0x80000000U | DIDFT_BUTTON | DIDFT_ANYINSTANCE,
+            0U,
+        };
         count++;
     }
     const DIDATAFORMAT format = {
@@ -750,20 +791,30 @@ static BOOL CALLBACK say_object(const DIDEVICEOBJECTINSTANCEW *object, void *con
 }
 
 static DWORD get_number(IDirectInputDevice8W *device, REFGUID property, DWORD how, DWORD object) {
-    DIPROPDWORD header = {.diph = {.dwSize = sizeof header,
-                                   .dwHeaderSize = sizeof header.diph,
-                                   .dwHow = how,
-                                   .dwObj = object}};
+    DIPROPDWORD header = {
+        .diph =
+            {
+                .dwSize = sizeof header,
+                .dwHeaderSize = sizeof header.diph,
+                .dwHow = how,
+                .dwObj = object,
+            },
+    };
     const HRESULT status = IDirectInputDevice8_GetProperty(device, property, &header.diph);
     return FAILED(status) ? (DWORD)status : header.dwData;
 }
 
 static void say_properties(struct program *program, IDirectInputDevice8W *device) {
     const DWORD x_axis = DIDFT_ABSAXIS | DIDFT_MAKEINSTANCE(0);
-    DIPROPRANGE range = {.diph = {.dwSize = sizeof range,
-                                  .dwHeaderSize = sizeof range.diph,
-                                  .dwHow = DIPH_BYID,
-                                  .dwObj = x_axis}};
+    DIPROPRANGE range = {
+        .diph =
+            {
+                .dwSize = sizeof range,
+                .dwHeaderSize = sizeof range.diph,
+                .dwHow = DIPH_BYID,
+                .dwObj = x_axis,
+            },
+    };
     check_code(program, IDirectInputDevice8_GetProperty(device, DIPROP_RANGE, &range.diph), DI_OK,
                "an axis has a range");
     pp_test_line(program->run,
@@ -778,10 +829,15 @@ static void say_properties(struct program *program, IDirectInputDevice8W *device
                  get_number(device, DIPROP_JOYSTICKID, DIPH_DEVICE, 0U),
                  get_number(device, DIPROP_FFGAIN, DIPH_DEVICE, 0U));
     DIPROPSTRING name = {
-        .diph = {.dwSize = sizeof name, .dwHeaderSize = sizeof name.diph, .dwHow = DIPH_DEVICE}};
+        .diph = {.dwSize = sizeof name, .dwHeaderSize = sizeof name.diph, .dwHow = DIPH_DEVICE},
+    };
     check_code(program, IDirectInputDevice8_GetProperty(device, DIPROP_PRODUCTNAME, &name.diph),
                DI_OK, "a device has a name");
-    pp_test_line(program->run, "name: \"%ls\"", name.wsz);
+    DIPROPSTRING instance = {.diph = name.diph};
+    check_code(program,
+               IDirectInputDevice8_GetProperty(device, DIPROP_INSTANCENAME, &instance.diph), DI_OK,
+               "a device has an instance name");
+    pp_test_line(program->run, "name: \"%ls\", instance name: \"%ls\"", name.wsz, instance.wsz);
 }
 
 static BOOL CALLBACK count_effect(const DIEFFECTINFOW *effect, void *context) {
@@ -864,9 +920,12 @@ static BOOL CALLBACK wait_for_meddler(const DIDEVICEINSTANCEW *instance, void *c
 }
 
 static void check_callback(struct program *program) {
-    struct meddler meddler = {program, CreateEventW(NULL, TRUE, FALSE, NULL),
-                              CreateEventW(NULL, TRUE, FALSE, NULL)};
-    const HANDLE thread = CreateThread(NULL, 0U, meddle, &meddler, 0U, NULL);
+    struct meddler meddler = {
+        program,
+        CreateEventW(NULL, TRUE, FALSE, NULL),
+        CreateEventW(NULL, TRUE, FALSE, NULL),
+    };
+    HANDLE thread = CreateThread(NULL, 0U, meddle, &meddler, 0U, NULL);
     (void)IDirectInput8_EnumDevices(program->direct_input, DI8DEVCLASS_GAMECTRL, wait_for_meddler,
                                     &meddler, DIEDFL_ATTACHEDONLY);
     (void)pp_test_check(program->run, WaitForSingleObject(meddler.done, 0U) == WAIT_OBJECT_0,
@@ -925,7 +984,7 @@ static void describe(struct program *program, const struct pad *pad) {
         if (other != NULL) {
             struct pad_state state;
             check_code(program, IDirectInputDevice8_GetDeviceState(other, sizeof state, &state),
-                       DIERR_NOTACQUIRED, "the state of a device that is not acquired");
+                       NOT_ACQUIRED, "the state of a device that is not acquired");
             check_code(program, IDirectInputDevice8_Acquire(other), DIERR_INVALIDPARAM,
                        "a device without a data format is not acquired");
             (void)IDirectInputDevice8_Release(other);
@@ -1066,9 +1125,9 @@ static void check_loss(struct program *program, const struct pad *pad) {
     struct pad_state state;
     DIDEVICEOBJECTDATA event;
     DWORD count = 1U;
-    check_code(program, IDirectInputDevice8_Poll(device), DIERR_INPUTLOST, "Poll after a loss");
+    check_code(program, IDirectInputDevice8_Poll(device), INPUT_LOST, "Poll after a loss");
     check_code(program, IDirectInputDevice8_GetDeviceState(device, sizeof state, &state),
-               DIERR_INPUTLOST, "GetDeviceState after a loss");
+               INPUT_LOST, "GetDeviceState after a loss");
     check_code(program, IDirectInputDevice8_Acquire(device), DIERR_UNPLUGGED,
                "Acquire while the gamepad is gone");
     check_code(program, IDirectInput8_GetDeviceStatus(program->direct_input, &pad->instance),
@@ -1083,8 +1142,7 @@ static void check_loss(struct program *program, const struct pad *pad) {
         status = IDirectInputDevice8_GetDeviceData(buffered, sizeof event, &event, &count, 0U);
     }
     // Before version 8 this call says nothing of a loss, and the state above does.
-    check_code(program, status, program->old ? DI_OK : DIERR_INPUTLOST,
-               "GetDeviceData after a loss");
+    check_code(program, status, program->old ? DI_OK : INPUT_LOST, "GetDeviceData after a loss");
 }
 
 static void lose_pad(struct program *program, unsigned number) {
@@ -1130,7 +1188,7 @@ static void poll_pad(struct program *program, unsigned number) {
     struct pad_state scaled;
     const HRESULT status =
         IDirectInputDevice8_GetDeviceState(pad->devices[STATE_DEVICE], sizeof state, &state);
-    if (status == DIERR_INPUTLOST) {
+    if (status == INPUT_LOST) {
         lose_pad(program, number);
         return;
     }
@@ -1206,7 +1264,7 @@ static bool is_done(void) {
     return GetFileAttributesW(L"C:\\paneport-tests\\input-done") != INVALID_FILE_ATTRIBUTES;
 }
 
-static bool is_over(ULONGLONG end) { return is_done() || GetTickCount64() >= end; }
+static bool is_over(ULONGLONG end) { return (is_done() || GetTickCount64() >= end) != 0; }
 
 static void run_joysticks(struct pp_test_run *run, ULONGLONG end) {
     struct joystick_functions functions = {NULL, NULL};
@@ -1216,7 +1274,7 @@ static void run_joysticks(struct pp_test_run *run, ULONGLONG end) {
         (void)pp_test_check(run, false, "winmm.dll has the joystick functions");
         return;
     }
-    struct joystick joysticks[PADS] = {0};
+    struct joystick joysticks[PADS] = {{.known = false}};
     pp_test_line(run, "input: ready");
     while (!is_over(end)) {
         for (UINT id = 0U; id < PADS; id++) {
@@ -1302,7 +1360,7 @@ static void run_program(struct program *program, const struct options *options, 
             return;
         }
         pp_test_line(program->run, "by wmi before DirectInput XInput serves it: %s",
-                     yes(wmi_has(program, XBOX_360_CONTROLLER, false)));
+                     yes(wmi_count(program, XBOX_360_CONTROLLER, false) > 0U));
     }
     const HRESULT status = create_direct_input(
         program->old, program->old ? 0x0700U : DIRECTINPUT_VERSION,
@@ -1318,10 +1376,7 @@ static void run_program(struct program *program, const struct options *options, 
         pp_test_line(program->run, "input: ready");
     }
     run_pads(program, end);
-    pp_test_line(program->run, "at the end the lists have a gamepad: wmi %s, setup %s, raw %s",
-                 yes(wmi_has(program, XBOX_360_CONTROLLER, false)),
-                 yes(setup_has(program, XBOX_360_CONTROLLER, false)),
-                 yes(raw_input_has(program, XBOX_360_CONTROLLER, false)));
+    say_lists(program);
     pp_test_line(program->run, "at the end a game counts %u gamepads by %s", count_pads(program),
                  s_way_names[program->way]);
     release_all(program);
@@ -1337,7 +1392,7 @@ int main(int argc, char **argv) {
     if (options.joy) {
         run_joysticks(&run, end);
     } else {
-        static struct program program;
+        struct program program = {0};
         program.run = &run;
         program.old = options.old;
         program.way = options.way;

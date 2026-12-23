@@ -305,7 +305,12 @@ static void expect_case(const char *name, pp_case_input_t input) {
             no_raw = true;
         }
     }
-    PP_CHECK(seconds > (unsigned long)PP_INPUT_SEQUENCE_SECONDS + PP_INPUT_STEP_SECONDS);
+    const bool direct = (input == PP_CASE_INPUT_DIRECT || input == PP_CASE_INPUT_ONE_PAD ||
+                         input == PP_CASE_INPUT_JOYSTICKS) != 0;
+    const unsigned limit = direct ? PP_INPUT_DIRECT_SEQUENCE_SECONDS + PP_INPUT_DIRECT_STEP_SECONDS
+                                  : PP_INPUT_SEQUENCE_SECONDS + PP_INPUT_STEP_SECONDS;
+    PP_CHECK(seconds > limit);
+    PP_CHECK(test.timeout_seconds > seconds);
     // The whole script has the loss, for which the program must stop reading.
     PP_CHECK(stalls == (input == PP_CASE_INPUT_SEQUENCE));
     // The text's lines name no raw input.

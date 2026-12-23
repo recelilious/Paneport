@@ -204,6 +204,7 @@ The gate passes when the steps in the table meet their expected results. The oth
 
 **Session log.**
 
+- **2026-12-23 (UTC), branch `ci/joined-2026-12-23`: the order of the graphics APIs, and two wishes in the backlog.** Plan edits only. recelilious set the order Vulkan, Direct3D 9, OpenGL, Direct3D 12, to begin when Direct3D 11 is finished, and asked for an input check page and a check program inside Windows. The plan holds them in its row of D11, its table of contract changes and its section 10.
 - **2026-12-23 (UTC), branch `docs/l6-first-game-steps`: D6's title for L6, and the acceptance steps for it.** recelilious chose Gunbrella on this day; the plan's row of D6 and the table above record it. Only documents changed, and the criteria of the gate are the same.
   - **Plan edit.** The steps are split into two sittings, and heat has rules of its own. The numbers 1 to 20 stay, because other documents name them, and step 21, a second start of the game, is new. Step 14, the controller turned off, moves out of the measurement into the session of step 21.
   - **Corrected.** Steps 4 and 18 lacked the arguments of their commands. Step 5 did not say which of two programs to choose. Step 12 read as if the JIT setup started the game, while "Play" has to be tapped again. Step 20 put two programs into one launch, which runs one. "Quit game" ends the program at once, so step 16 ends the game through its own menu, and step 21 tries the button.

@@ -22,6 +22,10 @@
 # list lacks is printed in the form of the list, and so are its rows that no library needs any
 # more, which do not fail the check.
 #
+# The check also prints what the libraries import weakly, and fails on none of it. By the SDK, the
+# oldest iOS of the build may lack these functions and classes. One that it lacks is null there, so
+# the code must look before it uses it (docs/design/runtime-ios.md section 2).
+#
 # --new-list prints the list of the variables as these libraries need it: the rows that still hold,
 # in their order and with their classes, and a row with a ? for the class of each new variable. A
 # list with a ? fails the check, because the class is a decision that appendix A records first.
@@ -187,6 +191,13 @@ judge() {
             return row
         }
 
+        # A name that a library imports weakly, from a line of nm -m.
+        function weak_import(library, text) {
+            sub(/^.*\(undefined\) weak external _?/, "", text)
+            sub(/ .*$/, "", text)
+            return sprintf("%-16s %s", library, text)
+        }
+
         # Prints the rows of one kind below what is to say about them.
         function show(count, rows, text,    i) {
             if (count + 0 == 0) return
@@ -298,6 +309,7 @@ judge() {
         part == "symbols" {
             if ($0 ~ / non-external /) locals[library]++
             if (library != "wineserver.so" && $0 ~ /\(__DATA[A-Z_]*,__(data|bss|common)\) /) note(library, $NF)
+            if ($0 ~ /\(undefined\) weak external /) weak_row[++weak] = weak_import(library, $0)
             next
         }
 
@@ -367,6 +379,8 @@ judge() {
             show(fewer, fewer_row, "rows of " symbols_list " that count more variables than there are: " fewer \
                 ". They need this count:")
             show(unused_calls, unused_call, "rows of " calls_list " that no library needs any more: " unused_calls)
+            show(weak, weak_row, "weak imports: " weak ". The oldest iOS of the build may lack them, so the code " \
+                "must look for each before it uses it:")
             if (absent_libraries != "") printf "check-unix-state: not given, so not checked:%s\n", absent_libraries
 
             if (missing || more || undecided || refusals || stripped) exit 1
@@ -440,7 +454,7 @@ expect_failure() {
 
 # The second part has an nm of its own, which prints the files that this function writes, so that
 # names can be planted that only another compiler or a large library brings. A symbol is given as
-# its section and its name, and an import as u and its name.
+# its section and its name, an import as u and its name, and a weak import as w and its name.
 describe() {
     local library=$1 symbol
     shift
@@ -450,6 +464,7 @@ describe() {
         for symbol in "$@"; do
             case "$symbol" in
                 u:*) printf '                 (undefined) external %s (from libSystem)\n' "${symbol#u:}" ;;
+                w:*) printf '                 (undefined) weak external %s (from libSystem)\n' "${symbol#w:}" ;;
                 *,*:*) printf '0000000000008000 (%s) %s\n' "${symbol%%:*}" "${symbol#*:}" ;;
                 *) printf '0000000000008000 (__DATA,__%s) non-external %s\n' "${symbol%%:*}" "${symbol#*:}" ;;
             esac
@@ -457,7 +472,7 @@ describe() {
     } > "$library-m"
     for symbol in "$@"; do
         case "$symbol" in
-            u:*) printf '%s\n' "${symbol#u:}" ;;
+            u:* | w:*) printf '%s\n' "${symbol#?:}" ;;
         esac
     done > "$library-u"
 }
@@ -597,14 +612,15 @@ EOF
     describe "$folder/described/ntdll.so" data:___wine_dbch_a data:___wine_dbch_b bss:_flag.b bss:_function.b \
         bss:_function.flag.b bss:_function.warn bss:_function.warn.344 bss:_function.warn.347 bss:_split.0 \
         bss:_split.1 bss:_split.2 const:_constant thread_bss:_of_a_thread '__TEXT,__cstring:non-external _text' \
-        u:_chdir u:_exit u:_puts
+        u:_chdir u:_exit u:_puts w:_newer
     describe "$folder/described/winemetal.so" data:__MergedGlobals 'data:__OBJC_PROTOCOL_$_CAMetalDrawable' \
         bss:_draw:with:.once bss:_split common:_split.0 common:_split.1 objc_data:_a_class \
         bss:__ZN4llvm3optE bss:__ZGVZN4llvm3runEvE4once bss:__ZZNK4llvm3Set3getEvE4once.12 data:__ZL6option \
         data:__ZN12_GLOBAL__N_16optionE bss:__ZNSt3__14coutE data:__ZTVN4llvm3SetE
     describe "$folder/described/wineserver.so" data:_state u:_exit
     expect_pass "$folder/described" "check-unix-state: 3 libraries checked. The lists hold all of their variables, \
-in 14 rows (14 shared, 0 needs-change, 0 per-process), and all of their calls, in 3 rows"
+in 14 rows (14 shared, 0 needs-change, 0 per-process), and all of their calls, in 3 rows" \
+        "$(printf '%-16s %s' ntdll.so newer)"
 
     # Names that the compiler changed, which must be counted and named as the source has them.
     plant numbered ntdll.so bss:_function.warn.350

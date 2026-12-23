@@ -11,11 +11,20 @@
 // session never reaches the fork. A second argument changes that: with "lock" the program is one
 // whose system call leaves a lock held, which the fake then reports as the fork does, and with
 // "unchecked" the fork ignored the variable and says nothing. A program that the session refuses
-// prints no line, but with "line" as its second argument. The fake checks that the parent put the
-// program into the prefix, under the name that it is started by and no other, and, for a case with
-// a second process, what the parent prepares for one: its program beside the case's, and the folder
-// that holds its expected output. The fake writes its result as the real child does (run_result.h),
-// with no refused call, and exits with 0, or with 1 when the result names a failure.
+// prints no line, but with "line" as its second argument.
+//
+// Three more second arguments stand for a start that the system spoiled by taking the base of a
+// program without relocations (run_result.h, base_taken), and the fake counts the starts of such a
+// case in its log folder, in PP_FAKE_STARTS_FILE: with "base_taken_once" the first start reports
+// it, with the exit code of the first argument and no line, and every later one runs as the program
+// does, with exit code 0; with "base_taken_always" every start reports it; and with "no_line" the
+// start ends as they do but reports nothing of the base, as another fault would.
+//
+// The fake checks that the parent put the program into the prefix, under the name that it is
+// started by and no other, and, for a case with a second process, what the parent prepares for
+// one: its program beside the case's, and the folder that holds its expected output. The fake
+// writes its result as the real child does (run_result.h), with no refused call, and exits with 0,
+// or with 1 when the result names a failure.
 
 #include <errno.h>
 #include <limits.h>
@@ -36,6 +45,10 @@
 // The line of the lock check, which test_single_parent expects as the reason of the failure.
 #define PP_FAKE_LOCK_LINE                                                                          \
     "lock check: thread 0024 holds 1 locks too many at the end of NtClose (000f)\n"
+
+// The file in the case's log folder to which the fake adds a byte at each start of a case that
+// counts them, which test_single_parent reads too.
+#define PP_FAKE_STARTS_FILE "fake-starts"
 
 extern char **environ;
 
@@ -94,20 +107,71 @@ static void check_locks(const pp_case_t *test, pp_run_result_t *result) {
     }
 }
 
-// Does what the real child does for a program, as far as the parent can see it.
-static void run_program(const pp_case_t *test, pp_run_result_t *result) {
-    if (test->launch_refused == PP_CASE_REFUSED_NONE || has_second_argument(test, "line")) {
-        write_text(STDOUT_FILENO, PP_FAKE_CHILD_LINE, result);
+// Whether the case's second argument is one of those that count the starts.
+static bool counts_starts(const pp_case_t *test) {
+    if (has_second_argument(test, "base_taken_once") || has_second_argument(test, "no_line")) {
+        return true;
     }
+    return has_second_argument(test, "base_taken_always");
+}
+
+// Adds a byte to the file of the starts and returns how many it then holds, or 0 when it cannot.
+static long count_start(const pp_single_child_t *paths, pp_run_result_t *result) {
+    char path[PATH_MAX];
+    const int length = snprintf(path, sizeof path, "%s/%s", paths->logs, PP_FAKE_STARTS_FILE);
+    FILE *file = NULL;
+    if (length > 0 && (size_t)length < sizeof path) {
+        file = fopen(path, "ab");
+    }
+    long starts = 0;
+    if (file != NULL) {
+        if (fputc('x', file) != EOF && fflush(file) == 0) {
+            starts = ftell(file);
+        }
+        if (fclose(file) != 0) {
+            starts = 0;
+        }
+    }
+    if (starts <= 0) {
+        pp_run_result_add_failure(result, "the fake child cannot count its starts");
+        return 0;
+    }
+    return starts;
+}
+
+// Does what the real child does for a program, as far as the parent can see it.
+static void run_program(const pp_single_child_t *paths, const pp_case_t *test,
+                        pp_run_result_t *result) {
     if ((test->argument_count != 1U && !has_second_argument(test, "lock") &&
-         !has_second_argument(test, "unchecked") && !has_second_argument(test, "line")) ||
+         !has_second_argument(test, "unchecked") && !has_second_argument(test, "line") &&
+         !counts_starts(test)) ||
         !read_exit_code(test->arguments[0], &result->exit_code)) {
         pp_run_result_add_failure(result,
                                   "the fake child needs the exit code as its argument, alone or "
-                                  "with \"lock\", \"unchecked\" or \"line\"");
+                                  "with \"lock\", \"unchecked\", \"line\", \"base_taken_once\", "
+                                  "\"base_taken_always\" or \"no_line\"");
         return;
     }
     result->has_exit_code = true;
+    bool prints = true;
+    if (test->launch_refused != PP_CASE_REFUSED_NONE) {
+        prints = has_second_argument(test, "line");
+    }
+    if (counts_starts(test)) {
+        const long starts = count_start(paths, result);
+        prints = false;
+        if (starts > 1) {
+            prints = has_second_argument(test, "base_taken_once");
+        }
+        if (prints) {
+            result->exit_code = 0U;
+        } else if (!has_second_argument(test, "no_line")) {
+            result->base_taken = true;
+        }
+    }
+    if (prints) {
+        write_text(STDOUT_FILENO, PP_FAKE_CHILD_LINE, result);
+    }
 }
 
 // Whether the folder has a file of the name.
@@ -175,7 +239,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         check_locks(&test, &result);
         if (test.kind == PP_CASE_PROGRAM) {
             check_program(paths, &test, &result);
-            run_program(&test, &result);
+            run_program(paths, &test, &result);
         }
         check_second_process(paths, &test, &result);
         pp_case_free(&test);

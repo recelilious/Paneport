@@ -9,6 +9,8 @@
 // the Wine fork, and fails a run in which the check found something or in which the fork did not
 // say that it checks, neither of which a correct build of the fork shows. For a case with a second
 // process it copies that one's program too and tells the child where the expected outputs are.
+// It starts a run again, once per case, when the runtime refused the program because the system had
+// taken its base, which the fake reports too.
 
 #include <fcntl.h>
 #include <limits.h>
@@ -87,10 +89,9 @@ static void make_folders(folders_t *folders) {
     make_folder(folders->cases);
 }
 
-// Runs the harness in mode on a case named name, whose file holds text, and checks that the harness
-// exits with status and prints line, of which it compares the first compared bytes.
-static void check_case(const folders_t *folders, const char *mode, const char *name,
-                       const char *text, int status, const char *line, size_t compared) {
+// Runs the harness in mode on a case named name, whose file holds text, into run.
+static void run_harness(const folders_t *folders, const char *mode, const char *name,
+                        const char *text, pp_child_result_t *run) {
     char file_name[128];
     (void)snprintf(file_name, sizeof file_name, "%s.json", name);
     char case_file[PATH_MAX];
@@ -116,8 +117,15 @@ static void check_case(const folders_t *folders, const char *mode, const char *n
         (char *)folders->logs,
         NULL,
     };
+    PP_CHECK(pp_child_run(arguments, environ, NULL, 60U, 65536U, run));
+}
+
+// Runs the harness in mode on a case named name, whose file holds text, and checks that the harness
+// exits with status and prints line, of which it compares the first compared bytes.
+static void check_case(const folders_t *folders, const char *mode, const char *name,
+                       const char *text, int status, const char *line, size_t compared) {
     pp_child_result_t run;
-    PP_CHECK(pp_child_run(arguments, environ, NULL, 60U, 65536U, &run));
+    run_harness(folders, mode, name, text, &run);
     const char *output = run.output == NULL ? "" : run.output;
     if (strncmp(output, line, compared) != 0 || !run.exited || run.exit_code != status) {
         (void)fprintf(stderr,
@@ -287,12 +295,114 @@ static void other_name_and_refused_launch(void) {
     PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
 }
 
+// Reads the whole text file at path, shorter than size bytes, into text.
+static void read_text(const char *path, char *text, size_t size) {
+    const int file = open(path, O_RDONLY | O_CLOEXEC);
+    PP_CHECK(file >= 0);
+    const ssize_t length = read(file, text, size - 1U);
+    PP_CHECK(length > 0 && (size_t)length < size - 1U);
+    text[length] = '\0';
+    PP_CHECK_EQUAL(close(file), 0);
+}
+
+// What is wrong with a refused start: no line, and the exit code of the refusal.
+#define PP_REFUSED_REASONS                                                                         \
+    "the output ends after 0 lines, but line 1 should be = fake: the program's only line; "        \
+    "exited with 3221225496, not 0 (Windows exit code 0xc0000018)\n"
+
+// The line that a restart prints, up to the number of the runs.
+#define PP_RESTART_HEAD "    restart: run 1 of "
+
+// Runs the harness in mode on a case of the fake program with these arguments and members, and
+// checks its exit status, that it starts the case starts times, that it prints a restart line when
+// restart is set and no more than one, and that the line after it starts with line.
+static void check_restart(const folders_t *folders, const char *mode, const char *name,
+                          const char *arguments_text, const char *members, int status,
+                          unsigned starts, bool restart, const char *line) {
+    char text[512];
+    const int length = snprintf(text, sizeof text,
+                                "{\"program\": \"fake.exe\", \"arguments\": [%s], "
+                                "\"timeout_seconds\": 60, %s}\n",
+                                arguments_text, members);
+    PP_CHECK(length > 0 && (size_t)length < sizeof text);
+    pp_child_result_t run;
+    run_harness(folders, mode, name, text, &run);
+    const char *output = run.output == NULL ? "" : run.output;
+    const char *verdict = output;
+    bool noted = strncmp(output, PP_RESTART_HEAD, sizeof PP_RESTART_HEAD - 1U) == 0;
+    if (noted) {
+        const char *end = strchr(output, '\n');
+        PP_CHECK(end != NULL);
+        verdict = end + 1;
+    }
+    char starts_path[PATH_MAX];
+    const int path_length =
+        snprintf(starts_path, sizeof starts_path, "%s/%s/fake-starts", folders->logs, name);
+    PP_CHECK(path_length > 0 && (size_t)path_length < sizeof starts_path);
+    struct stat found;
+    PP_CHECK_EQUAL(stat(starts_path, &found), 0);
+    // The restart file of the case holds the printed line without its spaces, and only then.
+    char note_path[PATH_MAX];
+    const int note_length =
+        snprintf(note_path, sizeof note_path, "%s/%s/restart.txt", folders->logs, name);
+    PP_CHECK(note_length > 0 && (size_t)note_length < sizeof note_path);
+    if (noted) {
+        char note[8192];
+        read_text(note_path, note, sizeof note);
+        PP_CHECK_EQUAL(strncmp(output + 4, note, strlen(note)), 0);
+        PP_CHECK_EQUAL(strlen(note), (size_t)(verdict - output) - 4U);
+    } else {
+        PP_CHECK(access(note_path, F_OK) != 0);
+    }
+    if (noted != restart || strncmp(verdict, line, strlen(line)) != 0 ||
+        strstr(verdict, "    restart: ") != NULL || !run.exited || run.exit_code != status ||
+        found.st_size != (off_t)starts) {
+        (void)fprintf(stderr, "%s: the harness printed \"%s\", exited with %d and started %lld\n",
+                      name, output, run.exit_code, (long long)found.st_size);
+        PP_CHECK(false);
+    }
+    pp_child_result_free(&run);
+}
+
+// A start that the system spoiled by taking the program's base is repeated, once per case: a case
+// whose next start runs passes, one that is refused again fails, and another fault with the same
+// exit code is not repeated, nor is a case that takes the base itself. The repeated start is no run
+// of the case.
+static void taken_base_starts_again(void) {
+    folders_t folders;
+    make_folders(&folders);
+    static const char runs_once[] = "\"exit_code\": 0, \"expected\": \"fake.txt\"";
+    static const char taken_once[] = "\"3221225496\", \"base_taken_once\"";
+    static const char always[] = "\"3221225496\", \"base_taken_always\"";
+    check_restart(&folders, "single", "once", taken_once, runs_once, 0, 2U, true, "PASS once (");
+    check_restart(&folders, "pool", "once_in_pool_mode", taken_once, runs_once, 0, 2U, true,
+                  "PASS once_in_pool_mode (");
+    check_restart(&folders, "single", "twice", always, runs_once, 1, 2U, true,
+                  "FAIL twice: " PP_REFUSED_REASONS);
+    check_restart(&folders, "pool", "twice_in_pool_mode", always, runs_once, 1, 2U, true,
+                  "FAIL twice_in_pool_mode: " PP_REFUSED_REASONS);
+    check_restart(&folders, "single", "other_fault", "\"3221225496\", \"no_line\"", runs_once, 1,
+                  1U, false, "FAIL other_fault: ");
+    check_restart(&folders, "pool", "other_fault_in_pool_mode", "\"3221225496\", \"no_line\"",
+                  runs_once, 1, 1U, false, "FAIL other_fault_in_pool_mode: ");
+    check_restart(&folders, "single", "takes_the_base", "\"0\", \"base_taken_always\"",
+                  "\"taken_addresses\": \"image_base\"", 1, 1U, false,
+                  "FAIL takes_the_base: exited with 0, not 3221225496");
+    // Three runs after the refused start, which the starts and the case's line both show.
+    check_restart(&folders, "single", "three_runs", taken_once,
+                  "\"exit_code\": 0, \"expected\": \"fake.txt\", \"runs\": 3", 0, 4U, true,
+                  "PASS three_runs (");
+    char error[512] = "";
+    PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"whole_exit_code_judged", whole_exit_code_judged},
         {"lock_check_judged", lock_check_judged},
         {"second_process_prepared", second_process_prepared},
         {"other_name_and_refused_launch", other_name_and_refused_launch},
+        {"taken_base_starts_again", taken_base_starts_again},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

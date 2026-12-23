@@ -38,6 +38,10 @@
 # Before the walk it launches the app with planted pages, each of which must fail in its own way
 # and be named, so that a walk that can no longer fail is found. Bash 3.2 (C-0010 section 1).
 #
+# Before it makes the simulated iPhone it prints what holds the machine's memory. On GitHub's runner,
+# and nowhere else, it also ends the build servers that the job left and turns Spotlight's indexing off
+# (see "The memory before the simulator" in the code).
+#
 # THE SUPERVISOR AND THE ATTEMPTS. The script that is started only supervises: it runs the walk as a
 # child process, an attempt, and when the first attempt ends with status 75 it ends what is left of the
 # simulator (the simulated iPhone's host processes and the simulator service, 100 s at most) and runs
@@ -55,7 +59,8 @@
 # 5 s, that the budget outcome is reached and reported (over_budget runs in a subshell whose fail only
 # prints and exits 42, so the real fail and clean_up do not run), and that never_started and
 # simctl_only answer fixed samples right. A check that breaks fails the walk with a line that names it.
-# find_lines has no check: it needs the simulator.
+# find_lines has no check: it needs the simulator. The part that frees memory has a check of its own, of
+# about 6 s, before it runs (free_memory_check).
 #
 # Nothing in the script may block without a bound. Every call of simctl, and the calls of xcrun
 # (the SDK version), plutil and codesign, runs through bounded(), which ends it with TERM and then
@@ -103,9 +108,10 @@
 # WHAT ELSE STARTS A PROCESS, and why it is not bounded. The calls that ask the simulator or list the
 # machine's processes can hang, and each has a bound: simctl, pgrep, ps, sample, top and the other
 # calls of the capture. The rest read or write regular files only (grep, sed, tail, head, cat, awk,
-# cut, wc, stat, find in the crash reports' folder, jq on a file, touch, rm, basename), so they cannot
-# wait on a stuck process; they can only start late on a starved runner, which no bound of the script
-# can help and the watchdog below covers. id, hostname, mktemp, mkfifo and date run once, at the start.
+# cut, wc, stat, find in the crash reports' folder, find, du and sort on the app, jq on a file, touch,
+# rm, basename), so they cannot wait on a stuck process; they can only start late on a starved runner,
+# which no bound of the script can help and the watchdog below covers. id, hostname, mktemp, mkfifo and
+# date run once, at the start.
 #
 # A launch that never started the app is ended early. Each launch looks once, 90 s after it was made
 # (start_check; the look for the container before the launch does not count), whether the walk wrote a
@@ -131,9 +137,10 @@
 # the recovery and the second attempt. Whether it
 # fits in the budget cannot be promised: the time before the first planted launch varies (boot about
 # 84 s, install 72 to 160 s, and the script's own checks, so about 160 to 250 s are spent when the first
-# launch starts), and a recovery early in the run may leave too little for the rest of the walk. That
-# is accepted: when the recovery is refused or fails, the run ends at once with the verdict that the
-# simulator stopped answering and why (no further launch is made on a simulator that is wedged).
+# launch starts, and since 2026-12-23 some 12 s more for the memory and its check), and a recovery early
+# in the run may leave too little for the rest of the walk. That is accepted: when the recovery is
+# refused or fails, the run ends at once with the verdict that the simulator stopped answering and why
+# (no further launch is made on a simulator that is wedged).
 #
 # TYPICAL FIGURES (seconds), from the code. From the start of the first planted launch to the test in
 # launch() that decides on the recovery, for a simulator that answers nothing, the path is: the look for
@@ -1062,6 +1069,187 @@ scrub() {
         -e 's/[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}/<uuid>/g'
 }
 
+# --- The memory before the simulator ------------------------------------------------------------
+
+# The steps of the ios job before the walk build for more than 20 minutes and leave build servers
+# behind, and the simulator then starts on a runner of three cores and 7 GB. So once per run, before the
+# simulated iPhone is made, the script prints what holds the memory, ends what the job no longer needs
+# and prints it again. Nothing in it can fail the walk: its callers ignore its status, and no call in
+# it ends the script.
+#
+# Only on GitHub's runner (GITHUB_ACTIONS is true), whose machine is thrown away after the job, it
+# ends and changes something. On any other Mac it prints the figures once and leaves the rest alone.
+# - dotnet build-server shutdown, which ends the servers that the .NET SDK started. Then kill -9 to those
+#   of this user that are left: the compiler server and the nodes of MSBuild, which wait for the next
+#   build for 10 and 15 minutes (leftover_servers). The logs of 2026-12-23 name only the compiler server as
+#   left at the end of a job (158201705385), never a node, and not how much memory it held.
+# - mdutil -a -i off, which turns the indexing of Spotlight off for every volume (mdutil(1)); mds_stores
+#   took 11 % of a core during the walk of that job. It needs root, and the runners' sudo asks for no
+#   password. A process of root can refuse this user's signals, and bounded would take a kill -0 that is
+#   refused for the end of the process and then wait for it without a bound. So the process that is
+#   bounded is a shell of this user, and a sudo that hangs is left behind.
+# - No purge: it empties the cache of files, which the system gives up by itself when memory is short,
+#   and does not touch the memory that processes allocated (purge(8)); the boot would read it all again.
+#
+# The whole has memory_seconds of the clock, and a call gets the smaller of its bound and what is left
+# of that. The last call can take 9 s more to end, so it is 69 s at worst, all of it in the budget of
+# the attempt. With tools that answer at once it takes about 6 s, and its self-check as much. The second
+# attempt repeats neither.
+memory_seconds=60
+memory_end=0
+leftover_servers='^[^ ]*/(dotnet [^ ]*/)?VBCSCompiler(\.dll)?( |$)|^[^ ]*/(dotnet [^ ]*/MSBuild\.dll|MSBuild) .*/nodemode:[0-9]'
+
+# bounded for this section: memory_call <what> <seconds> <command> [<argument>...]. The output goes to
+# memory.txt. A call that cannot start, fails or is ended is said and returns its status. A call that
+# could not be ended must not mark a launch as wedged later, so unended is kept as it was.
+memory_call() {
+    local what=$1
+    local seconds=$2
+    local left=$((memory_end - SECONDS))
+    local status=0
+    local was_unended=$unended
+    shift 2
+    : > "$work/memory.txt"
+    if [ "$left" -le 0 ]; then
+        say "skipped $what: the $memory_seconds s for the memory are spent."
+        return 124
+    fi
+    [ "$left" -ge "$seconds" ] || seconds=$left
+    kill_grace=2 bounded "$what" "$seconds" "$work/memory.txt" = "$@" || status=$?
+    unended=$was_unended
+    if [ "$status" -ne 0 ]; then
+        say "$what gave status $status; the walk goes on without it."
+        tail -n 3 "$work/memory.txt" | scrub || true
+    fi
+    return "$status"
+}
+
+# The load, the used, wired, compressed and free memory, and the ten processes with the most memory.
+# One sample is enough: only the CPU of a first sample is wrong (top(1)).
+memory_figures() {
+    say "the memory $1:"
+    memory_call "top" 10 top -l 1 -n 10 -o mem -stats pid,command,mem,state || return 0
+    grep -E '^(Load Avg|PhysMem|VM|PID)|^[0-9]+ ' "$work/memory.txt" | head -n 14 | scrub || true
+}
+
+# kill -9 to the build servers of this user that the shutdown left. Status 1 of pgrep: there are none.
+end_leftover_servers() {
+    local status=0
+    ended=0
+    memory_call "pgrep the build servers" 5 pgrep -U "$UID" -f "$leftover_servers" > "$work/memory-said.txt" || status=$?
+    case "$status" in
+        0) kill_listed "$work/memory.txt" ;;
+        1) ;;
+        *) cat "$work/memory-said.txt" || true; return 0 ;;
+    esac
+    say "ended $ended build servers that were left with kill -9."
+}
+
+free_memory() {
+    local was_phase=$phase
+    phase="freeing memory before the simulator"
+    memory_end=$((SECONDS + memory_seconds))
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        memory_figures "before the build servers end"
+        memory_call "dotnet build-server shutdown" 20 dotnet build-server shutdown || true
+        end_leftover_servers
+        # The shell's exit after sudo keeps the shell from becoming sudo itself.
+        if memory_call "mdutil" 10 "$BASH" -c 'sudo -n mdutil -a -i off; exit $?'; then
+            say "mdutil turned the indexing of Spotlight off:"
+            head -n 6 "$work/memory.txt" | scrub || true
+        fi
+        memory_figures "after that, before the simulator"
+    else
+        memory_figures "before the simulator"
+    fi
+    phase=$was_phase
+}
+
+# The section tried with stand-ins, which are functions of a subshell and take the place of the tools:
+# a tool that is missing, one that hangs, no time left, no server to end, one to end, and a Mac that is
+# no runner, on which nothing may be ended or changed. It ends no process but its own.
+free_memory_check() {
+    local begun=$SECONDS
+    local out
+    local sample
+    local want
+    local sleeper
+    out=$(
+        memory_end=$((SECONDS + 30))
+        PATH=$work/no-tools
+        memory_call "the missing tool" 5 paneport-no-such-tool 2> /dev/null
+        echo "status $?"
+    ) || true
+    [[ $out == *"the missing tool gave status 127"*"status 127" ]] ||
+        fail "Self-check memory_call (a missing tool) broke: '$out'."
+    out=$(
+        unended=
+        memory_end=$((SECONDS + 30))
+        stand_in() { exec sleep 30; }
+        stop_process() { kill -KILL "$1"; return 1; }
+        memory_call "the hanging tool" 1 stand_in
+        echo "status $? unended=[$unended]"
+        memory_end=$SECONDS
+        memory_call "the late tool" 60 stand_in
+        echo "status $?"
+    ) || true
+    [[ $out == *"the hanging tool could not be ended"*"status 124 unended=[]"*"skipped the late tool"*"status 124" ]] ||
+        fail "Self-check memory_call (a tool that hangs, and no time left) broke: '$out'."
+    out=$(
+        memory_end=$((SECONDS + 30))
+        pgrep() { return 1; }
+        end_leftover_servers
+    ) || true
+    [[ $out == "walk-pages: ended 0 build servers"* ]] ||
+        fail "Self-check end_leftover_servers (nothing to end) broke: '$out'."
+    sleep 60 &
+    sleeper=$!
+    out=$(
+        memory_end=$((SECONDS + 30))
+        pgrep() { echo "$sleeper"; }
+        end_leftover_servers
+    ) || true
+    [[ $out == *"ended 1 build servers"* ]] ||
+        fail "Self-check end_leftover_servers (a server to end) broke: '$out'."
+    wait "$sleeper" 2> /dev/null || true
+    out=$(
+        GITHUB_ACTIONS=
+        top() { echo "PhysMem: a stand-in"; }
+        dotnet() { echo called >> "$work/memory-touched.txt"; }
+        pgrep() { dotnet; }
+        sudo() { dotnet; }
+        mdutil() { dotnet; }
+        kill_listed() { dotnet; }
+        export -f dotnet sudo mdutil
+        free_memory
+    ) || true
+    if [[ $out != *"PhysMem: a stand-in"* ]] || [ -e "$work/memory-touched.txt" ]; then
+        fail "Self-check free_memory (not on a runner) broke: it must print the figures and end or change nothing: '$out'."
+    fi
+    # Command lines of the .NET SDK 10 and 11, which the pattern must know (0), and others of a job (1).
+    for sample in \
+        "/Users/runner/.dotnet/sdk/10.0.403/Roslyn/bincore/VBCSCompiler -pipename:x|0" \
+        "/usr/local/share/dotnet/dotnet /usr/local/share/dotnet/sdk/10.0.403/Roslyn/bincore/VBCSCompiler.dll -pipename:x|0" \
+        "/Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/10.0.403/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false|0" \
+        "/Users/runner/.dotnet/sdk/11.0.101/MSBuild /nologo /nodemode:8|0" \
+        "/Users/runner/.dotnet/dotnet build tests/device/Paneport.DeviceTest.csproj -c Release|1" \
+        "/Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/10.0.403/MSBuild.dll app.csproj|1" \
+        "vi /Users/runner/VBCSCompiler|1" \
+        "/bin/bash eng/mac/walk-pages.sh app|1"; do
+        if [[ ${sample%|*} =~ $leftover_servers ]]; then want=0; else want=1; fi
+        [ "$want" = "${sample##*|}" ] || fail "Self-check leftover_servers broke on '${sample%|*}': it answered $want."
+    done
+    say "the memory's calls took a missing tool, a hanging one, no server and one to end, and left a Mac that is no runner alone, in $((SECONDS - begun)) s."
+}
+
+if is_done free-memory; then
+    say "the memory was freed in the attempt before; not repeated."
+else
+    free_memory_check
+    free_memory || true
+    mark_done free-memory
+fi
+
 # --- The signatures ---------------------------------------------------------------------------
 
 # Ad hoc, which takes no identity (C-0011 section 4): the build strips the runtime's libraries after
@@ -1088,6 +1276,11 @@ else
     done < "$work/signed.txt"
     sign "$app"
     mark_done signatures
+    # The install copies all of this, so the log shows what a slow install had to copy.
+    find "$app" -type f > "$work/files.txt" || true
+    du -ak "$app" > "$work/sizes.txt" || true
+    say "the app has $(($(wc -l < "$work/files.txt"))) files; its size and its largest parts, in KB:"
+    sort -rn "$work/sizes.txt" | head -n 8 | sed "s|$app|<app>|" | scrub || true
 fi
 
 # --- The recovery of a wedged simulator ---------------------------------------------------------

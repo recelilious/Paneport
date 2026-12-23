@@ -903,23 +903,14 @@ void pp_input_drain_move(size_t index, pp_input_event_t *event) {
 #define TYPE_STEP(usage, vk, scan, character)                                                      \
     {                                                                                              \
         .name = "character " character, .kind = PP_INPUT_STEP_DEVICE, .events = {KEY_TAP(usage)},  \
-        .lines = {                                                                                 \
-            KEY_DOWN_LINE(vk, scan),                                                               \
-            "input: char " character,                                                              \
-            KEY_UP_LINE(vk, scan)                                                                  \
-        }                                                                                          \
+        .lines = {KEY_DOWN_LINE(vk, scan), "input: char " character, KEY_UP_LINE(vk, scan)}        \
     }
 #define TYPE_SHIFTED_STEP(usage, vk, scan, character)                                              \
     {                                                                                              \
         .name = "character " character, .kind = PP_INPUT_STEP_DEVICE,                              \
         .events = {KEY_DOWN(USAGE_LEFT_SHIFT), KEY_TAP(usage), KEY_UP(USAGE_LEFT_SHIFT)},          \
-        .lines = {                                                                                 \
-            KEY_DOWN_LINE("10", "02a"),                                                            \
-            KEY_DOWN_LINE(vk, scan),                                                               \
-            "input: char " character,                                                              \
-            KEY_UP_LINE(vk, scan),                                                                 \
-            KEY_UP_LINE("10", "02a")                                                               \
-        }                                                                                          \
+        .lines = {KEY_DOWN_LINE("10", "02a"), KEY_DOWN_LINE(vk, scan), "input: char " character,   \
+                  KEY_UP_LINE(vk, scan), KEY_UP_LINE("10", "02a")}                                 \
     }
 
 static const pp_input_step_t k_text[] = {

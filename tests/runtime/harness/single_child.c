@@ -2187,7 +2187,11 @@ static void play_script(run_t *run, pp_layer_host_t *layer) {
     }
     const uint64_t start = pp_input_now_nanoseconds();
     playing_t playing = {
-        .run = run, .layer = layer, .script = script_of(run->test), .next_line = 1U};
+        .run = run,
+        .layer = layer,
+        .script = script_of(run->test),
+        .next_line = 1U,
+    };
     const bool pads_only = run->test->input == PP_CASE_INPUT_PADS;
     const uint64_t limit = (uint64_t)playing.script.sequence_seconds * UINT64_C(1000000000);
     const size_t count = playing.script.count();

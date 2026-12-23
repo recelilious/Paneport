@@ -151,12 +151,17 @@ public sealed class CompatPrecedenceTests
         {
             Runtimes = ["vcredist-v14-x64"],
             GraphicsApi = [GraphicsApi.Direct3D11, GraphicsApi.Direct3D9],
-            HelperPolicy = new HelperPolicy { BlockedExecutables = ["Reporter.exe"] },
+            HelperPolicy = new HelperPolicy
+            {
+                BlockedExecutables = ["Reporter.exe"],
+                HelperExecutables = ["Updater.exe"],
+            },
         };
         var device = TestEntries.Steam() with
         {
             Runtimes = [],
             GraphicsApi = [GraphicsApi.Vulkan],
+            HelperPolicy = new HelperPolicy { HelperExecutables = [] },
         };
 
         var settings = CompatPrecedence.Merge(TestEntries.SteamId, bundled, device);
@@ -164,6 +169,7 @@ public sealed class CompatPrecedenceTests
         Assert.Empty(settings.Runtimes);
         Assert.Equal([GraphicsApi.Vulkan], settings.GraphicsApi);
         Assert.Equal(["Reporter.exe"], settings.BlockedExecutables);
+        Assert.Empty(settings.HelperExecutables);
     }
 
     [Fact]

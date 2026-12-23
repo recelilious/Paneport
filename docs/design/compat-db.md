@@ -54,6 +54,7 @@ Every row of C-0008 section 2, and of section 4 for the reports, maps to a claus
 | `graphics.frameRateCap` | integer from 1 to 2147483647 | The same. That it divides the display's refresh rate is for the session to check, which knows the display: `GameSessionConfig.Create` passes a cap that divides it to DXMT and drops one that does not (section 10). |
 | `environment` | object whose keys are the `properties` listed, none so far; default `{}` | `CompatLists.EnvironmentKeys`; values are strings without U+0000 |
 | `helperPolicy.blockedExecutables` | unique items of `$defs/relativePath`; default `[]` | The same |
+| `helperPolicy.helperExecutables` (not in C-0008's table; see below) | unique items of `$defs/relativePath`; default `[]` | The same |
 | `prefix` | `shared` or `isolated`; default `shared` | The same names |
 | `touchLayout` (not in C-0008's table; see below) | `$defs/layoutName`: lowercase ASCII letters and digits joined by single hyphens, at most 64 characters; default `standard` | The same form and length (`TitleEntryRules.MaxLayoutNameLength`); the list of layouts is not checked |
 | `rating` | `$defs/rating`, the six ratings of section 3; default `untested` | The same names. The compatibility check computes it (section 2.2). |
@@ -74,6 +75,8 @@ Every row of C-0008 section 2, and of section 4 for the reports, maps to a claus
 Sizes are in MiB, and the field names say so.
 
 **The slug.** C-0008 section 1 allows "lowercase letters, digits and single hyphens". The schema reads this as app-shell.md section 2 does: one or more groups of lowercase ASCII letters and digits joined by single hyphens, with no leading, trailing or double hyphen. Every title has a slug, so the pattern applies to a Steam title's slug too. The slug is at most 64 characters long, as `TitleId.MaxSlugLength` says: it becomes the file names `local-<slug>.json` and `local-<slug>.json.tmp` (section 7), which NTFS and APFS limit to 255 units. The temporary file's name holds 15 characters besides the slug, so with a slug of more than 240 characters every save would fail.
+
+**The title's helpers.** `helperExecutables` is an optional field of S8.1.6, which C-0008 section 5 lets a change add without raising `schemaVersion`. It names programs of the title that run beside the game and do not keep the session: when no other program of the title runs any more, the session ends, and they end with it. They also get a smaller share of the JIT pool ([pseudo-processes.md](pseudo-processes.md) sections 9.2 and 10.2). An updater or a tray program that stays after the game belongs there, and the game and its launcher do not, because the session would end under them. The installers of runtimes that games carry are helpers without an entry. A program in both lists is refused.
 
 **The layout name.** C-0008 section 2 adds a controller or touch layout field together with the design document for on-screen controls, which is [input.md](input.md) section 10, and C-0008 section 5 lets a change add an optional field without raising `schemaVersion`. The field, `touchLayout`, names a layout that the app ships, and `standard` is the only one. The schema and the reader check the form of the name, which is a slug's, and not the list. A newer app's entry may name a layout that this build lacks, and input.md section 10 has that name show the standard layout, with a warning in the log, instead of rejecting the entry. A value of another form or another type is rejected as any invalid value is. The dotnet job holds the repository's own entries to the list (`CompatDatabaseTests.EveryFileInCompatTitlesLoads`), so that the fallback does not hide a typo in a reviewed entry.
 
@@ -147,9 +150,9 @@ Both layers use the fields and types of the schema. Each has rules of its own, w
 | Scalars: `name`, `architecture`, `memoryEstimateMiB`, `jitPoolMiB`, `prefix`, `touchLayout` | The device layer's value when it has one, else the bundled entry's, else the schema default or none |
 | `executable` | Replaced as a whole: a device `executable` replaces the reviewed program together with its working directory and arguments, because they belong to the program they were set for. The effective arguments are never null. |
 | `graphics` | Member by member, so that a user's render scale keeps the reviewed frame-rate cap |
-| `helperPolicy` | Member by member; its one member is a list |
+| `helperPolicy` | Member by member; both members are lists |
 | `translator`, `environment` | Key by key: the device layer's keys replace the bundled entry's, and the others stay. A key cannot be removed, only given another allowed value. The allow-lists are enforced where an entry is read or written, not in the merge. |
-| Lists: `graphicsApi`, `runtimes`, `blockedExecutables` | Replaced as a whole. An empty list in the device layer replaces the bundled list; a list left out keeps it. `arguments` go with their `executable`. |
+| Lists: `graphicsApi`, `runtimes`, `blockedExecutables`, `helperExecutables` | Replaced as a whole. An empty list in the device layer replaces the bundled list; a list left out keeps it. `arguments` go with their `executable`. |
 | `drm` | Member by member, with the bundled entry first: exception 1 (below) |
 | `launch` | Never merged. `LaunchRule` derives it from the merged `drm`, and without a program to start the Direct path is closed (section 5). |
 | `rating`, `reports` | The bundled entry's only, else `untested` and none |

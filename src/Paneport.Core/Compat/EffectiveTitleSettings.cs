@@ -82,6 +82,9 @@ public sealed record EffectiveTitleSettings
     /// <summary>Gets the helper programs the session refuses to start.</summary>
     public required IReadOnlyList<string> BlockedExecutables { get; init; }
 
+    /// <summary>Gets the programs that run beside the game and do not keep the session.</summary>
+    public required IReadOnlyList<string> HelperExecutables { get; init; }
+
     /// <summary>Gets which Wine prefix the title runs in.</summary>
     public required PrefixMode Prefix { get; init; }
 

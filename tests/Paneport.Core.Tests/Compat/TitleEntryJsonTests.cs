@@ -81,6 +81,9 @@ public sealed class TitleEntryJsonTests
         {
             "blocked-parent-path.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.helperPolicy.blockedExecutables[0]"
         },
+        {
+            "helper-parent-path.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.helperPolicy.helperExecutables[0]"
+        },
         { "touch-layout-wrong-case.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.touchLayout" },
         { "touch-layout-blank.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.touchLayout" },
         { "touch-layout-too-long.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.touchLayout" },

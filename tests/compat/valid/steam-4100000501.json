@@ -42,6 +42,9 @@
   "helperPolicy": {
     "blockedExecutables": [
       "CrashReporter/Reporter.exe"
+    ],
+    "helperExecutables": [
+      "Launcher/Updater.exe"
     ]
   },
   "prefix": "isolated",

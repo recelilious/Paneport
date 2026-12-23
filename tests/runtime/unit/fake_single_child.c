@@ -10,7 +10,7 @@
 // fork's line that says so into its error output, for every case but "jit_not_ready", whose
 // session never reaches the fork. A second argument changes that: with "lock" the program is one
 // whose system call leaves a lock held, which the fake then reports as the fork does, and with
-// "unchecked" the fork ignored the variable and says nothing. The program of a refused launch
+// "unchecked" the fork ignored the variable and says nothing. A program that the session refuses
 // prints no line, but with "line" as its second argument. The fake checks that the parent put the
 // program into the prefix, under the name that it is started by and no other, and, for a case with
 // a second process, what the parent prepares for one: its program beside the case's, and the folder
@@ -96,7 +96,7 @@ static void check_locks(const pp_case_t *test, pp_run_result_t *result) {
 
 // Does what the real child does for a program, as far as the parent can see it.
 static void run_program(const pp_case_t *test, pp_run_result_t *result) {
-    if (!test->launch_refused || has_second_argument(test, "line")) {
+    if (test->launch_refused == PP_CASE_REFUSED_NONE || has_second_argument(test, "line")) {
         write_text(STDOUT_FILENO, PP_FAKE_CHILD_LINE, result);
     }
     if ((test->argument_count != 1U && !has_second_argument(test, "lock") &&

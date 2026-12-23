@@ -265,9 +265,9 @@ bool pp_event_log_judge(const pp_event_log_t *log, uint64_t program, const pp_ca
     if (!check_counts(&judge, &test->children)) {
         return false;
     }
-    if (test->launch_refused &&
+    if (test->launch_refused != PP_CASE_REFUSED_NONE &&
         came_before(&judge, log->count, PP_EVENT_PROCESS_STARTED, program)) {
-        return refuse(&judge, "the launched program started, although its launch was refused");
+        return refuse(&judge, "the launched program started, although the session refuses it");
     }
     if (test->children.outlives_program) {
         return check_outlived(&judge);

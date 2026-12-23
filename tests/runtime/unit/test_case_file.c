@@ -770,6 +770,11 @@ static void audio_member(void) {
             "{\"program\": \"a.exe\", \"audio\": \"left\", " PP_TAIL_PROGRAM,
             PP_CASE_AUDIO_LEFT,
         },
+        {
+            "{\"program\": \"a.exe\", \"children\": {\"ended\": 3}, \"audio\": "
+            "\"children\", " PP_TAIL_PROGRAM,
+            PP_CASE_AUDIO_CHILDREN,
+        },
         {"{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, PP_CASE_AUDIO_NONE},
     };
     pp_case_t result;
@@ -782,6 +787,9 @@ static void audio_member(void) {
     }
     refused("{\"program\": \"a.exe\", \"audio\": \"loud\", " PP_TAIL_PROGRAM, "\"audio\" must be");
     refused("{\"program\": \"a.exe\", \"audio\": true, " PP_TAIL_PROGRAM, "expected a string");
+    // The number of streams that must have stopped is the number of children.
+    refused("{\"program\": \"a.exe\", \"audio\": \"children\", " PP_TAIL_PROGRAM,
+            "\"audio\" as \"children\" needs \"children\"");
     refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"audio\": \"tone\"}",
             "runs no program");
 }
@@ -1463,7 +1471,8 @@ static void launch_as_member(void) {
             "runs no program");
 }
 
-#define PP_REFUSED_HEAD "{\"program\": \"a.exe\", \"launch_refused\": true, "
+#define PP_REFUSED_HEAD "{\"program\": \"a.exe\", \"launch_refused\": \"launch\", "
+#define PP_DENIED_HEAD "{\"program\": \"a.exe\", \"launch_refused\": \"start\", "
 #define PP_REFUSED_TAIL ", \"timeout_seconds\": 60}"
 
 static void launch_refused_member(void) {
@@ -1472,23 +1481,28 @@ static void launch_refused_member(void) {
     PP_CHECK(parse(PP_REFUSED_HEAD "\"launch_as\": \"steam.exe\", \"arguments\": [\"exit\", "
                                    "\"41\"], \"modes\": [\"single\", \"pool\"]" PP_REFUSED_TAIL,
                    &result, error, sizeof error));
-    PP_CHECK(result.launch_refused && pp_case_never_runs(&result));
-    PP_CHECK(pp_case_needs_session(&result) && !pp_case_needs_pool(&result));
+    PP_CHECK_EQUAL(result.launch_refused, PP_CASE_REFUSED_LAUNCH);
+    PP_CHECK(pp_case_never_runs(&result) && pp_case_needs_session(&result));
+    PP_CHECK(!pp_case_needs_pool(&result) && result.expected == NULL);
     PP_CHECK_EQUAL(result.exit_code, 1);
-    PP_CHECK(result.expected == NULL);
     pp_case_free(&result);
-    // As false, the member says nothing, and the case needs what every other one does.
-    PP_CHECK(parse(PP_MODES_HEAD "\"launch_refused\": false" PP_MODES_TAIL, &result, error,
-                   sizeof error));
-    PP_CHECK(!result.launch_refused && !pp_case_needs_session(&result));
+    // The rules of every program refuse this one, and the title's list is one of them.
+    PP_CHECK(parse(PP_DENIED_HEAD "\"program_folder\": true, \"blocked_programs\": [\"a.exe\"], "
+                                  "\"error_contains\": [\"b\"]" PP_REFUSED_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.launch_refused, PP_CASE_REFUSED_START);
+    PP_CHECK(pp_case_never_runs(&result) && pp_case_needs_session(&result));
+    PP_CHECK_EQUAL(result.exit_code, 0xC0000022U);
     pp_case_free(&result);
-    refused("{\"program\": \"a.exe\", \"launch_refused\": false, \"timeout_seconds\": 60}",
-            "needs program, timeout_seconds, exit_code and expected");
-    refused(PP_REFUSED_HEAD "\"launch_refused\": true" PP_REFUSED_TAIL, "twice");
+    refused("{\"program\": \"a.exe\", \"launch_refused\": \"never\"" PP_REFUSED_TAIL,
+            "must be \"launch\" or \"start\"");
+    refused("{\"program\": \"a.exe\", \"launch_refused\": true" PP_REFUSED_TAIL,
+            "expected a string");
+    refused(PP_REFUSED_HEAD "\"launch_refused\": \"start\"" PP_REFUSED_TAIL, "twice");
     refused(PP_REFUSED_HEAD "\"modes\": [\"multi\"]" PP_REFUSED_TAIL, "launch_refused");
-    refused("{\"session\": \"start_stop\", \"launch_refused\": true, \"timeout_seconds\": 5}",
+    refused("{\"session\": \"start_stop\", \"launch_refused\": \"start\", \"timeout_seconds\": 5}",
             "runs no program");
-    refused("{\"launch_refused\": true, \"timeout_seconds\": 60}", "needs program");
+    refused("{\"launch_refused\": \"start\", \"timeout_seconds\": 60}", "needs program");
     // Everything that such a program could use, show or say.
     static const char *const members[] = {
         "\"exit_code\": 1",
@@ -1505,14 +1519,16 @@ static void launch_refused_member(void) {
         "\"children\": {\"ended\": 1}",
         "\"taken_addresses\": \"image_base\"",
     };
-    for (size_t index = 0U; index < sizeof members / sizeof members[0]; index++) {
+    const size_t count = sizeof members / sizeof members[0];
+    for (size_t index = 0U; index < 2U * count; index++) {
         char text[512];
-        (void)snprintf(text, sizeof text, "%s%s%s", PP_REFUSED_HEAD, members[index],
+        (void)snprintf(text, sizeof text, "%s%s%s",
+                       index < count ? PP_REFUSED_HEAD : PP_DENIED_HEAD, members[index % count],
                        PP_REFUSED_TAIL);
         const bool passed = parse(text, &result, error, sizeof error);
         if (passed || (strstr(error, "that never runs") == NULL &&
                        strstr(error, "that cannot start") == NULL)) {
-            (void)fprintf(stderr, "%s: %s\n", members[index], passed ? "accepted" : error);
+            (void)fprintf(stderr, "%s: %s\n", text, passed ? "accepted" : error);
             PP_CHECK(false);
         }
     }

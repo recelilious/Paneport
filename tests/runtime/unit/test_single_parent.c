@@ -265,19 +265,23 @@ static void check_launch(const folders_t *folders, const char *name, const char 
 }
 
 // The parent puts the program into the prefix under the name of "launch_as" alone, which the fake
-// child checks. A case whose launch is refused passes with the exit code that the host gives and
-// without a line, and with nothing else.
+// child checks. A case whose program the session refuses passes with the exit code that such a
+// program gets and without a line, and with nothing else.
 static void other_name_and_refused_launch(void) {
     folders_t folders;
     make_folders(&folders);
     check_launch(&folders, "renamed", "\"0\"", "\"exit_code\": 0, \"expected\": \"fake.txt\"", 0,
                  "PASS renamed (");
-    static const char refused[] = "\"launch_refused\": true";
+    static const char refused[] = "\"launch_refused\": \"launch\"";
     check_launch(&folders, "refused", "\"1\"", refused, 0, "PASS refused (");
     check_launch(&folders, "refused_with_0", "\"0\"", refused, 1,
                  "FAIL refused_with_0: exited with 0, not 1\n");
     check_launch(&folders, "refused_with_a_line", "\"1\", \"line\"", refused, 1,
                  "FAIL refused_with_a_line: ");
+    static const char denied[] = "\"launch_refused\": \"start\"";
+    check_launch(&folders, "denied", "\"3221225506\"", denied, 0, "PASS denied (");
+    check_launch(&folders, "denied_with_1", "\"1\"", denied, 1,
+                 "FAIL denied_with_1: exited with 1, not 3221225506");
     char error[512] = "";
     PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
 }

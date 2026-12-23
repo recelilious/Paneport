@@ -248,29 +248,33 @@ static void wrong_roles_refused(void) {
     judged(&log, &uncounted, "the process-exited event of process 3 names the role 3");
 }
 
-// The run of a case with launch_refused: the end of the program that never ran, and the session's.
+// The run of a case with launch_refused, in either form: the end of the program that never ran, and
+// the session's.
 static void refused_launch(void) {
-    const pp_case_t test = {.launch_refused = true};
+    static const pp_case_refusal_t refusals[] = {PP_CASE_REFUSED_LAUNCH, PP_CASE_REFUSED_START};
     const pp_event_t started = event_of(PP_EVENT_PROCESS_STARTED, PP_PROGRAM, 0U);
     const pp_event_t exited = event_of(PP_EVENT_PROCESS_EXITED, PP_PROGRAM, 0U);
     const pp_event_t ended = event_of(PP_EVENT_SESSION_ENDED, 0U, 0U);
-    pp_event_log_t log;
-    PP_CHECK(pp_event_log_init(&log, 0U));
-    pp_event_log_add(&log, &exited);
-    pp_event_log_add(&log, &ended);
-    judged_for(&log, &test, NULL);
-    // The program ran after all.
-    PP_CHECK(pp_event_log_init(&log, 0U));
-    pp_event_log_add(&log, &started);
-    pp_event_log_add(&log, &exited);
-    pp_event_log_add(&log, &ended);
-    judged_for(&log, &test, "the launched program started, although its launch was refused");
-    // Its end was reported twice.
-    PP_CHECK(pp_event_log_init(&log, 0U));
-    pp_event_log_add(&log, &exited);
-    pp_event_log_add(&log, &exited);
-    pp_event_log_add(&log, &ended);
-    judged_for(&log, &test, "process 1 ended twice");
+    for (size_t index = 0U; index < sizeof refusals / sizeof refusals[0]; index++) {
+        const pp_case_t test = {.launch_refused = refusals[index]};
+        pp_event_log_t log;
+        PP_CHECK(pp_event_log_init(&log, 0U));
+        pp_event_log_add(&log, &exited);
+        pp_event_log_add(&log, &ended);
+        judged_for(&log, &test, NULL);
+        // The program ran after all.
+        PP_CHECK(pp_event_log_init(&log, 0U));
+        pp_event_log_add(&log, &started);
+        pp_event_log_add(&log, &exited);
+        pp_event_log_add(&log, &ended);
+        judged_for(&log, &test, "the launched program started, although the session refuses it");
+        // Its end was reported twice.
+        PP_CHECK(pp_event_log_init(&log, 0U));
+        pp_event_log_add(&log, &exited);
+        pp_event_log_add(&log, &exited);
+        pp_event_log_add(&log, &ended);
+        judged_for(&log, &test, "process 1 ended twice");
+    }
 }
 
 int main(int argc, char **argv) {

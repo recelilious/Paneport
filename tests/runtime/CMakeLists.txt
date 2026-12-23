@@ -86,7 +86,8 @@ if(PANEPORT_TESTS)
         endforeach()
     endfunction()
 
-    paneport_harness_test(test_audio_capture CASES pattern tone pauses streams_and_bad_data)
+    paneport_harness_test(test_audio_capture CASES
+        pattern tone pauses streams_and_bad_data streams_of_children)
     paneport_harness_test(test_case_file CASES
         valid_case environment_and_runs environment_and_runs_refused environment_of_the_runs
         inherited_environment session_cases session_cases_refused arguments_are_optional

@@ -49,7 +49,7 @@ One operation runs at a time. The messages of file system exceptions can hold lo
 
 ### 2.1 The library
 
-`ImportedLibrary` lists one title for each local entry of the device layer: installed when its folder exists, `Direct` when the compatibility database says so, and marked as refused otherwise. Steam titles come in M7.1.
+`ImportedLibrary` lists one title for each local entry of the device layer: installed when its folder exists, `Direct` when the compatibility database says so, and marked as refused otherwise. The title's page makes the same reading each time it loads and after a declaration or a change of the program, because an import opens the page before the title is in the list. Steam titles come in M7.1.
 
 ### 2.2 A copy on a phone that locks itself
 

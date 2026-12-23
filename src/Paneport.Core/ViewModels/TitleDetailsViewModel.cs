@@ -349,6 +349,8 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             return;
         }
 
+        // The page can be older than the record: an import opens it before anything has classified the title.
+        Title.Update(ImportedLibrary.TitleOf(title, Title.Name, _games.Importer));
         _program = title.Device.Entry?.Executable?.Path;
         var reasons = LaunchRefusal.Reasons(title);
         Refusal = string.Join(Environment.NewLine, reasons);

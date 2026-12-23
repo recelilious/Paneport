@@ -245,6 +245,48 @@ public sealed class TitleDetailsViewModelTests
         Assert.False(details.OffersPrograms);
     }
 
+    // The import page opens the title before anything has classified it, and the user declares it on this
+    // page, so the launch path that the page shows has to follow both.
+    [Fact]
+    public async Task ThePageShowsTheLaunchPathThatAnImportAndADeclarationLeave()
+    {
+        using var fixture = new SteamGameFixture();
+        var id = await fixture.Workspace.ImportAsync("Orchard", "clean");
+        var title = new TitleViewModel(new Title(id, "Orchard", InstallState.Installed, LaunchPath.Unclassified));
+        var details = new TitleDetailsViewModel(title, fixture.Fakes.Log, fixture.Games);
+        var changes = 0;
+        title.PropertyChanged += (_, _) => changes++;
+
+        await details.LoadAsync(Token);
+        Assert.Equal(("Cannot start", 1), (title.LaunchPathText, changes));
+        Assert.NotEqual(string.Empty, details.Refusal);
+
+        await details.DeclareCommand.ExecuteAsync(null);
+        Assert.Equal(("Direct", "Installed", 2), (title.LaunchPathText, title.InstallStateText, changes));
+
+        await details.RevokeCommand.ExecuteAsync(null);
+        Assert.Equal(("Cannot start", "Orchard"), (title.LaunchPathText, details.Header));
+
+        // The page shows what the library lists.
+        Assert.Equal(Assert.Single(await fixture.Workspace.Library.GetTitlesAsync(Token)), title.Title);
+    }
+
+    [Fact]
+    public async Task AChangeOfTheProgramAndMissingFilesReachTheTitleOnThePage()
+    {
+        using var fixture = new SteamGameFixture();
+        var (id, details) = await OpenAsync(fixture);
+        Assert.Equal("Direct", details.Title.LaunchPathText);
+
+        details.SelectedProgram = "bin/orchard.exe";
+        await details.ChangeProgramCommand.ExecuteAsync(null);
+        Assert.Equal("Cannot start", details.Title.LaunchPathText);
+
+        Directory.Delete(fixture.Workspace.Importer.InstallFolderOf(id), recursive: true);
+        await details.LoadAsync(Token);
+        Assert.Equal("Not installed", details.Title.InstallStateText);
+    }
+
     // The title has a second program beside its main one.
     private static async Task<(TitleId Id, TitleDetailsViewModel Details)> OpenAsync(SteamGameFixture fixture)
     {

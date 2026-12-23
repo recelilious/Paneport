@@ -53,6 +53,31 @@ public sealed class GamePageTests
     }
 
     [AvaloniaFact]
+    public async Task ATitleOpenedFromItsImportShowsItsLaunchPathAsTheDeclarationChangesIt()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        game.Workspace.InImport("Orchard", "clean");
+        using var harness = ShellHarness.Show(game.Fakes);
+        harness.Click(Find<Button>(harness.View, "AddGame"));
+        var import = harness.Page<ImportPage>();
+        Press(Find<ItemsControl>(import, "Folders").GetVisualDescendants().OfType<Button>().Single());
+        await WaitAsync(harness, () => Find<Control>(import, "Candidate").IsVisible);
+        Press(Find<Button>(import, "ImportButton"));
+        await WaitAsync(harness, () => Find<Button>(import, "OpenImported").IsVisible);
+
+        Press(Find<Button>(import, "OpenImported"));
+        await WaitAsync(harness, () => harness.Shell.CurrentPage is TitleDetailsViewModel);
+        var page = harness.Page<TitleDetailsPage>();
+        await WaitAsync(harness, () => ShellHarness.TextsIn(page).Contains("Cannot start"));
+
+        Press(Find<Button>(page, "Declare"));
+        await WaitAsync(harness, () => ShellHarness.TextsIn(page).Contains("Direct"));
+        Assert.DoesNotContain("Cannot start", ShellHarness.TextsIn(page));
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
     public async Task APickedFolderWithoutRoomIsNotImportedAndIsGivenBack()
     {
         using var game = new GameFixture();

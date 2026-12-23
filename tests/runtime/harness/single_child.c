@@ -88,6 +88,11 @@
 #define PP_CHILD_POOL_PREFIX "jit pool: "
 #define PP_CHILD_ICACHE_PREFIX "icache_flushes "
 
+// How a line of the runtime's log starts that the Wine fork writes each time the pool hands out a
+// range for generated code. It starts otherwise than the counters, which are the last line of
+// their start.
+#define PP_CHILD_RANGE_PREFIX "jit code: "
+
 // The size of a region of the pool, the host's PP_JIT_REGION_MIB: the room that one image
 // region holds for the spans of images.
 #define PP_CHILD_REGION_BYTES (UINT64_C(128) * 1024U * 1024U)
@@ -213,6 +218,10 @@ typedef struct child_t {
     char pool[PP_RESULT_TEXT_SIZE];
     bool icache_seen;
     char icache[PP_RESULT_TEXT_SIZE];
+    // How many ranges for generated code the runtime said that the pool handed out, and whether
+    // each of those lines had the number after the line before it.
+    uint64_t code_ranges;
+    bool code_ranges_unordered;
     bool window_seen;
     char window[PP_RESULT_TEXT_SIZE];
     // The last image that a display case's program painted, by its number, and whether the
@@ -506,6 +515,19 @@ static void note_holding(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Counts a line about a range that the pool handed out for generated code, from its first name on,
+// and checks that its number follows the line before it.
+static void note_code_range(child_t *child, const char *line) {
+    uint64_t number = 0U;
+    const bool numbered = pp_pool_counter(line, "range", &number);
+    (void)pthread_mutex_lock(&child->mutex);
+    child->code_ranges++;
+    if (!numbered || number != child->code_ranges) {
+        child->code_ranges_unordered = true;
+    }
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // Notes the host's line that says the class of service of the wineserver's thread or of the guest
 // threads.
 static void note_thread_class(child_t *child, const char *text) {
@@ -626,6 +648,9 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
                 child->pool_seen = true;
             }
             (void)pthread_mutex_unlock(&child->mutex);
+        } else if (source == PP_LOG_SOURCE_RUNTIME &&
+                   strncmp(text, PP_CHILD_RANGE_PREFIX, sizeof PP_CHILD_RANGE_PREFIX - 1U) == 0) {
+            note_code_range(child, text + sizeof PP_CHILD_RANGE_PREFIX - 1U);
         } else if (source == PP_LOG_SOURCE_RUNTIME &&
                    strncmp(text, PP_CHILD_WINDOW_PREFIX, window) == 0) {
             (void)pthread_mutex_lock(&child->mutex);
@@ -851,6 +876,8 @@ static void check_pool(run_t *run) {
     (void)snprintf(counters, sizeof counters, "%s", run->child->pool);
     const bool icache_seen = run->child->icache_seen;
     (void)snprintf(icache, sizeof icache, "%s", run->child->icache);
+    const uint64_t code_ranges = run->child->code_ranges;
+    const bool code_ranges_unordered = run->child->code_ranges_unordered;
     (void)pthread_mutex_unlock(&run->child->mutex);
     if (!seen) {
         fail(run, "the runtime logged no counters of the JIT code pool");
@@ -941,6 +968,15 @@ static void check_pool(run_t *run) {
     }
     if (allocations < 2U) {
         fail(run, "the JIT code pool handed out %llu ranges, fewer than the translator's two",
+             (unsigned long long)allocations);
+    }
+    // Each range has a line of its own in the log when it is handed out, which is all that the log
+    // of a program holds that never got to its end. Another process of the session may get a range
+    // after the one whose counters these are, so there may be more lines than the counters say.
+    if (code_ranges < allocations || code_ranges_unordered) {
+        fail(run,
+             "the runtime logged %llu ranges for generated code%s, and the pool handed out %llu",
+             (unsigned long long)code_ranges, code_ranges_unordered ? ", out of order" : "",
              (unsigned long long)allocations);
     }
     // Generated code is invalidated in the instruction cache by NtFlushInstructionCache, on its

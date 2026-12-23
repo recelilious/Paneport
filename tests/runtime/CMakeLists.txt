@@ -130,6 +130,9 @@ if(PANEPORT_TESTS)
         text_is_well_formed loss_drops_the_releases loss_needs_a_full_queue
         smoke_is_well_formed smoke_follows_the_program smoke_matches_expected_output
         smoke_case_matches_script
+        gaming_is_well_formed gaming_follows_the_program gaming_matches_expected_output
+        direct_is_well_formed direct_follows_the_program joysticks_follow_the_program
+        direct_matches_expected_output
         drain_follows_the_program drain_matches_expected_output drain_case_matches_script
         drain_moves_stay_on_the_monitor
         log_waits_for_lines log_names_a_wrong_line log_times_out_and_cancels

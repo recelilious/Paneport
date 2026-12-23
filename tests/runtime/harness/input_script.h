@@ -43,6 +43,12 @@
 #define PP_INPUT_SEQUENCE_SECONDS 60U
 #define PP_INPUT_STEP_SECONDS 5U
 
+// The same for the scripts of direct_input.exe. In its first step the program describes the gamepad
+// through DirectInput, WMI, SetupDi and raw input, whose libraries it then loads and runs for the
+// first time, and it asks the three lists again whenever a gamepad comes or goes.
+#define PP_INPUT_DIRECT_SEQUENCE_SECONDS 120U
+#define PP_INPUT_DIRECT_STEP_SECONDS 30U
+
 // The same for the case "kill_in_input_drain", whose steps start and end processes. A step has more
 // time than the program's own bounds for it add up to, so that the program says itself which of
 // them failed.
@@ -99,6 +105,21 @@ const pp_input_step_t *pp_input_script_step(size_t index);
 size_t pp_input_smoke_count(void);
 const pp_input_step_t *pp_input_smoke_step(size_t index);
 
+// The steps of the cases of Windows.Gaming.Input, in order: gamepad states alone, in all four
+// slots, for tests/win32/programs/gaming_input.c.
+size_t pp_input_gaming_count(void);
+const pp_input_step_t *pp_input_gaming_step(size_t index);
+
+// The steps of the cases of DirectInput, in order: gamepad states alone, in all four slots for its
+// devices, in two for the count of a game that reads XInput too, which ends with one gamepad, and
+// in two for the joysticks of winmm.dll. All are for tests/win32/programs/direct_input.c.
+size_t pp_input_direct_count(void);
+const pp_input_step_t *pp_input_direct_step(size_t index);
+size_t pp_input_one_pad_count(void);
+const pp_input_step_t *pp_input_one_pad_step(size_t index);
+size_t pp_input_joysticks_count(void);
+const pp_input_step_t *pp_input_joysticks_step(size_t index);
+
 // The steps of the case "kill_in_input_drain", in order, for tests/win32/programs/proc_input.c: the
 // keys that the parent waits for, one move for the child that is ended in its window procedure, and
 // moves for each child that is ended while it takes them. Their lines are all that the program
@@ -116,8 +137,9 @@ void pp_input_drain_move(size_t index, pp_input_event_t *event);
 size_t pp_input_text_count(void);
 const pp_input_step_t *pp_input_text_step(size_t index);
 
-// The start of every line that the case "smoke" collects in the log. The program prints other lines
-// before the ready line and after the last step, which the log leaves out.
+// The start of every line that the case "smoke" and those of Windows.Gaming.Input and DirectInput
+// collect in the log. Their programs print other lines before the ready line and after the last
+// step, which the log leaves out.
 #define PP_INPUT_TRANSCRIPT_PREFIX "input: "
 
 // How many events and lines a step has.

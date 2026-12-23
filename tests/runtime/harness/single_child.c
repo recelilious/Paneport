@@ -290,9 +290,10 @@ typedef struct child_t {
     // Whether the runtime said that an audio output did not start.
     bool output_failed_seen;
     // The program's lines for a case with input, kept from the start of the session, and
-    // whether the case wants them (set before the callbacks, never changed). The case "smoke" wants
-    // only the lines that start with PP_INPUT_TRANSCRIPT_PREFIX, since its program prints other
-    // lines before the ready line and after the last step.
+    // whether the case wants them (set before the callbacks, never changed). The case "smoke" and
+    // those of Windows.Gaming.Input and DirectInput want only the lines that start with
+    // PP_INPUT_TRANSCRIPT_PREFIX, since their programs print other lines before the ready line and
+    // after the last step.
     bool input_wanted;
     bool input_transcript_only;
     pp_input_log_t input_log;
@@ -1910,6 +1911,24 @@ static script_t script_of(const pp_case_t *test) {
     if (test->input == PP_CASE_INPUT_SMOKE) {
         script.count = pp_input_smoke_count;
         script.step = pp_input_smoke_step;
+    } else if (test->input == PP_CASE_INPUT_GAMING) {
+        script.count = pp_input_gaming_count;
+        script.step = pp_input_gaming_step;
+    } else if (test->input == PP_CASE_INPUT_DIRECT) {
+        script.count = pp_input_direct_count;
+        script.step = pp_input_direct_step;
+        script.step_seconds = PP_INPUT_DIRECT_STEP_SECONDS;
+        script.sequence_seconds = PP_INPUT_DIRECT_SEQUENCE_SECONDS;
+    } else if (test->input == PP_CASE_INPUT_ONE_PAD) {
+        script.count = pp_input_one_pad_count;
+        script.step = pp_input_one_pad_step;
+        script.step_seconds = PP_INPUT_DIRECT_STEP_SECONDS;
+        script.sequence_seconds = PP_INPUT_DIRECT_SEQUENCE_SECONDS;
+    } else if (test->input == PP_CASE_INPUT_JOYSTICKS) {
+        script.count = pp_input_joysticks_count;
+        script.step = pp_input_joysticks_step;
+        script.step_seconds = PP_INPUT_DIRECT_STEP_SECONDS;
+        script.sequence_seconds = PP_INPUT_DIRECT_SEQUENCE_SECONDS;
     } else if (test->input == PP_CASE_INPUT_DRAIN) {
         script.count = pp_input_drain_count;
         script.step = pp_input_drain_step;
@@ -1920,6 +1939,25 @@ static script_t script_of(const pp_case_t *test) {
         script.step = pp_input_text_step;
     }
     return script;
+}
+
+// Whether the program of the case prints other lines than those of its script.
+static bool is_transcript_only(pp_case_input_t input) {
+    switch (input) {
+    case PP_CASE_INPUT_SMOKE:
+    case PP_CASE_INPUT_GAMING:
+    case PP_CASE_INPUT_DIRECT:
+    case PP_CASE_INPUT_ONE_PAD:
+    case PP_CASE_INPUT_JOYSTICKS:
+        return true;
+    case PP_CASE_INPUT_NONE:
+    case PP_CASE_INPUT_SEQUENCE:
+    case PP_CASE_INPUT_PADS:
+    case PP_CASE_INPUT_DRAIN:
+    case PP_CASE_INPUT_TEXT:
+        break;
+    }
+    return false;
 }
 
 // How far a script has come.
@@ -3253,7 +3291,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         } else {
             child.stop_line = test.stop_at;
             child.input_wanted = test.input != PP_CASE_INPUT_NONE;
-            child.input_transcript_only = test.input == PP_CASE_INPUT_SMOKE;
+            child.input_transcript_only = is_transcript_only(test.input);
             if (pp_input_log_init(&child.input_log)) {
                 run_case(&run);
                 pp_input_log_destroy(&child.input_log);

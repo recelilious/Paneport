@@ -830,6 +830,43 @@ static void input_member(void) {
     refused(text, "does not go with \"display\"");
     refused("{\"program\": \"a.exe\", \"input\": \"pads\", \"audio\": \"tone\", " PP_TAIL_PROGRAM,
             "does not go with");
+    // The gamepad states for Windows.Gaming.Input go by the same rules.
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"input\": \"gaming_input\", " PP_TAIL_PROGRAM,
+                   &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_GAMING);
+    PP_CHECK(!result.has_display);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"gaming_input\", %s" PP_TAIL_PROGRAM,
+                   display);
+    refused(text, "does not go with \"display\"");
+    refused("{\"program\": \"a.exe\", \"input\": \"gaming_input\", \"audio\": "
+            "\"tone\", " PP_TAIL_PROGRAM,
+            "does not go with");
+    // So do those for DirectInput.
+    static const struct {
+        const char *name;
+        pp_case_input_t input;
+    } direct[] = {
+        {"direct_input", PP_CASE_INPUT_DIRECT},
+        {"one_pad", PP_CASE_INPUT_ONE_PAD},
+        {"joysticks", PP_CASE_INPUT_JOYSTICKS},
+    };
+    for (size_t index = 0U; index < sizeof direct / sizeof direct[0]; index++) {
+        (void)snprintf(text, sizeof text,
+                       "{\"program\": \"a.exe\", \"input\": \"%s\", " PP_TAIL_PROGRAM,
+                       direct[index].name);
+        PP_CHECK(parse(text, &result, error, sizeof error));
+        PP_CHECK(result.input == direct[index].input);
+        PP_CHECK(!result.has_display);
+        PP_CHECK(pp_case_needs_session(&result));
+        pp_case_free(&result);
+        (void)snprintf(text, sizeof text,
+                       "{\"program\": \"a.exe\", \"input\": \"%s\", %s" PP_TAIL_PROGRAM,
+                       direct[index].name, display);
+        refused(text, "does not go with \"display\"");
+    }
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM, "\"input\" must be");
     refused("{\"program\": \"a.exe\", \"input\": true, " PP_TAIL_PROGRAM, "expected a string");
     (void)snprintf(text, sizeof text,
@@ -915,7 +952,7 @@ static void input_member(void) {
                    display);
     refused(text, "does not go with \"resize\"");
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
-            "must be \"sequence\", \"pads\", \"smoke\", \"drain\" or \"text\"");
+            "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\" or \"text\"");
 }
 
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.

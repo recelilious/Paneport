@@ -183,7 +183,9 @@ void pp_kept_cache_end(struct pp_test_run *run, struct pp_kept_cache *cache) {
                         "cache: FEX writes its blocks within a minute");
     const uint64_t index = pp_block_cache_size(cache->files.index);
     const uint64_t grown = index - cache->index_at_start;
-    bool right = grown >= PP_KEPT_INDEX_MIN;
+    // The prefix of the first run is fresh, so that all of the index is from this run. How much of
+    // it FEX writes before the program reads its size depends on timing.
+    bool right = index >= PP_KEPT_INDEX_MIN;
     if (cache->notes.runs != 0U) {
         right = grown < cache->notes.index_size / 2U;
     }

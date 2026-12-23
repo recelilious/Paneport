@@ -1,4 +1,5 @@
 = aligned: an i686 build
 = aligned: blocks beside gaps, from the top down: pass
 = aligned: blocks beside gaps, from the bottom up: pass
+= aligned: a lower limit in free memory, from the top down: pass
 = result: pass

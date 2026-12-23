@@ -440,7 +440,9 @@ static bool index_is_right(const struct cache_run *cache, enum cache_found found
         return true;
     }
     if (found == PP_FOUND_NEW) {
-        if (cache->index_at_start >= full / 4U) {
+        // How much the index holds before main depends on the program. The functions run after
+        // that, and a new cache gets all their blocks, while a kept one hardly grows.
+        if (end < cache->index_at_start || end - cache->index_at_start < PP_CACHE_INDEX_MIN) {
             return false;
         }
         return end >= full / 2U;

@@ -291,7 +291,7 @@ figure_text() {
 # FAIL (and, for a fail that is under 3 times, a line that names the switch), and create_us of both
 # runs. Returns 0 for a pass and 1 for a fail. Only the first line
 # FAIL, and create_us of both runs. Returns 0 for a pass and 1 for a fail. Only the first line
-# decides. The creates are a printed note on purpose: the figure is the time of 10,000 creates on
+# decides. The creates are a printed note on purpose: the figure is the time of 3,000 creates on
 # a shared runner, which varies by more than the cache's cost of one fstatat and one lock for
 # each create, so a limit would fail runs for the runner's noise. The first figures of the job
 # show whether a limit has ground.
@@ -410,7 +410,7 @@ lookup_speed_self_test() {
     folder=$(mktemp -d "${TMPDIR:-/tmp}/paneport-lookup-speed.XXXXXX") || fail "no folder for the self-test."
     # Writes the log $1 with a timing line of the given create_us ($2) and warm_us ($3).
     planted_log() {
-        printf 'file_lookup: made 10000 files in one folder\nfile_lookup: timing files=10000 lookups=10000 create_us=%s cold_us=7 warm_us=%s exact_us=9\nfile_lookup: result: pass\n' \
+        printf 'file_lookup: made 3000 files in one folder\nfile_lookup: timing files=3000 lookups=3000 create_us=%s cold_us=7 warm_us=%s exact_us=9\nfile_lookup: result: pass\n' \
             "$2" "$3" > "$1"
     }
     # Writes the log $2 as the log $1 with a carriage return before each line end, and fails the

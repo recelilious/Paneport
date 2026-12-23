@@ -219,16 +219,7 @@ public sealed class GamePageTests
     {
         using var warnings = AvaloniaWarnings.Record();
         using var game = new GameFixture();
-        var sessions = Path.Combine(game.Workspace.Root, "sessions");
-        Directory.CreateDirectory(sessions);
-        await File.WriteAllLinesAsync(
-            Path.Combine(sessions, "20250101T000000Z-local-orchard" + SessionRecordStore.Extension),
-            [
-                """{"type":"session","format":1}""",
-                """{"type":"app","s":0,"state":"active"}""",
-                """{"type":"memory","s":1,"footprintMiB":5812,"limitMiB":6144}""",
-            ],
-            CancellationToken.None);
+        var sessions = await WriteCutOffSessionAsync(game);
 
         using (var harness = ShellHarness.Show(game.Fakes))
         {
@@ -247,6 +238,41 @@ public sealed class GamePageTests
 
         Assert.Null(await new SessionRecordStore(sessions, game.Fakes.Log).TakeUnfinishedAsync(CancellationToken.None));
         Assert.Empty(warnings.Entries);
+    }
+
+    // The crash record says more, and its notice is also the word on the session that the crash ended.
+    [AvaloniaFact]
+    public async Task ANewCrashRecordsNoticeTakesThePlaceOfTheSessionsNotice()
+    {
+        using var game = new GameFixture();
+        await WriteCutOffSessionAsync(game);
+        var files = new FakeFileSystem();
+        await files.WriteAllBytesAsync(
+            Path.Combine("crash", CrashRecordStore.FileName), CrashRecordBytes.Build(), CancellationToken.None);
+        game.Fakes.CrashRecords = await LaunchAsync(files, game);
+
+        using (var harness = ShellHarness.Show(game.Fakes))
+        {
+            await harness.StartedAsync();
+            assertNotices(harness, crash: true);
+
+            harness.OpenSection(ShellSection.Library);
+            await harness.SectionOpenedAsync();
+            assertNotices(harness, crash: false);
+        }
+
+        game.Fakes.CrashRecords = await LaunchAsync(files, game);
+        game.ForgetTheLookAtTheRecords();
+        using var next = ShellHarness.Show(game.Fakes);
+        await next.StartedAsync();
+        assertNotices(next, crash: false);
+
+        static void assertNotices(ShellHarness harness, bool crash)
+        {
+            var page = harness.Page<LibraryPage>();
+            Assert.Equal(crash, Find<TextBlock>(page, "CrashNotice").IsVisible);
+            Assert.False(Find<TextBlock>(page, "SessionNotice").IsVisible);
+        }
     }
 
     // The host reports no end for a session whose stop failed, so the record still waits for one.
@@ -353,6 +379,22 @@ public sealed class GamePageTests
         Assert.Equal(["Show", "Start", "Launch", "Terminate(7)", "Stop", "Hide"], game.Session.Calls);
         Assert.False(game.Input.IsBlocked);
         Assert.Empty(warnings.Entries);
+    }
+
+    // The record of a session of an earlier run that stops while the app was in front. Gives its folder.
+    private static async Task<string> WriteCutOffSessionAsync(GameFixture game)
+    {
+        var sessions = Path.Combine(game.Workspace.Root, "sessions");
+        Directory.CreateDirectory(sessions);
+        await File.WriteAllLinesAsync(
+            Path.Combine(sessions, "20250101T000000Z-local-orchard" + SessionRecordStore.Extension),
+            [
+                """{"type":"session","format":1}""",
+                """{"type":"app","s":0,"state":"active"}""",
+                """{"type":"memory","s":1,"footprintMiB":5812,"limitMiB":6144}""",
+            ],
+            CancellationToken.None);
+        return sessions;
     }
 
     private static async Task<CrashRecordStore> LaunchAsync(FakeFileSystem files, GameFixture game)

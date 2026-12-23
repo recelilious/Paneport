@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -78,6 +79,26 @@ public sealed class InputCheckPageTests
         Assert.Empty(Diagrams(page));
         Assert.True(page.FindControl<TextBlock>("Connect")!.IsEffectivelyVisible);
         Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public void AScreenReaderPassesOverTheDrawingAndReadsTheStateInWords()
+    {
+        var source = new FakeInputCheckSource();
+        var pad = source.PlugIn("Test Pad");
+        using var harness = Open(source);
+        var page = harness.Page<InputCheckPage>();
+        source.Press(pad, new PadReading { A = true });
+        harness.Settle();
+
+        Assert.All(Elements(Assert.Single(Diagrams(page))), element =>
+        {
+            var peer = ControlAutomationPeer.CreatePeerForElement(element);
+            Assert.False(peer.IsControlElement());
+            Assert.False(peer.IsContentElement());
+        });
+        var words = page.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text?.StartsWith("Buttons: A.", StringComparison.Ordinal) == true);
+        Assert.True(ControlAutomationPeer.CreatePeerForElement(words).IsContentElement());
     }
 
     [AvaloniaFact]

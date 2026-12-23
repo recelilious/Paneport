@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Paneport.Core.Input;
 
@@ -11,7 +12,7 @@ namespace Paneport.UI.Input;
 /// A drawing of a controller that shows a gamepad's state (docs/design/input.md section 11): buttons
 /// light up, sticks move and triggers fill. It is the on-screen gamepad's standard layout, drawn by the
 /// same controls, and takes no input. It is as wide as it may be, and its light outlines want a dark
-/// plate behind them.
+/// plate behind them. A screen reader passes over it, so the page has to give the state in words too.
 /// </summary>
 public sealed class PadDiagram : Panel
 {
@@ -29,7 +30,10 @@ public sealed class PadDiagram : Panel
         IsHitTestVisible = false;
         foreach (var element in PadLayout.Standard.Elements)
         {
-            Children.Add(new PadElementView(element));
+            // The names alone, without what is pressed, would be 15 stops that say nothing.
+            var view = new PadElementView(element);
+            AutomationProperties.SetAccessibilityView(view, AccessibilityView.Raw);
+            Children.Add(view);
         }
     }
 

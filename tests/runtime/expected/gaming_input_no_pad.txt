@@ -1,0 +1,4 @@
+~ first activation: [0-9]+ ms
+= lists hold 0 gamepads and 0 raw controllers
+= input: ready
+= result: pass

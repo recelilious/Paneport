@@ -1,0 +1,1 @@
+{"program": "gaming_input.exe", "arguments": ["--seconds", "2"], "timeout_seconds": 300, "exit_code": 0, "expected": "gaming_input_no_pad.txt"}

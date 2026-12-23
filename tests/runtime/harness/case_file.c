@@ -859,8 +859,10 @@ static void read_input(reader_t *reader, pp_case_t *result) {
         result->input = PP_CASE_INPUT_PADS;
     } else if (strcmp(value, "smoke") == 0) {
         result->input = PP_CASE_INPUT_SMOKE;
+    } else if (strcmp(value, "gaming_input") == 0) {
+        result->input = PP_CASE_INPUT_GAMING;
     } else {
-        fail_at(reader, "\"input\" must be \"sequence\", \"pads\" or \"smoke\"");
+        fail_at(reader, "\"input\" must be \"sequence\", \"pads\", \"smoke\" or \"gaming_input\"");
     }
     free(value);
 }
@@ -1113,6 +1115,10 @@ static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t 
     }
     if (result->input == PP_CASE_INPUT_PADS && seen->display) {
         fail_at(reader, "\"input\" as \"pads\" does not go with \"display\"");
+        return false;
+    }
+    if (result->input == PP_CASE_INPUT_GAMING && seen->display) {
+        fail_at(reader, "\"input\" as \"gaming_input\" does not go with \"display\"");
         return false;
     }
     if (seen->resize || seen->image || seen->audio) {

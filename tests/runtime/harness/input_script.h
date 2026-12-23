@@ -85,8 +85,14 @@ const pp_input_step_t *pp_input_script_step(size_t index);
 size_t pp_input_smoke_count(void);
 const pp_input_step_t *pp_input_smoke_step(size_t index);
 
-// The start of every line that the case "smoke" collects in the log. The program prints other lines
-// before the ready line and after the last step, which the log leaves out.
+// The steps of the cases of Windows.Gaming.Input, in order: gamepad states alone, in all four
+// slots, for tests/win32/programs/gaming_input.c.
+size_t pp_input_gaming_count(void);
+const pp_input_step_t *pp_input_gaming_step(size_t index);
+
+// The start of every line that the case "smoke" and those of Windows.Gaming.Input collect in the
+// log. Their programs print other lines before the ready line and after the last step, which the
+// log leaves out.
 #define PP_INPUT_TRANSCRIPT_PREFIX "input: "
 
 // How many events and lines a step has.

@@ -735,6 +735,20 @@ static void input_member(void) {
     refused(text, "does not go with \"display\"");
     refused("{\"program\": \"a.exe\", \"input\": \"pads\", \"audio\": \"tone\", " PP_TAIL_PROGRAM,
             "does not go with");
+    // The gamepad states for Windows.Gaming.Input go by the same rules.
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"input\": \"gaming_input\", " PP_TAIL_PROGRAM,
+                   &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_GAMING);
+    PP_CHECK(!result.has_display);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"gaming_input\", %s" PP_TAIL_PROGRAM,
+                   display);
+    refused(text, "does not go with \"display\"");
+    refused("{\"program\": \"a.exe\", \"input\": \"gaming_input\", \"audio\": "
+            "\"tone\", " PP_TAIL_PROGRAM,
+            "does not go with");
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM, "\"input\" must be");
     refused("{\"program\": \"a.exe\", \"input\": true, " PP_TAIL_PROGRAM, "expected a string");
     (void)snprintf(text, sizeof text,
@@ -791,7 +805,7 @@ static void input_member(void) {
                    display);
     refused(text, "does not go with \"resize\"");
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
-            "must be \"sequence\", \"pads\" or \"smoke\"");
+            "must be \"sequence\", \"pads\", \"smoke\" or \"gaming_input\"");
 }
 
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.

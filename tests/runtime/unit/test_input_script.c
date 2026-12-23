@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// S6.1.3, S6.1.4, S6.0.1: the scripted input of the cases "input" and "smoke"
-// (harness/input_script.c) is well formed, follows the rules of the host's input queue and the
-// program's format, and equals the expected output of the case; the log and the summary of the
-// delays that the child uses work.
+// S6.1.3, S6.1.4, S6.0.1: the scripted input of the cases "input" and "smoke" and of those of
+// Windows.Gaming.Input (harness/input_script.c) is well formed, follows the rules of the host's
+// input queue and the program's format, and equals the expected output of the case; the log and the
+// summary of the delays that the child uses work.
 
 #include <pthread.h>
 #include <stdbool.h>
@@ -619,6 +619,298 @@ static void smoke_case_matches_script(void) {
     pp_case_free(&test);
 }
 
+// --- The script of Windows.Gaming.Input ---------------------------------------------------
+
+#define GAMING_LINES 400U
+
+// What one slot shows, and whether the gamepad was used since it came: Wine reports all zero until
+// the state differs from the one at the connection.
+typedef struct gaming_slot_t {
+    bool connected;
+    bool used;
+    pp_input_event_t first;
+    pp_input_event_t last;
+} gaming_slot_t;
+
+// The lines that the program must print for all the events so far.
+typedef struct gaming_model_t {
+    gaming_slot_t slots[PP_INPUT_GAMEPAD_SLOTS];
+    unsigned connected;
+    size_t count;
+    char lines[GAMING_LINES][160];
+} gaming_model_t;
+
+static char *next_gaming_line(gaming_model_t *model) {
+    PP_CHECK(model->count < GAMING_LINES);
+    return model->lines[model->count < GAMING_LINES ? model->count++ : GAMING_LINES - 1U];
+}
+
+static bool same_pad(const pp_input_event_t *left, const pp_input_event_t *right) {
+    if (left->code != right->code || left->left_trigger != right->left_trigger ||
+        left->right_trigger != right->right_trigger) {
+        return false;
+    }
+    if (left->x != right->x || left->y != right->y || left->right_x != right->right_x) {
+        return false;
+    }
+    return left->right_y == right->right_y;
+}
+
+// A stick as GamepadReading documents it, from -1 to 1 with 0 at rest.
+static double stick(int32_t value) {
+    if (value < 0) {
+        return value / 32768.0;
+    }
+    return value / 32767.0;
+}
+
+static bool is_down(const pp_input_event_t *event, uint32_t button) {
+    return (event->code & button) != 0U;
+}
+
+// The buttons of an XInput state in the order of the raw controller's numbers, each with its bit of
+// GamepadButtons as Microsoft documents it.
+static const struct {
+    uint32_t xinput;
+    uint32_t gamepad;
+} k_gaming_buttons[] = {
+    {PP_PAD_A, 0x4U},
+    {PP_PAD_B, 0x8U},
+    {PP_PAD_X, 0x10U},
+    {PP_PAD_Y, 0x20U},
+    {PP_PAD_LEFT_SHOULDER, 0x400U},
+    {PP_PAD_RIGHT_SHOULDER, 0x800U},
+    {PP_PAD_BACK, 0x2U},
+    {PP_PAD_START, 0x1U},
+    {PP_PAD_LEFT_THUMB, 0x1000U},
+    {PP_PAD_RIGHT_THUMB, 0x2000U},
+};
+#define GAMING_BUTTONS (sizeof k_gaming_buttons / sizeof k_gaming_buttons[0])
+
+// The position of the d-pad's switch, clockwise from 1 for up, and 0 for none. The index is 3 for
+// down, 1 for up, 0 for neither, times 3, plus the same of right and left.
+static unsigned gaming_switch(const pp_input_event_t *event) {
+    static const unsigned positions[3][3] = {{0U, 7U, 3U}, {1U, 8U, 2U}, {5U, 6U, 4U}};
+    unsigned vertical = 0U;
+    unsigned horizontal = 0U;
+    if (is_down(event, PP_PAD_DPAD_UP) != is_down(event, PP_PAD_DPAD_DOWN)) {
+        vertical = is_down(event, PP_PAD_DPAD_UP) ? 1U : 2U;
+    }
+    if (is_down(event, PP_PAD_DPAD_LEFT) != is_down(event, PP_PAD_DPAD_RIGHT)) {
+        horizontal = is_down(event, PP_PAD_DPAD_LEFT) ? 1U : 2U;
+    }
+    return positions[vertical][horizontal];
+}
+
+static void add_gamepad_line(gaming_model_t *model, unsigned slot, const pp_input_event_t *event) {
+    // The bits of GamepadButtons for each position of the switch: up 0x40, down 0x80, left 0x100
+    // and right 0x200.
+    static const uint32_t directions[] = {
+        0x0U, 0x40U, 0x240U, 0x200U, 0x280U, 0x80U, 0x180U, 0x100U, 0x140U,
+    };
+    uint32_t buttons = directions[gaming_switch(event)];
+    for (size_t index = 0U; index < GAMING_BUTTONS; index++) {
+        if (is_down(event, k_gaming_buttons[index].xinput)) {
+            buttons |= k_gaming_buttons[index].gamepad;
+        }
+    }
+    (void)snprintf(next_gaming_line(model), 160,
+                   "input: pad %u gamepad buttons=%08x lt=%.6f rt=%.6f lx=%.6f ly=%.6f rx=%.6f "
+                   "ry=%.6f",
+                   slot, buttons, event->left_trigger / 255.0, event->right_trigger / 255.0,
+                   stick(event->x), stick(event->y), stick(event->right_x), stick(event->right_y));
+}
+
+static void add_raw_line(gaming_model_t *model, unsigned slot, const pp_input_event_t *event) {
+    char buttons[GAMING_BUTTONS + 1U] = "";
+    for (size_t index = 0U; index < GAMING_BUTTONS; index++) {
+        buttons[index] = is_down(event, k_gaming_buttons[index].xinput) ? '1' : '0';
+    }
+    // An axis runs from 0 to 1. The order is Wine's: Y before X, left before right.
+    (void)snprintf(next_gaming_line(model), 160,
+                   "input: pad %u raw buttons=%s switch=%u axes=%.6f %.6f %.6f %.6f %.6f %.6f",
+                   slot, buttons, gaming_switch(event), (stick(event->y) + 1.0) / 2.0,
+                   (stick(event->x) + 1.0) / 2.0, (stick(event->right_y) + 1.0) / 2.0,
+                   (stick(event->right_x) + 1.0) / 2.0, event->left_trigger / 255.0,
+                   event->right_trigger / 255.0);
+}
+
+static void add_list_line(gaming_model_t *model) {
+    (void)snprintf(next_gaming_line(model), 160,
+                   "input: lists hold %u gamepads and %u raw controllers", model->connected,
+                   model->connected);
+}
+
+// Adds the lines that a new state of a connected pad makes.
+static void add_state(gaming_model_t *model, unsigned number, const pp_input_event_t *event) {
+    gaming_slot_t *slot = &model->slots[number];
+    const pp_input_event_t rest = {.code = 0U};
+    const pp_input_event_t shown = slot->used ? slot->last : rest;
+    if (!same_pad(event, &slot->first)) {
+        slot->used = true;
+    }
+    // The gamepad's line tells a state from the last reading, in which opposite directions are gone
+    // already; the script has no step that differs in them alone.
+    if (slot->used && !same_pad(event, &shown)) {
+        add_gamepad_line(model, number, event);
+    }
+    if (!same_pad(event, &slot->last)) {
+        add_raw_line(model, number, event);
+    }
+    slot->last = *event;
+}
+
+static void add_event(gaming_model_t *model, const pp_input_event_t *event) {
+    gaming_slot_t *slot = &model->slots[event->id];
+    if (event->state == 0U) {
+        PP_CHECK(slot->connected);
+        add_state(model, event->id, event);
+        slot->connected = false;
+        model->connected--;
+        (void)snprintf(next_gaming_line(model), 160, "input: pad %u raw removed", event->id);
+        (void)snprintf(next_gaming_line(model), 160, "input: pad %u gamepad removed", event->id);
+        add_list_line(model);
+        return;
+    }
+    if (!slot->connected) {
+        *slot = (gaming_slot_t){.connected = true, .first = *event};
+        model->connected++;
+        (void)snprintf(next_gaming_line(model), 160,
+                       "input: pad %u raw added: 045e:028e, buttons 10, switches 1, axes 6",
+                       event->id);
+        (void)snprintf(next_gaming_line(model), 160,
+                       "input: pad %u is \"Xbox 360 Controller for Windows\", "
+                       "{wgi/nrid/paneport-%u}",
+                       event->id, event->id);
+        (void)snprintf(next_gaming_line(model), 160, "input: pad %u gamepad added", event->id);
+        add_list_line(model);
+    }
+    add_state(model, event->id, event);
+}
+
+// The lines of the script are those that follow from its events, in order. They are compared as one
+// sequence, because the pad that leaves and comes straight back has the lines of its removal in the
+// step of its return.
+static void gaming_follows_the_program(void) {
+    static gaming_model_t model;
+    memset(&model, 0, sizeof model);
+    size_t next = 0U;
+    for (size_t index = 0U; index < pp_input_gaming_count(); index++) {
+        const pp_input_step_t *step = pp_input_gaming_step(index);
+        add_event(&model, &step->events[0]);
+        for (size_t line = 0U; line < pp_input_step_line_count(step); line++, next++) {
+            const char *derived = next < model.count ? model.lines[next] : "nothing";
+            if (strcmp(derived, step->lines[line]) != 0) {
+                (void)fprintf(stderr, "step \"%s\": derived \"%s\", script \"%s\"\n", step->name,
+                              derived, step->lines[line]);
+            }
+            PP_CHECK_TEXT(derived, step->lines[line]);
+        }
+    }
+    PP_CHECK_EQUAL(next, model.count);
+    PP_CHECK_EQUAL(model.connected, 0U);
+}
+
+// The script has every button alone, each end and the rest of every axis, all four slots at once,
+// and a slot whose pad comes back.
+static void gaming_is_well_formed(void) {
+    uint32_t alone = 0U;
+    unsigned low = 0U;
+    unsigned high = 0U;
+    unsigned connected = 0U;
+    unsigned most = 0U;
+    unsigned connections = 0U;
+    bool present[PP_INPUT_GAMEPAD_SLOTS] = {false};
+    PP_CHECK(pp_input_gaming_step(pp_input_gaming_count()) == NULL);
+    for (size_t index = 0U; index < pp_input_gaming_count(); index++) {
+        const pp_input_step_t *step = pp_input_gaming_step(index);
+        PP_CHECK(step->name != NULL && step->name[0] != '\0');
+        PP_CHECK(step->kind == PP_INPUT_STEP_PAD);
+        PP_CHECK_EQUAL(pp_input_step_event_count(step), 1U);
+        PP_CHECK(pp_input_step_line_count(step) >= 1U);
+        const pp_input_event_t *event = &step->events[0];
+        check_event(event);
+        PP_CHECK_EQUAL(event->kind, (uint32_t)PP_INPUT_GAMEPAD);
+        for (size_t line = 0U; line < pp_input_step_line_count(step); line++) {
+            PP_CHECK(strncmp(step->lines[line], PP_INPUT_TRANSCRIPT_PREFIX,
+                             strlen(PP_INPUT_TRANSCRIPT_PREFIX)) == 0);
+            PP_CHECK(strlen(step->lines[line]) < PP_INPUT_LOG_LINE_SIZE);
+        }
+        if ((event->code & (event->code - 1U)) == 0U) {
+            alone |= event->code;
+        }
+        const int32_t axes[] = {event->x, event->y, event->right_x, event->right_y};
+        for (unsigned axis = 0U; axis < 4U; axis++) {
+            low |= axes[axis] == -32768 ? 1U << axis : 0U;
+            high |= axes[axis] == 32767 ? 1U << axis : 0U;
+        }
+        high |= event->left_trigger == 255U ? 0x10U : 0U;
+        high |= event->right_trigger == 255U ? 0x20U : 0U;
+        if (event->state != 0U && !present[event->id]) {
+            connections++;
+            connected++;
+        } else if (event->state == 0U) {
+            connected--;
+        }
+        present[event->id] = event->state != 0U;
+        most = connected > most ? connected : most;
+    }
+    PP_CHECK_EQUAL(alone, (uint32_t)PP_PAD_ALL);
+    PP_CHECK_EQUAL(low, 0xfU);
+    PP_CHECK_EQUAL(high, 0x3fU);
+    PP_CHECK_EQUAL(most, (unsigned)PP_INPUT_GAMEPAD_SLOTS);
+    PP_CHECK(connections > (unsigned)PP_INPUT_GAMEPAD_SLOTS);
+}
+
+static void expect_line(FILE *file, const char *want) {
+    char line[512] = "";
+    char whole[512];
+    (void)snprintf(whole, sizeof whole, "%s\n", want);
+    PP_CHECK(fgets(line, sizeof line, file) != NULL);
+    PP_CHECK_TEXT(line, whole);
+}
+
+// The expected file of a case holds the program's first lines, the script's lines and the result.
+static void expect_gaming_file(const char *name, const char *const *start, size_t count) {
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/%s", PP_REPOSITORY_ROOT, name);
+    FILE *file = fopen(path, "r");
+    PP_CHECK(file != NULL);
+    if (file == NULL) {
+        return;
+    }
+    for (size_t index = 0U; index < count; index++) {
+        expect_line(file, start[index]);
+    }
+    for (size_t index = 0U; index < pp_input_gaming_count(); index++) {
+        const pp_input_step_t *step = pp_input_gaming_step(index);
+        for (size_t line = 0U; line < pp_input_step_line_count(step); line++) {
+            char want[512];
+            (void)snprintf(want, sizeof want, "= %s", step->lines[line]);
+            expect_line(file, want);
+        }
+    }
+    expect_line(file, "= result: pass");
+    PP_CHECK(fgetc(file) == EOF);
+    (void)fclose(file);
+}
+
+static void gaming_matches_expected_output(void) {
+    static const char ready[] = "= " PP_INPUT_READY_LINE;
+    static const char activation[] = "~ first activation: [0-9]+ ms";
+    const char *const empty_start[] = {
+        activation,
+        "= lists hold 0 gamepads and 0 raw controllers",
+        ready,
+    };
+    expect_gaming_file("gaming_input.txt", empty_start, 3U);
+    expect_case("gaming_input.json", PP_CASE_INPUT_GAMING);
+    // With --late the program is ready before it asks for the interface.
+    const char *const late_start[] = {ready, activation};
+    expect_gaming_file("gaming_input_xinput.txt", late_start, 2U);
+    expect_case("gaming_input_xinput.json", PP_CASE_INPUT_GAMING);
+}
+
 // --- The log ------------------------------------------------------------------------------
 
 typedef struct feeder_t {
@@ -820,6 +1112,9 @@ int main(int argc, char **argv) {
         {"smoke_follows_the_program", smoke_follows_the_program},
         {"smoke_matches_expected_output", smoke_matches_expected_output},
         {"smoke_case_matches_script", smoke_case_matches_script},
+        {"gaming_is_well_formed", gaming_is_well_formed},
+        {"gaming_follows_the_program", gaming_follows_the_program},
+        {"gaming_matches_expected_output", gaming_matches_expected_output},
         {"log_waits_for_lines", log_waits_for_lines},
         {"log_names_a_wrong_line", log_names_a_wrong_line},
         {"log_times_out_and_cancels", log_times_out_and_cancels},

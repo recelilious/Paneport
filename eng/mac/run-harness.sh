@@ -872,12 +872,14 @@ case_choice_self_test() {
     expect_run 3 0 0 ""
     expect_run 3 1 1 ""
     expect_run 0 0 1 "no case ran"
-    # A case with the file, one without it and one whose file is empty, after a folder with none.
-    mkdir -p "$folder/logs/again" "$folder/logs/once" "$folder/logs/empty"
+    # Two cases with the file, one without it and one whose file is empty, after a folder with none.
+    mkdir -p "$folder/logs/again" "$folder/logs/too" "$folder/logs/once" "$folder/logs/empty"
     [ "$(count_started_again "$folder/logs")" = 0 ] || status=1
     printf 'restart: a line\n' > "$folder/logs/again/restart.txt"
     : > "$folder/logs/empty/restart.txt"
     [ "$(count_started_again "$folder/logs")" = 1 ] || status=1
+    printf 'restart: another line\n' > "$folder/logs/too/restart.txt"
+    [ "$(count_started_again "$folder/logs")" = 2 ] || status=1
     rm -rf "$folder"
     if [ "$status" -ne 0 ]; then
         fail "the self-test of the choice of a mode's cases failed."

@@ -2,30 +2,35 @@
 # SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 # SPDX-License-Identifier: MIT
 
-# Checks that the ARM64EC entry thunks of C++ modules pass the arguments of an x86-64 program on
-# as they came (docs/design/graphics-dxmt.md section 4).
+# Checks that the ARM64EC thunks of C++ modules pass on the arguments of a call as they came
+# (docs/design/graphics-dxmt.md section 4).
 #
-#   eng/mac/check-entry-thunks.sh <module, object file or folder>...
+#   eng/mac/check-entry-thunks.sh [--allow <thunk>]... <module, object file or folder>...
 #   eng/mac/check-entry-thunks.sh --self-test
 #
-# x86-64 code enters a native function through an entry thunk, and all functions with one
-# signature share one, whose name is made of that signature. clang 23.1.5 gives the thunk of a
-# function that returns a C++ object of a single pointer in memory, such as a smart pointer with a
-# destructor, the name of the thunk of a function that returns a plain pointer or number. The two
-# differ: the first takes the address for the result out of the first argument and moves every
-# other argument up by one. The linker keeps one of them for both kinds of function, so a call
-# from an x86-64 program can reach a function with its arguments shifted. A class that is marked
-# [[clang::trivial_abi]] is returned in a register and makes no such thunk.
+# x86-64 code enters a native function through an entry thunk, and leaves native code through an
+# exit thunk. All functions of one signature share one, whose name is made of that signature, and
+# the linker keeps one for each name. clang 23.1.5 gives some signatures one name although their
+# thunks differ. The worst case is a function that returns a C++ object of a single pointer in
+# memory, such as a smart pointer with a destructor: its thunk has the name of that of a function
+# that returns a plain pointer or number, but takes the address for the result out of the first
+# argument and moves every other argument up by one. A class that is marked [[clang::trivial_abi]]
+# is returned in a register and makes no such thunk.
 #
-# A thunk of the first kind copies x0, the address for the result, to x8 before it calls the
-# function. This script disassembles every thunk that returns an integer or a pointer by its name,
-# and fails on one that does so. It reads object files too, because a wrong thunk in one of them is
-# only harmless as long as the linker happens to take another. A folder stands for the modules and
-# object files anywhere in it. Every finding is printed, and the script exits with 1 when there is
-# one, or when it finds no thunk at all. --self-test compiles both kinds of function with the pinned
-# llvm-mingw, in the folder entry-thunks of the build folder, and passes only if the check fails on
-# the one and passes the other. The tools are those of LLVM_MINGW, from eng/mac/bootstrap.sh
-# --forks. Bash 3.2 (C-0010 section 1).
+# The checks:
+#
+#   1. No entry thunk whose name says that it returns an integer or a pointer passes the address
+#      for a result, that is, copies x0 to x8 before it calls the function. This finds a wrong
+#      thunk also where the compiler met both kinds of function in one file and kept one thunk.
+#   2. No two object files hold one name with different code, whichever the linker would take.
+#      --allow leaves out one name, for functions that no x86-64 program calls.
+#   3. Every module has an entry thunk, or its names are gone and nothing was checked.
+#
+# A folder stands for the modules (.dll) and object files (.obj and .o) anywhere in it. Every
+# finding is printed, and the script exits with 1 when there is one. --self-test compiles planted
+# functions with the pinned llvm-mingw, in the folder entry-thunks of the build folder, and passes
+# only if each check finds its fault and the marked class passes. The tools are those of
+# LLVM_MINGW, from eng/mac/bootstrap.sh --forks. Bash 3.2 (C-0010 section 1).
 
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -42,37 +47,44 @@ fail() {
 [ -n "${LLVM_MINGW:-}" ] || fail "LLVM_MINGW is not set. Run eng/mac/bootstrap.sh --forks and the \
 export lines it prints."
 objdump="$LLVM_MINGW/bin/llvm-objdump"
-compiler="$LLVM_MINGW/bin/arm64ec-w64-mingw32-clang++"
 [ -x "$objdump" ] || fail "LLVM_MINGW does not name an llvm-mingw folder: $objdump is missing."
 
-# Prints "thunk" for each entry thunk of a file that returns an integer or a pointer, and
-# "shifts <name>" for each of them that is of the other kind. In an object file a thunk lies in a
-# section of its own, and llvm-objdump prints its name beside that of the section with
-# --show-all-symbols only.
+# Prints one line for each thunk of the file $1: its name, the file, whether it passes the address
+# for a result, and its code without the addresses of the instructions, each after a tab. In an
+# object file a thunk lies in a section of its own, and llvm-objdump prints its name beside that of
+# the section with --show-all-symbols only.
 read_thunks() {
-    "$objdump" -d --show-all-symbols --no-show-raw-insn "$1" | LC_ALL=C awk '
+    "$objdump" -d -r --show-all-symbols --no-show-raw-insn "$1" | LC_ALL=C awk -v file="${1##*/}" '
+        function finish() {
+            if (name != "") printf "%s\t%s\t%s\t%s\n", name, file, result ? "result" : "-", code
+            name = ""
+        }
         { sub(/\r$/, "") }
         /^[0-9a-f]+ <.*>:$/ {
             symbol = $0
             sub(/^[0-9a-f]+ </, "", symbol)
             sub(/>:$/, "", symbol)
-            if (!names) before_call = 0
+            if (!names) finish()
             names = 1
-            if (index(symbol, "$ientry_thunk$cdecl$i8$") == 1) {
-                before_call = 1
+            if (symbol ~ /^\$i(entry|exit)_thunk\$/) {
                 name = symbol
-                print "thunk"
+                code = ""
+                result = called = 0
             }
             next
         }
         { names = 0 }
-        before_call {
+        /^Disassembly of section / { finish() }
+        name != "" && NF {
             text = $0
             sub(/^[ \t]*[0-9a-f]+:[ \t]*/, "", text)
+            sub(/[ \t]*<.*>$/, "", text)
             gsub(/[ \t]+/, " ", text)
-            if (text ~ /^blr x9/) before_call = 0
-            else if (text ~ /^mov x8, x0/) print "shifts " name
-        }'
+            code = code text ";"
+            if (text ~ /^blr /) called = 1
+            if (!called && text ~ /^mov x8, x0$/) result = 1
+        }
+        END { finish() }'
 }
 
 # The files that the arguments stand for, one on each line.
@@ -87,9 +99,11 @@ list_files() {
     done | LC_ALL=C sort
 }
 
-# Checks the files, prints the findings and a line of figures; returns 1 when there is a finding.
+# Checks the files with the allowed names in $1, one on each line. Prints the findings and a line
+# of figures, and returns 1 when there is a finding.
 check_files() {
-    local path file lines count name list thunks=0 files=0 findings=0
+    local allowed=$1 path file lines list objects="" findings="" modules=0 count=0
+    shift
     for path in "$@"; do
         [ -e "$path" ] || fail "$path does not exist."
     done
@@ -97,64 +111,121 @@ check_files() {
     [ -n "$list" ] || fail "there is no module and no object file in $*."
     while IFS= read -r file; do
         lines=$(read_thunks "$file") || fail "llvm-objdump failed on $file."
-        files=$((files + 1))
-        count=$(grep -c '^thunk$' <<< "$lines" || true)
-        thunks=$((thunks + count))
-        while read -r _ name; do
-            [ -n "$name" ] || continue
-            findings=$((findings + 1))
-            say "${file##*/}: $name moves the arguments up by one" >&2
-        done <<< "$(grep '^shifts ' <<< "$lines" || true)"
+        count=$((count + 1))
+        findings+=$(LC_ALL=C awk -F '\t' '
+            index($1, "$ientry_thunk$cdecl$i8$") == 1 && $3 == "result" {
+                printf "%s: %s moves the arguments up by one\n", $2, $1
+            }' <<< "$lines")$'\n'
+        case $file in
+            *.dll)
+                modules=$((modules + 1))
+                case $lines in
+                    *"\$ientry_thunk\$"*) ;;
+                    *) findings+="${file##*/}: no entry thunk has a name, so nothing was checked"$'\n' ;;
+                esac
+                ;;
+            *) [ -z "$lines" ] || objects+="$lines"$'\n' ;;
+        esac
     done <<< "$list"
-    say "$thunks entry thunks in $files files, $findings of them wrong"
-    [ "$thunks" -gt 0 ] || fail "no entry thunk was found: the files are not ARM64EC, or \
-llvm-objdump changed its output."
-    [ "$findings" -eq 0 ]
+    findings+=$(LC_ALL=C awk -F '\t' '
+        NR == FNR { allowed[$0] = 1; next }
+        $1 == "" || $1 in allowed { next }
+        !($1 in code) { code[$1] = $4; first[$1] = $2; next }
+        code[$1] != $4 && !(($1, $4) in told) {
+            told[$1, $4] = 1
+            printf "%s has other code in %s than in %s\n", $1, $2, first[$1]
+        }' <(printf '%s\n' "$allowed") <(printf '%s' "$objects"))
+    findings=$(LC_ALL=C sed '/^$/d' <<< "$findings")
+    [ -z "$findings" ] || while IFS= read -r file; do say "$file" >&2; done <<< "$findings"
+    say "$count files, $modules of them modules, with $(cut -f 1 <<< "$objects" | LC_ALL=C sort -u \
+        | grep -c . || true) names of thunks in the object files"
+    [ -z "$findings" ]
 }
 
 self_test() {
-    local folder output status
-    [ -x "$compiler" ] || fail "LLVM_MINGW does not name an llvm-mingw folder: $compiler is missing."
+    local folder compiler native output
+    compiler="$LLVM_MINGW/bin/arm64ec-w64-mingw32-clang++"
+    native="$LLVM_MINGW/bin/aarch64-w64-mingw32-clang++"
+    [ -x "$compiler" ] && [ -x "$native" ] \
+        || fail "LLVM_MINGW does not name an llvm-mingw folder: $compiler or $native is missing."
     folder="${PANEPORT_BUILD_DIR:-$repo/build}/entry-thunks"
     mkdir -p "$folder"
     # A function that returns an object with a destructor beside a plain one of the same three
-    # arguments, as in a COM library. ATTRIBUTE marks the class or is empty.
+    # arguments, as in a COM library, and the two kinds of an object of two pointers. ATTRIBUTE
+    # marks the class or is empty, and PART chooses what a file holds.
     cat > "$folder/planted.cpp" << 'SOURCE'
 struct ATTRIBUTE Owner {
     void *object;
     explicit Owner(void *given);
     ~Owner();
 };
+struct Range {
+    void *first;
+    void *last;
+};
+struct OwnedRange : Range {
+    OwnedRange(void *given_first, void *given_last);
+    ~OwnedRange();
+};
+#if PART == 1
 Owner make(void *first, void *second, void *third) { return Owner(first ? second : third); }
 int plain(int *first, int *second, int *third) { return *first + *second + *third; }
+#elif PART == 2
+Range range(void *first, void *second) { return {second, first}; }
+#elif PART == 3
+OwnedRange owned_range(void *first, void *second) { return OwnedRange(second, first); }
+#endif
 SOURCE
-    "$compiler" -O2 -c '-DATTRIBUTE=' -o "$folder/wrong.o" "$folder/planted.cpp" \
-        || fail "the self-test could not compile."
-    "$compiler" -O2 -c '-DATTRIBUTE=[[clang::trivial_abi]]' -o "$folder/right.o" \
-        "$folder/planted.cpp" || fail "the self-test could not compile."
-
-    status=0
-    # shellcheck disable=SC2016 # The dollar signs belong to the name of the thunk.
-    output=$(check_files "$folder/wrong.o" 2>&1) || status=$?
-    if [ "$status" -eq 0 ] \
-        || ! grep -qF 'wrong.o: $ientry_thunk$cdecl$i8$i8i8i8 moves the arguments' <<< "$output"; then
-        printf '%s\n' "$output" >&2
-        fail "self-test: the check did not name the planted thunk. If a newer llvm-mingw gives it a \
-name of its own, this check has nothing left to find."
-    fi
-    status=0
-    output=$(check_files "$folder/right.o" 2>&1) || status=$?
-    if [ "$status" -ne 0 ]; then
-        printf '%s\n' "$output" >&2
-        fail "self-test: the check failed on a class that is returned in a register."
-    fi
-    say "self-test: the planted thunk was named, and the marked class passed"
+    plant() {
+        "$1" -O2 -c "-DATTRIBUTE=$2" "-DPART=$3" -o "$folder/$4" "$folder/planted.cpp" \
+            || fail "the self-test could not compile."
+    }
+    # Runs the check on the files after $2 and $3, the allowed name, and wants the finding $2.
+    must_find() {
+        local wanted=$1 allowed=$2
+        shift 2
+        if output=$(cd "$folder" && check_files "$allowed" "$@" 2>&1) \
+            || ! grep -qF -e "$wanted" <<< "$output"; then
+            printf '%s\n' "$output" >&2
+            fail "self-test: the check did not say: $wanted. If a newer llvm-mingw names its thunks \
+apart, this part has nothing left to find."
+        fi
+    }
+    must_pass() {
+        local allowed=$1
+        shift
+        output=$(cd "$folder" && check_files "$allowed" "$@" 2>&1) || {
+            printf '%s\n' "$output" >&2
+            fail "self-test: the check failed on $*, which are right."
+        }
+    }
+    plant "$compiler" '' 1 wrong.o
+    plant "$compiler" '[[clang::trivial_abi]]' 1 right.o
+    plant "$compiler" '' 2 range.o
+    plant "$compiler" '' 3 owned.o
+    plant "$native" '' 2 nameless.dll
+    # shellcheck disable=SC2016 # The dollar signs belong to the names of the thunks.
+    {
+        must_find 'wrong.o: $ientry_thunk$cdecl$i8$i8i8i8 moves the arguments up by one' '' wrong.o
+        must_find '$ientry_thunk$cdecl$m16$i8i8 has other code in range.o than in owned.o' '' \
+            range.o owned.o
+        must_pass '$ientry_thunk$cdecl$m16$i8i8' range.o owned.o
+    }
+    must_find 'nameless.dll: no entry thunk has a name' '' nameless.dll right.o
+    must_pass '' right.o range.o
+    say "self-test: each planted fault was named, and the right files passed"
 }
 
+allowed=""
+while [ "${1:-}" = --allow ]; do
+    [ $# -ge 2 ] || fail "--allow needs the name of a thunk."
+    allowed+="$2"$'\n'
+    shift 2
+done
 [ $# -gt 0 ] || fail "name at least one module, object file or folder."
 if [ "$1" = --self-test ]; then
-    [ $# -eq 1 ] || fail "--self-test takes no other argument."
+    [ $# -eq 1 ] && [ -z "$allowed" ] || fail "--self-test takes no other argument."
     self_test
     exit 0
 fi
-check_files "$@"
+check_files "$allowed" "$@"

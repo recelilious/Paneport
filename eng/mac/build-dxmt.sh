@@ -96,7 +96,7 @@ pe_check="$repo/eng/mac/check-pe-modules.sh"
 pe_check_sha256=22cb98cb633109352e152e002c94fd3aa3530550431ed0e8497cfc69e9da1598
 thunk_check="$repo/eng/mac/check-entry-thunks.sh"
 # The same line for the check that only DXMT needs, the one C++ module that x86-64 programs call.
-thunk_check_sha256=ffa934f5b43769b3d45bfc9b81ff3f407025f6f06e6e3d98d46924bbb5ef6a65
+thunk_check_sha256=6df78e7d433966f164aa2ecf4ad006efc055637d3fdb4969cacf593843bf2a33
 
 if [ "$platform" = macos ]; then
     [ -n "${LLVM_MINGW:-}" ] || fail "LLVM_MINGW is not set. Run eng/mac/bootstrap.sh --forks and the \
@@ -368,8 +368,13 @@ check_modules i386-windows "$work_i386" IMAGE_FILE_MACHINE_I386 4096 i386- "$rev
 
 # An x86-64 program must reach DXMT's functions with its arguments in their places, in the modules
 # and in every object file, of which the linker takes one or another. The check proves itself first.
+# The two names allowed stand for different code, but only functions inside DXMT and libc++ have
+# them: with the first, ArgumentEncodingContext's access and flushCommands beside a stream's
+# seekoff, and with the second a map and std::format. No x86-64 program calls one.
 "$thunk_check" --self-test || fail "eng/mac/check-entry-thunks.sh failed its self-test; see above."
-"$thunk_check" "$out/aarch64-windows" "$work/src" \
-    || fail "an entry thunk of DXMT moves the arguments; see above. Mark the class that the \
-functions of its name return with [[clang::trivial_abi]]."
+# shellcheck disable=SC2016 # The dollar signs belong to the names of the thunks.
+"$thunk_check" --allow '$ientry_thunk$cdecl$m16$i8i8i8i8' --allow '$ientry_thunk$cdecl$v$i8m16' \
+    "$out/aarch64-windows" "$work/src" \
+    || fail "a thunk of DXMT does not fit every function of its name; see above. When it moves the \
+arguments, mark the class that the functions return with [[clang::trivial_abi]]."
 say "ready: $out"

@@ -117,6 +117,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Values in x87 and MMX registers over a fault that a handler repairs | `x86_x87_fault`, not with `X87ReducedPrecision` |
 | The carry and the direction flag over such a fault | `x86_flags_fault` |
 | DirectWrite, whose Unix library has 32-bit entries of its own | `x86_text_directwrite` |
+| Text drawn with GDI, also by processes of which one ends while another draws | `x86_text_gdi`, `x86_text_gdi_pair` |
 | A dialog with the system's controls, whose state and window procedures are pointers that go to `win32u` as numbers | `controls`, `x86_controls` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
 | No room for a window | `x86_no_window` |

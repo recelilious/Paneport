@@ -11,7 +11,7 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L7 | Steam library and downloads | Large | Planned | | |
-| S7.0.1 | Desktop download check | Small | Planned | | |
+| S7.0.1 | Desktop download check | Small | Done | `fix/steam-own-licenses` | 2026-12-24 |
 | S7.0.2 | Save backup notice and export | Small | Done | `feat/s7-0-2-save-export` | 2026-12-17 |
 | S7.0.3 | Compatibility entries for the test titles | Small | Planned | | |
 | S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236), `test/suspended-threads` | 2026-12-24 |
@@ -226,6 +226,17 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
   - **Threads that are ended at their start.** A scratch program ended 200 new threads in each run and allocated memory after each. With `5dc8715` all 12 runs of the x86-64 build came through, where the older module hung. One of 12 i686 runs stopped at the lock of the process heap in ntdll, which `TerminateThread` leaves behind when it meets it. So no case does this.
   - **Not checked.** The Linux build has no single-process mode, and only there does the server mark a thread in a system call, which then stops at the end of the call (M8.1). That way was read against the repair, not run.
   - **Left.** The four cases on a Mac, and all of it on the iPhone (not yet verified on device).
+- **2026-12-24 (UTC), branch `fix/steam-own-licenses`, based on `main` at `462b2e8b`: S7.0.1, the desktop check, run by recelilious on Windows.**
+  - **The defect it found.** On `main`, Library listed only a handful of the account's games. The log of a changed build gave the cause: nearly every license carried SteamKit2's flag `RegionRestrictionExpired`, which the adapter had taken for an ended license since its first version. The flag says that a restriction to a region has ended. It no longer rules a license out, and the log now says as numbers why licenses do not count and why owned apps are left out ([library-and-downloads.md](../library-and-downloads.md) section 3). recelilious then confirmed that the list is complete.
+  - **Results.**
+    1. After the sign-in the page showed the whole library.
+    2. An install of a title with two depots, 3,474 MB, was running when the window was closed after two minutes, at 1,730 MB. The journal held 1,607 chunks. There was no app manifest and nothing in `steamapps/common`.
+    3. After the next start the app asked for the sign-in. The download then went on by itself, from chunk 1,607 and not from zero, and ended after two minutes and twenty seconds. The finished files and the app manifest appeared together.
+    4. The title's page read "Installed". A small program outside the app read the two depot manifests and checked the files: all 70 files and 32 folders were there with the right sizes, the SHA-1 of each of the 3,378 chunks was right, and there was no other file. A search of the cache, the app manifest, the download's state and the log found no token and no account name field.
+    5. Remove left "Not installed", and Sign out of Steam left "Signed out". Only empty folders were left then: no game file, no manifest and no cached list.
+  - **Verdict.** The pass rule of S7.0.1 is met, and the stage is Done with the merge. Step 1 of the acceptance steps asks for the gate's commit; if the Steam code or the desktop head changes until then, recelilious says whether the check runs again.
+  - **Also repaired.** Each logon read the whole library twice, because the license list that comes with a logon counted as a change ([steam-service.md](../steam-service.md) section 4). This repair came after the run. With `--folder` the desktop head no longer shows the sample title among the account's own.
+  - **Not covered.** An update, a pause, the Steam Guard code path, a title with shared depots, and too little space. Which sign-in path was used is not recorded. Four apps gave no information that could be read; why is not known, and the page counts them. Nothing here is verified on the device.
 
 ## M7.1 Sign-in, library and downloads
 

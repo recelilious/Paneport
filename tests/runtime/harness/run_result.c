@@ -290,6 +290,19 @@ bool pp_run_result_read(const char *path, pp_run_result_t *result, char *error, 
     return valid;
 }
 
+void pp_processor_time_summary(double user_seconds, double system_seconds, double wall_seconds,
+                               uint64_t presents, char *text, size_t size) {
+    const double seconds = user_seconds + system_seconds;
+    int length =
+        snprintf(text, size, "processor time %.2f s (%.2f s user, %.2f s system) in %.2f s",
+                 seconds, user_seconds, system_seconds, wall_seconds);
+    if (presents == 0U || length < 0 || (size_t)length >= size) {
+        return;
+    }
+    (void)snprintf(text + length, size - (size_t)length, ", %llu presents, %.2f ms for each",
+                   (unsigned long long)presents, seconds * 1000.0 / (double)presents);
+}
+
 bool pp_run_result_exit_code_matches(uint32_t exit_code, uint32_t expected, char *reason,
                                      size_t reason_size) {
     if (exit_code == expected) {

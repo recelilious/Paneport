@@ -79,6 +79,7 @@ enum {
     USAGE_TAB = 0x2b,
     USAGE_SPACE = 0x2c,
     USAGE_F2 = 0x3b,
+    USAGE_F4 = 0x3d,
     USAGE_F5 = 0x3e,
     USAGE_F6 = 0x3f,
     USAGE_F9 = 0x42,
@@ -102,6 +103,7 @@ enum {
     USAGE_KEYPAD_PERIOD = 0x63,
     USAGE_LEFT_CONTROL = 0xe0,
     USAGE_LEFT_SHIFT = 0xe1,
+    USAGE_LEFT_ALT = 0xe2,
     USAGE_RIGHT_CONTROL = 0xe4,
     USAGE_RIGHT_SHIFT = 0xe5,
 };
@@ -1535,6 +1537,40 @@ static const pp_input_step_t k_window[] = {
     TOUCH_STEP("its middle", 32768, 32768, &k_small, LEFT_LINES("320", "180")),
 };
 
+// --- The close of closing.exe --------------------------------------------------------------
+//
+// Alt+F4, as "Quit game" of the app presses it. The four events go out in one batch: the program
+// closes at the press of F4 and may be gone before the releases, which the host takes all the same.
+
+static const pp_input_step_t k_close[] = {
+    {
+        .name = "alt and f4",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events =
+            {
+                KEY_DOWN(USAGE_LEFT_ALT),
+                KEY_DOWN(USAGE_F4),
+                KEY_UP(USAGE_F4),
+                KEY_UP(USAGE_LEFT_ALT),
+            },
+        .lines =
+            {
+                "input: asked to close",
+                "input: the save is written",
+                "input: the registry value is written",
+            },
+    },
+};
+
+size_t pp_input_close_count(void) { return sizeof k_close / sizeof k_close[0]; }
+
+const pp_input_step_t *pp_input_close_step(size_t index) {
+    if (index >= pp_input_close_count()) {
+        return NULL;
+    }
+    return &k_close[index];
+}
+
 size_t pp_input_window_count(void) { return sizeof k_window / sizeof k_window[0]; }
 
 const pp_input_step_t *pp_input_window_step(size_t index) {
@@ -1785,6 +1821,7 @@ pp_input_wait_t pp_input_log_wait(pp_input_log_t *log, size_t first, const char 
     const uint64_t end =
         pp_input_now_nanoseconds() + ((uint64_t)timeout_milliseconds * NANOSECONDS_PER_MILLISECOND);
     size_t checked = 0U;
+    bool gone = false;
     pp_input_wait_t outcome = PP_INPUT_WAIT_OK;
     (void)pthread_mutex_lock(&log->mutex);
     for (;;) {
@@ -1799,6 +1836,15 @@ pp_input_wait_t pp_input_log_wait(pp_input_log_t *log, size_t first, const char 
         if (checked >= count) {
             break;
         }
+        // The look above came after the news of the end, so no line is still on its way.
+        if (gone) {
+            outcome = PP_INPUT_WAIT_CANCELLED;
+            (void)snprintf(message, message_size,
+                           "the program ended after %zu of %zu lines; line %zu, \"%s\", is "
+                           "missing",
+                           checked, count, first + checked + 1U, lines[checked]);
+            break;
+        }
         if (pp_input_now_nanoseconds() >= end) {
             outcome = PP_INPUT_WAIT_TIMEOUT;
             (void)snprintf(message, message_size,
@@ -1811,15 +1857,10 @@ pp_input_wait_t pp_input_log_wait(pp_input_log_t *log, size_t first, const char 
         // The context's callbacks may take their own locks, so the log's is released for them.
         if (cancelled != NULL) {
             (void)pthread_mutex_unlock(&log->mutex);
-            const bool gone = cancelled(context);
+            gone = cancelled(context);
             (void)pthread_mutex_lock(&log->mutex);
             if (gone) {
-                outcome = PP_INPUT_WAIT_CANCELLED;
-                (void)snprintf(message, message_size,
-                               "the program ended after %zu of %zu lines; line %zu, \"%s\", is "
-                               "missing",
-                               checked, count, first + checked + 1U, lines[checked]);
-                break;
+                continue;
             }
         }
         if (idle != NULL) {

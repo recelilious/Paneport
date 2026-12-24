@@ -259,7 +259,7 @@ jobs:
       # one, and its commit is on a paneport/* branch or tag of that fork (docs/design/forks.md
       # section 4.1). GitHub serves a commit of any fork of a fork under the fork's URL, so a pointer
       # that CI can fetch may still name a commit that no branch of the fork holds. A review aid: the
-      # runtime and ios jobs still build what the pointer names, and the release checks the stricter
+      # builds and ios jobs still build what the pointer names, and the release checks the stricter
       # rule of paneport/integration. The forks are read over the network, so a run that fails
       # with exit code 1, which a broken rule gives as well as a fault of the network, is tried again
       # after 30 and after another 60 seconds; a broken rule fails all three tries. An unreachable
@@ -279,31 +279,36 @@ jobs:
             sleep "$wait"
           done
 
-  # The runtime tests (C-0011 sections 1 and 4): our own Win32 test programs of tests/win32,
-  # run under the Wine and FEX forks on the macOS harness (docs/design/runtime-macos-harness.md).
-  # Plan decision D14: it runs for every pull request and every push to main, and a merge
-  # waits for it; a push to another branch skips it, because the pull request's run covers it.
-  runtime:
+  # C-0011 section 4: what the runtime and ios jobs share, so that both can start when this job
+  # ends. These are the forks' builds, LLVM 15 and the template prefix, which it saves to the cache,
+  # and the Win32 test programs and the Dock host, which it uploads with the SHA-256 hashes of the
+  # files. It runs none of them.
+  builds:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
     # fails when the two differ.
     runs-on: xcode-27
-    # D14: 150 minutes since 2026-12-23, when the job also ran the cases of the processes in three
-    # modes; a run with those cases and a cold build of Wine, FEX and DXMT took 117 min 26 s (run
-    # 51281916171).
+    # D14: the limit covers a run that finds nothing in the cache, on a runner that takes about 40
+    # percent longer than a usual one, as the slowest ones seen did. The slowest times measured for
+    # the steps add up to about 90 minutes: Wine 41, LLVM 15 for macOS and for iOS 26, DXMT, FEX
+    # and the template prefix 16, the fork tools, the programs and the rest 7 (runs 47106713392,
+    # 51281916171 and 51425153265).
     timeout-minutes: 150
     # A newer run of the same pull request waits for this one instead of cancelling it, so that
     # a cold build of Wine is never thrown away halfway through (D14). Each push to main has a
     # group of its own, because GitHub keeps one pending run per group and cancels it when a
-    # newer one queues, which would leave a commit of main without a runtime run.
+    # newer one queues, which would leave a commit of main without a run.
     concurrency:
-      group: runtime-${{ github.event.pull_request.number || github.sha }}
+      group: builds-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: false
-    # The lists of SHA-256 hashes of the test programs and of the two Dock hosts that this job ran, for
-    # the ios job.
+    # The lists of SHA-256 hashes of the test programs that the device test flavor bundles, of the
+    # two Dock hosts that the apps bundle and of every program and library that was built, and the
+    # name of the artifact that holds the files.
     outputs:
       test-programs: ${{ steps.program-hashes.outputs.sums }}
       dockhost: ${{ steps.dockhost-hashes.outputs.sums }}
+      programs: ${{ steps.file-hashes.outputs.sums }}
+      artifact: ${{ steps.artifact.outputs.name }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -319,7 +324,8 @@ jobs:
         run: eng/mac/select-xcode.sh
 
       # The keys of C-0011 section 4, computed by eng/mac/cache-keys.sh, whose comment says what
-      # each follows; the ios job computes the same keys with it, to restore what this job built.
+      # each follows; the runtime and ios jobs compute the same keys with it, to restore what this
+      # job saved or found.
       - name: Compute the cache keys (eng/mac/cache-keys.sh)
         id: keys
         run: |
@@ -348,14 +354,40 @@ jobs:
           path: ~/Library/Caches/paneport-tools
           key: ${{ steps.keys.outputs.tools }}
 
-      # S4.4.5: the checks that the build scripts run on the native PE modules of the forks, for
-      # uses of x18, TLS directories and the symbol of FFmpeg's crc.S. Its self-test builds small
-      # modules with the pinned llvm-mingw and passes only if the checks fail on each planted
-      # one, with its name, and pass on a clean one. It runs on every run, because the builds
-      # themselves, and so their checks, come from the cache on most.
-      - name: Check that the PE module checks fail on planted modules (eng/mac/check-pe-modules.sh --self-test)
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-        run: eng/mac/check-pe-modules.sh --self-test
+      # An entry that no step of this job needs is only looked up, which downloads nothing and says
+      # all the same whether the entry is there (C-0011 section 4). What is needed follows from what
+      # is missing: the template prefix is made from Wine, FEX and DXMT, DXMT is built against Wine
+      # and LLVM 15 for macOS, and LLVM 15 for iOS is built with a tool of the macOS build. So the
+      # entries that decide are looked up first. No step here needs the template prefix itself,
+      # whose key follows the keys of the Wine, FEX and DXMT builds, the template's version in
+      # eng/template-version.txt and the script (eng/mac/cache-keys.sh).
+      - name: Look up the template prefix in the cache
+        id: template-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/prefix-template
+          key: ${{ steps.keys.outputs.template }}
+          lookup-only: true
+
+      - name: Restore DXMT's build from the cache
+        id: dxmt-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/dxmt/install
+          key: ${{ steps.keys.outputs.dxmt }}
+          lookup-only: ${{ steps.template-cache.outputs.cache-hit == 'true' }}
+
+      # Only the ios job links these libraries, so no step here needs them.
+      - name: Look up LLVM 15 for iOS in the cache
+        id: llvm-ios-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/llvm/install/ios
+          key: ${{ steps.keys.outputs.llvm_ios }}
+          lookup-only: true
 
       - name: Restore Wine's build from the cache
         id: wine-cache
@@ -364,6 +396,7 @@ jobs:
         with:
           path: build/wine/install
           key: ${{ steps.keys.outputs.wine }}
+          lookup-only: ${{ steps.dxmt-cache.outputs.cache-hit == 'true' && steps.template-cache.outputs.cache-hit == 'true' }}
 
       # Only when the cache does not have it: the Wine fork at the commit that this repository
       # records, fetched at depth 1, then built, installed and checked by the script.
@@ -375,7 +408,7 @@ jobs:
           eng/mac/build-wine.sh
           du -sh build/wine/install
 
-      # Right after the build, so that a failing harness, a timeout or a cancelled run keeps it.
+      # Right after the build, so that a failing later step, a timeout or a cancelled run keeps it.
       - name: Save Wine's build to the cache
         if: ${{ always() && steps.wine.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -390,6 +423,7 @@ jobs:
         with:
           path: build/fex/install
           key: ${{ steps.keys.outputs.fex }}
+          lookup-only: ${{ steps.template-cache.outputs.cache-hit == 'true' }}
 
       # The script fetches the submodules of FEX that the build needs.
       - name: Build FEX's two modules (eng/mac/build-fex.sh)
@@ -407,8 +441,8 @@ jobs:
           key: ${{ steps.keys.outputs.fex }}
 
       # S5.2.1: the static libraries of LLVM 15 that DXMT's shader converter links, for macOS and for
-      # iOS, which the ios job restores. Each is saved as soon as it is built, because a run in which
-      # nothing is cached comes near the job's limit (C-0011 section 4).
+      # iOS, which the ios job restores. Each is saved as soon as it is built, so that a run that
+      # ends early keeps it (C-0011 section 4).
       - name: Restore LLVM 15 for macOS from the cache
         id: llvm-macos-cache
         if: ${{ !cancelled() }}
@@ -416,6 +450,7 @@ jobs:
         with:
           path: build/llvm/install/macos
           key: ${{ steps.keys.outputs.llvm_macos }}
+          lookup-only: ${{ steps.dxmt-cache.outputs.cache-hit == 'true' && steps.llvm-ios-cache.outputs.cache-hit == 'true' }}
 
       - name: Build LLVM 15 for macOS (eng/mac/build-llvm.sh)
         id: llvm-macos
@@ -429,14 +464,6 @@ jobs:
           path: build/llvm/install/macos
           key: ${{ steps.keys.outputs.llvm_macos }}
 
-      - name: Restore LLVM 15 for iOS from the cache
-        id: llvm-ios-cache
-        if: ${{ !cancelled() }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/llvm/install/ios
-          key: ${{ steps.keys.outputs.llvm_ios }}
-
       - name: Build LLVM 15 for iOS (eng/mac/build-llvm.sh)
         id: llvm-ios
         if: ${{ !cancelled() && steps.tools.outcome == 'success' && steps.llvm-ios-cache.outputs.cache-hit != 'true' && (steps.llvm-macos-cache.outputs.cache-hit == 'true' || steps.llvm-macos.outcome == 'success') }}
@@ -448,14 +475,6 @@ jobs:
         with:
           path: build/llvm/install/ios
           key: ${{ steps.keys.outputs.llvm_ios }}
-
-      - name: Restore DXMT's build from the cache
-        id: dxmt-cache
-        if: ${{ !cancelled() }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/dxmt/install
-          key: ${{ steps.keys.outputs.dxmt }}
 
       # S5.2.1 and S7.0.4: DXMT's ARM64X modules, its i386 modules for 32-bit programs, and its Unix
       # side for macOS. The script fetches the fork's submodule of DirectX headers.
@@ -473,10 +492,243 @@ jobs:
           path: build/dxmt/install
           key: ${{ steps.keys.outputs.dxmt }}
 
+      # S4.4.6: the template prefix that the app ships, made once, which the runtime job checks and
+      # runs its cases from and the ios job embeds.
+      # Wine's wineboot makes the prefix under the fixed user name paneport and an empty home, the
+      # script gives it a fixed computer name, removes the drive links, adds the version marker and
+      # checks it with tools/CheckBundle.cs against the values of this runner. It fails on a host
+      # name, a path of the runner, another user name or a link to the host.
+      - name: Make the template prefix (eng/mac/make-template-prefix.sh)
+        id: template
+        if: ${{ !cancelled() && steps.template-cache.outputs.cache-hit != 'true' && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && (steps.dxmt-cache.outputs.cache-hit == 'true' || steps.dxmt.outcome == 'success') }}
+        run: eng/mac/make-template-prefix.sh
+
+      # Right after the make, so that a failing later step or a cancelled run keeps it.
+      - name: Save the template prefix to the cache
+        if: ${{ always() && steps.template.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/prefix-template
+          key: ${{ steps.keys.outputs.template }}
+
+      - name: Keep the log of the template prefix
+        if: ${{ always() && steps.template.outcome != 'skipped' }}
+        run: |
+          if [ -f build/runtime/logs/template-prefix.log ]; then
+            mkdir -p build/runtime-logs/template
+            cp build/runtime/logs/template-prefix.log build/runtime-logs/template/
+          fi
+
+      # S4.2.4: the Win32 test programs, which the device test flavor bundles from M4.4 on. They
+      # build with the pinned llvm-mingw, with every compiler warning an error and every link
+      # warning an error but the expected one that eng/mac/build-win32-tests.sh names. The runtime
+      # job builds them again, and analyzes them.
+      - name: Build the Win32 test programs (eng/mac/build-win32-tests.sh)
+        id: win32
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: eng/mac/build-win32-tests.sh x86_64
+
+      # S7.3.1: the same programs for i686, but those that cannot have an i686 build, such as
+      # seh.exe; the script names each with its reason. The two loader programs, built for both
+      # targets, are linked with the options that M7.3 needs: without dynamicbase, and
+      # loader_report_fixed.exe without base relocations. The x86_ cases of the harness run the
+      # i686 programs (S7.3.3).
+      - name: Build the i686 Win32 test programs (eng/mac/build-win32-tests.sh)
+        id: win32-i686
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: eng/mac/build-win32-tests.sh i686
+
+      # S8.2.3: the Dock host as it ships, its test build over a stub client of our own, and its unit
+      # program (docs/design/dock-host.md section 7.4). No file of Valve is involved. The script also
+      # checks that the program that ships holds no test implementation, keeps off the game's image
+      # base and imports nothing with which it could write text or start a program, and that these
+      # checks fail on programs that do.
+      - name: Build the Dock host and its stub client (eng/mac/build-dockhost.sh)
+        id: dockhost
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: eng/mac/build-dockhost.sh
+
+      # S4.0.3: the hashes of the programs that the ios job bundles into the device test flavor:
+      # those of build/win32/x86_64 and, as x86_<name> in the list, some of build/win32/i686.
+      - name: List the SHA-256 hashes of the test programs (eng/mac/stage-test-programs.sh)
+        id: program-hashes
+        if: ${{ !cancelled() && steps.win32.outcome == 'success' && steps.win32-i686.outcome == 'success' }}
+        run: |
+          eng/mac/stage-test-programs.sh
+          {
+            echo 'sums<<PANEPORT_SUMS'
+            cat build/test-programs/SHA256SUMS
+            echo 'PANEPORT_SUMS'
+          } >> "$GITHUB_OUTPUT"
+
+      # S8.2.3: the same for the two variants of the Dock host that the apps bundle, under the names
+      # that the build script gives their copies beside its test build.
+      - name: List the SHA-256 hashes of the Dock hosts
+        id: dockhost-hashes
+        if: ${{ !cancelled() && steps.dockhost.outcome == 'success' }}
+        run: |
+          cd build/dockhost/x86_64
+          sums=$(shasum -a 256 dockhost.exe dockhost_try.exe)
+          {
+            echo 'sums<<PANEPORT_SUMS'
+            printf '%s\n' "$sums"
+            echo 'PANEPORT_SUMS'
+          } >> "$GITHUB_OUTPUT"
+
+      # A hash of every program and library that the two build scripts made, which the runtime job
+      # compares with what it builds itself.
+      - name: List the SHA-256 hashes of all programs and libraries (eng/mac/hash-programs.sh)
+        id: file-hashes
+        if: ${{ !cancelled() && steps.win32.outcome == 'success' && steps.win32-i686.outcome == 'success' && steps.dockhost.outcome == 'success' }}
+        run: |
+          sums=$(eng/mac/hash-programs.sh)
+          printf '%s\n' "$sums" | tee build/programs.sha256
+          {
+            echo 'sums<<PANEPORT_SUMS'
+            printf '%s\n' "$sums"
+            echo 'PANEPORT_SUMS'
+          } >> "$GITHUB_OUTPUT"
+
+      # The runtime and ios jobs take the name from this job's outputs. It carries the attempt of
+      # this job, so that a rerun of the failed jobs alone, which does not run this job again, still
+      # finds the artifact, and a rerun of all jobs does not meet the name of the first.
+      - name: Name the artifact of the programs
+        id: artifact
+        if: ${{ !cancelled() }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: echo "name=builds-programs-$HEAD_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the test programs and the Dock host
+        if: ${{ !cancelled() && steps.program-hashes.outcome == 'success' && steps.dockhost-hashes.outcome == 'success' && steps.file-hashes.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: |
+            build/programs.sha256
+            build/test-programs/
+            build/win32/*/*.exe
+            build/win32/*/*.dll
+            build/dockhost/*/*.exe
+          if-no-files-found: error
+          # Long enough to run the failed jobs of a run again; after that, all jobs run again.
+          retention-days: 7
+
+      # The logs of what this job built, also when a step failed.
+      - name: Upload the logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: builds-logs-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          path: |
+            build/runtime-logs/
+            build/wine/build/*.log
+            build/fex/*.log
+            build/llvm/*.log
+            build/dxmt/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The runtime tests (C-0011 sections 1 and 4): our own Win32 test programs of tests/win32,
+  # run under the Wine and FEX forks on the macOS harness (docs/design/runtime-macos-harness.md).
+  # Plan decision D14: it runs for every pull request and every push to main, and a merge
+  # waits for it; a push to another branch skips it, because the pull request's run covers it.
+  runtime:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # It restores what the builds job saved or found, so it waits for it. A run in which the builds
+    # job does not run, or fails, skips this one too.
+    needs: builds
+    # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
+    # fails when the two differ.
+    runs-on: xcode-27
+    # D14: the job's steps other than the builds took 68 to 76 minutes with one case at a time
+    # (runs 51425153265, 51445595027, 51450580823 and 51496334348) and 57 in a run with two cases
+    # at once (run 51485746188). The limit has room for a runner that takes 40 percent longer than
+    # a usual one, about 100 minutes with one case at a time.
+    timeout-minutes: 120
+    # The job builds no fork, so a newer run of the same pull request cancels it, as in the ios job.
+    # Each push to main has a group of its own, so that no run of main is cancelled.
+    concurrency:
+      group: runtime-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the SDK that global.json pins
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+
+      - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
+        run: eng/mac/select-xcode.sh
+
+      # The builds job's keys, to restore what it saved or found (eng/mac/cache-keys.sh).
+      - name: Compute the cache keys (eng/mac/cache-keys.sh)
+        id: keys
+        run: |
+          set -o pipefail
+          eng/mac/cache-keys.sh | tee -a "$GITHUB_OUTPUT"
+
+      # The entry that the builds job saved. Only an exact key restores anything, so that a stale
+      # build is never used; without the entry the bootstrap installs the tools.
+      - name: Restore the build tools of the forks from the cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/paneport-tools
+          key: ${{ steps.keys.outputs.tools }}
+
+      # It checks the SDK and Xcode against their pins, installs what the cache did not bring of
+      # CMake, Python, llvm-mingw, Meson, Ninja and GNU Bison, and checks them against their
+      # pins. llvm-mingw stays off the PATH, in LLVM_MINGW.
+      - name: Check the toolchain and install the fork tools (eng/mac/bootstrap.sh --forks)
+        id: tools
+        run: eng/mac/bootstrap.sh --forks
+
+      # S4.4.5: the checks that the build scripts run on the native PE modules of the forks, for
+      # uses of x18, TLS directories and the symbol of FFmpeg's crc.S. Its self-test builds small
+      # modules with the pinned llvm-mingw and passes only if the checks fail on each planted
+      # one, with its name, and pass on a clean one. It runs on every run, because the builds
+      # themselves, and so their checks, come from the cache on most.
+      - name: Check that the PE module checks fail on planted modules (eng/mac/check-pe-modules.sh --self-test)
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: eng/mac/check-pe-modules.sh --self-test
+
+      # The forks' builds and the template prefix are those that the builds job saved or found. A
+      # missing entry fails the job (C-0011 section 4).
+      - name: Restore Wine's build from the cache
+        id: wine-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/wine/install
+          key: ${{ steps.keys.outputs.wine }}
+          fail-on-cache-miss: true
+
+      - name: Restore FEX's module from the cache
+        id: fex-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/fex/install
+          key: ${{ steps.keys.outputs.fex }}
+          fail-on-cache-miss: true
+
+      - name: Restore DXMT's build from the cache
+        id: dxmt-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/dxmt/install
+          key: ${{ steps.keys.outputs.dxmt }}
+          fail-on-cache-miss: true
+
       # M4.5: the FEX fork's test of the decoder that emulates the guest loads of the shared user
       # data that fault (C-0011 section 1, fork unit tests). Its run.sh builds the test with the
       # pinned Xcode's clang under AddressSanitizer and UndefinedBehaviorSanitizer and runs it.
-      # Only the build step fetches the fork, so a module from the cache leaves that to this step.
+      # The job builds no fork, so the step fetches the fork itself.
       - name: Run the FEX fork's unit tests (unittests/Paneport/SharedUserData/run.sh)
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: |
@@ -502,12 +754,11 @@ jobs:
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/win32/x86_64
 
-      # S7.3.1: the same programs for i686, but shared_data.exe, whose checks are for 64-bit
-      # programs, and seh.exe and console.exe, which run a check that clang cannot compile for
-      # i686-w64-mingw32 (its __try blocks stop the backend); the script says why for each. The two
-      # loader programs, built for both targets, are linked with the options that M7.3 needs:
-      # without dynamicbase, and loader_report_fixed.exe without base relocations. The x86_ cases
-      # of the harness run them (S7.3.3).
+      # S7.3.1: the same programs for i686, but those that cannot have an i686 build, such as
+      # seh.exe; the script names each with its reason. The two loader programs, built for both
+      # targets, are linked with the options that M7.3 needs: without dynamicbase, and
+      # loader_report_fixed.exe without base relocations. The x86_ cases of the harness run the
+      # i686 programs (S7.3.3).
       - name: Build the i686 Win32 test programs (eng/mac/build-win32-tests.sh)
         id: win32-i686
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
@@ -535,6 +786,27 @@ jobs:
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/dockhost/x86_64
 
+      # C-0011 section 4: two machines build the same files. The cases below run the files that this
+      # job built, and the apps of the ios job carry those of the builds job, so every program and
+      # library that either build script made is compared, hash by hash. Both jobs build from one
+      # commit with one llvm-mingw, and the link leaves the time out.
+      - name: Check that the programs and the Dock host are the files of the builds job (eng/mac/hash-programs.sh)
+        if: ${{ !cancelled() && steps.win32.outcome == 'success' && steps.win32-i686.outcome == 'success' && steps.dockhost.outcome == 'success' }}
+        env:
+          BUILDS_SUMS: ${{ needs.builds.outputs.programs }}
+        run: |
+          if [ -z "$BUILDS_SUMS" ]; then
+            echo "::error title=Programs::The builds job passed no list of hashes."
+            exit 1
+          fi
+          printf '%s\n' "$BUILDS_SUMS" > "$RUNNER_TEMP/builds-sums"
+          eng/mac/hash-programs.sh > "$RUNNER_TEMP/runtime-sums"
+          if ! diff -u "$RUNNER_TEMP/builds-sums" "$RUNNER_TEMP/runtime-sums"; then
+            echo "::error title=Programs::This job built other files than the builds job, whose files the apps carry."
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/runtime-sums"
+
       # The Wine fork's entry header include/wine/paneport.h, the only header of Wine that the
       # host includes (C-0005 section 3), at the commit that this repository records for the fork,
       # for the builds of the host below that do not check out the fork.
@@ -555,16 +827,15 @@ jobs:
       # session starts, they name the functions at the program counters of a crash record
       # (docs/design/signals.md section 6).
       - name: Keep the symbols of the harness and of ntdll.so for the logs
-        if: ${{ !cancelled() && steps.harness.outcome == 'success' && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') }}
+        if: ${{ !cancelled() && steps.harness.outcome == 'success' && steps.wine-cache.outputs.cache-hit == 'true' }}
         run: |
           mkdir -p build/runtime-logs/symbols
           nm -n build/native/macos-harness/runtime/paneport_harness > build/runtime-logs/symbols/paneport_harness.txt
           nm -n build/wine/install/lib/wine/aarch64-unix/ntdll.so > build/runtime-logs/symbols/ntdll.so.txt
           wc -l build/runtime-logs/symbols/*.txt
 
-      # S4.4.6: the template prefix that the app ships, made once with the Wine build that this job
-      # tested and handed to the ios job through the cache. Its key follows the Wine fork's commit,
-      # the template's version in eng/template-version.txt and the script (eng/mac/cache-keys.sh).
+      # S4.4.6: the template prefix that the app ships, which the builds job made and the ios job
+      # embeds.
       - name: Restore the template prefix from the cache
         id: template-cache
         if: ${{ !cancelled() }}
@@ -572,42 +843,26 @@ jobs:
         with:
           path: build/prefix-template
           key: ${{ steps.keys.outputs.template }}
+          fail-on-cache-miss: true
 
-      # Wine's wineboot makes the prefix under the fixed user name paneport and an empty home, the
-      # script gives it a fixed computer name, removes the drive links, adds the version marker and
-      # checks it with tools/CheckBundle.cs against the values of this runner. It fails on a host
-      # name, a path of the runner, another user name or a link to the host.
-      - name: Make the template prefix (eng/mac/make-template-prefix.sh)
-        id: template
-        if: ${{ !cancelled() && steps.template-cache.outputs.cache-hit != 'true' && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && (steps.dxmt-cache.outputs.cache-hit == 'true' || steps.dxmt.outcome == 'success') }}
-        run: eng/mac/make-template-prefix.sh
+      # A rerun of the failed jobs alone does not run the builds job again, so it cannot bring back
+      # an entry that the cache no longer holds.
+      - name: Say to run all jobs again when a build of the builds job is missing
+        if: ${{ !cancelled() && (steps.wine-cache.outcome == 'failure' || steps.fex-cache.outcome == 'failure' || steps.dxmt-cache.outcome == 'failure' || steps.template-cache.outcome == 'failure') }}
+        run: |
+          echo "::error title=Missing build::A build of the builds job could not be restored from the cache. Run all jobs of this run again, not only the failed ones (gh run rerun $GITHUB_RUN_ID, without --failed): a rerun of the failed jobs does not run the builds job."
+          exit 1
 
-      # Right after the make, so that a failing harness or a cancelled run keeps it.
-      - name: Save the template prefix to the cache
-        if: ${{ always() && steps.template.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/prefix-template
-          key: ${{ steps.keys.outputs.template }}
-
-      # The check runs on a template from the cache too. Its self-test plants a host name of this
+      # The check runs on the template from the cache. Its self-test plants a host name of this
       # runner, an absolute path of it, another user name and folder, a link that maps the host's
       # root, a missing marker and a state file that lets wineboot update the prefix in copies of the
       # template, and passes only if the check fails on each with its rule and names no value.
       - name: Check the template prefix, and that the check fails on planted host values
         id: template-check
-        if: ${{ !cancelled() && (steps.template-cache.outputs.cache-hit == 'true' || steps.template.outcome == 'success') }}
+        if: ${{ !cancelled() && steps.template-cache.outputs.cache-hit == 'true' }}
         run: |
           eng/mac/make-template-prefix.sh --check build/prefix-template
           eng/mac/make-template-prefix.sh --self-test build/prefix-template
-
-      - name: Keep the log of the template prefix
-        if: ${{ always() && steps.template.outcome != 'skipped' }}
-        run: |
-          if [ -f build/runtime/logs/template-prefix.log ]; then
-            mkdir -p build/runtime-logs/template
-            cp build/runtime/logs/template-prefix.log build/runtime-logs/template/
-          fi
 
       # S4.2.5 and S4.4.6: every case passes, each in a fresh harness process with a fresh
       # copy of the shippable template prefix above, so console.exe runs in a session started from a
@@ -618,36 +873,8 @@ jobs:
       # (docs/design/runtime-macos-harness.md section 6).
       - name: Run the harness's cases from a copy of the template prefix (eng/mac/run-harness.sh --mode single)
         id: cases
-        if: ${{ !cancelled() && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && (steps.dxmt-cache.outputs.cache-hit == 'true' || steps.dxmt.outcome == 'success') && steps.win32.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.wine-cache.outputs.cache-hit == 'true' && steps.fex-cache.outputs.cache-hit == 'true' && steps.dxmt-cache.outputs.cache-hit == 'true' && steps.win32.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
         run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template --jobs 2
-
-      # S4.0.3: the hashes of the programs that the cases ran, which the ios job compares with those
-      # that it bundles into the device test flavor. The harness ran the files of build/win32/x86_64
-      # and, as x86_<name> in the list, some of build/win32/i686.
-      - name: List the SHA-256 hashes of the test programs that the cases ran (eng/mac/stage-test-programs.sh)
-        id: program-hashes
-        if: ${{ !cancelled() && steps.cases.outcome == 'success' }}
-        run: |
-          eng/mac/stage-test-programs.sh
-          {
-            echo 'sums<<PANEPORT_SUMS'
-            cat build/test-programs/SHA256SUMS
-            echo 'PANEPORT_SUMS'
-          } >> "$GITHUB_OUTPUT"
-
-      # S8.2.3: the same for the two variants of the Dock host, which the cases ran from
-      # build/dockhost/x86_64 and which the ios job builds again for the two apps.
-      - name: List the SHA-256 hashes of the Dock hosts that the cases ran
-        id: dockhost-hashes
-        if: ${{ !cancelled() && steps.cases.outcome == 'success' }}
-        run: |
-          cd build/dockhost/x86_64
-          sums=$(shasum -a 256 dockhost.exe dockhost_try.exe)
-          {
-            echo 'sums<<PANEPORT_SUMS'
-            printf '%s\n' "$sums"
-            echo 'PANEPORT_SUMS'
-          } >> "$GITHUB_OUTPUT"
 
       # Each run of the runner replaces its logs, so the cases' logs are kept before the next.
       - name: Keep the logs of the cases
@@ -726,7 +953,7 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/planted-map
           fi
 
-      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all six.
+      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all seven.
       # The job's summary keeps the table of the real cases only. It runs in the mode of the cases
       # above, which name it, since the runner's default became single mode in M4.3.
       - name: Run the planted cases, which must fail and be named
@@ -772,6 +999,11 @@ jobs:
             echo "::error title=Planted cases::The run did not name input_wrong_line and its wrong line."
             exit 1
           fi
+          # M8.1: an abort of the C library's own on a program's thread ends the app, with a record.
+          if ! grep -qE "^FAIL abort_of_c_library: the harness child ended by signal 6; .*the crash record is " <<< "$output"; then
+            echo "::error title=Planted cases::The run did not name abort_of_c_library, its signal and its crash record."
+            exit 1
+          fi
           echo "The planted cases failed with their names, as expected."
 
       - name: Keep the logs of the planted cases
@@ -802,16 +1034,13 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/multi
           fi
 
-      # The cases' logs, and the logs of a fork build that ran in this job.
+      # The cases' logs and the symbols.
       - name: Upload the logs
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runtime-logs-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
-          path: |
-            build/runtime-logs/
-            build/wine/build/*.log
-            build/fex/*.log
+          path: build/runtime-logs/
           if-no-files-found: ignore
           retention-days: 14
 
@@ -983,16 +1212,18 @@ jobs:
   # commit, because a group keeps one pending run and a newer run would cancel it.
   ios:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    # The app embeds the PE modules and FEX's module that the runtime job built and tested, from
-    # the caches that it saved (S4.4.1), so this job waits for it. A run in which the runtime job
-    # does not run, or fails, skips this one too.
-    needs: runtime
+    # The app embeds what the builds job made: the PE modules, FEX's module and the template
+    # prefix, from the entries of the cache (S4.4.1), and the test programs and the Dock host, from
+    # its artifact. So this job waits for it, and runs beside the runtime job, which tests the same
+    # builds: a package of a run in which that job failed is not for a device (C-0011 section 4).
+    # A run in which the builds job does not run, or fails, skips this one too.
+    needs: builds
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
     # fails when the two differ.
     runs-on: xcode-27
     # The Unix sides of Wine and DXMT for iOS build here when their caches have no entry: Wine's
     # in 5 to 10 minutes, DXMT's in 1 min 30 s (run 47159853968, with LLVM's iOS libraries from
-    # the cache that the runtime job saves).
+    # the cache that the builds job saves).
     # The job took 43 to 46 min on usual runners, 58 min 55 s on PR #97, over 60 on slow ones (2026-12-17).
     timeout-minutes: 130
     concurrency:
@@ -1020,18 +1251,18 @@ jobs:
       - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
         run: eng/mac/select-xcode.sh
 
-      # The runtime job's keys, to restore its build tools and its builds of Wine and FEX, and the
-      # key of the Unix side of Wine for iOS, which this job builds (eng/mac/cache-keys.sh).
+      # The builds job's keys, to restore its build tools and its builds, and the keys of the Unix
+      # sides for iOS, which this job builds (eng/mac/cache-keys.sh).
       - name: Compute the cache keys (eng/mac/cache-keys.sh)
         id: keys
         run: |
           set -o pipefail
           eng/mac/cache-keys.sh | tee -a "$GITHUB_OUTPUT"
 
-      # The build tools that the runtime job saved under this key, so that the bootstrap below
+      # The build tools that the builds job saved under this key, so that the bootstrap below
       # downloads none of them and does not build GNU Bison again. As there, only an exact key
       # restores anything. This job saves nothing: without an entry the bootstrap installs them.
-      - name: Restore the build tools of the forks from the cache (the runtime job's)
+      - name: Restore the build tools of the forks from the cache (the builds job's)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/Library/Caches/paneport-tools
@@ -1155,9 +1386,9 @@ jobs:
             build/native/ios-device-test/paneport_host.framework
 
       # The forks' first targets (docs/design/forks.md section 7), which use the build tools that
-      # the bootstrap installed. Only this job fetches the forks: each at the commit this
-      # repository records, at depth 1, and of their own submodules only those these targets
-      # need. Every step prints the versions it uses.
+      # the bootstrap installed. Each fork is fetched at the commit this repository records, at
+      # depth 1, and of their own submodules only those these targets need. Every step prints the
+      # versions it uses.
       - name: Fetch the forks, and the submodules of theirs that the first targets need
         if: ${{ !cancelled() }}
         run: |
@@ -1196,13 +1427,14 @@ jobs:
           make -C "$RUNNER_TEMP/wine" -j"$(sysctl -n hw.ncpu)" libs/winecrt0/i386-windows/libwinecrt0.a \
             dlls/ntdll/i386-windows/libntdll.a dlls/dbghelp/i386-windows/libdbghelp.a
 
-      # S4.4.1: the app embeds the PE modules and FEX's module from the entries that the runtime
-      # job saved, which are the files that its cases ran, and the Unix libraries of the Wine
+      # S4.4.1: the app embeds the PE modules and FEX's module from the entries that the builds
+      # job saved or found, which the runtime job's cases run, and the Unix libraries of the Wine
       # fork that this job builds for iOS: ntdll, the server, win32u, ws2_32, wineios,
       # winecoreaudio, opengl32, crypt32, nsiproxy, secur32 and dwrite, by name, against the tools of
-      # the macOS build above. A missing entry fails the job: the runtime job is its predecessor, so
-      # it has saved them.
-      - name: Restore Wine's build from the cache (the runtime job's)
+      # the macOS build above. A missing entry fails the job: the builds job is its predecessor, so
+      # it has saved or found them.
+      - name: Restore Wine's build from the cache (the builds job's)
+        id: wine-cache
         if: ${{ !cancelled() }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1210,7 +1442,8 @@ jobs:
           key: ${{ steps.keys.outputs.wine }}
           fail-on-cache-miss: true
 
-      - name: Restore FEX's module from the cache (the runtime job's)
+      - name: Restore FEX's module from the cache (the builds job's)
+        id: fex-cache
         if: ${{ !cancelled() }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1218,9 +1451,11 @@ jobs:
           key: ${{ steps.keys.outputs.fex }}
           fail-on-cache-miss: true
 
-      # S4.4.6: the template prefix that the runtime job made, checked and ran its cases from, which
-      # both apps embed as wine/prefix-template. A missing entry fails the job, as for the builds.
-      - name: Restore the template prefix from the cache (the runtime job's)
+      # S4.4.6: the template prefix that the builds job made, which the runtime job checks and runs
+      # its cases from and both apps embed as wine/prefix-template. A missing entry fails the job,
+      # as for the builds.
+      - name: Restore the template prefix from the cache (the builds job's)
+        id: template-cache
         if: ${{ !cancelled() }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1251,7 +1486,8 @@ jobs:
           path: build/wine-ios/unix
           key: ${{ steps.keys.outputs.wine_ios }}
 
-      - name: Restore DXMT's build from the cache (the runtime job's)
+      - name: Restore DXMT's build from the cache (the builds job's)
+        id: dxmt-cache
         if: ${{ !cancelled() }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1267,8 +1503,9 @@ jobs:
           path: build/dxmt-ios/unix
           key: ${{ steps.keys.outputs.dxmt_ios }}
 
-      # Only a build needs LLVM's libraries. The runtime job has saved them.
-      - name: Restore LLVM 15 for iOS from the cache (the runtime job's)
+      # Only a build needs LLVM's libraries. The builds job has saved or found them.
+      - name: Restore LLVM 15 for iOS from the cache (the builds job's)
+        id: llvm-ios-cache
         if: ${{ !cancelled() && steps.dxmt-ios-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1336,9 +1573,9 @@ jobs:
             -DBUILD_TESTING=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False -DTUNE_CPU=none -DTUNE_ARCH=generic \
             -DPython_EXECUTABLE="$(command -v python3)"
 
-      # A setup against Wine's build folder, which needs no installed Wine. The modules that ship, for
-      # both architectures, come from the runtime job, where eng/mac/build-dxmt.sh builds them against
-      # Wine's install (docs/design/forks.md section 7).
+      # A setup against Wine's build folder, which needs no installed Wine. The modules that ship,
+      # for both architectures, come from the builds job, where eng/mac/build-dxmt.sh builds them
+      # against Wine's install (docs/design/forks.md section 7).
       - name: Set up DXMT's 32-bit PE side against that Wine build (Meson)
         if: ${{ !cancelled() }}
         run: |
@@ -1376,62 +1613,73 @@ jobs:
             exit 1
           fi
 
-      # S4.4.8: the device test flavor bundles the x86-64 Win32 test programs of tests/win32 as
-      # test-programs/ with their SHA-256 list (C-0009 section 4). The script of the runtime job
-      # builds them here too, with the llvm-mingw that the bootstrap named in LLVM_MINGW, and the
-      # staging script copies the programs and writes the list. The flavor's project then bundles
-      # them and fails the build without them; the main app never does.
-      - name: Build and stage the Win32 test programs (eng/mac/build-win32-tests.sh, eng/mac/stage-test-programs.sh)
+      # S4.4.8 and S8.2.3: the x86-64 and i686 Win32 test programs that the device test flavor
+      # bundles as test-programs/ with their SHA-256 list, and the Dock host of each flavor, which
+      # both bundle as dockhost/dockhost.exe (C-0009 section 4), as the builds job built them. The
+      # main app holds the program that ships, and the device test flavor the variant with the mode
+      # --try (docs/design/dock-host.md section 10). The builds of the apps fail without them.
+      - name: Download the test programs and the Dock host (the builds job's)
+        id: programs
         if: ${{ !cancelled() }}
-        run: |
-          eng/mac/build-win32-tests.sh x86_64
-          eng/mac/build-win32-tests.sh i686
-          eng/mac/stage-test-programs.sh
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ${{ needs.builds.outputs.artifact }}
+          path: build
 
-      # S4.0.3: the bundled programs are the files that the runtime job ran, hash by hash. Both jobs
-      # build them from one commit with one llvm-mingw, and the link leaves the time out.
-      - name: Check that the test programs are the files that the runtime job ran
+      # A rerun of the failed jobs alone does not run the builds job again, so it cannot bring back
+      # an entry that the cache no longer holds, or an artifact that has expired.
+      - name: Say to run all jobs again when a file of the builds job is missing
+        if: ${{ !cancelled() && (steps.wine-cache.outcome == 'failure' || steps.fex-cache.outcome == 'failure' || steps.template-cache.outcome == 'failure' || steps.dxmt-cache.outcome == 'failure' || steps.llvm-ios-cache.outcome == 'failure' || steps.programs.outcome == 'failure') }}
+        run: |
+          echo "::error title=Missing file of the builds job::A build or the artifact of the builds job could not be restored. Run all jobs of this run again, not only the failed ones (gh run rerun $GITHUB_RUN_ID, without --failed): a rerun of the failed jobs does not run the builds job."
+          exit 1
+
+      # S4.0.3: the bundled programs are the files of the builds job, hash by hash, which the
+      # runtime job compares with the files that it runs (C-0011 section 4). The list came in the
+      # artifact with the files, so it is compared with the builds job's own, and each file is
+      # hashed again: the flavor bundles every .exe of the folder.
+      - name: Check that the test programs are the files that the builds job built
         if: ${{ !cancelled() }}
         env:
-          RUNTIME_SUMS: ${{ needs.runtime.outputs.test-programs }}
+          BUILDS_SUMS: ${{ needs.builds.outputs.test-programs }}
         run: |
-          if [ -z "$RUNTIME_SUMS" ]; then
-            echo "::error title=Test programs::The runtime job passed no list of hashes."
+          if [ -z "$BUILDS_SUMS" ]; then
+            echo "::error title=Test programs::The builds job passed no list of hashes."
             exit 1
           fi
-          printf '%s\n' "$RUNTIME_SUMS" > "$RUNNER_TEMP/runtime-sums"
-          if ! diff -u "$RUNNER_TEMP/runtime-sums" build/test-programs/SHA256SUMS; then
-            echo "::error title=Test programs::The bundled test programs are not the files that the runtime job ran."
+          printf '%s\n' "$BUILDS_SUMS" > "$RUNNER_TEMP/builds-sums"
+          if ! diff -u "$RUNNER_TEMP/builds-sums" build/test-programs/SHA256SUMS; then
+            echo "::error title=Test programs::The list of hashes to bundle is not the builds job's."
+            exit 1
+          fi
+          (cd build/test-programs && find . -type f ! -name SHA256SUMS -exec shasum -a 256 {} +) |
+            sed 's|  \./|  |' | LC_ALL=C sort > "$RUNNER_TEMP/bundled-sums"
+          LC_ALL=C sort "$RUNNER_TEMP/builds-sums" > "$RUNNER_TEMP/builds-sorted"
+          if ! diff -u "$RUNNER_TEMP/builds-sorted" "$RUNNER_TEMP/bundled-sums"; then
+            echo "::error title=Test programs::The bundled test programs are not the files that the builds job built."
             exit 1
           fi
           cat build/test-programs/SHA256SUMS
 
-      # S8.2.3: the Dock host, which both flavors bundle as dockhost/dockhost.exe (C-0009 section 4),
-      # with its checks. The main app holds the program that ships, and the device test flavor the
-      # variant with the mode --try (docs/design/dock-host.md section 10). The build fails without them.
-      - name: Build the Dock host for both apps (eng/mac/build-dockhost.sh --product --try)
-        if: ${{ !cancelled() }}
-        run: eng/mac/build-dockhost.sh --product --try
-
-      # S8.2.3: as for the test programs, the two files that the apps bundle are the ones that the
-      # runtime job ran.
-      - name: Check that the Dock hosts are the files that the runtime job ran
+      # S8.2.3: as for the test programs, the two files that the apps bundle are those of the builds
+      # job.
+      - name: Check that the Dock hosts are the files that the builds job built
         if: ${{ !cancelled() }}
         env:
-          RUNTIME_SUMS: ${{ needs.runtime.outputs.dockhost }}
+          BUILDS_SUMS: ${{ needs.builds.outputs.dockhost }}
         run: |
-          if [ -z "$RUNTIME_SUMS" ]; then
-            echo "::error title=Dock host::The runtime job passed no list of hashes."
+          if [ -z "$BUILDS_SUMS" ]; then
+            echo "::error title=Dock host::The builds job passed no list of hashes."
             exit 1
           fi
-          printf '%s\n' "$RUNTIME_SUMS" > "$RUNNER_TEMP/dockhost-runtime-sums"
-          # Under the names that the runtime job ran them by.
+          printf '%s\n' "$BUILDS_SUMS" > "$RUNNER_TEMP/dockhost-builds-sums"
+          # Under the names that the builds job listed them by.
           mkdir "$RUNNER_TEMP/dockhost"
           cp build/dockhost/product/dockhost.exe "$RUNNER_TEMP/dockhost/dockhost.exe"
           cp build/dockhost/try/dockhost.exe "$RUNNER_TEMP/dockhost/dockhost_try.exe"
           (cd "$RUNNER_TEMP/dockhost" && shasum -a 256 dockhost.exe dockhost_try.exe) > "$RUNNER_TEMP/dockhost-sums"
-          if ! diff -u "$RUNNER_TEMP/dockhost-runtime-sums" "$RUNNER_TEMP/dockhost-sums"; then
-            echo "::error title=Dock host::The bundled Dock hosts are not the files that the runtime job ran."
+          if ! diff -u "$RUNNER_TEMP/dockhost-builds-sums" "$RUNNER_TEMP/dockhost-sums"; then
+            echo "::error title=Dock host::The bundled Dock hosts are not the files that the builds job built."
             exit 1
           fi
           cat "$RUNNER_TEMP/dockhost-sums"
@@ -1569,11 +1817,11 @@ jobs:
 
       # C-0003 section 3 (1.12, item 1): beside them, the source releases that eng/toolchain.json pins
       # as llvm-15 and freetype, unchanged, the complete source of the LLVM libraries in DXMT's
-      # winemetal.so and of the FreeType library in the Wine fork's dwrite.so. The script downloads
-      # each over https into build/sources/, checks its SHA-256 against the pin, and checks that
-      # eng/release/bundle-components.json names it as a component's "release", so that the notices
-      # say where it is. The self-test runs on files of its own, and covers a missing archive and one
-      # whose SHA-256 differs.
+      # winemetal.so and of the FreeType library in the Wine fork's dwrite.so and win32u.so. The
+      # script downloads each over https into build/sources/, checks its SHA-256 against the pin, and
+      # checks that eng/release/bundle-components.json names it as a component's "release", so that
+      # the notices say where it is. The self-test runs on files of its own, and covers a missing
+      # archive and one whose SHA-256 differs.
       - name: Self-test the staging of the source releases (eng/mac/stage-source-releases.sh)
         if: ${{ !cancelled() }}
         run: eng/mac/stage-source-releases.sh --self-test

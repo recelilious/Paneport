@@ -1,7 +1,7 @@
 = video_open: an i686 build
 = video_open: source reader: MFCreateSourceReaderFromURL gives the error 0xc00d36c4
 ~ video_open: source reader: took [0-9]+ ms
-= video_open: media session: IMFSourceResolver::EndCreateObjectFromURL gives the error 0x80004003
+= video_open: media session: IMFSourceResolver::EndCreateObjectFromURL gives the error 0xc00d36c4
 ~ video_open: media session: took [0-9]+ ms
 = video_open: DirectShow: IGraphBuilder::RenderFile gives the error 0x80040218
 ~ video_open: DirectShow: took [0-9]+ ms

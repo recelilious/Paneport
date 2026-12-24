@@ -1251,6 +1251,25 @@ Out:
   - **Changed.** `video_open.exe` opens a clip of our own in the three ways, each with a limit of 15 seconds, and the cases `video_open` and `x86_video_open` expect the errors that the reading gave.
   - **The review** found that the expected error of the media session was wrong (high) and that the document said nothing of the lost error (medium). Both are fixed, and so are its low points.
   - **Verified.** On Windows both Media Foundation ways open the clip, so the clip is a good one, and a planted hang is named while the other ways still run. Not yet verified: both cases on a Mac, and the phone.
+- **2026-12-23 (UTC), branch `fix/l6-guard-pages` ([#264](https://github.com/recelilious/Paneport/pull/264)), taken over into `fix/approved-fork-repairs`, with the Wine fork's `cad0491`: guard pages of 4 KiB on host pages of 16 KiB.** No row of the status table changes.
+  - **Plan edit.** None.
+  - **Why.** Wine protects whole host pages. A guard page of 4 KiB takes the 12 KiB beside it along, and a program that reads data there got a guard page exception that Windows does not raise.
+  - **Who uses guard pages, from reading the lane's Wine and public sources.** Nothing in this table but the last row has a test of ours.
+
+    | Program | What happens | Verdict |
+    |---|---|---|
+    | `__chkstk`, so every large stack frame | Wine commits a thread's whole stack at its start. Its guard is one whole host page near the bottom, and `StackLimit` lies right above it | Right, no slower. An overflow is reported with 16 KiB left. A larger `SetThreadStackGuarantee` is accepted and not kept |
+    | `_resetstkoflw` of the C runtime | The restored guard of 4 KiB in the stack covers 16 KiB | Right. The next overflow is reported up to 12 KiB early |
+    | Fibers | Their stacks have a guard of 4 KiB | Right. An overflow is reported 8 KiB early |
+    | Boehm's collector in Unity | Unity's copy sets `MANUAL_VDB`: the program says itself what it wrote, and no page is protected. It asks `VirtualQuery` where the stack's guard is | Right |
+    | Boehm's collector elsewhere, and .NET's | `GetWriteWatch` reports all four pages when one of them was written | Right, with up to four times the pages to scan |
+    | .NET's stacks | It restores the guard as the C runtime does | Right |
+    | A guard page that a program sets beside its own data, for a stack or a buffer of its own | An access to the data raised the exception | **Wrong until this change** |
+  - **Done.** An access to a page without a guard raises nothing: Wine takes the guard away from the host page, and the access runs again. `vectored.exe` reads and writes data on both sides of a guard page, for both targets.
+  - **What it costs.** One fault for each guard page that has data beside it, and that guard: it no longer reports a later access. A program that finds the end of its own stack this way loses the report and not its data. A program that grows a buffer when its guard is hit does not grow it, and fails at the next host page. Keeping the guard would need a single step after each such access, which stops the other threads.
+  - **Left open.** A system call whose buffer lies beside such a guard page can still fail, when the program has not touched the buffer since. When two threads touch the host page at the same moment, the first takes the guard away and goes on, and the second gets an access violation, because its fault no longer finds a guard. An access that starts beside a guard page and ends in it raises nothing: the processor names only the address where it starts. No access and read-only pages are weaker in the same way: they take the widest permission of their host page.
+  - **Verified.** `vectored.exe` passes on Windows for x86-64 and i686. The change of Wine passes a syntax check for macOS and iOS against stand-ins for Apple's headers. A review found the two cases with threads and with an access over both pages, which are left open, and nothing else. It has not run on a Mac yet.
+  - **Taken along.** The fork's `f34f723` is `iphlpapi`'s repair for adapters without a DNS server of the wanted family. The case `adapters` shows it only on a Mac whose DNS servers are all IPv4: with an IPv6 server among them it passed before too.
 - **2026-12-24 (UTC), branch `fix/l6-dxgi-thunks`: the second try of Gunbrella on the iPhone, and the cause of its crash.** No row of the status table changes. Claude Opus 5.6 did it.
   - **Plan edit.** None.
   - **Found.** With the package of commit `8a693fd8a218` the program starts, its own code runs, and it makes a Direct3D 11 device. In three starts of three it then ended with exit code `0xC0000005`, 0.6 seconds after the start and before a first picture. The game asked the adapter for its factory (`IDXGIAdapter::GetParent`), and DXMT read the interface's identifier, the first argument, as the adapter itself. The compiler had made a wrong entry thunk for that call ([graphics-dxmt.md](../graphics-dxmt.md) section 4). No test program of ours had called such a function from x86-64 code.

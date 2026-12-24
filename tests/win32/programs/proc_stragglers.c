@@ -312,6 +312,25 @@ static bool check_way_out(struct pp_test_run *run, const struct self_exit *way,
     return false;
 }
 
+// Says how far a child came that has not ended in time: a lock that a thread of it took with it can
+// stop it in the loader's shutdown, which no limit bounds.
+static void print_where_it_stands(struct pp_test_run *run, const struct pp_end_report *report) {
+    if (report->exit_ticks == 0) {
+        pp_test_line(run, PROGRAM ": the child has not called ExitProcess");
+    } else if (report->shutdown_ticks == 0) {
+        pp_test_line(run,
+                     PROGRAM ": the child called ExitProcess %llu ms ago, and the loader's "
+                             "shutdown has not begun",
+                     pp_ticks_to_us(pp_ticks_now() - report->exit_ticks) / 1000ULL);
+    } else {
+        pp_test_line(run,
+                     PROGRAM ": the loader's shutdown began %llu ms after ExitProcess and "
+                             "stands after part %ld of its work",
+                     pp_ticks_to_us(report->shutdown_ticks - report->exit_ticks) / 1000ULL,
+                     report->shutdown_work);
+    }
+}
+
 static bool self_exit(struct pp_test_run *run, size_t row) {
     const struct self_exit *way = &k_self_exits[row];
     struct pp_harness_call before;
@@ -319,8 +338,11 @@ static bool self_exit(struct pp_test_run *run, size_t row) {
     if (!pp_end_counts(run, &before) || !pp_child_start_row(run, &child, "self-exit-child", row)) {
         return false;
     }
-    const bool good =
-        (pp_child_ends_with(run, &child, EXIT_CODE) && check_way_out(run, way, child.page)) != 0;
+    const bool ended = pp_child_ends_with(run, &child, EXIT_CODE);
+    if (!ended && pp_child_runs(&child)) {
+        print_where_it_stands(run, child.page);
+    }
+    const bool good = (ended && check_way_out(run, way, child.page)) != 0;
     // At once, before the log gets a line for this end too.
     let_go(child.page);
     const bool clean = (good && pp_end_check(run, &before, &way->change) &&

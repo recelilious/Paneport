@@ -4,8 +4,8 @@
 // What the programs that kill children share (S8.1.7, docs/design/pseudo-processes.md section 11):
 // time, the calls that a thread makes, a pseudo-random moment, the start and the end of a child,
 // and the page and the event through which a child reports. proc_d3d11.c, proc_audio.c,
-// proc_input.c, proc_list.c, proc_pool.c, proc_remote.c and proc_window.c use it; procs.c,
-// fixed_pair.c, proc_end.c and proc_leftovers.c are older and carry helpers of their own.
+// proc_input.c, proc_list.c, proc_pool.c, proc_remote.c, proc_suspend.c and proc_window.c use it;
+// procs.c, fixed_pair.c, proc_end.c and proc_leftovers.c are older and carry helpers of their own.
 //
 // A parent starts a child by running its own path with a child role, its process id and a number
 // that no other child of the run has. A child prints nothing, because its standard output may be

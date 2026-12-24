@@ -338,7 +338,8 @@ done
 say "$(find "$out/wine/nls" -type f | wc -l | tr -d ' ') NLS files"
 
 # Wine's own fonts, from which the installer puts the outline fonts into the prefix, where
-# DirectWrite finds them; win32u reads this folder itself once it has FreeType (docs/design/fonts.md).
+# DirectWrite finds them; win32u takes the bitmap fonts from this folder by their names
+# (docs/design/fonts.md section 4).
 for file in "$fonts"/*.ttf "$fonts"/*.fon; do
     [ -f "$file" ] || continue
     cp "$file" "$out/wine/fonts/"

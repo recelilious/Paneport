@@ -277,6 +277,8 @@ opengl32.so      wow64_map_buffer.once                             1  shared    
 opengl32.so      zero_bits                                         1  shared       A.4 unix_wgl.c
 
 secur32.so       __wine_dbch_*                                     *  shared       the debug channels, which hold the session's WINEDEBUG
+win32u.so        FT_SimpleVersion                                  1  shared       freetype.c: the version of the linked FreeType, written once as the backend starts
+win32u.so        FT_Version                                        1  shared       freetype.c: the version of the linked FreeType, written once as the backend starts
 win32u.so        NtGdiExtTextOutW.quietfixme                       1  shared       A.3 font.c
 win32u.so        NtUserSystemParametersInfo.warn                  20  shared       sysparams.c: one warning for each action
 win32u.so        SystemPaletteUse                                  1  shared       A.3 palette.c
@@ -416,8 +418,11 @@ win32u.so        gamma_ramp_i                                      1  shared    
 win32u.so        gamma_serial                                      1  shared       A.3 sysparams.c
 win32u.so        get_d3dkmt_vulkan_instance.once                   1  shared       A.3 d3dkmt.c
 win32u.so        init_user.once                                    1  shared       class.c: guard of init_system_info
+win32u.so        is_subpixel_rendering_enabled.enabled             1  shared       freetype.c: one answer for the session, asked for under font_lock
 win32u.so        last_frame                                        1  shared       A.3 input.c
+win32u.so        library                                           1  shared       freetype.c: the one FreeType library, whose faces are used under font_lock
 win32u.so        load_driver.ended_driver                          1  shared       driver.c: an ended process's functions, the same for each
+win32u.so        mappings_list                                     1  shared       freetype.c: the mapped font files, which all processes share, under font_lock
 win32u.so        nodrv_CreateWindow.warned                         1  shared       A.3 driver.c
 win32u.so        null_user_driver                                  1  shared       A.3 driver.c
 win32u.so        onscreen_count                                    1  shared       A.3 opengl.c
@@ -436,6 +441,7 @@ win32u.so        sysparams_init.gamma_once                         1  shared    
 win32u.so        system_colors                                     1  shared       A.3 sysparams.c
 win32u.so        system_dpi                                        1  shared       A.3 sysparams.c
 win32u.so        system_info                                       1  shared       A.3 class.c
+win32u.so        system_lcid                                       1  shared       freetype.c: the session's locale for the names in fonts, set once
 win32u.so        user_check_not_lock.reported                      1  shared       sysparams.c: one message for the session
 win32u.so        user_driver                                       1  shared       A.3 driver.c
 win32u.so        user_prefs                                        1  shared       A.3 sysparams.c

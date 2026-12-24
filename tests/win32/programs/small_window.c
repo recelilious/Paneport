@@ -14,7 +14,8 @@
 //   window      640x360 with a caption again
 //
 // and prints the left button's presses and releases in client coordinates, so that a harness can
-// compare the picture in the layer and the places of its touches with what the program meant.
+// compare the picture in the layer and the places of its touches with what the program meant. The
+// window that gets a press keeps the mouse until the release, as a window that is dragged does.
 // Every such line starts with "input: ".
 //
 // The arguments:
@@ -163,9 +164,11 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
         }
         return 0;
     case WM_LBUTTONDOWN:
+        (void)SetCapture(window);
         pp_test_line(app->run, "%s down x=%d y=%d", name, x, y);
         return 0;
     case WM_LBUTTONUP:
+        (void)ReleaseCapture();
         pp_test_line(app->run, "%s up x=%d y=%d", name, x, y);
         return 0;
     case WM_RBUTTONDOWN:

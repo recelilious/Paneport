@@ -6,15 +6,16 @@
 // program's code or in Wine's Unix side, and in single-process mode it leaves each place in another
 // way. This file takes a thread to a place that a case names and keeps it there, or lets it go
 // there over and over, so that a kill at any moment finds it at the place or on its way.
-// proc_states.c and proc_stragglers.c use it, and no other program links it, because it needs
-// user32. process_identity.c makes the harness's call itself, with the layout below.
+// proc_states.c, proc_stragglers.c and unix_abort.c use it, and no other program links it, because
+// it needs user32. process_identity.c makes the harness's call itself, with the layout below.
 //
 // Two kinds of place need help from Wine's Unix side: a callback into the program under a lock, and
 // long work without a point where a thread may leave. The functions of Wine that do such things do
 // them when they like. So Paneport's Wine fork has a call for the harness, a class of
 // NtSetInformationProcess that takes a lock of its own, calls back and works for as long as it is
 // told (dlls/ntdll/unix/unix_process.c there). A build for iOS does not have it, nor has Windows or
-// the part of Wine that serves 32-bit programs, and there every call fails.
+// the part of Wine that serves 32-bit programs, and there every call fails. The same call gives up
+// in the ways of Wine's Unix side, for unix_abort.c.
 //
 // The functions print nothing and run on any thread, but for pp_places_open.
 
@@ -33,10 +34,16 @@
 // What the call does, in this order: it takes the lock and holds it to the end, calls back into the
 // program, and works, for which work_ms says how long. PP_HARNESS_SLEEP lets it work in sleeps of
 // the host instead of a loop on the clock, and PP_HARNESS_MEASURE makes it return two counts more.
+// After the work it can give up, still under the lock: PP_HARNESS_ABORT calls abort as Wine's Unix
+// libraries do, PP_HARNESS_ASSERT fails an assertion, and PP_HARNESS_C_ABORT calls the abort of the
+// C library, which ends the app.
 #define PP_HARNESS_LOCK 1U
 #define PP_HARNESS_CALLBACK 2U
 #define PP_HARNESS_SLEEP 4U
 #define PP_HARNESS_MEASURE 8U
+#define PP_HARNESS_ABORT 16U
+#define PP_HARNESS_ASSERT 32U
+#define PP_HARNESS_C_ABORT 64U
 
 // The values of state: the call has not begun to work, works, or has worked.
 #define PP_HARNESS_NOT_YET 0
@@ -75,6 +82,9 @@ _Static_assert(sizeof(struct pp_harness_call) == 56U, "the layout is the one tha
 // Makes the call. With PP_HARNESS_CALLBACK it calls the function of pp_thread's place. Returns
 // whether it worked; one that could not have the lock within lock_ms did not.
 bool pp_harness_make(struct pp_harness_call *call);
+
+// The same, but returns the call's NTSTATUS.
+LONG pp_harness_status(struct pp_harness_call *call);
 
 // Reads the counts, of the descriptors and the memory too when measure says so.
 bool pp_harness_count(struct pp_harness_call *counts, bool measure);

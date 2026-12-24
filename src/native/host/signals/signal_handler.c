@@ -303,7 +303,10 @@ static void to_guest(uint32_t route, pp_signal_thread_slot_t *own, int signal_nu
     pp_signal_handler_slot_t *slot = &pp_signal_state.guest;
     _Atomic(uint64_t) *handled = &pp_signal_state.guest_handled_count;
     _Atomic(uint64_t) *declined = &pp_signal_state.guest_declined_count;
-    const char *message = PP_MESSAGE_GUEST_DECLINED;
+    // Wine's handler declines a SIGABRT that its own abort() did not raise, such as the C
+    // library's for a corrupted heap, and the record says that it is an abort. It gets the fixed
+    // text: a line that this thread logged for a failed call may be recent and is not the reason.
+    const char *message = signal_number == SIGABRT ? PP_MESSAGE_ABORT : PP_MESSAGE_GUEST_DECLINED;
     uint32_t inside = PP_SIGNAL_IN_GUEST;
     if (route == PP_FAULT_ROUTE_JIT_PROBE) {
         slot = &pp_signal_state.probe;
@@ -393,9 +396,9 @@ static bool ignoring_repeats(int signal_number, const siginfo_t *info) {
 // above the page of its null-reference checks, a stack overflow among them (signals.md
 // section 5). Which code faulted, the handler cannot tell, so every such SIGSEGV or SIGBUS
 // counts. A SIGABRT counts too, because a managed exception that nothing caught ends in
-// abort(). Its record never describes a crash that did not happen: nothing in Paneport sends
-// SIGABRT, and abort() does not return, since a handler that returns finds the default action
-// back and the signal raised again.
+// abort(). Its record never describes a crash that did not happen: on a thread without a mark no
+// abort() returns, neither the C library's nor the Wine fork's, since a handler that returns finds
+// the default action back and the signal raised again.
 static bool mono_may_end(int signal_number, const siginfo_t *info) {
     if (signal_number == SIGILL || signal_number == SIGABRT) {
         return true;

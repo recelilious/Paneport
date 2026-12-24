@@ -12,6 +12,7 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "crash_record.h"
@@ -217,6 +218,21 @@ static void child_declines(const char *folder) {
     pp_run_on_thread(fault_marked_in_child, &fault);
 }
 
+static void *abort_marked_in_child(void *argument) {
+    (void)argument;
+    PP_CHECK_EQUAL(pp_signals_mark_thread(PP_THREAD_MARK_GUEST), PP_OK);
+    abort();
+}
+
+// Child: a marked thread aborts, and its handler declines the signal, as Wine's does for an abort
+// of the C library's own.
+static void child_declines_abort(const char *folder) {
+    pp_start_host(folder);
+    PP_CHECK_EQUAL(pp_signals_set_guest_handler(declining_handler, NULL), PP_OK);
+    pp_write_planted(folder, NULL);
+    pp_run_on_thread(abort_marked_in_child, NULL);
+}
+
 // Child: a marked thread faults while no handler is set.
 static void child_without_handler(const char *folder) {
     pp_start_host(folder);
@@ -301,6 +317,19 @@ static void check_declined(const char *child_case) {
 static void declined_fault_ends_with_record(void) { check_declined("declines"); }
 
 static void fault_without_handler_ends_with_record(void) { check_declined("without_handler"); }
+
+// The record of a declined abort names the abort, not a fault. Its code is that of a sent signal,
+// which differs between systems, so it goes unchecked.
+static void declined_abort_ends_with_record(void) {
+    const pp_child_end_t expected = {
+        .ended_by = SIGABRT,
+        .signal = SIGABRT,
+        .role = PP_THREAD_ROLE_GUEST,
+        .message = PP_TEST_MESSAGE_ABORT,
+        .any_code = true,
+    };
+    pp_check_child_end(s_program, "declines_abort", &expected);
+}
 
 // A fault inside the handler reaches the dispatcher again and ends the app with a record of its
 // own, which also names the fault that the handler was called for. ThreadSanitizer blocks the
@@ -401,6 +430,7 @@ int main(int argc, char **argv) {
         {"guest_faults_reach_the_trail", guest_faults_reach_the_trail},
         {"declined_fault_ends_with_record", declined_fault_ends_with_record},
         {"fault_without_handler_ends_with_record", fault_without_handler_ends_with_record},
+        {"declined_abort_ends_with_record", declined_abort_ends_with_record},
         {"removal_waits_for_handler", removal_waits_for_handler},
         {"marked_thread_overflow_ends_with_record", marked_thread_overflow_ends_with_record},
         {"guest_handler_fault_ends_with_record", guest_handler_fault_ends_with_record},
@@ -409,6 +439,7 @@ int main(int argc, char **argv) {
     static const pp_child_case_t children[] = {
         {"declines", child_declines},
         {"without_handler", child_without_handler},
+        {"declines_abort", child_declines_abort},
         {"marked_overflow", child_marked_overflow},
         {"guest_handler_faults", child_guest_handler_faults},
         {"probe_handler_faults", child_probe_handler_faults},

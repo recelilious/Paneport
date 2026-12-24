@@ -14,7 +14,7 @@ Back to the [development plan](../development-plan.md).
 | S7.0.1 | Desktop download check | Small | Planned | | |
 | S7.0.2 | Save backup notice and export | Small | Done | `feat/s7-0-2-save-export` | 2026-12-17 |
 | S7.0.3 | Compatibility entries for the test titles | Small | Planned | | |
-| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236) | 2026-12-23 |
+| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236), `test/suspended-threads` | 2026-12-24 |
 | M7.1 | Sign-in, library and downloads | Medium | Done | `feat/m7-1-library-and-downloads`, `feat/m7-1-pages` | 2026-12-17 |
 | S7.1.1 | Library sync | Small | Done | | |
 | S7.1.2 | Download queue, free-space check and resume state | Small | Done | | |
@@ -205,6 +205,27 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
   - **Read before CI**, in Wine `cea769ef`. The 32-bit entries of `winecoreaudio.so` and `dwrite.so`, and the conversion of the gamepad call and of raw input in `wow64win`. The sound buffer that the Unix side allocates for the program has a limit below 4 GiB, so Wine puts it into the program's window. No fault was found.
   - **Checked before CI.** `d3d11_calls` and `text directwrite` print the expected lines as i686 programs on Windows. The others need a display, a sound device or a gamepad, or answer as Wine does, so only the Mac runs them.
   - **Left.** The cases on a Mac, and all of it on the iPhone (not yet verified on device).
+- **2026-12-24 (UTC), branch `test/suspended-threads`, based on [#266](https://github.com/recelilious/Paneport/pull/266): threads that are suspended while they allocate memory (S7.0.4).**
+  - **The cases of 2026-12-23 on a Mac.** All of them passed in single and in pool mode, among them `x86_x87_fault` and `x86_flags_fault` with FEX `86ce89b` (run [51445595027](https://github.com/recelilious/Paneport/actions/runs/51445595027)).
+  - **The fault.** A review of M8.1 found by reading that FEX holds a lock of its own over the system calls for memory, so that a 32-bit program hangs when a thread is suspended there and another one needs the lock. `suspend_alloc.exe` shows it: the i686 build hung with FEX `86ce89b` in each of its three parts.
+  - **The repair, in three commits of the FEX fork.** [wow64.md](../wow64.md) section 4 describes them, and the pin moves in the last commit of the branch.
+    - `d8e0c45`: a thread of a 32-bit program never stops while it holds the lock.
+    - `c778457`, for both modules: the notes about another process's changes leave no lock behind. `d8e0c45` made this case worse. When the changes came first and the suspensions after them, a scratch program hung in 6 of 6 runs, and in none of 6 with `86ce89b`.
+    - `5dc8715`: a 64-bit thread that is suspended during its start does not stop with the lock. The fault is older than the fork's changes.
+  - **The cases.** `suspend_alloc` and `x86_suspend_alloc` suspend and end threads that allocate memory. `remote_suspend` and `x86_remote_suspend` suspend threads after and during the changes of another process, in single and in pool mode.
+  - **Checked.** On the ARM64 Linux build under qemu with Wine `5ca0f29` and FEX `5dc8715`, each of the four cases passed 20 runs with pages of 4 KiB and 20 with pages of 16 KiB. All pass on Windows. This was the first time that the Linux build ran x86-64 programs.
+
+    | Case | FEX `86ce89b` | FEX `d8e0c45` | FEX `5dc8715` |
+    |---|---|---|---|
+    | `x86_suspend_alloc` | hangs in each run | passes | passes |
+    | `suspend_alloc` | hangs in 20 of 20 runs | the module is the same | passes |
+    | `x86_remote_suspend` | hangs in 1 of 3 runs | hangs in 3 of 3 | passes |
+    | `remote_suspend` | hangs in 3 of 3 runs | the module is the same | passes |
+
+  - **What the Linux build had to change for this.** The notes between processes arrive there only when its server reads the other process through `/proc`, because qemu has no `ptrace`. Without that the two `remote_suspend` cases pass with every FEX. With a Wine that also loses every third note, so that only half of a pair comes, both passed 10 of 10 runs with `5dc8715`, and `x86_remote_suspend` hung in each run with the other two.
+  - **Threads that are ended at their start.** A scratch program ended 200 new threads in each run and allocated memory after each. With `5dc8715` all 12 runs of the x86-64 build came through, where the older module hung. One of 12 i686 runs stopped at the lock of the process heap in ntdll, which `TerminateThread` leaves behind when it meets it. So no case does this.
+  - **Not checked.** The Linux build has no single-process mode, and only there does the server mark a thread in a system call, which then stops at the end of the call (M8.1). That way was read against the repair, not run.
+  - **Left.** The four cases on a Mac, and all of it on the iPhone (not yet verified on device).
 
 ## M7.1 Sign-in, library and downloads
 

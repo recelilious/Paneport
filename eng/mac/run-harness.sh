@@ -34,8 +34,9 @@
 #                  as the Wine fork reserved every free range before M4.4. The session's start must refuse
 #                  it, so every case fails, which CI checks
 #   --template     single and pool mode: run each case from a fresh copy of this template prefix,
-#                  such as the one eng/mac/make-template-prefix.sh makes, which the runtime job
-#                  makes once, checks, runs the cases from and hands to the ios job (S4.4.6).
+#                  such as the one eng/mac/make-template-prefix.sh makes, which CI's builds job
+#                  makes once, the runtime job checks and runs the cases from, and the ios job
+#                  embeds (S4.4.6).
 #                  Without it the runner makes a template of its own with that script, in the
 #                  build's runtime folder
 #   --planted      run the planted cases of tests/runtime/planted instead: each has one wrong
@@ -1416,11 +1417,12 @@ started=$(date +%s)
 if [ "$in_process" = true ]; then
     # Single mode and pool mode run each case from a fresh copy of the template that
     # eng/mac/make-template-prefix.sh makes: the one that the app ships, with a fixed user name,
-    # no host name, no link to the host and a version marker (S4.4.6). The runtime job makes it
-    # once and passes it with --template; a run without that option makes its own. The cases
-    # export no USER: the host's session adds USER=paneport to the session's environment
-    # (src/native/host/session.c), and Wine takes the user's name from it (dlls/ntdll/unix/
-    # loader.c, set_home_dir), so a case that finds the user folder of the template proves it.
+    # no host name, no link to the host and a version marker (S4.4.6). CI's builds job makes it
+    # once, and the runtime job passes it with --template; a run without that option makes its
+    # own. The cases export no USER: the host's session adds USER=paneport to the session's
+    # environment (src/native/host/session.c), and Wine takes the user's name from it
+    # (dlls/ntdll/unix/loader.c, set_home_dir), so a case that finds the user folder of the
+    # template proves it.
     if [ -n "$template_option" ]; then
         case $template_option in
             /*) template=$template_option ;;
@@ -1455,9 +1457,9 @@ else
         /d libarm64ecfex.dll /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the emulator failed."
     WINEPREFIX="$template" "$loader" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ \
         /d null /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the display driver failed."
-    # The font of the text cases, where DirectWrite looks for it. Upstream's win32u would fill this
-    # list, and ours has no FreeType yet; eng/mac/make-template-prefix.sh does the same for the
-    # template that the app ships (docs/design/fonts.md section 4).
+    # The font of the text cases, where DirectWrite and GDI look for it. Upstream's win32u would fill
+    # this list, but ours does not scan Wine's data folder; eng/mac/make-template-prefix.sh does the
+    # same for the template that the app ships (docs/design/fonts.md section 4).
     fonts_folder=$(find "$template/drive_c/windows" -maxdepth 1 -type d -iname fonts | head -n 1)
     fonts_folder=${fonts_folder:-$template/drive_c/windows/Fonts}
     mkdir -p "$fonts_folder"
@@ -1547,8 +1549,8 @@ fi
 # (docs/design/display-driver.md section 8). The x86_ cases below (M7.3, S7.0.4) are the same
 # programs built for 32-bit x86, whose pointers those libraries convert.
 #
-# text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
-# the fonts of the bundle (docs/design/fonts.md).
+# text_directwrite and the text_gdi cases run from it so that DirectWrite and GDI have the Unix
+# libraries that the phone has, and the fonts of the bundle (docs/design/fonts.md).
 #
 # So do video_open and x86_video_open (L6), which ask what the phone answers to a video. The 26
 # modules that their three ways load do not fit pool mode's image region with their debug sections.
@@ -1573,12 +1575,12 @@ runs_from_app() {
             d3d11_calls | d3d11_calls_d3d12_first | dxgi_calls | \
             modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
             sections_large_device | game_imports_device | \
-            text_directwrite | video_open | x86_video_open | \
+            text_directwrite | text_gdi | text_gdi_chinese | video_open | x86_video_open | \
             x86_crypto | x86_adapters | x86_tls | x86_tls_host_roots | \
             x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \
             x86_d3d11_triangle | x86_d3d11_triangle_resize | \
             x86_d3d11_calls | x86_d3d11_calls_d3d12_first | x86_dxgi_calls | \
-            x86_smoke | x86_small_window | x86_text_directwrite) return 0 ;;
+            x86_smoke | x86_small_window | x86_text_directwrite | x86_text_gdi) return 0 ;;
         *) return 1 ;;
     esac
 }

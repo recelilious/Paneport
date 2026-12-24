@@ -27,9 +27,13 @@
 //
 // It prints one line: "PASS <case> (<seconds> s)", with ", <n> runs" after the seconds for a
 // case of more than one run; "FAIL <case>: <why>", which names the failed run in such a case; or
-// "SKIP <case>: <why>". It writes the last run's output, its error output and the result into
-// <logs>/<case>/, and exits with 0 when the case passed, 1 when it failed, 2 when it could not
-// run and 3 when it was skipped.
+// "SKIP <case>: <why>". In single and pool mode a run that failed because the system had taken the
+// base of a program without relocations before the host could reserve it is started again, once per
+// case, and a line that starts with "    restart: " says so before the case's line, and
+// <logs>/<case>/restart.txt holds that line without its spaces.
+//
+// It writes the last run's output, its error output and the result into <logs>/<case>/, and exits
+// with 0 when the case passed, 1 when it failed, 2 when it could not run and 3 when it was skipped.
 //
 // The child role, which only the harness itself starts:
 //
@@ -39,6 +43,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -691,6 +696,8 @@ typedef struct single_t {
     char runtime[PATH_MAX];
     char logs[PATH_MAX];
     char result[PATH_MAX];
+    // The file that says that a run of the case started again.
+    char restart[PATH_MAX];
     // The case's shader cache folder, or "" for a case without one.
     char shader_cache[PATH_MAX];
 } single_t;
@@ -741,8 +748,14 @@ static bool prepare_single(const options_t *options, const char *name, single_t 
     }
     if (!join(single->logs, sizeof single->logs, options->logs, name) ||
         !join(single->result, sizeof single->result, single->logs, PP_RESULT_FILE) ||
+        !join(single->restart, sizeof single->restart, single->logs, "restart.txt") ||
         !make_folder(options->logs) || !make_folder(single->logs)) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "cannot make the log folder of the case");
+        return false;
+    }
+    // An earlier run of the harness may have left one; the file is to belong to this run alone.
+    if (unlink(single->restart) != 0 && errno != ENOENT) {
+        (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "cannot remove the last run's restart file");
         return false;
     }
     return true;
@@ -905,6 +918,87 @@ static void remove_shader_cache(const single_t *single) {
     }
 }
 
+// Judges run number of single mode: the run itself, the shader cache after a run that passed, and
+// the crash record that a failed run left.
+static void judge_single_run(const single_t *single, const pp_case_t *test,
+                             const pp_expected_t *expected, const single_run_t *run,
+                             unsigned number, pp_shader_cache_t *first_cache, char *reasons) {
+    judge_single(test, expected, run, reasons);
+    if (single->shader_cache[0] != '\0' && reasons[0] == '\0') {
+        judge_shader_cache(single, number, first_cache, reasons);
+    }
+    if (reasons[0] != '\0' && run->crash_record[0] != '\0') {
+        char named[PP_HARNESS_ERROR_SIZE];
+        (void)snprintf(named, sizeof named, "the crash record is %s", run->crash_record);
+        add_reason(reasons, named);
+    }
+}
+
+// Whether a failed run is one that the system caused, so that a new process, which gets another
+// layout, may well run it: the runtime refused the program because its base was taken, which the
+// host had not reserved. A refused start fails by itself in several ways, so the failures do not
+// tell; what a start without a program cannot explain does. A second start must not hide it: a
+// crash record, a refused call, a child that did not exit by itself or ran out of time, and a
+// report of the lock check. A case that takes addresses itself wants the refusal.
+static bool refused_by_system(const pp_case_t *test, const single_run_t *run) {
+    if (!run->result_read || !run->result.base_taken) {
+        return false;
+    }
+    if (test->taken != PP_CASE_TAKEN_NONE || run->crash_record[0] != '\0') {
+        return false;
+    }
+    if (run->result.trap_count != 0U) {
+        return false;
+    }
+    const pp_child_result_t *child = &run->child;
+    if (!child->exited || child->timed_out) {
+        return false;
+    }
+    const char *errors = child->errors == NULL ? "" : child->errors;
+    char line[512];
+    if (pp_wine_reported_lock(errors, child->errors_length, line, sizeof line)) {
+        return false;
+    }
+    return true;
+}
+
+// The line of a run that starts again. It starts with four spaces, as a note that
+// eng/mac/run-harness.sh prints under the case's line, and it keeps the reasons of the refused
+// start, on one line. The case's restart file gets the line too, without the spaces: the runner
+// counts the cases that have one.
+static void print_restart_note(const single_t *single, unsigned number, unsigned runs,
+                               char *reasons) {
+    for (char *next = reasons; *next != '\0'; next++) {
+        if (*next == '\n' || *next == '\r') {
+            *next = ' ';
+        }
+    }
+    char line[PP_HARNESS_REASONS_SIZE + 256U];
+    (void)snprintf(line, sizeof line,
+                   "restart: run %u of %u starts again, because the system had taken 0x%" PRIx64
+                   ", the base of a program without relocations, before the host could reserve "
+                   "it; the refused start: %s\n",
+                   number, runs, PP_ADDRESS_MAP_IMAGE_BASE, reasons);
+    (void)printf("    %s", line);
+    if (!write_file(single->restart, line, strlen(line))) {
+        (void)fprintf(stderr, "paneport_harness: cannot write %s\n", single->restart);
+    }
+}
+
+// Whether run number, which was judged, starts again; then the reasons of the refused start are
+// printed and cleared. restarted says that the case had its one restart.
+static bool restart_refused_start(const single_t *single, const pp_case_t *test,
+                                  const single_run_t *run, unsigned number, bool *restarted,
+                                  char *reasons) {
+    if (*restarted || reasons[0] == '\0' || !refused_by_system(test, run)) {
+        return false;
+    }
+    *restarted = true;
+    print_restart_note(single, number, test->runs, reasons);
+    reasons[0] = '\0';
+    return true;
+}
+
 static int run_single(const options_t *options, const char *name, const pp_case_t *test,
                       const pp_expected_t *expected) {
     char error[PP_HARNESS_ERROR_SIZE] = "";
@@ -954,24 +1048,21 @@ static int run_single(const options_t *options, const char *name, const pp_case_
     unsigned runs_done = 0;
     double seconds = 0.0;
     bool started = true;
+    bool restarted = false;
     while (started && runs_done < test->runs && reasons[0] == '\0') {
         pp_child_result_free(&run.child);
         pp_run_result_init(&run.result);
         run.result_read = false;
         run.crash_record[0] = '\0';
         started = run_single_once(options, &single, test, environment, runs_done + 1U, &run, error);
-        if (started) {
+        if (!started) {
+            break;
+        }
+        judge_single_run(&single, test, expected, &run, runs_done + 1U, &first_cache, reasons);
+        // A refused start is no run of the case: the same number runs again.
+        if (!restart_refused_start(&single, test, &run, runs_done + 1U, &restarted, reasons)) {
             runs_done++;
             seconds += run.child.seconds;
-            judge_single(test, expected, &run, reasons);
-            if (single.shader_cache[0] != '\0' && reasons[0] == '\0') {
-                judge_shader_cache(&single, runs_done, &first_cache, reasons);
-            }
-            if (reasons[0] != '\0' && run.crash_record[0] != '\0') {
-                char named[PP_HARNESS_ERROR_SIZE];
-                (void)snprintf(named, sizeof named, "the crash record is %s", run.crash_record);
-                add_reason(reasons, named);
-            }
         }
     }
     free((void *)environment);

@@ -134,6 +134,11 @@
 // The line of the runtime's log that says the session shows its windows with the driver.
 #define PP_CHILD_DRIVER_LINE "display driver: wineios.drv"
 
+// The line of the Wine fork that says it refused a program without relocations because its base was
+// taken, the one address at which it runs.
+#define PP_CHILD_BASE_TAKEN_LINE                                                                   \
+    "main image: the program has no relocations, and its base 0x140000000 is taken"
+
 // The lines of the host's own log that say the class of service of the wineserver's thread and of
 // the guest threads (src/native/host/thread_qos.c, S6.6.4). The host writes one for each role, and
 // a program's run starts both roles. The texts are the table's, written out here so that a change
@@ -260,6 +265,8 @@ typedef struct child_t {
     uint32_t activations;
     uint32_t deactivations;
     bool driver_seen;
+    // Whether the runtime said PP_CHILD_BASE_TAKEN_LINE.
+    bool base_taken_seen;
     // Whether the host said the class of service of the wineserver's thread and of the guest
     // threads.
     bool wineserver_class_seen;
@@ -687,6 +694,10 @@ static void note_runtime_line(child_t *child, const char *text) {
     } else if (strcmp(text, PP_CHILD_DRIVER_LINE) == 0) {
         (void)pthread_mutex_lock(&child->mutex);
         child->driver_seen = true;
+        (void)pthread_mutex_unlock(&child->mutex);
+    } else if (strcmp(text, PP_CHILD_BASE_TAKEN_LINE) == 0) {
+        (void)pthread_mutex_lock(&child->mutex);
+        child->base_taken_seen = true;
         (void)pthread_mutex_unlock(&child->mutex);
     } else if (strncmp(text, PP_CHILD_OUTPUT_FAILED_PREFIX,
                        sizeof PP_CHILD_OUTPUT_FAILED_PREFIX - 1U) == 0) {
@@ -3292,6 +3303,45 @@ static void check_dead_names(run_t *run, uint32_t names_before, uint32_t dead_be
     }
 }
 
+// Makes the checks of the process after the session, those of the Mach names, for a case that has
+// one and was counted, and of the harness itself. Returns whether they held; past
+// PP_RESULT_ITEMS failures the count no longer tells, and then they did not.
+static bool check_after_session(run_t *run, bool counted, uint32_t names_before,
+                                uint32_t dead_before) {
+    const size_t failures = run->result->failure_count;
+    if (counted) {
+        check_dead_names(run, names_before, dead_before);
+    }
+    check_self(run);
+    if (run->result->failures_cut) {
+        return false;
+    }
+    return run->result->failure_count == failures;
+}
+
+// Tells the parent that the runtime refused the program because its base was taken, when the host
+// could not reserve it: the system had put something there before the host started, and the parent
+// may start the run again. A base that is taken although the host holds the range is a fault of our
+// own, and nothing is recorded. A refused start fails checks of the program by itself, but the
+// host's shutdown, the reports of the processes' ends and the checks after the session hold without
+// a program too: where one of them did not, nothing is recorded either, so that no second start
+// hides it. A case that takes the base itself must see the line, which shows in every run that the
+// harness still knows the fork's words.
+static void judge_taken_base(run_t *run, bool stopped, uint32_t unreported, bool held) {
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const bool seen = run->child->base_taken_seen;
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    uint64_t address = 0U;
+    uint64_t size = 0U;
+    if (seen && stopped && unreported == 0U && held &&
+        !pp_address_space_reservation(&address, &size)) {
+        run->result->base_taken = true;
+    }
+    if (!seen && run->test->taken == PP_CASE_TAKEN_IMAGE_BASE) {
+        fail(run, "the runtime did not say that the program's base is taken");
+    }
+}
+
 // Runs the host and the session for a case that was read, stops the host, then makes the child's
 // own check.
 static void run_case(run_t *run) {
@@ -3326,7 +3376,7 @@ static void run_case(run_t *run) {
         check_addresses(run);
     }
     status = pp_shutdown();
-    (void)expect(run, "pp_shutdown", status, PP_OK);
+    const bool stopped = expect(run, "pp_shutdown", status, PP_OK);
     check_pool(run);
     (void)pthread_mutex_lock(&run->child->mutex);
     const bool driver_seen = run->child->driver_seen;
@@ -3358,10 +3408,8 @@ static void run_case(run_t *run) {
     if (!pp_event_log_judge(&run->child->events, run->process, run->test, reason, sizeof reason)) {
         fail(run, "%s", reason);
     }
-    if (counted) {
-        check_dead_names(run, names_before, dead_before);
-    }
-    check_self(run);
+    const bool held = check_after_session(run, counted, names_before, dead_before);
+    judge_taken_base(run, stopped, unreported, held);
 }
 
 int pp_single_child_run(const pp_single_child_t *paths) {

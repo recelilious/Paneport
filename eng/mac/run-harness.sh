@@ -54,8 +54,11 @@
 #                  built or run
 #   <case>         the names of the cases to run, such as console; all of them by default
 #
-# The summary counts the cases that ran, passed, failed and were skipped. A run in which no case
-# ran fails, because it checked nothing.
+# The summary counts the cases that ran, passed, failed and were skipped, and those of which a run
+# was started again: in single and pool mode the harness does so, once per case, when the system had
+# taken the base of a program without relocations before the host could reserve it, and leaves a
+# restart.txt in the case's log folder. A run in which no case ran fails, because it checked
+# nothing.
 #
 # When a run holds both file_lookup_bench and file_lookup_bench_uncached and both passed, the
 # script also judges the lookup cache's speed (S6.6.1): the warm_us of the cached run must be at
@@ -811,6 +814,19 @@ judge_run() {
     [ "$2" -eq 0 ]
 }
 
+# Prints how many cases have a restart.txt that is not empty in their folder below the logs $1: the
+# harness writes it when it starts a run of the case again.
+count_started_again() {
+    local file count=0
+    # A pattern that matches no file stays as it is, and -s is false for it.
+    for file in "$1"/*/restart.txt; do
+        if [ -s "$file" ]; then
+            count=$((count + 1))
+        fi
+    done
+    printf '%s\n' "$count"
+}
+
 # Runs case_names_mode on planted case files and judge_run on planted counts, and fails unless each
 # gives the answer that it must.
 case_choice_self_test() {
@@ -856,6 +872,12 @@ case_choice_self_test() {
     expect_run 3 0 0 ""
     expect_run 3 1 1 ""
     expect_run 0 0 1 "no case ran"
+    # A case with the file, one without it and one whose file is empty, after a folder with none.
+    mkdir -p "$folder/logs/again" "$folder/logs/once" "$folder/logs/empty"
+    [ "$(count_started_again "$folder/logs")" = 0 ] || status=1
+    printf 'restart: a line\n' > "$folder/logs/again/restart.txt"
+    : > "$folder/logs/empty/restart.txt"
+    [ "$(count_started_again "$folder/logs")" = 1 ] || status=1
     rm -rf "$folder"
     if [ "$status" -ne 0 ]; then
         fail "the self-test of the choice of a mode's cases failed."
@@ -1803,6 +1825,7 @@ cat "$case_rows" >> "$summary"
 
 # The cases that ran, counted before the judgment below, which counts a failure of its own.
 ran=$((passed + failed))
+restarted=$(count_started_again "$logs")
 
 # S6.6.1: when the run holds both benchmark cases and both passed, the cached run's warm_us must be
 # at least 10 times smaller than the uncached run's. It is judged here, after the cases, because it
@@ -1824,7 +1847,8 @@ fi
 verdict=0
 verdict_text=$(judge_run "$ran" "$failed") || verdict=1
 {
-    printf '\n%s ran, %s passed, %s failed, %s skipped.\n' "$ran" "$passed" "$failed" "$skipped"
+    printf '\n%s ran, %s passed, %s failed, %s skipped, %s started again.\n' \
+        "$ran" "$passed" "$failed" "$skipped" "$restarted"
     [ -z "$verdict_text" ] || printf '\n%s\n' "$verdict_text"
 } >> "$summary"
 if [ -n "$lookup_rows" ]; then
@@ -1863,5 +1887,5 @@ fi
 if [ -n "$verdict_text" ]; then
     printf '%s\n' "$verdict_text"
 fi
-say "$ran ran, $passed passed, $failed failed, $skipped skipped; the logs are in $logs"
+say "$ran ran, $passed passed, $failed failed, $skipped skipped, $restarted started again; the logs are in $logs"
 exit "$verdict"

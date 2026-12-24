@@ -176,7 +176,8 @@ if(PANEPORT_TESTS)
     target_link_libraries(paneport_harness_fake_child PRIVATE paneport_harness_core)
     paneport_harness_test(test_single_parent CASES
         whole_exit_code_judged lock_check_judged second_process_prepared
-        other_name_and_refused_launch)
+        other_name_and_refused_launch taken_base_starts_again
+        other_faults_stay)
     target_compile_definitions(test_single_parent PRIVATE
         "PP_FAKE_CHILD_HARNESS=\"$<TARGET_FILE:paneport_harness_fake_child>\"")
     add_dependencies(test_single_parent paneport_harness_fake_child)

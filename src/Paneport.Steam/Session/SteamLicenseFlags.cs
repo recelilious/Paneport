@@ -11,8 +11,8 @@ internal enum SteamLicenseFlags
 {
     None = 0,
 
-    // The license is renewal-failed, pending, expired, cancelled, region-expired, fraud-locked, not
-    // activated, pending a refund or cancelled by a partner.
+    // The license is renewal-failed, pending, expired, cancelled, fraud-locked, not activated,
+    // pending a refund or cancelled by a partner.
     Unusable = 1,
 
     // Family sharing lends the license; it belongs to another account (C-0007 section 7).

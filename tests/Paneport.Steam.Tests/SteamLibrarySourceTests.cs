@@ -108,6 +108,26 @@ public sealed class SteamLibrarySourceTests : IDisposable
     }
 
     [Fact]
+    public async Task TheLogCountsThePackagesWithoutAnAnswerAndTheAppsThatAreLeftOut()
+    {
+        _kit.Apps.Packages[Package] = LibrarySamples.Package(Package, [App, App + 1, App + 2], [Depot]);
+        _kit.Apps.Packages[Package + 1] = LibrarySamples.Package(Package + 1, [], []);
+        await SteamLogOnWithLicensesAsync(License(Package), License(Package + 1), License(Package + 2));
+        _kit.Apps.Infos[App] = LibrarySamples.App("Lantern Test App", depots: Depot(Depot, manifest: 1));
+        _kit.Apps.Infos[App + 1] = LibrarySamples.App("Lantern Mac", appOsList: "macos", depots: Depot(Depot + 1, oslist: "macos", manifest: 1));
+        _kit.Apps.Infos[App + 2] = LibrarySamples.App("Lantern Tool", "Tool", depots: Depot(Depot + 2, manifest: 1));
+
+        var snapshot = await _kit.Library.GetLibraryAsync(Token);
+
+        Assert.Equal(App, Assert.Single(snapshot.Apps).AppId);
+        var lines = _kit.AppLog.Lines.Select(line => line.Message).ToList();
+        Assert.Contains("Read 3 packages of 3 licenses: 3 apps, 1 depots. Steam described 2 of the packages, 1 of them without an app.", lines);
+        Assert.Contains(
+            "Left out 2 owned apps: 1 without a Windows depot, 1 of them games, and 1 whose Windows depots no package holds, 0 of them games.",
+            lines);
+    }
+
+    [Fact]
     public async Task AMacOsOnlyAppIsLeftOutAndAnAppOsListDecidesDepotsWithoutOne()
     {
         await OwnAsync(Package, [App, App + 1, App + 2], [Depot, Depot + 1, Depot + 2]);
@@ -367,6 +387,20 @@ public sealed class SteamLibrarySourceTests : IDisposable
         _kit.SendLicenses(SteamTestKit.Own(Package), SteamTestKit.Own(Package + 1));
 
         await SteamTestKit.Until(() => Volatile.Read(ref changes) == 2, "both lists");
+    }
+
+    [Fact]
+    public async Task ASyncAsksAgainForPackagesThatSteamLeftOut()
+    {
+        _kit.Apps.Packages[Package] = Package_(Package, App, Depot);
+        await SteamLogOnWithLicensesAsync(License(Package), License(Package + 1));
+        _kit.Apps.Infos[App] = LibrarySamples.App("Lantern Test App", depots: Depot(Depot, manifest: 1));
+        _kit.Apps.Infos[App + 1] = LibrarySamples.App("Lantern Late App", depots: Depot(Depot + 1, manifest: 1));
+        Assert.Single((await _kit.Library.GetLibraryAsync(Token)).Apps);
+
+        _kit.Apps.Packages[Package + 1] = Package_(Package + 1, App + 1, Depot + 1);
+
+        Assert.Equal(2, (await _kit.Library.GetLibraryAsync(Token)).Apps.Count);
     }
 
     [Fact]

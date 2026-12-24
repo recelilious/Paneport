@@ -57,7 +57,7 @@ Rules that the types enforce:
 | Interface | Covers now | Desktop head | Real implementation |
 |---|---|---|---|
 | `IRuntimeHost` | The implementation's name, the ABI version and the bindings' version, the import, the host's events and log lines, the memory budget and the JIT group of interface 1.3: `GetJitStatus`, `SetJitEnablerOpened`, `NoteJitForeground` and `RequestJitPool` | `FakeRuntimeHost` (section 6), which has no JIT | `NativeRuntimeHost`, the host adapter over Paneport.Interop ([ios-app-head.md](ios-app-head.md) section 4) |
-| `ILibraryService` | Listing the titles | `SampleLibrary` (section 6) | M7.1 builds the library from Steam; M6.5 adds imported titles. The iOS head uses `EmptyLibraryService` until then. |
+| `ILibraryService` | Listing the titles | `SampleLibrary` (section 6); `EmptyLibraryService` when `--folder` gives the head the real Steam library | M7.1 builds the library from Steam; M6.5 adds imported titles. The iOS head uses `EmptyLibraryService` until then. |
 | `ISteamService` | The sign-in state only | `SignedOutSteamService`, from Paneport.Core | M2.3, in Paneport.Steam |
 | `ISettingsStore` | Loading and saving `AppSettings` | `InMemorySettingsStore`, for one run | `FileSettingsStore`, a file in the settings folder of C-0004 section 4 (ios-app-head.md section 5) |
 | `ITokenStore` | Reading, writing and deleting the Steam sign-in: the refresh token and the account name, as a `SavedSignIn` | `InMemoryTokenStore`, for one run and never on disk | `SecureTokenStore` over the keychain (C-0004 section 4, ios-app-head.md section 5); M2.3 (S2.3.3) makes the Steam service use it |

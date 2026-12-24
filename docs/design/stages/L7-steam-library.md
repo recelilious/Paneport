@@ -14,7 +14,7 @@ Back to the [development plan](../development-plan.md).
 | S7.0.1 | Desktop download check | Small | Planned | | |
 | S7.0.2 | Save backup notice and export | Small | Done | `feat/s7-0-2-save-export` | 2026-12-17 |
 | S7.0.3 | Compatibility entries for the test titles | Small | Planned | | |
-| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236) | 2026-12-23 |
+| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236), `test/suspended-threads` | 2026-12-24 |
 | M7.1 | Sign-in, library and downloads | Medium | Done | `feat/m7-1-library-and-downloads`, `feat/m7-1-pages` | 2026-12-17 |
 | S7.1.1 | Library sync | Small | Done | | |
 | S7.1.2 | Download queue, free-space check and resume state | Small | Done | | |
@@ -205,6 +205,14 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
   - **Read before CI**, in Wine `cea769ef`. The 32-bit entries of `winecoreaudio.so` and `dwrite.so`, and the conversion of the gamepad call and of raw input in `wow64win`. The sound buffer that the Unix side allocates for the program has a limit below 4 GiB, so Wine puts it into the program's window. No fault was found.
   - **Checked before CI.** `d3d11_calls` and `text directwrite` print the expected lines as i686 programs on Windows. The others need a display, a sound device or a gamepad, or answer as Wine does, so only the Mac runs them.
   - **Left.** The cases on a Mac, and all of it on the iPhone (not yet verified on device).
+- **2026-12-24 (UTC), branch `test/suspended-threads`, based on [#266](https://github.com/recelilious/Paneport/pull/266): threads that are suspended while they allocate memory (S7.0.4).**
+  - **The cases of 2026-12-23 on a Mac.** All of them passed in single and in pool mode, among them `x86_x87_fault` and `x86_flags_fault` with FEX `86ce89b` (run [51445595027](https://github.com/recelilious/Paneport/actions/runs/51445595027)).
+  - **The fault.** A review of M8.1 found by reading that FEX holds a lock of its own over the system calls for memory, so that a 32-bit program hangs when a thread is suspended there and another one needs the lock. `suspend_alloc.exe` shows it: the i686 build hung with FEX `86ce89b` in each of its three parts.
+  - **The repair.** The FEX fork's `d8e0c45`, in the WoW64 module alone. [wow64.md](../wow64.md) section 4 describes it. The pin moves in the last commit of the branch.
+  - **Checked.** On the ARM64 Linux build with Wine `5ca0f29` and FEX `d8e0c45`, 20 runs with pages of 4 KiB and 20 with pages of 16 KiB passed, for `x86_suspend_alloc` and for `suspend_alloc`. The program passes on Windows in both builds. This was the first time that the Linux build ran x86-64 programs.
+  - **Two gaps found while checking**, both open and described in wow64.md. `d8e0c45` brings one itself: a 32-bit program hung in 6 of 6 runs when its threads were suspended after another process had changed its memory, and in none of 6 with `86ce89b`. That program is a scratch one, and the Linux build delivers such notes only with a change to its server, because qemu has no `ptrace`. The other is older: a 64-bit thread that is suspended during its start hung in 20 of 20 runs, so the 64-bit case leaves that part out.
+  - **Not checked.** The Linux build has no single-process mode, and only there does the server mark a thread in a system call, which then stops at the end of the call (M8.1). That way was read against the repair, not run.
+  - **Left.** The two cases on a Mac, the two gaps, and all of it on the iPhone (not yet verified on device).
 
 ## M7.1 Sign-in, library and downloads
 

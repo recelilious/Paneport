@@ -66,6 +66,13 @@ Two gaps are the same for 64-bit programs, come from the sources that the forks 
 - **A view of a section that is mapped with the right to run.** Wine tells the emulator of views of images only, so code in a view of data faults until the program calls `VirtualProtect` on it. Runtimes that keep one writable and one runnable view of their code need this.
 - **When a note is read.** The emulator reads the notes when a system call begins and before it translates new code. A program that waits for the one that changes its code runs the old translation until its next system call.
 
+**Threads that another thread suspends.** FEX guards its list of threads and its records of code with one lock. A thread holds it from before to after each system call that allocates, frees, protects or unmaps memory, while it handles lost watches, and while it prepares itself at its start. A garbage collector suspends threads and then allocates memory itself, and `TerminateThread` suspends its thread first. When the thread stopped with the lock, the other one waited for it for good. Since the fork's `d8e0c45`, a thread of a 32-bit program counts as being in a callback (`InSyscallCallback`) while it holds the lock or waits for it. Wine then only sets its doorbell, and it stops at its next block, without the lock. The case `x86_suspend_alloc` shows it, and hangs without the repair.
+
+Two gaps of this kind are open. Both were seen on ARM64 Linux, and both need a change in FEX:
+
+- **A program that another process changes.** `VirtualAllocEx`, `VirtualProtectEx` and `VirtualFreeEx` leave two notes, one for the time before the call and one for the time after it. The first takes the lock and the second gives it back, but two different threads may read them. Then the lock is free again, but the first thread keeps its count and never stops when it is suspended, so the one that suspends it hangs. This came with `d8e0c45`. A program whose threads are suspended while the notes arrive hung before it too. A process that only starts another one leaves no such notes, because the new one has no list for them yet.
+- **A 64-bit thread that is suspended during its start.** The ARM64EC module takes the lock there before Wine can hold the thread back. The case `suspend_alloc` therefore suspends only threads that already run, where 64-bit programs are safe: ntdll marks them as in a callback itself.
+
 **When a 32-bit game is slow, look at its copies through x87 first.** A pair such as `fld qword [a]` and `fstp qword [b]` was a plain load and store until the FEX fork's `c61e91b`. Since then FEX converts the number to 80 bits before the store, as a handler of a fault there must find it. On the Linux build under qemu each pair takes about 24 ns more, 8 times as long as before. The way to make it fast again, not built yet: leave the conversion out when the pair stands back to back and has one size, and note in the table from host to guest addresses which host register holds the number. FEX then converts it only after a fault, so the pair costs what it did before, and handlers still see the right state. `X87ReducedPrecision` avoids the cost too, but gives up the repair for x87.
 
 ## 5. Programs without relocations
@@ -116,7 +123,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | 512 threads that start and end | `x86_thread_churn` |
 | Values in x87 and MMX registers over a fault that a handler repairs | `x86_x87_fault`, not with `X87ReducedPrecision` |
 | The carry and the direction flag over such a fault | `x86_flags_fault` |
-| Suspending and ending threads that allocate memory | `x86_suspend_alloc` |
+| Suspending and ending threads that allocate memory, and suspending threads during their start | `x86_suspend_alloc`; `suspend_alloc` for 64-bit programs, without the start |
 | DirectWrite, whose Unix library has 32-bit entries of its own | `x86_text_directwrite` |
 | A dialog with the system's controls, whose state and window procedures are pointers that go to `win32u` as numbers | `controls`, `x86_controls` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |

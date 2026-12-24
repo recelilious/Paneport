@@ -203,6 +203,52 @@ public sealed class SessionExportTests : IDisposable
             """{"type":"export","exportedUtc":"2026-11-15T12:00:00Z","session":false}""" + Environment.NewLine, text);
     }
 
+    // The export is about one game: neither the log nor an earlier session may say what else is played.
+    [Fact]
+    public async Task NoOtherGameIsNamed()
+    {
+        const string At = "2026-12-20T10:00:00.000Z ";
+        await WriteRecordAsync(
+            "20261219T100000Z-local-secretgame",
+            """{"type":"session","format":1,"startedUtc":"2026-12-19T10:00:00Z","titleId":"local-secretgame"}""",
+            """{"type":"cause","s":3,"kind":"missingLibrary","name":"SecretGame_Core.dll","exitCode":3221225781}""",
+            """{"type":"end","s":3,"reason":"The game needs a file that was not found: SecretGame_Core.dll.","exitCode":3221225781}""");
+        var record = await WriteRecordAsync("20261220T100000Z-local-orchard", Header);
+        await WriteLogAsync(
+            FileLog.FileName,
+            At + "Information Host: JIT: ready",
+            At + "Information Program: SecretGame 1.0",
+            "SecretGame goes on after a carriage return",
+            At + "Warning DownloadQueue: The download of app 4711001 was cancelled by nobody.",
+            At + "Information DepotContentSource: Read a manifest of depot 4711002: 12 entries.");
+        await WriteLogAsync(
+            FileLog.FileNames[1],
+            At + @"Information NativeHost: D:\SecretGame\data.pak",
+            At + "Information InstalledTitles: App 4711001 has 3 links, which are not created.");
+
+        var text = await ExportAsync(new ExportContext { Time = _time, LogFiles = LogFiles }, record);
+
+        Assert.DoesNotContain("SecretGame", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("4711", text, StringComparison.Ordinal);
+        Assert.Contains(
+            """{"type":"earlierSession","startedUtc":"2026-12-19T10:00:00Z","seconds":3,"cause":"missingLibrary","exitCode":3221225781}""",
+            text, StringComparison.Ordinal);
+        Assert.Equal(
+            [
+                At + "Information Host: JIT: ready",
+                At + "Warning DownloadQueue: The download of app <id> was cancelled by nobody.",
+                At + "Information DepotContentSource: Read a manifest of depot <id>: 12 entries.",
+                At + "Information InstalledTitles: App <id> has 3 links, which are not created.",
+            ],
+            Lines(text).Where(line => (string?)line["type"] == "appLog").Select(line => (string?)line["text"]));
+        Assert.Equal(
+            [2, 1], Lines(text).Where(line => (string?)line["type"] == "appLogEnd").Select(line => (int)line["withheld"]!));
+
+        var besides = SessionReport.Read(text.ReplaceLineEndings("\n").Split('\n')).Besides();
+        Assert.Contains("0:00:03, a file that the game needs was not found (exit code 3221225781)\n", besides, StringComparison.Ordinal);
+        Assert.Contains("App log: 4 lines; 3 lines withheld, which a program can have made\n", besides, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ALogThatCannotBeReadLeavesALineThatSaysSo()
     {

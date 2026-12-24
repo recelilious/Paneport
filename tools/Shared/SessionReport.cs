@@ -98,6 +98,7 @@ internal sealed class SessionReport
     private readonly List<string> _unreadLogs = [];
     private int _appLines;
     private long _appLeftOut;
+    private long _appWithheld;
 
     private SessionReport(JsonObject header) =>
         _header = header.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
@@ -302,6 +303,7 @@ internal sealed class SessionReport
                     break;
                 case "appLogEnd":
                     report._appLeftOut += (long)(Number(entry, "leftOut") ?? 0);
+                    report._appWithheld += (long)(Number(entry, "withheld") ?? 0);
                     break;
                 default:
                     break;
@@ -586,7 +588,8 @@ internal sealed class SessionReport
         AppendRecord(text, "Managed exception", _managed);
         text.Append("\nJIT: ").Append(DescribeJit()).Append('\n');
         text.Append(Invariant($"\nApp log: {_appLines} lines"));
-        text.Append(_appLeftOut > 0 ? Invariant($", and {_appLeftOut} older ones left out\n") : "\n");
+        text.Append(_appLeftOut > 0 ? Invariant($", and {_appLeftOut} older ones left out") : string.Empty);
+        text.Append(_appWithheld > 0 ? Invariant($"; {_appWithheld} lines withheld, which a program can have made\n") : "\n");
         foreach (var unread in _unreadLogs)
         {
             text.Append("  ").Append(unread).Append('\n');
@@ -632,16 +635,7 @@ internal sealed class SessionReport
             return _export is null ? NotRecorded : "none known";
         }
 
-        var kind = Text(_cause, "kind");
-        var text = new StringBuilder(kind switch
-        {
-            "missingLibrary" => "a file that the game needs was not found",
-            "takenBase" => "the place in memory that the game needs was taken",
-            "dotNet" => "the game needs .NET",
-            "missingFunction" => "a part of Windows that Paneport does not have",
-            "crash" => "the game crashed",
-            _ => kind ?? "unknown",
-        });
+        var text = new StringBuilder(DescribeKind(Text(_cause, "kind") ?? "unknown"));
         if (Text(_cause, "name") is { } name)
         {
             text.Append(": ").Append(name);
@@ -654,6 +648,16 @@ internal sealed class SessionReport
 
         return text.ToString();
     }
+
+    private static string DescribeKind(string kind) => kind switch
+    {
+        "missingLibrary" => "a file that the game needs was not found",
+        "takenBase" => "the place in memory that the game needs was taken",
+        "dotNet" => "the game needs .NET",
+        "missingFunction" => "a part of Windows that Paneport does not have",
+        "crash" => "the game crashed",
+        _ => kind,
+    };
 
     private static string DescribeQuit(string quit) => quit switch
     {
@@ -702,7 +706,8 @@ internal sealed class SessionReport
             return text.Append(", the record ends without an end").ToString();
         }
 
-        text.Append(Invariant($", {Text(session, "reason") ?? "no reason"}"));
+        text.Append(", ").Append(
+            Text(session, "cause") is { } cause ? DescribeKind(cause) : Text(session, "reason") ?? "no reason");
         if (Number(session, "exitCode") is { } code)
         {
             text.Append(Invariant($" (exit code {code})"));

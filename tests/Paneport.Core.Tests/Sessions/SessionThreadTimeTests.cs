@@ -201,15 +201,15 @@ public sealed class SessionThreadTimeTests : IDisposable
     }
 
     [Fact]
-    public async Task NoLineComesAfterTheSessionsEnd()
+    public async Task NoLineComesAtTheSessionsEndOrAfterIt()
     {
         await RunAsync();
         _monitor.StartMeasurement();
         Ticks(4);
+        var reads = _threads.Reads;
         _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, 7, 0));
         _dispatcher.RunPending();
         Assert.False(_monitor.IsRunning);
-        var reads = _threads.Reads;
 
         // The record is still open for the last lines.
         Ticks(8);
@@ -220,7 +220,7 @@ public sealed class SessionThreadTimeTests : IDisposable
 
         Assert.Equal(reads, _threads.Reads);
         Assert.Equal(
-            ["cpu 0 0 0 0", "measurement start", "cpu 2 2 0 0", "cpu 2 0 0 0", "measurement end"], await OutlineAsync());
+            ["cpu 0 0 0 0", "measurement start", "cpu 2 2 0 0", "measurement end"], await OutlineAsync());
     }
 
     private SessionMonitor Monitor(IThreadTimeSource? threads) => new(

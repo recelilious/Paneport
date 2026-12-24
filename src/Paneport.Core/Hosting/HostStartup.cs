@@ -24,8 +24,8 @@ public static class HostStartup
     /// <param name="dispatcher">Runs the host's events on the UI thread.</param>
     /// <param name="log">The log.</param>
     /// <param name="logCaptured">
-    /// Whether the log receives the lines of descriptor 2 too, as the device test flavor asks
-    /// (<see cref="HostLogEntry.IsCaptured"/>).
+    /// Whether the log receives the lines that a program can have made too, as the device test flavor asks
+    /// (<see cref="HostLogEntry.IsFromProgram"/>).
     /// </param>
     /// <returns>The running host, or the message to show.</returns>
     public static HostStartResult Start(

@@ -23,7 +23,17 @@ public sealed class NativeRuntimeHost : IRuntimeHost
     /// <summary>The name that Diagnostics shows for the native host.</summary>
     public const string NativeImplementationName = "Native host (paneport_host)";
 
-    private const string LogSource = "NativeHost";
+    /// <summary>The log's source for the lines of the host and of the runtime itself.</summary>
+    internal const string LogSource = "Host";
+
+    /// <summary>The log's source for the lines that a program can have made.</summary>
+    internal const string ProgramLogSource = "Program";
+
+    /// <summary>
+    /// The log's source for both in builds before these two: a program's lines were in every app's log then.
+    /// </summary>
+    internal const string OldLogSource = "NativeHost";
+
 
     private readonly INativeHost _host;
     private readonly ILog _log;
@@ -37,7 +47,7 @@ public sealed class NativeRuntimeHost : IRuntimeHost
     /// <param name="dispatcher">Runs work on the UI thread.</param>
     /// <param name="log">The log, which receives the host's lines and the handlers' failures.</param>
     /// <param name="logCaptured">
-    /// Whether the log receives the lines of descriptor 2 too (<see cref="HostLogEntry.IsCaptured"/>).
+    /// Whether the log receives the lines that a program can have made too (<see cref="HostLogEntry.IsFromProgram"/>).
     /// </param>
     public NativeRuntimeHost(
         INativeHost host, HostAbiVersion abiVersion, IUiDispatcher dispatcher, ILog log, bool logCaptured = false)
@@ -122,9 +132,15 @@ public sealed class NativeRuntimeHost : IRuntimeHost
                 return;
             }
 
-            if (_logCaptured || !line.IsCaptured)
+            // A session's record holds a program's lines. The log outlives the session, and the export of
+            // another game's session takes lines from it.
+            if (!line.IsFromProgram)
             {
                 _log.Write(line.Level, LogSource, line.Text);
+            }
+            else if (_logCaptured)
+            {
+                _log.Write(line.Level, ProgramLogSource, line.Text);
             }
 
             _feed.AddLine(line);

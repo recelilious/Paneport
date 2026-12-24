@@ -253,6 +253,7 @@ public sealed class SessionMonitor : IDisposable
         }
 
         ReadFrames();
+        ReadThreads();
         EndMeasurement();
         Updated?.Invoke(this, EventArgs.Empty);
     }
@@ -351,6 +352,7 @@ public sealed class SessionMonitor : IDisposable
             MeasurementElapsed = MeasuredTime();
             if (MeasurementElapsed >= MeasurementSpan)
             {
+                ReadThreads();
                 EndMeasurement();
             }
             else if (_ticks % MeasurementEveryTicks == 0)
@@ -495,6 +497,8 @@ public sealed class SessionMonitor : IDisposable
         RecordMemory();
         if (IsMeasuring)
         {
+            // Without a reading: the game's threads are gone, so the interval would have its frames and not
+            // their time.
             EndMeasurement();
         }
 
@@ -587,7 +591,6 @@ public sealed class SessionMonitor : IDisposable
 
     private void EndMeasurement()
     {
-        ReadThreads();
         IsMeasuring = false;
         MeasurementElapsed = MeasuredTime();
         Measurement = GameFrameRates.Compute(_measured);

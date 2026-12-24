@@ -265,6 +265,7 @@ public sealed class SessionRecordStore
     {
         string? started = null;
         double? seconds = null;
+        string? cause = null;
         JsonObject? end = null;
         await foreach (var line in ReadLinesAsync(record, cancellationToken).ConfigureAwait(false))
         {
@@ -279,6 +280,9 @@ public sealed class SessionRecordStore
             {
                 case "session":
                     started = Value<string>(entry, "startedUtc");
+                    break;
+                case "cause":
+                    cause = Value<string>(entry, "kind");
                     break;
                 case "end":
                     end = entry;
@@ -305,7 +309,12 @@ public sealed class SessionRecordStore
             return summary;
         }
 
-        if (Value<string>(end, "reason") is { } reason)
+        // The reason of an end with a known cause can name a file of the game.
+        if (cause is not null)
+        {
+            summary["cause"] = cause;
+        }
+        else if (Value<string>(end, "reason") is { } reason)
         {
             summary["reason"] = reason;
         }

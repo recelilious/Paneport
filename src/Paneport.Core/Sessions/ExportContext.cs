@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Logging;
 using Paneport.Core.ViewModels;
@@ -254,12 +255,27 @@ public sealed partial class ExportContext
         var kept = run == 0 ? CurrentRunLines : EarlierRunLines;
         var last = new Queue<string>(kept);
         var leftOut = 0;
+        var withheld = 0;
+        var fromProgram = false;
 
         // The log's writer holds this run's file open.
         using var reader = new StreamReader(
             new FileStream(LogFiles[run], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
         while (reader.ReadLine() is { } line)
         {
+            // A program's line can name a game that this export is not about. A line without a source goes on
+            // from the one before it.
+            if (LogLineSource().Match(line) is { Success: true } start)
+            {
+                fromProgram = start.Groups[1].Value is NativeRuntimeHost.ProgramLogSource or NativeRuntimeHost.OldLogSource;
+            }
+
+            if (fromProgram)
+            {
+                withheld++;
+                continue;
+            }
+
             if (last.Count == kept)
             {
                 last.Dequeue();
@@ -272,12 +288,18 @@ public sealed partial class ExportContext
         // Redacted before the cut, which could otherwise leave a part of what a rule would take out.
         foreach (var line in last)
         {
-            lines.Add(new JsonObject { ["type"] = "appLog", ["run"] = run, ["text"] = Cut(redactor.Redact(line)) });
+            lines.Add(new JsonObject { ["type"] = "appLog", ["run"] = run, ["text"] = Cut(redactor.Redact(SteamApp().Replace(line, "<id>"))) });
         }
 
-        if (leftOut > 0)
+        if (leftOut > 0 || withheld > 0)
         {
-            lines.Add(new JsonObject { ["type"] = "appLogEnd", ["run"] = run, ["leftOut"] = leftOut });
+            var end = new JsonObject { ["type"] = "appLogEnd", ["run"] = run, ["leftOut"] = leftOut };
+            if (withheld > 0)
+            {
+                end["withheld"] = withheld;
+            }
+
+            lines.Add(end);
         }
     }
 
@@ -288,4 +310,12 @@ public sealed partial class ExportContext
     // The build stamp of a managed exception record: the commit, then the version.
     [GeneratedRegex(@"^([0-9a-f]{40}), (.*)\z")]
     private static partial Regex CommitAndVersion();
+
+    // The start of a line of FileLog: the time, the level and the source.
+    [GeneratedRegex(@"^\d{4}-\d\d-\d\dT[\d:.]+Z [A-Za-z]+ ([^\s:]+): ")]
+    private static partial Regex LogLineSource();
+
+    // The number of a Steam app or depot, which names a game as well as its title does.
+    [GeneratedRegex(@"(?<=\b(?:app|depot) )\d+", RegexOptions.IgnoreCase)]
+    private static partial Regex SteamApp();
 }

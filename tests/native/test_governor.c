@@ -13,7 +13,6 @@
 
 #include "event_thread.h"
 #include "governor/governor.h"
-#include "paneport/display.h"
 #include "paneport/frames.h"
 #include "paneport/host.h"
 #include "paneport/memory.h"
@@ -438,51 +437,56 @@ static void check_caps(uint32_t effective, uint32_t thermal) {
     PP_CHECK_EQUAL(thermal_now, thermal);
 }
 
-// A hot device gets a frame rate cap at the next reading, beside the session's, which it never
-// raises. The minute that a relaxed limit waits for is in test_thermal_limit.
+// A hot device gets the cap of its thermal state at the next reading. A session with a cap of its
+// own keeps it, and new heat caps count at once. The minute that a relaxed limit waits for is in
+// test_thermal_limit.
 static void heat_limits_the_frame_rate(void) {
     pp_start_host(NULL);
-    PP_CHECK_EQUAL(pp_frames_set_cap(60U), PP_OK);
+    // Until the first call the two hot states have a cap, the two cooler ones none.
     set_thermal(PP_THERMAL_STATE_FAIR);
-    check_caps(60U, 0U);
+    check_caps(0U, 0U);
+    PP_CHECK_EQUAL(pp_frames_set_heat_caps(80U, 60U, 40U, 30U), PP_OK);
+    check_caps(60U, 60U);
     set_thermal(PP_THERMAL_STATE_SERIOUS);
-    check_caps(30U, 30U);
-    set_thermal(PP_THERMAL_STATE_CRITICAL);
-    check_caps(20U, 20U);
-    // Cooler, but not for a minute yet.
-    set_thermal(PP_THERMAL_STATE_NOMINAL);
-    check_caps(20U, 20U);
+    check_caps(40U, 40U);
+    // The session's own cap paces, above or below the heat cap, which is still told.
+    PP_CHECK_EQUAL(pp_frames_set_cap(60U), PP_OK);
+    check_caps(60U, 40U);
     PP_CHECK_EQUAL(pp_frames_set_cap(15U), PP_OK);
-    check_caps(15U, 20U);
-
-    // The cap divides the rate of the screen that is attached, here 90 Hz. The limit still answers
-    // the critical state.
-    int layer = 0;
-    const pp_display_size_t size = {
-        .struct_size = (uint32_t)sizeof(pp_display_size_t),
-        .width = 874.0,
-        .height = 402.0,
-        .scale = 3.0,
-        .refresh_rate = 90.0,
-    };
-    PP_CHECK_EQUAL(pp_display_attach(&layer, &size), PP_OK);
-    set_thermal(PP_THERMAL_STATE_SERIOUS);
-    check_caps(15U, 18U);
-    PP_CHECK_EQUAL(pp_display_detach(), PP_OK);
+    check_caps(15U, 40U);
     PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
+    set_thermal(PP_THERMAL_STATE_CRITICAL);
+    check_caps(30U, 30U);
+    // Cooler, but not for a minute yet; new caps count at once for the state that the limit
+    // answers.
+    set_thermal(PP_THERMAL_STATE_NOMINAL);
+    check_caps(30U, 30U);
+    PP_CHECK_EQUAL(pp_frames_set_heat_caps(0U, 0U, 60U, 24U), PP_OK);
+    check_caps(24U, 24U);
+    // Refused caps change nothing.
+    PP_CHECK_EQUAL(pp_frames_set_heat_caps(30U, 30U, 30U, 40U), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_frames_set_heat_caps(30U, 30U, 30U, 0U), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_frames_set_heat_caps(1001U, 30U, 30U, 30U), PP_E_INVALID_ARGUMENT);
+    check_caps(24U, 24U);
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
 // The limit ends with the governor, which no longer reads the thermal state, and the session's cap
-// stays. A process starts its host only once, so the test ends it with the host.
+// stays. Heat caps that are set while it does not run are kept and do not pace. A process starts
+// its host only once, so the test ends it with the host.
 static void limit_ends_with_the_governor(void) {
+    PP_CHECK_EQUAL(pp_frames_set_heat_caps(90U, 60U, 40U, 30U), PP_OK);
+    check_caps(0U, 0U);
     pp_start_host(NULL);
+    check_caps(90U, 90U);
     PP_CHECK_EQUAL(pp_frames_set_cap(60U), PP_OK);
     set_thermal(PP_THERMAL_STATE_CRITICAL);
-    check_caps(20U, 20U);
+    check_caps(60U, 30U);
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
     check_caps(60U, 0U);
     PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
+    PP_CHECK_EQUAL(pp_frames_set_heat_caps(80U, 60U, 40U, 30U), PP_OK);
+    check_caps(0U, 0U);
 }
 
 int main(int argc, char **argv) {

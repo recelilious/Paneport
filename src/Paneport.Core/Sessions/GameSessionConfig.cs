@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Paneport.Core.Compat;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Launch;
@@ -115,6 +116,21 @@ public sealed record GameSessionConfig(
     /// </summary>
     public TouchMouseMode TouchMode { get; init; }
 
+    /// <summary>
+    /// Gets the heat preset of the session, which sets which frame rate cap applies in each thermal state
+    /// (docs/design/memory.md section 4).
+    /// </summary>
+    public HeatPreset HeatPreset { get; init; } = HeatPreset.Balanced;
+
+    /// <summary>Gets the two points of the preset Custom.</summary>
+    public HeatPoints CustomHeatPoints { get; init; } = HeatPoints.Default;
+
+    /// <summary>
+    /// Gets the frame rate that an earlier session recognised the game to hold by itself, or 0 for none;
+    /// 0 for a title with a limit of its own.
+    /// </summary>
+    public int OwnRate { get; init; }
+
     /// <summary>Gets what the scan of a Steam title's install folder cost, for the session record, or null.</summary>
     public SteamScanCost? ScanCost { get; init; }
 
@@ -144,7 +160,8 @@ public sealed record GameSessionConfig(
     /// <param name="refreshRate">
     /// The highest refresh rate of the screen that the game shows on, in Hz, or 0 when it is not known. It has
     /// no default, so that a caller cannot leave it out and drop every cap without saying so. A frame rate
-    /// cap that does not divide it is not applied, and none can be checked without it.
+    /// cap that does not divide it is not applied, and none can be checked without it. A cap at it or above it
+    /// holds nothing back and counts as none.
     /// </param>
     /// <param name="pixels">
     /// The size of the game screen in the screen's own pixels, or <see cref="ScreenPixels.Unknown"/>. MetalFX
@@ -204,7 +221,12 @@ public sealed record GameSessionConfig(
         var graphics = new GameGraphics(settings.RenderScale, settings.MetalFx, settings.FrameRateCap);
         if (graphics.FrameRateCap is { } cap)
         {
-            if (GameGraphics.CapDivides(cap, refreshRate))
+            if (GameGraphics.HoldsNothingBack(cap, refreshRate))
+            {
+                // "No limit" over a reviewed limit is stored as such a cap (GameGraphicsViewModel).
+                graphics = graphics with { FrameRateCap = null };
+            }
+            else if (GameGraphics.CapDivides(cap, refreshRate))
             {
                 AddDxmtOption(environment, DxmtCapOption, cap.ToString(CultureInfo.InvariantCulture));
             }
@@ -416,6 +438,16 @@ public sealed record GameGraphics(double RenderScale, MetalFxMode MetalFx, int? 
     /// <param name="refreshRate">The refresh rate in Hz, or 0 when it is not known.</param>
     /// <returns>True when it is a number of at least 1.</returns>
     public static bool RateIsKnown(double refreshRate) => double.IsFinite(refreshRate) && refreshRate >= 1;
+
+    /// <summary>
+    /// Gets whether a frame rate cap is at the screen's refresh rate or above it, which no game can pass,
+    /// so that it counts as no limit.
+    /// </summary>
+    /// <param name="cap">The cap, in frames per second.</param>
+    /// <param name="refreshRate">The refresh rate of the screen in Hz, or 0 when it is not known.</param>
+    /// <returns>True when the rate is known and the cap reaches it.</returns>
+    public static bool HoldsNothingBack(int cap, double refreshRate) =>
+        RateIsKnown(refreshRate) && cap >= Math.Round(refreshRate);
 
     /// <summary>
     /// Gets whether a frame rate cap divides a refresh rate, so that a capped game shows each frame for

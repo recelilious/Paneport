@@ -3,6 +3,7 @@
 
 using Foundation;
 using Paneport.Core.Compat;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -148,21 +149,31 @@ internal sealed class DeviceGameSession : IGameSession
 // The screen of a running game: the overlay with the menu, the HUD and the on-screen controls over the
 // game view, whose layer goes to the host for the session (GameDisplay), and the input that the game
 // gets while it shows (DeviceGameInput).
-internal sealed class DeviceGameScreen : IGameScreen
+internal sealed class DeviceGameScreen : IGameScreen, IDisposable
 {
     private readonly Func<RootViewController?> _root;
     private readonly GameDisplay _display;
     private readonly Func<GameOverlayViewModel> _overlay;
+    private readonly Func<SessionMonitor> _monitor;
+    private readonly ILog _log;
     private readonly DeviceGameInput _input;
     private readonly LandscapeHold _landscape;
     private GameGraphics _graphics = GameGraphics.Default;
     private RootViewController? _shownOn;
     private GameOverlayViewModel? _viewModel;
     private GameOverlayView? _overlayView;
+    private GameRateLink? _rateLink;
 
-    public DeviceGameScreen(Func<RootViewController?> root, Func<GameOverlayViewModel> overlay, DeviceGameInput input, ILog log)
+    public DeviceGameScreen(
+        Func<RootViewController?> root,
+        Func<GameOverlayViewModel> overlay,
+        Func<SessionMonitor> monitor,
+        DeviceGameInput input,
+        ILog log)
     {
         _root = root;
+        _monitor = monitor;
+        _log = log;
         _display = new GameDisplay(root, log);
         _overlay = overlay;
         _input = input;
@@ -204,6 +215,7 @@ internal sealed class DeviceGameScreen : IGameScreen
 
         // The game has its picture and its display; now it may have input.
         _input.Start(root, mode);
+        _rateLink = new GameRateLink(_monitor(), _log);
     }
 
     // The input ends first, so that nothing that is held stays held, then the display, and then the hold in
@@ -211,6 +223,8 @@ internal sealed class DeviceGameScreen : IGameScreen
     public void Hide()
     {
         _input.Stop();
+        _rateLink?.Dispose();
+        _rateLink = null;
         if (_shownOn is { } root)
         {
             _shownOn = null;
@@ -224,6 +238,9 @@ internal sealed class DeviceGameScreen : IGameScreen
         _landscape.Release();
     }
 
+    // The screen lasts as long as the app; disposing it ends a game that it shows, with its rate link.
+    public void Dispose() => Hide();
+
     // The overlay keeps its controls out of the safe area, which a rotation changes.
     private void OnSafeAreaChanged(object? sender, EventArgs e)
     {
@@ -234,11 +251,26 @@ internal sealed class DeviceGameScreen : IGameScreen
     }
 }
 
-// The present times that the host keeps (pp_frames_read), which version 1.12 added.
+// The present times that the host keeps (pp_frames_read), which version 1.12 added, and its frame rate
+// caps.
 internal sealed class DeviceFrameSource : IFrameSource
 {
     private static readonly HostAbiVersion s_addedIn = new(1, 12);
     private static readonly HostAbiVersion s_limitAddedIn = new(1, 20);
+    private static readonly HostAbiVersion s_heatAddedIn = new(1, 25);
+
+    public void SetHeatCaps(HeatCaps caps) => HostExports.Call(s_heatAddedIn, () =>
+    {
+        try
+        {
+            NativeHost.SetHeatCaps(caps.Nominal, caps.Fair, caps.Serious, caps.Critical);
+            return true;
+        }
+        catch (HostException exception)
+        {
+            throw new NativeHostException(exception.Status.ToString(), exception.Message, exception);
+        }
+    });
 
     public FrameLimit ReadLimit() => HostExports.Call(s_limitAddedIn, () =>
     {

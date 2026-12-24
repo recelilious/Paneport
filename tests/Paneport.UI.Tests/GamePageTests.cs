@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
@@ -523,11 +524,21 @@ public sealed class GamePageTests
         await model.Saved;
         Find<ListBox>(page, "FrameRateChoice").SelectedIndex = 1;
         await model.Saved;
+        var presets = Find<ListBox>(page, "HeatPresetChoice");
+        Assert.Equal(0, presets.SelectedIndex);
+        presets.SelectedIndex = 1;
+        await model.Saved;
         harness.Settle();
 
         var saved = await game.Workspace.Compat.LoadAsync(id, TestContext.Current.CancellationToken);
         Assert.Equal(
-            new GraphicsSettings { RenderScale = 0.5, MetalFx = MetalFxMode.Spatial, FrameRateCap = 60 },
+            new GraphicsSettings
+            {
+                RenderScale = 0.5,
+                MetalFx = MetalFxMode.Spatial,
+                FrameRateCap = 60,
+                HeatPreset = HeatPreset.Saving,
+            },
             saved.Device.Entry!.Graphics);
         Assert.Equal(5, resolutions.SelectedIndex);
         Assert.True(Find<Button>(page, "Reset").IsEffectivelyEnabled);
@@ -564,7 +575,7 @@ public sealed class GamePageTests
 
         var text = await File.ReadAllTextAsync(game.Share.Shared[0], TestContext.Current.CancellationToken);
         Assert.Contains("""
-            "graphics":{"renderScale":0.8,"metalFx":"off"},"touchMode":"trackpad"
+            "graphics":{"renderScale":0.8,"metalFx":"off","heatPreset":"balanced"},"touchMode":"trackpad"
             """, text, StringComparison.Ordinal);
         Assert.Empty(warnings.Entries);
     }

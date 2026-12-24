@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.About;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Heat;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
@@ -106,6 +107,34 @@ public sealed partial class SettingsViewModel : PageViewModel
     [ObservableProperty]
     public partial TouchModeOption? SelectedTouchMode { get; set; }
 
+    /// <summary>Gets the presets of the frame rate caps to choose from.</summary>
+    public IReadOnlyList<HeatPresetOption> HeatPresets { get; } = HeatPresetOption.Supported;
+
+    /// <summary>
+    /// Gets or sets which frame rate cap applies in each thermal state (docs/design/memory.md section 4).
+    /// Setting it saves the settings, except while the page loads. It is null until the page has loaded.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCustomHeat))]
+    public partial HeatPresetOption? SelectedHeatPreset { get; set; }
+
+    /// <summary>Gets whether the two numbers of Custom are shown.</summary>
+    public bool IsCustomHeat => SelectedHeatPreset?.Preset == HeatPreset.Custom;
+
+    /// <summary>
+    /// Gets or sets the frame rate of Custom when the phone is cool. A lower one than the hot rate lowers
+    /// that too.
+    /// </summary>
+    [ObservableProperty]
+    public partial int CustomNormalRate { get; set; } = HeatPoints.Default.Normal;
+
+    /// <summary>
+    /// Gets or sets the frame rate of Custom when the phone is hot. A higher one than the cool rate raises
+    /// that too.
+    /// </summary>
+    [ObservableProperty]
+    public partial int CustomHighRate { get; set; } = HeatPoints.Default.High;
+
     /// <summary>
     /// Gets a message for the user when the latest save failed; otherwise null. The next save that
     /// works clears it (docs/design/ios-app-head.md section 5).
@@ -179,6 +208,9 @@ public sealed partial class SettingsViewModel : PageViewModel
         _settings = await _store.LoadAsync(cancellationToken);
         SelectedLocale = LocaleOption.Find(_settings.Locale);
         SelectedTouchMode = TouchModeOption.Find(_settings.TouchMouseMode);
+        SelectedHeatPreset = HeatPresetOption.Find(_settings.HeatPreset);
+        CustomNormalRate = _settings.CustomHeatPoints.Normal;
+        CustomHighRate = _settings.CustomHeatPoints.High;
     }
 
     private void OnJitChanged(object? sender, EventArgs e) => JitStateText = JitTexts.State(_jit.Status);
@@ -213,6 +245,54 @@ public sealed partial class SettingsViewModel : PageViewModel
         }
 
         _settings = _settings with { TouchMouseMode = value.Mode };
+        SaveCommand.Execute(null);
+    }
+
+    partial void OnSelectedHeatPresetChanged(HeatPresetOption? value)
+    {
+        // As with the locale, a change while the page loads is not saved.
+        if (IsLoading || value is null || value.Preset == _settings.HeatPreset)
+        {
+            return;
+        }
+
+        _settings = _settings with { HeatPreset = value.Preset };
+        SaveCommand.Execute(null);
+    }
+
+    // The hot rate is never above the cool one. The rate that the user did not choose gives way, which also
+    // keeps the change out of the binding that reports the choice.
+    partial void OnCustomNormalRateChanged(int value)
+    {
+        if (!IsLoading && CustomHighRate > value)
+        {
+            CustomHighRate = value;
+            return;
+        }
+
+        SaveHeatPoints();
+    }
+
+    partial void OnCustomHighRateChanged(int value)
+    {
+        if (!IsLoading && value > CustomNormalRate)
+        {
+            CustomNormalRate = value;
+            return;
+        }
+
+        SaveHeatPoints();
+    }
+
+    private void SaveHeatPoints()
+    {
+        var points = new HeatPoints(CustomNormalRate, CustomHighRate);
+        if (IsLoading || !points.IsValid || points == _settings.CustomHeatPoints)
+        {
+            return;
+        }
+
+        _settings = _settings with { CustomHeatPoints = points };
         SaveCommand.Execute(null);
     }
 
@@ -282,7 +362,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         {
             await _store.SaveAsync(settings, cancellationToken);
             SaveError = null;
-            Log.Write(LogLevel.Information, nameof(SettingsViewModel), $"Saved the settings, locale {settings.Locale}, touch mode {settings.TouchMouseMode}.");
+            Log.Write(LogLevel.Information, nameof(SettingsViewModel), $"Saved the settings, locale {settings.Locale}, touch mode {settings.TouchMouseMode}, heat preset {HeatPresetNames.NameOf(settings.HeatPreset)}.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

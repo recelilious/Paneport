@@ -3,6 +3,7 @@
 
 using System.Text;
 using System.Text.Json;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Launch;
@@ -51,7 +52,14 @@ public sealed record SessionHeader(
     TouchMouseMode TouchMode,
     SteamScanCost? ScanCost,
     DownloadTimes? LastDownload,
-    ShaderCacheSize? ShaderCache = null);
+    ShaderCacheSize? ShaderCache = null)
+{
+    /// <summary>
+    /// Gets the heat preset that the user chose for the session. A measurement runs under Balanced
+    /// whatever it is.
+    /// </summary>
+    public HeatPreset HeatPreset { get; init; } = HeatPreset.Balanced;
+}
 
 /// <summary>
 /// Writes the record of one session (docs/design/session-flow.md section 8): one JSON object per
@@ -288,6 +296,17 @@ public sealed class SessionRecorder : IDisposable
         writer.WriteString("state", "none");
     });
 
+    /// <summary>Notes the frame rate that the game holds by itself.</summary>
+    /// <param name="seconds">The seconds since the session started.</param>
+    /// <param name="rate">The rate, in frames per second.</param>
+    /// <param name="remembered">Whether an earlier session found it, or this one did now.</param>
+    public void OwnRate(double seconds, int rate, bool remembered) => Line("ownRate", writer =>
+    {
+        WriteSeconds(writer, seconds);
+        writer.WriteNumber("fps", rate);
+        writer.WriteBoolean("remembered", remembered);
+    });
+
     /// <summary>Adds why the game ended; it comes before <see cref="End"/>.</summary>
     /// <param name="seconds">The seconds since the session started.</param>
     /// <param name="cause">The cause.</param>
@@ -436,6 +455,7 @@ public sealed class SessionRecorder : IDisposable
         writer.WriteStartObject("graphics");
         writer.WriteNumber("renderScale", header.Graphics.RenderScale);
         writer.WriteString("metalFx", NameOf(header.Graphics.MetalFx));
+        writer.WriteString("heatPreset", HeatPresetNames.NameOf(header.HeatPreset));
         if (header.Graphics.FrameRateCap is { } cap)
         {
             writer.WriteNumber("frameRateCap", cap);

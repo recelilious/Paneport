@@ -19,7 +19,7 @@
 
 #define NS_PER_SECOND UINT64_C(1000000000)
 
-// The session's cap and the governor's, in frames per second, 0 for none.
+// The session's cap and the governor's heat cap, in frames per second, 0 for none.
 static _Atomic(uint32_t) s_cap;
 static _Atomic(uint32_t) s_thermal_cap;
 // When the last present was due, 0 before the first one under a cap.
@@ -60,12 +60,10 @@ static void sleep_ns(uint64_t duration_ns) {
     }
 }
 
-// The cap that counts: the lower one of those that are set.
+// The cap that paces: the session's own one if it is set, otherwise the heat cap, so that the heat
+// never slows a session below the rate that it set itself.
 static uint32_t effective_cap(uint32_t cap, uint32_t thermal_cap) {
-    if (cap == 0U || (thermal_cap != 0U && thermal_cap < cap)) {
-        return thermal_cap;
-    }
-    return cap;
+    return cap != 0U ? cap : thermal_cap;
 }
 
 // Called when a cap changed, so that no present waits for one of the cap before.
@@ -77,6 +75,8 @@ void pp_frame_pacer_set_thermal_cap(uint32_t frames_per_second) {
         start_new_beat();
     }
 }
+
+uint32_t pp_frame_pacer_cap(void) { return atomic_load_explicit(&s_cap, memory_order_relaxed); }
 
 void pp_frame_pacer_wait(void) {
     const uint32_t cap = effective_cap(atomic_load_explicit(&s_cap, memory_order_relaxed),

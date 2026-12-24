@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Heat;
+
 namespace Paneport.Core.Compat;
 
 /// <summary>
@@ -25,4 +27,10 @@ public sealed record GraphicsSettings
     /// session knows, so the session checks that.
     /// </summary>
     public int? FrameRateCap { get; init; }
+
+    /// <summary>
+    /// Gets the title's heat preset, which says which frame rate cap applies in each thermal state; without
+    /// it the app's own preset applies. It is the user's choice, which only the device layer holds.
+    /// </summary>
+    public HeatPreset? HeatPreset { get; init; }
 }

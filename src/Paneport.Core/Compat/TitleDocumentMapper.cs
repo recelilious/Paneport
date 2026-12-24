@@ -70,6 +70,7 @@ internal static partial class TitleDocumentMapper
                 MetalFx = FromName(graphicsDocument.MetalFx, CompatNames.MetalFx, "$.graphics.metalFx", problems),
                 FrameRateCap = FromInteger(
                     graphicsDocument.FrameRateCap, IntRange.FrameRateCap, "$.graphics.frameRateCap", problems),
+                HeatPreset = FromName(graphicsDocument.HeatPreset, CompatNames.HeatPreset, "$.graphics.heatPreset", problems),
             }
             : null;
 
@@ -145,6 +146,7 @@ internal static partial class TitleDocumentMapper
                 RenderScale = graphics.RenderScale,
                 MetalFx = NameOf(graphics.MetalFx, CompatNames.MetalFx),
                 FrameRateCap = graphics.FrameRateCap,
+                HeatPreset = NameOf(graphics.HeatPreset, CompatNames.HeatPreset),
             }
             : null,
         Environment = ToSortedMap(entry.Environment),

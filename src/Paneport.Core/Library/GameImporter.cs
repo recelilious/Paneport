@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
+using Paneport.Core.Heat;
 using Paneport.Core.Logging;
 using Paneport.Core.Storage;
 
@@ -46,6 +47,7 @@ public sealed class GameImporter : IDisposable
     private readonly Func<string, long?> _freeBytes;
     private readonly ILog _log;
     private readonly ICopyHold? _copyHold;
+    private readonly IOwnRateStore? _ownRates;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Creates the importer.</summary>
@@ -55,13 +57,15 @@ public sealed class GameImporter : IDisposable
     /// <param name="freeBytes">The free space of the volume that holds a path, or null when unknown.</param>
     /// <param name="log">The log. No path or file name is written to it.</param>
     /// <param name="copyHold">Keeps the device at work while files are copied; null where it needs no such thing.</param>
+    /// <param name="ownRates">Where the games' own rates are kept, which a removal forgets; null where none are.</param>
     public GameImporter(
         string containerRoot,
         StorageBootstrap storage,
         CompatDatabase compat,
         Func<string, long?> freeBytes,
         ILog log,
-        ICopyHold? copyHold = null)
+        ICopyHold? copyHold = null,
+        IOwnRateStore? ownRates = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(containerRoot);
         ArgumentNullException.ThrowIfNull(storage);
@@ -75,6 +79,7 @@ public sealed class GameImporter : IDisposable
         _freeBytes = freeBytes;
         _log = log;
         _copyHold = copyHold;
+        _ownRates = ownRates;
     }
 
     /// <summary>Gets the folder that the user fills through the Files app.</summary>
@@ -165,7 +170,7 @@ public sealed class GameImporter : IDisposable
             cancellationToken);
     }
 
-    /// <summary>Removes a title: its files and its device entry.</summary>
+    /// <summary>Removes a title: its files, its device entry and the frame rate that it was found to hold.</summary>
     /// <param name="id">A local title's identity.</param>
     /// <param name="cancellationToken">Cancels the removal before it starts.</param>
     /// <returns>A task that completes once the title is gone.</returns>
@@ -185,6 +190,11 @@ public sealed class GameImporter : IDisposable
                 }
 
                 await _compat.Device.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
+                if (_ownRates is not null)
+                {
+                    await _ownRates.RemoveAsync(id, cancellationToken).ConfigureAwait(false);
+                }
+
                 _log.Write(LogLevel.Information, LogSource, "Removed an imported title.");
                 return true;
             },

@@ -78,6 +78,7 @@ internal static partial class TitleEntryRules
 
             CheckNamed(graphics.MetalFx, CompatNames.MetalFx, "$.graphics.metalFx", problems);
             CheckRange(graphics.FrameRateCap, IntRange.FrameRateCap, "$.graphics.frameRateCap", problems);
+            CheckNamed(graphics.HeatPreset, CompatNames.HeatPreset, "$.graphics.heatPreset", problems);
         }
 
         CheckMap(entry.Environment, "$.environment", CompatLists.EnvironmentKeys, "environment variable", problems);
@@ -98,6 +99,7 @@ internal static partial class TitleEntryRules
         if (layer == CompatLayer.Bundled)
         {
             CheckStatedLaunch(entry, problems);
+            CheckReviewedLayer(entry, problems);
         }
         else
         {
@@ -337,6 +339,18 @@ internal static partial class TitleEntryRules
         if (entry.Executable is null)
         {
             problems.Add(Missing("$.executable", "A local title names the program that its exeSha256 values hash."));
+        }
+    }
+
+    // What only the user chooses, which no reviewed entry states (C-0008 section 2).
+    private static void CheckReviewedLayer(TitleEntry entry, List<CompatProblem> problems)
+    {
+        if (entry.Graphics?.HeatPreset is not null)
+        {
+            problems.Add(new CompatProblem(
+                CompatRule.BundledLayer,
+                "$.graphics.heatPreset",
+                "A title's heat preset is the user's choice, which only the device layer holds (C-0008 section 2)."));
         }
     }
 

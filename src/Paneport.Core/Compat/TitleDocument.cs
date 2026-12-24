@@ -118,6 +118,9 @@ internal sealed class TitleDocument
 
         [JsonPropertyName("frameRateCap")]
         public long? FrameRateCap { get; set; }
+
+        [JsonPropertyName("heatPreset")]
+        public string? HeatPreset { get; set; }
     }
 
     internal sealed class HelperPolicyDocument

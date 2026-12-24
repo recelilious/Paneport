@@ -5,9 +5,11 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
+using Paneport.Core.Heat;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
+using Paneport.Core.Settings;
 
 namespace Paneport.Core.ViewModels;
 
@@ -16,9 +18,16 @@ namespace Paneport.Core.ViewModels;
 /// <param name="Name">What the page calls it.</param>
 public sealed record GraphicsOption(double Value, string Name);
 
+/// <summary>A heat preset that the page offers for the title.</summary>
+/// <param name="Preset">The preset, or null for the app's preset.</param>
+/// <param name="Name">What the page calls it.</param>
+/// <param name="Description">The line under the name.</param>
+public sealed record HeatPresetChoice(HeatPreset? Preset, string Name, string Description);
+
 /// <summary>
 /// The page of one title's graphics settings: the resolution that the game draws at, the upscaling with
-/// MetalFX and the frame rate limit (S8.4.1 and S8.4.2; docs/design/session-flow.md section 4). It shows
+/// MetalFX, the frame rate limit and the heat preset (S8.4.1, S8.4.2 and S8.4.6;
+/// docs/design/session-flow.md section 4). It shows
 /// the settings that the next launch uses and saves a change at once, as the player's own setting in the
 /// device layer (C-0008 section 1).
 /// </summary>
@@ -86,6 +95,17 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
     [ObservableProperty]
     public partial GraphicsOption? SelectedFrameRate { get; set; }
 
+    /// <summary>Gets the heat presets to choose from: the app's, and the four of the settings page.</summary>
+    public IReadOnlyList<HeatPresetChoice> HeatPresets { get; } =
+    [
+        new(null, "Use the app's setting", "The preset chosen in Settings"),
+        .. HeatPresetOption.Supported.Select(option => new HeatPresetChoice(option.Preset, option.Name, option.Description)),
+    ];
+
+    /// <summary>Gets or sets the chosen heat preset, null until the page has loaded. Setting it saves it.</summary>
+    [ObservableProperty]
+    public partial HeatPresetChoice? SelectedHeatPreset { get; set; }
+
     /// <summary>Gets whether the settings can be changed: they were read, and the title's record can be written.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ResetCommand))]
@@ -141,6 +161,14 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
         }
     }
 
+    partial void OnSelectedHeatPresetChanged(HeatPresetChoice? value)
+    {
+        if (!_showing && value is not null)
+        {
+            Save(graphics => graphics with { HeatPreset = value.Preset });
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(CanReset))]
     private async Task ResetAsync()
     {
@@ -170,6 +198,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
             var cap = settings.FrameRateCap is { } set && (_refreshRate == 0 || set < _refreshRate) ? set : 0;
             FrameRates = WithCurrent([.. OfferedFrameRates().Select(FrameRateOf)], FrameRateOf(cap));
             SelectedFrameRate = FrameRates.First(option => option.Value == cap);
+            SelectedHeatPreset = HeatPresets.First(choice => choice.Preset == settings.HeatPreset);
         }
         finally
         {

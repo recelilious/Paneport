@@ -12,6 +12,7 @@ using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
 using Paneport.Core.Downloads;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
@@ -168,7 +169,8 @@ internal static partial class CompositionRoot
             new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)));
         // A copy of a game's files keeps the screen on and asks for background time (session-flow.md section 2.2).
         var copyHold = new CopyHold(new AvaloniaUiDispatcher(), ScreenAwake.Shared, new DeviceBackgroundTime(), log);
-        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log, copyHold);
+        var ownRates = new FileOwnRateStore(storage.PathOf(StorageLayout.Settings), files, log);
+        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates);
         // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
         // section 4). It only reads the prefixes, so it needs no wait for their install.
         var saveExporter = new SaveExporter(root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log);
@@ -217,7 +219,7 @@ internal static partial class CompositionRoot
             : new NoDockSteamHandoff();
         var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -319,7 +321,8 @@ internal static partial class CompositionRoot
         ISteamLaunchSource? Steam,
         IValveClientCacheCleaner ValveCache,
         DockServices Dock,
-        CrashRecordStore CrashRecords);
+        CrashRecordStore CrashRecords,
+        IOwnRateStore OwnRates);
 
     // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
     // build without it, or whose pin table is empty, starts no title on this path.
@@ -363,7 +366,8 @@ internal static partial class CompositionRoot
         var keyboard = new GameKeyboard(input, new GameKeyboardPanel(screen, log), DeviceGameInput.RunLater);
         GameSessionController? controller = null;
         SessionMonitor? monitor = null;
-        var gameScreen = new DeviceGameScreen(screen, () => new GameOverlayViewModel(controller!, monitor!, input, keyboard), gameInput, log);
+        var gameScreen = new DeviceGameScreen(
+            screen, () => new GameOverlayViewModel(controller!, monitor!, input, keyboard), () => monitor!, gameInput, log);
         var frames = new DeviceFrameSource();
         controller = new GameSessionController(
             parts.Compat,
@@ -382,7 +386,8 @@ internal static partial class CompositionRoot
             parts.ValveCache,
             parts.Dock,
             frames: frames,
-            closer: input);
+            closer: input,
+            ownRates: parts.OwnRates);
         var records = new SessionRecordStore(Path.Combine(caches, "sessions"), log);
         monitor = new SessionMonitor(
             controller,
@@ -397,7 +402,8 @@ internal static partial class CompositionRoot
             TimeProvider.System,
             log,
             input: input,
-            threadTimes: new DeviceThreadTimeSource());
+            threadTimes: new DeviceThreadTimeSource(),
+            ownRates: parts.OwnRates);
 
         // A trip out of the app spoils no frame time and shows in the record (session-flow.md section 8).
         parts.Lifecycle.Deactivated += (_, _) => monitor.NotePresence(AppPresence.Inactive);

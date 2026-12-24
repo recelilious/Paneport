@@ -23,13 +23,17 @@
 uint64_t pp_frame_pacer_next(uint64_t last_due_ns, uint64_t period_ns, uint64_t now_ns,
                              uint64_t *due_ns);
 
-// Holds the calling thread until its next present may go out under the lower of the two caps, and
-// returns at once without a cap. Any thread; it takes no lock and allocates nothing, so a thread
-// may end inside it. Threads that present at once share the cap. The runtime calls it through the
-// Wine bridge before it takes a drawable.
+// Holds the calling thread until its next present may go out under the cap that paces, the
+// session's own one or without it the governor's heat cap, and returns at once without either. Any
+// thread; it takes no lock and allocates nothing, so a thread may end inside it. Threads that
+// present at once share the cap. The runtime calls it through the Wine bridge before it takes a
+// drawable.
 void pp_frame_pacer_wait(void);
 
-// Sets the governor's cap for a hot device, in frames per second; 0 for none. Any thread.
+// Returns the session's own cap (pp_frames_set_cap), 0 for none. Any thread.
+uint32_t pp_frame_pacer_cap(void);
+
+// Sets the governor's heat cap, in frames per second; 0 for none. Any thread.
 void pp_frame_pacer_set_thermal_cap(uint32_t frames_per_second);
 
 #endif // PANEPORT_HOST_FRAME_PACER_H

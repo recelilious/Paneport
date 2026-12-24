@@ -240,7 +240,10 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
 
   - **The cases.** `exit_busy` and `x86_exit_busy` came through 11 and 8 runs with `fa02839`, 3 and 2 of them with pages of 16 KiB, and hung in 2 of 2 runs each with `5dc8715`. Both pass on Windows.
   - **Not explained.** With a version of the repair without the third lock, one x86-64 child of 480 hung and waited for no lock that the trace knew. It did not come again.
-  - **Left.** Both cases and `self_exit_stragglers` on a Mac, single and pool mode, and all of it on the iPhone (not yet verified on device).
+  - **After the review.** A thread could suspend the last one while that one took the locks or ended the others. The process then never ended, because nobody was left to resume it. In the FEX fork's `5fa84df` the last thread resumes itself once the others are gone. The cases `exit_suspended` and `x86_exit_suspended` came through 6 runs each with it, 2 of them with pages of 16 KiB, and hung in 2 of 2 runs each with `fa02839` and with `5dc8715`. The table's four rows with `5fa84df`: 0 of 690 ends hung for x86-64 and 0 of 540 for i686. Windows 11 hangs in these two cases itself, in 6 of 6 runs.
+  - **On a Mac**, with `fa02839` (run [51550585242](https://github.com/recelilious/Paneport/actions/runs/51550585242)): `exit_busy` and `x86_exit_busy` passed 20 of 20 runs each in single and in pool mode, and `self_exit_stragglers` passed 100 of 100. Half of the ends took under 17 ms in the first two.
+  - **Not explained.** A few ends of the 32-bit child take 5 s: 6 of 400 on the Linux build, and at least one in each mode on the Mac. A thread of the 32-bit `ntdll` then waits for a critical section that nobody owns, until the first timeout of that wait. None of 300 ends of the 64-bit child did so.
+  - **Left.** The Mac runs with `5fa84df`, and all of it on the iPhone (not yet verified on device).
 
 ## M7.1 Sign-in, library and downloads
 

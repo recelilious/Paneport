@@ -28,6 +28,8 @@
 = input: button left up x=100 y=50
 = input: button left down x=100 y=359
 = input: button left up x=100 y=359
+= input: button left down x=100 y=340
+= input: button left up x=100 y=400
 = input: box closed
 = input: window 256x384
 = input: button left down x=128 y=192

@@ -125,8 +125,9 @@ cflags=(-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wvla
 # ntdll's import library is linked because shared_data.exe calls three of ntdll's syscall
 # exports through its imports, as programs that skip kernel32 do. gdi32 is linked for window.exe;
 # the linker drops it from the others, which import nothing of it. Without a link time in the
-# header, two builds of one commit with one llvm-mingw give the same bytes, which lets the ios job
-# check that the programs it bundles are those that the runtime job ran (S4.0.3).
+# header, two builds of one commit with one llvm-mingw give the same bytes, which lets the runtime
+# job check that the programs it runs are those of the builds job, which the ios job bundles
+# (S4.0.3).
 ldflags=(-Wl,--strip-debug -Wl,--no-insert-timestamp -lntdll -lgdi32)
 # lld warns on every link that /align without /driver may give an image that does not run. The
 # alignment is intended, for the reason above; any other link warning fails the build.
@@ -294,7 +295,7 @@ for source in "${libraries[@]}" "${programs[@]}"; do
             image="$name.dll"
             objects=()
             ;;
-        */proc_states.c | */proc_stragglers.c) objects+=("${end_objects[@]}") ;;
+        */proc_states.c | */proc_stragglers.c | */unix_abort.c) objects+=("${end_objects[@]}") ;;
     esac
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
@@ -306,19 +307,19 @@ for source in "${libraries[@]}" "${programs[@]}"; do
     #
     # d3d11_triangle.exe, d3d11_load.exe and smoke.exe import Direct3D 11, DXGI and the shader
     # compiler; dxguid holds the interface IDs they ask for. d3d11_draws.exe, which has no window,
-    # leaves DXGI out. d3d11_calls.exe imports Direct3D 11 alone, and small_window.exe Direct3D 11
-    # and DXGI. saves.exe imports COM, whose memory the known folders' paths come in, and uuid holds
-    # the IDs of those folders. missing_dll.exe imports paneport_absent.dll, by the import library
-    # that the link of that library wrote, and nothing brings the DLL along when it runs.
-    # tone.exe and smoke.exe import COM, with which they create the enumerator of the audio
-    # endpoints; tone.exe loads XAudio2 itself, and smoke.exe loads XInput. crypto.exe imports
-    # crypt32.dll, whose load is part of what it checks, and adapters.exe imports iphlpapi.dll.
-    # sockets.exe imports Winsock. tls.exe imports Schannel's interface, crypt32, winhttp and
-    # Winsock. text.exe loads DirectWrite itself, and uuid holds the ID of IUnknown, which it
-    # answers for. proc_launcher.exe and proc_launcher_game.exe import Winsock, and the game
-    # Direct3D 11. video_open.exe imports Media Foundation and COM. game_imports.exe imports the
-    # modules of a real game. The other programs link none of them. The array may be empty, which
-    # Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
+    # leaves DXGI out. d3d11_calls.exe imports Direct3D 11 alone, and small_window.exe and
+    # dxgi_calls.exe Direct3D 11 and DXGI. saves.exe imports COM, whose memory the known folders'
+    # paths come in, and uuid holds the IDs of those folders. missing_dll.exe imports
+    # paneport_absent.dll, by the import library that the link of that library wrote, and nothing
+    # brings the DLL along when it runs. tone.exe and smoke.exe import COM, with which they create
+    # the enumerator of the audio endpoints; tone.exe loads XAudio2 itself, and smoke.exe loads
+    # XInput. crypto.exe imports crypt32.dll, whose load is part of what it checks, and
+    # adapters.exe imports iphlpapi.dll. sockets.exe imports Winsock. tls.exe imports Schannel's
+    # interface, crypt32, winhttp and Winsock. text.exe loads DirectWrite itself, and uuid holds
+    # the ID of IUnknown, which it answers for. proc_launcher.exe and proc_launcher_game.exe import
+    # Winsock, and the game Direct3D 11. video_open.exe imports Media Foundation and COM.
+    # game_imports.exe imports the modules of a real game. The other programs link none of them. The
+    # array may be empty, which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
     program_libraries=()
     case "$name" in
         proc_d3d11) program_libraries=(-ld3d11 -ldxguid) ;;
@@ -332,7 +333,7 @@ for source in "${libraries[@]}" "${programs[@]}"; do
         d3d11_load) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
         missing_dll) program_libraries=("$out/libpaneport_absent.a") ;;
         saves) program_libraries=(-lole32 -luuid) ;;
-        small_window) program_libraries=(-ld3d11 -ldxgi -ldxguid) ;;
+        small_window | dxgi_calls) program_libraries=(-ld3d11 -ldxgi -ldxguid) ;;
         tone) program_libraries=(-lole32) ;;
         crypto) program_libraries=(-lcrypt32) ;;
         adapters) program_libraries=(-liphlpapi -lws2_32) ;;

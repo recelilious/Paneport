@@ -8,7 +8,8 @@ namespace Paneport.DeviceTest;
 
 // The test programs of tests/win32 that the flavor bundles as test-programs/ with their list of
 // SHA-256 hashes (C-0009 section 4). The ios job checks that the list is the one of the files that
-// the runtime job ran, and this check, made once for each launch, that the installed files still
+// the builds job built, and the runtime job fails when the files that it runs differ from those
+// (C-0011 section 4). This check, made once for each launch, is that the installed files still
 // match the list. A program that does not match makes the whole list unusable.
 internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string? Problem)
 {
@@ -70,6 +71,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("controls.exe", [], "Two dialogs with the controls that every Windows has. They end before they show anything.", true),
         ("tls.exe", [], "HTTPS with itself: a TLS server and clients through Schannel and winhttp over the loopback interface, and a certificate that nobody trusts, which must be refused.", false),
         ("d3d11_calls.exe", [], "Direct3D 11 calls that few games make: copies between compressed and plain textures, a command list in another one, and calls that must be refused without ending the program. It draws nothing.", false),
+        ("dxgi_calls.exe", [], "How a game finds its graphics card, its display and the object that makes its swap chain. It draws nothing.", false),
         ("d3d11_calls.exe", ["d3d12-first"], "A program that asks for Direct3D 12 first: the answer must be no, and Direct3D 11 must work after it.", false),
         ("modules.exe", ["unity"], "Loads each module that a Unity player imports or loads later, with a line for each.", false),
         ("modules.exe", ["unreal"], "The same for the modules that a large C++ engine asks for.", false),

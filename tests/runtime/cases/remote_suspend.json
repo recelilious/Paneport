@@ -1,0 +1,1 @@
+{"program": "proc_suspend.exe", "arguments": ["work"], "modes": ["single", "pool"], "children": {"started": 2, "ended": 2}, "timeout_seconds": 300, "exit_code": 0, "expected": "remote_suspend.txt"}

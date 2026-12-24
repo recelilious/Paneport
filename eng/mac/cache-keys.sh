@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 # SPDX-License-Identifier: MIT
 
-# Prints the cache keys of the runtime and ios jobs (C-0011 section 4) as lines of
+# Prints the cache keys of the builds, runtime and ios jobs (C-0011 section 4) as lines of
 # name=key, which the jobs append to $GITHUB_OUTPUT.
 #
 #   eng/mac/cache-keys.sh
@@ -21,7 +21,8 @@
 # eng/mac/check-pe-modules.sh on what they built and hold its SHA-256 in the same way, so that a
 # build which passed an older check is not restored either. So does build-wine.sh with
 # eng/mac/check-unix-locks.sh, which it runs on the sources, and eng/mac/check-process-accessor.sh,
-# which it runs on the configured build. Both builds of Wine's Unix side make the FreeType that they
+# which it runs on the configured build, and build-dxmt.sh with eng/mac/check-entry-thunks.sh,
+# which it runs on what it built. Both builds of Wine's Unix side make the FreeType that they
 # link, so their keys cover its pin, eng/mac/build-freetype.sh and eng/freetype/.
 #
 # The key wine_ios is the Unix side of the Wine fork for iOS (eng/mac/build-wine-ios.sh): the
@@ -40,10 +41,10 @@
 # key wine. It needs no more of that key than the Wine fork's commit, which both DXMT keys hold.
 #
 # The key template is the template prefix of eng/mac/make-template-prefix.sh (S4.4.6), which the
-# runtime job makes and the ios job embeds: the Wine fork's commit, the template's version in
-# eng/template-version.txt, and a digest of the keys of Wine, FEX and DXMT, whose modules system32
-# holds, and of the script. Raising the version by hand makes a new template, as does any change
-# of the script or of one of those builds.
+# builds job makes, the runtime job checks and runs its cases from and the ios job embeds: the Wine
+# fork's commit, the template's version in eng/template-version.txt, and a digest of the keys of
+# Wine, FEX and DXMT, whose modules system32 holds, and of the script. Raising the version by hand
+# makes a new template, as does any change of the script or of one of those builds.
 
 set -euo pipefail
 
@@ -65,6 +66,13 @@ for script in eng/mac/build-wine.sh eng/mac/build-fex.sh eng/mac/build-dxmt.sh; 
         exit 1
     fi
 done
+thunk_check=$(shasum -a 256 eng/mac/check-entry-thunks.sh | cut -d ' ' -f 1)
+if ! grep -qxF "thunk_check_sha256=$thunk_check" eng/mac/build-dxmt.sh; then
+    echo "::error title=Cache keys::eng/mac/check-entry-thunks.sh has changed: update" \
+        "thunk_check_sha256 in eng/mac/build-dxmt.sh to its SHA-256, $thunk_check, so that the" \
+        "cache key of DXMT's build follows it." >&2
+    exit 1
+fi
 for check in lock_check_sha256:check-unix-locks.sh accessor_check_sha256:check-process-accessor.sh; do
     name=${check%%:*}
     script=eng/mac/${check#*:}

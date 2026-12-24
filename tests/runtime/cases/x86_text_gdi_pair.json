@@ -1,0 +1,1 @@
+{"program": "proc_text.exe", "architecture": "x86", "modes": ["single", "pool", "multi"], "children": {"started": 2, "ended": 2}, "timeout_seconds": 180, "exit_code": 0, "expected": "x86_text_gdi_pair.txt"}

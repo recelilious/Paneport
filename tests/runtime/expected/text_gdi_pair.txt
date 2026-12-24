@@ -1,0 +1,5 @@
+= proc_text: an x86-64 build
+= proc_text: first pictures pass
+= proc_text: a child that ended by itself pass
+= proc_text: a child that was terminated pass
+= result: pass

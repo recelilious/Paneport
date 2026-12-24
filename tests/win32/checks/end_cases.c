@@ -200,6 +200,7 @@ static DWORD g_shutdown_slot;
 
 static void NTAPI on_shutdown(PVOID value) {
     struct pp_end_report *report = value;
+    report->shutdown_ticks = pp_ticks_now();
     (void)InterlockedExchange(&report->shutdown_state, report->call.state);
     (void)pp_work_with_wine(&report->shutdown_work);
 }

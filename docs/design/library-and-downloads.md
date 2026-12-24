@@ -63,7 +63,7 @@ flowchart LR
 
 **Types.** The source lists every such app with its type, as C-0007 section 4 says. The Library page shows games, demos, betas and applications, and offers "Everything" for the rest, such as tools. An app of an unknown type shows.
 
-**When.** After each logon, when the licenses change, and when the user asks. One sync runs at a time, and a request during a sync makes it run once more. A sign-out or another account's logon closes the gate (section 15), and a request does nothing until the next logon.
+**When.** After each logon, when the licenses change during it, and when the user asks. The list that Steam sends right after a logon is no change: the logon's own sync waits for it. One sync runs at a time, and a request during a sync makes it run once more. A sign-out or another account's logon closes the gate (section 15), and a request does nothing until the next logon.
 
 **The cache.** The list is kept in `Library/Caches/Paneport/steam-library.json`, so that the page has content before the connection stands and without one. It holds app IDs, names, types, sizes and manifest IDs, and no account name or Steam ID. iOS may purge it, and sign-out deletes it. A file that cannot be read counts as missing.
 

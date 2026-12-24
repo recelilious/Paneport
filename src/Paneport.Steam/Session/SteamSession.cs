@@ -83,8 +83,8 @@ internal sealed class SteamSession : IConnectionListener
     // which never leaves this class.
     public event EventHandler? AccountChanged;
 
-    // Raised on the session's queue each time Steam sends a license list, after a logon and when
-    // the licenses change.
+    // Raised on the session's queue when Steam sends another license list during a logon, because the
+    // licenses changed. The first list of a logon raises nothing: GetLicensesAsync waits for it.
     public event EventHandler? LicensesChanged;
 
     // What the session works towards.
@@ -591,8 +591,8 @@ internal sealed class SteamSession : IConnectionListener
             return;
         }
 
-        var licenses = Volatile.Read(ref _licenses);
-        if (!licenses.TrySetResult(list))
+        var changed = !Volatile.Read(ref _licenses).TrySetResult(list);
+        if (changed)
         {
             var fresh = NewLicenses();
             fresh.TrySetResult(list);
@@ -604,7 +604,10 @@ internal sealed class SteamSession : IConnectionListener
             LogLevel.Information,
             LogSource,
             string.Create(CultureInfo.InvariantCulture, $"Steam sent {list.Count} licenses."));
-        LicensesChanged?.Invoke(this, EventArgs.Empty);
+        if (changed)
+        {
+            LicensesChanged?.Invoke(this, EventArgs.Empty);
+        }
     });
 
     private static TaskCompletionSource<SteamLicenseList> NewLicenses() =>

@@ -61,6 +61,7 @@ internal static partial class CompositionRoot
 
     public static AppComposition Compose()
     {
+        FollowTheAppsLanguage();
         ILog log = new ConsoleLog();
         try
         {
@@ -74,6 +75,25 @@ internal static partial class CompositionRoot
             // app before anything is on screen. Only the type is logged; the message can hold a path.
             log.Write(LogLevel.Error, LogSource, $"Startup failed with {exception.GetType().Name}.");
             return AppComposition.Failed(StartTexts.CouldNotStart(exception.GetType().Name), log);
+        }
+    }
+
+    // iOS picks the app's language from those that Info.plist names, and its own buttons use it. .NET takes
+    // the phone's first language, which may be one that the app does not have, so the texts follow iOS's choice.
+    private static void FollowTheAppsLanguage()
+    {
+        if (NSBundle.MainBundle.PreferredLocalizations is not [{ Length: > 0 } language, ..])
+        {
+            return;
+        }
+
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo(language);
+        }
+        catch (CultureNotFoundException)
+        {
+            // The texts keep the language that .NET took.
         }
     }
 
@@ -170,7 +190,9 @@ internal static partial class CompositionRoot
         // A copy of a game's files keeps the screen on and asks for background time (session-flow.md section 2.2).
         var copyHold = new CopyHold(new AvaloniaUiDispatcher(), ScreenAwake.Shared, new DeviceBackgroundTime(), log);
         var ownRates = new FileOwnRateStore(storage.PathOf(StorageLayout.Settings), files, log);
-        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates);
+        // When each title was last used, which orders the native shelf (native-pages.md section 7).
+        var lastUsed = new FileLastUsedStore(storage.PathOf(StorageLayout.Settings), files, TimeProvider.System, log);
+        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates, lastUsed);
         // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
         // section 4). It only reads the prefixes, so it needs no wait for their install.
         var saveExporter = new SaveExporter(root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log);
@@ -223,6 +245,10 @@ internal static partial class CompositionRoot
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
+
+        // It writes those times whichever page is shown. The events of its sources hold it, and it listens
+        // before the library starts, whose first list is no arrival.
+        _ = new LastUsedRecorder(lastUsed, steam.Library, games.Controller);
         var services = new AppServices(
             host: host,
             library: new ImportedLibrary(compat, importer, log),
@@ -238,6 +264,7 @@ internal static partial class CompositionRoot
             InputCheck = new DeviceInputCheck(gameInput, lifecycle, log),
             ValveCache = valveCache,
             DockSteam = dockHandoff,
+            LastUsed = lastUsed,
 
             // The notices that the ios job and the release workflow put into the bundle's licenses
             // folder (release-engineering.md section 1); a build without them shows a message.

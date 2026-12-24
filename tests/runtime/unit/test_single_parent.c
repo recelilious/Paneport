@@ -254,9 +254,9 @@ static void second_process_prepared(void) {
     check_second(
         &folders, "multi", "in_multi_mode", other, 3,
         "SKIP in_multi_mode: it has a display, a memory stub, program_folder, audio, "
-        "input, steam_token, a second process, taken addresses, a refused launch, "
-        "left_behind, stop_at, dock_host, graphics_checks or an exit code above 255, which needs "
-        "a session of single or pool mode\n");
+        "input, keep_prefix, steam_token, a second process, taken addresses, a refused "
+        "launch, left_behind, stop_at, dock_host, graphics_checks or an exit code above 255, "
+        "which needs a session of single or pool mode\n");
     char error[512] = "";
     PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
 }

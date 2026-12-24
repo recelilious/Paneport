@@ -5,6 +5,7 @@ SPDX-License-Identifier: MIT
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:t="using:Paneport.Core.Texts"
              xmlns:input="using:Paneport.UI.Input"
              x:Class="Paneport.UI.Views.InputCheckPage"
              x:DataType="vm:InputCheckViewModel">
@@ -16,7 +17,7 @@ SPDX-License-Identifier: MIT
 
       <StackPanel Spacing="24" IsVisible="{Binding IsReading}">
         <StackPanel Spacing="6">
-          <TextBlock Classes="section" Text="Controller" />
+          <TextBlock Classes="section" Text="{x:Static t:InputCheckTexts.Controller}" />
           <TextBlock x:Name="Connect" Text="{x:Static vm:InputCheckViewModel.ConnectText}" TextWrapping="Wrap"
                      IsVisible="{Binding LacksController}" />
           <ItemsControl x:Name="Pads" ItemsSource="{Binding Pads}">
@@ -37,19 +38,19 @@ SPDX-License-Identifier: MIT
         </StackPanel>
 
         <StackPanel Spacing="6">
-          <TextBlock Classes="section" Text="Keyboard" />
+          <TextBlock Classes="section" Text="{x:Static t:InputCheckTexts.Keyboard}" />
           <TextBlock x:Name="Keyboard" Text="{Binding KeyboardText}" TextWrapping="Wrap" />
         </StackPanel>
 
         <StackPanel Spacing="6">
-          <TextBlock Classes="section" Text="Mouse" />
+          <TextBlock Classes="section" Text="{x:Static t:InputCheckTexts.Mouse}" />
           <TextBlock x:Name="Mouse" Text="{Binding MouseText}" TextWrapping="Wrap" />
         </StackPanel>
 
         <StackPanel Spacing="6">
-          <TextBlock Classes="section" Text="Touch" />
+          <TextBlock Classes="section" Text="{x:Static t:InputCheckTexts.Touch}" />
           <Border x:Name="TouchArea" Classes="card" Height="160" Background="Transparent">
-            <TextBlock Classes="secondary" Text="Touch here with one or more fingers."
+            <TextBlock Classes="secondary" Text="{x:Static t:InputCheckTexts.TouchHere}"
                        HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" />
           </Border>
           <TextBlock x:Name="Touches" Text="{Binding TouchText}" TextWrapping="Wrap" />

@@ -36,13 +36,22 @@ public sealed class PageRenders
     private const uint Id = SteamSamples.FirstId;
     private const double Scale = 2;
 
+    // What looks at each page and state in place of saving pictures of it, or null (ChinesePagesTests).
+    private readonly Action<string, ShellHarness>? _inspect;
+
+    public PageRenders()
+    {
+    }
+
+    internal PageRenders(Action<string, ShellHarness> inspect) => _inspect = inspect;
+
     // The safe areas of an iPhone held upright and on its side.
     private static readonly Thickness s_portraitSafeArea = new(0, 59, 0, 34);
     private static readonly Thickness s_landscapeSafeArea = new(59, 0, 59, 21);
 
-    public static bool IsEnabled => Folder is not null;
+    public static bool IsEnabled => NamedFolder is not null;
 
-    private static string? Folder
+    private static string? NamedFolder
     {
         get
         {
@@ -50,6 +59,9 @@ public sealed class PageRenders
             return string.IsNullOrWhiteSpace(folder) ? null : folder;
         }
     }
+
+    // A run that only looks at the pages needs no folder.
+    private string? Folder => _inspect is null ? NamedFolder : string.Empty;
 
     [AvaloniaFact]
     public async Task RendersThePagesToPngFilesWhenAFolderIsNamed()
@@ -59,7 +71,7 @@ public sealed class PageRenders
             return;
         }
 
-        Directory.CreateDirectory(folder);
+        CreateFolder(folder);
 
         var lantern = SteamSamples.Owned(Id, "Lantern Test App", size: 8_100_000_000);
         var harbor = SteamSamples.Installed(Id + 1, "Harbor Test App", 5_300_000_000);
@@ -104,7 +116,7 @@ public sealed class PageRenders
         await Render(folder, "05-library-sync-failed", landscape: false, (fakes, _) =>
         {
             SteamPageKit.SignIn(fakes);
-            fakes.SteamLibrary.Publish(SteamSamples.State(mixed) with { SyncProblem = "Steam did not answer." });
+            fakes.SteamLibrary.Publish(SteamSamples.State(mixed) with { SyncProblem = LibraryTexts.NotListed });
         });
         await Render(folder, "05a-library-offline", landscape: false, (fakes, _) =>
         {
@@ -141,11 +153,11 @@ public sealed class PageRenders
         await Render(folder, "10-title-not-installed", landscape: false, (fakes, harness) => Title(fakes, harness, lantern));
         await Render(folder, "11-title-no-space", landscape: false, async (fakes, harness) =>
         {
-            fakes.SteamLibrary.InstallAnswer = InstallAnswer.Refused("There is not enough space.") with { SpaceNeeded = 10_247_483_648, SpaceFree = 9_100_000_000 };
+            fakes.SteamLibrary.InstallAnswer = InstallAnswer.Refused(DownloadTexts.NoSpace) with { SpaceNeeded = 10_247_483_648, SpaceFree = 9_100_000_000 };
             await Title(fakes, harness, lantern);
             harness.Click(SteamPageKit.Button(harness.Page<SteamTitleDetailsPage>(), "Install"));
         });
-        await Render(folder, "12-title-cannot-install", landscape: false, (fakes, harness) => Title(fakes, harness, lantern with { InstallProblem = "This game has no files for Windows that Paneport can install." }));
+        await Render(folder, "12-title-cannot-install", landscape: false, (fakes, harness) => Title(fakes, harness, lantern with { InstallProblem = LibraryTexts.NoDepot }));
         await Render(folder, "13-title-downloading", landscape: false, (fakes, harness) => Title(fakes, harness, mixed[0], downloading));
         await Render(folder, "14-title-paused", landscape: false, (fakes, harness) => Title(fakes, harness, orchard, Dl(orchard, InstallStatus.Paused, 0.4)));
         await Render(folder, "15-title-cancel-question", landscape: false, async (fakes, harness) =>
@@ -153,7 +165,7 @@ public sealed class PageRenders
             await Title(fakes, harness, orchard, Dl(orchard, InstallStatus.Paused, 0.4));
             harness.Click(SteamPageKit.Button(harness.Page<SteamTitleDetailsPage>(), "CancelDownload"));
         });
-        await Render(folder, "16-title-failed", landscape: false, (fakes, harness) => Title(fakes, harness, beacon, Dl(beacon, InstallStatus.Failed, 0.1) with { Note = "Steam's servers sent damaged data." }));
+        await Render(folder, "16-title-failed", landscape: false, (fakes, harness) => Title(fakes, harness, beacon, Dl(beacon, InstallStatus.Failed, 0.1) with { Note = DownloadTexts.DamagedData }));
         await Render(folder, "17-title-installed", landscape: false, (fakes, harness) => Title(fakes, harness, harbor));
         await Render(folder, "18-title-update-pending", landscape: false, (fakes, harness) => Title(fakes, harness, mango));
         await Render(folder, "19-title-removal-question", landscape: false, async (fakes, harness) =>
@@ -252,18 +264,18 @@ public sealed class PageRenders
             Dl(compass, InstallStatus.Queued, 0) with { IsUpdate = true },
             Dl(meadow, InstallStatus.Queued, 0),
             Dl(orchard, InstallStatus.Paused, 0.4),
-            Dl(beacon, InstallStatus.Failed, 0.1) with { Note = "Steam's servers sent damaged data." },
+            Dl(beacon, InstallStatus.Failed, 0.1) with { Note = DownloadTexts.DamagedData },
         };
         await Render(folder, "20-downloads", landscape: false, (fakes, harness) => Downloads(fakes, harness, SteamSamples.State([], queue)));
         await Render(folder, "21-downloads-finishing", landscape: false, (fakes, harness) =>
             Downloads(fakes, harness, SteamSamples.State([], Dl(lantern, InstallStatus.Downloading, 1) with { IsFinishing = true })));
         await Render(folder, "22-downloads-held-by-a-game", landscape: false, (fakes, harness) =>
-            Downloads(fakes, harness, SteamSamples.State([], queue[3], queue[1]) with { HoldReason = "Downloads wait while a game is running.", RunsInBackground = false }));
+            Downloads(fakes, harness, SteamSamples.State([], queue[3], queue[1]) with { HoldReason = DownloadTexts.WaitingForGame, RunsInBackground = false }));
         await Render(folder, "23-downloads-empty", landscape: false, (fakes, harness) => Downloads(fakes, harness, SteamSamples.State([])));
         await Render(folder, "24-downloads-cancel-question", landscape: false, async (fakes, harness) =>
         {
             await Downloads(fakes, harness, SteamSamples.State([], queue[3]));
-            harness.Click(harness.Page<DownloadsPage>().GetVisualDescendantsOf<Button>().First(button => Equals(button.Content, "Cancel") && button.IsEffectivelyVisible));
+            harness.Click(harness.Page<DownloadsPage>().GetVisualDescendantsOf<Button>().First(button => Equals(button.Content, CommonTexts.Cancel) && button.IsEffectivelyVisible));
         });
         await Render(folder, "25-downloads", landscape: true, (fakes, harness) => Downloads(fakes, harness, SteamSamples.State([], queue)));
 
@@ -293,7 +305,7 @@ public sealed class PageRenders
         await Render(folder, "31-sign-in-error", landscape: false, async (fakes, harness) =>
         {
             await SignIn(fakes, harness, signingIn: true);
-            fakes.Steam.LastAttempt!.End(new SignInResult(SignInOutcome.Failed, TimeSpan.FromSeconds(2), TimeSpan.Zero, "The password was not accepted"));
+            fakes.Steam.LastAttempt!.End(new SignInResult(SignInOutcome.Failed, TimeSpan.FromSeconds(2), TimeSpan.Zero, SignInTexts.WrongPassword));
             SpinWait.SpinUntil(() => { harness.Flush(); return SteamPageKit.IsShown(harness.Page<SignInPage>(), "Form"); }, TimeSpan.FromSeconds(10));
         });
 
@@ -316,7 +328,7 @@ public sealed class PageRenders
             return Task.CompletedTask;
         });
 
-        Assert.NotEmpty(Directory.EnumerateFiles(folder, "*.png"));
+        AssertSaved(folder, "*.png");
     }
 
     // The About section and the open-source licenses screen of S9.0.1 and S9.0.2, over the sample
@@ -329,7 +341,7 @@ public sealed class PageRenders
             return;
         }
 
-        Directory.CreateDirectory(folder);
+        CreateFolder(folder);
         await Render(folder, "40-settings-about", landscape: false, static (fakes, harness) =>
         {
             harness.OpenSection(ShellSection.Settings);
@@ -371,7 +383,7 @@ public sealed class PageRenders
         await Render(folder, "44-licenses-placeholder", landscape: false, static (fakes, harness) =>
             FromSettings(harness, new LicensesViewModel(null, harness.Shell, fakes.Log)));
 
-        Assert.NotEmpty(Directory.EnumerateFiles(folder, "4*.png"));
+        AssertSaved(folder, "4*.png");
     }
 
     // The Input check page (input.md section 11): its row in Settings, no controller, and two of them
@@ -384,7 +396,7 @@ public sealed class PageRenders
             return;
         }
 
-        Directory.CreateDirectory(folder);
+        CreateFolder(folder);
         await Render(folder, "50-settings-input-check", landscape: false, static (fakes, harness) =>
         {
             harness.OpenSection(ShellSection.Settings);
@@ -395,7 +407,7 @@ public sealed class PageRenders
         await Render(folder, "52-input-check", landscape: false, static (fakes, harness) => InputCheck(fakes, harness, connected: true));
         await Render(folder, "52-input-check", landscape: true, static (fakes, harness) => InputCheck(fakes, harness, connected: true));
 
-        Assert.NotEmpty(Directory.EnumerateFiles(folder, "5*.png"));
+        AssertSaved(folder, "5*.png");
     }
 
     private static async Task InputCheck(FakeServices fakes, ShellHarness harness, bool connected)
@@ -494,7 +506,7 @@ public sealed class PageRenders
         }
     }
 
-    private static Task Render(string folder, string name, bool landscape, Action<FakeServices, ShellHarness> arrange, bool signedIn = false) =>
+    private Task Render(string folder, string name, bool landscape, Action<FakeServices, ShellHarness> arrange, bool signedIn = false) =>
         Render(
             folder,
             name,
@@ -507,11 +519,11 @@ public sealed class PageRenders
             signedIn);
 
     // Shows the shell with a state that the arrangement makes, and saves it in both themes.
-    private static Task Render(string folder, string name, bool landscape, Func<FakeServices, ShellHarness, Task> arrange, bool signedIn = false, AppVersion? version = null) =>
+    private Task Render(string folder, string name, bool landscape, Func<FakeServices, ShellHarness, Task> arrange, bool signedIn = false, AppVersion? version = null) =>
         RenderGames(folder, name, landscape, (_, fakes, harness) => arrange(fakes, harness), signedIn, version);
 
     // The same with the game services at hand, whose launch flow has a Steam side.
-    private static async Task RenderGames(string folder, string name, bool landscape, Func<GameFixture, FakeServices, ShellHarness, Task> arrange, bool signedIn = false, AppVersion? version = null)
+    private async Task RenderGames(string folder, string name, bool landscape, Func<GameFixture, FakeServices, ShellHarness, Task> arrange, bool signedIn = false, AppVersion? version = null)
     {
         // The game services of a head, so that the Library offers "Add a game".
         using var games = new GameFixture(steamSource: true);
@@ -538,6 +550,12 @@ public sealed class PageRenders
         await arrange(games, fakes, harness);
         harness.Flush();
 
+        if (_inspect is not null)
+        {
+            _inspect(name, harness);
+            return;
+        }
+
         foreach (var (theme, label) in new[] { (ThemeVariant.Light, "light"), (ThemeVariant.Dark, "dark") })
         {
             harness.Window.RequestedThemeVariant = theme;
@@ -545,6 +563,22 @@ public sealed class PageRenders
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             var suffix = landscape ? "-landscape" : string.Empty;
             Save(harness.Window, width, height, Path.Combine(folder, $"{name}{suffix}-{label}.png"));
+        }
+    }
+
+    private void CreateFolder(string folder)
+    {
+        if (_inspect is null)
+        {
+            Directory.CreateDirectory(folder);
+        }
+    }
+
+    private void AssertSaved(string folder, string pattern)
+    {
+        if (_inspect is null)
+        {
+            Assert.NotEmpty(Directory.EnumerateFiles(folder, pattern));
         }
     }
 

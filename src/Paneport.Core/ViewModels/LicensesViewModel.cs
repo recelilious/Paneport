@@ -16,13 +16,13 @@ namespace Paneport.Core.ViewModels;
 public sealed partial class LicensesViewModel : PageViewModel
 {
     /// <summary>What the screen says when the build carries no notices at all.</summary>
-    public const string PlaceholderText = "This build carries no license notices. The iPhone app lists every component here.";
+    public static string PlaceholderText => LicenseTexts.Placeholder;
 
     /// <summary>What the screen says when the index is missing.</summary>
-    public const string MissingText = "The license notices are missing from this build.";
+    public static string MissingText => LicenseTexts.Missing;
 
     /// <summary>What the screen says when the index cannot be read.</summary>
-    public const string MalformedText = "The license notices of this build cannot be read.";
+    public static string MalformedText => LicenseTexts.Malformed;
 
     private readonly INoticeSource? _notices;
     private readonly INavigator _navigator;
@@ -40,7 +40,7 @@ public sealed partial class LicensesViewModel : PageViewModel
     }
 
     /// <inheritdoc/>
-    public override string Header => "Open-source licenses";
+    public override string Header => LicenseTexts.Header;
 
     /// <summary>Gets the components, in the order of the index.</summary>
     public RangeObservableCollection<NoticeComponent> Components { get; } = [];
@@ -57,8 +57,7 @@ public sealed partial class LicensesViewModel : PageViewModel
     public partial bool HasComponents { get; private set; }
 
     /// <summary>Gets what the screen says above the list.</summary>
-    public string Introduction { get; } =
-        "Paneport contains these components. Each keeps its own license; tap one to read its full text.";
+    public string Introduction { get; } = LicenseTexts.Introduction;
 
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)

@@ -84,7 +84,7 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
             var (apps, _, notFetched) = await ReadAppsAsync([appId], owned, cancellationToken).ConfigureAwait(false);
             if (notFetched.Count > 0)
             {
-                throw new SteamStepException(AppInfoBatch.NotFetchedMessage);
+                throw SteamStepException.Of(() => AppInfoBatch.NotFetchedMessage);
             }
 
             return apps.Count == 0 ? null : apps[0];
@@ -105,7 +105,7 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
         }
 
         _log.Write(LogLevel.Warning, LogSource, $"Reading the library failed with {exception.GetType().Name}.");
-        return new SteamStepException("Steam's library could not be read. Try again.", exception);
+        return SteamStepException.Of(() => SteamTexts.LibraryUnreadable, exception);
     }
 
     private void Forget()
@@ -122,7 +122,7 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
     {
         if (!_session.IsLoggedOn)
         {
-            throw new SteamStepException("Sign in first.");
+            throw SteamStepException.Of(() => SteamTexts.SignInFirst);
         }
 
         var list = await _session.GetLicensesAsync(cancellationToken).ConfigureAwait(false);

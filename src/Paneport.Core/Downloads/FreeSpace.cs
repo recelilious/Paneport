@@ -25,9 +25,7 @@ internal static class FreeSpace
 
     // The sentence that a page shows, with both numbers in GB with one decimal.
     internal static string NotEnoughText(long needed, long free) =>
-        string.Create(
-            CultureInfo.InvariantCulture,
-            $"There is not enough free space: {Gigabytes(needed)} GB are needed and {Gigabytes(free)} GB are free.");
+        DownloadTexts.NotEnoughSpace(Gigabytes(needed), Gigabytes(free));
 
     private static string Gigabytes(long bytes) =>
         (Math.Max(bytes, 0) / BytesPerGigabyte).ToString("0.0", CultureInfo.InvariantCulture);

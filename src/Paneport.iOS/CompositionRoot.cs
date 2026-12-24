@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using Avalonia;
 using Avalonia.Logging;
 using Avalonia.Threading;
@@ -25,6 +26,7 @@ using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 using Paneport.Core.Storage;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Interop;
 using Paneport.Steam;
@@ -70,7 +72,7 @@ internal static partial class CompositionRoot
             // A failure at launch shows its message in place of the shell rather than ending the
             // app before anything is on screen. Only the type is logged; the message can hold a path.
             log.Write(LogLevel.Error, LogSource, $"Startup failed with {exception.GetType().Name}.");
-            return AppComposition.Failed($"Paneport could not start ({exception.GetType().Name}).", log);
+            return AppComposition.Failed(StartTexts.CouldNotStart(exception.GetType().Name), log);
         }
     }
 
@@ -78,7 +80,7 @@ internal static partial class CompositionRoot
     {
         // Set before any view exists, so that a binding error in a page reaches the log.
         Logger.Sink = new AvaloniaLogForwarder(log);
-        log.Write(LogLevel.Information, LogSource, "Paneport is starting.");
+        log.Write(LogLevel.Information, LogSource, $"Paneport is starting. UI culture: {CultureInfo.CurrentUICulture.Name}.");
 
         var files = new PhysicalFileSystem();
         var storage = new StorageBootstrap(root, files, new BackupMarks(), log);
@@ -128,7 +130,7 @@ internal static partial class CompositionRoot
             nativeHost, crashFolder, new AvaloniaUiDispatcher(), log, logCaptured && log is FileLog);
         if (start.Host is not { } host)
         {
-            return AppComposition.Failed(start.FailureMessage ?? "Paneport cannot start.", log);
+            return AppComposition.Failed(start.FailureMessage ?? StartTexts.CannotStart, log);
         }
 
         // The template prefix is a folder tree in the bundle (C-0009 section 4). The install runs on a

@@ -37,29 +37,24 @@ public sealed partial class AboutSection : ObservableObject
     public string VersionText => _sources.Version.Text;
 
     /// <summary>Gets what the section says of Paneport's own license, whose text its button opens.</summary>
-    public string LicenseText { get; } =
-        "Paneport's own code is under the MIT license. Each component that it contains keeps its own license.";
+    public string LicenseText { get; } = AboutTexts.License;
 
     /// <summary>Gets the heading of the notice of the LGPL components.</summary>
-    public string LgplHeading { get; } = "LGPL components";
+    public string LgplHeading { get; } = AboutTexts.LgplHeading;
 
     /// <summary>Gets the notice of the LGPL components, which LGPL-2.1 section 6 asks to be prominent.</summary>
-    public string LgplText { get; } =
-        "Paneport contains components under the GNU Lesser General Public License (LGPL), among them Wine, DXMT and SteamKit2. "
-        + "Their license texts are under Open-source licenses. You may change them and build the app with your changes.";
+    public string LgplText { get; } = AboutTexts.Lgpl;
 
     /// <summary>Gets what the section says of the link, which depends on what the link leads to.</summary>
     public string SourceText => _sources.Version.Source switch
     {
-        SourceKind.Release => "Their source, with the source of this version of Paneport, is on this release's page:",
-        SourceKind.Run =>
-            "This is a development build. The source archives of SteamKit2 and LLVM are among the artifacts of the CI run that built it, at the link below. "
-            + $"The source of Wine, DXMT and Paneport is in the repository{AtCommit}, with the forks as its submodules.",
-        _ => $"The source of the components named above is not offered with this build. Paneport's own source{AtCommit} is here:",
+        SourceKind.Release => AboutTexts.ReleaseSource,
+        SourceKind.Run => AboutTexts.RunSource(AtCommit),
+        _ => AboutTexts.NoSource(AtCommit),
     };
 
     // " at commit <first 12 digits>" when the build recorded its commit, else nothing.
-    private string AtCommit => _sources.Version.ShortCommit is { } commit ? $" at commit {commit}" : string.Empty;
+    private string AtCommit => _sources.Version.ShortCommit is { } commit ? UiLanguage.Pick(" ", string.Empty) + AboutTexts.AtCommit(commit) : string.Empty;
 
     /// <summary>Gets the link to the source of this version.</summary>
     public string SourceLink => _sources.Version.SourceLink;
@@ -79,7 +74,7 @@ public sealed partial class AboutSection : ObservableObject
             return;
         }
 
-        OpenProblem = await opener.OpenAsync(SourceLink) ? null : "The link could not be opened. It is shown above.";
+        OpenProblem = await opener.OpenAsync(SourceLink) ? null : AboutTexts.LinkNotOpened;
     }
 
     [RelayCommand]

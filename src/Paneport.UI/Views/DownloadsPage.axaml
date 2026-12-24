@@ -5,6 +5,7 @@ SPDX-License-Identifier: MIT
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:t="using:Paneport.Core.Texts"
              xmlns:c="using:Paneport.UI.Controls"
              x:Class="Paneport.UI.Views.DownloadsPage"
              x:DataType="vm:DownloadsViewModel">
@@ -53,16 +54,16 @@ SPDX-License-Identifier: MIT
                 <!-- The buttons keep their places while the question below them shows, so that the second tap of a
                      double tap on Cancel meets Cancel again and never the question's answer. -->
                 <WrapPanel Margin="0,6,0,0">
-                  <Button Classes="touch" Content="Pause" Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" />
-                  <Button Classes="touch" Content="Resume" Command="{Binding ResumeCommand}" IsVisible="{Binding CanResume}" />
-                  <Button Classes="touch" Content="Download next" Command="{Binding MoveToFrontCommand}" IsVisible="{Binding CanMoveToFront}" />
-                  <Button Classes="touch" Content="Cancel" Command="{Binding AskCancelCommand}" IsVisible="{Binding CanCancel}" />
+                  <Button Classes="touch" Content="{x:Static t:CommonTexts.Pause}" Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" />
+                  <Button Classes="touch" Content="{x:Static t:CommonTexts.Resume}" Command="{Binding ResumeCommand}" IsVisible="{Binding CanResume}" />
+                  <Button Classes="touch" Content="{x:Static t:DownloadTexts.DownloadNext}" Command="{Binding MoveToFrontCommand}" IsVisible="{Binding CanMoveToFront}" />
+                  <Button Classes="touch" Content="{x:Static t:CommonTexts.Cancel}" Command="{Binding AskCancelCommand}" IsVisible="{Binding CanCancel}" />
                 </WrapPanel>
                 <StackPanel Spacing="8" Margin="0,6,0,0" IsVisible="{Binding ConfirmsCancel}" c:ShowInView.WhenShown="True">
                   <TextBlock Text="{Binding CancelQuestion}" TextWrapping="Wrap" />
                   <WrapPanel>
-                    <Button Classes="touch" Content="Cancel download" Command="{Binding CancelCommand}" />
-                    <Button Classes="touch" Content="Keep it" Command="{Binding KeepDownloadCommand}" />
+                    <Button Classes="touch" Content="{x:Static t:CommonTexts.CancelDownload}" Command="{Binding CancelCommand}" />
+                    <Button Classes="touch" Content="{x:Static t:CommonTexts.KeepIt}" Command="{Binding KeepDownloadCommand}" />
                   </WrapPanel>
                 </StackPanel>
               </StackPanel>

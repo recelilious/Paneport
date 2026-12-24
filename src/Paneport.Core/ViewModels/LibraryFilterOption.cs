@@ -12,20 +12,19 @@ public sealed partial class LibraryFilterOption : ObservableObject
     internal LibraryFilterOption(LibraryFilter filter)
     {
         Filter = filter;
-        Name = filter switch
-        {
-            LibraryFilter.Games => "Games",
-            LibraryFilter.Installed => "Installed",
-            LibraryFilter.Everything => "Everything",
-            _ => throw new UnreachableException(),
-        };
     }
 
     /// <summary>Gets the filter that the choice sets.</summary>
     public LibraryFilter Filter { get; }
 
     /// <summary>Gets the name that the page shows.</summary>
-    public string Name { get; }
+    public string Name => Filter switch
+    {
+        LibraryFilter.Games => LibraryTexts.FilterGames,
+        LibraryFilter.Installed => LibraryTexts.FilterInstalled,
+        LibraryFilter.Everything => LibraryTexts.FilterEverything,
+        _ => throw new UnreachableException(),
+    };
 
     /// <summary>Gets whether this is the filter that is on.</summary>
     [ObservableProperty]

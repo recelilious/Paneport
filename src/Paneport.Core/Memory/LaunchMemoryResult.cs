@@ -30,18 +30,15 @@ public sealed record LaunchMemoryResult(
         }
 
         // What it needs is rounded up and the limit down, so that the two never read as the same.
-        var message = string.Create(
-            CultureInfo.InvariantCulture,
-            $"This game does not fit in memory: it needs about {Tenths(needs.TotalBytes, up: true):0.0} GB, and iOS lets "
-                + $"Paneport use {Tenths(LimitBytes, up: false):0.0} GB. Paneport did not start it, because iOS would close it while you play.");
+        var message = LaunchTexts.DoesNotFit(Tenths(needs.TotalBytes, up: true), Tenths(LimitBytes, up: false));
         if (MemoryLimitCheck.IsFarBelowExpected(LimitBytes))
         {
-            return message + " This is less than Paneport should get: open Diagnostics to see why.";
+            return UiLanguage.Sentences(message, LaunchTexts.LimitTooLow);
         }
 
         return !GameModeLevelReached && needs.TotalBytes <= LaunchMemoryCheck.GameModeLimitBytes
-            ? message + " iOS allows more while Game Mode is on: turn Game Mode on in Control Center, then start the game again."
-            : message + " Closing other apps does not change this.";
+            ? UiLanguage.Sentences(message, LaunchTexts.TurnOnGameMode)
+            : UiLanguage.Sentences(message, LaunchTexts.ClosingAppsDoesNotHelp);
     }
 
     private static double Tenths(ulong bytes, bool up)

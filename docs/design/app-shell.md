@@ -119,6 +119,17 @@ The Settings page offers these locales, each with an English display name: `zh-C
 - **Bindings** are compiled, the default in Avalonia 12 (`avalonia_ui_layer.md` section 2.4), so a wrong path fails the build. A title's button reaches the Library's command through a typed cast of the page's data context. XAML is compiled at build time and never loaded at run time (`avalonia_ui_layer.md` section 3.4).
 - **Generators.** The view models use CommunityToolkit.Mvvm's `[ObservableProperty]` on partial properties and `[RelayCommand]` (C-0010 section 2). Partial properties need C# 14's `field` keyword, which CommunityToolkit.Mvvm accepts without the preview language version from 8.4.1 on; the solution uses 8.4.2.
 
+### 5.1 Texts in two languages
+
+Every text that a player sees has an English and a Simplified Chinese version (stage S8.5.1).
+
+- **The table.** It is in `src/Paneport.Core/Texts/`: one static `...Texts` class for each page or area, with both versions side by side. A text without a part that varies is a property, one with such a part is a method. There is no resource file and no package.
+- **The language.** `UiLanguage` takes Chinese when `CultureInfo.CurrentUICulture` names the language `zh`, and English for everything else. On the iPhone .NET takes this culture from the first of the phone's preferred languages, or from the language that the user chose for the app in the iPhone's Settings. Each use of a text asks again, so no text is kept in a static field or a cached list. The current culture, which formats numbers, is not changed. In globalization-invariant mode (section 4) the UI culture names no language, so the app would stay English.
+- **Adding a text.** Add it to the class of its page, with both versions, and use it from the view model, or from the view with `{x:Static t:Class.Member}`. The app's `Info.plist` lists `en` and `zh-Hans`, so that iOS offers both for the app and shows its own controls in the same language.
+- **What stays English.** The developer mode's pages, every log line, export, crash record, report and saved file, and exception messages that only a developer sees. Where one sentence goes both to a page and to a log or a record, the log or the record takes the English version (`UiLanguage.InEnglish`) or a sentence or name of its own. Sentences that are data stay as they are written: the notes of compatibility entries, names and texts from Steam, license texts and file names.
+- **Not yet in two languages.** The Settings page, a game's graphics page and the overlay. Stage M8.4 changes the same files, so their texts follow when it is merged.
+- **Tests.** One test reads every text of the table in both languages. The existing tests run with English texts whatever the machine's language is. A headless test opens the pages over sample data with Chinese texts and fails on two English words in a row that are not data, and others check that the log stays English.
+
 ## 6. Desktop head and fakes
 
 The composition root, `CompositionRoot.CreateMainWindow`, creates the log, the fakes, the shell over them, and the window titled Paneport, 1,024 by 720 and at least 400 by 400, that hosts the main view. It runs the shell's `StartCommand` when the window opens. Before any view exists, it gives Avalonia's logger Paneport.UI's `AvaloniaLogForwarder`, which passes what Avalonia logs at warning level or above, such as a binding that fails at run time, to the head's log. Without a sink, Avalonia drops those lines. The iOS head can use the same forwarder.

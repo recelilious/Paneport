@@ -15,6 +15,7 @@ using Paneport.Core.Tests.Compat;
 using Paneport.Core.Tests.Launch;
 using Paneport.Core.Tests.Library;
 using Paneport.Tests.Fakes;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.Core.Tests.Sessions;
@@ -603,10 +604,11 @@ public sealed class GameSessionControllerTests : IDisposable
     // last event, which has the count, comes after the stop.
     [Theory]
     [InlineData(0u, null)]
-    [InlineData(1u, GameSessionController.LeftBehindNotice)]
-    [InlineData(3u, GameSessionController.LeftBehindNotice)]
+    [InlineData(1u, nameof(GameSessionController.LeftBehindNotice))]
+    [InlineData(3u, nameof(GameSessionController.LeftBehindNotice))]
     public async Task AProcessThatWasLeftBehindIsToldEvenAfterTheEnd(uint leftBehind, string? notice)
     {
+        notice = notice is null ? null : EnglishTexts.Text(typeof(GameSessionController), notice);
         var id = await PlayableAsync();
         await _controller.LaunchAsync(id, Token);
         Exit(7, 0);

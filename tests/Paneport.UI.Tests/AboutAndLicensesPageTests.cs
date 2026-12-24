@@ -6,6 +6,7 @@ using Avalonia.Headless.XUnit;
 using Paneport.Core.About;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
+using Paneport.Tests.Shared;
 using Paneport.UI.Views;
 using Xunit;
 
@@ -164,12 +165,13 @@ public sealed class AboutAndLicensesPageTests
     }
 
     [AvaloniaTheory]
-    [InlineData("""{"format":1,"components":[]}""", LicensesViewModel.MalformedText)]
-    [InlineData(null, LicensesViewModel.MissingText)]
-    [InlineData("{ not json", LicensesViewModel.MalformedText)]
-    [InlineData("""{"format":2,"components":[]}""", LicensesViewModel.MalformedText)]
+    [InlineData("""{"format":1,"components":[]}""", nameof(LicensesViewModel.MalformedText))]
+    [InlineData(null, nameof(LicensesViewModel.MissingText))]
+    [InlineData("{ not json", nameof(LicensesViewModel.MalformedText))]
+    [InlineData("""{"format":2,"components":[]}""", nameof(LicensesViewModel.MalformedText))]
     public async Task AMissingOrMalformedIndexShowsAMessageInsteadOfTheList(string? index, string message)
     {
+        message = EnglishTexts.Text(typeof(LicensesViewModel), message);
         using var warnings = AvaloniaWarnings.Record();
         var notices = FakeNoticeSource.Sample();
         if (index is null)

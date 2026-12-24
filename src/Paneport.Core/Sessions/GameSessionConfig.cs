@@ -166,17 +166,17 @@ public sealed record GameSessionConfig(
 
         if (settings.Executable is not { Path: { } program } executable)
         {
-            return (null, "No program is chosen for this game.");
+            return (null, LaunchTexts.NoProgram);
         }
 
         if (settings.Architecture is not { } architecture)
         {
-            return (null, "The program's architecture is not one that Paneport runs.");
+            return (null, LaunchTexts.ArchitectureNotRun);
         }
 
         if (!TryFindWorkingFolder(executable.WorkingDirectory, program, installFolder, out var workingFolder))
         {
-            return (null, "This game's settings name a folder to start in that is not among its files.");
+            return (null, LaunchTexts.StartFolderMissing);
         }
 
         var environment = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -192,7 +192,7 @@ public sealed record GameSessionConfig(
         {
             if (TranslatorOptions.Find(key) is not { } option || !option.Accepts(value))
             {
-                return (null, "This game's settings hold a translator option that this version of Paneport does not know.");
+                return (null, LaunchTexts.UnknownTranslatorOption);
             }
 
             environment[option.Variable] = value;

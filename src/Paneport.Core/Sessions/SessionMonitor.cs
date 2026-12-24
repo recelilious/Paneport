@@ -410,7 +410,7 @@ public sealed class SessionMonitor : IDisposable
 
                 break;
             case GameLaunchPhase.Ended or GameLaunchPhase.Failed or GameLaunchPhase.NeedsJit when IsRunning:
-                End(_controller.Message);
+                End(_controller.RecordMessage);
                 break;
             default:
                 break;

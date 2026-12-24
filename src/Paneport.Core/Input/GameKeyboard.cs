@@ -11,10 +11,10 @@ namespace Paneport.Core.Input;
 public sealed class GameKeyboard
 {
     /// <summary>What the player reads after a character that a US keyboard has on no key.</summary>
-    public const string UnknownCharacter = "For now you can type only the letters, digits and signs of a US keyboard.";
+    public static string UnknownCharacter => LaunchTexts.UnknownCharacter;
 
     /// <summary>What the player reads after more text than waits at a time.</summary>
-    public const string TooMuchText = "That was too much text at once. Type it in smaller parts.";
+    public static string TooMuchText => LaunchTexts.TooMuchText;
 
     private readonly GameInputRouter _router;
     private readonly IKeyboardPanel _panel;

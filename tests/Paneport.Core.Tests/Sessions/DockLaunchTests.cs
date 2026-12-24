@@ -14,6 +14,7 @@ using Paneport.Core.Steam;
 using Paneport.Core.Tests.Compat;
 using Paneport.Core.Tests.Library;
 using Paneport.Tests.Fakes;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.Core.Tests.Sessions;
@@ -386,10 +387,11 @@ public sealed class DockLaunchTests : IDisposable
     }
 
     [Theory]
-    [InlineData("SignOff", DockTexts.SignOffFailed)]
-    [InlineData("HandOver", DockTexts.TokenNotHandedOver)]
+    [InlineData("SignOff", nameof(DockTexts.SignOffFailed))]
+    [InlineData("HandOver", nameof(DockTexts.TokenNotHandedOver))]
     public async Task ATimeLimitBeforeTheStartIsAFailureWithItsMessage(string step, string message)
     {
+        message = EnglishTexts.Text(typeof(DockTexts), message);
         _dock.Failures[step] = new TaskCanceledException();
 
         await LaunchAsync();
@@ -466,11 +468,12 @@ public sealed class DockLaunchTests : IDisposable
     }
 
     [Theory]
-    [InlineData("CreateDrive", DockTexts.DriveNotMade)]
-    [InlineData("SignOff", DockTexts.SignOffFailed)]
-    [InlineData("HandOver", DockTexts.TokenNotHandedOver)]
+    [InlineData("CreateDrive", nameof(DockTexts.DriveNotMade))]
+    [InlineData("SignOff", nameof(DockTexts.SignOffFailed))]
+    [InlineData("HandOver", nameof(DockTexts.TokenNotHandedOver))]
     public async Task AStepThatFailsLeavesTheSessionUnusedAndNothingBehind(string step, string message)
     {
+        message = EnglishTexts.Text(typeof(DockTexts), message);
         _dock.Failures[step] = new IOException("C:/private/path");
 
         await LaunchAsync();
@@ -483,11 +486,12 @@ public sealed class DockLaunchTests : IDisposable
     }
 
     [Theory]
-    [InlineData(DockTokenHandover.NothingSaved, GameLaunchPhase.Refused, DockTexts.NotSignedIn)]
-    [InlineData(DockTokenHandover.NoChannel, GameLaunchPhase.Failed, DockTexts.TokenNotHandedOver)]
-    [InlineData(DockTokenHandover.Failed, GameLaunchPhase.Failed, DockTexts.TokenNotHandedOver)]
+    [InlineData(DockTokenHandover.NothingSaved, GameLaunchPhase.Refused, nameof(DockTexts.NotSignedIn))]
+    [InlineData(DockTokenHandover.NoChannel, GameLaunchPhase.Failed, nameof(DockTexts.TokenNotHandedOver))]
+    [InlineData(DockTokenHandover.Failed, GameLaunchPhase.Failed, nameof(DockTexts.TokenNotHandedOver))]
     public async Task ATokenThatIsNotHandedOverStartsNoSession(DockTokenHandover handover, GameLaunchPhase phase, string message)
     {
+        message = EnglishTexts.Text(typeof(DockTexts), message);
         _dock.Handover = handover;
 
         await LaunchAsync();
@@ -561,10 +565,11 @@ public sealed class DockLaunchTests : IDisposable
     }
 
     [Theory]
-    [InlineData(DockClientOutcome.PackageMissing, DockTexts.PackageMissing)]
-    [InlineData(DockClientOutcome.ContentNotSupported, DockTexts.ContentNotSupported)]
+    [InlineData(DockClientOutcome.PackageMissing, nameof(DockTexts.PackageMissing))]
+    [InlineData(DockClientOutcome.ContentNotSupported, nameof(DockTexts.ContentNotSupported))]
     public async Task PackagesThatAreGoneOrOfNoUseHaveTheirOwnMessage(DockClientOutcome outcome, string message)
     {
+        message = EnglishTexts.Text(typeof(DockTexts), message);
         _dock.Client = outcome;
 
         await LaunchAsync();
@@ -590,10 +595,11 @@ public sealed class DockLaunchTests : IDisposable
     }
 
     [Theory]
-    [InlineData(TitleArchitecture.X86, true, DockTexts.ThirtyBitSteam)]
-    [InlineData(TitleArchitecture.X86, false, DockTexts.ThirtyBit)]
+    [InlineData(TitleArchitecture.X86, true, nameof(DockTexts.ThirtyBitSteam))]
+    [InlineData(TitleArchitecture.X86, false, nameof(DockTexts.ThirtyBit))]
     public async Task AThirtyTwoBitTitleIsRefusedFirst(TitleArchitecture architecture, bool steamApi, string message)
     {
+        message = EnglishTexts.Text(typeof(DockTexts), message);
         _dock.Tokens.SignIn = null;
         Prepare(SteamLaunchVerdict.Dock, architecture, steamApi);
 

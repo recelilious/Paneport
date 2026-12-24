@@ -68,7 +68,7 @@ internal sealed class LibraryStateBuilder(OwnedApps owned, InstalledLibrary inst
                 : InstallState.NotInstalled;
         return new SteamTitle(
             appId,
-            manifest?.Name ?? facts?.App.Name ?? view?.Name ?? $"App {appId}",
+            manifest?.Name ?? facts?.App.Name ?? view?.Name ?? LibraryTexts.UnnamedApp(appId),
             facts?.App.Type ?? string.Empty,
             install)
         {

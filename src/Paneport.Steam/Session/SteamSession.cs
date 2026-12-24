@@ -52,6 +52,7 @@ internal sealed class SteamSession : IConnectionListener
     private bool? _signInSaved;
     private string? _lastAccount;
     private string? _problem;
+    private string? _englishProblem;
     private CancellationTokenSource? _wait;
 
     // Published for any thread.
@@ -165,7 +166,7 @@ internal sealed class SteamSession : IConnectionListener
             _goal = Goal.LoggedOn;
             _signIn = signIn;
             _offline = false;
-            _problem = null;
+            SetProblem(null);
             _failedAttempts = 0;
             _logOffs = 0;
             _serverSwitches = 0;
@@ -259,7 +260,7 @@ internal sealed class SteamSession : IConnectionListener
     public void BeginSignIn() => _queue.Post(() =>
     {
         _signIns++;
-        _problem = null;
+        SetProblem(null);
         if (_goal == Goal.None)
         {
             _goal = Goal.Connected;
@@ -488,7 +489,7 @@ internal sealed class SteamSession : IConnectionListener
             _loggedOn = true;
             _reconnecting = false;
             _offline = false;
-            _problem = null;
+            SetProblem(null);
             _failedAttempts = 0;
             _serverSwitches = 0;
             CompleteLogOns(SteamResult.OK);
@@ -507,8 +508,8 @@ internal sealed class SteamSession : IConnectionListener
             return;
         }
 
-        _problem = SteamResults.DescribeLogOnFailure(result);
-        _log.Write(LogLevel.Warning, LogSource, _problem);
+        SetProblem(() => SteamResults.DescribeLogOnFailure(result));
+        _log.Write(LogLevel.Warning, LogSource, _englishProblem!);
         if (SteamResults.MeansTokenInvalid(result) && _signIn is { } refused)
         {
             // Only the saved sign-in's own token is dropped: a fresh token that Steam refuses leaves
@@ -546,10 +547,11 @@ internal sealed class SteamSession : IConnectionListener
             // another session with the same login ID. The session does not take it back
             // (C-0007 section 4), which would only replace the other one in turn, again and again.
             // The saved sign-in stays.
-            _problem = result == SteamResult.LoggedInElsewhere
-                ? "Steam logged this session off because the account logged on elsewhere."
-                : "Steam logged this session off because another session of the account replaced it.";
-            _log.Write(LogLevel.Warning, LogSource, _problem);
+            Func<string> replaced = result == SteamResult.LoggedInElsewhere
+                ? () => SteamTexts.LoggedInElsewhere
+                : () => SteamTexts.SessionReplaced;
+            SetProblem(replaced);
+            _log.Write(LogLevel.Warning, LogSource, _englishProblem!);
             _goal = Goal.None;
             _signIn = null;
             _reconnecting = false;
@@ -567,7 +569,7 @@ internal sealed class SteamSession : IConnectionListener
             _logOffs++;
             if (_logOffs > _policy.MaxAttempts)
             {
-                GiveUp($"Steam kept logging the session off ({SteamResults.Describe(result)}), so Paneport stopped logging on again.");
+                GiveUp(() => SteamTexts.KeptLoggingOff(SteamResults.Describe(result)));
                 _connection.Disconnect();
                 return;
             }
@@ -753,12 +755,18 @@ internal sealed class SteamSession : IConnectionListener
         }
     }
 
-    private void GiveUp(string? problem = null)
+    // What went wrong last, for the pages of a player and, in English, for the developer's.
+    private void SetProblem(Func<string>? text)
     {
-        _problem = problem ?? string.Create(
-            CultureInfo.InvariantCulture,
-            $"Paneport could not reach Steam after {_policy.MaxAttempts} attempts.");
-        _log.Write(LogLevel.Warning, LogSource, _problem);
+        _problem = text?.Invoke();
+        _englishProblem = text is null ? null : UiLanguage.InEnglish(text);
+    }
+
+    private void GiveUp(Func<string>? problem = null)
+    {
+        var text = problem ?? (() => SteamTexts.Unreachable(_policy.MaxAttempts));
+        SetProblem(text);
+        _log.Write(LogLevel.Warning, LogSource, _englishProblem!);
         _failedAttempts = 0;
         _logOffs = 0;
         _restartDelay = null;
@@ -772,7 +780,7 @@ internal sealed class SteamSession : IConnectionListener
             _goal = Goal.None;
         }
 
-        EndWaiters(SteamResult.NoConnection, new SteamStepException(_problem));
+        EndWaiters(SteamResult.NoConnection, SteamStepException.Of(text));
         Publish();
     }
 
@@ -848,7 +856,7 @@ internal sealed class SteamSession : IConnectionListener
     private void Publish()
     {
         var transport = _connected || _loggedOn ? _connection.Transport : Volatile.Read(ref _status).Transport;
-        var status = new SteamSessionStatus(CurrentState(), _signInSaved, transport, _problem);
+        var status = new SteamSessionStatus(CurrentState(), _signInSaved, transport, _problem) { EnglishProblem = _englishProblem };
         var previous = Volatile.Read(ref _status);
         if (status == previous)
         {

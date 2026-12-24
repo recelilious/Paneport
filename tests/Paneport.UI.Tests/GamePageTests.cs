@@ -474,7 +474,7 @@ public sealed class GamePageTests
     }
 
     // The record of a session of an earlier run that stops while the app was in front. Gives its folder.
-    private static async Task<string> WriteCutOffSessionAsync(GameFixture game)
+    internal static async Task<string> WriteCutOffSessionAsync(GameFixture game)
     {
         var sessions = Path.Combine(game.Workspace.Root, "sessions");
         Directory.CreateDirectory(sessions);
@@ -489,7 +489,7 @@ public sealed class GamePageTests
         return sessions;
     }
 
-    private static async Task<CrashRecordStore> LaunchAsync(FakeFileSystem files, GameFixture game)
+    internal static async Task<CrashRecordStore> LaunchAsync(FakeFileSystem files, GameFixture game)
     {
         var store = new CrashRecordStore("crash", files, game.Fakes.Log);
         await store.ReadAtLaunchAsync(CancellationToken.None);

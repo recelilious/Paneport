@@ -94,17 +94,17 @@ public sealed partial class DownloadRowViewModel : ObservableObject
         _writtenBytes = download.WrittenBytes;
         _isUpdate = download.IsUpdate;
         Name = download.Name;
-        KindText = download.IsUpdate ? "Update" : string.Empty;
+        KindText = download.IsUpdate ? DownloadTexts.UpdateKind : string.Empty;
         StateText = download.Status switch
         {
-            InstallStatus.Queued => "Waiting in the queue",
-            InstallStatus.Downloading => "Downloading",
-            InstallStatus.Paused => "Paused",
-            InstallStatus.Failed => "Failed",
+            InstallStatus.Queued => DownloadTexts.WaitingInQueue,
+            InstallStatus.Downloading => DownloadTexts.Downloading,
+            InstallStatus.Paused => DownloadTexts.Paused,
+            InstallStatus.Failed => DownloadTexts.Failed,
             _ => string.Empty,
         };
         Progress = download.Progress;
-        FinishingText = download.IsFinishing ? "Checking the files" : string.Empty;
+        FinishingText = download.IsFinishing ? DownloadTexts.CheckingFiles : string.Empty;
         if (download.IsFinishing)
         {
             ProgressText = string.Empty;
@@ -116,7 +116,7 @@ public sealed partial class DownloadRowViewModel : ObservableObject
 
         var failed = download.Status == InstallStatus.Failed;
         NoteText = failed ? string.Empty : download.Note ?? string.Empty;
-        FailureText = failed ? download.Note ?? "The download stopped." : string.Empty;
+        FailureText = failed ? download.Note ?? DownloadTexts.Stopped : string.Empty;
         CanPause = download.Status is InstallStatus.Queued or InstallStatus.Downloading && !download.IsFinishing;
         CanResume = download.Status is InstallStatus.Paused or InstallStatus.Failed;
         CanMoveToFront = download.Status == InstallStatus.Queued && queueIndex > 0;
@@ -169,5 +169,5 @@ public sealed partial class DownloadRowViewModel : ObservableObject
     private void KeepDownload() => ConfirmsCancel = false;
 
     [RelayCommand]
-    private Task OpenTitleAsync() => _owner.OpenTitleAsync(AppId, Name.Length > 0 ? Name : "Steam app");
+    private Task OpenTitleAsync() => _owner.OpenTitleAsync(AppId, Name.Length > 0 ? Name : LibraryTexts.UnnamedSteamApp);
 }

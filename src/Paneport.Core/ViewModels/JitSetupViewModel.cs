@@ -54,21 +54,19 @@ public sealed partial class JitSetupViewModel : PageViewModel
     }
 
     /// <summary>Gets the page's heading.</summary>
-    public override string Header => "JIT setup";
+    public override string Header => JitTexts.Header;
 
     /// <summary>Gets the sentence above the steps.</summary>
-    public string Intro { get; } =
-        "Paneport needs JIT to run Windows programs. iOS runs newly written code only from memory that a debugger has prepared, "
-        + "so Paneport asks StikDebug, a separate app, to attach for a moment. You do this once each time Paneport starts.";
+    public string Intro { get; } = JitTexts.Introduction;
 
     /// <summary>Gets the steps, in order.</summary>
     public IReadOnlyList<string> Steps { get; } =
     [
-        "1. Install StikDebug and finish its own setup once: import the pairing file and install LocalDevVPN.",
-        "2. Turn LocalDevVPN on.",
-        "3. Tap Enable JIT below. iOS opens StikDebug.",
-        "4. Wait until Paneport is back, or switch back to it yourself.",
-        "5. The state below must reach ready.",
+        JitTexts.StepInstall,
+        JitTexts.StepVpn,
+        JitTexts.StepEnable,
+        JitTexts.StepReturn,
+        JitTexts.StepReady,
     ];
 
     /// <summary>Gets the state in plain words with the contract's name, such as <c>Not enabled (not_debugged)</c>.</summary>
@@ -157,12 +155,11 @@ public sealed partial class JitSetupViewModel : PageViewModel
     private static string? BuildWarningOf(IDeviceInfo device, VerifiedIosBuilds verified) =>
         verified.IsVerified(device.SystemBuild)
             ? null
-            : $"JIT has not been verified on iOS {device.SystemVersion} (build {device.SystemBuild}). "
-                + "You can go on, but it may not work.";
+            : JitTexts.BuildNotVerified(device.SystemVersion, device.SystemBuild);
 
-    private static string YesNo(bool value) => value ? "Yes" : "No";
+    private static string YesNo(bool value) => value ? JitTexts.Yes : JitTexts.No;
 
-    private static string Milliseconds(ulong value) => string.Create(CultureInfo.InvariantCulture, $"{value:N0} ms");
+    private static string Milliseconds(ulong value) => JitTexts.Milliseconds(value);
 
     private void Update()
     {
@@ -172,16 +169,16 @@ public sealed partial class JitSetupViewModel : PageViewModel
         var state = status?.State;
         IsWorking = state is JitState.DebuggerAttached or JitState.Requesting or JitState.WaitingDetach or JitState.Verifying;
         ProgressText = status is { State: JitState.Requesting, RegionsPlanned: > 0 } requesting
-            ? string.Create(CultureInfo.InvariantCulture, $"{requesting.RegionsMapped} of {requesting.RegionsPlanned} regions")
+            ? JitTexts.RegionsProgress(requesting.RegionsMapped, requesting.RegionsPlanned)
             : null;
         FailureText = status is { State: JitState.Failed } failed
-            ? $"{JitTexts.FailureReason(failed.Failure)} {JitTexts.FailureAdvice}"
+            ? UiLanguage.Sentences(JitTexts.FailureReason(failed.Failure), JitTexts.FailureAdvice)
             : null;
         ForeignDebuggerText = status is { State: JitState.NotDebugged, ForeignDebugger: true }
-            ? "A debugger other than StikDebug is attached, such as Xcode's. Paneport sends it nothing. Detach it, then tap Enable JIT."
+            ? JitTexts.ForeignDebugger
             : null;
         OpenFailedText = _flow.OpenFailed
-            ? "iOS did not open StikDebug. Check that StikDebug is installed, then tap Enable JIT again."
+            ? JitTexts.OpenFailed
             : null;
         DetailRows = DetailRowsOf(status);
         Timeline = [.. _flow.Timeline.Select(entry =>
@@ -193,29 +190,29 @@ public sealed partial class JitSetupViewModel : PageViewModel
     {
         List<DiagnosticsRow> rows =
         [
-            new("iOS version", _device.SystemVersion),
-            new("iOS build", _device.SystemBuild),
-            new("Model identifier", _device.ModelIdentifier),
+            new(JitTexts.IosVersion, _device.SystemVersion),
+            new(JitTexts.IosBuild, _device.SystemBuild),
+            new(JitTexts.ModelIdentifier, _device.ModelIdentifier),
         ];
         if (status is not { } read)
         {
-            rows.Add(new("JIT state", "Cannot be read"));
+            rows.Add(new(JitTexts.JitStateLabel, JitTexts.CannotBeRead));
             return rows;
         }
 
         rows.AddRange(
         [
-            new("Debugged since launch", YesNo(read.DebuggedSinceLaunch)),
-            new("Debugger attached now", YesNo(read.AttachedNow)),
-            new("Pool asked", string.Create(CultureInfo.InvariantCulture, $"{read.RequestedMiB} MiB")),
-            new("Pool granted", string.Create(CultureInfo.InvariantCulture, $"{read.PoolMiB} MiB")),
-            new("Regions", string.Create(CultureInfo.InvariantCulture, $"{read.RegionsMapped} of {read.RegionsPlanned} mapped")),
-            new("Authorization time", read.AuthorizationMilliseconds == 0 ? "Not yet" : Milliseconds(read.AuthorizationMilliseconds)),
-            new("Time in the current state", Milliseconds(read.InStateMilliseconds)),
-            new("Time in debugger_attached", Milliseconds(read.DebuggerAttachedMilliseconds)),
-            new("Time in requesting", Milliseconds(read.RequestingMilliseconds)),
-            new("Time in waiting_detach", Milliseconds(read.WaitingDetachMilliseconds)),
-            new("Time in verifying", Milliseconds(read.VerifyingMilliseconds)),
+            new(JitTexts.DebuggedSinceLaunch, YesNo(read.DebuggedSinceLaunch)),
+            new(JitTexts.AttachedNow, YesNo(read.AttachedNow)),
+            new(JitTexts.PoolAsked, string.Create(CultureInfo.InvariantCulture, $"{read.RequestedMiB} MiB")),
+            new(JitTexts.PoolGranted, string.Create(CultureInfo.InvariantCulture, $"{read.PoolMiB} MiB")),
+            new(JitTexts.Regions, JitTexts.RegionsMapped(read.RegionsMapped, read.RegionsPlanned)),
+            new(JitTexts.AuthorizationTime, read.AuthorizationMilliseconds == 0 ? JitTexts.NotYet : Milliseconds(read.AuthorizationMilliseconds)),
+            new(JitTexts.TimeInState, Milliseconds(read.InStateMilliseconds)),
+            new(JitTexts.TimeInAttached, Milliseconds(read.DebuggerAttachedMilliseconds)),
+            new(JitTexts.TimeInRequesting, Milliseconds(read.RequestingMilliseconds)),
+            new(JitTexts.TimeInWaitingDetach, Milliseconds(read.WaitingDetachMilliseconds)),
+            new(JitTexts.TimeInVerifying, Milliseconds(read.VerifyingMilliseconds)),
         ]);
         return rows;
     }

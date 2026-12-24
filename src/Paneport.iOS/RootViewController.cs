@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Foundation;
 using Paneport.Core.Display;
 using Paneport.Core.Logging;
+using Paneport.Core.Texts;
 using Paneport.UI.Views;
 using UIKit;
 
@@ -95,7 +96,7 @@ internal sealed class RootViewController : UIViewController
 
         if (_composition.Shell is not { } shell)
         {
-            AddFailureMessage(view, _composition.FailureMessage ?? "Paneport cannot start.");
+            AddFailureMessage(view, _composition.FailureMessage ?? StartTexts.CannotStart);
             return;
         }
 
@@ -125,7 +126,7 @@ internal sealed class RootViewController : UIViewController
             _shellViewFailed = true;
             var type = exception.GetType().Name;
             _composition.Log.Write(LogLevel.Error, nameof(RootViewController), $"Building the shell's view failed with {type}.");
-            AddFailureMessage(view, $"Paneport could not start ({type}).");
+            AddFailureMessage(view, StartTexts.CouldNotStart(type));
         }
     }
 

@@ -19,7 +19,7 @@ namespace Paneport.Core.ViewModels;
 public sealed partial class DownloadsViewModel : PageViewModel
 {
     /// <summary>What the page says when iOS gave no permission to download in the background.</summary>
-    public const string NoBackgroundText = "Downloads stop when you leave Paneport. iOS did not allow them in the background.";
+    public static string NoBackgroundText => DownloadTexts.NoBackground;
 
     private readonly SteamLibraryServices _steam;
     private readonly INavigator _navigator;
@@ -45,7 +45,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
     }
 
     /// <inheritdoc/>
-    public override string Header => "Downloads";
+    public override string Header => DownloadTexts.Header;
 
     /// <summary>Gets the downloads in the order in which they run, then the paused and failed ones.</summary>
     public RangeObservableCollection<DownloadRowViewModel> Downloads { get; } = [];
@@ -116,7 +116,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
         var state = _steam.Library.State;
         HoldText = state.HoldReason ?? string.Empty;
         BackgroundText = state.RunsInBackground == false ? NoBackgroundText : string.Empty;
-        EmptyText = state.Downloads.Count == 0 ? "No downloads. Open a game of your library and choose Install." : string.Empty;
+        EmptyText = state.Downloads.Count == 0 ? DownloadTexts.Empty : string.Empty;
 
         var desired = new List<DownloadRowViewModel>(state.Downloads.Count);
         var queued = 0;

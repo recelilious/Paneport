@@ -35,8 +35,7 @@ public sealed class GameImporter : IDisposable
     public const long SpaceMargin = 256L * 1024 * 1024;
 
     private const string LogSource = nameof(GameImporter);
-    private const string FilesMissing =
-        "The game's files or its record are missing. Remove it and import it again.";
+    private static string FilesMissing => AddTexts.FilesMissing;
     private const string StagingPrefix = ".staging-";
     private const int BufferSize = 1024 * 1024;
 
@@ -254,7 +253,7 @@ public sealed class GameImporter : IDisposable
                 // The list holds no path that leaves the folder and no link.
                 if (!ReadFolder(folder, cancellationToken).Programs.Contains(program, StringComparer.Ordinal))
                 {
-                    throw new ImportException("That program is not among the game's files.");
+                    throw new ImportException(AddTexts.NotAmongFiles);
                 }
 
                 return await ClassifyAsync(id, old, program, cancellationToken).ConfigureAwait(false);
@@ -300,14 +299,14 @@ public sealed class GameImporter : IDisposable
                     var loaded = await _compat.Device.LoadAsync(id, cancellationToken).ConfigureAwait(false);
                     if (loaded.Entry?.Executable?.Path is { } current && current != program)
                     {
-                        throw new ImportException("The game's program was changed in the meantime. Nothing was declared.");
+                        throw new ImportException(AddTexts.ProgramChangedMeanwhile);
                     }
                 }
 
                 var found = await RefreshCoreAsync(id, cancellationToken).ConfigureAwait(false);
                 if (declared && (found.Drm.SteamApi != false || found.Drm.SteamStub != false))
                 {
-                    throw new ImportException("A Steam marker was found, so this game does not start.");
+                    throw new ImportException(AddTexts.SteamMarkerFound);
                 }
 
                 var ceg = declared ? CegStatus.No : CegStatus.Unknown;
@@ -381,7 +380,7 @@ public sealed class GameImporter : IDisposable
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             _log.Write(LogLevel.Error, LogSource, $"A file operation failed with {exception.GetType().Name}.");
-            throw new ImportException($"The files could not be read or written ({exception.GetType().Name}).", exception);
+            throw new ImportException(AddTexts.ReadWriteFailed(exception.GetType().Name), exception);
         }
     }
 
@@ -391,7 +390,7 @@ public sealed class GameImporter : IDisposable
         await SweepCoreAsync().ConfigureAwait(false);
         if (!Directory.Exists(source))
         {
-            throw new ImportException("The folder is not there any more.");
+            throw new ImportException(AddTexts.FolderGone);
         }
 
         var inside = IsBelow(source, _containerRoot);
@@ -399,13 +398,13 @@ public sealed class GameImporter : IDisposable
         if (IsBelow(_containerRoot, source) || SamePath(source, _containerRoot)
             || (inside && (!IsBelow(source, documents) || SamePath(source, ImportFolder))))
         {
-            throw new ImportException("Choose the folder of one game, such as a folder inside Documents/Import.");
+            throw new ImportException(AddTexts.ChooseOneGame);
         }
 
         var (programs, total) = ReadFolder(source, cancellationToken);
         if (programs.Count == 0)
         {
-            throw new ImportException("The folder holds no Windows program (.exe).");
+            throw new ImportException(AddTexts.NoProgramInFolder);
         }
 
         var match = await MatchAsync(source, programs, cancellationToken).ConfigureAwait(false);
@@ -480,12 +479,12 @@ public sealed class GameImporter : IDisposable
     {
         if (name.Length == 0)
         {
-            throw new ImportException("Give the game a name.");
+            throw new ImportException(AddTexts.NameNeeded);
         }
 
         if (candidate.LacksSpace)
         {
-            throw new ImportException("There is not enough free space to copy the game.");
+            throw new ImportException(AddTexts.NotEnoughSpaceToCopy);
         }
 
         var id = await ChooseIdAsync(candidate, program, name, cancellationToken).ConfigureAwait(false);
@@ -597,7 +596,7 @@ public sealed class GameImporter : IDisposable
         {
             if (await IsTakenAsync(match.Id, bundled: false, cancellationToken).ConfigureAwait(false))
             {
-                throw new ImportException("This game is already in the library.");
+                throw new ImportException(AddTexts.AlreadyInLibrary);
             }
 
             return match.Id;

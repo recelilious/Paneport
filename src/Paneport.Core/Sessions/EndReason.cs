@@ -16,16 +16,11 @@ public sealed record EndReason(EndCause Cause, string? Name, long? ExitCode)
     /// <returns>Two sentences or more, on one line.</returns>
     public string Describe() => Cause switch
     {
-        EndCause.MissingLibrary =>
-            $"The game needs a file that was not found: {Name}. Check that the game's folder is complete. It can also be a part of Windows that Paneport does not have.",
-        EndCause.TakenBase =>
-            "Paneport could not load the game at the place in memory that it needs. Close Paneport in the app switcher, open it again and start the game once more.",
-        EndCause.DotNet =>
-            "The game needs .NET, which Paneport does not have. You cannot add it to Paneport yourself.",
-        EndCause.MissingFunction =>
-            $"The game asked for a part of Windows that Paneport does not have: {Name}. No setting adds it. The export of the last session helps to report it.",
-        EndCause.Crash =>
-            "You can close Paneport, open it again and try once more. If it happens again, the export of the last session helps to report it.",
+        EndCause.MissingLibrary => LaunchTexts.MissingLibrary(Name ?? string.Empty),
+        EndCause.TakenBase => LaunchTexts.TakenBase,
+        EndCause.DotNet => LaunchTexts.NeedsDotNet,
+        EndCause.MissingFunction => LaunchTexts.MissingFunction(Name ?? string.Empty),
+        EndCause.Crash => LaunchTexts.Crashed,
         _ => throw new InvalidOperationException("The cause has no text."),
     };
 }

@@ -14,7 +14,7 @@ namespace Paneport.Core.ViewModels;
 public sealed partial class LicenseTextViewModel : PageViewModel
 {
     /// <summary>What the page says when the component's text is missing.</summary>
-    public const string MissingText = "This text is missing from this build.";
+    public static string MissingText => LicenseTexts.TextMissing;
 
     private readonly INoticeSource _notices;
 

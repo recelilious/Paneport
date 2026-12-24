@@ -123,15 +123,14 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     public partial bool ConfirmsRemoval { get; private set; }
 
     /// <summary>Gets what the removal's question says, which also tells what stays.</summary>
-    public string RemovalQuestion { get; } = LibraryText.RemovalQuestion;
+    public string RemovalQuestion { get; } = TitleTexts.RemovalQuestion;
 
     /// <summary>Gets whether the title was removed.</summary>
     [ObservableProperty]
     public partial bool IsRemoved { get; private set; }
 
     /// <summary>Gets what the declaration says, in the words the user agrees to.</summary>
-    public string DeclarationText { get; } =
-        "Files cannot show Steam's copy protection (CEG). If you got this game outside Steam and its main program has no Steam copy protection, you can say so, and Paneport starts it.";
+    public string DeclarationText { get; } = TitleTexts.Declaration;
 
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
@@ -193,14 +192,14 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         // Play stays open: a launch waits for the change, and then checks the new program.
         IsChangingProgram = true;
         ConfirmsRemoval = false;
-        Status = "Checking the program.";
+        Status = TitleTexts.CheckingProgram;
         try
         {
             string result;
             try
             {
                 await _games!.Importer.ChangeProgramAsync(Title.Title.Id, program, cancellationToken);
-                result = "The program was changed. The game's files stay as they are.";
+                result = TitleTexts.ProgramChanged;
             }
             catch (ImportException exception)
             {
@@ -253,7 +252,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ImportException)
         {
             Log.Write(LogLevel.Warning, nameof(TitleDetailsViewModel), $"Removing a title failed with {exception.GetType().Name}.");
-            Status = $"The game could not be removed ({exception.GetType().Name}).";
+            Status = TitleTexts.CouldNotRemove(exception.GetType().Name);
             return;
         }
 
@@ -264,7 +263,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         OffersPrograms = false;
         Refusal = string.Empty;
         Note = string.Empty;
-        Status = "The game and its files were removed.";
+        Status = TitleTexts.Removed;
     }
 
     [RelayCommand]
@@ -295,7 +294,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         try
         {
             await _games.Importer.DeclareNoCegAsync(Title.Title.Id, declared, _program, cancellationToken);
-            result = declared ? "Your declaration was saved." : "Your declaration was taken back.";
+            result = declared ? TitleTexts.DeclarationSaved : TitleTexts.DeclarationTakenBack;
         }
         catch (ImportException exception)
         {
@@ -371,7 +370,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         CanDeclare = LaunchRefusal.CanDeclareNoCeg(title);
         IsDeclared = LaunchRefusal.IsDeclared(title);
         Note = title.Effective.ReviewedClassification == ReviewedClassificationUse.UnreviewedBuild
-            ? "The rating and the reviewed settings of this title belong to another build of the game."
+            ? TitleTexts.RecordOfOtherBuild
             : string.Empty;
         ShowLaunch();
     }
@@ -409,7 +408,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         }
         else if (controller.SessionUsed)
         {
-            Status = "A game already ran since Paneport was opened. Close it and open it again to play.";
+            Status = TitleTexts.SessionUsed;
         }
         else if (ours && controller.Message.Length > 0)
         {

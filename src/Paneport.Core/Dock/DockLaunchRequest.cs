@@ -62,7 +62,7 @@ public static class DockLaunchRequest
 
         if (!Directory.Exists(install.InstallFolder))
         {
-            return (null, "The game's folder is missing.");
+            return (null, LaunchTexts.FolderMissing);
         }
 
         if (!File.Exists(Path.Combine(hostFolder, Program)))
@@ -90,7 +90,7 @@ public static class DockLaunchRequest
 
         if (config.Environment.Any(pair => DirectLaunchRequest.IsSteamVariable(pair.Key)))
         {
-            return (null, "This game's settings name a Steam variable, which Paneport never sets.");
+            return (null, LaunchTexts.SteamVariable);
         }
 
         return (config with

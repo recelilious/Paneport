@@ -103,7 +103,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
             // The exceptions of the file system, and any other that a path can cause, can name a local
             // path in their message, so the user and the log get their type only.
             _log.Write(LogLevel.Error, LogSource, $"Exporting the saves failed with {exception.GetType().Name}.");
-            throw new SaveExportException($"The saves could not be exported ({exception.GetType().Name}).", exception);
+            throw new SaveExportException(SaveTexts.NotExportedWithType(exception.GetType().Name), exception);
         }
         finally
         {
@@ -137,7 +137,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         if (_freeBytes(_containerRoot) is { } free && total + SpaceMargin > free)
         {
             _log.Write(LogLevel.Warning, LogSource, "The export needs more space than the device has free.");
-            throw new SaveExportException("There is not enough free space to export the saves.");
+            throw new SaveExportException(SaveTexts.NotEnoughSpace);
         }
 
         var savesFolder = StorageLayout.PathOf(_containerRoot, StorageLayout.Saves);
@@ -178,11 +178,14 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
                 {
                     // An earlier folder is in the Saves folder already, whole, so the user is told how
                     // many, as counts only: the messages of the file system can hold local paths.
-                    var counts = $"{renamed} of {staged.Count} folders were already added to the Saves folder and are whole";
+                    var whole = renamed;
+                    var wholeInEnglish = UiLanguage.InEnglish(() => SaveTexts.FoldersWhole(whole, staged.Count));
                     _log.Write(
-                        LogLevel.Error, LogSource, $"Exporting the saves failed with {exception.GetType().Name}; {counts}.");
+                        LogLevel.Error,
+                        LogSource,
+                        $"Exporting the saves failed with {exception.GetType().Name}; {wholeInEnglish}.");
                     throw new SaveExportException(
-                        $"The saves could not be exported ({exception.GetType().Name}). {counts}; the export of the others failed.",
+                        SaveTexts.OthersFailed(exception.GetType().Name, SaveTexts.FoldersWhole(whole, staged.Count)),
                         exception);
                 }
 

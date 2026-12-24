@@ -73,17 +73,17 @@ public sealed class GameServices
             var export = await Records.ExportAsync(latest, now, redactor, added, cancellationToken);
             if (Share is null)
             {
-                return "The export was written, but this build cannot share it.";
+                return LaunchTexts.ExportNotShared;
             }
 
             await Share.ShareAsync(export);
             return latest is null
-                ? "No session has been recorded yet. The export holds the app's log. Read it before you send it anywhere."
-                : "The export of the last session is ready. Read it before you send it anywhere.";
+                ? LaunchTexts.NoSessionRecorded
+                : LaunchTexts.ExportReady;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return $"The export failed ({exception.GetType().Name}).";
+            return LaunchTexts.ExportFailed(exception.GetType().Name);
         }
     }
 }

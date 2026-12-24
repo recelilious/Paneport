@@ -45,6 +45,6 @@ public sealed record DockEnding(
     }
 
     private string SessionText() => SessionStatus == 0
-        ? "The Windows session ended."
-        : string.Create(CultureInfo.InvariantCulture, $"The Windows session ended with status {SessionStatus}.");
+        ? LaunchTexts.WindowsEnded
+        : LaunchTexts.WindowsEndedWithStatus(SessionStatus);
 }

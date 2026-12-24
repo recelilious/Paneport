@@ -7,8 +7,9 @@
 #   eng/mac/check-app.sh <app> <main|test>
 #
 # - Info.plist: the bundle identifier of D3, the flavor's display name, iOS 26.0, the scene
-#   delegate, every key of C-0009 section 4 with its value, and the entry that permits the background
-#   download task (M7.1), which both flavors share.
+#   delegate, every key of C-0009 section 4 with its value, the entry that permits the background
+#   download task (M7.1), which both flavors share, and the languages of the app's texts:
+#   CFBundleDevelopmentRegion en and CFBundleLocalizations en and zh-Hans (app-shell.md section 5.1).
 # - The executable: arm64 code only, linked against @rpath/paneport_host.framework/paneport_host
 #   with @executable_path/Frameworks among its run paths, and exporting Mono's
 #   mono_set_crash_chaining for the import of Paneport.Interop (S2.2.5).
@@ -78,6 +79,11 @@ expect "$plist" UIDeviceFamily.0 1
 expect "$plist" UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication.0.UISceneDelegateClassName \
     PaneportSceneDelegate
 expect "$plist" LSApplicationCategoryType public.app-category.games
+# The languages of the texts, in which iOS shows its own controls inside the app.
+expect "$plist" CFBundleDevelopmentRegion en
+expect "$plist" CFBundleLocalizations.0 en
+expect "$plist" CFBundleLocalizations.1 zh-Hans
+expect "$plist" CFBundleLocalizations.2 "(none)"
 for key in LSSupportsGameMode GCSupportsGameMode CADisableMinimumFrameDurationOnPhone UIFileSharingEnabled \
     LSSupportsOpeningDocumentsInPlace; do
     expect "$plist" "$key" true

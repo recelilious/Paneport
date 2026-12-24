@@ -5,6 +5,7 @@ SPDX-License-Identifier: MIT
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:t="using:Paneport.Core.Texts"
              x:Class="Paneport.UI.Views.TitleDetailsPage"
              x:DataType="vm:TitleDetailsViewModel">
   <ScrollViewer>
@@ -13,16 +14,16 @@ SPDX-License-Identifier: MIT
       <TextBlock Classes="name" Text="{Binding Title.Name}" TextWrapping="Wrap" />
 
       <Grid Classes="facts" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto">
-        <TextBlock Grid.Row="0" Classes="label" Text="Identity" />
+        <TextBlock Grid.Row="0" Classes="label" Text="{x:Static t:TitleTexts.Identity}" />
         <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Title.Identity}" />
 
-        <TextBlock Grid.Row="1" Classes="label" Text="Source" />
+        <TextBlock Grid.Row="1" Classes="label" Text="{x:Static t:TitleTexts.Source}" />
         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Title.SourceText}" />
 
-        <TextBlock Grid.Row="2" Classes="label" Text="Install state" />
+        <TextBlock Grid.Row="2" Classes="label" Text="{x:Static t:TitleTexts.InstallState}" />
         <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Title.InstallStateText}" />
 
-        <TextBlock Grid.Row="3" Classes="label" Text="Launch path" />
+        <TextBlock Grid.Row="3" Classes="label" Text="{x:Static t:TitleTexts.LaunchPath}" />
         <StackPanel Grid.Row="3" Grid.Column="1" Spacing="2">
           <TextBlock Text="{Binding Title.LaunchPathText}" />
           <TextBlock Classes="secondary" Text="{Binding Title.LaunchPathDescription}" TextWrapping="Wrap" />
@@ -36,36 +37,36 @@ SPDX-License-Identifier: MIT
                    IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
         <StackPanel x:Name="ProgramChoice" Spacing="8" IsVisible="{Binding OffersPrograms}">
-          <TextBlock Classes="label" Text="Program to start" />
+          <TextBlock Classes="label" Text="{x:Static t:TitleTexts.ProgramToStart}" />
           <ComboBox x:Name="Programs"
                     HorizontalAlignment="Stretch"
                     ItemsSource="{Binding Programs}"
                     SelectedItem="{Binding SelectedProgram}"
-                    PlaceholderText="Choose the game's program" />
-          <Button x:Name="ChangeProgram" Content="Use this program" Command="{Binding ChangeProgramCommand}" />
+                    PlaceholderText="{x:Static t:TitleTexts.ChooseProgram}" />
+          <Button x:Name="ChangeProgram" Content="{x:Static t:TitleTexts.UseThisProgram}" Command="{Binding ChangeProgramCommand}" />
         </StackPanel>
 
         <StackPanel x:Name="Declaration" Spacing="8" IsVisible="{Binding CanDeclare}">
           <TextBlock Text="{Binding DeclarationText}" TextWrapping="Wrap" />
-          <Button x:Name="Declare" Content="It has no Steam copy protection" Command="{Binding DeclareCommand}" />
+          <Button x:Name="Declare" Content="{x:Static t:TitleTexts.NoCopyProtection}" Command="{Binding DeclareCommand}" />
         </StackPanel>
-        <Button x:Name="Revoke" Content="Take my declaration back" Command="{Binding RevokeCommand}"
+        <Button x:Name="Revoke" Content="{x:Static t:TitleTexts.TakeBack}" Command="{Binding RevokeCommand}"
                 IsVisible="{Binding IsDeclared}" />
 
-        <Button x:Name="Launch" Content="Play" Command="{Binding LaunchCommand}" />
+        <Button x:Name="Launch" Content="{x:Static t:TitleTexts.Play}" Command="{Binding LaunchCommand}" />
         <TextBlock x:Name="LaunchStatus" Text="{Binding Status}" TextWrapping="Wrap" />
-        <Button x:Name="JitSetup" Content="Set up JIT" Command="{Binding OpenJitSetupCommand}"
+        <Button x:Name="JitSetup" Content="{x:Static t:TitleTexts.SetUpJit}" Command="{Binding OpenJitSetupCommand}"
                 IsVisible="{Binding NeedsJit}" />
 
-        <Button x:Name="Graphics" Content="Graphics settings" Command="{Binding OpenGraphicsCommand}"
+        <Button x:Name="Graphics" Content="{x:Static t:TitleTexts.GraphicsSettings}" Command="{Binding OpenGraphicsCommand}"
                 IsVisible="{Binding !IsRemoved}" />
 
-        <Button x:Name="Remove" Content="Remove from the library" Command="{Binding AskRemovalCommand}"
+        <Button x:Name="Remove" Content="{x:Static t:TitleTexts.RemoveFromLibrary}" Command="{Binding AskRemovalCommand}"
                 IsVisible="{Binding !IsRemoved}" />
         <StackPanel x:Name="RemovalConfirmation" Spacing="8" IsVisible="{Binding ConfirmsRemoval}">
           <TextBlock x:Name="RemovalQuestion" Text="{Binding RemovalQuestion}" TextWrapping="Wrap" />
-          <Button x:Name="ConfirmRemoval" Content="Remove it" Command="{Binding RemoveCommand}" />
-          <Button x:Name="KeepTitle" Content="Keep it" Command="{Binding KeepTitleCommand}" />
+          <Button x:Name="ConfirmRemoval" Content="{x:Static t:CommonTexts.RemoveIt}" Command="{Binding RemoveCommand}" />
+          <Button x:Name="KeepTitle" Content="{x:Static t:CommonTexts.KeepIt}" Command="{Binding KeepTitleCommand}" />
         </StackPanel>
       </StackPanel>
     </StackPanel>

@@ -940,6 +940,11 @@ runs_alone() {
         # Nobody judges the figures of speed.exe and compile.exe, but beside another case they say
         # nothing.
         speed | speed_* | compile | compile_* | x86_compile | x86_compile_*) return 0 ;;
+        # They judge the clocks of Windows with about 17 ms to spare, the time that the wineserver's
+        # thread has to store them.
+        console | console_* | session_bundle_layout | shared_data) return 0 ;;
+        threads | threads_multiblock_off | threads_repeated | x86_threads) return 0 ;;
+        thread_waits | x86_thread_waits) return 0 ;;
     esac
     # Sound that must not run dry; a disk image, which one service of the system mounts, and which a
     # busy runner has refused; and a layer on the one GPU, whose frames some of these cases count.
@@ -1153,7 +1158,8 @@ slots_self_test() {
     local folder name status=0 case_folder="$repo/tests/runtime/cases"
     # A case or a member that got another name would share the machine in silence.
     for name in kill_d3d_device self_exit_stragglers dockhost_end_at_limit dockhost_end_in_load_blocks \
-        speed compile audio_pattern file_lookup_bench d3d11_triangle; do
+        speed compile console_repeated shared_data x86_threads thread_waits audio_pattern \
+        file_lookup_bench d3d11_triangle; do
         if [ ! -f "$case_folder/$name.json" ] || ! runs_alone "$name"; then
             printf 'self-test: the case %s is gone, or would share the machine\n' "$name" >&2
             status=1

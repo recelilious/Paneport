@@ -952,7 +952,8 @@ static void input_member(void) {
                    display);
     refused(text, "does not go with \"resize\"");
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
-            "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\" or \"window\"");
+            "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\", \"window\" or "
+            "\"close\"");
     (void)snprintf(text, sizeof text,
                    "{\"program\": \"a.exe\", \"input\": \"window\", %s\"drawable\": "
                    "{\"width\": 1024, \"height\": 512}, " PP_TAIL_PROGRAM,
@@ -963,6 +964,30 @@ static void input_member(void) {
     pp_case_free(&result);
     refused("{\"program\": \"a.exe\", \"input\": \"window\", " PP_TAIL_PROGRAM,
             "needs \"display\"");
+
+    // The close of closing.exe goes with the display alone.
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"close\", %s" PP_TAIL_PROGRAM, display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_CLOSE);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"input\": \"close\", " PP_TAIL_PROGRAM, "needs \"display\"");
+    (void)snprintf(
+        text, sizeof text,
+        "{\"program\": \"a.exe\", \"input\": \"close\", %s\"audio\": \"tone\", " PP_TAIL_PROGRAM,
+        display);
+    refused(text, "does not go with");
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"close\", %s\"resize\": {\"width\": 5, "
+                   "\"height\": 6, \"scale\": 1, \"refresh_rate\": 60}, " PP_TAIL_PROGRAM,
+                   display);
+    refused(text, "does not go with");
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"close\", %s\"image\": {\"center\": "
+                   "[1, 2, 3], \"corners\": [4, 5, 6]}, " PP_TAIL_PROGRAM,
+                   display);
+    refused(text, "does not go with");
 }
 
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.
@@ -1976,6 +2001,174 @@ static void second_process_refused(void) {
             "second_process");
 }
 
+// "graphics_checks": the checks of an image case without an image. It needs a session, keeps out of
+// multi mode and does not go with "image".
+static void graphics_checks_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"graphics_checks\": true" PP_MODES_TAIL, &result, error,
+                   sizeof error));
+    PP_CHECK(result.graphics_checks);
+    PP_CHECK(pp_case_checks_graphics(&result));
+    PP_CHECK(pp_case_needs_session(&result));
+    PP_CHECK(!pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse(PP_MODES_HEAD "\"graphics_checks\": false" PP_MODES_TAIL, &result, error,
+                   sizeof error));
+    PP_CHECK(!pp_case_checks_graphics(&result));
+    PP_CHECK(!pp_case_needs_session(&result));
+    pp_case_free(&result);
+    static const char display[] =
+        "\"display\": {\"width\": 8, \"height\": 8, \"scale\": 1, \"refresh_rate\": 60}, ";
+    static const char image[] = "\"image\": {\"center\": [1, 2, 3], \"corners\": [4, 5, 6]}";
+    char text[512];
+    (void)snprintf(text, sizeof text, PP_MODES_HEAD "%s%s" PP_MODES_TAIL, display, image);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(pp_case_checks_graphics(&result));
+    pp_case_free(&result);
+    (void)snprintf(text, sizeof text, PP_MODES_HEAD "%s%s, \"graphics_checks\": true" PP_MODES_TAIL,
+                   display, image);
+    refused(text, "does not go with \"image\"");
+    (void)snprintf(text, sizeof text,
+                   PP_MODES_HEAD "%s%s, \"graphics_checks\": false" PP_MODES_TAIL, display, image);
+    refused(text, "does not go with \"image\"");
+    refused(PP_MODES_HEAD "\"graphics_checks\": 1" PP_MODES_TAIL, "true or false");
+    refused(PP_MODES_HEAD "\"graphics_checks\": true, \"graphics_checks\": true" PP_MODES_TAIL,
+            "twice");
+    refused(PP_MODES_HEAD "\"graphics_checks\": true, \"modes\": [\"multi\"]" PP_MODES_TAIL,
+            "graphics_checks");
+    refused(PP_MODES_HEAD "\"graphics_checks\": true, \"program_folder\": true, "
+                          "\"device_like\": \"dev_null\", \"pool_mib\": 512, \"runs\": "
+                          "2" PP_MODES_TAIL,
+            "do not go with");
+    refused("{\"program\": \"a.exe\", \"graphics_checks\": true, \"taken_addresses\": "
+            "\"image_base\", \"timeout_seconds\": 5}",
+            "cannot start");
+    refused("{\"program\": \"a.exe\", \"graphics_checks\": true, \"launch_refused\": "
+            "\"start\", \"timeout_seconds\": 5}",
+            "never runs");
+    refused("{\"session\": \"start_stop\", \"graphics_checks\": true, \"timeout_seconds\": 5}",
+            "runs no program");
+}
+
+#define PP_LATER_HEAD                                                                              \
+    "{\"program\": \"a.exe\", \"program_folder\": true, \"pool_mib\": 512, "                       \
+    "\"device_like\": \"captured\", "
+
+// "expected_later": the output of the runs after the first, for a case whose runs share a prefix.
+static void expected_later_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_LATER_HEAD "\"runs\": 2, \"expected_later\": \"b.txt\"" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_TEXT(result.expected, "a.txt");
+    PP_CHECK_TEXT(result.expected_later, "b.txt");
+    pp_case_free(&result);
+    PP_CHECK(result.expected_later == NULL);
+    PP_CHECK(parse(PP_LATER_HEAD "\"runs\": 2" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.expected_later == NULL);
+    pp_case_free(&result);
+
+    // Without "device_like" each run starts from a fresh prefix, however many there are.
+    refused(PP_MODES_HEAD "\"runs\": 2, \"expected_later\": \"b.txt\"" PP_MODES_TAIL,
+            "\"expected_later\" needs");
+    refused(PP_MODES_HEAD "\"expected_later\": \"b.txt\"" PP_MODES_TAIL,
+            "\"expected_later\" needs");
+    refused(PP_LATER_HEAD "\"expected_later\": \"b.txt\"" PP_MODES_TAIL, "\"runs\" of 2 or more");
+    refused(PP_LATER_HEAD "\"runs\": 2, \"expected_later\": 2" PP_MODES_TAIL, "expected a string");
+    refused(PP_LATER_HEAD "\"runs\": 2, \"expected_later\": \"dir/b.txt\"" PP_MODES_TAIL,
+            "\"expected_later\" must be a file name");
+    refused(PP_LATER_HEAD "\"runs\": 2, \"expected_later\": \"b.json\"" PP_MODES_TAIL,
+            "\"expected_later\" must be a file name");
+    refused(PP_LATER_HEAD "\"runs\": 2, \"expected_later\": \"b.txt\", "
+                          "\"expected_later\": \"b.txt\"" PP_MODES_TAIL,
+            "twice");
+    refused("{\"session\": \"start_stop\", \"expected_later\": \"b.txt\", "
+            "\"timeout_seconds\": 5}",
+            "runs no program");
+}
+
+#define PP_STATUS_HEAD "{\"program\": \"a.exe\", \"timeout_seconds\": 5, \"expected\": \"a.txt\", "
+
+// "exit_code" as a string: an NTSTATUS, which multi mode cannot see whole.
+static void exit_code_status_member(void) {
+    static const struct {
+        const char *text;
+        uint32_t code;
+    } k_codes[] = {
+        {"\"0xC0000135\"", 0xC0000135U},
+        {"\"0x00000100\"", 0x100U},
+        {"\"0xFFFFFFFF\"", 0xFFFFFFFFU},
+        {"\"0x89ABCDEF\"", 0x89ABCDEFU},
+    };
+    pp_case_t result;
+    char error[256] = "";
+    char text[512];
+    for (size_t index = 0U; index < sizeof k_codes / sizeof k_codes[0]; index++) {
+        (void)snprintf(text, sizeof text, PP_STATUS_HEAD "\"exit_code\": %s}", k_codes[index].text);
+        PP_CHECK(parse(text, &result, error, sizeof error));
+        PP_CHECK_EQUAL(result.exit_code, k_codes[index].code);
+        PP_CHECK(pp_case_needs_session(&result));
+        PP_CHECK(!pp_case_needs_pool(&result));
+        pp_case_free(&result);
+    }
+    PP_CHECK(parse(PP_STATUS_HEAD "\"exit_code\": 255}", &result, error, sizeof error));
+    PP_CHECK(!pp_case_needs_session(&result));
+    pp_case_free(&result);
+
+    refused(PP_STATUS_HEAD "\"exit_code\": \"0x000000FF\"}", "below 0x100");
+    refused(PP_STATUS_HEAD "\"exit_code\": \"0x00000000\"}", "below 0x100");
+    static const char *const k_wrong[] = {
+        "\"0\"",           "\"3221225781\"", "\"0xc0000135\"", "\"0XC0000135\"", "\"0xC000135\"",
+        "\"0xC00000135\"", "\"C0000135\"",   "\"0xC000013G\"", "\"0x C000135\"", "\"\"",
+    };
+    for (size_t index = 0U; index < sizeof k_wrong / sizeof k_wrong[0]; index++) {
+        (void)snprintf(text, sizeof text, PP_STATUS_HEAD "\"exit_code\": %s}", k_wrong[index]);
+        refused(text, "8 hexadecimal digits");
+    }
+    refused(PP_STATUS_HEAD "\"exit_code\": true}", "expected an integer");
+    refused(PP_STATUS_HEAD "\"exit_code\": \"0xC0000135\", \"exit_code\": 0}", "twice");
+    refused(PP_STATUS_HEAD "\"exit_code\": \"0xC0000135\", \"modes\": [\"multi\"]}",
+            "exit_code above 255");
+    // The second process's exit code stays a number.
+    second_refused("{\"exit_code\": \"0xC0000135\", \"expected\": \"b.txt\"}",
+                   "expected an integer");
+}
+
+// "unhandled_exception": it needs the exit code in the form of a string.
+static void unhandled_exception_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_STATUS_HEAD "\"exit_code\": \"0xC0000005\", \"unhandled_exception\": true}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.unhandled_exception);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse(PP_STATUS_HEAD "\"exit_code\": 3, \"unhandled_exception\": false}", &result,
+                   error, sizeof error));
+    PP_CHECK(!result.unhandled_exception);
+    PP_CHECK(!pp_case_needs_session(&result));
+    pp_case_free(&result);
+
+    refused(PP_STATUS_HEAD "\"exit_code\": 5, \"unhandled_exception\": true}",
+            "in the form of a string");
+    refused("{\"program\": \"a.exe\", \"unhandled_exception\": true, \"launch_refused\": "
+            "\"start\", \"timeout_seconds\": 5}",
+            "in the form of a string");
+    refused(PP_STATUS_HEAD "\"exit_code\": \"0xC0000005\", \"unhandled_exception\": \"yes\"}",
+            "true or false");
+    refused(PP_STATUS_HEAD "\"exit_code\": \"0xC0000005\", \"unhandled_exception\": true, "
+                           "\"unhandled_exception\": true}",
+            "twice");
+    refused(PP_STATUS_HEAD "\"exit_code\": \"0xC0000005\", \"unhandled_exception\": true, "
+                           "\"program_folder\": true, \"device_like\": \"dev_null\", "
+                           "\"pool_mib\": 512, \"runs\": 2}",
+            "do not go with");
+    refused("{\"session\": \"start_stop\", \"unhandled_exception\": true, "
+            "\"timeout_seconds\": 5}",
+            "runs no program");
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"valid_case", valid_case},
@@ -2025,6 +2218,10 @@ int main(int argc, char **argv) {
         {"dock_host", dock_host},
         {"dead_names_member", dead_names_member},
         {"dead_names_refused", dead_names_refused},
+        {"graphics_checks_member", graphics_checks_member},
+        {"expected_later_member", expected_later_member},
+        {"exit_code_status_member", exit_code_status_member},
+        {"unhandled_exception_member", unhandled_exception_member},
         {"companions_member", companions_member},
         {"companions_refused", companions_refused},
         {"companions_architecture_member", companions_architecture_member},

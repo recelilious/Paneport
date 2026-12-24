@@ -24,6 +24,8 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
     [
         (SampleFile, [], "L4's sample program: a greeting, the CPU features, a checksum, exception handling and threads.", false),
         ("file_io.exe", [], "File operations on drive C:, the user name and the profile folder.", false),
+        ("saves.exe", [], "What a game writes, in each way that engines use, and a counter in a file and in the registry. Run it twice, with a new start of the app between: the second run must read what the first one left.", false),
+        ("saves.exe", ["region"], "The code pages, language and time zone that a program gets here, and a file named in that code page.", false),
         ("threads.exe", [], "Threads, events, clocks, and a thread suspended again and again.", false),
         ("cpu_features.exe", [], "What CPUID reports, compared with Windows, and four of the instruction sets that it names.", false),
         ("checksum.exe", [], "The checksum of a fixed 64 MiB buffer, with its throughput.", false),
@@ -40,6 +42,9 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("video_open.exe", [], "A short video opened in the three ways that games use. Each has to end with an error soon, since nothing here can decode a video yet.", false),
         ("computer_name.exe", ["PANEPORT"], "The computer's name from Windows' calls and from the environment.", false),
         ("seh.exe", [], "Structured exception handling, with vectored handlers.", false),
+        ("missing_dll.exe", [], "A program whose library is missing. It must end with exit code 0xC0000135, and the console must name paneport_absent.dll.", false),
+        ("failures.exe", ["null-read"], "A crash: the program reads address 0. It must end with exit code 0xC0000005, and the console must show the page fault.", false),
+        ("failures.exe", ["missing-function"], "A call of a function that Wine lacks. It must end with exit code 0x80000100, and the console must name the function.", false),
         ("shared_data.exe", [], "The shared user data at its fixed address, 0x7ffe0000.", false),
         ("pool.exe", ["requests"], "Requests for executable memory that the JIT code pool serves or refuses.", false),
         ("pool.exe", ["generated"], "40000 functions that the program generates itself, called in two passes.", false),
@@ -50,6 +55,9 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("d3d11_triangle.exe", [], "A Direct3D 11 triangle in a window over the game screen for 10 seconds, with the frame rate at the end.", true),
         ("d3d11_triangle.exe", ["--seconds", "60"], "The same triangle for 60 seconds, with a heartbeat every 10 seconds, for a short check of the display.", true),
         ("d3d11_triangle.exe", ["--seconds", "720"], "The same triangle for 12 minutes, the run of the phase 1 gate: the status line shows the time since the detach, the frames and the memory scans.", true),
+        ("d3d11_draws.exe", [], "What a 2D game draws on Direct3D 11: textures, blending, dynamic buffers, drawing into textures, depth. It compares the pixels, prints which compressed formats DXMT offers, and shows nothing.", false),
+        ("d3d11_draws.exe", ["bc"], "The same for compressed textures, BC1 to BC7, as most games bring them.", false),
+        ("d3d11_load.exe", [], "600 frames of 1500 small textured quads, as a 2D game draws them, with the time of one draw and of a frame at the end. It judges no time.", true),
         ("small_window.exe", ["--demo"], "A game window that is smaller than the game screen, for 80 seconds: a wide one, the same with a box inside it and with one that stands out of it, a tall one and one over the whole screen, ten seconds each. It must show whole, centered and with its yellow border, and a white square follows the finger.", true),
         ("tone.exe", [], "The audio endpoints, then a 440 Hz tone of 2 seconds through WASAPI.", false),
         ("tone.exe", ["--xaudio2"], "The same tone through XAudio2.", false),
@@ -85,6 +93,8 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("x86_window.exe", [], "The borderless window of window.exe, made by a 32-bit program.", true),
         ("x86_controls.exe", [], "The dialogs of controls.exe in a 32-bit program.", true),
         ("x86_d3d11_triangle.exe", [], "The Direct3D 11 triangle of d3d11_triangle.exe for 10 seconds, drawn by a 32-bit program.", true),
+        ("x86_d3d11_draws.exe", [], "The draws of d3d11_draws.exe in a 32-bit program.", false),
+        ("x86_d3d11_load.exe", [], "The 1500 quads a frame of d3d11_load.exe, drawn by a 32-bit program.", true),
         ("x86_smoke.exe", [], "The smoke program as a 32-bit program, for 60 seconds: a turning triangle, a steady tone and the controller.", true),
     ];
 

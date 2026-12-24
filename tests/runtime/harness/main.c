@@ -365,15 +365,30 @@ static void compare_output(const pp_case_t *test, const pp_expected_t *expected,
     }
 }
 
-// Wine's report of an unhandled exception in the error output, and the streams that were cut.
-static void report_streams(const pp_case_t *test, const pp_child_result_t *run, char *reasons) {
+// Wine's report of an unhandled exception in the error output: a fault of any case but one with
+// unhandled_exception, which wants exactly one.
+static void report_unhandled(const pp_case_t *test, const pp_child_result_t *run, char *reasons) {
+    const char *errors = run->errors == NULL ? "" : run->errors;
     char line[512];
-    if (pp_wine_reported_unhandled(run->errors == NULL ? "" : run->errors, run->errors_length, line,
-                                   sizeof line)) {
-        char reason[600];
-        (void)snprintf(reason, sizeof reason, "Wine reported: %s", line);
+    char reason[600];
+    if (!test->unhandled_exception) {
+        if (pp_wine_reported_unhandled(errors, run->errors_length, line, sizeof line)) {
+            (void)snprintf(reason, sizeof reason, "Wine reported: %s", line);
+            add_reason(reasons, reason);
+        }
+        return;
+    }
+    if (!pp_wine_reported_unhandled(errors, run->errors_length, line, sizeof line)) {
+        add_reason(reasons, "Wine reported no unhandled exception");
+    } else if (pp_wine_reported_unhandled_again(errors, run->errors_length, line, sizeof line)) {
+        (void)snprintf(reason, sizeof reason, "Wine reported a second one: %s", line);
         add_reason(reasons, reason);
     }
+}
+
+// What the error output of a run must and must not hold, and the streams that were cut.
+static void report_streams(const pp_case_t *test, const pp_child_result_t *run, char *reasons) {
+    report_unhandled(test, run, reasons);
     // A case with FEX_DISKCACHEVALIDATION compiles every block that FEX's cache has, and FEX says
     // this about one that differs.
     if (pp_errors_contain(run->errors == NULL ? "" : run->errors, run->errors_length,
@@ -532,7 +547,7 @@ static void judge_single(const pp_case_t *test, const pp_expected_t *expected,
     judge_lock_check(test, run, reasons);
     const char *errors = child->errors == NULL ? "" : child->errors;
     char line[512];
-    if (test->has_image &&
+    if (pp_case_checks_graphics(test) &&
         pp_graphics_reported_error(errors, child->errors_length, line, sizeof line)) {
         char reason[600];
         (void)snprintf(reason, sizeof reason, "the graphics layer reported: %s", line);
@@ -671,7 +686,7 @@ static bool is_pool_mode(const options_t *options) { return strcmp(options->mode
 // A case that "modes" does not place in this mode, a session case in multi mode, which has no
 // session API, or a case of pool mode in another mode: its line says so, and so does its log.
 static int skip(const options_t *options, const char *name, const pp_case_t *test) {
-    char summary[320];
+    char summary[512];
     if (!pp_case_runs_in_mode(test, options->mode)) {
         (void)snprintf(summary, sizeof summary, "SKIP %s: the case runs in %s mode only\n", name,
                        pp_case_modes_text(test->modes));
@@ -686,7 +701,8 @@ static int skip(const options_t *options, const char *name, const pp_case_t *tes
             summary, sizeof summary,
             "SKIP %s: it has a display, a memory stub, program_folder, audio, input, "
             "keep_prefix, steam_token, a second process, taken addresses, a refused launch, "
-            "left_behind, stop_at or dock_host, which needs a session of single or pool mode\n",
+            "left_behind, stop_at, dock_host, graphics_checks or an exit code above 255, which "
+            "needs a session of single or pool mode\n",
             name);
     } else {
         (void)snprintf(summary, sizeof summary,
@@ -1017,8 +1033,9 @@ static bool restart_refused_start(const single_t *single, const pp_case_t *test,
     return true;
 }
 
+// expected is the expected output of the first run, and later that of every run after it.
 static int run_single(const options_t *options, const char *name, const pp_case_t *test,
-                      const pp_expected_t *expected) {
+                      const pp_expected_t *expected, const pp_expected_t *later) {
     char error[PP_HARNESS_ERROR_SIZE] = "";
     single_t single;
     if (!prepare_single(options, name, &single, error)) {
@@ -1031,10 +1048,10 @@ static int run_single(const options_t *options, const char *name, const pp_case_
         (void)printf("ERROR %s: %s\n", name, error);
         return 2;
     }
-    // A case with an image runs with Metal's API validation, which ends the child at an error. It
-    // reads its variable when Metal loads, so the child gets it at its start. The harness has one
-    // thread and runs one case.
-    if (test->has_image &&
+    // A case with an image or graphics_checks runs with Metal's API validation, which ends the
+    // child at an error. It reads its variable when Metal loads, so the child gets it at its start.
+    // The harness has one thread and runs one case.
+    if (pp_case_checks_graphics(test) &&
         setenv("MTL_DEBUG_LAYER", "1", 1) != 0) { // NOLINT(concurrency-mt-unsafe)
         (void)printf("ERROR %s: cannot turn Metal's API validation on\n", name);
         remove_shader_cache(&single);
@@ -1076,7 +1093,8 @@ static int run_single(const options_t *options, const char *name, const pp_case_
         if (!started) {
             break;
         }
-        judge_single_run(&single, test, expected, &run, runs_done + 1U, &first_cache, reasons);
+        judge_single_run(&single, test, runs_done == 0U ? expected : later, &run, runs_done + 1U,
+                         &first_cache, reasons);
         // A refused start is no run of the case: the same number runs again.
         if (!restart_refused_start(&single, test, &run, runs_done + 1U, &restarted, reasons)) {
             runs_done++;
@@ -1098,6 +1116,19 @@ static int run_single(const options_t *options, const char *name, const pp_case_
 
 // --- The case --------------------------------------------------------------------------------
 
+// Reads the expected output of a case that is named file, and says why it cannot.
+static bool read_expected(const options_t *options, const char *name, const char *file,
+                          pp_expected_t *expected) {
+    char error[PP_HARNESS_ERROR_SIZE] = "a path is too long";
+    char path[PATH_MAX];
+    if (!join(path, sizeof path, options->expected, file) ||
+        !pp_expected_read(path, expected, error, sizeof error)) {
+        (void)printf("ERROR %s: %s: %s\n", name, file, error);
+        return false;
+    }
+    return true;
+}
+
 static int run_case(const options_t *options, const char *name, bool single) {
     char error[PP_HARNESS_ERROR_SIZE];
     pp_case_t test;
@@ -1114,21 +1145,25 @@ static int run_case(const options_t *options, const char *name, bool single) {
     }
     pp_expected_t expected;
     memset(&expected, 0, sizeof expected);
+    pp_expected_t later;
+    memset(&later, 0, sizeof later);
+    // Both files are read before the first run, so that a broken one costs no run.
+    bool read = true;
     if (test.kind == PP_CASE_PROGRAM && !pp_case_never_runs(&test)) {
-        char expected_path[PATH_MAX];
-        if (!join(expected_path, sizeof expected_path, options->expected, test.expected) ||
-            !pp_expected_read(expected_path, &expected, error, sizeof error)) {
-            (void)printf("ERROR %s: %s: %s\n", name, test.expected, error);
-            pp_case_free(&test);
-            return 2;
-        }
+        read = read_expected(options, name, test.expected, &expected);
     }
-    int status = 0;
-    if (single) {
-        status = run_single(options, name, &test, &expected);
-    } else {
+    if (read && test.expected_later != NULL) {
+        read = read_expected(options, name, test.expected_later, &later);
+    }
+    int status = 2;
+    if (read && single) {
+        status = run_single(options, name, &test, &expected,
+                            test.expected_later == NULL ? &expected : &later);
+    } else if (read) {
+        // Multi mode skips a case with expected_later, which needs a session.
         status = run_multi(options, name, &test, &expected);
     }
+    pp_expected_free(&later);
     pp_expected_free(&expected);
     pp_case_free(&test);
     return status;

@@ -1329,7 +1329,15 @@ Out:
   - **Joined.** `main` at `462b2e8b`, and `fix/exit-locks` at `7184f88a` (S7.0.4). In the FEX fork `e2d38d9` joins the cache (`0ace8e1`) with `5fa84df`. `eng/template-version.txt` is 14, because an installed prefix holds copies of FEX's modules. All jobs of CI run on the branch again.
   - **Looked at: what the cache does under FEX's locks.** The changes that suspend a thread or end a process count on it that no thread stops in a system call with one of the outer locks. A lookup reads the cache's file under `CodeInvalidationMutex`, where a suspension is held back and the last thread of a process waits for the reader, so reads are fine ([wow64.md](../wow64.md) section 4). The cache's own thread writes without an outer lock.
   - **Found, by reading.** That thread takes three locks of the cache's own, which the last thread did not know. If the process ended while it had one, the last thread waited for good at its next new block.
+  - **Shown on the ARM64 Linux build** under qemu, Wine `5ca0f29`, pages of 4 KiB, with `proc_exit_busy.exe work` and its ten children. Hung of all runs:
+
+    | The cache | FEX `e2d38d9`, x86-64 | i686 | FEX `d9ffe5f`, x86-64 | i686 |
+    |---|---|---|---|---|
+    | Empty before each run | 3 of 70 | 4 of 70 | 0 of 70 | 0 of 70 |
+    | Kept between runs | 0 of 20 | 0 of 20 | 0 of 20 | 0 of 20 |
+
+    If the change did nothing, all seven hangs would fall on one side by chance in just under 1 % of cases. In two of the seven the program had printed that it passed, and then did not end itself. No stacks were taken, so that the cache's locks are the cause rests on the reading.
   - **Changed, the FEX fork** (approved by recelilious on 2026-12-24): since `d9ffe5f` the last thread leaves the cache alone once the others are gone, in 13 lines.
   - **Changed here.** The cases `exit_busy_block_cache` and `x86_exit_busy_block_cache` end processes with busy threads while the cache writes, and fail when the cache was not in use. `threads_block_cache` runs with no case beside it, like the other cases that judge the clocks.
   - **Verified.** Both modules of FEX build. All test programs build for both targets, and those that changed pass natively on Windows. The harness's unit tests pass on Linux with the address and undefined behavior sanitizers, and so do the C# tests.
-  - **Not verified.** Nothing of the join has run on a Mac or on the iPhone yet, and no run has shown the hang.
+  - **Not verified.** Nothing of the join has run on a Mac or on the iPhone yet. The two new cases run once in each mode, and the fault came in about one run of 20, so a pass says little about it. A run that passes and then does not end fails at the case's time limit.

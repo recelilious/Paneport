@@ -13,6 +13,11 @@
 //                      finds its own xinput1_3.dll. It goes with every mode, and with
 //                      program_folder, whose folder is the one that the companions are copied into.
 //                      A session case, which runs no program, has none
+//   "companions_architecture"
+//                      optional, with "companions": the build that the companions come from, "x86"
+//                      from the folder of --programs-x86 or "x86_64" from that of --programs, by
+//                      default the build of the program ("architecture"), for a program that starts
+//                      one of the other architecture, as a 32-bit launcher starts a 64-bit game
 //   "second_process"   optional, for a program: a program that the harness's child starts in the
 //                      session of the case's program as well, beside it, with the launch of the
 //                      Wine fork itself, since the host starts one program in a session
@@ -605,6 +610,9 @@ typedef struct pp_case_t {
     pp_case_device_t device_like;
     // Which build of the program runs.
     pp_case_architecture_t architecture;
+    // Which build the companions come from ("companions_architecture"), the program's without the
+    // member.
+    pp_case_architecture_t companions_architecture;
     // Which addresses the child takes, so that the program cannot start.
     pp_case_taken_t taken;
     // Whether the harness gives the host a Steam token before the session.

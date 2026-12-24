@@ -35,6 +35,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("sections.exe", [], "Sections of 4 KiB, as the programs of players have them: data beside constants, shared data off a host page, code beside data.", false),
         ("sections_large.exe", [], "The same with 24 MiB of code.", false),
         ("game_imports.exe", [], "The 20 modules that a game made with GameMaker imports, loaded before the program starts.", false),
+        ("video_open.exe", [], "A short video opened in the three ways that games use. Each has to end with an error soon, since nothing here can decode a video yet.", false),
         ("computer_name.exe", ["PANEPORT"], "The computer's name from Windows' calls and from the environment.", false),
         ("seh.exe", [], "Structured exception handling, with vectored handlers.", false),
         ("shared_data.exe", [], "The shared user data at its fixed address, 0x7ffe0000.", false),

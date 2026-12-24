@@ -26,6 +26,11 @@
       "note": "The list of iOS builds on which the JIT request protocol was verified (C-0006 section 6), which the app reads at launch; its own data, from compat/."
     },
     {
+      "path": "compat/titles/**",
+      "components": ["Paneport"],
+      "note": "The bundled snapshot of the compatibility database (C-0009 section 4), which the app reads, and the README that keeps its folder there without a title file; its own data, from compat/."
+    },
+    {
       "path": "Paneport.*",
       "components": ["Paneport"],
       "note": "Our assemblies, those of the head and of the device test flavor among them, and their ahead-of-time data."

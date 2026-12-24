@@ -27,6 +27,7 @@ struct image_facts {
     WORD machine;
     WORD characteristics;
     DWORD section_alignment;
+    DWORD image_size;
     ULONGLONG image_base;
     IMAGE_DATA_DIRECTORY relocations;
 };
@@ -44,6 +45,7 @@ static void facts_of_pe32(const IMAGE_NT_HEADERS32 *headers, struct image_facts 
     facts->machine = headers->FileHeader.Machine;
     facts->characteristics = headers->FileHeader.Characteristics;
     facts->section_alignment = optional->SectionAlignment;
+    facts->image_size = optional->SizeOfImage;
     facts->image_base = optional->ImageBase;
     if (optional->NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_BASERELOC) {
         facts->relocations = optional->DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
@@ -55,6 +57,7 @@ static void facts_of_pe32_plus(const IMAGE_NT_HEADERS64 *headers, struct image_f
     facts->machine = headers->FileHeader.Machine;
     facts->characteristics = headers->FileHeader.Characteristics;
     facts->section_alignment = optional->SectionAlignment;
+    facts->image_size = optional->SizeOfImage;
     facts->image_base = optional->ImageBase;
     if (optional->NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_BASERELOC) {
         facts->relocations = optional->DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
@@ -188,6 +191,26 @@ static bool read_image_headers(struct pp_test_run *run, HMODULE module,
                          "the mapped image starts with valid headers");
 }
 
+// What lies where a moved image wanted to be. On a Mac the system itself has something there in 3
+// to 4 of 100 starts, before anything of ours runs (docs/design/runtime-ios.md section 6.3). Wine
+// knows nothing of it, so the range reads as free and yet gives no memory, and the loader did as
+// it should. In the two other cases it did not.
+static const char *what_is_at_the_base(const struct image_facts *file) {
+    // NOLINTNEXTLINE(performance-no-int-to-ptr): the header gives the base as a number.
+    void *base = (void *)(uintptr_t)file->image_base;
+    MEMORY_BASIC_INFORMATION there;
+    if (VirtualQuery(base, &there, sizeof there) == 0U || there.State != MEM_FREE ||
+        there.RegionSize < file->image_size) {
+        return "something of this process is there";
+    }
+    void *range = VirtualAlloc(base, file->image_size, MEM_RESERVE, PAGE_NOACCESS);
+    if (range == NULL) {
+        return "the system has something there";
+    }
+    (void)VirtualFree(range, 0U, MEM_RELEASE);
+    return "nothing is there";
+}
+
 static void print_facts(struct pp_test_run *run, const char *area, const struct image_facts *file,
                         ULONGLONG loaded_at) {
     pp_test_line(run, "%s: machine: %s (0x%04X)", area, machine_name(file->machine),
@@ -197,8 +220,8 @@ static void print_facts(struct pp_test_run *run, const char *area, const struct 
     if (loaded_at == file->image_base) {
         pp_test_line(run, "%s: loaded at its preferred base: yes", area);
     } else {
-        pp_test_line(run, "%s: loaded at its preferred base: no, at 0x%llx", area,
-                     (unsigned long long)loaded_at);
+        pp_test_line(run, "%s: loaded at its preferred base: no, at 0x%llx: %s", area,
+                     (unsigned long long)loaded_at, what_is_at_the_base(file));
     }
 }
 

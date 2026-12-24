@@ -19,6 +19,7 @@ add_library(paneport_harness_core STATIC
     harness/audio_capture.c
     harness/case_file.c
     harness/child.c
+    harness/code_shares.c
     harness/crash_copy.c
     harness/dxmt_log.c
     harness/event_log.c
@@ -121,6 +122,12 @@ if(PANEPORT_TESTS)
         output_and_exit_code input_is_empty directory_is_used timeout_ends_the_group
         signal_reported output_cut_at_the_limit errors_keep_their_tail errors_cut_on_the_last_read
         leftover_does_not_hold missing_program)
+    paneport_harness_test(test_code_shares CASES
+        program_alone helpers_are_small child_of_title_is_medium dock_host_first_program_is_large
+        dock_host_passes_over_a_failed_start dock_host_whose_program_never_started
+        smaller_share_is_counted process_that_never_started left_behind_not_judged
+        launches_are_large lines_of_a_full_pool missing_line_refused unreadable_lines_refused
+        other_lines_ignored)
     paneport_harness_test(test_crash_copy CASES
         record_kept_with_run_number summary_decoded summary_without_first_fault summary_of_version_1
         summary_of_mismatched_version stale_record_cleared no_record_no_file
@@ -176,7 +183,8 @@ if(PANEPORT_TESTS)
     target_link_libraries(paneport_harness_fake_child PRIVATE paneport_harness_core)
     paneport_harness_test(test_single_parent CASES
         whole_exit_code_judged lock_check_judged second_process_prepared
-        other_name_and_refused_launch)
+        other_name_and_refused_launch taken_base_starts_again
+        other_faults_stay)
     target_compile_definitions(test_single_parent PRIVATE
         "PP_FAKE_CHILD_HARNESS=\"$<TARGET_FILE:paneport_harness_fake_child>\"")
     add_dependencies(test_single_parent paneport_harness_fake_child)

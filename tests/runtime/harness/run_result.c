@@ -137,6 +137,9 @@ bool pp_run_result_write(const pp_run_result_t *result, const char *path) {
     if (result->failures_cut) {
         (void)fputs("failures_cut 1\n", file);
     }
+    if (result->base_taken) {
+        (void)fputs("base_taken 1\n", file);
+    }
     if (result->has_pool) {
         (void)fprintf(file, "pool %s\n", result->pool);
     }
@@ -215,6 +218,10 @@ static bool read_item(char *line, pp_run_result_t *result, bool *trap_count_seen
     }
     if (strcmp(line, "failures_cut") == 0 && strcmp(value, "1") == 0) {
         result->failures_cut = true;
+        return true;
+    }
+    if (strcmp(line, "base_taken") == 0 && strcmp(value, "1") == 0 && !result->base_taken) {
+        result->base_taken = true;
         return true;
     }
     if (strcmp(line, "pool") == 0 && !result->has_pool) {

@@ -1,0 +1,10 @@
+= proc_launcher: a crash reporter of its own is refused
+= proc_launcher: a program that the title's entry blocks is refused
+= proc_launcher: a helper runs
+= proc_launcher: the game starts
+= proc_launcher_game: the launcher's ticket opened its port, and a wrong one did not
+= proc_launcher_game: a crash reporter of its own is refused
+= proc_launcher_game: drew in front of the launcher, which answered all along
+= proc_launcher: the game ended with its own code
+= proc_launcher: the window came back after the game
+= result: pass

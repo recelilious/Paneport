@@ -55,6 +55,7 @@ static void round_trip(void) {
     pp_run_result_add_trap(&written, "kill(SIGUSR1) from ntdll.so+0x1c0");
     pp_run_result_add_failure(&written, "pp_session_stop returned %s, not %s", "PP_E_SYSTEM",
                               "PP_OK");
+    written.base_taken = true;
     pp_run_result_set_pool(&written, "regions 4 pool_fex_bytes 16842752 exec_pages_outside_pool 0");
     pp_run_result_set_icache(&written, "icache_flushes 1203 icache_flush_bytes 8847360");
     pp_run_result_set_address(&written, "exec_pages_other 0 free_below_limit 42949672960");
@@ -79,6 +80,7 @@ static void round_trip(void) {
     PP_CHECK_EQUAL(read.failure_count, 1);
     PP_CHECK_TEXT(read.failures[0], "pp_session_stop returned PP_E_SYSTEM, not PP_OK");
     PP_CHECK(!read.failures_cut);
+    PP_CHECK(read.base_taken);
     // The counters of the JIT code pool, which pool mode adds, and their reader.
     PP_CHECK(read.has_pool);
     PP_CHECK_TEXT(read.pool, "regions 4 pool_fex_bytes 16842752 exec_pages_outside_pool 0");
@@ -296,6 +298,8 @@ static void malformed_files_refused(void) {
     refused(path, "trap_count 0\nthreads changes_main 1\nthreads changes_main 2\n", 3U);
     refused(path, "failure\n", 1U);
     refused(path, "failures_cut 2\n", 1U);
+    refused(path, "base_taken 0\ntrap_count 0\n", 1U);
+    refused(path, "trap_count 0\nbase_taken 1\nbase_taken 1\n", 3U);
     refused(path, "trap_count x\n", 1U);
     refused(path, "trap_count 01\n", 1U);
     // trap_count comes once, and the trap lines after it, no more of them than it counts.

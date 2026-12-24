@@ -310,12 +310,16 @@ for source in "${programs[@]}" "${libraries[@]}"; do
     # smoke.exe loads XInput. crypto.exe imports crypt32.dll, whose load is part of what it checks,
     # and adapters.exe imports iphlpapi.dll. sockets.exe imports Winsock. tls.exe imports Schannel's
     # interface, crypt32, winhttp and Winsock. text.exe loads DirectWrite itself, and uuid holds the ID
-    # of IUnknown, which it answers for. The other programs link none of them. The array may be empty,
-    # which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
+    # of IUnknown, which it answers for. proc_launcher.exe and proc_launcher_game.exe import Winsock,
+    # and the game Direct3D 11. video_open.exe imports Media Foundation and COM. game_imports.exe
+    # imports the modules of a real game. The other programs link none of them. The array may be
+    # empty, which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
     program_libraries=()
     case "$name" in
         proc_d3d11) program_libraries=(-ld3d11 -ldxguid) ;;
         proc_audio) program_libraries=(-lole32) ;;
+        proc_launcher) program_libraries=(-lws2_32) ;;
+        proc_launcher_game) program_libraries=(-lws2_32 -ld3d11 -ldxguid) ;;
         d3d11_triangle) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
         sockets) program_libraries=(-lws2_32) ;;
         d3d11_calls) program_libraries=(-ld3d11 -ldxguid) ;;
@@ -326,6 +330,7 @@ for source in "${programs[@]}" "${libraries[@]}"; do
         tls) program_libraries=(-lsecur32 -lcrypt32 -lwinhttp -lws2_32) ;;
         smoke) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -lole32) ;;
         text) program_libraries=(-luuid) ;;
+        video_open) program_libraries=(-lmf -lmfplat -lmfreadwrite -lole32) ;;
         game_imports)
             program_libraries=(-lwininet -ld3d11 -ldbghelp -lwinmm -lws2_32 -lgdiplus -lcomctl32
                 -lversion -lrpcrt4 -lmf -lmfplat -lcomdlg32 -ladvapi32 -lshell32 -lole32 -ldwmapi

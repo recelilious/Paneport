@@ -30,6 +30,7 @@
 #include "address_space.h"
 #include "audio_capture.h"
 #include "case_file.h"
+#include "code_shares.h"
 #include "dxmt_log.h"
 #include "event_log.h"
 #include "expected.h"
@@ -133,6 +134,11 @@
 
 // The line of the runtime's log that says the session shows its windows with the driver.
 #define PP_CHILD_DRIVER_LINE "display driver: wineios.drv"
+
+// The line of the Wine fork that says it refused a program without relocations because its base was
+// taken, the one address at which it runs.
+#define PP_CHILD_BASE_TAKEN_LINE                                                                   \
+    "main image: the program has no relocations, and its base 0x140000000 is taken"
 
 // The lines of the host's own log that say the class of service of the wineserver's thread and of
 // the guest threads (src/native/host/thread_qos.c, S6.6.4). The host writes one for each role, and
@@ -250,6 +256,8 @@ typedef struct child_t {
     bool code_ranges_unordered;
     bool window_seen;
     char window[PP_RESULT_TEXT_SIZE];
+    // The shares of the pool that the runtime's lines said the processes got (code_shares.h).
+    pp_code_shares_t shares;
     // The last image that a display case's program painted, by its number, and whether the
     // runtime said which driver shows it.
     uint32_t painted;
@@ -260,6 +268,8 @@ typedef struct child_t {
     uint32_t activations;
     uint32_t deactivations;
     bool driver_seen;
+    // Whether the runtime said PP_CHILD_BASE_TAKEN_LINE.
+    bool base_taken_seen;
     // Whether the host said the class of service of the wineserver's thread and of the guest
     // threads.
     bool wineserver_class_seen;
@@ -326,6 +336,8 @@ typedef struct run_t {
     // The runtime's entry points for the second process of a case, once the child found them.
     bool has_second_calls;
     pp_second_calls_t second_calls;
+    // Whether the second process of a case ran as often as its launches say, and passed.
+    bool second_passed;
 } run_t;
 
 // Where the child's own lines go: its standard error, unless a device-like case with "dev_null"
@@ -661,11 +673,15 @@ static void note_tier(child_t *child, const char *text) {
 }
 
 // Keeps what the checks of a run read in the runtime's own lines: the pool's counters and those of
-// the instruction cache, the ranges of generated code, the session's window, that the display
-// driver loaded, and that an audio output did not start.
+// the instruction cache, the ranges of generated code, the processes' shares of the pool, the
+// session's window, that the display driver loaded, and that an audio output did not start.
 static void note_runtime_line(child_t *child, const char *text) {
     const size_t prefix = sizeof PP_CHILD_POOL_PREFIX - 1U;
     const size_t window = sizeof PP_CHILD_WINDOW_PREFIX - 1U;
+    // Every line, since one of the shares' lines starts as the counters do.
+    (void)pthread_mutex_lock(&child->mutex);
+    pp_code_shares_note(&child->shares, text);
+    (void)pthread_mutex_unlock(&child->mutex);
     if (strncmp(text, PP_CHILD_POOL_PREFIX, prefix) == 0) {
         (void)pthread_mutex_lock(&child->mutex);
         if (strncmp(text + prefix, PP_CHILD_ICACHE_PREFIX, sizeof PP_CHILD_ICACHE_PREFIX - 1U) ==
@@ -687,6 +703,10 @@ static void note_runtime_line(child_t *child, const char *text) {
     } else if (strcmp(text, PP_CHILD_DRIVER_LINE) == 0) {
         (void)pthread_mutex_lock(&child->mutex);
         child->driver_seen = true;
+        (void)pthread_mutex_unlock(&child->mutex);
+    } else if (strcmp(text, PP_CHILD_BASE_TAKEN_LINE) == 0) {
+        (void)pthread_mutex_lock(&child->mutex);
+        child->base_taken_seen = true;
         (void)pthread_mutex_unlock(&child->mutex);
     } else if (strncmp(text, PP_CHILD_OUTPUT_FAILED_PREFIX,
                        sizeof PP_CHILD_OUTPUT_FAILED_PREFIX - 1U) == 0) {
@@ -998,6 +1018,25 @@ static void check_generated_code(run_t *run, uint64_t allocations, uint64_t icac
     }
 }
 
+// Judges the share of the pool that each process got against its role. The programs of a case
+// with a second process are the harness's own launches, of which the host sends no events.
+static void check_code_shares(run_t *run, const pp_code_shares_t *shares) {
+    unsigned launches = 0U;
+    if (run->test->has_second_process) {
+        // The launches stop at one that fails, and the run failed for it already: how many shares
+        // there should be is then not known.
+        if (!run->second_passed) {
+            return;
+        }
+        launches = run->test->second_process.launches;
+    }
+    char reason[PP_RESULT_TEXT_SIZE];
+    if (!pp_code_shares_judge(shares, &run->child->events, run->process, launches, reason,
+                              sizeof reason)) {
+        fail(run, "%s", reason);
+    }
+}
+
 // In pool mode, after a program ran and the host stopped, so that every log line has arrived:
 // puts the pool's counters into the result and checks them. The translator's code came from the
 // pool, at least its dispatcher and one code buffer, no host page outside the pool became
@@ -1016,6 +1055,7 @@ static void check_pool(run_t *run) {
     (void)snprintf(counters, sizeof counters, "%s", run->child->pool);
     const bool icache_seen = run->child->icache_seen;
     (void)snprintf(icache, sizeof icache, "%s", run->child->icache);
+    const pp_code_shares_t shares = run->child->shares;
     (void)pthread_mutex_unlock(&run->child->mutex);
     if (!seen) {
         fail(run, "the runtime logged no counters of the JIT code pool");
@@ -1027,6 +1067,7 @@ static void check_pool(run_t *run) {
         return;
     }
     pp_run_result_set_icache(run->result, icache);
+    check_code_shares(run, &shares);
     uint64_t allocations = 0U;
     uint64_t frees = 0U;
     uint64_t refusals = 0U;
@@ -1723,15 +1764,19 @@ static void check_image(run_t *run, pp_layer_host_t *layer) {
 }
 
 // Waits until the program keeps its last frame; fails the run when the process ended or the run's
-// deadline passed without that.
+// deadline passed without that. With children.outlives_program the launched program may end before
+// a program that it started, which then keeps the frame, so only the session's end says that none
+// will.
 static bool wait_for_hold(run_t *run) {
     child_t *child = run->child;
+    const uint32_t over =
+        run->test->children.outlives_program ? PP_EVENT_SESSION_ENDED : PP_EVENT_PROCESS_EXITED;
     pp_event_t exited;
     bool holding = false;
     for (;;) {
         (void)pthread_mutex_lock(&child->mutex);
         holding = child->holding;
-        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, over, &exited);
         (void)pthread_mutex_unlock(&child->mutex);
         if (holding || ended || getppid() != run->parent || past(&run->deadline)) {
             break;
@@ -2798,7 +2843,8 @@ static void run_second_process(run_t *run, pp_status_t launched) {
         .expected = &expected,
         .launches = second->launches,
     };
-    if (!pp_second_process_run(&process, &run->second_calls, error, sizeof error)) {
+    run->second_passed = pp_second_process_run(&process, &run->second_calls, error, sizeof error);
+    if (!run->second_passed) {
         fail(run, "%s", error);
     }
     free(arguments);
@@ -3042,10 +3088,17 @@ static void run_program(run_t *run) {
             check_frame_rate_cap(run, presents_before);
             check_program_query(run, process, run->result->exit_code);
         }
+        // A program that the launched one started may still draw after its end, so the display then
+        // stays attached until the session has ended.
+        if (test->children.outlives_program) {
+            expect_session_end(run, PP_OK);
+        }
         if (is_attached_at_the_end(test)) {
             (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
         }
-        expect_session_end(run, PP_OK);
+        if (!test->children.outlives_program) {
+            expect_session_end(run, PP_OK);
+        }
     }
     status = pp_session_stop();
     (void)expect(run, "pp_session_stop", status, PP_OK);
@@ -3292,6 +3345,45 @@ static void check_dead_names(run_t *run, uint32_t names_before, uint32_t dead_be
     }
 }
 
+// Makes the checks of the process after the session, those of the Mach names, for a case that has
+// one and was counted, and of the harness itself. Returns whether they held; past
+// PP_RESULT_ITEMS failures the count no longer tells, and then they did not.
+static bool check_after_session(run_t *run, bool counted, uint32_t names_before,
+                                uint32_t dead_before) {
+    const size_t failures = run->result->failure_count;
+    if (counted) {
+        check_dead_names(run, names_before, dead_before);
+    }
+    check_self(run);
+    if (run->result->failures_cut) {
+        return false;
+    }
+    return run->result->failure_count == failures;
+}
+
+// Tells the parent that the runtime refused the program because its base was taken, when the host
+// could not reserve it: the system had put something there before the host started, and the parent
+// may start the run again. A base that is taken although the host holds the range is a fault of our
+// own, and nothing is recorded. A refused start fails checks of the program by itself, but the
+// host's shutdown, the reports of the processes' ends and the checks after the session hold without
+// a program too: where one of them did not, nothing is recorded either, so that no second start
+// hides it. A case that takes the base itself must see the line, which shows in every run that the
+// harness still knows the fork's words.
+static void judge_taken_base(run_t *run, bool stopped, uint32_t unreported, bool held) {
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const bool seen = run->child->base_taken_seen;
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    uint64_t address = 0U;
+    uint64_t size = 0U;
+    if (seen && stopped && unreported == 0U && held &&
+        !pp_address_space_reservation(&address, &size)) {
+        run->result->base_taken = true;
+    }
+    if (!seen && run->test->taken == PP_CASE_TAKEN_IMAGE_BASE) {
+        fail(run, "the runtime did not say that the program's base is taken");
+    }
+}
+
 // Runs the host and the session for a case that was read, stops the host, then makes the child's
 // own check.
 static void run_case(run_t *run) {
@@ -3326,7 +3418,7 @@ static void run_case(run_t *run) {
         check_addresses(run);
     }
     status = pp_shutdown();
-    (void)expect(run, "pp_shutdown", status, PP_OK);
+    const bool stopped = expect(run, "pp_shutdown", status, PP_OK);
     check_pool(run);
     (void)pthread_mutex_lock(&run->child->mutex);
     const bool driver_seen = run->child->driver_seen;
@@ -3358,10 +3450,8 @@ static void run_case(run_t *run) {
     if (!pp_event_log_judge(&run->child->events, run->process, run->test, reason, sizeof reason)) {
         fail(run, "%s", reason);
     }
-    if (counted) {
-        check_dead_names(run, names_before, dead_before);
-    }
-    check_self(run);
+    const bool held = check_after_session(run, counted, names_before, dead_before);
+    judge_taken_base(run, stopped, unreported, held);
 }
 
 int pp_single_child_run(const pp_single_child_t *paths) {

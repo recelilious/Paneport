@@ -77,8 +77,9 @@ struct pp_end_report {
     volatile LONG returned;
     // Raised over and over by a child that counts.
     volatile LONG counts;
-    // When the child began to end itself.
+    // When the child began to end itself, and when the loader's shutdown began its work. 0 before.
     LONGLONG exit_ticks;
+    LONGLONG shutdown_ticks;
     // What the loader's shutdown got done, and which state the call was in when it began.
     volatile LONG shutdown_work;
     volatile LONG shutdown_state;

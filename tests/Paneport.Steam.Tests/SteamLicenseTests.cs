@@ -138,7 +138,7 @@ public sealed class SteamLicenseTests : IDisposable
         _kit.Session.LicensesChanged += (_, _) => Interlocked.Increment(ref changes);
 
         _kit.Connection.Listener.OnDisconnected(userInitiated: false);
-        await SteamTestKit.Until(() => _kit.Session.LastLicenses is null, "the drop");
+        await SteamTestKit.Until(() => _kit.Delays.Pending.Count == 1, "the wait before the next connection");
         var waiting = _kit.Session.GetLicensesAsync(Token);
         _kit.Delays.Release(Assert.Single(_kit.Delays.Pending));
         _kit.Connection.Listener.OnConnected();
@@ -148,6 +148,7 @@ public sealed class SteamLicenseTests : IDisposable
         Assert.Equal(2, (await waiting.WaitAsync(SteamTestKit.Patience, Token)).Count);
         _kit.SendLicenses(SteamTestKit.Own(3));
         await SteamTestKit.Until(() => Volatile.Read(ref changes) > 0, "the change");
+        Assert.Equal(1, _kit.Session.LastLicenses!.Count);
         Assert.Equal(1, Volatile.Read(ref changes));
     }
 

@@ -3,6 +3,7 @@
 
 using Foundation;
 using Paneport.Core.Compat;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -234,11 +235,26 @@ internal sealed class DeviceGameScreen : IGameScreen
     }
 }
 
-// The present times that the host keeps (pp_frames_read), which version 1.12 added.
+// The present times that the host keeps (pp_frames_read), which version 1.12 added, and its frame rate
+// caps.
 internal sealed class DeviceFrameSource : IFrameSource
 {
     private static readonly HostAbiVersion s_addedIn = new(1, 12);
     private static readonly HostAbiVersion s_limitAddedIn = new(1, 20);
+    private static readonly HostAbiVersion s_heatAddedIn = new(1, 25);
+
+    public void SetHeatCaps(HeatCaps caps) => HostExports.Call(s_heatAddedIn, () =>
+    {
+        try
+        {
+            NativeHost.SetHeatCaps(caps.Nominal, caps.Fair, caps.Serious, caps.Critical);
+            return true;
+        }
+        catch (HostException exception)
+        {
+            throw new NativeHostException(exception.Status.ToString(), exception.Message, exception);
+        }
+    });
 
     public FrameLimit ReadLimit() => HostExports.Call(s_limitAddedIn, () =>
     {

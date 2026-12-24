@@ -3,6 +3,7 @@
 
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
@@ -442,7 +443,7 @@ public sealed class SessionMonitorTests : IDisposable
         var text = await ReadExportAsync();
         Assert.Contains(
             """
-            "graphics":{"renderScale":0.8,"metalFx":"spatial","frameRateCap":60},"touchMode":"trackpad"}
+            "graphics":{"renderScale":0.8,"metalFx":"spatial","heatPreset":"balanced","frameRateCap":60},"touchMode":"trackpad"}
             """,
             text,
             StringComparison.Ordinal);
@@ -450,6 +451,7 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Contains("| Resolution | 80% |", table, StringComparison.Ordinal);
         Assert.Contains("| Upscaling with MetalFX | spatial |", table, StringComparison.Ordinal);
         Assert.Contains("| Frame rate limit | 60 fps |", table, StringComparison.Ordinal);
+        Assert.Contains("| Heat preset | balanced |", table, StringComparison.Ordinal);
         Assert.Contains("| Touch mode | trackpad |", table, StringComparison.Ordinal);
 
         // A title from outside Steam has neither.
@@ -497,6 +499,7 @@ public sealed class SessionMonitorTests : IDisposable
     {
         var table = SessionReport.Read(["""{"type":"session","format":1,"startedUtc":"2026-12-20T10:00:00Z"}"""]).MetricsTable();
 
+        Assert.Contains("| Heat preset | not recorded |", table, StringComparison.Ordinal);
         foreach (var name in new[] { "Resolution", "Upscaling with MetalFX", "Frame rate limit", "Touch mode" })
         {
             Assert.Contains($"| {name} | unknown |", table, StringComparison.Ordinal);
@@ -925,6 +928,114 @@ public sealed class SessionMonitorTests : IDisposable
     // A line that the host took from descriptor 2.
     private static HostLogEntry Captured(string text) =>
         new(LogLevel.Warning, 1, HostLogEntry.CapturedPrefix + text, HostLineSource.Runtime);
+
+    // S8.4.6: the host gets the preset's caps before the session starts, and again when the screen's rate
+    // is known.
+    [Fact]
+    public async Task TheHeatCapsOfThePresetAreSetBeforeTheSessionAndWhenTheScreenIsKnown()
+    {
+        _session.RefreshRate = 0;
+        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Performance };
+        var atStart = new List<HeatCaps>();
+        _controller.PropertyChanged += (_, _) =>
+        {
+            if (_controller.Phase == GameLaunchPhase.Launching && atStart.Count == 0)
+            {
+                atStart.AddRange(_frames.HeatCaps);
+                _session.RefreshRate = 120;
+            }
+        };
+
+        await RunAsync();
+        Tick();
+        Tick();
+
+        Assert.Equal([new HeatCaps(0, 80, 60, 40)], atStart);
+        Assert.Equal(new HeatCaps(0, 80, 60, 40), _frames.HeatCaps[^1]);
+    }
+
+    [Fact]
+    public async Task CustomsPointsMakeTheCaps()
+    {
+        _session.RefreshRate = 120;
+        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Custom, CustomHeatPoints = new HeatPoints(60, 24) };
+
+        await RunAsync();
+
+        Assert.Equal([new HeatCaps(60, 30, 24, 24)], _frames.HeatCaps);
+    }
+
+    // A gate measurement runs under Balanced, whatever the preset is, however it ends.
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("time")]
+    [InlineData("end")]
+    public async Task AMeasurementRunsUnderBalancedAndThePresetReturns(string ending)
+    {
+        _session.RefreshRate = 120;
+        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Saving };
+        var saving = new HeatCaps(60, 40, 30, 24);
+        var balanced = new HeatCaps(80, 60, 40, 30);
+        await RunAsync();
+        Assert.Equal([saving], _frames.HeatCaps);
+
+        _monitor.StartMeasurement();
+        Assert.Equal([saving, balanced], _frames.HeatCaps);
+        Tick();
+        Tick();
+        switch (ending)
+        {
+            case "stop":
+                _monitor.StopMeasurement();
+                break;
+            case "time":
+                _time.Advance(SessionMonitor.MeasurementSpan);
+                Tick();
+                break;
+            default:
+                End(0);
+                break;
+        }
+
+        Assert.False(_monitor.IsMeasuring);
+        Assert.Equal([saving, balanced, saving], _frames.HeatCaps);
+    }
+
+    // An older host has no such call. The session runs, and the log says so once.
+    [Fact]
+    public async Task AHostWithoutHeatCapsIsAskedOnceInASession()
+    {
+        _frames.HeatFailure = "Unsupported";
+
+        await RunAsync();
+        Tick();
+        Tick();
+        _monitor.StartMeasurement();
+
+        Assert.Single(_workspace.Log.Lines, line => line.Message.Contains("heat caps", StringComparison.Ordinal));
+    }
+
+    // The limit says whether it is the heat cap, and whether that of a hot phone: by the state, or because
+    // the host still holds the cap of a hotter one.
+    [Theory]
+    [InlineData(ThermalState.Nominal, 80, false)]
+    [InlineData(ThermalState.Fair, 60, false)]
+    [InlineData(ThermalState.Serious, 40, true)]
+    [InlineData(ThermalState.Fair, 40, true)]
+    [InlineData(ThermalState.Critical, 30, true)]
+    public async Task TheLimitSaysWhetherTheCapIsThatOfAHotPhone(ThermalState state, int cap, bool hot)
+    {
+        _session.RefreshRate = 120;
+        _host.Thermal = state;
+        await RunAsync();
+        _frames.Limit = new FrameLimit(cap, cap);
+
+        Tick();
+        Tick();
+
+        Assert.True(_monitor.Limit.IsHeatCap);
+        Assert.Equal(hot, _monitor.Limit.IsHot);
+    }
 
     private async Task<string> ReadExportAsync()
     {

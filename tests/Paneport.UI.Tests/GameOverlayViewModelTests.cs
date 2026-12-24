@@ -71,6 +71,7 @@ public sealed class GameOverlayViewModelTests
         Assert.Empty(overlay.NoticeText);
         Assert.False(overlay.IsTopPanelShown);
 
+        game.Fakes.Host.Thermal = ThermalState.Serious;
         game.Frames.Limit = new FrameLimit(30, 30);
         Read(game);
         Assert.Equal("The phone is hot. The game is limited to 30 frames per second until it cools down.", overlay.NoticeText);
@@ -98,7 +99,34 @@ public sealed class GameOverlayViewModelTests
         Assert.Contains("Limit: 24 fps\n", overlay.HudText, StringComparison.Ordinal);
     }
 
-    // A title that holds itself to the rate of a hot phone loses nothing by the heat, so nothing blames it.
+    // A preset caps a cool phone too, which the HUD says and no notice does.
+    [Fact]
+    public async Task ACapOfThePresetForACoolPhoneIsNotAnnounced()
+    {
+        using var game = new GameFixture();
+        game.Session.RefreshRate = 120;
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        overlay.ToggleHudCommand.Execute(null);
+
+        game.Frames.Limit = new FrameLimit(80, 80);
+        Read(game);
+        game.Fakes.Host.Thermal = ThermalState.Fair;
+        game.Frames.Limit = new FrameLimit(60, 60);
+        Read(game);
+
+        Assert.Empty(overlay.NoticeText);
+        Assert.Contains("Limit: 60 fps, by the heat preset\n", overlay.HudText, StringComparison.Ordinal);
+
+        game.Fakes.Host.Thermal = ThermalState.Serious;
+        game.Frames.Limit = new FrameLimit(40, 40);
+        Read(game);
+
+        Assert.Contains("limited to 40 frames", overlay.NoticeText, StringComparison.Ordinal);
+        Assert.Contains("Limit: 40 fps, because the phone is hot", overlay.HudText, StringComparison.Ordinal);
+    }
+
+    // The title's own cap goes before the heat cap, so nothing blames the heat for it.
     [Fact]
     public async Task ATitlesOwnCapIsNotBlamedOnTheHeat()
     {
@@ -110,15 +138,16 @@ public sealed class GameOverlayViewModelTests
         await game.Controller.LaunchAsync(id, CancellationToken.None);
         overlay.ToggleHudCommand.Execute(null);
 
+        game.Fakes.Host.Thermal = ThermalState.Serious;
         game.Frames.Limit = new FrameLimit(30, 30);
         Read(game);
         Assert.Empty(overlay.NoticeText);
         Assert.Contains("Limit: 30 fps\n", overlay.HudText, StringComparison.Ordinal);
 
-        game.Frames.Limit = new FrameLimit(20, 20);
+        game.Frames.Limit = new FrameLimit(30, 24);
         Read(game);
-        Assert.Contains("limited to 20 frames", overlay.NoticeText, StringComparison.Ordinal);
-        Assert.Contains("Limit: 20 fps, because the phone is hot", overlay.HudText, StringComparison.Ordinal);
+        Assert.Empty(overlay.NoticeText);
+        Assert.Contains("Limit: 30 fps\n", overlay.HudText, StringComparison.Ordinal);
     }
 
     [Fact]

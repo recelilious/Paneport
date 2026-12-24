@@ -693,11 +693,17 @@ public sealed partial class GameSessionController : ObservableObject
         // return to the app during the preparation can show the screen upright for a moment.
         await _screen.HoldLandscapeAsync(cancellationToken);
 
-        // The touch mode of the record is read last, right before the game screen reads the same setting,
-        // because everything above, a Dock title's client and sign-off too, can take longer than a change
-        // of it.
-        var touchMode = (await _settings.LoadAsync(cancellationToken)).TouchMouseMode;
-        return (config with { TouchMode = touchMode }, prefixFolder);
+        // The settings of the session and of its record are read last, right before the game screen reads
+        // the touch mode, because everything above, a Dock title's client and sign-off too, can take longer
+        // than a change of them.
+        var settings = await _settings.LoadAsync(cancellationToken);
+        config = config with
+        {
+            TouchMode = settings.TouchMouseMode,
+            HeatPreset = settings.HeatPreset,
+            CustomHeatPoints = settings.CustomHeatPoints,
+        };
+        return (config, prefixFolder);
     }
 
     // Steps 7 and 8 of docs/design/dock-host.md section 4.1: the client, Valve's cached state and the

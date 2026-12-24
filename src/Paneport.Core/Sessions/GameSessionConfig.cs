@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Paneport.Core.Compat;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Launch;
@@ -114,6 +115,15 @@ public sealed record GameSessionConfig(
     /// the session record alone.
     /// </summary>
     public TouchMouseMode TouchMode { get; init; }
+
+    /// <summary>
+    /// Gets the heat preset of the session, which sets which frame rate cap applies in each thermal state
+    /// (docs/design/memory.md section 4).
+    /// </summary>
+    public HeatPreset HeatPreset { get; init; } = HeatPreset.Balanced;
+
+    /// <summary>Gets the two points of the preset Custom.</summary>
+    public HeatPoints CustomHeatPoints { get; init; } = HeatPoints.Default;
 
     /// <summary>Gets what the scan of a Steam title's install folder cost, for the session record, or null.</summary>
     public SteamScanCost? ScanCost { get; init; }

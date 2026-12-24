@@ -533,6 +533,7 @@ internal sealed class SessionReport
             ? "unknown"
             : Invariant($"{Math.Round(scale * 100, 1)}%"));
         row("Upscaling with MetalFX", graphics is null ? "unknown" : Text(graphics, "metalFx") ?? "unknown");
+        row("Heat preset", graphics is null ? NotRecorded : Text(graphics, "heatPreset") ?? NotRecorded);
         row("Frame rate limit", graphics is null
             ? "unknown"
             : Number(graphics, "frameRateCap") is { } cap ? Invariant($"{cap} fps") : "none");

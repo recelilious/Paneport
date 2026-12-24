@@ -564,7 +564,7 @@ public sealed class GamePageTests
 
         var text = await File.ReadAllTextAsync(game.Share.Shared[0], TestContext.Current.CancellationToken);
         Assert.Contains("""
-            "graphics":{"renderScale":0.8,"metalFx":"off"},"touchMode":"trackpad"
+            "graphics":{"renderScale":0.8,"metalFx":"off","heatPreset":"balanced"},"touchMode":"trackpad"
             """, text, StringComparison.Ordinal);
         Assert.Empty(warnings.Entries);
     }

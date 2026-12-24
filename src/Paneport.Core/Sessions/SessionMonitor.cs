@@ -4,6 +4,7 @@
 using System.ComponentModel;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Display;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Logging;
@@ -89,6 +90,11 @@ public sealed class SessionMonitor : IDisposable
     private bool _framesFailed;
     private bool _threadsFailed;
     private bool _limitFailed;
+
+    // The session's settings for the heat caps, and the caps that the host was last given in this session.
+    private GameSessionConfig? _config;
+    private HeatCaps? _caps;
+    private bool _capsFailed;
 
     // When the thread times were last read, and the presents since then.
     private long _threadsReadAt;
@@ -241,6 +247,9 @@ public sealed class SessionMonitor : IDisposable
         _measurementStartedAt = _time.GetTimestamp();
         IsMeasuring = true;
         _recorder?.Measurement(Seconds(), started: true);
+
+        // A gate measurement runs under Balanced, whatever the preset is.
+        ApplyHeatCaps();
         Updated?.Invoke(this, EventArgs.Empty);
     }
 
@@ -344,6 +353,9 @@ public sealed class SessionMonitor : IDisposable
         if (_ticks % MemoryEveryTicks == 0)
         {
             RecordMemory();
+
+            // The screen's refresh rate is known once the game screen shows.
+            ApplyHeatCaps();
             ReadLimit();
         }
 
@@ -398,6 +410,7 @@ public sealed class SessionMonitor : IDisposable
                 Begin(config);
                 break;
             case GameLaunchPhase.Running when IsRunning:
+                ApplyHeatCaps();
                 if (!_programNoted)
                 {
                     NoteProgram();
@@ -432,6 +445,9 @@ public sealed class SessionMonitor : IDisposable
         _limitFailed = false;
         Limit = default;
         _titleCap = config.Graphics.FrameRateCap ?? 0;
+        _config = config;
+        _caps = null;
+        _capsFailed = false;
         Recent = GameFrameRates.None;
         Measurement = null;
         IsMeasuring = false;
@@ -477,6 +493,9 @@ public sealed class SessionMonitor : IDisposable
         // The start of the session holds the UI thread, and the app may not live to the next tick.
         _recorder?.App(0, _presence, awaySeconds: null);
         _recorder?.Flush();
+
+        // Before the session starts. The host keeps the caps of the session before this one.
+        ApplyHeatCaps();
         IsRunning = true;
         TakeThreadBaseline();
         _host.LinesReceived += OnLines;
@@ -596,6 +615,35 @@ public sealed class SessionMonitor : IDisposable
         Measurement = GameFrameRates.Compute(_measured);
         _recorder?.Measurement(Seconds(), started: false);
         _recorder?.Flush();
+        ApplyHeatCaps();
+    }
+
+    // Gives the host the caps of the session's preset, or Balanced's while a measurement runs, when they
+    // are not the ones that it has. An older host has no such call; the log says so once.
+    private void ApplyHeatCaps()
+    {
+        if (_config is not { } config || _capsFailed)
+        {
+            return;
+        }
+
+        var preset = IsMeasuring ? HeatPreset.Balanced : config.HeatPreset;
+        var caps = HeatCurve.CapsFor(preset, config.CustomHeatPoints, _controller.ScreenRefreshRate);
+        if (caps == _caps)
+        {
+            return;
+        }
+
+        try
+        {
+            _frames.SetHeatCaps(caps);
+            _caps = caps;
+        }
+        catch (NativeHostException exception)
+        {
+            _capsFailed = true;
+            _log.Write(LogLevel.Warning, LogSource, $"Setting the heat caps failed with the status {exception.Status}.");
+        }
     }
 
     private void NoteLeft()
@@ -805,7 +853,8 @@ public sealed class SessionMonitor : IDisposable
 
         try
         {
-            Limit = _frames.ReadLimit() with { TitleFramesPerSecond = _titleCap };
+            var limit = _frames.ReadLimit();
+            Limit = limit with { TitleFramesPerSecond = _titleCap, IsHot = IsHotCap(limit.ThermalFramesPerSecond) };
         }
         catch (NativeHostException exception)
         {
@@ -814,6 +863,12 @@ public sealed class SessionMonitor : IDisposable
             _log.Write(LogLevel.Warning, LogSource, $"Reading the frame rate limit failed with the status {exception.Status}.");
         }
     }
+
+    // The state now is serious or critical, or the cap is below that of the fair state: the host holds the
+    // cap of a hotter state for a minute after the phone cools.
+    private bool IsHotCap(int cap) => cap > 0
+        && (_memory.Status?.Thermal is ThermalState.Serious or ThermalState.Critical
+            || _caps is { } caps && (caps.Fair == 0 || cap < caps.Fair));
 
     private void RecordMemory()
     {
@@ -871,7 +926,10 @@ public sealed class SessionMonitor : IDisposable
             config.TouchMode,
             config.ScanCost,
             config.LastDownload,
-            ShaderCacheSize.Of(config.ShaderCacheFolder));
+            ShaderCacheSize.Of(config.ShaderCacheFolder))
+        {
+            HeatPreset = config.HeatPreset,
+        };
     }
 
     // How a session ended, while its record waits for the last lines.

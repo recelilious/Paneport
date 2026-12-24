@@ -270,11 +270,13 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     private void ShowNotice()
     {
-        var limit = _monitor.Limit.IsThermal ? _monitor.Limit.FramesPerSecond : 0;
+        var limit = _monitor.Limit.IsHeatCap ? _monitor.Limit.FramesPerSecond : 0;
         if (limit != _heatLimit)
         {
-            // A limit that is relaxed needs no notice; one that begins or tightens does.
-            _heatNoticeLeft = limit != 0 && (_heatLimit == 0 || limit < _heatLimit) ? HeatNoticeReadings : 0;
+            // A limit that is relaxed needs no notice; one that begins or tightens does, when the phone is
+            // hot. A preset's cap for a cool phone is not news.
+            var lower = limit != 0 && (_heatLimit == 0 || limit < _heatLimit);
+            _heatNoticeLeft = lower && _monitor.Limit.IsHot ? HeatNoticeReadings : 0;
             _heatLimit = limit;
         }
 
@@ -366,9 +368,10 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
         if (_monitor.Limit is { FramesPerSecond: > 0 } limit)
         {
-            lines.Add(string.Create(
-                CultureInfo.InvariantCulture,
-                $"Limit: {limit.FramesPerSecond} fps{(limit.IsThermal ? ", because the phone is hot" : string.Empty)}"));
+            var why = !limit.IsHeatCap ? string.Empty
+                : limit.IsHot ? ", because the phone is hot"
+                : ", by the heat preset";
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"Limit: {limit.FramesPerSecond} fps{why}"));
         }
 
         if (_monitor.Memory is { } memory)

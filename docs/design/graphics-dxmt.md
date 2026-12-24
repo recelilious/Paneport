@@ -128,7 +128,7 @@ The i386 modules link the toolchain's own start-up objects and keep their sectio
 
 ## 8. Open points
 
-- The runtime's behavior on iOS with a game. On 2026-12-20 the phone drew the triangle of `d3d11_triangle.exe` for 12 minutes and that of `smoke.exe --pixel-constants` ([record](../evidence/2026-12-20-l5-one-triangle.md)). No device has drawn a textured or a blended picture for a check yet: `d3d11_draws.exe` is in the test app's list for that.
+- The runtime's behavior on iOS beyond L5's triangle and a first game ([records](../evidence/README.md)), such as other games and feature levels (not yet verified on device). No device has drawn a textured or a blended picture for a check yet: `d3d11_draws.exe` is in the test app's list for that.
 - Wine logs `map_fixed_area out of memory for 0x7b490000-0x7bff0000` in the Direct3D cases, and the program goes on. Which module asks for that range is not examined.
 - `winemetal.so` is about 27 MB, most of it LLVM.
 - Metal takes the memory of a 32-bit program only when one region of the host's address map covers it. A block of the program's heap is one region as long as its pages have one protection. The first run of `x86_d3d11_triangle` drew the right pixels, so it holds for the buffers of that picture. A game's larger buffers have not been seen; the log says `Metal refused` for one that fails.

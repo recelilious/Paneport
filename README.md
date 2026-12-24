@@ -7,7 +7,15 @@ SPDX-License-Identifier: MIT
 
 > Run Windows programs on iPhone 17 Pro and iPhone 18 Pro, and launch the Windows games in your own Steam library through Steam.
 
-**Status:** early development. The Paneport shell runs on Windows with sample data and a fake native host, and CI checks every change. On the iPhone, a test build has run small Windows test programs, one of which draws a rotating Direct3D 11 triangle ([records](docs/evidence/README.md)). No game has run there yet. The [development plan](docs/design/development-plan.md) tracks every stage.
+**Status:** early development, with a first milestone: **on 2026-12-24 Paneport ran its first commercial Windows game on an iPhone.** Gunbrella, a 64-bit Direct3D 11 game without DRM, was imported on an iPhone 17 Pro and played with picture, sound and input. So the whole chain works on the phone: Wine, the translation of x86-64 code, Direct3D on Metal, sound, and the on-screen gamepad or a Bluetooth keyboard.
+
+What is still missing:
+
+- **Heat.** A first measurement of ten minutes gave a median of 59.8 frames per second. The phone got hot after about six minutes. The app then held the game at 30 frames per second, and because this game counts frames, it also ran at half its speed. So this milestone's test has not passed yet.
+- **Steam.** Games from a Steam library do not start yet.
+- **Other games.** One game has been tried.
+
+CI checks every change. The [records](docs/evidence/README.md) hold what was tested on the phone, and the [development plan](docs/design/development-plan.md) tracks every stage.
 
 ## The name
 

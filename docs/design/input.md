@@ -8,7 +8,7 @@ Back to the [design index](README.md).
 
 This document describes stage M6.1 (see the [L6 brief](stages/L6-2d-game.md)): how controllers, keyboards, mice and touches reach a Windows program. Stage M6.6 added the layout field of section 10. Where it and a contract differ, the [contracts](../contracts/README.md) win.
 
-**Nothing here is verified on a device yet** (C-0012 section 1 item 9). The stage has two parts. Part 1 is everything on this repository's side: the host's queue, the capture, the on-screen gamepad and touch-to-mouse. Part 2 is the Wine fork's side, sections 4, 5 and 6. Both are built, and the harness plays a script through the whole path from `pp_input_submit` to a Windows program on a Mac (section 11).
+**On a device, only this is known:** the on-screen gamepad and a Bluetooth keyboard worked in a first game on 2026-12-24 ([L6 record](../evidence/2026-12-24-l6-2d-game.md)). Everything else, a physical controller above all, is not yet verified on device (C-0012 section 1 item 9). The stage has two parts. Part 1 is everything on this repository's side: the host's queue, the capture, the on-screen gamepad and touch-to-mouse. Part 2 is the Wine fork's side, sections 4, 5 and 6. Both are built, and the harness plays a script through the whole path from `pp_input_submit` to a Windows program on a Mac (section 11).
 
 ## 1. The path of an input
 

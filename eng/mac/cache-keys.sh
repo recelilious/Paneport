@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 # SPDX-License-Identifier: MIT
 
-# Prints the cache keys of the runtime and ios jobs (C-0011 section 4) as lines of
+# Prints the cache keys of the builds, runtime and ios jobs (C-0011 section 4) as lines of
 # name=key, which the jobs append to $GITHUB_OUTPUT.
 #
 #   eng/mac/cache-keys.sh
@@ -41,10 +41,10 @@
 # key wine. It needs no more of that key than the Wine fork's commit, which both DXMT keys hold.
 #
 # The key template is the template prefix of eng/mac/make-template-prefix.sh (S4.4.6), which the
-# runtime job makes and the ios job embeds: the Wine fork's commit, the template's version in
-# eng/template-version.txt, and a digest of the keys of Wine, FEX and DXMT, whose modules system32
-# holds, and of the script. Raising the version by hand makes a new template, as does any change
-# of the script or of one of those builds.
+# builds job makes, the runtime job checks and runs its cases from and the ios job embeds: the Wine
+# fork's commit, the template's version in eng/template-version.txt, and a digest of the keys of
+# Wine, FEX and DXMT, whose modules system32 holds, and of the script. Raising the version by hand
+# makes a new template, as does any change of the script or of one of those builds.
 
 set -euo pipefail
 

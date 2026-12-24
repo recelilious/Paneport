@@ -8,7 +8,8 @@ namespace Paneport.DeviceTest;
 
 // The test programs of tests/win32 that the flavor bundles as test-programs/ with their list of
 // SHA-256 hashes (C-0009 section 4). The ios job checks that the list is the one of the files that
-// the runtime job ran, and this check, made once for each launch, that the installed files still
+// the builds job built, and the runtime job fails when the files that it runs differ from those
+// (C-0011 section 4). This check, made once for each launch, is that the installed files still
 // match the list. A program that does not match makes the whole list unusable.
 internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string? Problem)
 {

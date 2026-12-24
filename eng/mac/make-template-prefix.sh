@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 # Makes the template prefix that the app ships (C-0009 section 4, S4.4.6) with the Wine build
-# that the runtime job tested, and checks it (docs/design/runtime-ios.md section 7).
+# that the runtime job tests, and checks it (docs/design/runtime-ios.md section 7).
 #
 #   eng/mac/make-template-prefix.sh [--wine <install>] [--fex <file>] [--dxmt <folder>] \
 #                                      [--out <folder>] [--logs <folder>]

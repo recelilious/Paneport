@@ -125,8 +125,9 @@ cflags=(-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wvla
 # ntdll's import library is linked because shared_data.exe calls three of ntdll's syscall
 # exports through its imports, as programs that skip kernel32 do. gdi32 is linked for window.exe;
 # the linker drops it from the others, which import nothing of it. Without a link time in the
-# header, two builds of one commit with one llvm-mingw give the same bytes, which lets the ios job
-# check that the programs it bundles are those that the runtime job ran (S4.0.3).
+# header, two builds of one commit with one llvm-mingw give the same bytes, which lets the runtime
+# job check that the programs it runs are those of the builds job, which the ios job bundles
+# (S4.0.3).
 ldflags=(-Wl,--strip-debug -Wl,--no-insert-timestamp -lntdll -lgdi32)
 # lld warns on every link that /align without /driver may give an image that does not run. The
 # alignment is intended, for the reason above; any other link warning fails the build.

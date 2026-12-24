@@ -77,6 +77,8 @@ A session holds one wineserver, one address space, one JIT code pool and one cop
 
 **Added with stage L8's text.** `dwrite.so` joined the list ([fonts.md](fonts.md)), read in full at the fork commit `2e167d61`. Its Unix side is one file, `dlls/dwrite/freetype.c`. In the app's build, with FreeType linked statically, it has no row: it keeps nothing at file scope, each font object owns the FreeType library that it was made with, and the static FreeType has no writable symbol. Until the fork's `1abf8fa`, a process that ended without releasing its font objects left them behind, about 28 KB each for Tahoma. Now its record lists them, and the reaper frees them. The two pointers to the loaded library and its functions exist only in upstream's form, which loads FreeType with `dlopen` and which no build here makes.
 
+**Added with GDI's text.** `win32u.so` takes the same static FreeType as `dwrite.so` ([fonts.md](fonts.md)), so its `freetype.c` is built. It adds no variable that belongs to one process: the lists of fonts and the handles are in the process's record, and what `freetype.c` keeps at file scope, the FreeType library, the mapped font files and values written once, stays one for the app, the first two under `font_lock`. The rows of A.3 say so.
+
 **Added with S8.1.4.** S8.1.4 and S8.1.6 brought variables of their own, all Shared, and S8.1.4 took twelve variables out of win32u. What crypt32, secur32 and dwrite keep for one process is in its record, and the reaper frees what the process leaves of it. Appendix A.5 lists all of this.
 
 **Added by the first run on the libraries of a real build.** At first the list came from objects that the workstation compiled with stand-ins for Apple's headers, and it had nothing of LLVM but the namespaces. On 2026-12-23 the check ran in the `ios` job for the first time (run 51401187685, at Wine `d7e302ad` and DXMT `dd079a2c`) and printed what was missing: 29 variables of LLVM's outside of every namespace, the statics of LLVM that the compiler joins, ten bytes of its parser for regular expressions, the records of ten Objective-C protocols, and `have_pipe2` of ntdll, which the iOS build does not have any more. The small window of M8.4 ([display-driver.md](display-driver.md)) then brought ten names to `wineios.so`. All of these are Shared, and appendix A.5 lists them.
@@ -101,7 +103,7 @@ Nothing was saved, cloned or built.
 | Library | Rows | Per process | Needs change | Shared | Not built | The main finding |
 |---|---|---|---|---|---|---|
 | `ntdll.so` | 269 | 66 | 28 | 171 | 4 | The process's identity, wineserver connection, descriptor cache, PE entry points, thread count and TEB allocator are globals; a second start re-runs the session's setup (sections 4 and 5) |
-| `win32u.so` | 233 | 79 | 27 | 109 | 16 | Most of its per-process setup runs once per app behind `pthread_once`, and nothing ends a process (sections 4.6 and 7.5) |
+| `win32u.so` | 233 | 79 | 27 | 116 | 9 | Most of its per-process setup runs once per app behind `pthread_once`, and nothing ends a process (sections 4.6 and 7.5) |
 | `wineios.so` | 30 | 1 | 5 | 24 | 0 | The swapchain views, the windows and the list of threads carry no process, and a dead process's view can keep the layer (section 7.5) |
 | `winecoreaudio.so` | 9 | 2 | 1 | 5 | 1 | Streams are released only by the program (section 7.5) |
 | `ws2_32.so` | 2 | 0 | 0 | 2 | 0 | Nothing per process |
@@ -1453,9 +1455,9 @@ Files in `dlls/win32u/` of the Wine fork. Only `main.c` is the PE side; every ot
 | Symbol | Line | Class | Re-index | Hot | What and why |
 |---|---|---|---|---|---|
 | wine_fonts_key | 49 | Per process | record |  | NT handle, valid only in the process that opened it |
-| wine_fonts_cache_key | 50 | Per process | record |  | Built, never set without freetype |
+| wine_fonts_cache_key | 50 | Per process | record |  | Set by each process that loads fonts |
 | hkcu_key | 51 | Per process | record |  | Process 2 would use process 1's handle value |
-| font_funcs | 97 | Shared | once | yes | NULL when built without freetype; |
+| font_funcs | 97 | Shared | once | yes | NULL only when the backend fails to start; |
 | font_smoothing | 194 | Shared | once | yes | Smoothing mode from registry, written 4750-4752 in init_font_options; |
 | subpixel_orientation | 195 | Shared | once | yes | Subpixel order, written 4740-4743; |
 | antialias_fakes | 196 | Shared | once | yes | Antialias fake bold/italic flag, written 4729; |
@@ -1489,23 +1491,23 @@ Files in `dlls/win32u/` of the Wine fork. Only `main.c` is the PE side; every ot
 | quietfixme | 5813 | Shared | shared |  | Local static int to print a FIXME once |
 | wine_font_mutexW | 6737 | Shared | once |  | Never written; the mutex handle is local (6762) |
 
-**freetype.c (all NOT BUILT: SONAME_LIBFREETYPE undefined, guard 73-3911; the static FreeType of [fonts.md](fonts.md) leaves it undefined too)**
+**freetype.c (built with the static FreeType of [fonts.md](fonts.md); what only `dlopen` or fontconfig needs is not)**
 
 | Symbol | Line | Class | Re-index | Hot | What and why |
 |---|---|---|---|---|---|
-| library | 77 | Not built | once |  | FT_Library, created 1504 |
-| FT_Version | 84 | Not built | once |  | FreeType version triple |
-| FT_SimpleVersion | 85 | Not built | once |  | Packed version number (300) |
-| ft_handle | 88 | Not built | once |  | dlopen handle of libfreetype (1457) |
-| mappings_list | 225 | Not built | shared, lock |  | Cache of mmapped font files (1626, 1638) |
-| default_aa_flags | 227 | Not built | once |  | Default AA flags (1279-1286) |
-| system_lcid | 228 | Not built | once |  | System LCID for face names (3907) |
-| enabled (is_hinting_enabled) | 283 | Not built | once |  | Local static lazy flag |
-| enabled (is_subpixel_rendering_enabled) | 296 | Not built | once |  | Local static lazy flag |
-| fontconfig_enabled | 1144 | Not built | once |  | Fontconfig present flag (1291) |
-| pattern_serif | 1145 | Not built | once |  | Fontconfig pattern |
-| pattern_fixed | 1146 | Not built | once |  | Fontconfig pattern |
-| pattern_sans | 1147 | Not built | once |  | Fontconfig pattern |
+| library | 84 | Shared | shared, lock |  | FT_Library, made once; its faces are opened, used and closed under font_lock |
+| FT_Version | 91 | Shared | once |  | FreeType version triple, written as the backend starts |
+| FT_SimpleVersion | 92 | Shared | once |  | Packed version number, written as the backend starts |
+| ft_handle | 98 | Not built | once |  | dlopen handle of libfreetype, which the static build does not have |
+| mappings_list | 238 | Shared | shared, lock |  | The mapped font files, one mapping for all processes that use a file, under font_lock |
+| default_aa_flags | 240 | Shared | once |  | Default AA flags, written by fontconfig only, so never in the static build |
+| system_lcid | 241 | Shared | once |  | System LCID for face names, written as the backend starts |
+| enabled (is_hinting_enabled) | 299 | Not built | once |  | Local static lazy flag |
+| enabled (is_subpixel_rendering_enabled) | 311 | Shared | once |  | Local static lazy flag |
+| fontconfig_enabled | 1159 | Not built | once |  | Fontconfig present flag (1291) |
+| pattern_serif | 1160 | Not built | once |  | Fontconfig pattern |
+| pattern_fixed | 1161 | Not built | once |  | Fontconfig pattern |
+| pattern_sans | 1162 | Not built | once |  | Fontconfig pattern |
 
 **gdiobj.c**
 

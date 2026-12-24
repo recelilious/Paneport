@@ -30,7 +30,7 @@ To work with the real Steam library, give the head a folder of its own, outside 
 dotnet run --project src/Paneport.Desktop -- --folder D:\PaneportData
 ```
 
-The library then lies in `<folder>\library`, the downloads in `<folder>\downloads` and the cache in `<folder>\cache`; the sign-in still stays in memory for the run. A relative path is made full. A folder inside a git working tree is refused with one line and exit code 2, because no game file may come into the repository. Without `--folder` the head shows the sample titles and has no Steam library. Closing the window stops the library first, so that a download resumes at the next run.
+The library then lies in `<folder>\library`, the downloads in `<folder>\downloads` and the cache in `<folder>\cache`; the sign-in still stays in memory for the run. A relative path is made full. A folder inside a git working tree is refused with one line and exit code 2, because no game file may come into the repository. Without `--folder` the head shows the sample titles and has no Steam library; with it, the Library page holds the account's titles only. Closing the window stops the library first, so that a download resumes at the next run.
 
 - **Depends on:** Paneport.Core, Paneport.Steam and Paneport.UI, and the Avalonia.Desktop package.
 - **Build:** a console executable, so that a run from a terminal shows the app's log there, with Avalonia's warnings and errors, and any unhandled exception.

@@ -477,6 +477,7 @@ typedef struct seen_t {
     bool audio;
     bool input;
     bool device_like;
+    bool keep_prefix;
     bool dead_names_max;
     bool architecture;
     bool taken_addresses;
@@ -505,9 +506,9 @@ bool pp_case_needs_pool(const pp_case_t *test) {
 
 bool pp_case_needs_session(const pp_case_t *test) {
     if (test->has_display || test->program_folder || test->audio != PP_CASE_AUDIO_NONE ||
-        test->input != PP_CASE_INPUT_NONE || test->steam_token || test->has_second_process ||
-        pp_case_never_runs(test) || test->left_behind != 0U || test->stop_at != NULL ||
-        test->dock_host) {
+        test->input != PP_CASE_INPUT_NONE || test->keep_prefix || test->steam_token ||
+        test->has_second_process || pp_case_never_runs(test) || test->left_behind != 0U ||
+        test->stop_at != NULL || test->dock_host) {
         return true;
     }
     return test->has_memory;
@@ -1300,7 +1301,8 @@ static bool read_program_member(reader_t *reader, const char *name, pp_case_t *r
 }
 
 // Reads a member that describes the runs, when name is one: session, environment, runs,
-// timeout_seconds or dead_names_max. Returns whether it was one; a failure shows in reader->failed.
+// keep_prefix, timeout_seconds or dead_names_max. Returns whether it was one; a failure shows in
+// reader->failed.
 static bool read_run_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
     long number = 0;
     if (strcmp(name, "session") == 0) {
@@ -1315,6 +1317,10 @@ static bool read_run_member(reader_t *reader, const char *name, pp_case_t *resul
         if (first_time(reader, &seen->runs)) {
             read_bounded(reader, 1, PP_CASE_MAX_RUNS, &number, "\"runs\" must be from 1 to 100");
             result->runs = (unsigned)number;
+        }
+    } else if (strcmp(name, "keep_prefix") == 0) {
+        if (first_time(reader, &seen->keep_prefix)) {
+            (void)read_boolean(reader, &result->keep_prefix);
         }
     } else if (strcmp(name, "timeout_seconds") == 0) {
         if (first_time(reader, &seen->timeout)) {
@@ -1423,16 +1429,17 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         !read_pool_member(reader, name, result, seen) &&
         !read_place_member(reader, name, result, seen) &&
         !read_display_member(reader, name, result, seen)) {
-        fail_at(reader,
-                "unknown member; a case has program, arguments, companions, "
-                "companions_architecture, launch_as, "
-                "launch_refused, left_behind, stop_at, dock_host, second_process, error_contains, "
-                "environment, runs, timeout_seconds, exit_code, expected, session, pool_mib, "
-                "pool_check, pool_image_regions, display, resize, image, drawable, shader_cache, "
-                "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
-                "case_sensitive_volume, memory, memory_tier, audio, input, device_like, "
-                "steam_token, architecture, taken_addresses, children, blocked_programs, "
-                "helper_programs, modes and dead_names_max");
+        fail_at(
+            reader,
+            "unknown member; a case has program, arguments, companions, "
+            "companions_architecture, launch_as, "
+            "launch_refused, left_behind, stop_at, dock_host, second_process, error_contains, "
+            "environment, runs, timeout_seconds, exit_code, expected, session, pool_mib, "
+            "pool_check, pool_image_regions, display, resize, image, drawable, shader_cache, "
+            "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
+            "case_sensitive_volume, memory, memory_tier, audio, input, device_like, "
+            "keep_prefix, steam_token, architecture, taken_addresses, children, blocked_programs, "
+            "helper_programs, modes and dead_names_max");
     }
     free(name);
 }
@@ -1639,7 +1646,7 @@ static bool has_program_member(const seen_t *seen) {
     if (seen->program || seen->arguments || seen->companions || seen->companions_architecture ||
         seen->second_process || seen->error_contains || seen->exit_code || seen->expected ||
         seen->program_folder || seen->working_folder || seen->case_sensitive_volume ||
-        seen->audio || seen->input || seen->device_like || seen->steam_token ||
+        seen->audio || seen->input || seen->device_like || seen->keep_prefix || seen->steam_token ||
         seen->architecture || seen->taken_addresses || seen->children || seen->blocked_programs ||
         seen->helper_programs || seen->launch_as || seen->launch_refused || seen->left_behind ||
         seen->stop_at || seen->dock_host) {
@@ -1670,7 +1677,8 @@ static void check_session(reader_t *reader, const seen_t *seen) {
                 "pool_check, pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "ends_itself, present_count, frame_rate_cap, program_folder, working_folder, "
                 "case_sensitive_volume, memory, memory_tier, audio, input, device_like, "
-                "steam_token, architecture, taken_addresses, children, blocked_programs or "
+                "keep_prefix, steam_token, architecture, taken_addresses, children, "
+                "blocked_programs or "
                 "helper_programs");
     } else if (!seen->timeout) {
         fail_at(reader, "a session case needs timeout_seconds");
@@ -1752,6 +1760,17 @@ static bool check_end(reader_t *reader, const pp_case_t *result, const seen_t *s
     return true;
 }
 
+// Checks that a case which keeps its prefix has a later run to keep it for. Returns whether it is
+// fine.
+static bool check_keep_prefix(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (result->keep_prefix && (result->runs < 2U || seen->device_like)) {
+        fail_at(reader, "\"keep_prefix\" needs \"runs\" of 2 or more, and no \"device_like\", "
+                        "which keeps the prefix by itself");
+        return false;
+    }
+    return true;
+}
+
 // Checks the members that need another one, or do not go with another one. Returns whether
 // they are fine.
 static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
@@ -1802,7 +1821,7 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
         fail_at(reader, "\"frame_rate_cap\" needs \"display\"");
         return false;
     }
-    return true;
+    return check_keep_prefix(reader, result, seen);
 }
 
 // Checks "modes" against what rules a mode out: multi mode has no session API, and the other modes
@@ -1813,7 +1832,7 @@ static bool check_modes(reader_t *reader, const pp_case_t *result) {
         fail_at(
             reader,
             "\"modes\" names \"multi\", which skips a session case and a case with a "
-            "display, a memory stub, program_folder, audio, input, steam_token, a "
+            "display, a memory stub, program_folder, audio, input, keep_prefix, steam_token, a "
             "second process, taken_addresses, launch_refused, left_behind, stop_at or dock_host");
         return false;
     }

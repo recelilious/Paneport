@@ -196,6 +196,12 @@
 //                      a fresh copy of the template. With "captured" the child's standard error
 //                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
 //                      the child's own lines go to a copy of the pipe that it made before
+//   "keep_prefix"      optional, for a program, with "runs" of 2 or more: true makes the runs after
+//                      the first start in the prefix that the run before left, as the launches of
+//                      a game do, where the other cases start each run from a fresh copy of the
+//                      template. The program's file is copied into it again before each run. It
+//                      runs in single and pool mode. "device_like" does the same by itself, so the
+//                      two do not go together
 //   "architecture"     optional, for a program: "x86" runs the program of the i686 build, from the
 //                      folder of --programs-x86, in a session of that architecture; "x86_64", as
 //                      without the member, that of the x86-64 build
@@ -608,6 +614,8 @@ typedef struct pp_case_t {
     unsigned dead_names_max;
     // Whether the program starts the way the app starts it on a device.
     pp_case_device_t device_like;
+    // Whether the runs after the first reuse the prefix of the run before.
+    bool keep_prefix;
     // Which build of the program runs.
     pp_case_architecture_t architecture;
     // Which build the companions come from ("companions_architecture"), the program's without the
@@ -627,7 +635,8 @@ bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
 // memory stub, program_folder, audio, input, steam_token, a second process, taken addresses, a
-// refused launch, left_behind, stop_at or dock_host.
+// refused launch, left_behind, stop_at or dock_host, or it keeps its prefix, whose runs multi mode
+// does not tell apart.
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Whether a case's program never runs, so that it has no output and uses nothing: its addresses are

@@ -32,6 +32,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("compile.exe", ["--copies", "8"], "The same for a program eight times as large, 18 MB of code, which fills FEX's code buffer.", false),
         ("compile.exe", ["--copies", "2", "--threads", "80"], "The same with 80 threads that start on the way and then wait, and how many addresses a thread takes.", false),
         ("aligned.exe", [], "Memory at aligned addresses beside small gaps, which must never lie over other memory.", false),
+        ("block_cache.exe", [], "Code that changes under the same name: a copy of the program with a patched file, and code written over older code.", false),
         ("thread_waits.exe", [], "Threads that wait in ten ways while the program stops them and reads their registers, as Unity does.", false),
         ("sections.exe", [], "Sections of 4 KiB, as the programs of players have them: data beside constants, shared data off a host page, code beside data.", false),
         ("sections_large.exe", [], "The same with 24 MiB of code.", false),

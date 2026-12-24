@@ -11,10 +11,10 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L7 | Steam library and downloads | Large | Planned | | |
-| S7.0.1 | Desktop download check | Small | Planned | | |
+| S7.0.1 | Desktop download check | Small | Done | `fix/steam-own-licenses` | 2026-12-24 |
 | S7.0.2 | Save backup notice and export | Small | Done | `feat/s7-0-2-save-export` | 2026-12-17 |
 | S7.0.3 | Compatibility entries for the test titles | Small | Planned | | |
-| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236), `test/suspended-threads` | 2026-12-24 |
+| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236), `test/suspended-threads`, `fix/exit-locks` | 2026-12-24 |
 | M7.1 | Sign-in, library and downloads | Medium | Done | `feat/m7-1-library-and-downloads`, `feat/m7-1-pages` | 2026-12-17 |
 | S7.1.1 | Library sync | Small | Done | | |
 | S7.1.2 | Download queue, free-space check and resume state | Small | Done | | |
@@ -226,6 +226,71 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
   - **Threads that are ended at their start.** A scratch program ended 200 new threads in each run and allocated memory after each. With `5dc8715` all 12 runs of the x86-64 build came through, where the older module hung. One of 12 i686 runs stopped at the lock of the process heap in ntdll, which `TerminateThread` leaves behind when it meets it. So no case does this.
   - **Not checked.** The Linux build has no single-process mode, and only there does the server mark a thread in a system call, which then stops at the end of the call (M8.1). That way was read against the repair, not run.
   - **Left.** The four cases on a Mac, and all of it on the iPhone (not yet verified on device).
+- **2026-12-24 (UTC), branch `fix/exit-locks`, based on `fix/approved-fork-repairs`: programs that end while their threads are busy (S7.0.4).**
+  - **The fault.** `ExitProcess` ends the other threads wherever they are. One that ended in FEX kept its lock, and the last thread then waited for good when the DLLs' last steps freed memory or ran new code. It is older than the repairs of suspended threads.
+  - **The repair.** The FEX fork's `fa02839` takes three locks before the others end and gives them back after. [pseudo-processes.md](../pseudo-processes.md) section 10 describes it, and the pin moves in the last commit of the branch.
+  - **Checked** on the ARM64 Linux build under qemu with Wine `5ca0f29`. A scratch program counted the children that had not ended after 11 s:
+
+    | The child's threads | FEX `5dc8715`, x86-64 | i686 | FEX `fa02839`, x86-64 | i686 |
+    |---|---|---|---|---|
+    | Start threads | 4 of 100 | 29 of 80 | 0 of 240 | 0 of 180 |
+    | Also run new code and change memory | 33 of 40 | 23 of 24 | 0 of 240 | 0 of 180 |
+    | The same, pages of 16 KiB | not run | not run | 0 of 150 | 0 of 120 |
+    | The same, suspended right before the end | not run | not run | 0 of 60 | 0 of 60 |
+
+  - **The cases.** `exit_busy` and `x86_exit_busy` came through 11 and 8 runs with `fa02839`, 3 and 2 of them with pages of 16 KiB, and hung in 2 of 2 runs each with `5dc8715`. Both pass on Windows.
+  - **Not explained.** With a version of the repair without the third lock, one x86-64 child of 480 hung and waited for no lock that the trace knew. It did not come again.
+  - **After the review.** A thread could suspend the last one while that one took the locks or ended the others. The process then never ended, because nobody was left to resume it. In the FEX fork's `5fa84df` the last thread resumes itself once the others are gone. The cases `exit_suspended` and `x86_exit_suspended` came through 6 runs each with it, 2 of them with pages of 16 KiB, and hung in 2 of 2 runs each with `fa02839` and with `5dc8715`. The table's four rows with `5fa84df`: 0 of 690 ends hung for x86-64 and 0 of 540 for i686. Windows 11 hangs in these two cases itself, in 6 of 6 runs.
+  - **On a Mac**, runs [51550585242](https://github.com/recelilious/Paneport/actions/runs/51550585242) and [51557868349](https://github.com/recelilious/Paneport/actions/runs/51557868349), which ran the cases many times (hung of all runs):
+
+    | Case | FEX `5dc8715`, single | `fa02839`, single and pool | `5fa84df`, single and pool |
+    |---|---|---|---|
+    | `exit_busy` | 3 of 3 | 0 of 40 | 0 of 20 |
+    | `x86_exit_busy` | 3 of 3 | 0 of 40 | 0 of 20 |
+    | `self_exit_stragglers`, single mode only | 3 of 60 | 0 of 100 | 0 of 60 |
+    | `exit_suspended`, `x86_exit_suspended` | not run | not run | 0 of 80 |
+    | `remote_suspend`, `x86_remote_suspend` | not run | not run | 0 of 8 |
+
+    With FEX `86ce89b`, from before the repairs of suspended threads, `remote_suspend` failed in 2 of 2 runs and `x86_remote_suspend` in 1 of 2. So the notes between processes arrive on macOS too.
+  - **A lost wake-up in 32-bit programs.** On the Mac too, a few ends of the 32-bit child had taken 5 s. Each thread has one alert that ends its wait, and two waits use it: that of the 32-bit `ntdll` and that of FEX's own locks. FEX could take the alert that was meant for the program ([wow64.md](../wow64.md) section 4). On the Linux build that happened at about one in 2700 starts of a thread while others started and ran new code, also with `86ce89b`. An SRW lock and a condition variable have no limit, so there the thread would stand for good.
+  - **Two more repairs in the FEX fork**, which the review and the lost wake-up led to. The pin moves to `d7212ab` in the last commit of the branch.
+    - `282197f`: a thread that ends frees its state under `ThreadCreationMutex`, with a mark or a doorbell of its own for that time, so neither the end of the process nor a suspension stops it with a lock. The WoW64 module also reads the notes of other processes before it looks for a suspension.
+    - `d7212ab`: a thread of a 32-bit program that waited for FEX alerts itself before its next system call.
+  - **Their cases on the Linux build** (failed of all runs):
+
+    | Case | FEX `5fa84df` | `d7212ab` | `d7212ab`, pages of 16 KiB |
+    |---|---|---|---|
+    | `thread_ends` | 3 of 3 | 0 of 3 | 0 of 1 |
+    | `x86_thread_ends` | 4 of 4 | 0 of 3 | 0 of 1 |
+    | `x86_lock_wake`, all three kinds of lock | 2 of 2 | 0 of 7 | 0 of 2 |
+    | `x86_lock_wake`, one kind alone | 9 of 9, 3 for each kind | not run | not run |
+    | `exit_ending`, `x86_exit_ending` | 0 of 6 | 0 of 12 | 0 of 4 |
+
+    `exit_ending` does not show the fault that `282197f` repairs: the thread must end within a few steps, and 400 s of such ends in a row, for each architecture, did not meet it. With `5dc8715`, from before `fa02839`, the cases failed in 8 of 8 runs. The cases for busy, suspended and churning threads, faults, x87 and windows pass as before. All new cases pass on Windows 11 for both architectures.
+  - **On a Mac**, run [51574921985](https://github.com/recelilious/Paneport/actions/runs/51574921985) (failed of all runs):
+
+    | Case | FEX `5fa84df`, single | `d7212ab`, single and pool |
+    |---|---|---|
+    | `thread_ends` | 4 of 4 | 0 of 12 |
+    | `x86_thread_ends` | 4 of 4 | 0 of 12 |
+    | `x86_lock_wake` | 6 of 6 | 0 of 16 |
+    | `exit_ending`, `x86_exit_ending` | 0 of 12 | 0 of 40 |
+    | `exit_busy`, `exit_suspended`, `suspend_alloc`, `remote_suspend` and their `x86_` twins | not run | 0 of 80 |
+    | `self_exit_stragglers`, single mode only | not run | 0 of 20 |
+
+    No wait for a critical section ran into its 5 s with `d7212ab`.
+  - **Left.** All of it on the iPhone (not yet verified on device).
+- **2026-12-24 (UTC), branch `fix/steam-own-licenses`, based on `main` at `462b2e8b`: S7.0.1, the desktop check, run by recelilious on Windows.**
+  - **The defect it found.** On `main`, Library listed only a handful of the account's games. The log of a changed build gave the cause: nearly every license carried SteamKit2's flag `RegionRestrictionExpired`, which the adapter had taken for an ended license since its first version. The flag says that a restriction to a region has ended. It no longer rules a license out, and the log now says as numbers why licenses do not count and why owned apps are left out ([library-and-downloads.md](../library-and-downloads.md) section 3). recelilious then confirmed that the list is complete.
+  - **Results.**
+    1. After the sign-in the page showed the whole library.
+    2. An install of a title with two depots, 3,474 MB, was running when the window was closed after two minutes, at 1,730 MB. The journal held 1,607 chunks. There was no app manifest and nothing in `steamapps/common`.
+    3. After the next start the app asked for the sign-in. The download then went on by itself, from chunk 1,607 and not from zero, and ended after two minutes and twenty seconds. The finished files and the app manifest appeared together.
+    4. The title's page read "Installed". A small program outside the app read the two depot manifests and checked the files: all 70 files and 32 folders were there with the right sizes, the SHA-1 of each of the 3,378 chunks was right, and there was no other file. A search of the cache, the app manifest, the download's state and the log found no token and no account name field.
+    5. Remove left "Not installed", and Sign out of Steam left "Signed out". Only empty folders were left then: no game file, no manifest and no cached list.
+  - **Verdict.** The pass rule of S7.0.1 is met, and the stage is Done with the merge. Step 1 of the acceptance steps asks for the gate's commit; if the Steam code or the desktop head changes until then, recelilious says whether the check runs again.
+  - **Also repaired.** Each logon read the whole library twice, because the license list that comes with a logon counted as a change ([steam-service.md](../steam-service.md) section 4). This repair came after the run. With `--folder` the desktop head no longer shows the sample title among the account's own.
+  - **Not covered.** An update, a pause, the Steam Guard code path, a title with shared depots, and too little space. Which sign-in path was used is not recorded. Four apps gave no information that could be read; why is not known, and the page counts them. Nothing here is verified on the device.
 
 ## M7.1 Sign-in, library and downloads
 

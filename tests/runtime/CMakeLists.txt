@@ -97,7 +97,7 @@ if(PANEPORT_TESTS)
         frame_rate_cap frame_rate_cap_follows_dxmt_config memory_members memory_members_refused
         case_sensitive_volume audio_member input_member image_regions_member device_like
         architecture_member taken_member
-        steam_token_member
+        keep_prefix_member steam_token_member
         error_contains_member modes_member modes_refused
         dead_names_member dead_names_refused
         children_member children_refused blocked_programs_member helper_programs_member

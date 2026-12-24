@@ -1,0 +1,1 @@
+{"program": "block_cache.exe", "architecture": "x86", "arguments": ["C:\\paneport-block-cache", "C:\\paneport-compiled"], "environment": {"FEX_DISKCACHE": "1", "FEX_DISKCACHEPATH": "C:/paneport-block-cache/", "FEX_DUMPIR": "C:/paneport-compiled"}, "modes": ["pool"], "runs": 9, "keep_prefix": true, "timeout_seconds": 300, "exit_code": 0, "expected": "x86_block_cache.txt"}

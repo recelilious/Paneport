@@ -374,6 +374,13 @@ static void report_streams(const pp_case_t *test, const pp_child_result_t *run, 
         (void)snprintf(reason, sizeof reason, "Wine reported: %s", line);
         add_reason(reasons, reason);
     }
+    // A case with FEX_DISKCACHEVALIDATION compiles every block that FEX's cache has, and FEX says
+    // this about one that differs.
+    if (pp_errors_contain(run->errors == NULL ? "" : run->errors, run->errors_length,
+                          "DiskCache: validate ")) {
+        add_reason(reasons, "FEX's cache of blocks holds code that differs from a new translation, "
+                            "as the error output says after \"DiskCache: validate\"");
+    }
     for (size_t index = 0; index < test->error_contains_count; index++) {
         if (!pp_errors_contain(run->errors == NULL ? "" : run->errors, run->errors_length,
                                test->error_contains[index])) {
@@ -664,7 +671,7 @@ static bool is_pool_mode(const options_t *options) { return strcmp(options->mode
 // A case that "modes" does not place in this mode, a session case in multi mode, which has no
 // session API, or a case of pool mode in another mode: its line says so, and so does its log.
 static int skip(const options_t *options, const char *name, const pp_case_t *test) {
-    char summary[256];
+    char summary[320];
     if (!pp_case_runs_in_mode(test, options->mode)) {
         (void)snprintf(summary, sizeof summary, "SKIP %s: the case runs in %s mode only\n", name,
                        pp_case_modes_text(test->modes));
@@ -678,7 +685,7 @@ static int skip(const options_t *options, const char *name, const pp_case_t *tes
         (void)snprintf(
             summary, sizeof summary,
             "SKIP %s: it has a display, a memory stub, program_folder, audio, input, "
-            "steam_token, a second process, taken addresses, a refused launch, "
+            "keep_prefix, steam_token, a second process, taken addresses, a refused launch, "
             "left_behind, stop_at or dock_host, which needs a session of single or pool mode\n",
             name);
     } else {
@@ -815,20 +822,23 @@ static bool set_program_folder_writable(const pp_case_t *test, const char *folde
     return true;
 }
 
-// One run of single mode: a fresh copy of the template prefix with the program in it (a device-like
-// case's runs after the first reuse the prefix that the run before left, and stage the program
-// again), and a harness child that runs it. Returns false, with a message in error, when the run
-// could not start.
+// One run of single mode: a fresh copy of the template prefix with the program in it, and a harness
+// child that runs it. The runs after the first of a device-like case and of one with keep_prefix
+// reuse the prefix that the run before left, and stage the program again. Returns false, with a
+// message in error, when the run could not start.
 static bool run_single_once(const options_t *options, const single_t *single, const pp_case_t *test,
                             char *const environment[], unsigned number, single_run_t *run,
                             char *error) {
     const bool device = test->device_like != PP_CASE_DEVICE_OFF;
-    // The app keeps one prefix for all the launches of a game: a device-like case's later runs find
-    // what the run before left in it.
-    if (!(device && number > 1U) &&
-        (!pp_prefix_remove(options->prefix, error, PP_HARNESS_ERROR_SIZE) ||
-         !pp_prefix_copy(options->template_folder, options->prefix, error,
-                         PP_HARNESS_ERROR_SIZE))) {
+    // The app keeps one prefix for all the launches of a game: the later runs of a device-like case
+    // and of one with keep_prefix find what the run before left in it.
+    bool reused = false;
+    if (device || test->keep_prefix) {
+        reused = number > 1U;
+    }
+    if (!reused && (!pp_prefix_remove(options->prefix, error, PP_HARNESS_ERROR_SIZE) ||
+                    !pp_prefix_copy(options->template_folder, options->prefix, error,
+                                    PP_HARNESS_ERROR_SIZE))) {
         return false;
     }
     char folder[PATH_MAX];

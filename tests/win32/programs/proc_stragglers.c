@@ -222,6 +222,7 @@ static const struct pp_thread k_everywhere[] = {
     {.place = PP_PLACE_MESSAGE, .stay = pp_stay_wait},
     {.place = PP_PLACE_HANDLES},
     {.place = PP_PLACE_WINDOWS},
+    {.place = PP_PLACE_THREADS},
     {.place = PP_PLACE_PROCEDURE, .stay = pp_stay_compute},
     {.place = PP_PLACE_PROCEDURE, .stay = pp_stay_wait},
     {.place = PP_PLACE_HOOK, .stay = pp_stay_call},

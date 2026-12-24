@@ -400,8 +400,7 @@ typedef enum pp_case_input_t {
     PP_CASE_INPUT_ONE_PAD,
     PP_CASE_INPUT_JOYSTICKS,
     // "drain": the script of input_script.h for proc_input.exe, keys for the program and mouse
-    // moves
-    // for its children.
+    // moves for its children.
     PP_CASE_INPUT_DRAIN,
     // "text": the text script of input_script.h, one character after another, into input.exe.
     PP_CASE_INPUT_TEXT,

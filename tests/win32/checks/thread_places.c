@@ -201,6 +201,23 @@ static void use_windows(struct pp_thread *thread) {
     note_progress(thread, PP_THREAD_THERE);
 }
 
+static DWORD WINAPI end_at_once(LPVOID parameter) {
+    (void)parameter;
+    return 0U;
+}
+
+// An end of the process finds the other thread on its way in, too, with pipes to the server that
+// only it knows of.
+static void start_threads(struct pp_thread *thread) {
+    HANDLE other = CreateThread(NULL, 0U, end_at_once, NULL, 0U, NULL);
+    if (other != NULL) {
+        (void)WaitForSingleObject(other, INFINITE);
+        (void)CloseHandle(other);
+    }
+    thread->counts++;
+    note_progress(thread, PP_THREAD_THERE);
+}
+
 // ---- callbacks from the Unix side ----
 
 // Calls back under the harness's lock.
@@ -291,21 +308,14 @@ typedef void (*go_t)(struct pp_thread *thread);
 // Takes a thread to its place once. The places whose thread comes back from there by itself, though
 // it should stay, are visited again.
 static const go_t k_ways[PP_PLACE_COUNT] = {
-    [PP_PLACE_GUEST] = go_nowhere,
-    [PP_PLACE_HEAP] = use_heap,
-    [PP_PLACE_EXCEPTION] = raise_exception,
-    [PP_PLACE_WAIT] = wait_for_object,
-    [PP_PLACE_SLEEP] = sleep_long,
-    [PP_PLACE_SECTION] = wait_for_section,
-    [PP_PLACE_MESSAGE] = wait_for_message,
-    [PP_PLACE_HANDLES] = use_handles,
-    [PP_PLACE_WINDOWS] = use_windows,
-    [PP_PLACE_PROCEDURE] = enter_procedure,
-    [PP_PLACE_HOOK] = enter_hook,
-    [PP_PLACE_LOCK] = call_back_locked,
-    [PP_PLACE_NESTED] = enter_procedure,
-    [PP_PLACE_QUEUE] = wait_for_lock,
-    [PP_PLACE_WORK] = work,
+    [PP_PLACE_GUEST] = go_nowhere,          [PP_PLACE_HEAP] = use_heap,
+    [PP_PLACE_EXCEPTION] = raise_exception, [PP_PLACE_WAIT] = wait_for_object,
+    [PP_PLACE_SLEEP] = sleep_long,          [PP_PLACE_SECTION] = wait_for_section,
+    [PP_PLACE_MESSAGE] = wait_for_message,  [PP_PLACE_HANDLES] = use_handles,
+    [PP_PLACE_WINDOWS] = use_windows,       [PP_PLACE_THREADS] = start_threads,
+    [PP_PLACE_PROCEDURE] = enter_procedure, [PP_PLACE_HOOK] = enter_hook,
+    [PP_PLACE_LOCK] = call_back_locked,     [PP_PLACE_NESTED] = enter_procedure,
+    [PP_PLACE_QUEUE] = wait_for_lock,       [PP_PLACE_WORK] = work,
 };
 
 static DWORD WINAPI run_thread(LPVOID parameter) {

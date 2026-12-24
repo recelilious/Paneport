@@ -69,6 +69,7 @@ ntdll.so         NtQuerySystemInformation.i                        1  shared    
 ntdll.so         NtQuerySystemTime.clock_id                        1  shared       A.2 sync.c
 ntdll.so         __wine_dbch_*                                     *  shared       the debug channels, which hold the session's WINEDEBUG
 ntdll.so         __wine_syscall_dispatcher_kernel_stack_ptr        1  shared       signal_arm64.c: an address in its code, never written
+ntdll.so         __wine_syscall_dispatcher_return_ptr              1  shared       signal_arm64.c: an address in its code, never written
 ntdll.so         __wine_syscall_dispatcher_tested_ptr              1  shared       signal_arm64.c: an address in its code, never written
 ntdll.so         __wine_syscall_dispatcher_user_stack              1  shared       signal_arm64.c: an address in its code, never written
 ntdll.so         __wine_unix_call_dispatcher_kernel_stack_ptr      1  shared       signal_arm64.c: an address in its code, never written

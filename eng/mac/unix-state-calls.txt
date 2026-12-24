@@ -25,7 +25,7 @@ _exit                     ntdll.so         spawn_process, fork_and_exec, __wine_
 _exit                     winemetal.so     LLVM, Execute: in a forked child; PreventCoreFiles: nothing calls it
 _exit                     wineserver.so    open_master_socket: the program only
 abort                     ntdll.so         paneport_fatal: a fatal error ends the app by design; paneport_interrupt_entry, append_output: a broken state
-abort                     winemetal.so     LLVM, report_fatal_error, llvm_unreachable: a shader can lead there, and its call then fails like one that crashes (sections 6 and 10.1)
+abort                     winemetal.so     LLVM, report_fatal_error, llvm_unreachable: a shader can lead there; it takes the signals of all other threads (section 10.1)
 abort                     wineserver.so    paneport_fatal_error: a fatal error ends the app by design; do_sigsegv: the program only
 alarm                     winemetal.so     LLVM, Wait: nothing starts a program; Watchdog: only its crash handlers, which nothing installs
 alarm                     wineserver.so    start_watchdog, stop_watchdog: only ptrace.c calls them, which this build leaves out

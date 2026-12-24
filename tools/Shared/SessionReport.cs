@@ -49,10 +49,10 @@ internal sealed class SessionReport
     private static readonly string[] s_deviceWords = ["D3D11", "D3D10", "D3D_FEATURE_LEVEL", "DXGI"];
     private static readonly string[] s_thermalOrder = ["nominal", "fair", "serious", "critical"];
 
-    private const int ShownProblems = 10;
     private const int ShownDeviceLines = 20;
 
     private readonly Dictionary<string, JsonNode?> _header;
+    private readonly SessionTimeline _timeline = new();
     private readonly List<double> _all = [];
     private readonly List<double> _measured = [];
     private bool _measuring;
@@ -72,7 +72,7 @@ internal sealed class SessionReport
 
     public List<DeviceLine> DeviceLines { get; } = [];
 
-    public List<string> Errors { get; } = [];
+    public SessionTimeline Timeline => _timeline;
 
     public int ErrorCount { get; private set; }
 
@@ -147,21 +147,26 @@ internal sealed class SessionReport
             if (Number(entry, "s") is { } seconds)
             {
                 report.Seconds = Math.Max(report.Seconds, seconds);
+                report._timeline.Time(seconds);
             }
 
             switch (type)
             {
                 case "frames" when entry["ms"] is JsonArray times:
-                    foreach (var time in times)
+                    report._timeline.Frames(Number(entry, "s"));
+                    foreach (var node in times)
                     {
-                        var frame = time!.GetValue<double>() / 1000;
-                        if (frame > 0)
+                        if (SessionTimeline.Milliseconds(node) is { } time && time > 0)
                         {
+                            var frame = time / 1000;
                             report._all.Add(frame);
-                            if (report._measuring && !report._away)
+                            var measured = report._measuring && !report._away;
+                            if (measured)
                             {
                                 report._measured.Add(frame);
                             }
+
+                            report._timeline.Frame(time, measured);
                         }
                     }
 
@@ -174,6 +179,7 @@ internal sealed class SessionReport
                         report._measurementStarted = Number(entry, "s") ?? 0;
                         report.MeasurementSeconds = 0;
                         report.MeasurementInterruptions = 0;
+                        report._timeline.StartMeasurement();
                     }
                     else
                     {
@@ -183,9 +189,15 @@ internal sealed class SessionReport
                     break;
                 case "app":
                     report.AddPresence(entry);
+                    report._timeline.App(Number(entry, "s"), Text(entry, "state"));
                     break;
                 case "memory":
                     report.AddMemory(entry);
+                    if (Number(entry, "s") is { } read)
+                    {
+                        report._timeline.Memory(read, Text(entry, "thermal"), Text(entry, "pressure"));
+                    }
+
                     break;
                 case "log":
                     report.AddLog(entry);
@@ -292,14 +304,22 @@ internal sealed class SessionReport
         });
     }
 
+    // The body of the section "Long frames".
+    public string LongFrames() => _timeline.LongFrames(MeasurementSeconds is not null);
+
+    // The body of the section "Captured lines".
+    public string CapturedLines() => _timeline.CapturedLines();
+
     public string LogSummary()
     {
         var summary = new StringBuilder();
-        summary.Append(Invariant($"Log lines: {LogLines}; errors: {ErrorCount}; warnings: {WarningCount}\n"));
+        summary.Append(Invariant(
+            $"Log lines: {LogLines}; errors: {ErrorCount}; warnings: {WarningCount}; captured errors: {_timeline.CapturedErrors}\n"));
         summary.Append(Invariant($"End: {EndReason ?? "the record ends without one"}"));
         if (ExitCode is { } code)
         {
-            summary.Append(Invariant($" (exit code {code})"));
+            // Windows codes such as 0xC0000005 are read in hexadecimal.
+            summary.Append(Invariant($" (exit code {code}, 0x{unchecked((uint)code):X8})"));
         }
 
         summary.Append('\n');
@@ -319,15 +339,9 @@ internal sealed class SessionReport
             summary.Append(Invariant($"  and {DeviceLines.Count - ShownDeviceLines} more\n"));
         }
 
-        if (Errors.Count > 0)
-        {
-            summary.Append("First errors:\n");
-            foreach (var line in Errors)
-            {
-                summary.Append(Invariant($"  {line}\n"));
-            }
-        }
-
+        _timeline.AppendFirstErrors(summary);
+        _timeline.AppendCodePool(summary);
+        _timeline.AppendLastLines(summary);
         return summary.ToString();
     }
 
@@ -445,15 +459,14 @@ internal sealed class SessionReport
         if (level == "error")
         {
             ErrorCount++;
-            if (Errors.Count < ShownProblems)
-            {
-                Errors.Add(text);
-            }
         }
         else if (level == "warning")
         {
             WarningCount++;
         }
+
+        _timeline.Log(
+            Number(entry, "s"), from ?? "unknown", level, text, Flag(entry, "continuation") == true);
 
         // The translation layer writes to the standard error of the process that runs the game: the
         // app's descriptor 2 on a phone, and the program's own output in a Wine with processes.

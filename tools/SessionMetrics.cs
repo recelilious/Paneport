@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: MIT
 
 // Prints what an evidence record and a test report take from a session export
-// (docs/design/session-flow.md section 9): the metrics table of the record, a `reports` entry for
-// the title file (C-0008 section 4) and a summary of the session's log.
+// (docs/design/session-flow.md section 9): the metrics table of the record, where the long frames
+// were, what the runtime printed to descriptor 2, a `reports` entry for the title file (C-0008
+// section 4) and a summary of the session's log.
 //
 //   dotnet run tools/SessionMetrics.cs -- <export.jsonl> [--rating <rating>] [--evidence <path>]
 //
@@ -12,6 +13,7 @@
 // but no redaction is certain. Exit codes: 0 printed, 1 the file could not be read, 2 usage.
 
 #:include Shared/SessionReport.cs
+#:include Shared/SessionTimeline.cs
 #:property PublishAot=false
 
 string? path = null;
@@ -64,6 +66,10 @@ catch (InvalidDataException exception)
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 Console.WriteLine("## Metrics\n");
 Console.Write(report.MetricsTable());
+Console.WriteLine("\n## Long frames\n");
+Console.Write(report.LongFrames());
+Console.WriteLine("\n## Captured lines\n");
+Console.Write(report.CapturedLines());
 Console.WriteLine("\n## Report entry\n");
 Console.WriteLine(report.ReportEntry(rating, evidence));
 Console.WriteLine("\n## Log summary\n");

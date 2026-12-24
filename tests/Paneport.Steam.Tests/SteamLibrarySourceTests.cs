@@ -385,8 +385,9 @@ public sealed class SteamLibrarySourceTests : IDisposable
 
         _kit.SendLicenses(SteamTestKit.Own(Package));
         _kit.SendLicenses(SteamTestKit.Own(Package), SteamTestKit.Own(Package + 1));
+        _kit.SendLicenses(SteamTestKit.Own(Package));
 
-        await SteamTestKit.Until(() => Volatile.Read(ref changes) == 2, "both lists");
+        await SteamTestKit.Until(() => Volatile.Read(ref changes) == 2, "the two changes after the logon's own list");
     }
 
     [Fact]

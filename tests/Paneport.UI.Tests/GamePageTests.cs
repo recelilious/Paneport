@@ -171,6 +171,7 @@ public sealed class GamePageTests
         var prompt = Find<Control>(harness.View, "Relaunch");
         Assert.True(prompt.IsVisible);
         Assert.Equal("The Windows session ended.", Find<TextBlock>(prompt, "RelaunchMessage").Text);
+        Assert.False(Find<TextBlock>(prompt, "RelaunchNotice").IsVisible);
         Assert.False(game.Controller.CanLaunch);
         Assert.False(Find<Button>(page, "Launch").IsEffectivelyEnabled);
         await game.Controller.LaunchAsync(id, CancellationToken.None);
@@ -178,6 +179,39 @@ public sealed class GamePageTests
 
         harness.Click(Find<Button>(prompt, "ClosePaneport"));
         Assert.Equal("EndApp", game.Session.Calls[^1]);
+        Assert.Empty(warnings.Entries);
+    }
+
+    // C-0005 section 2, processes left behind: with the session's end, or after the app has stopped it.
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ThePromptSaysThatAProcessWasLeftBehindAlsoWhenThatIsKnownLater(bool later)
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        _ = await game.PlayableAsync();
+        using var harness = ShellHarness.Show(game.Fakes);
+        var page = await OpenTitleAsync(harness);
+        Press(Find<Button>(page, "Launch"));
+        await WaitAsync(harness, () => game.Controller.Phase == GameLaunchPhase.Running);
+
+        var end = new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0, LeftBehind: 1);
+        game.Fakes.Host.Raise(later ? new HostEventInfo(SessionEvents.ProcessExited, 0, 7, 0) : end);
+        game.Dispatcher.RunPending();
+        harness.Settle();
+        var prompt = Find<Control>(harness.View, "Relaunch");
+        var notice = Find<TextBlock>(prompt, "RelaunchNotice");
+        Assert.True(prompt.IsVisible);
+        Assert.Equal(!later, notice.IsVisible);
+        if (later)
+        {
+            game.Fakes.Host.Raise(end);
+            harness.Settle();
+        }
+
+        Assert.True(notice.IsVisible);
+        Assert.Equal("A program of this game did not end cleanly. Restarting Paneport frees its memory.", notice.Text);
         Assert.Empty(warnings.Entries);
     }
 

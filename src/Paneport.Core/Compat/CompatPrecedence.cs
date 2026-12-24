@@ -96,6 +96,8 @@ public static class CompatPrecedence
             Environment = MergeKeys(bundled?.Environment, device?.Environment),
             BlockedExecutables =
                 device?.HelperPolicy?.BlockedExecutables ?? bundled?.HelperPolicy?.BlockedExecutables ?? [],
+            HelperExecutables =
+                device?.HelperPolicy?.HelperExecutables ?? bundled?.HelperPolicy?.HelperExecutables ?? [],
             Prefix = device?.Prefix ?? bundled?.Prefix ?? PrefixMode.Shared,
             TouchLayout = device?.TouchLayout ?? bundled?.TouchLayout ?? PadLayout.StandardName,
 

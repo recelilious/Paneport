@@ -20,8 +20,9 @@ const struct dock_limits dock_product_limits = {
     .license = 90U * 1000U,
     .prepare = 10U * 60U * 1000U,
     .launch = 180U * 1000U,
-    .sign_off = 10U * 1000U,
+    .sign_off = 4U * 1000U,
     .try_round = 60U * 1000U,
+    .try_end = 10U * 1000U,
     .second_round = 5U * 60U * 1000U,
     .try_wait = 5U * 1000U,
 };
@@ -70,17 +71,20 @@ static enum dock_exit judge(enum dock_answer answer, enum dock_exit refused) {
     }
 }
 
-// Serves the callbacks and asks until the library has answered. The watch ends the process when
-// that takes too long.
+// Serves the callbacks and asks until the library has answered or the session ends. The watch ends
+// the process when that takes too long.
 static enum dock_exit wait_for_answer(struct run *run, question ask, enum dock_exit refused) {
-    for (;;) {
+    // The request before may have taken long.
+    bool ends = dock_watch_pause(&run->watch, 0U);
+    while (!ends) {
         port_of(run)->pump(&run->client);
         const enum dock_answer answer = ask(run);
         if (answer != DOCK_ANSWER_PENDING) {
             return judge(answer, refused);
         }
-        Sleep(ROUND_PAUSE);
+        ends = dock_watch_pause(&run->watch, ROUND_PAUSE);
     }
+    return DOCK_EXIT_OK;
 }
 
 static enum dock_answer ask_sign_in(struct run *run) {
@@ -151,6 +155,9 @@ static enum dock_exit open_library(struct run *run) {
     if (code != DOCK_EXIT_OK) {
         return code;
     }
+    if (dock_watch_pause(&run->watch, 0U)) {
+        return DOCK_EXIT_OK;
+    }
     run->client.library = run->library.module;
     if (!port_of(run)->bind(&run->client)) {
         return DOCK_EXIT_CLIENT_INTERFACE;
@@ -201,11 +208,12 @@ static enum dock_exit launch(struct run *run) {
     return wait_for_answer(run, ask_launch, DOCK_EXIT_LAUNCH);
 }
 
-// Serves the title until it has ended. There is no limit: this is the game.
+// Serves the title until it or the session has ended. There is no limit: this is the game.
 static enum dock_exit serve(struct run *run) {
     begin(run, "running");
     dock_watch_disarm(&run->watch);
-    for (;;) {
+    bool ends = false;
+    while (!ends) {
         port_of(run)->pump(&run->client);
         const enum dock_title_state state = port_of(run)->running(&run->client, run->arguments.app);
         if (state == DOCK_TITLE_ENDED) {
@@ -214,17 +222,23 @@ static enum dock_exit serve(struct run *run) {
         if (state != DOCK_TITLE_RUNS) {
             return DOCK_EXIT_INTERNAL;
         }
-        Sleep(ROUND_PAUSE);
+        ends = dock_watch_pause(&run->watch, ROUND_PAUSE);
     }
+    return DOCK_EXIT_OK;
 }
 
 // The steps behind the arguments, in their order. Each runs only when the one before it
-// succeeded. The token comes first, before any foreign code is checked or loaded.
+// succeeded and the session does not end. The token comes first, before any foreign code is checked
+// or loaded.
 static enum dock_exit run_steps(struct run *run) {
     static enum dock_exit (*const steps[])(struct run *) = {
         take_token, open_library, sign_in, check_license, prepare, launch, serve,
     };
     for (size_t index = 0; index < sizeof steps / sizeof steps[0]; index++) {
+        // Asked here, right before each request, above all before the launch.
+        if (dock_watch_pause(&run->watch, 0U)) {
+            break;
+        }
         const enum dock_exit code = steps[index](run);
         if (code != DOCK_EXIT_OK) {
             return code;
@@ -233,14 +247,18 @@ static enum dock_exit run_steps(struct run *run) {
     return DOCK_EXIT_OK;
 }
 
-// Signs off and shuts the client object down. The result stands already, and neither a failure nor
-// a call that hangs changes it.
-static void leave(struct run *run, enum dock_exit code) {
-    dock_watch_arm(&run->watch, run->host->limits->sign_off, code);
+// Decides the code, signs off and shuts the client object down, as far as either is due. Neither a
+// failure nor a call that hangs changes the code.
+static enum dock_exit leave(struct run *run, enum dock_exit result) {
+    const enum dock_exit code = dock_watch_leave(&run->watch, run->host->limits->sign_off, result);
+    if (!run->opened) {
+        return code;
+    }
     if (run->signed_in) {
         port_of(run)->sign_off(&run->client);
     }
     (void)port_of(run)->close(&run->client);
+    return code;
 }
 
 enum dock_exit dock_run(const struct dock_host *host, struct dock_token *token, int argc,
@@ -252,12 +270,12 @@ enum dock_exit dock_run(const struct dock_host *host, struct dock_token *token, 
     if (!dock_arguments_read(argc, argv, &run.arguments)) {
         code = DOCK_EXIT_ARGUMENTS;
     } else if (limited && dock_watch_start(&run.watch, token, host->observer)) {
+        dock_watch_follow(&run.watch, host->take_session_end(), host->limits->sign_off);
         code = run_steps(&run);
-        // Before the library gets to run again.
+        // Before the library gets to run again. The watch may also have overwritten the buffer
+        // before the token came into it.
         dock_token_wipe(token);
-        if (run.opened) {
-            leave(&run, code);
-        }
+        code = leave(&run, code);
         // The library stays loaded and its file open until the process is gone.
         dock_watch_finish(&run.watch, code);
     }

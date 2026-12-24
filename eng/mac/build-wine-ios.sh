@@ -115,6 +115,9 @@ cd "$work"
 # where the fork's configure finds it with a compile test of TARGET_OS_IPHONE. A build triple
 # that differs from the host's in spelling makes configure treat this as cross-compiling, which
 # it would not after running a test program, since the build machine cannot run an iOS one.
+# iOS has pipe2 only since version 27, but the SDK links it for iOS 26 too, so configure would take
+# it. It is told that there is none, and ntdll uses pipe and fcntl (docs/design/runtime-ios.md
+# section 2).
 build_triple=aarch64-apple-darwin$(uname -r)
 started=$(date +%s)
 say "configuring"
@@ -124,6 +127,7 @@ if ! "$source/configure" --host=aarch64-apple-darwin --build="$build_triple" \
     CC="$cc_path -target $target -isysroot $sdk" \
     CXX="$cxx_path -target $target -isysroot $sdk" \
     CFLAGS="-g -O2 $maps -I$repo/src/native/include" LDFLAGS="-Wl,-headerpad_max_install_names" \
+    ac_cv_func_pipe2=no \
     --with-freetype=static FREETYPE_CFLAGS="-I$freetype/include" \
     FREETYPE_LIBS="-Wl,-load_hidden,$freetype/ios/libfreetype.a" \
     --without-alsa --without-capi --without-cups --without-dbus \
@@ -141,7 +145,17 @@ fi
 grep -E '^configure: (WARNING|NOTICE)' configure.log || true
 ios=$(sed -n 's/^checking whether the target is iOS\.\.\. //p' configure.log | head -n 1)
 [ "$ios" = yes ] || fail "the fork's configure did not detect iOS (it answered \"${ios:-nothing}\"): the SDK or the target flags are wrong."
+if grep -q '^#define HAVE_PIPE2' "$work/include/config.h"; then
+    fail "configure took pipe2, which iOS 26 lacks."
+fi
 say "configured in $(($(date +%s) - started)) s"
+
+# S8.1.2 and S8.1.4: the accessor of a process's record and the test of an ended thread stay at
+# their bounds for iOS too, as in build-wine.sh. The key of this build follows the check through
+# eng/mac/cache-keys.sh.
+accessor_check="$repo/eng/mac/check-process-accessor.sh"
+"$accessor_check" --self-test "$work" || fail "the check of the hot paths misses a planted fault; see above."
+"$accessor_check" "$work" || fail "what the processes add to the hot paths is over its bound; see above."
 
 # Only the Unix libraries, by name, the ones of eng/mac/ios-unix-libraries.txt that Wine builds. No
 # loader, no PE module, no install.

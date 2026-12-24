@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
@@ -21,6 +22,9 @@ public static class DockLaunchRequest
 
     /// <summary>The Windows path of Valve's client, the folder that section 1.2 of the design names.</summary>
     public const string ClientFolder = @"C:\Program Files (x86)\Steam";
+
+    /// <summary>The Windows path of the folder that holds the title's folder, on the library drive (section 4.2).</summary>
+    public const string TitlesFolder = @"L:\steamapps\common\";
 
     /// <summary>
     /// What the memory check adds to the title's estimate for the Dock host with Valve's library. A
@@ -95,6 +99,10 @@ public static class DockLaunchRequest
 
             // Whatever Valve's library prints stays out of the app's log.
             CapturesOutput = false,
+
+            // The program folder is the Dock host's. The library drive shows the title under its own name.
+            InstallFolder = TitlesFolder + Path.GetFileName(Path.TrimEndingDirectorySeparator(install.InstallFolder)),
+            Role = ProgramRole.DockHost,
         }, null);
     }
 

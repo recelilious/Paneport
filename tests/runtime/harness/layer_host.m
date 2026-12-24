@@ -23,6 +23,10 @@
 // after each of its waits too (pp_layer_host_mark), whatever the order.
 #define PP_LAYER_MARK_ORDER 2100000L
 
+// The z position of the driver's layer of the windows above a swapchain's (overlay_ios.m of the
+// Wine fork); the cursor's is 1000000.
+#define PP_LAYER_BOX_Z 999999.0
+
 // Counts a call on the thread that makes it. The counters are atomic integers that need no
 // initializer: a setter may run from inside [super init], before the subclass's init, and the
 // allocation of the object has zeroed them by then.
@@ -352,6 +356,20 @@ void pp_layer_point(uint32_t index, uint32_t width, uint32_t height, uint32_t *x
         *y = height / 2U;
         return;
     }
+    if (index >= PP_LAYER_IMAGE_POINTS) {
+        // The left, the right, the top and the bottom edge, in this order.
+        const uint32_t edge = index - PP_LAYER_IMAGE_POINTS;
+        const uint32_t beside = width / 32U;
+        const uint32_t below = height / 32U;
+        *x = width / 2U;
+        *y = height / 2U;
+        if (edge < 2U) {
+            *x = edge == 0U ? beside : width - 1U - beside;
+        } else {
+            *y = edge == 2U ? below : height - 1U - below;
+        }
+        return;
+    }
     const uint32_t left = width / 16U;
     const uint32_t top = height / 16U;
     *x = index % 2U == 1U ? left : width - 1U - left;
@@ -361,6 +379,57 @@ void pp_layer_point(uint32_t index, uint32_t width, uint32_t height, uint32_t *x
 void pp_layer_host_read(pp_layer_host_t *host, pp_layer_image_t *image) {
     (void)memset(image, 0, sizeof *image);
     [state_of(host).layer readImage:image];
+}
+
+// The pixel in the middle of an image, drawn into a bitmap of the image's size.
+static bool read_center(CGImageRef image, pp_layer_color_t *color) {
+    const size_t width = CGImageGetWidth(image);
+    const size_t height = CGImageGetHeight(image);
+    CGColorSpaceRef space = CGImageGetColorSpace(image);
+    uint8_t *pixels = calloc(width * height, 4U);
+    if (pixels == NULL) {
+        return false;
+    }
+    CGContextRef bitmap = CGBitmapContextCreate(pixels, width, height, 8U, width * 4U, space,
+                                                (CGBitmapInfo)kCGImageAlphaPremultipliedLast |
+                                                    kCGBitmapByteOrder32Big);
+    if (bitmap == NULL) {
+        free(pixels);
+        return false;
+    }
+    CGContextDrawImage(bitmap, CGRectMake(0.0, 0.0, (CGFloat)width, (CGFloat)height), image);
+    CGContextRelease(bitmap);
+    const uint8_t *pixel = pixels + ((((height / 2U) * width) + (width / 2U)) * 4U);
+    *color = (pp_layer_color_t){pixel[0], pixel[1], pixel[2], pixel[3]};
+    free(pixels);
+    return true;
+}
+
+void pp_layer_host_read_box(const pp_layer_host_t *host, pp_layer_box_t *box) {
+    (void)memset(box, 0, sizeof *box);
+    CAMetalLayer *layer = state_of(host).layer;
+    const CGRect bounds = layer.bounds;
+    // The driver has two layers here, both far above the picture: this one below the cursor's.
+    for (CALayer *above in layer.sublayers) {
+        CFTypeRef contents = (__bridge CFTypeRef)above.contents;
+        if (above.hidden || above.zPosition != PP_LAYER_BOX_Z || contents == NULL ||
+            CFGetTypeID(contents) != CGImageGetTypeID()) {
+            continue;
+        }
+        if (!read_center((CGImageRef)contents, &box->center)) {
+            return;
+        }
+        const CGRect frame = above.frame;
+        // The y axis points up on macOS unless the layer or one above it is flipped.
+        const CGFloat top = layer.contentsAreFlipped ? CGRectGetMinY(frame)
+                                                     : bounds.size.height - CGRectGetMaxY(frame);
+        box->left = CGRectGetMinX(frame) / bounds.size.width;
+        box->top = top / bounds.size.height;
+        box->width = frame.size.width / bounds.size.width;
+        box->height = frame.size.height / bounds.size.height;
+        box->shown = true;
+        return;
+    }
 }
 
 const char *pp_layer_change_name(uint32_t change) {

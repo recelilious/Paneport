@@ -1,1 +1,1 @@
-{"program": "proc_end.exe", "arguments": ["suspended"], "modes": ["multi"], "timeout_seconds": 180, "exit_code": 0, "expected": "kill_suspended.txt"}
+{"program": "proc_end.exe", "arguments": ["suspended"], "modes": ["single", "pool", "multi"], "children": {"ended": 2}, "timeout_seconds": 180, "exit_code": 0, "expected": "kill_suspended.txt"}

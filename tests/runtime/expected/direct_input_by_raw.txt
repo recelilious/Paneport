@@ -1,0 +1,21 @@
+= first look: 0 game controllers
+= input: ready
+= input: pad 0 added: 045e:028e, axes 5, buttons 10, hats 1
+= the lists name gamepads: wmi 1, setup 1, raw 1
+= input: a game counts 1 gamepads
+= input: pad 1 added: 045e:028e, axes 5, buttons 10, hats 1
+= the lists name gamepads: wmi 2, setup 2, raw 2
+= input: a game counts 2 gamepads
+= input: pad 1 lost
+= the lists name gamepads: wmi 1, setup 1, raw 1
+= input: a game counts 1 gamepads
+= input: pad 1 back
+= the lists name gamepads: wmi 2, setup 2, raw 2
+= input: a game counts 2 gamepads
+= input: pad 1 lost
+= the lists name gamepads: wmi 1, setup 1, raw 1
+= input: a game counts 1 gamepads
+= input: pad 0 x=32768 y=32767 z=32768 rx=32768 ry=32767 hat=-1 buttons=1000000000 scaled=0
+= the lists name gamepads: wmi 1, setup 1, raw 1
+= at the end a game counts 1 gamepads by raw
+= result: pass

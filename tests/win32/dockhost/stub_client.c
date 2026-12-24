@@ -22,6 +22,9 @@
 // How many rounds of callbacks come before an answer.
 #define ROUNDS_BEFORE_ANSWER 2U
 
+// The caller's limit for everything after the session's end, in milliseconds.
+#define END_LIMIT 4000U
+
 struct pp_stub {
     struct pp_stub_scenario scenario;
     // Rounds of callbacks since the last request or the last answer.
@@ -29,6 +32,7 @@ struct pp_stub {
     bool served;
     bool license_asked;
     bool title_ran;
+    bool end_said;
 };
 
 static void say(const char *text) {
@@ -52,6 +56,18 @@ static void block(void) {
     }
 }
 
+// Ends the session, as the Wine fork does when the title quits or the player stops.
+static void end_session(void) {
+    char name[PP_STUB_END_NAME_MAX];
+    pp_stub_end_name(name);
+    HANDLE event = OpenEventA(EVENT_MODIFY_STATE, FALSE, name);
+    say(event == NULL ? "no event of the session's end" : "the session ends");
+    if (event != NULL) {
+        (void)SetEvent(event);
+        (void)CloseHandle(event);
+    }
+}
+
 // Whether the answer to the last request is due. A silent library never gets there.
 static bool due(struct pp_stub *stub, const char *silent) {
     if (stub->rounds < ROUNDS_BEFORE_ANSWER || plays(stub, silent)) {
@@ -70,6 +86,13 @@ struct pp_stub *pp_stub_open(void) {
     }
     if (pp_stub_scenario_is(&scenario, "open_refused") ||
         pp_stub_scenario_is(&scenario, "open_refused_detach_blocks")) {
+        return NULL;
+    }
+    const bool refused = pp_stub_scenario_is(&scenario, "end_in_open_refused");
+    if (refused || pp_stub_scenario_is(&scenario, "end_in_open")) {
+        end_session();
+    }
+    if (refused) {
         return NULL;
     }
     struct pp_stub *stub = calloc(1U, sizeof *stub);
@@ -138,6 +161,32 @@ static void end_during_sign_in(const struct pp_stub *stub) {
     }
 }
 
+// How long the caller has to overwrite its texts after the session's end, in milliseconds.
+#define WIPE_TIME 2000U
+#define WIPE_ROUND 10U
+
+static bool texts_are_gone(void) {
+    for (size_t index = 0; index < callers_length; index++) {
+        if (((const volatile char *)callers_texts)[index] != '\0') {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Ends the session inside the sign-in call, whose caller can do nothing until it returns.
+static void end_session_during_sign_in(void) {
+    end_session();
+    bool gone = texts_are_gone();
+    for (unsigned waited = 0U; !gone && waited < WIPE_TIME; waited += WIPE_ROUND) {
+        Sleep(WIPE_ROUND);
+        gone = texts_are_gone();
+    }
+    struct pp_test_run run = {"stub", 0U, false};
+    pp_test_line(&run, "stub: the name and the token are gone during the call: %s",
+                 pp_test_verdict(gone));
+}
+
 int pp_stub_sign_in(struct pp_stub *stub, const char *name, const char *token) {
     // The name begins behind the two lengths of the payload, and the token behind the name's zero.
     const size_t name_place = 2U * sizeof(uint32_t);
@@ -150,7 +199,15 @@ int pp_stub_sign_in(struct pp_stub *stub, const char *name, const char *token) {
         block();
     }
     end_during_sign_in(stub);
-    if (plays(stub, "sign_in_not_taken")) {
+    const bool blocks = plays(stub, "end_in_sign_in_blocks");
+    const bool not_taken = plays(stub, "end_in_sign_in_not_taken");
+    if (blocks || not_taken || plays(stub, "end_in_sign_in")) {
+        end_session_during_sign_in();
+    }
+    if (blocks) {
+        block();
+    }
+    if (not_taken || plays(stub, "sign_in_not_taken")) {
         return PP_STUB_NO;
     }
     stub->rounds = 0U;
@@ -158,6 +215,10 @@ int pp_stub_sign_in(struct pp_stub *stub, const char *name, const char *token) {
 }
 
 int pp_stub_sign_in_answer(struct pp_stub *stub) {
+    if (plays(stub, "end_in_sign_in_answer")) {
+        end_session();
+        return PP_STUB_WAIT;
+    }
     if (!due(stub, "sign_in_silent")) {
         return PP_STUB_WAIT;
     }
@@ -176,6 +237,9 @@ int pp_stub_license(struct pp_stub *stub, uint32_t app) {
         stub->license_asked = true;
         stub->rounds = 0U;
         say_app("license of app", app);
+        if (plays(stub, "end_in_license") || plays(stub, "end_twice")) {
+            end_session();
+        }
     }
     if (!due(stub, "license_silent")) {
         return PP_STUB_WAIT;
@@ -186,11 +250,17 @@ int pp_stub_license(struct pp_stub *stub, uint32_t app) {
     if (plays(stub, "license_unknown_answer")) {
         return PP_STUB_NONSENSE;
     }
+    if (plays(stub, "end_in_sign_off_refused")) {
+        return PP_STUB_NO;
+    }
     return plays(stub, "license_refused") ? PP_STUB_NO : PP_STUB_YES;
 }
 
 int pp_stub_prepare(struct pp_stub *stub, uint32_t app) {
     say_app("prepare app", app);
+    if (plays(stub, "end_in_prepare")) {
+        end_session();
+    }
     stub->rounds = 0U;
     return PP_STUB_WAIT;
 }
@@ -203,6 +273,10 @@ int pp_stub_prepare_answer(struct pp_stub *stub) {
         return PP_STUB_NO;
     }
     say("prepared");
+    if (plays(stub, "end_before_launch")) {
+        // The last request before the launch succeeds, and the launch may not follow.
+        end_session();
+    }
     return PP_STUB_YES;
 }
 
@@ -223,6 +297,10 @@ int pp_stub_launch(struct pp_stub *stub, uint32_t app) {
     struct pp_test_run run = {"stub", 0U, false};
     pp_test_line(&run, "stub: a library of the client's folder: %s", found(PP_STUB_BESIDE_NAME));
     pp_test_line(&run, "stub: a library of the program's folder: %s", found(PP_STUB_AWAY_NAME));
+    if (plays(stub, "end_in_launch")) {
+        // As when the session ends between the caller's last check and this call.
+        end_session();
+    }
     stub->rounds = 0U;
     return plays(stub, "launch_not_taken") ? PP_STUB_NO : PP_STUB_WAIT;
 }
@@ -230,6 +308,18 @@ int pp_stub_launch(struct pp_stub *stub, uint32_t app) {
 
 int pp_stub_title(struct pp_stub *stub) {
     if (stub->title_ran) {
+        if (plays(stub, "end_in_title")) {
+            // The title still runs for this library, which is asked again when nobody notices.
+            if (!stub->end_said) {
+                stub->end_said = true;
+                end_session();
+            }
+            return PP_STUB_YES;
+        }
+        if (plays(stub, "end_by_harness")) {
+            // Only the end of the session ends this title.
+            return PP_STUB_YES;
+        }
         if (!due(stub, "")) {
             return PP_STUB_YES;
         }
@@ -257,6 +347,14 @@ void pp_stub_serve(struct pp_stub *stub) {
 
 void pp_stub_sign_off(struct pp_stub *stub) {
     say("sign-off");
+    const bool blocks = plays(stub, "end_in_sign_off_blocks");
+    if (blocks || plays(stub, "end_in_sign_off") || plays(stub, "end_in_sign_off_refused") ||
+        plays(stub, "end_twice")) {
+        end_session();
+    }
+    if (blocks) {
+        block();
+    }
     if (plays(stub, "sign_off_blocks")) {
         block();
     }
@@ -264,6 +362,16 @@ void pp_stub_sign_off(struct pp_stub *stub) {
 
 int pp_stub_close(struct pp_stub *stub) {
     say("close");
+    if (plays(stub, "end_in_close_blocks")) {
+        end_session();
+        block();
+    }
+    if (plays(stub, "end_at_limit")) {
+        // Comes back at about the caller's limit, where its two threads both want to end the
+        // process.
+        end_session();
+        Sleep(END_LIMIT);
+    }
     if (plays(stub, "close_blocks")) {
         block();
     }
@@ -441,6 +549,13 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
         const struct pp_stub_scenario scenario = pp_stub_scenario_read();
         if (pp_stub_scenario_is(&scenario, "load_blocks")) {
             // Under the loader's lock, where only TerminateProcess ends the process.
+            block();
+        }
+        const bool blocks = pp_stub_scenario_is(&scenario, "end_in_load_blocks");
+        if (blocks || pp_stub_scenario_is(&scenario, "end_in_load")) {
+            end_session();
+        }
+        if (blocks) {
             block();
         }
     } else if (reason != DLL_THREAD_ATTACH) {

@@ -3,7 +3,7 @@
 
 /**
  * @file
- * The frame group of the host interface: the times of the presents of the session's process
+ * The frame group of the host interface: the times of the presents of the session's programs
  * (C-0005 sections 2 and 3), and the frame rate cap. Version 1.12 of the interface added it.
  *
  * The host keeps the newest PP_FRAMES_CAPACITY presents in a ring. Each present has a sequence

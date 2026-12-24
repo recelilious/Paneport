@@ -45,7 +45,7 @@ Wine's WoW64 layer takes a 32-bit pointer for a host address whose upper half is
 - **The display driver.** `wineios.drv` has one Unix call, which takes no argument, and never calls back into the PE side. Its i386 module needs no conversion.
 - **DXMT** has its own rule for the pointers in its Unix calls ([graphics-dxmt.md](graphics-dxmt.md) section 6).
 
-A cross-process memory call of a 32-bit program uses the caller's base for the other process. One session runs one Windows process today, so this is left to M8.1.
+**The memory of another process.** The address that a 32-bit program gives for it reaches the server as one of the caller's own window, like every pointer that the program passes. Since S8.1.4 a session runs several processes, so the server moves the address into the window of the other one (`get_process_address` in `server/process.c`). The case `x86_child_code` writes into a child that way.
 
 **Known limits.** The generated thunks of OpenGL and Vulkan take some numbers for pointers: OpenGL the offsets into a bound buffer, Vulkan its handles. In a window those numbers would be moved, so neither works for 32-bit programs. The app has neither of them: Wine is configured without OpenGL, and `winevulkan` is not among the modules built for iOS. A build that adds one has to change its thunks first.
 
@@ -53,7 +53,7 @@ A cross-process memory call of a 32-bit program uses the caller's base for the o
 
 FEX's 32-bit mode computes an address in 32 bits and used it as a host address. With a window, one host register holds `B`, and every access to the program's memory adds it. The addresses that FEX keeps for its own use, such as the block lookup and the call stack, are the program's; those that Wine passes to it, in the memory notifications and in faults, are the host's, and the WoW64 module converts them at that border.
 
-FEX's other memory, such as its heaps and lookup caches, lies outside the window: the module asks Wine for addresses above those of the program (`ReserveAligned` and `VirtualAlloc` in `Source/Windows/Common/WinAPI/Alloc.cpp`).
+FEX's other memory, such as its heaps and lookup caches, lies outside the window: the module asks Wine for addresses above those of the program (`ReserveAligned` and `VirtualAlloc` in `Source/Windows/Common/WinAPI/Alloc.cpp`). Its first requests come before it has read where the program's addresses end, and name no limit; Wine puts a request of 64-bit code without a limit outside the window too.
 
 The memory of the generated code comes from Wine with the attribute `MEM_EXTENDED_PARAMETER_EC_CODE`, as that of the ARM64EC module does: from the JIT code pool in a session with one, else from `MAP_JIT`. The fork accepts the attribute in a 32-bit process on ARM64 only for a request that names no address and no limit, and `wow64.dll` refuses it in every request of the program, for its own process or another one, with `ERROR_INVALID_PARAMETER`. So no program gets memory that it cannot reach.
 
@@ -65,6 +65,8 @@ Two gaps are the same for 64-bit programs, come from the sources that the forks 
 
 - **A view of a section that is mapped with the right to run.** Wine tells the emulator of views of images only, so code in a view of data faults until the program calls `VirtualProtect` on it. Runtimes that keep one writable and one runnable view of their code need this.
 - **When a note is read.** The emulator reads the notes when a system call begins and before it translates new code. A program that waits for the one that changes its code runs the old translation until its next system call.
+
+**When a 32-bit game is slow, look at its copies through x87 first.** A pair such as `fld qword [a]` and `fstp qword [b]` was a plain load and store until the FEX fork's `c61e91b`. Since then FEX converts the number to 80 bits before the store, as a handler of a fault there must find it. On the Linux build under qemu each pair takes about 24 ns more, 8 times as long as before. The way to make it fast again, not built yet: leave the conversion out when the pair stands back to back and has one size, and note in the table from host to guest addresses which host register holds the number. FEX then converts it only after a fault, so the pair costs what it did before, and handlers still see the right state. `X87ReducedPrecision` avoids the cost too, but gives up the repair for x87.
 
 ## 5. Programs without relocations
 
@@ -101,18 +103,30 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | The modules that Unity, large C++ and GameMaker games import, and `crypt32`'s Unix library, from the app's shape of the runtime | `x86_crypto`, `x86_modules_unity`, `x86_modules_unreal`, `x86_modules_gamemaker` |
 | The network adapters and TLS, whose Unix libraries convert the program's pointers | `x86_adapters`, `x86_tls`, `x86_tls_host_roots` |
 | Aligned memory beside small gaps, from both ends of the window | `x86_aligned` |
+| Sections of 4 KiB, as games have them, so that code, constants and data share a page of 16 KiB | `x86_sections` |
 | A program with megabytes of code, and 80 threads of one, each with a heap of FEX's | `x86_compile`, `x86_compile_threads` |
 | The display driver: the monitor, its modes, a window, its messages and its image | `x86_window` |
+| The picture of a Direct3D 11 program after the swap chain changes its size | `x86_d3d11_triangle_resize` |
+| The Direct3D 11 calls that few games make, and Direct3D 12 refused | `x86_d3d11_calls`, `x86_d3d11_calls_d3d12_first` |
+| Picture, sound, gamepad and the answers about memory in one program, as in a small game | `x86_smoke` |
+| Keyboard, mouse and raw input, whose structures `wow64win` converts | `x86_input` |
+| Gamepads through XInput | `x86_input`, `x86_input_xinput1_3`, `x86_input_xinput9_1_0`, `x86_smoke` |
+| Sound through WASAPI and through XAudio2 | `x86_audio_wasapi`, `x86_audio_xaudio2` |
+| The x87 unit, in both precisions of FEX | `x86_x87`, `x86_x87_reduced` |
+| 512 threads that start and end | `x86_thread_churn` |
+| Values in x87 and MMX registers over a fault that a handler repairs | `x86_x87_fault`, not with `X87ReducedPrecision` |
+| The carry and the direction flag over such a fault | `x86_flags_fault` |
+| DirectWrite, whose Unix library has 32-bit entries of its own | `x86_text_directwrite` |
 | A dialog with the system's controls, whose state and window procedures are pointers that go to `win32u` as numbers | `controls`, `x86_controls` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
 | No room for a window | `x86_no_window` |
 | Direct3D 11 through DXMT's i386 modules, with the layer's pixels read back | `x86_d3d11_triangle` |
-| A 32-bit program that starts 32-bit programs, in multi mode until M8.1, whose S8.1.7 brings the CI step that runs them | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
-| A program that changes code which its 32-bit child has already run, in multi mode too | `x86_child_code`, and `child_code` for 64-bit programs |
+| A 32-bit program that starts 32-bit programs, in every mode since S8.1.4 | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
+| A program that changes code which its 32-bit child has already run, in single and in pool mode. In multi mode the server cannot write to a page whose write permission the watch of the child's translator took | `x86_child_code`, and `child_code` for 64-bit programs |
 | The lines of the host's log about the program's address and its window | `main_image_line`, `x86_main_image_line` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
-The device test flavor carries twelve of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
+The device test flavor carries thirteen of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
 
 **32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
 

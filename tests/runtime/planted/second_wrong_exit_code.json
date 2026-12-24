@@ -1,0 +1,1 @@
+{"program": "process_identity.exe", "arguments": ["together", "first"], "second_process": {"arguments": ["together", "second"], "exit_code": 4, "expected": "process_identity_second.txt"}, "timeout_seconds": 180, "exit_code": 3, "expected": "process_identity_first.txt"}

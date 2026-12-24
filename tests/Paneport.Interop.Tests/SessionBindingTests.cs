@@ -32,6 +32,16 @@ public sealed class SessionBindingTests(HostFixture host)
         Assert.Contains("pp_session_stop", exception.Message, StringComparison.Ordinal);
     }
 
+    // On this test's own thread, since any thread may begin the end.
+    [Fact]
+    public void BeginningToStopWithoutASessionFails()
+    {
+        var exception = Assert.Throws<HostException>(HostSession.BeginStop);
+
+        Assert.Equal(HostStatus.NoSession, exception.Status);
+        Assert.Contains("pp_session_begin_stop", exception.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void LaunchingWithoutASessionFails()
     {

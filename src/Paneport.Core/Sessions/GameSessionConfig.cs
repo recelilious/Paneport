@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
@@ -31,7 +32,10 @@ namespace Paneport.Core.Sessions;
 /// <param name="JitPoolMiB">The size to ask the JIT pool for, when JIT is not ready yet.</param>
 /// <param name="MemoryEstimateMiB">The expected memory of the game, for the launch check.</param>
 /// <param name="BlockedExecutables">
-/// The programs that the session should refuse to start. The host takes none yet (M8.1).
+/// The programs that the session refuses to start, relative to the install folder.
+/// </param>
+/// <param name="HelperExecutables">
+/// The programs that run beside the game and do not keep the session, relative to the install folder.
 /// </param>
 /// <param name="Graphics">
 /// The graphics settings that the session applies: the entry's, except a frame rate cap that does not
@@ -57,6 +61,7 @@ public sealed record GameSessionConfig(
     uint? JitPoolMiB,
     int? MemoryEstimateMiB,
     IReadOnlyList<string> BlockedExecutables,
+    IReadOnlyList<string> HelperExecutables,
     GameGraphics Graphics,
     string TouchLayout)
 {
@@ -86,6 +91,17 @@ public sealed record GameSessionConfig(
     /// for that folder itself; or null for the folder that holds the program.
     /// </summary>
     public string? WorkingFolder { get; init; }
+
+    /// <summary>
+    /// Gets the title's install folder as Windows programs see it, which the paths of
+    /// <see cref="BlockedExecutables"/> and <see cref="HelperExecutables"/> start from: the drive of
+    /// <see cref="ProgramFolder"/>, or, on the Dock path, where that is the Dock host's folder, the title's
+    /// folder on the library drive.
+    /// </summary>
+    public string InstallFolder { get; init; } = @"D:\";
+
+    /// <summary>Gets what the launched program is to the session: a program of the title, or the Dock host.</summary>
+    public ProgramRole Role { get; init; } = ProgramRole.Title;
 
     /// <summary>
     /// Gets the build of the title's files, which a session record names: the SHA-256 of a local
@@ -239,6 +255,7 @@ public sealed record GameSessionConfig(
             settings.JitPoolMiB is { } pool ? (uint)pool : null,
             settings.MemoryEstimateMiB,
             settings.BlockedExecutables,
+            settings.HelperExecutables,
             graphics,
             settings.TouchLayout)
         {

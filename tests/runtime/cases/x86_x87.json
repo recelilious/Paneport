@@ -1,0 +1,1 @@
+{"program": "x87.exe", "architecture": "x86", "timeout_seconds": 300, "exit_code": 0, "expected": "x86_x87.txt"}

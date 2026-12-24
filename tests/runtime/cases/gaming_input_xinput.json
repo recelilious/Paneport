@@ -1,0 +1,1 @@
+{"program": "gaming_input.exe", "arguments": ["--xinput", "xinput1_4.dll", "--late", "--seconds", "120"], "input": "gaming_input", "timeout_seconds": 300, "exit_code": 0, "expected": "gaming_input_xinput.txt"}

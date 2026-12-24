@@ -63,6 +63,10 @@ enum {
     USAGE_A = 0x04,
     USAGE_B = 0x05,
     USAGE_C = 0x06,
+    USAGE_D = 0x07,
+    USAGE_E = 0x08,
+    USAGE_F = 0x09,
+    USAGE_G = 0x0a,
     USAGE_M = 0x10,
     USAGE_Q = 0x14,
     USAGE_Z = 0x1d,
@@ -136,11 +140,11 @@ enum {
      .kind = PP_INPUT_STEP_PAD,                                                                    \
      .events = {PAD(slot, 1U, buttons, left, right, lx, ly, rx, ry)},                              \
      .lines = LINES(__VA_ARGS__)}
-#define PAD_GONE_STEP(step_name, slot, text)                                                       \
+#define PAD_GONE_STEP(step_name, slot, ...)                                                        \
     {.name = (step_name),                                                                          \
      .kind = PP_INPUT_STEP_PAD,                                                                    \
      .events = {PAD(slot, 0U, 0U, 0U, 0U, 0, 0, 0, 0)},                                            \
-     .lines = LINES(text)}
+     .lines = LINES(__VA_ARGS__)}
 
 static const pp_input_step_t k_script[] = {
     // --- Gamepads. Slot 0 first: every button alone, some together, the triggers, the sticks.
@@ -816,6 +820,491 @@ static const pp_input_step_t k_smoke[] = {
              "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
 };
 
+// --- The script of Windows.Gaming.Input -------------------------------------------------------
+//
+// The lines are those of tests/win32/programs/gaming_input.c: a line for the gamepad and one for
+// the raw controller of the same pad, each when its reading changed. The values follow from the
+// fork's dlls/windows.gaming.input/bridge.c, which gives a stick exactly 0, 0.5 and 1 at its low
+// end, at rest and at its high end, and gamepad.c, which makes -1, 0 and 1 of them.
+
+#define GAMEPAD_AXES(slot, left, right, lx, ly, rx, ry)                                            \
+    "input: pad " #slot " gamepad buttons=00000000 lt=" left " rt=" right " lx=" lx " ly=" ly      \
+    " rx=" rx " ry=" ry
+#define GAMEPAD_BUTTONS(slot, buttons)                                                             \
+    "input: pad " #slot " gamepad buttons=" buttons                                                \
+    " lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000"
+// The raw controller's axes stand in Wine's order.
+#define RAW_PAD_AXES(slot, ly, lx, ry, rx, left, right)                                            \
+    "input: pad " #slot " raw buttons=0000000000 switch=0 axes=" ly " " lx " " ry " " rx " " left  \
+    " " right
+#define RAW_PAD_BUTTONS(slot, buttons, position)                                                   \
+    "input: pad " #slot " raw buttons=" buttons " switch=" position                                \
+    " axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000"
+// A pad that comes or goes, with the number of pads that the two lists then hold.
+#define PAD_COMES(slot, count)                                                                     \
+    "input: pad " #slot " raw added: 045e:028e, buttons 10, switches 1, axes 6",                   \
+        "input: pad " #slot " is \"Xbox 360 Controller for Windows\", {wgi/nrid/paneport-" #slot   \
+        "}",                                                                                       \
+        "input: pad " #slot " gamepad added",                                                      \
+        "input: lists hold " count " gamepads and " count " raw controllers"
+#define PAD_GOES(slot, count)                                                                      \
+    "input: pad " #slot " raw removed", "input: pad " #slot " gamepad removed",                    \
+        "input: lists hold " count " gamepads and " count " raw controllers"
+
+static const pp_input_step_t k_gaming[] = {
+    // Slot 0: every button alone, in the order of the raw controller's numbers.
+    PAD_STEP("pad 0 connects", 0, 0x0000, 0, 0, 0, 0, 0, 0, PAD_COMES(0, "1")),
+    PAD_STEP("pad 0 button a", 0, 0x1000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000004"),
+             RAW_PAD_BUTTONS(0, "1000000000", "0")),
+    PAD_STEP("pad 0 button b", 0, 0x2000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000008"),
+             RAW_PAD_BUTTONS(0, "0100000000", "0")),
+    PAD_STEP("pad 0 button x", 0, 0x4000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000010"),
+             RAW_PAD_BUTTONS(0, "0010000000", "0")),
+    PAD_STEP("pad 0 button y", 0, 0x8000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000020"),
+             RAW_PAD_BUTTONS(0, "0001000000", "0")),
+    PAD_STEP("pad 0 button left shoulder", 0, 0x0100, 0, 0, 0, 0, 0, 0,
+             GAMEPAD_BUTTONS(0, "00000400"), RAW_PAD_BUTTONS(0, "0000100000", "0")),
+    PAD_STEP("pad 0 button right shoulder", 0, 0x0200, 0, 0, 0, 0, 0, 0,
+             GAMEPAD_BUTTONS(0, "00000800"), RAW_PAD_BUTTONS(0, "0000010000", "0")),
+    PAD_STEP("pad 0 button view", 0, 0x0020, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000002"),
+             RAW_PAD_BUTTONS(0, "0000001000", "0")),
+    PAD_STEP("pad 0 button menu", 0, 0x0010, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000001"),
+             RAW_PAD_BUTTONS(0, "0000000100", "0")),
+    PAD_STEP("pad 0 button left thumb", 0, 0x0040, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00001000"),
+             RAW_PAD_BUTTONS(0, "0000000010", "0")),
+    PAD_STEP("pad 0 button right thumb", 0, 0x0080, 0, 0, 0, 0, 0, 0,
+             GAMEPAD_BUTTONS(0, "00002000"), RAW_PAD_BUTTONS(0, "0000000001", "0")),
+    // The d-pad, which the raw controller has as a switch of nine positions. Two opposite
+    // directions cancel each other.
+    PAD_STEP("pad 0 up", 0, 0x0001, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000040"),
+             RAW_PAD_BUTTONS(0, "0000000000", "1")),
+    PAD_STEP("pad 0 up and right", 0, 0x0009, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000240"),
+             RAW_PAD_BUTTONS(0, "0000000000", "2")),
+    PAD_STEP("pad 0 right", 0, 0x0008, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000200"),
+             RAW_PAD_BUTTONS(0, "0000000000", "3")),
+    PAD_STEP("pad 0 right and down", 0, 0x000a, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000280"),
+             RAW_PAD_BUTTONS(0, "0000000000", "4")),
+    PAD_STEP("pad 0 down", 0, 0x0002, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000080"),
+             RAW_PAD_BUTTONS(0, "0000000000", "5")),
+    PAD_STEP("pad 0 down and left", 0, 0x0006, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000180"),
+             RAW_PAD_BUTTONS(0, "0000000000", "6")),
+    PAD_STEP("pad 0 left", 0, 0x0004, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000100"),
+             RAW_PAD_BUTTONS(0, "0000000000", "7")),
+    PAD_STEP("pad 0 left and up", 0, 0x0005, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000140"),
+             RAW_PAD_BUTTONS(0, "0000000000", "8")),
+    PAD_STEP("pad 0 up and down", 0, 0x0003, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000000"),
+             RAW_PAD_BUTTONS(0, "0000000000", "0")),
+    PAD_STEP("pad 0 left, right and down", 0, 0x000e, 0, 0, 0, 0, 0, 0,
+             GAMEPAD_BUTTONS(0, "00000080"), RAW_PAD_BUTTONS(0, "0000000000", "5")),
+    PAD_STEP("pad 0 every button", 0, 0xf3ff, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00003c3f"),
+             RAW_PAD_BUTTONS(0, "1111111111", "0")),
+    PAD_STEP("pad 0 no button", 0, 0x0000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000000"),
+             RAW_PAD_BUTTONS(0, "0000000000", "0")),
+    // The triggers and the axes: the smallest step, both ends and, last, all at rest.
+    PAD_STEP(
+        "pad 0 left trigger touched", 0, 0x0000, 1, 0, 0, 0, 0, 0,
+        GAMEPAD_AXES(0, "0.003922", "0.000000", "0.000000", "0.000000", "0.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.500000", "0.500000", "0.500000", "0.003922", "0.000000")),
+    PAD_STEP(
+        "pad 0 left trigger pulled", 0, 0x0000, 255, 0, 0, 0, 0, 0,
+        GAMEPAD_AXES(0, "1.000000", "0.000000", "0.000000", "0.000000", "0.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.500000", "0.500000", "0.500000", "1.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 right trigger touched", 0, 0x0000, 0, 1, 0, 0, 0, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.003922", "0.000000", "0.000000", "0.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.500000", "0.500000", "0.500000", "0.000000", "0.003922")),
+    PAD_STEP(
+        "pad 0 right trigger pulled", 0, 0x0000, 0, 255, 0, 0, 0, 0,
+        GAMEPAD_AXES(0, "0.000000", "1.000000", "0.000000", "0.000000", "0.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.500000", "0.500000", "0.500000", "0.000000", "1.000000")),
+    PAD_STEP(
+        "pad 0 left stick x at its low end", 0, 0x0000, 0, 0, -32768, 0, 0, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "-1.000000", "0.000000", "0.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.000000", "0.500000", "0.500000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 left stick x at its high end", 0, 0x0000, 0, 0, 32767, 0, 0, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "1.000000", "0.000000", "0.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.500000", "1.000000", "0.500000", "0.500000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 left stick x one step above rest", 0, 0x0000, 0, 0, 1, 0, 0, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000031", "0.000000", "0.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.500015", "0.500000", "0.500000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 left stick x one step below rest", 0, 0x0000, 0, 0, -1, 0, 0, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "-0.000031", "0.000000", "0.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.499985", "0.500000", "0.500000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 left stick y at its low end", 0, 0x0000, 0, 0, 0, -32768, 0, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000000", "-1.000000", "0.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.000000", "0.500000", "0.500000", "0.500000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 left stick y at its high end", 0, 0x0000, 0, 0, 0, 32767, 0, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000000", "1.000000", "0.000000", "0.000000"),
+        RAW_PAD_AXES(0, "1.000000", "0.500000", "0.500000", "0.500000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 left stick y one step above rest", 0, 0x0000, 0, 0, 0, 1, 0, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000000", "0.000031", "0.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.500015", "0.500000", "0.500000", "0.500000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 left stick y one step below rest", 0, 0x0000, 0, 0, 0, -1, 0, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000000", "-0.000031", "0.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.499985", "0.500000", "0.500000", "0.500000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 right stick x at its low end", 0, 0x0000, 0, 0, 0, 0, -32768, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000000", "0.000000", "-1.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.500000", "0.500000", "0.000000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 right stick x at its high end", 0, 0x0000, 0, 0, 0, 0, 32767, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000000", "0.000000", "1.000000", "0.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.500000", "0.500000", "1.000000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 right stick x one step above rest", 0, 0x0000, 0, 0, 0, 0, 1, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000000", "0.000000", "0.000031", "0.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.500000", "0.500000", "0.500015", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 right stick x one step below rest", 0, 0x0000, 0, 0, 0, 0, -1, 0,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000000", "0.000000", "-0.000031", "0.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.500000", "0.500000", "0.499985", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 right stick y at its low end", 0, 0x0000, 0, 0, 0, 0, 0, -32768,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000000", "0.000000", "0.000000", "-1.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.500000", "0.000000", "0.500000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 right stick y at its high end", 0, 0x0000, 0, 0, 0, 0, 0, 32767,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000000", "0.000000", "0.000000", "1.000000"),
+        RAW_PAD_AXES(0, "0.500000", "0.500000", "1.000000", "0.500000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 right stick y one step above rest", 0, 0x0000, 0, 0, 0, 0, 0, 1,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000000", "0.000000", "0.000000", "0.000031"),
+        RAW_PAD_AXES(0, "0.500000", "0.500000", "0.500015", "0.500000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 right stick y one step below rest", 0, 0x0000, 0, 0, 0, 0, 0, -1,
+        GAMEPAD_AXES(0, "0.000000", "0.000000", "0.000000", "0.000000", "0.000000", "-0.000031"),
+        RAW_PAD_AXES(0, "0.500000", "0.500000", "0.499985", "0.500000", "0.000000", "0.000000")),
+    PAD_STEP(
+        "pad 0 half way", 0, 0x0000, 128, 64, 16384, -16384, 8192, -8192,
+        GAMEPAD_AXES(0, "0.501961", "0.250980", "0.500015", "-0.500000", "0.250008", "-0.250000"),
+        RAW_PAD_AXES(0, "0.250000", "0.750008", "0.375000", "0.625004", "0.501961", "0.250980")),
+    PAD_STEP("pad 0 at rest", 0, 0x0000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000000"),
+             RAW_PAD_BUTTONS(0, "0000000000", "0")),
+    // Two pads at once: neither shows the state of the other.
+    PAD_STEP("pad 0 holds y", 0, 0x8000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000020"),
+             RAW_PAD_BUTTONS(0, "0001000000", "0")),
+    PAD_STEP("pad 1 connects", 1, 0x0000, 0, 0, 0, 0, 0, 0, PAD_COMES(1, "2")),
+    PAD_STEP("pad 1 button x", 1, 0x4000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(1, "00000010"),
+             RAW_PAD_BUTTONS(1, "0010000000", "0")),
+    PAD_STEP("pad 0 lets go of y", 0, 0x0000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000000"),
+             RAW_PAD_BUTTONS(0, "0000000000", "0")),
+    // All four slots.
+    PAD_STEP("pad 2 connects", 2, 0x0000, 0, 0, 0, 0, 0, 0, PAD_COMES(2, "3")),
+    PAD_STEP("pad 3 connects", 3, 0x0000, 0, 0, 0, 0, 0, 0, PAD_COMES(3, "4")),
+    PAD_STEP("pad 3 button b", 3, 0x2000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(3, "00000008"),
+             RAW_PAD_BUTTONS(3, "0100000000", "0")),
+    PAD_STEP("pad 2 button a", 2, 0x1000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(2, "00000004"),
+             RAW_PAD_BUTTONS(2, "1000000000", "0")),
+    // Pad 1 leaves with X held: its readings come to rest at once, before the events. It comes back
+    // as a new controller with A held, which the raw controller shows at once, while the gamepad
+    // reads all zero until its state changes for the first time. The objects of the old one stay at
+    // rest.
+    PAD_GONE_STEP("pad 1 leaves with x held", 1, GAMEPAD_BUTTONS(1, "00000000"),
+                  RAW_PAD_BUTTONS(1, "0000000000", "0"), PAD_GOES(1, "3")),
+    PAD_STEP("pad 1 comes back with a held", 1, 0x1000, 0, 0, 0, 0, 0, 0, PAD_COMES(1, "4"),
+             RAW_PAD_BUTTONS(1, "1000000000", "0")),
+    PAD_STEP("pad 1 button b", 1, 0x2000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(1, "00000008"),
+             RAW_PAD_BUTTONS(1, "0100000000", "0")),
+    PAD_STEP("pad 1 no button", 1, 0x0000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(1, "00000000"),
+             RAW_PAD_BUTTONS(1, "0000000000", "0")),
+    // The same between two looks of the thread that raises the events, which come 250 ms apart. The
+    // program read the empty slot, so the pad that comes back is a new one all the same.
+    PAD_STEP("pad 1 button y", 1, 0x8000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(1, "00000020"),
+             RAW_PAD_BUTTONS(1, "0001000000", "0")),
+    PAD_GONE_STEP("pad 1 leaves with y held", 1, GAMEPAD_BUTTONS(1, "00000000"),
+                  RAW_PAD_BUTTONS(1, "0000000000", "0")),
+    PAD_STEP("pad 1 comes straight back with a held", 1, 0x1000, 0, 0, 0, 0, 0, 0, PAD_GOES(1, "3"),
+             PAD_COMES(1, "4"), RAW_PAD_BUTTONS(1, "1000000000", "0")),
+    PAD_STEP("pad 1 lets go of a", 1, 0x0000, 0, 0, 0, 0, 0, 0,
+             RAW_PAD_BUTTONS(1, "0000000000", "0")),
+    // Every pad leaves, and one comes back to the empty lists.
+    PAD_STEP("pad 3 no button", 3, 0x0000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(3, "00000000"),
+             RAW_PAD_BUTTONS(3, "0000000000", "0")),
+    PAD_STEP("pad 2 no button", 2, 0x0000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(2, "00000000"),
+             RAW_PAD_BUTTONS(2, "0000000000", "0")),
+    PAD_GONE_STEP("pad 3 leaves", 3, PAD_GOES(3, "3")),
+    PAD_GONE_STEP("pad 0 leaves", 0, PAD_GOES(0, "2")),
+    PAD_GONE_STEP("pad 2 leaves", 2, PAD_GOES(2, "1")),
+    PAD_GONE_STEP("pad 1 leaves", 1, PAD_GOES(1, "0")),
+    PAD_STEP("pad 0 comes back", 0, 0x0000, 0, 0, 0, 0, 0, 0, PAD_COMES(0, "1")),
+    PAD_STEP("pad 0 button a again", 0, 0x1000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000004"),
+             RAW_PAD_BUTTONS(0, "1000000000", "0")),
+    PAD_STEP("pad 0 no button again", 0, 0x0000, 0, 0, 0, 0, 0, 0, GAMEPAD_BUTTONS(0, "00000000"),
+             RAW_PAD_BUTTONS(0, "0000000000", "0")),
+    PAD_GONE_STEP("pad 0 leaves again", 0, PAD_GOES(0, "0")),
+};
+
+// --- The scripts of DirectInput ----------------------------------------------------------------
+//
+// The lines are those of tests/win32/programs/direct_input.c. The values follow from the fork's
+// dlls/dinput/joystick_bridge.c: an axis runs from 0 to 65535 with its rest at 32768, or at 32767
+// where the direction is turned around.
+
+#define DIRECT_STATE(slot, x, y, z, rx, ry, hat, buttons, scaled)                                  \
+    "input: pad " #slot " x=" x " y=" y " z=" z " rx=" rx " ry=" ry " hat=" hat                    \
+    " buttons=" buttons " scaled=" scaled
+#define DIRECT_AXES(slot, x, y, z, rx, ry, scaled)                                                 \
+    DIRECT_STATE(slot, x, y, z, rx, ry, "-1", "0000000000", scaled)
+#define DIRECT_BUTTONS(slot, buttons)                                                              \
+    DIRECT_STATE(slot, "32768", "32767", "32768", "32768", "32767", "-1", buttons, "0")
+#define DIRECT_HAT(slot, hat)                                                                      \
+    DIRECT_STATE(slot, "32768", "32767", "32768", "32768", "32767", hat, "0000000000", "0")
+// A pad that comes, goes or comes back, with the number of pads that a game then counts which reads
+// XInput too.
+#define DIRECT_COUNT(count) "input: a game counts " count " gamepads"
+#define DIRECT_COMES(slot, count)                                                                  \
+    "input: pad " #slot " added: 045e:028e, axes 5, buttons 10, hats 1", DIRECT_COUNT(count)
+#define DIRECT_LOST(slot, count) "input: pad " #slot " lost", DIRECT_COUNT(count)
+#define DIRECT_BACK(slot, count) "input: pad " #slot " back", DIRECT_COUNT(count)
+
+static const pp_input_step_t k_direct[] = {
+    // Slot 0: every button alone, in DirectInput's order.
+    PAD_STEP("pad 0 connects", 0, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_COMES(0, "1")),
+    PAD_STEP("pad 0 button a", 0, 0x1000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "1000000000")),
+    PAD_STEP("pad 0 button b", 0, 0x2000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0100000000")),
+    PAD_STEP("pad 0 button x", 0, 0x4000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0010000000")),
+    PAD_STEP("pad 0 button y", 0, 0x8000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0001000000")),
+    PAD_STEP("pad 0 button left shoulder", 0, 0x0100, 0, 0, 0, 0, 0, 0,
+             DIRECT_BUTTONS(0, "0000100000")),
+    PAD_STEP("pad 0 button right shoulder", 0, 0x0200, 0, 0, 0, 0, 0, 0,
+             DIRECT_BUTTONS(0, "0000010000")),
+    PAD_STEP("pad 0 button back", 0, 0x0020, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0000001000")),
+    PAD_STEP("pad 0 button start", 0, 0x0010, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0000000100")),
+    PAD_STEP("pad 0 button left thumb", 0, 0x0040, 0, 0, 0, 0, 0, 0,
+             DIRECT_BUTTONS(0, "0000000010")),
+    PAD_STEP("pad 0 button right thumb", 0, 0x0080, 0, 0, 0, 0, 0, 0,
+             DIRECT_BUTTONS(0, "0000000001")),
+    // The hat's eight directions. Two opposite ones cancel each other, and the middle is -1.
+    PAD_STEP("pad 0 up", 0, 0x0001, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "0")),
+    PAD_STEP("pad 0 up and right", 0, 0x0009, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "4500")),
+    PAD_STEP("pad 0 right", 0, 0x0008, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "9000")),
+    PAD_STEP("pad 0 right and down", 0, 0x000a, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "13500")),
+    PAD_STEP("pad 0 down", 0, 0x0002, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "18000")),
+    PAD_STEP("pad 0 down and left", 0, 0x0006, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "22500")),
+    PAD_STEP("pad 0 left", 0, 0x0004, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "27000")),
+    PAD_STEP("pad 0 left and up", 0, 0x0005, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "31500")),
+    PAD_STEP("pad 0 up and down", 0, 0x0003, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "-1")),
+    PAD_STEP("pad 0 up, down and right", 0, 0x000b, 0, 0, 0, 0, 0, 0, DIRECT_HAT(0, "9000")),
+    // Every button at once fills the buffer that is too small.
+    PAD_STEP("pad 0 every button", 0, 0xf3f0, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "1111111111")),
+    // The triggers share an axis: the left one raises it, the right one lowers it, and both leave
+    // it.
+    PAD_STEP("pad 0 left trigger", 0, 0x0000, 255, 0, 0, 0, 0, 0,
+             DIRECT_AXES(0, "32768", "32767", "65408", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left trigger, the smallest pull", 0, 0x0000, 1, 0, 0, 0, 0, 0,
+             DIRECT_AXES(0, "32768", "32767", "32896", "32768", "32767", "0")),
+    PAD_STEP("pad 0 right trigger", 0, 0x0000, 0, 255, 0, 0, 0, 0,
+             DIRECT_AXES(0, "32768", "32767", "128", "32768", "32767", "0")),
+    PAD_STEP("pad 0 right trigger, the smallest pull", 0, 0x0000, 0, 1, 0, 0, 0, 0,
+             DIRECT_AXES(0, "32768", "32767", "32640", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left trigger more than the right one", 0, 0x0000, 128, 64, 0, 0, 0, 0,
+             DIRECT_AXES(0, "32768", "32767", "40960", "32768", "32767", "0")),
+    PAD_STEP("pad 0 both triggers", 0, 0x0000, 255, 255, 0, 0, 0, 0,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32768", "32767", "0")),
+    // Each stick axis at both ends and one step beside its rest. Y grows downward. The device with
+    // a
+    // range from -1000 to 1000, a dead zone of 20% and a saturation of 80% has the last value.
+    PAD_STEP("pad 0 left stick x at its low end", 0, 0x0000, 0, 0, -32768, 0, 0, 0,
+             DIRECT_AXES(0, "0", "32767", "32768", "32768", "32767", "-1000")),
+    PAD_STEP("pad 0 left stick x at its high end", 0, 0x0000, 0, 0, 32767, 0, 0, 0,
+             DIRECT_AXES(0, "65535", "32767", "32768", "32768", "32767", "1000")),
+    PAD_STEP("pad 0 left stick x half way", 0, 0x0000, 0, 0, 16384, 0, 0, 0,
+             DIRECT_AXES(0, "49152", "32767", "32768", "32768", "32767", "500")),
+    PAD_STEP("pad 0 left stick x half way back", 0, 0x0000, 0, 0, -16384, 0, 0, 0,
+             DIRECT_AXES(0, "16384", "32767", "32768", "32768", "32767", "-500")),
+    PAD_STEP("pad 0 left stick x at its saturation", 0, 0x0000, 0, 0, 26300, 0, 0, 0,
+             DIRECT_AXES(0, "59068", "32767", "32768", "32768", "32767", "1000")),
+    PAD_STEP("pad 0 left stick x in its dead zone", 0, 0x0000, 0, 0, 6000, 0, 0, 0,
+             DIRECT_AXES(0, "38768", "32767", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left stick x one step above rest", 0, 0x0000, 0, 0, 1, 0, 0, 0,
+             DIRECT_AXES(0, "32769", "32767", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left stick x one step below rest", 0, 0x0000, 0, 0, -1, 0, 0, 0,
+             DIRECT_AXES(0, "32767", "32767", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left stick y at its low end", 0, 0x0000, 0, 0, 0, -32768, 0, 0,
+             DIRECT_AXES(0, "32768", "65535", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left stick y at its high end", 0, 0x0000, 0, 0, 0, 32767, 0, 0,
+             DIRECT_AXES(0, "32768", "0", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left stick y one step above rest", 0, 0x0000, 0, 0, 0, 1, 0, 0,
+             DIRECT_AXES(0, "32768", "32766", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 left stick y one step below rest", 0, 0x0000, 0, 0, 0, -1, 0, 0,
+             DIRECT_AXES(0, "32768", "32768", "32768", "32768", "32767", "0")),
+    PAD_STEP("pad 0 right stick x at its low end", 0, 0x0000, 0, 0, 0, 0, -32768, 0,
+             DIRECT_AXES(0, "32768", "32767", "32768", "0", "32767", "0")),
+    PAD_STEP("pad 0 right stick x at its high end", 0, 0x0000, 0, 0, 0, 0, 32767, 0,
+             DIRECT_AXES(0, "32768", "32767", "32768", "65535", "32767", "0")),
+    PAD_STEP("pad 0 right stick x one step above rest", 0, 0x0000, 0, 0, 0, 0, 1, 0,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32769", "32767", "0")),
+    PAD_STEP("pad 0 right stick x one step below rest", 0, 0x0000, 0, 0, 0, 0, -1, 0,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32767", "32767", "0")),
+    PAD_STEP("pad 0 right stick y at its low end", 0, 0x0000, 0, 0, 0, 0, 0, -32768,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32768", "65535", "0")),
+    PAD_STEP("pad 0 right stick y at its high end", 0, 0x0000, 0, 0, 0, 0, 0, 32767,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32768", "0", "0")),
+    PAD_STEP("pad 0 right stick y one step above rest", 0, 0x0000, 0, 0, 0, 0, 0, 1,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32768", "32766", "0")),
+    PAD_STEP("pad 0 right stick y one step below rest", 0, 0x0000, 0, 0, 0, 0, 0, -1,
+             DIRECT_AXES(0, "32768", "32767", "32768", "32768", "32768", "0")),
+    PAD_STEP("pad 0 at rest", 0, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0000000000")),
+    // Two pads at once: neither shows the state of the other.
+    PAD_STEP("pad 0 holds y", 0, 0x8000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0001000000")),
+    PAD_STEP("pad 1 connects", 1, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_COMES(1, "2")),
+    PAD_STEP("pad 1 button x", 1, 0x4000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(1, "0010000000")),
+    PAD_STEP("pad 0 lets go of y", 0, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0000000000")),
+    // All four slots.
+    PAD_STEP("pad 2 connects", 2, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_COMES(2, "3")),
+    PAD_STEP("pad 3 connects", 3, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_COMES(3, "4")),
+    PAD_STEP("pad 3 button b", 3, 0x2000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(3, "0100000000")),
+    PAD_STEP("pad 2 button a", 2, 0x1000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(2, "1000000000")),
+    // Pad 1 leaves with X held and comes back with A held: the objects that the program kept find
+    // it
+    // again and show its state at once.
+    PAD_GONE_STEP("pad 1 leaves with x held", 1, DIRECT_LOST(1, "3")),
+    PAD_STEP("pad 1 comes back with a held", 1, 0x1000, 0, 0, 0, 0, 0, 0, DIRECT_BACK(1, "4"),
+             DIRECT_BUTTONS(1, "1000000000")),
+    PAD_STEP("pad 1 no button", 1, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(1, "0000000000")),
+    // Every pad leaves, and one comes back to the empty lists.
+    PAD_STEP("pad 3 no button", 3, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(3, "0000000000")),
+    PAD_STEP("pad 2 no button", 2, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(2, "0000000000")),
+    PAD_GONE_STEP("pad 3 leaves", 3, DIRECT_LOST(3, "3")),
+    PAD_GONE_STEP("pad 0 leaves", 0, DIRECT_LOST(0, "2")),
+    PAD_GONE_STEP("pad 2 leaves", 2, DIRECT_LOST(2, "1")),
+    PAD_GONE_STEP("pad 1 leaves", 1, DIRECT_LOST(1, "0")),
+    PAD_STEP("pad 0 comes back", 0, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BACK(0, "1")),
+    PAD_STEP("pad 0 button a again", 0, 0x1000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "1000000000")),
+    PAD_STEP("pad 0 no button again", 0, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "0000000000")),
+    PAD_GONE_STEP("pad 0 leaves again", 0, DIRECT_LOST(0, "0")),
+};
+
+// A gamepad that a game sees through XInput and through DirectInput, a second one that comes and
+// goes, and one that is left at the end. Every way to tell that they are the same plays it.
+static const pp_input_step_t k_one_pad[] = {
+    PAD_STEP("pad 0 connects", 0, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_COMES(0, "1")),
+    PAD_STEP("pad 1 connects", 1, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_COMES(1, "2")),
+    PAD_GONE_STEP("pad 1 leaves", 1, DIRECT_LOST(1, "1")),
+    PAD_STEP("pad 1 comes back", 1, 0x0000, 0, 0, 0, 0, 0, 0, DIRECT_BACK(1, "2")),
+    PAD_GONE_STEP("pad 1 leaves again", 1, DIRECT_LOST(1, "1")),
+    PAD_STEP("pad 0 button a", 0, 0x1000, 0, 0, 0, 0, 0, 0, DIRECT_BUTTONS(0, "1000000000")),
+};
+
+// joyGetPosEx of winmm.dll, which stands on DirectInput: R is the right stick's Y and U its X.
+#define JOYSTICK(slot, x, y, z, r, u, hat, buttons)                                                \
+    "input: joystick " #slot " x=" x " y=" y " z=" z " r=" r " u=" u " v=0 hat=" hat               \
+    " buttons=" buttons
+
+static const pp_input_step_t k_joysticks[] = {
+    PAD_STEP("joystick 0 connects", 0, 0x0000, 0, 0, 0, 0, 0, 0, "input: joystick 0 found",
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "32768", "65535", "000")),
+    PAD_STEP("joystick 0 every button", 0, 0xf3f0, 0, 0, 0, 0, 0, 0,
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "32768", "65535", "3ff")),
+    PAD_STEP("joystick 0 button b", 0, 0x2000, 0, 0, 0, 0, 0, 0,
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "32768", "65535", "002")),
+    PAD_STEP("joystick 0 up", 0, 0x0001, 0, 0, 0, 0, 0, 0,
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "32768", "0", "000")),
+    PAD_STEP("joystick 0 left and up", 0, 0x0005, 0, 0, 0, 0, 0, 0,
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "32768", "31500", "000")),
+    PAD_STEP("joystick 0 left trigger", 0, 0x0000, 255, 0, 0, 0, 0, 0,
+             JOYSTICK(0, "32768", "32767", "65408", "32767", "32768", "65535", "000")),
+    PAD_STEP("joystick 0 right trigger", 0, 0x0000, 0, 255, 0, 0, 0, 0,
+             JOYSTICK(0, "32768", "32767", "128", "32767", "32768", "65535", "000")),
+    PAD_STEP("joystick 0 every axis at its low end", 0, 0x0000, 0, 0, -32768, -32768, -32768,
+             -32768, JOYSTICK(0, "0", "65535", "32768", "65535", "0", "65535", "000")),
+    PAD_STEP("joystick 0 every axis at its high end", 0, 0x0000, 0, 0, 32767, 32767, 32767, 32767,
+             JOYSTICK(0, "65535", "0", "32768", "0", "65535", "65535", "000")),
+    PAD_STEP("joystick 0 left stick to the right", 0, 0x0000, 0, 0, 32767, 0, 0, 0,
+             JOYSTICK(0, "65535", "32767", "32768", "32767", "32768", "65535", "000")),
+    PAD_STEP("joystick 0 left stick down", 0, 0x0000, 0, 0, 0, -32768, 0, 0,
+             JOYSTICK(0, "32768", "65535", "32768", "32767", "32768", "65535", "000")),
+    PAD_STEP("joystick 0 right stick to the right", 0, 0x0000, 0, 0, 0, 0, 32767, 0,
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "65535", "65535", "000")),
+    PAD_STEP("joystick 0 right stick down", 0, 0x0000, 0, 0, 0, 0, 0, -32768,
+             JOYSTICK(0, "32768", "32767", "32768", "65535", "32768", "65535", "000")),
+    PAD_STEP("joystick 1 connects with a held", 1, 0x1000, 0, 0, 0, 0, 0, 0,
+             "input: joystick 1 found",
+             JOYSTICK(1, "32768", "32767", "32768", "32767", "32768", "65535", "001")),
+    PAD_GONE_STEP("joystick 0 leaves", 0, "input: joystick 0 gone, code 167"),
+    PAD_STEP("joystick 0 comes back", 0, 0x4000, 0, 0, 0, 0, 0, 0, "input: joystick 0 back",
+             JOYSTICK(0, "32768", "32767", "32768", "32767", "32768", "65535", "004")),
+    PAD_GONE_STEP("joystick 1 leaves", 1, "input: joystick 1 gone, code 167"),
+    PAD_GONE_STEP("joystick 0 leaves again", 0, "input: joystick 0 gone, code 167"),
+};
+
+// --- The script of kill_in_input_drain -----------------------------------------------------
+//
+// The steps of the case "kill_in_input_drain", which tests/win32/programs/proc_input.c answers: it
+// asks for the input of each step with the last line of the step before. Its windows cover the
+// monitor, and the process that asks has the foreground. The parent prints its keys alone, and
+// every other line says what became of a child. The step of the first child has one move, whose
+// delay in the statistics is the time that the program lets the child block.
+
+// The key for which the parent waits after the end of a child, or at the start, and the line with
+// which it asks for the next input.
+#define DRAIN_KEY(letter, usage, vk, scan, ...)                                                    \
+    {.name = "key " letter,                                                                        \
+     .kind = PP_INPUT_STEP_DEVICE,                                                                 \
+     .events = {KEY_TAP(usage)},                                                                   \
+     .lines = LINES(KEY_DOWN_LINE(vk, scan), KEY_UP_LINE(vk, scan), __VA_ARGS__)}
+// The moves in which a child is ended.
+#define DRAIN_MOVES(number)                                                                        \
+    {.name = "moves for child " number,                                                            \
+     .kind = PP_INPUT_STEP_MOVES,                                                                  \
+     .lines =                                                                                      \
+         LINES("input: child " number " was terminated", "input: the parent waits for input")}
+
+static const pp_input_step_t k_drain[] = {
+    DRAIN_KEY("a", USAGE_A, "41", "01e", "input: a child waits for input"),
+    {
+        .name = "one move for the child that blocks",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {MOVE(16, 0)},
+        .lines =
+            {
+                "input: the child was terminated in its window procedure",
+                "input: the parent waits for input",
+            },
+    },
+    DRAIN_KEY("b", USAGE_B, "42", "030", "input: child 1 takes input"),
+    DRAIN_MOVES("1"),
+    DRAIN_KEY("c", USAGE_C, "43", "02e", "input: child 2 takes input"),
+    DRAIN_MOVES("2"),
+    DRAIN_KEY("d", USAGE_D, "44", "020", "input: child 3 takes input"),
+    DRAIN_MOVES("3"),
+    DRAIN_KEY("e", USAGE_E, "45", "012", "input: child 4 takes input"),
+    DRAIN_MOVES("4"),
+    DRAIN_KEY("f", USAGE_F, "46", "021", "input: child 5 takes input"),
+    DRAIN_MOVES("5"),
+    {
+        .name = "key g",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_G)},
+        .lines = {KEY_DOWN_LINE("47", "022"), KEY_UP_LINE("47", "022")},
+    },
+};
+
+size_t pp_input_drain_count(void) { return sizeof k_drain / sizeof k_drain[0]; }
+
+const pp_input_step_t *pp_input_drain_step(size_t index) {
+    if (index >= pp_input_drain_count()) {
+        return NULL;
+    }
+    return &k_drain[index];
+}
+
+void pp_input_drain_move(size_t index, pp_input_event_t *event) {
+    const bool back = (index / PP_INPUT_DRAIN_TURN) % 2U != 0U;
+    *event = (pp_input_event_t){
+        .struct_size = EVENT_SIZE,
+        .kind = PP_INPUT_MOUSE_MOVE,
+        .x = back ? -1 : 1,
+    };
+}
+
 // --- The text ------------------------------------------------------------------------------
 //
 // The steps of the case "input_text": one character each, as Paneport types the text of the phone's
@@ -900,6 +1389,161 @@ const pp_input_step_t *pp_input_text_step(size_t index) {
     return &k_text[index];
 }
 
+// --- The touches of small_window.exe -------------------------------------------------------
+//
+// The driver shows the client area of a window that covers a part of the monitor as large as fits,
+// in its own shape and centered, and takes touches and the pointer by the same picture
+// (docs/design/display-driver.md section 6). On the monitor of 1024x512, whose layer is twice as
+// wide as high:
+//
+//   640x360   in a drawable of 720x360, from x 40 to 680
+//   256x384   in a drawable of 768x384, from x 256 to 512
+//   1024x512  the whole drawable
+//
+// A position p of 65536 across is the pixel p * 720 / 65536 - 40 of the first and
+// p * 768 / 65536 - 256 of the second, cut down to a whole one, and one beside the picture is the
+// nearest pixel of its edge.
+//
+// The points of PP_LAYER_POINTS are the center, those a sixteenth from each corner, and those a
+// thirty-second from the middle of the left, the right, the top and the bottom edge. In the first
+// picture those at the corners are 5 pixels inside, in its border of 8.
+
+const uint8_t pp_input_window_border[3] = {240U, 220U, 40U};
+const uint8_t pp_input_window_box[3] = {40U, 200U, 220U};
+
+// The box is at 200, 60 with 240x200 in the client area of 640x360, which starts at 40 of the 720
+// pixels that the drawable is wide. The far box is at 600, 300 with 240x120, which lies partly
+// outside that drawable, so the layer shows the 840x420 around both. The drawable has the screen's
+// size then, and the program's picture the first 780x439 of it.
+static const double k_box_place[4] = {240.0 / 720.0, 60.0 / 360.0, 240.0 / 720.0, 200.0 / 360.0};
+static const double k_far_box_place[4] = {
+    600.0 / 840.0,
+    300.0 / 420.0,
+    240.0 / 840.0,
+    120.0 / 420.0,
+};
+
+static const pp_input_picture_t k_small = {
+    .width = 720U,
+    .height = 360U,
+    .points = "ibbbbkkii",
+    .inside = {200U, 60U, 40U},
+};
+static const pp_input_picture_t k_small_with_box = {
+    .width = 720U,
+    .height = 360U,
+    .points = "ibbbbkkii",
+    .inside = {200U, 60U, 40U},
+    .box = k_box_place,
+};
+static const pp_input_picture_t k_small_with_far_box = {
+    .width = 1024U,
+    .height = 512U,
+    .points = "iikkkikik",
+    .inside = {200U, 60U, 40U},
+    .box = k_far_box_place,
+};
+static const pp_input_picture_t k_tall = {
+    .width = 768U,
+    .height = 384U,
+    .points = "ikkkkkkii",
+    .inside = {40U, 160U, 90U},
+};
+static const pp_input_picture_t k_full = {
+    .width = 1024U,
+    .height = 512U,
+    .points = "iiiiiiiii",
+    .inside = {60U, 90U, 200U},
+};
+
+#define LEFT_LINES(x, y)                                                                           \
+    "input: button left down x=" x " y=" y, "input: button left up x=" x " y=" y
+#define BOX_LINES(x, y)                                                                            \
+    "input: box button left down x=" x " y=" y, "input: box button left up x=" x " y=" y
+
+// A touch: the pointer goes to the place, and the left button goes down and up there.
+#define TOUCH_STEP(step_name, x_position, y_position, shown, ...)                                  \
+    {.name = (step_name),                                                                          \
+     .kind = PP_INPUT_STEP_DEVICE,                                                                 \
+     .events = {POSITION(x_position, y_position), BUTTON_DOWN(PP_MOUSE_LEFT),                      \
+                BUTTON_UP(PP_MOUSE_LEFT)},                                                         \
+     .lines = LINES(__VA_ARGS__),                                                                  \
+     .picture = (shown)}
+// A click of the right button where the pointer is, which starts the program's next stage.
+#define STAGE_STEP(step_name, shown, line)                                                         \
+    {.name = (step_name),                                                                          \
+     .kind = PP_INPUT_STEP_DEVICE,                                                                 \
+     .events = {BUTTON_DOWN(PP_MOUSE_RIGHT), BUTTON_UP(PP_MOUSE_RIGHT)},                           \
+     .lines = LINES(line),                                                                         \
+     .picture = (shown)}
+
+static const pp_input_step_t k_window[] = {
+    TOUCH_STEP("the middle", 32768, 32768, &k_small, LEFT_LINES("320", "180")),
+    TOUCH_STEP("the top left corner", 4000, 500, &k_small, LEFT_LINES("3", "2")),
+    TOUCH_STEP("the bottom right corner", 61500, 65000, &k_small, LEFT_LINES("635", "357")),
+    TOUCH_STEP("left of the picture", 1000, 16384, &k_small, LEFT_LINES("0", "90")),
+    TOUCH_STEP("right of the picture", 65535, 49152, &k_small, LEFT_LINES("639", "270")),
+    {
+        .name = "a drag that leaves the picture",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events =
+            {
+                POSITION(32768, 32768),
+                BUTTON_DOWN(PP_MOUSE_LEFT),
+                POSITION(100, 32768),
+                BUTTON_UP(PP_MOUSE_LEFT),
+            },
+        .lines =
+            {
+                "input: button left down x=320 y=180",
+                "input: button left up x=0 y=180",
+            },
+        .picture = &k_small,
+    },
+    TOUCH_STEP("near the left edge", 4597, 32768, &k_small, LEFT_LINES("10", "180")),
+    {
+        // The move of a mouse, which has no place in the layer, must not leave the picture either.
+        .name = "a mouse move past the left edge",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {MOVE(-60, 0), BUTTON_DOWN(PP_MOUSE_LEFT), BUTTON_UP(PP_MOUSE_LEFT)},
+        .lines = {LEFT_LINES("0", "180")},
+        .picture = &k_small,
+    },
+    STAGE_STEP("a box above the window", &k_small_with_box, "input: box shown"),
+    TOUCH_STEP("the box", 32768, 32768, &k_small_with_box, BOX_LINES("120", "120")),
+    TOUCH_STEP("beside the box", 4000, 500, &k_small_with_box, LEFT_LINES("3", "2")),
+    STAGE_STEP("the box closes", &k_small, "input: box closed"),
+    STAGE_STEP("a box that stands out", &k_small_with_far_box, "input: far box shown"),
+    TOUCH_STEP("the box that stands out", 56175, 56175, &k_small_with_far_box,
+               BOX_LINES("120", "60")),
+    TOUCH_STEP("the picture beside it", 7841, 7880, &k_small_with_far_box, LEFT_LINES("100", "50")),
+    TOUCH_STEP("between the two", 7841, 62492, &k_small_with_far_box, LEFT_LINES("100", "359")),
+    STAGE_STEP("that box closes", &k_small, "input: box closed"),
+    STAGE_STEP("another size", &k_tall, "input: window 256x384"),
+    TOUCH_STEP("the middle of the tall window", 32768, 32768, &k_tall, LEFT_LINES("128", "192")),
+    TOUCH_STEP("the corner of the tall window", 22059, 597, &k_tall, LEFT_LINES("2", "3")),
+    TOUCH_STEP("left of the tall window", 5000, 32768, &k_tall, LEFT_LINES("0", "192")),
+    STAGE_STEP("the whole monitor", &k_full, "input: window 1024x512"),
+    {
+        .name = "a place on the whole monitor",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {AT(100, 50), BUTTON_DOWN(PP_MOUSE_LEFT), BUTTON_UP(PP_MOUSE_LEFT)},
+        .lines = {LEFT_LINES("100", "50")},
+        .picture = &k_full,
+    },
+    STAGE_STEP("the small window again", &k_small, "input: window 640x360"),
+    TOUCH_STEP("its middle", 32768, 32768, &k_small, LEFT_LINES("320", "180")),
+};
+
+size_t pp_input_window_count(void) { return sizeof k_window / sizeof k_window[0]; }
+
+const pp_input_step_t *pp_input_window_step(size_t index) {
+    if (index >= pp_input_window_count()) {
+        return NULL;
+    }
+    return &k_window[index];
+}
+
 size_t pp_input_smoke_count(void) { return sizeof k_smoke / sizeof k_smoke[0]; }
 
 const pp_input_step_t *pp_input_smoke_step(size_t index) {
@@ -907,6 +1551,42 @@ const pp_input_step_t *pp_input_smoke_step(size_t index) {
         return NULL;
     }
     return &k_smoke[index];
+}
+
+size_t pp_input_gaming_count(void) { return sizeof k_gaming / sizeof k_gaming[0]; }
+
+const pp_input_step_t *pp_input_gaming_step(size_t index) {
+    if (index >= pp_input_gaming_count()) {
+        return NULL;
+    }
+    return &k_gaming[index];
+}
+
+size_t pp_input_direct_count(void) { return sizeof k_direct / sizeof k_direct[0]; }
+
+const pp_input_step_t *pp_input_direct_step(size_t index) {
+    if (index >= pp_input_direct_count()) {
+        return NULL;
+    }
+    return &k_direct[index];
+}
+
+size_t pp_input_one_pad_count(void) { return sizeof k_one_pad / sizeof k_one_pad[0]; }
+
+const pp_input_step_t *pp_input_one_pad_step(size_t index) {
+    if (index >= pp_input_one_pad_count()) {
+        return NULL;
+    }
+    return &k_one_pad[index];
+}
+
+size_t pp_input_joysticks_count(void) { return sizeof k_joysticks / sizeof k_joysticks[0]; }
+
+const pp_input_step_t *pp_input_joysticks_step(size_t index) {
+    if (index >= pp_input_joysticks_count()) {
+        return NULL;
+    }
+    return &k_joysticks[index];
 }
 
 size_t pp_input_script_count(void) { return sizeof k_script / sizeof k_script[0]; }

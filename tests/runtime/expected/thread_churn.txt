@@ -1,0 +1,2 @@
+= thread_churn: 512 threads started and ended
+= result: pass

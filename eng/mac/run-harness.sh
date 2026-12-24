@@ -7,7 +7,8 @@
 # process, writes a summary, and exits non-zero on any failure.
 #
 #   eng/mac/run-harness.sh [--mode single|pool|multi] [--address-map small|small-unbounded]
-#                          [--template <folder>] [--planted] [--no-build] [<case> ...]
+#                          [--template <folder>] [--planted] [--cases-of-mode] [--no-build]
+#                          [<case> ...]
 #   eng/mac/run-harness.sh --self-test
 #
 #   --mode single  the default: the wineserver as a thread and the program as a group of threads
@@ -20,7 +21,8 @@
 #                  skip, and prints the pool's counters of each program
 #   --mode multi   Wine as upstream runs it, with the wineserver and every Windows process as
 #                  processes of their own and a copy of the template prefix for each case, for
-#                  comparisons; it skips the session cases
+#                  comparisons and for the cases of several processes (M8.1); it skips the
+#                  session cases
 #   --address-map small
 #                  pool mode only: the harness's child maps inaccessible memory over every free
 #                  range from 512 GiB up before it starts the host, and tells the session that
@@ -38,10 +40,17 @@
 #                  build's runtime folder
 #   --planted      run the planted cases of tests/runtime/planted instead: each has one wrong
 #                  expectation, so the run fails and names them, which CI checks
+#   --cases-of-mode
+#                  run the cases whose member modes names the mode of the run, and no others, as
+#                  the runtime job does in multi mode (S8.1.7). It takes no names of cases
 #   --no-build     use what is built, and fail when something is missing
-#   --self-test    run the judgment of the lookup cache's speed (below) on planted figures and
-#                  exit: nothing is built or run
+#   --self-test    run the judgment of the lookup cache's speed (below) on planted figures and the
+#                  choice of the cases of a mode on planted case files, and exit: nothing is built
+#                  or run
 #   <case>         the names of the cases to run, such as console; all of them by default
+#
+# The summary counts the cases that ran, passed, failed and were skipped. A run in which no case
+# ran fails, because it checked nothing.
 #
 # When a run holds both file_lookup_bench and file_lookup_bench_uncached and both passed, the
 # script also judges the lookup cache's speed (S6.6.1): the warm_us of the cached run must be at
@@ -76,6 +85,7 @@ mode=single
 template_option=
 address_map=
 planted=false
+cases_of_mode=false
 build=true
 self_test=false
 names=()
@@ -97,11 +107,12 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         --planted) planted=true; shift ;;
+        --cases-of-mode) cases_of_mode=true; shift ;;
         --no-build) build=false; shift ;;
         --self-test)
             [ $# -eq 1 ] && [ "$mode" = single ] && [ -z "$template_option$address_map" ] &&
-                [ "$planted" = false ] && [ "$build" = true ] && [ ${#names[@]} -eq 0 ] ||
-                fail "--self-test takes no other argument."
+                [ "$planted" = false ] && [ "$cases_of_mode" = false ] && [ "$build" = true ] &&
+                [ ${#names[@]} -eq 0 ] || fail "--self-test takes no other argument."
             self_test=true
             shift
             ;;
@@ -131,6 +142,9 @@ if [ -n "$address_map" ]; then
     [ "$mode" = pool ] || fail "--address-map needs --mode pool."
     map_options=(--address-map "$address_map")
 fi
+if [ "$cases_of_mode" = true ] && [ ${#names[@]} -gt 0 ]; then
+    fail "--cases-of-mode chooses the cases itself and takes no names."
+fi
 
 # Prints the value of a counter from a text of names and values in turn, or a dash.
 counter() {
@@ -154,6 +168,8 @@ dockhost_programs="$build_dir/dockhost/x86_64"
 harness="$build_dir/native/macos-harness/runtime/paneport_harness"
 runtime="$build_dir/runtime"
 logs="$runtime/logs"
+# Touched when a case begins, so that the crash reports of its children can be told from older ones.
+case_started="$runtime/case-started"
 
 # Ends the wineserver of the current case's prefix, with every Wine process that uses it.
 end_case_server() {
@@ -247,6 +263,50 @@ show_crash_records() {
     done
 }
 
+# Prints the reports that macOS wrote of harness children since the case $case_started began.
+crash_reports() {
+    find "$HOME/Library/Logs/DiagnosticReports" -name "${harness##*/}-*.ips" \
+        -newer "$case_started" 2> /dev/null | sort || true
+}
+
+# Keeps the system's crash reports of a failed case whose child a signal ended, and prints the thread
+# that ended the last one. The host's handler writes the crash record, so a child that the system
+# ends without running it leaves none: a fault on a thread whose signal stack is gone, for one. The
+# report comes some seconds after the end. $1 is the case and $2 its line.
+keep_crash_reports() {
+    local folder="$logs/$1"
+    local waited=0
+    local report last=
+    case $2 in
+        *" ended by signal "*) ;;
+        *) return 0 ;;
+    esac
+    while [ -z "$(crash_reports)" ]; do
+        if [ "$waited" -ge 20 ]; then
+            printf 'the system wrote no crash report of %s within %s s\n' "$1" "$waited"
+            return 0
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    while IFS= read -r report; do
+        cp "$report" "$folder/" || true
+        last=$report
+    done < <(crash_reports)
+    printf -- '--- %s/%s\n' "$1" "${last##*/}"
+    # A report is two JSON objects, the first of them on a line of its own.
+    tail -n +2 "$last" | jq -r '
+        .usedImages as $images
+        | (.exception | "exception: \(.type) \(.signal) \(.codes) \(.subtype // "")"),
+          (.termination // {} | "termination: \(.namespace) \(.code) \(.indicator // "")"),
+          (.threads[] | select(.triggered)
+            | "thread: \(.name // .queue // "no name")",
+              (.frames[]
+                | "    \($images[.imageIndex].name // "?") + \(.imageOffset)"
+                  + if .symbol then " \(.symbol) + \(.symbolLocation // 0)" else "" end))
+        ' || printf 'the report could not be read\n'
+}
+
 # Runs a command and ends it after the given number of seconds; returns 124 then.
 with_timeout() {
     local seconds=$1
@@ -293,13 +353,12 @@ figure_text() {
 }
 
 # Judges the two runs of file_lookup_bench from their standard output logs, the cached run $1
-# FAIL (and, for a fail that is under 3 times, a line that names the switch), and create_us of both
-# runs. Returns 0 for a pass and 1 for a fail. Only the first line
-# FAIL, and create_us of both runs. Returns 0 for a pass and 1 for a fail. Only the first line
-# decides. The creates are a printed note on purpose: the figure is the time of 4,000 creates on
-# a shared runner, which varies by more than the cache's cost of one fstatat and one lock for
-# each create, so a limit would fail runs for the runner's noise. The first figures of the job
-# show whether a limit has ground.
+# and the uncached run $2. Prints the verdict on warm_us, which starts with PASS or FAIL (and, for
+# a fail that is under 3 times, a line that names the switch), and create_us of both runs. Returns
+# 0 for a pass and 1 for a fail. Only the first line decides. The creates are a printed note on
+# purpose: the figure is the time of 4,000 creates on a shared runner, which varies by more than
+# the cache's cost of one fstatat and one lock for each create, so a limit would fail runs for the
+# runner's noise. The first figures of the job show whether a limit has ground.
 judge_lookup_speed() {
     local cached_warm uncached_warm cached_create uncached_create
     cached_warm=$(lookup_figure "$1" warm_us)
@@ -582,8 +641,92 @@ lookup_speed_self_test() {
     say "the judgment of the lookup cache's speed passed its self-test on planted figures"
 }
 
+# --- The cases of a mode, and a run's verdict (S8.1.7) ----------------------------------------
+
+# Whether the member modes of the case file $1 names the mode $2. The harness reads the file with
+# its own strict reader (tests/runtime/harness/case_file.c) and has the last word on where a case
+# runs; here the member only chooses the cases of a run. White space goes first, so that every
+# spelling of the array reads the same. No string of the file can be taken for the member, because
+# the quotes inside a JSON string are escaped.
+case_names_mode() {
+    local text modes
+    text=$(tr -d ' \t\r\n' < "$1")
+    case $text in
+        *'"modes":['*) ;;
+        *) return 1 ;;
+    esac
+    modes=${text#*'"modes":['}
+    case ",${modes%%]*}," in
+        *",\"$2\","*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# The verdict of a run of $1 cases that ran, $2 of which failed: it fails when one failed, and
+# when none ran, because a run that skipped every case checked nothing.
+judge_run() {
+    if [ "$1" -eq 0 ]; then
+        printf 'FAIL no_case_ran: no case ran in this run, so it checked nothing\n'
+        return 1
+    fi
+    [ "$2" -eq 0 ]
+}
+
+# Runs case_names_mode on planted case files and judge_run on planted counts, and fails unless each
+# gives the answer that it must.
+case_choice_self_test() {
+    local folder out status=0
+    folder=$(mktemp -d "${TMPDIR:-/tmp}/paneport-case-choice.XXXXXX") || fail "no folder for the self-test."
+    # Expects the modes $2, a list of names with spaces between them, from the case file $1.
+    expect_modes() {
+        local name found=
+        for name in single pool multi; do
+            if case_names_mode "$folder/$1.json" "$name"; then
+                found="$found $name"
+            fi
+        done
+        if [ "${found# }" != "$2" ]; then
+            printf 'self-test: the case file %s names the modes "%s", not "%s"\n' "$1" "${found# }" "$2" >&2
+            status=1
+        fi
+    }
+    # Expects the exit status $3 of a run of $1 cases with $2 failures, and the text $4 in its output.
+    expect_run() {
+        local got=0
+        out=$(judge_run "$1" "$2") || got=$?
+        case "$got:$out" in
+            "$3:"*"$4"*) ;;
+            *)
+                printf 'self-test: a run of %s cases with %s failed gave %s: %s\n' "$1" "$2" "$got" "$out" >&2
+                status=1
+                ;;
+        esac
+    }
+    printf '{"program": "a.exe", "modes": ["multi"], "timeout_seconds": 9}\n' > "$folder/multi.json"
+    printf '{\n  "modes" :\r\n\t[ "single" ,\n    "multi" ],\n  "program": "a.exe"\n}\n' > "$folder/spaced.json"
+    printf '{"program": "a.exe", "modes": ["single", "pool"], "arguments": ["multi"]}\n' > "$folder/in-process.json"
+    printf '{"program": "a.exe", "timeout_seconds": 9}\n' > "$folder/without.json"
+    # The member's text inside a string, whose quotes JSON escapes, and in a member's name.
+    printf '%s\n' '{"program": "a.exe", "arguments": ["\"modes\": [\"multi\"]"], "old_modes": ["multi"]}' \
+        > "$folder/quoted.json"
+    expect_modes multi multi
+    expect_modes spaced "single multi"
+    expect_modes in-process "single pool"
+    expect_modes without ""
+    expect_modes quoted ""
+    expect_run 3 0 0 ""
+    expect_run 3 1 1 ""
+    expect_run 0 0 1 "no case ran"
+    rm -rf "$folder"
+    if [ "$status" -ne 0 ]; then
+        fail "the self-test of the choice of a mode's cases failed."
+    fi
+    say "the choice of a mode's cases passed its self-test on planted case files"
+}
+
 if [ "$self_test" = true ]; then
     lookup_speed_self_test
+    case_choice_self_test
     exit 0
 fi
 
@@ -758,7 +901,18 @@ else
     expected="$repo/tests/runtime/expected"
 fi
 lookup_scope=part
-if [ ${#names[@]} -eq 0 ]; then
+if [ "$cases_of_mode" = true ]; then
+    # The choice first proves itself on planted case files, so that a case that it misses does not
+    # drop out of the run in silence.
+    case_choice_self_test
+    for file in "$case_folder"/*.json; do
+        if case_names_mode "$file" "$mode"; then
+            names+=("$(basename "$file" .json)")
+        fi
+    done
+    [ ${#names[@]} -gt 0 ] || fail "no case in $case_folder names $mode mode in its member modes."
+    say "${#names[@]} cases name $mode mode: ${names[*]}"
+elif [ ${#names[@]} -eq 0 ]; then
     [ "$planted" = true ] || lookup_scope=full
     for file in "$case_folder"/*.json; do
         names+=("$(basename "$file" .json)")
@@ -790,29 +944,40 @@ fi
 # the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
 # from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
 # d3d11_calls and d3d11_calls_d3d12_first (L8) ask for Direct3D 11 and 12 with the
-# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4). The x86_ cases below (M7.3,
-# S7.0.4) are the same programs built for 32-bit x86, whose pointers those libraries convert.
+# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4). small_window and
+# small_window_upscaled (L8) show a Direct3D 11 window that is smaller than the monitor
+# (docs/design/display-driver.md section 8). The x86_ cases below (M7.3, S7.0.4) are the same
+# programs built for 32-bit x86, whose pointers those libraries convert.
 #
 # text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
 # the fonts of the bundle (docs/design/fonts.md).
+#
+# Every case that counts children runs from it (S8.1.4). The images of all its processes share the
+# one image region of pool mode, and with their debug sections those of a single x86-64 console
+# program take 30 MB of its 128 MiB, where the app's modules take 12 MB.
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
 # Whether the case $1 runs from the app's shape of the runtime.
 runs_from_app() {
     [ "$in_process" = true ] && [ "$planted" = false ] || return 1
+    grep -q '"children":' "$case_folder/$1.json" 2> /dev/null && return 0
     case $1 in
         session_bundle_layout | console_device_captured | console_device_dev_null | \
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
             d3d11_triangle_cap | d3d11_triangle_cap_ended | \
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
+            small_window | small_window_upscaled | \
             smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
             d3d11_calls | d3d11_calls_d3d12_first | \
             modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
+            sections_large_device | game_imports_device | \
             text_directwrite | \
             x86_crypto | x86_adapters | x86_tls | x86_tls_host_roots | \
             x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \
-            x86_d3d11_triangle) return 0 ;;
+            x86_d3d11_triangle | x86_d3d11_triangle_resize | \
+            x86_d3d11_calls | x86_d3d11_calls_d3d12_first | \
+            x86_smoke | x86_small_window | x86_text_directwrite) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -911,6 +1076,7 @@ for name in "${names[@]}"; do
     chmod -R u+w "$prefix" 2> /dev/null || true
     rm -rf "$prefix"
     mkdir -p "$runtime/prefixes"
+    touch "$case_started"
     if [ "$in_process" = true ]; then
         # The harness makes the prefix a fresh copy of the template before each run, and its
         # child runs the session in a process of its own, with no wineserver beside it. The
@@ -1028,6 +1194,7 @@ for name in "${names[@]}"; do
             if [ "$planted" = false ]; then
                 show_case_logs "$name"
                 show_crash_records "$name"
+                keep_crash_reports "$name" "$line"
             fi
             ;;
     esac
@@ -1037,6 +1204,9 @@ for name in "${names[@]}"; do
         file_lookup_bench_uncached) bench_uncached_line=$line ;;
     esac
 done
+
+# The cases that ran, counted before the judgment below, which counts a failure of its own.
+ran=$((passed + failed))
 
 # S6.6.1: when the run holds both benchmark cases and both passed, the cached run's warm_us must be
 # at least 10 times smaller than the uncached run's. It is judged here, after the cases, because it
@@ -1055,7 +1225,12 @@ if [ "$planted" = false ]; then
         lookup_rows=$(printf '%s\n' "$lookup_text" | sed 's/^/- /')
     fi
 fi
-printf '\n%s passed, %s failed, %s skipped.\n' "$passed" "$failed" "$skipped" >> "$summary"
+verdict=0
+verdict_text=$(judge_run "$ran" "$failed") || verdict=1
+{
+    printf '\n%s ran, %s passed, %s failed, %s skipped.\n' "$ran" "$passed" "$failed" "$skipped"
+    [ -z "$verdict_text" ] || printf '\n%s\n' "$verdict_text"
+} >> "$summary"
 if [ -n "$lookup_rows" ]; then
     {
         printf '\n### The lookup cache\n\n'
@@ -1089,5 +1264,8 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     cat "$summary" >> "$GITHUB_STEP_SUMMARY"
 fi
 
-say "$passed passed, $failed failed, $skipped skipped; the logs are in $logs"
-[ "$failed" -eq 0 ]
+if [ -n "$verdict_text" ]; then
+    printf '%s\n' "$verdict_text"
+fi
+say "$ran ran, $passed passed, $failed failed, $skipped skipped; the logs are in $logs"
+exit "$verdict"

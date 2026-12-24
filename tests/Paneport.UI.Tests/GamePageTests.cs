@@ -415,6 +415,35 @@ public sealed class GamePageTests
         Assert.Empty(warnings.Entries);
     }
 
+    // session-flow.md section 3, Quit: the menu closes before the game is asked, so that the keys pass, and
+    // while the game is asked the menu can be opened to end it at once.
+    [AvaloniaFact]
+    public async Task ASecondQuitFromTheMenuEndsAGameThatWasAskedToClose()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        var closer = new FakeCloseRequest();
+        using var game = new GameFixture(closer: closer);
+        closer.Passes = () => !game.Input.IsBlocked;
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        using var overlay = new OverlayWindow(game);
+
+        overlay.Click(Find<Button>(overlay.View, "MenuButton"));
+        overlay.Click(Find<Button>(overlay.View, "Quit"));
+        Assert.Equal(1, closer.Asked);
+        Assert.False(Find<Control>(overlay.View, "MenuScreen").IsVisible);
+        Assert.Equal(GameLaunchPhase.Running, game.Controller.Phase);
+        Assert.DoesNotContain("Terminate(7)", game.Session.Calls);
+
+        overlay.Click(Find<Button>(overlay.View, "MenuButton"));
+        Assert.True(Find<Button>(overlay.View, "Quit").IsEffectivelyVisible);
+        overlay.Click(Find<Button>(overlay.View, "Quit"));
+        game.Dispatcher.RunPending();
+
+        Assert.Equal(["Show", "Start", "Launch", "Terminate(7)", "Stop", "Hide"], game.Session.Calls);
+        Assert.Equal(GameQuit.Again, game.Controller.QuitEnding);
+        Assert.Empty(warnings.Entries);
+    }
+
     // The record of a session of an earlier run that stops while the app was in front. Gives its folder.
     private static async Task<string> WriteCutOffSessionAsync(GameFixture game)
     {

@@ -1,0 +1,473 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Diagnostics;
+using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
+using Paneport.Core.Logging;
+using Paneport.Core.Memory;
+using Paneport.Core.Sessions;
+using Paneport.Core.Tests.Library;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Core.Tests.Sessions;
+
+// How a session on the Direct path ends and what the player and the record are told of it: the cause, a
+// game without a picture, and Quit (session-flow.md sections 3, 6 and 8). The session is the real
+// launch flow and monitor over fakes.
+public sealed class SessionEndTests : IDisposable
+{
+    private const string Library =
+        "0024:err:module:import_dll Library example.dll (which is needed by L\"D:\\\\Example.exe\") not found";
+
+    private const long NotFound = 0xC0000135;
+
+    private readonly ImportWorkspace _workspace = new();
+    private readonly FakeRuntimeHost _host = new() { JitStatus = new JitStatus { State = JitState.Ready } };
+    private readonly FakeGameSession _session = new();
+    private readonly FakeUiDispatcher _dispatcher = new();
+    private readonly FakeTimeProvider _time = new();
+    private readonly FakeFrameSource _frames = new();
+    private readonly FakeCloseRequest _closer = new();
+    private readonly GameSessionController _controller;
+    private readonly SessionMonitor _monitor;
+    private readonly SessionRecordStore _records;
+
+    public SessionEndTests()
+    {
+        var jit = new JitFlow(
+            _host, new FakeUrlOpener(), VerifiedIosBuilds.Empty, "test.paneport", 1, TimeProvider.System, _workspace.Log);
+        _controller = Controller(jit, _frames, _closer);
+        _records = new SessionRecordStore(Path.Combine(_workspace.Root, "sessions"), _workspace.Log);
+        _monitor = new SessionMonitor(
+            _controller,
+            _frames,
+            new MemoryWatch(_host, _workspace.Log),
+            _host,
+            new FakeDeviceInfo(),
+            new BuildStamp("0123456789abcdef0123456789abcdef01234567", "0.1.0", "Release", "Mono", "AOT", "off", "framework"),
+            [],
+            _records,
+            _dispatcher,
+            _time,
+            _workspace.Log,
+            Timeout.InfiniteTimeSpan);
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static string Missing => new EndReason(EndCause.MissingLibrary, "example.dll", NotFound).Describe();
+
+    public void Dispose()
+    {
+        _monitor.Dispose();
+        _workspace.Dispose();
+    }
+
+    [Fact]
+    public async Task ACauseKnownAtTheEndComesInFrontOfTheCode()
+    {
+        await RunAsync();
+        Lines(Library);
+
+        await EndAsync(NotFound);
+
+        Assert.Equal($"{Missing} The game stopped with exit code 0xC0000135.", _controller.Message);
+        Assert.Null(_controller.Notice);
+        var record = await ExportAsync();
+        Assert.Equal(
+            """{"type":"cause","s":0,"kind":"missingLibrary","exitCode":3221225781,"name":"example.dll"}""", record[^2]);
+        Assert.StartsWith("""{"type":"end",""", record[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ASessionThatEndedWithZeroNamesNoCause()
+    {
+        await RunAsync();
+        _frames.Present(10);
+        Lines(Library, "wine: Unhandled exception");
+
+        await EndAsync(0);
+
+        Assert.Equal("The game ended.", _controller.Message);
+        Assert.DoesNotContain(await ExportAsync(), line => line.Contains("\"cause\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LinesBetweenTheStopAndItsEndStillReachTheMessage()
+    {
+        await RunAsync();
+        Exit(NotFound);
+        Assert.Equal(GameLaunchPhase.Stopping, _controller.Phase);
+        Lines(Library);
+
+        _dispatcher.RunPending();
+
+        Assert.Equal($"{Missing} The game stopped with exit code 0xC0000135.", _controller.Message);
+        Assert.Null(_controller.Notice);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACauseAfterTheEndGoesIntoTheNoticeBesideAProcessLeftBehind(bool leftBehindFirst)
+    {
+        await RunAsync();
+        await EndAsync(NotFound);
+        Assert.Null(_controller.Notice);
+
+        if (leftBehindFirst)
+        {
+            _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0, LeftBehind: 1));
+            Lines(Library);
+        }
+        else
+        {
+            Lines(Library);
+            _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0, LeftBehind: 1));
+        }
+
+        Assert.Equal(Missing + Environment.NewLine + GameSessionController.LeftBehindNotice, _controller.Notice);
+        Assert.Equal("The game stopped with exit code 0xC0000135.", _controller.Message);
+    }
+
+    [Fact]
+    public async Task ALateCauseIsInTheRecordAndToldOnce()
+    {
+        await RunAsync();
+        await EndAsync(NotFound);
+        var changes = 0;
+        _controller.PropertyChanged += (_, change) =>
+            changes += change.PropertyName == nameof(GameSessionController.Notice) ? 1 : 0;
+
+        Lines(Library);
+        Lines(Library);
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+
+        Assert.Equal(1, changes);
+        Assert.Equal(Missing, _controller.Notice);
+        Assert.Contains(await ExportAsync(), line => line.Contains("\"cause\"", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFailedStartTellsItsCauseWithTheCodeOfTheEventOrOfTheHostsMessage(bool fromEvent)
+    {
+        _session.LaunchFailure = "SystemFailure";
+        var id = await PlayableAsync();
+        if (fromEvent)
+        {
+            // The exit's event arrived before the launch call failed.
+            _session.DuringLaunch = () => Exit(NotFound);
+        }
+        else
+        {
+            _session.LaunchFailureMessage =
+                "The program ended before it finished its start, with exit code 0xc0000135.";
+        }
+
+        await _controller.LaunchAsync(id, Token);
+        Lines(Library);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal(
+            $"{Missing} The game's program could not start (exit code 0xC0000135).", _controller.Message);
+    }
+
+    [Fact]
+    public async Task AFailedStartWithNoCauseNamesItsCode()
+    {
+        _session.LaunchFailure = "SystemFailure";
+        _session.LaunchFailureMessage = "The program ended before it finished its start, with exit code 0xc000007b.";
+
+        await _controller.LaunchAsync(await PlayableAsync(), Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal("The game's program could not start (exit code 0xC000007B).", _controller.Message);
+    }
+
+    [Fact]
+    public async Task TheExportRedactsTheNameOfACause()
+    {
+        await RunAsync();
+        Lines("err: Library player" + "@example.invalid (which is needed by \"x\") not found");
+
+        await EndAsync(NotFound);
+
+        var cause = Assert.Single(await ExportAsync(), line => line.Contains("\"type\":\"cause\"", StringComparison.Ordinal));
+        Assert.DoesNotContain("player@", cause, StringComparison.Ordinal);
+        Assert.Contains("\"kind\":\"missingLibrary\"", cause, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ThirtySecondsWithoutAPresentAreNotedOnce()
+    {
+        await RunAsync();
+
+        Tick(TimeSpan.FromSeconds(29));
+        Assert.False(_monitor.IsPictureMissing);
+        Tick(TimeSpan.FromSeconds(1));
+        Assert.True(_monitor.IsPictureMissing);
+        Tick(TimeSpan.FromSeconds(60));
+        _frames.Present(10);
+        Tick(TimeSpan.Zero);
+        Assert.False(_monitor.IsPictureMissing);
+
+        await EndAsync(1);
+        Assert.Equal(
+            """{"type":"picture","s":30,"state":"none"}""",
+            Assert.Single(await ExportAsync(), line => line.Contains("\"picture\"", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task APresentBeforeTheTimeIsUpLeavesNothingToSay()
+    {
+        await RunAsync();
+        Tick(TimeSpan.FromSeconds(29));
+        _frames.Present(10);
+
+        Tick(TimeSpan.FromSeconds(1));
+        Tick(TimeSpan.FromSeconds(60));
+
+        Assert.False(_monitor.IsPictureMissing);
+    }
+
+    [Fact]
+    public async Task TheTimeAwayFromTheAppDoesNotCount()
+    {
+        await RunAsync();
+        Tick(TimeSpan.FromSeconds(20));
+        _monitor.NotePresence(AppPresence.Inactive);
+        _monitor.NotePresence(AppPresence.Background);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _monitor.Tick();
+        _monitor.NotePresence(AppPresence.Active);
+
+        Tick(TimeSpan.FromSeconds(9));
+        Assert.False(_monitor.IsPictureMissing);
+        Tick(TimeSpan.FromSeconds(1));
+        Assert.True(_monitor.IsPictureMissing);
+    }
+
+    [Fact]
+    public async Task AReadingThatFailsIsNoSignOfAMissingPicture()
+    {
+        await RunAsync();
+        _frames.Failure = "SystemFailure";
+
+        Tick(TimeSpan.FromSeconds(60));
+        Assert.False(_monitor.IsPictureMissing);
+        await EndAsync(0);
+
+        Assert.Equal("The game ended.", _controller.Message);
+        Assert.DoesNotContain(await ExportAsync(), line => line.Contains("\"picture\"", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false, "The game ended. Paneport did not see a picture from it.")]
+    [InlineData(true, "The game ended.")]
+    public async Task AnEndWithZeroSaysWhetherAPictureWasSeen(bool presented, string message)
+    {
+        // A present of before the session is none of its pictures.
+        _frames.Present(10);
+        await RunAsync();
+        if (presented)
+        {
+            _frames.Present(10);
+        }
+
+        await EndAsync(0);
+
+        Assert.Equal(message, _controller.Message);
+    }
+
+    [Fact]
+    public async Task WithoutAFrameSourceAnEndWithZeroIsToldAsBefore()
+    {
+        var controller = Controller(
+            new JitFlow(_host, new FakeUrlOpener(), VerifiedIosBuilds.Empty, "test.paneport", 1, TimeProvider.System, _workspace.Log),
+            null,
+            null);
+
+        await controller.LaunchAsync(await PlayableAsync(), Token);
+        Exit(0);
+        _dispatcher.RunPending();
+
+        Assert.Equal("The game ended.", controller.Message);
+    }
+
+    [Fact]
+    public async Task AGameThatClosesWhenAskedIsNotTerminated()
+    {
+        await RunAsync();
+        Lines("wine: Unhandled exception");
+
+        _controller.Quit();
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal("Asking the game to close.", _controller.Message);
+        Assert.Equal(1, _closer.Asked);
+        Exit(0xC0000005);
+        _dispatcher.RunPending();
+        _time.Advance(GameSessionController.CloseBound);
+        _dispatcher.RunPending();
+
+        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+        Assert.Equal("The game was quit.", _controller.Message);
+        Assert.Equal(0xC0000005, _controller.ExitCode);
+        Assert.Null(_controller.Cause);
+        Assert.Equal(0, _time.ActiveTimers);
+        var record = await ExportAsync();
+        Assert.Contains("\"quit\":\"closed\"", record[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain(record, line => line.Contains("\"type\":\"cause\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AGameThatDoesNotCloseIsTerminatedAfterFiveSeconds()
+    {
+        await RunAsync();
+
+        _controller.Quit();
+        _time.Advance(GameSessionController.CloseBound - TimeSpan.FromMilliseconds(1));
+        _dispatcher.RunPending();
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+        _time.Advance(TimeSpan.FromMilliseconds(1));
+        _dispatcher.RunPending();
+
+        Assert.Equal(TimeSpan.FromSeconds(5), GameSessionController.CloseBound);
+        Assert.Equal(["Show", "Start", "Launch", "Terminate(7)", "Stop", "Hide"], _session.Calls);
+        Assert.Equal("The game was quit.", _controller.Message);
+        Assert.Contains("\"quit\":\"timeout\"", (await ExportAsync())[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ASecondQuitEndsTheGameAtOnce()
+    {
+        await RunAsync();
+
+        _controller.Quit();
+        _controller.Quit();
+        _dispatcher.RunPending();
+
+        Assert.Equal(1, _closer.Asked);
+        Assert.Equal(["Show", "Start", "Launch", "Terminate(7)", "Stop", "Hide"], _session.Calls);
+        Assert.Contains("\"quit\":\"again\"", (await ExportAsync())[^1], StringComparison.Ordinal);
+
+        // The bound of the first Quit is gone, and the record was ended.
+        Assert.Equal(0, _time.ActiveTimers);
+    }
+
+    [Fact]
+    public async Task AGameThatCannotBeAskedIsTerminatedAtOnce()
+    {
+        _closer.Passes = () => false;
+        await RunAsync();
+
+        _controller.Quit();
+        _dispatcher.RunPending();
+
+        Assert.Equal(["Show", "Start", "Launch", "Terminate(7)", "Stop", "Hide"], _session.Calls);
+        Assert.Contains("\"quit\":\"direct\"", (await ExportAsync())[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AGameWhoseLauncherEndedClosesWithTheSessionsLastProgram()
+    {
+        await RunAsync();
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, 8, 0, 7));
+        Exit(0);
+
+        _controller.Quit();
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, 8, 0, 7));
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+        _dispatcher.RunPending();
+
+        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+        Assert.Equal("The game was quit.", _controller.Message);
+        Assert.Equal(GameQuit.Closed, _controller.QuitEnding);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEndAtTheSameMomentAsTheBoundEndsTheSessionOnce(bool exitFirst)
+    {
+        await RunAsync();
+        _controller.Quit();
+
+        // The timer's callback waits for the UI thread while the exit's event arrives, or runs first.
+        _time.Advance(GameSessionController.CloseBound);
+        if (!exitFirst)
+        {
+            _dispatcher.RunPending();
+        }
+
+        Exit(0);
+        _dispatcher.RunPending();
+
+        Assert.Single(_session.Calls, "Stop");
+        Assert.Equal(exitFirst ? 0 : 1, _session.Calls.Count(call => call == "Terminate(7)"));
+        Assert.Equal(exitFirst ? GameQuit.Closed : GameQuit.Timeout, _controller.QuitEnding);
+        Assert.Equal("The game was quit.", _controller.Message);
+    }
+
+    private GameSessionController Controller(JitFlow jit, IFrameSource? frames, FakeCloseRequest? closer) => new(
+        _workspace.Compat,
+        _workspace.Importer,
+        _host,
+        jit,
+        new FakePrefixInstaller(),
+        _session,
+        _session,
+        new FakeSettingsStore(),
+        Path.Combine(_workspace.Root, "shader-caches"),
+        _dispatcher,
+        _time,
+        _workspace.Log,
+        frames: frames,
+        closer: closer);
+
+    private async Task<Paneport.Core.Library.TitleId> PlayableAsync()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        return id;
+    }
+
+    private async Task RunAsync()
+    {
+        await _controller.LaunchAsync(await PlayableAsync(), Token);
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+    }
+
+    private void Exit(long code) => _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, code, 7, 0));
+
+    private Task EndAsync(long code)
+    {
+        Exit(code);
+        _dispatcher.RunPending();
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        return Task.CompletedTask;
+    }
+
+    private void Lines(params string[] lines) => _host.RaiseLines([.. lines.Select(line =>
+        new HostLogEntry(LogLevel.Warning, 1, HostLogEntry.CapturedPrefix + line, HostLineSource.Runtime))]);
+
+    private void Tick(TimeSpan time)
+    {
+        _time.Advance(time);
+        _monitor.Tick();
+    }
+
+    // The export of the record, one string for each line, once the record has its end.
+    private async Task<string[]> ExportAsync()
+    {
+        _monitor.Dispose();
+        var export = await _records.ExportAsync(Assert.Single(_records.List()), new PersonalDataRedactor([]), Token);
+        return await File.ReadAllLinesAsync(export, Token);
+    }
+}

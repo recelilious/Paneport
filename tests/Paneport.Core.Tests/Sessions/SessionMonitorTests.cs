@@ -577,7 +577,8 @@ public sealed class SessionMonitorTests : IDisposable
         _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
 
         var lines = (await ReadExportAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.Contains("wine: Unhandled page fault", lines[^2], StringComparison.Ordinal);
+        Assert.Contains("wine: Unhandled page fault", lines[^3], StringComparison.Ordinal);
+        Assert.Contains("\"type\":\"cause\"", lines[^2], StringComparison.Ordinal);
         Assert.Contains("\"type\":\"end\"", lines[^1], StringComparison.Ordinal);
         var report = await ReadReportAsync();
         Assert.Equal(0xC0000005, report.ExitCode);

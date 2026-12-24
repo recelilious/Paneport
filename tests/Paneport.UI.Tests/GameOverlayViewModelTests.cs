@@ -141,6 +141,39 @@ public sealed class GameOverlayViewModelTests
         Assert.Empty(overlay.NoticeText);
     }
 
+    // session-flow.md section 6: a game without a picture is said for some seconds, after the warnings.
+    [Fact]
+    public async Task AMissingPictureIsSaidForTenSecondsAndGoesAtTheFirstPresent()
+    {
+        using var game = new GameFixture();
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        const string Text = "Paneport has not seen a picture from the game yet. Some games take longer to start.";
+
+        game.Fakes.Time.Advance(SessionMonitor.PictureWait);
+        Read(game);
+        Assert.Equal(Text, overlay.NoticeText);
+        Assert.True(overlay.IsTopPanelShown);
+        Read(game, 9);
+        Assert.Equal(Text, overlay.NoticeText);
+        Read(game);
+        Assert.Empty(overlay.NoticeText);
+
+        using var second = new GameFixture();
+        using var other = new GameOverlayViewModel(second.Controller, second.Monitor, second.Input);
+        await second.Controller.LaunchAsync(await second.PlayableAsync(), CancellationToken.None);
+        second.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.PressureChanged, (long)MemoryPressure.Critical, 0, 0));
+        second.Fakes.Time.Advance(SessionMonitor.PictureWait);
+        Read(second);
+        Assert.Contains("Save your game now", other.NoticeText, StringComparison.Ordinal);
+        second.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.PressureChanged, (long)MemoryPressure.Normal, 0, 0));
+        Read(second);
+        Assert.Equal(Text, other.NoticeText);
+        second.Frames.Present(16);
+        Read(second);
+        Assert.Empty(other.NoticeText);
+    }
+
     // A host that is older than the call gives no limit, says so once in the log, and costs nothing else.
     [Fact]
     public async Task AnUnreadableLimitIsLoggedOnce()

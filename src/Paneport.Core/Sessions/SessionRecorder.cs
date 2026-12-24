@@ -200,11 +200,39 @@ public sealed class SessionRecorder : IDisposable
         }
     }
 
+    /// <summary>Notes that no present has come for some time after the game began to run.</summary>
+    /// <param name="seconds">The seconds since the session started.</param>
+    public void Picture(double seconds) => Line("picture", writer =>
+    {
+        WriteSeconds(writer, seconds);
+        writer.WriteString("state", "none");
+    });
+
+    /// <summary>Adds why the game ended; it comes before <see cref="End"/>.</summary>
+    /// <param name="seconds">The seconds since the session started.</param>
+    /// <param name="cause">The cause.</param>
+    public void Cause(double seconds, EndReason cause)
+    {
+        ArgumentNullException.ThrowIfNull(cause);
+        Line("cause", writer =>
+        {
+            WriteSeconds(writer, seconds);
+            writer.WriteString("kind", NameOf(cause.Cause));
+            if (cause.ExitCode is { } code)
+            {
+                writer.WriteNumber("exitCode", code);
+            }
+
+            WriteOptional(writer, "name", cause.Name);
+        });
+    }
+
     /// <summary>Writes how the session ended and closes the record.</summary>
     /// <param name="seconds">The seconds since the session started.</param>
     /// <param name="reason">What the app told the user.</param>
     /// <param name="exitCode">The exit code of the game's program, or null when it is unknown.</param>
-    public void End(double seconds, string reason, long? exitCode)
+    /// <param name="quit">How a game that the player quit ended, or null.</param>
+    public void End(double seconds, string reason, long? exitCode, GameQuit? quit = null)
     {
         ArgumentNullException.ThrowIfNull(reason);
         if (_ended)
@@ -221,6 +249,11 @@ public sealed class SessionRecorder : IDisposable
             if (exitCode is { } code)
             {
                 writer.WriteNumber("exitCode", code);
+            }
+
+            if (quit is { } ending)
+            {
+                writer.WriteString("quit", NameOf(ending));
             }
 
             if (_logLeftOut > 0)

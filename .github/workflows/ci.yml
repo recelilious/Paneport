@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 # SPDX-License-Identifier: MIT
 
-# For the branch test/native-shelf alone, which is never merged: a type check of the native pages on
+# For the branch test/native-shelf alone, which is never merged: a type check of the iOS head on
 # Linux, and, when the commit's message says [pictures], one Mac job that builds the test flavor for
 # the simulator and takes the pictures of the pages.
 name: CI
@@ -40,7 +40,7 @@ jobs:
           dotnet format whitespace tests/device/NativePages --folder --verify-no-changes
 
       # Warnings are listed and not errors here, so that one run shows them all.
-      - name: Compile the pages against the iOS reference assembly
+      - name: Compile the iOS head and the test flavor against the reference assemblies
         if: ${{ !cancelled() }}
         run: >-
           dotnet build eng/native-types/TypeCheck.csproj -c Release

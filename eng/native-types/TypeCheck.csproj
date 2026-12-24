@@ -4,32 +4,50 @@ SPDX-License-Identifier: MIT
 -->
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-  Compiles the native pages against the iOS reference assembly, so that a Linux job finds compile
-  errors before a Mac is used. It builds nothing that runs, and lies on a test branch only.
+  Compiles the iOS app head and the device test flavor against the iOS reference assembly and Avalonia's
+  iOS assembly, so that a Linux job finds compile errors before a Mac is used. It builds nothing that runs,
+  and lies on a test branch only.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Paneport.DeviceTest</RootNamespace>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
-    <!--
-    CA1416: the project is not an iOS one, so every call into UIKit would be reported. CS8981:
-    the alias nfloat below is all lower case, which the iOS SDK silences for its own copy.
-    -->
-    <NoWarn>$(NoWarn);CA1416;CS8981</NoWarn>
+    <!-- CS8981: the alias nfloat below is all lower case, which the iOS SDK silences for its own copy. -->
+    <NoWarn>$(NoWarn);CS8981</NoWarn>
     <PaneportPackages>$(NuGetPackageRoot)</PaneportPackages>
     <PaneportPackages Condition="'$(PaneportPackages)' == ''">$(HOME)/.nuget/packages/</PaneportPackages>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../../src/Paneport.iOS/Pages/**/*.cs" LinkBase="Pages" />
-    <Compile Include="../../tests/device/NativePages/**/*.cs" LinkBase="NativePages" />
+    <Compile Include="../../src/Paneport.iOS/**/*.cs"
+             Exclude="../../src/Paneport.iOS/bin/**;../../src/Paneport.iOS/obj/**" LinkBase="AppHead" />
+    <Compile Include="../../tests/device/**/*.cs"
+             Exclude="../../tests/device/bin/**;../../tests/device/obj/**" LinkBase="Flavor" />
+    <Compile Include="../../tools/Shared/OverlayBoard.cs" Link="OverlayGate/OverlayBoard.cs" />
     <!-- The iOS SDK's implicit usings bring this alias; a plain library has to name it. -->
     <Using Include="System.Runtime.InteropServices.NFloat" Alias="nfloat" />
+    <!-- What the iOS SDK writes into the assembly, so that members newer or older than iOS 26.0 are found. -->
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>ios26.0</_Parameter1>
+    </AssemblyAttribute>
+    <SupportedPlatform Include="ios" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageDownload Include="Microsoft.iOS.Ref.net10.0_27.1" Version="[27.1.10018]" />
+    <PackageDownload Include="Avalonia.iOS" Version="[12.1.4]" />
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
     <ProjectReference Include="../../src/Paneport.Core/Paneport.Core.csproj" />
+    <ProjectReference Include="../../src/Paneport.Steam/Paneport.Steam.csproj" />
+    <ProjectReference Include="../../src/Paneport.UI/Paneport.UI.csproj" />
+    <ProjectReference Include="../../src/Paneport.Interop/Paneport.Interop.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Reference Include="$(PaneportPackages)microsoft.ios.ref.net10.0_27.1/27.1.10018/ref/**/Microsoft.iOS.dll" />
+    <Reference Include="$(PaneportPackages)avalonia.ios/12.1.4/lib/net10.0-ios26.0/Avalonia.iOS.dll" />
   </ItemGroup>
 </Project>

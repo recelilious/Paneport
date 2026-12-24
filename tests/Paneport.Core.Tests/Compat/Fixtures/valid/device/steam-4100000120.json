@@ -12,7 +12,8 @@
   },
   "jitPoolMiB": 768,
   "graphics": {
-    "renderScale": 0.5
+    "renderScale": 0.5,
+    "heatPreset": "performance"
   },
   "prefix": "shared",
   "touchLayout": "not-shipped-yet"

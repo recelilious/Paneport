@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Heat;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Xunit;
@@ -214,6 +215,17 @@ public sealed class CompatPrecedenceTests
         Assert.Equal(0.5, settings.RenderScale);
         Assert.Equal(MetalFxMode.Spatial, settings.MetalFx);
         Assert.Equal(30, settings.FrameRateCap);
+        Assert.Null(settings.HeatPreset);
+    }
+
+    [Fact]
+    public void TheHeatPresetIsTheDevicesAlone()
+    {
+        var bundled = TestEntries.Steam() with { Graphics = new() { HeatPreset = HeatPreset.Saving } };
+        var device = TestEntries.Steam() with { Graphics = new() { HeatPreset = HeatPreset.Performance } };
+
+        Assert.Equal(HeatPreset.Performance, CompatPrecedence.Merge(TestEntries.SteamId, bundled, device).HeatPreset);
+        Assert.Null(CompatPrecedence.Merge(TestEntries.SteamId, bundled, null).HeatPreset);
     }
 
     [Fact]

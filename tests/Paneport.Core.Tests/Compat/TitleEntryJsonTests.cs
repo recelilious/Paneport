@@ -119,6 +119,8 @@ public sealed class TitleEntryJsonTests
         { "touch-layout.json", CompatLayer.Device, CompatRule.InvalidValue, "$.touchLayout" },
         { "empty-hash-list.json", CompatLayer.Device, CompatRule.InvalidValue, "$.id.exeSha256" },
         { "surrogate-name.json", CompatLayer.Device, CompatRule.Json, "$" },
+        { "bad-heat-preset.json", CompatLayer.Device, CompatRule.InvalidValue, "$.graphics.heatPreset" },
+        { "heat-preset.json", CompatLayer.Bundled, CompatRule.BundledLayer, "$.graphics.heatPreset" },
     };
 
     public static TheoryData<CompatLayer, string> ValidFixtures { get; } = new(

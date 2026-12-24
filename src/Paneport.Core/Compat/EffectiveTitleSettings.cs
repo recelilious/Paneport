@@ -3,6 +3,8 @@
 
 using Paneport.Core.Library;
 
+using Paneport.Core.Heat;
+
 namespace Paneport.Core.Compat;
 
 /// <summary>
@@ -75,6 +77,11 @@ public sealed record EffectiveTitleSettings
 
     /// <summary>Gets the frame-rate cap, if a layer sets one.</summary>
     public int? FrameRateCap { get; init; }
+
+    /// <summary>
+    /// Gets the title's own heat preset, which the user chose, or null for the app's preset.
+    /// </summary>
+    public HeatPreset? HeatPreset { get; init; }
 
     /// <summary>Gets the environment variables for the game.</summary>
     public required IReadOnlyDictionary<string, string> Environment { get; init; }

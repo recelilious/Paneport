@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "steamAppId": 4100000650,
+    "slug": "fixture-heat-preset"
+  },
+  "name": "Fixture Heat Preset",
+  "graphics": {
+    "heatPreset": "saving"
+  }
+}

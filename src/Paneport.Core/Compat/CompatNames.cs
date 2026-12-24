@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 
@@ -37,6 +38,12 @@ internal static class CompatNames
     public static JsonNames<MetalFxMode> MetalFx { get; } = new(
         (MetalFxMode.Off, "off"),
         (MetalFxMode.Spatial, "spatial"));
+
+    public static JsonNames<HeatPreset> HeatPreset { get; } = new(
+        (Heat.HeatPreset.Saving, "saving"),
+        (Heat.HeatPreset.Balanced, "balanced"),
+        (Heat.HeatPreset.Performance, "performance"),
+        (Heat.HeatPreset.Custom, "custom"));
 
     public static JsonNames<PrefixMode> Prefix { get; } = new(
         (PrefixMode.Shared, "shared"),

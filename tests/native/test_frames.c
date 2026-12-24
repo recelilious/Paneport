@@ -382,15 +382,15 @@ static void cap_spaces_the_presents(void) {
     PP_CHECK(times[20] - start >= UINT64_C(200000000));
 }
 
-// The governor's cap for a hot device counts beside the session's: the lower one wins, and neither
-// replaces the other.
-static void lower_of_the_two_caps_counts(void) {
+// The session's own cap paces; without one the governor's heat cap does, and neither replaces the
+// other.
+static void own_cap_goes_before_the_heat_cap(void) {
     static const struct {
         uint32_t cap;
         uint32_t thermal;
         uint32_t effective;
     } k_expected[] = {
-        {0U, 0U, 0U}, {60U, 0U, 60U}, {0U, 30U, 30U}, {60U, 30U, 30U}, {24U, 30U, 24U},
+        {0U, 0U, 0U}, {60U, 0U, 60U}, {0U, 30U, 30U}, {60U, 30U, 60U}, {24U, 30U, 24U},
     };
     uint32_t effective = 99U;
     uint32_t thermal = 99U;
@@ -404,8 +404,8 @@ static void lower_of_the_two_caps_counts(void) {
     PP_CHECK_EQUAL(pp_frames_get_cap(NULL, &thermal), PP_E_INVALID_ARGUMENT);
     PP_CHECK_EQUAL(pp_frames_get_cap(&effective, NULL), PP_E_INVALID_ARGUMENT);
 
-    // The presents follow the governor's cap when the session has a higher one.
-    PP_CHECK_EQUAL(pp_frames_set_cap(1000U), PP_OK);
+    // The presents follow the governor's cap when the session has none.
+    PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
     pp_frame_pacer_set_thermal_cap(100U);
     const uint64_t start = clock_ns();
     for (uint32_t i = 0U; i < 11U; i++) {
@@ -511,7 +511,7 @@ int main(int argc, char **argv) {
         {"report_does_not_wait_for_the_cap", report_does_not_wait_for_the_cap},
         {"thread_may_end_in_the_wait", thread_may_end_in_the_wait},
         {"cap_is_shared_by_threads", cap_is_shared_by_threads},
-        {"lower_of_the_two_caps_counts", lower_of_the_two_caps_counts},
+        {"own_cap_goes_before_the_heat_cap", own_cap_goes_before_the_heat_cap},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

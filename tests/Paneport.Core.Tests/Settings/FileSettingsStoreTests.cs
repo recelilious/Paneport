@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text;
+using Paneport.Core.Heat;
 using Paneport.Core.Input;
 using Paneport.Core.Logging;
 using Paneport.Core.Settings;
@@ -44,7 +45,7 @@ public sealed class FileSettingsStoreTests
 
         await store.SaveAsync(German, TestContext.Current.CancellationToken);
 
-        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\"\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\",\n  \"heatPreset\": \"balanced\",\n  \"heatNormalRate\": 80,\n  \"heatHighRate\": 40\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
     }
 
     [Theory]
@@ -79,6 +80,49 @@ public sealed class FileSettingsStoreTests
     {
         var files = new FakeFileSystem();
         files.SetContent(FilePath, Encoding.UTF8.GetBytes(content));
+        var log = new RecordingLog();
+        using var store = new FileSettingsStore(Folder, files, log);
+
+        Assert.Equal(German, await store.LoadAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(log.Lines);
+    }
+
+    [Theory]
+    [InlineData(HeatPreset.Saving, "saving")]
+    [InlineData(HeatPreset.Balanced, "balanced")]
+    [InlineData(HeatPreset.Performance, "performance")]
+    [InlineData(HeatPreset.Custom, "custom")]
+    public async Task TheHeatPresetAndItsPointsRoundTrip(HeatPreset preset, string name)
+    {
+        var files = new FakeFileSystem();
+        using var store = new FileSettingsStore(Folder, files, new RecordingLog());
+        var settings = German with { HeatPreset = preset, CustomHeatPoints = new HeatPoints(110, 24) };
+
+        await store.SaveAsync(settings, TestContext.Current.CancellationToken);
+
+        Assert.Contains($"\"heatPreset\": \"{name}\"", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal(settings, await store.LoadAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void TheHeatPresetIsBalancedAndCustomStartsAsItUntilTheUserChangesThem()
+    {
+        Assert.Equal(HeatPreset.Balanced, AppSettings.Default.HeatPreset);
+        Assert.Equal(new HeatPoints(80, 40), AppSettings.Default.CustomHeatPoints);
+        _ = Assert.Throws<ArgumentException>(() => AppSettings.Default with { CustomHeatPoints = new HeatPoints(40, 80) });
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(", \"heatPreset\": \"a newer preset\", \"heatNormalRate\": 121, \"heatHighRate\": 40")]
+    [InlineData(", \"heatPreset\": 3, \"heatNormalRate\": 40, \"heatHighRate\": 41")]
+    [InlineData(", \"heatNormalRate\": 80, \"heatHighRate\": 23")]
+    [InlineData(", \"heatNormalRate\": 90")]
+    [InlineData(", \"heatNormalRate\": \"90\", \"heatHighRate\": 40.5")]
+    public async Task AMissingUnknownOrOutOfRangeHeatSettingGivesTheDefaultAndKeepsTheFile(string members)
+    {
+        var files = new FakeFileSystem();
+        files.SetContent(FilePath, Encoding.UTF8.GetBytes("{\"version\": 1, \"locale\": \"de-DE\"" + members + "}"));
         var log = new RecordingLog();
         using var store = new FileSettingsStore(Folder, files, log);
 

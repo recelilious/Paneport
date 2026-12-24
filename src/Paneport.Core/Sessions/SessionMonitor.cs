@@ -4,8 +4,10 @@
 using System.ComponentModel;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Display;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 
@@ -90,6 +92,16 @@ public sealed class SessionMonitor : IDisposable
     private bool _threadsFailed;
     private bool _limitFailed;
 
+    // The session's heat caps and what it learns about the game's own rate; the caps that the host was
+    // last given in this session; the frame times that were not yet looked at and the cap that paced them.
+    private readonly IOwnRateStore? _ownRates;
+    private readonly List<double> _unjudged = [];
+    private TitleId? _title;
+    private HeatSession? _heat;
+    private HeatCaps? _caps;
+    private bool _capsFailed;
+    private int _capInForce;
+
     // When the thread times were last read, and the presents since then.
     private long _threadsReadAt;
     private long _presents;
@@ -144,6 +156,7 @@ public sealed class SessionMonitor : IDisposable
     /// </param>
     /// <param name="input">What reaches the game, for the record; null where nothing does.</param>
     /// <param name="threadTimes">The threads' processor times, for the record; null where none are read.</param>
+    /// <param name="ownRates">Where a game's own rate is kept; null where it is not kept.</param>
     public SessionMonitor(
         GameSessionController controller,
         IFrameSource frames,
@@ -158,7 +171,8 @@ public sealed class SessionMonitor : IDisposable
         ILog log,
         TimeSpan? period = null,
         IInputUse? input = null,
-        IThreadTimeSource? threadTimes = null)
+        IThreadTimeSource? threadTimes = null,
+        IOwnRateStore? ownRates = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         ArgumentNullException.ThrowIfNull(frames);
@@ -185,6 +199,7 @@ public sealed class SessionMonitor : IDisposable
         _period = period ?? TickPeriod;
         _input = input;
         _threadTimes = threadTimes;
+        _ownRates = ownRates;
         _controller.PropertyChanged += OnControllerChanged;
     }
 
@@ -221,6 +236,12 @@ public sealed class SessionMonitor : IDisposable
     /// <summary>Gets the frame rate limit that is in force, read as often as the memory.</summary>
     public FrameLimit Limit { get; private set; }
 
+    /// <summary>
+    /// Gets whether the screen is to be asked for 80 Hz: a session runs, the app is active and the cap
+    /// in force is 80 frames per second, which 120 Hz does not pace evenly.
+    /// </summary>
+    public bool Asks80Hertz => IsRunning && !IsAway && Limit.FramesPerSecond == 80;
+
     private bool IsAway => _presence != AppPresence.Active;
 
     /// <summary>Starts a ten-minute measurement; one that runs starts over.</summary>
@@ -234,6 +255,7 @@ public sealed class SessionMonitor : IDisposable
         // The presents up to now belong to what went before, and so does the processor time.
         ReadFrames();
         ReadThreads();
+        JudgeFrames();
         _measured.Clear();
         Measurement = GameFrameRates.None;
         MeasurementElapsed = TimeSpan.Zero;
@@ -241,6 +263,9 @@ public sealed class SessionMonitor : IDisposable
         _measurementStartedAt = _time.GetTimestamp();
         IsMeasuring = true;
         _recorder?.Measurement(Seconds(), started: true);
+
+        // A gate measurement runs under Balanced, whatever the preset is.
+        ApplyHeatCaps();
         Updated?.Invoke(this, EventArgs.Empty);
     }
 
@@ -274,6 +299,8 @@ public sealed class SessionMonitor : IDisposable
         {
             // The presents up to now belong to what went before, and no frame reaches over the change.
             ReadFrames();
+            JudgeFrames();
+            _heat?.Interrupt();
             _last = null;
 
             // One of the two clocks can stand still while the phone sleeps.
@@ -344,7 +371,12 @@ public sealed class SessionMonitor : IDisposable
         if (_ticks % MemoryEveryTicks == 0)
         {
             RecordMemory();
-            ReadLimit();
+
+            JudgeFrames();
+
+            // The screen's refresh rate is known once the game screen shows, and the trial may start or end.
+            _heat?.Advance(_memory.Status?.Thermal, _controller.ScreenRefreshRate, IsMeasuring);
+            ApplyHeatCaps();
         }
 
         if (IsMeasuring)
@@ -398,6 +430,7 @@ public sealed class SessionMonitor : IDisposable
                 Begin(config);
                 break;
             case GameLaunchPhase.Running when IsRunning:
+                ApplyHeatCaps();
                 if (!_programNoted)
                 {
                     NoteProgram();
@@ -432,6 +465,13 @@ public sealed class SessionMonitor : IDisposable
         _limitFailed = false;
         Limit = default;
         _titleCap = config.Graphics.FrameRateCap ?? 0;
+        _title = config.Id;
+        _heat = new HeatSession(
+            config.HeatPreset, config.CustomHeatPoints, config.Graphics.FrameRateCap is not null, config.OwnRate);
+        _caps = null;
+        _capsFailed = false;
+        _capInForce = 0;
+        _unjudged.Clear();
         Recent = GameFrameRates.None;
         Measurement = null;
         IsMeasuring = false;
@@ -477,6 +517,14 @@ public sealed class SessionMonitor : IDisposable
         // The start of the session holds the UI thread, and the app may not live to the next tick.
         _recorder?.App(0, _presence, awaySeconds: null);
         _recorder?.Flush();
+
+        if (_heat.OwnRate > 0)
+        {
+            _recorder?.OwnRate(0, _heat.OwnRate, remembered: true);
+        }
+
+        // Before the session starts. The host keeps the caps of the session before this one.
+        ApplyHeatCaps();
         IsRunning = true;
         TakeThreadBaseline();
         _host.LinesReceived += OnLines;
@@ -495,6 +543,7 @@ public sealed class SessionMonitor : IDisposable
         _timer = null;
         ReadFrames();
         RecordMemory();
+        JudgeFrames();
         if (IsMeasuring)
         {
             // Without a reading: the game's threads are gone, so the interval would have its frames and not
@@ -589,6 +638,34 @@ public sealed class SessionMonitor : IDisposable
         _presents = 0;
     }
 
+    // Looks at the frame times since the last look, under the lower of the caps that were in force around
+    // them, so that our own cap is never taken for the game's rate. Without a limit from the host, the cap
+    // is not known and nothing is looked at.
+    private void JudgeFrames()
+    {
+        var before = _capInForce;
+        ReadLimit();
+        _capInForce = Limit.FramesPerSecond;
+        var cap = before == 0 || (_capInForce != 0 && _capInForce < before) ? _capInForce : before;
+        if (!_limitFailed && _heat is { } heat && heat.Observe(_unjudged, cap, _controller.ScreenRefreshRate))
+        {
+            NoteOwnRate(heat.OwnRate);
+        }
+
+        _unjudged.Clear();
+    }
+
+    private void NoteOwnRate(int rate)
+    {
+        _log.Write(LogLevel.Information, LogSource, $"The game holds {rate} frames per second by itself.");
+        _recorder?.OwnRate(Seconds(), rate, remembered: false);
+        if (_ownRates is not null && _title is { } title)
+        {
+            // The store fails no one; what goes wrong is in the log.
+            _ = _ownRates.SaveAsync(title, rate, CancellationToken.None);
+        }
+    }
+
     private void EndMeasurement()
     {
         IsMeasuring = false;
@@ -596,6 +673,38 @@ public sealed class SessionMonitor : IDisposable
         Measurement = GameFrameRates.Compute(_measured);
         _recorder?.Measurement(Seconds(), started: false);
         _recorder?.Flush();
+        ApplyHeatCaps();
+    }
+
+    // Gives the host the caps of the session, when they are not the ones that it has. An older host has no
+    // such call; the log says so once.
+    private void ApplyHeatCaps()
+    {
+        if (_heat is null || _capsFailed)
+        {
+            return;
+        }
+
+        var caps = _heat.Caps(_controller.ScreenRefreshRate, IsMeasuring);
+        if (caps == _caps)
+        {
+            return;
+        }
+
+        try
+        {
+            _frames.SetHeatCaps(caps);
+            _caps = caps;
+
+            // The new cap paces from now on.
+            ReadLimit();
+            _capInForce = Limit.FramesPerSecond;
+        }
+        catch (NativeHostException exception)
+        {
+            _capsFailed = true;
+            _log.Write(LogLevel.Warning, LogSource, $"Setting the heat caps failed with the status {exception.Status}.");
+        }
     }
 
     private void NoteLeft()
@@ -692,6 +801,11 @@ public sealed class SessionMonitor : IDisposable
             if (IsMeasuring && !IsAway)
             {
                 _measured.Add(seconds);
+            }
+
+            if (!IsAway)
+            {
+                _unjudged.Add(seconds);
             }
         }
 
@@ -805,7 +919,13 @@ public sealed class SessionMonitor : IDisposable
 
         try
         {
-            Limit = _frames.ReadLimit() with { TitleFramesPerSecond = _titleCap };
+            var limit = _frames.ReadLimit();
+            Limit = limit with
+            {
+                TitleFramesPerSecond = _titleCap,
+                IsHot = IsHotCap(limit.ThermalFramesPerSecond),
+                IsOwnRate = IsOwnRateCap(limit.ThermalFramesPerSecond),
+            };
         }
         catch (NativeHostException exception)
         {
@@ -814,6 +934,16 @@ public sealed class SessionMonitor : IDisposable
             _log.Write(LogLevel.Warning, LogSource, $"Reading the frame rate limit failed with the status {exception.Status}.");
         }
     }
+
+    // The state now is serious or critical, or the cap is below that of the fair state: the host holds the
+    // cap of a hotter state for a minute after the phone cools.
+    private bool IsHotCap(int cap) => cap > 0
+        && (_memory.Status?.Thermal is ThermalState.Serious or ThermalState.Critical
+            || _caps is { } caps && (caps.Fair == 0 || cap < caps.Fair));
+
+    // The game's own rate holds the cap of the state now above the preset's.
+    private bool IsOwnRateCap(int cap) => cap > 0 && _heat is { } heat && cap == heat.OwnRate
+        && _memory.Status is { } status && heat.IsRaisedByOwnRate(status.Thermal, _controller.ScreenRefreshRate, IsMeasuring);
 
     private void RecordMemory()
     {
@@ -871,7 +1001,10 @@ public sealed class SessionMonitor : IDisposable
             config.TouchMode,
             config.ScanCost,
             config.LastDownload,
-            ShaderCacheSize.Of(config.ShaderCacheFolder));
+            ShaderCacheSize.Of(config.ShaderCacheFolder))
+        {
+            HeatPreset = config.HeatPreset,
+        };
     }
 
     // How a session ended, while its record waits for the last lines.

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Heat;
 using Paneport.Core.Input;
 
 namespace Paneport.Core.Settings;
@@ -31,4 +32,26 @@ public sealed record AppSettings
 
     /// <summary>Gets how touches on the game view become mouse input (docs/design/input.md section 9).</summary>
     public TouchMouseMode TouchMouseMode { get; init; } = TouchMouseMode.Direct;
+
+    /// <summary>
+    /// Gets which frame rate cap applies in each thermal state of the device (docs/design/memory.md
+    /// section 4).
+    /// </summary>
+    public HeatPreset HeatPreset { get; init; } = HeatPreset.Balanced;
+
+    /// <summary>Gets the two points of the preset Custom, which only that preset uses.</summary>
+    /// <exception cref="ArgumentException">The points are not valid.</exception>
+    public HeatPoints CustomHeatPoints
+    {
+        get;
+        init
+        {
+            if (!value.IsValid)
+            {
+                throw new ArgumentException("The points are from 24 to 120, the high one not above the normal one.", nameof(value));
+            }
+
+            field = value;
+        }
+    } = HeatPoints.Default;
 }

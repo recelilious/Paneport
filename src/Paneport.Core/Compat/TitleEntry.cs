@@ -52,7 +52,10 @@ public sealed record TitleEntry
     /// <summary>Gets the runtimes the title needs, from <see cref="CompatLists.RuntimeIds"/>.</summary>
     public IReadOnlyList<string>? Runtimes { get; init; }
 
-    /// <summary>Gets the expected peak memory that the game adds, in MiB.</summary>
+    /// <summary>
+    /// Gets the expected peak memory that a session of the title adds to the app, with every program in it,
+    /// in MiB.
+    /// </summary>
     public int? MemoryEstimateMiB { get; init; }
 
     /// <summary>Gets the JIT pool size in MiB, from 256 to 896 (C-0006 section 4).</summary>

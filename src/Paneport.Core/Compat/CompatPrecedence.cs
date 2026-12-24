@@ -93,6 +93,7 @@ public static class CompatPrecedence
             RenderScale = device?.Graphics?.RenderScale ?? bundled?.Graphics?.RenderScale ?? 1.0,
             MetalFx = device?.Graphics?.MetalFx ?? bundled?.Graphics?.MetalFx ?? MetalFxMode.Off,
             FrameRateCap = device?.Graphics?.FrameRateCap ?? bundled?.Graphics?.FrameRateCap,
+            HeatPreset = device?.Graphics?.HeatPreset,
             Environment = MergeKeys(bundled?.Environment, device?.Environment),
             BlockedExecutables =
                 device?.HelperPolicy?.BlockedExecutables ?? bundled?.HelperPolicy?.BlockedExecutables ?? [],

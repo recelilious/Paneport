@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "steamAppId": 4100000241,
+    "slug": "salt-lantern"
+  },
+  "name": "Salt Lantern",
+  "graphics": {
+    "heatPreset": "saving"
+  }
+}

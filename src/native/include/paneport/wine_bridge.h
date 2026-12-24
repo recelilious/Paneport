@@ -721,13 +721,13 @@ typedef struct pp_wine_bridge_t {
 
     /**
      * Holds the calling thread until its swapchain's next present may go out under the frame rate
-     * cap of pp_frames_set_cap or the governor's for a hot device, the lower one, and returns at
-     * once without a cap. The wait is one period of the cap at most, or a few when several threads
-     * present. The fork calls it on any thread, once before each time that it asks the layer for a
-     * drawable, also when the layer then gives none. It takes no lock and allocates nothing, so a
-     * thread may end inside it: the fork calls it with no lock held, no drawable taken and its
-     * signals open, so that a program that ends in the wait leaves nothing behind for which a
-     * detach would wait. Version 10 appended this member.
+     * cap of pp_frames_set_cap or, without one, the heat cap of pp_frames_set_heat_caps, and
+     * returns at once without a cap. The wait is one period of the cap at most, or a few when
+     * several threads present. The fork calls it on any thread, once before each time that it asks
+     * the layer for a drawable, also when the layer then gives none. It takes no lock and allocates
+     * nothing, so a thread may end inside it: the fork calls it with no lock held, no drawable
+     * taken and its signals open, so that a program that ends in the wait leaves nothing behind for
+     * which a detach would wait. Version 10 appended this member.
      */
     void (*wait_for_present)(void);
 

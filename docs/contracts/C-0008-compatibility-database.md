@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.2 |
-| Date | 2026-12-05 |
+| Version | 1.3 |
+| Date | 2026-12-24 |
 | Owner | recelilious |
 
 This contract defines where per-title settings and test results live, their format, and the rules for changing them.
@@ -36,10 +36,10 @@ All sizes are in MiB (1,048,576 bytes).
 | `launch` | string | `direct` or `dock`, derived from `drm` (section 5). |
 | `graphicsApi` | array | Any of `gdi`, `ddraw`, `d3d8`, `d3d9`, `d3d10`, `d3d11`, `d3d12`, `opengl`, `vulkan`. |
 | `runtimes` | array | Runtime identifiers from a fixed list in the schema, for example `vcredist-v14-x64` for the Microsoft Visual C++ v14 redistributable. |
-| `memoryEstimateMiB` | integer | Expected peak memory added by the game: the process footprint during play minus the footprint just before the game's first process started. |
+| `memoryEstimateMiB` | integer | Expected peak memory that a session of the title adds to the app, with every program that runs in it: the game, its helpers and, on the Dock path, the Dock host. It is the app's footprint during play minus its footprint just before the session's first program started. |
 | `jitPoolMiB` | integer | Optional JIT pool size, 256 to 896, still limited by C-0006 section 4. |
 | `translator` | object | Translator options. Keys must come from an allow-list in the schema. |
-| `graphics` | object | `renderScale` (greater than 0, at most 1: the internal resolution as a fraction of the output), `metalFx` (`off` or `spatial`), `frameRateCap` (an integer that divides the display's refresh rate). |
+| `graphics` | object | `renderScale` (greater than 0, at most 1: the internal resolution as a fraction of the output), `metalFx` (`off` or `spatial`), `frameRateCap` (an integer that divides the display's refresh rate), `heatPreset` (`saving`, `balanced`, `performance` or `custom`: which frame rate cap applies in each thermal state; without it the app's own preset applies). `heatPreset` is the user's choice and appears only in the device layer, never in `compat/`. |
 | `environment` | object | Environment variables for the game. Keys must come from an allow-list in the schema. |
 | `helperPolicy` | object | `blockedExecutables`: helper programs the session refuses to start, such as crash reporters. |
 | `prefix` | string | `shared` (default) or `isolated`. |
@@ -107,3 +107,4 @@ The data is released under the repository's MIT license, as recelilious decided 
 | 1.0 | 2026-10-28 | Accepted by recelilious |
 | 1.1 | 2026-11-01 | Accepted by recelilious. Section 1: a `drm` value set in the bundled entry wins over a computed one only while the device runs the reviewed program, because stage M6.4 found that a device `executable` such as a launcher, or a `local-` build whose hash the bundled entry does not list, could otherwise take the Direct path with the reviewed classification. |
 | 1.2 | 2026-12-05 | Accepted by recelilious. Comes from stage M6.5 and from recelilious's decision of 2026-12-04. Sections 1, 2 and 5: for a `local-` title the user may declare on the device that its main program has no CEG, as `ceg` `no`. Together with C-0007 1.3. |
+| 1.3 | 2026-12-24 | Accepted by recelilious. Comes from stages M8.1 and M8.4. Section 2: `memoryEstimateMiB` covers every program of the title's session, because all of them run in the app's one iOS process, so that the footprint cannot tell them apart, and the check before a launch (M6.3) needs the sum. `graphics` gets `heatPreset`, so that a title can have a heat preset of its own beside the app's default, as recelilious confirmed for the frame-rate control on 2026-12-24. |

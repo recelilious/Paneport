@@ -29,9 +29,9 @@ public sealed class FrameBindingTests(HostFixture host)
         Assert.Equal(0, NativeHost.ReadFrames(read.Next, times).Count);
     }
 
-    // The cap of version 1.19: the host takes one up to 1000 and none, and refuses more. The tests share
-    // one host, and another one may have made it hot within the last minute, so the cap is lower than any
-    // limit by heat, and without a cap only that limit is left.
+    // The cap of version 1.19: the host takes one up to 1000 and none, and refuses more. The session's own
+    // cap paces whatever the heat is, and without it only the heat cap is left, which another test may have
+    // set.
     [Fact]
     public void TheCapIsTakenAndRefused()
     {
@@ -51,5 +51,26 @@ public sealed class FrameBindingTests(HostFixture host)
 
         var (effective, thermal) = NativeHost.ReadFrameRateCap();
         Assert.Equal(thermal, effective);
+    }
+
+    // The heat caps of version 1.25: taken when no hotter state has a higher one, refused otherwise. The
+    // cap of the state now is told, which may be any of the four, since the tests share one host.
+    [Fact]
+    public void TheHeatCapsAreTakenAndRefused()
+    {
+        Assert.NotNull(host);
+        try
+        {
+            NativeHost.SetHeatCaps(12, 12, 12, 12);
+            Assert.Equal(12, NativeHost.ReadFrameRateCap().Thermal);
+            Assert.Throws<HostException>(() => NativeHost.SetHeatCaps(12, 12, 12, 13));
+            Assert.Throws<HostException>(() => NativeHost.SetHeatCaps(1001, 12, 12, 12));
+            Assert.Throws<ArgumentOutOfRangeException>(() => NativeHost.SetHeatCaps(12, 12, 12, -1));
+            Assert.Equal(12, NativeHost.ReadFrameRateCap().Thermal);
+        }
+        finally
+        {
+            NativeHost.SetHeatCaps(0, 0, 40, 30);
+        }
     }
 }

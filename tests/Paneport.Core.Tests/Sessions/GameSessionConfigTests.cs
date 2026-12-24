@@ -341,8 +341,6 @@ public sealed class GameSessionConfigTests
     [InlineData(120.0, 60)]
     [InlineData(120.0, 30)]
     [InlineData(120.0, 40)]
-    [InlineData(120.0, 120)]
-    [InlineData(60.0, 60)]
     [InlineData(60.0, 20)]
     public void ACapThatDividesTheRefreshRateIsPassedToDxmt(double refreshRate, int cap)
     {
@@ -360,12 +358,27 @@ public sealed class GameSessionConfigTests
     [InlineData(120.0, 50)]
     [InlineData(120.0, 7)]
     [InlineData(60.0, 45)]
-    [InlineData(60.0, 120)]
     [InlineData(0.0, 60)]
     [InlineData(-60.0, 30)]
     [InlineData(double.NaN, 60)]
     [InlineData(double.PositiveInfinity, 60)]
     public void ACapThatDoesNotDivideTheRefreshRateIsLeftOut(double refreshRate, int cap)
+    {
+        var (config, problem) = Create(Settings() with { FrameRateCap = cap }, "en-US", refreshRate);
+
+        Assert.Null(problem);
+        Assert.DoesNotContain(config!.Environment, pair => pair.Key == "DXMT_CONFIG");
+        Assert.Null(config.Graphics.FrameRateCap);
+    }
+
+    // "No limit" over a reviewed limit is stored as the screen's refresh rate, and it is no limit: the
+    // heat caps apply to such a session.
+    [Theory]
+    [InlineData(120.0, 120)]
+    [InlineData(60.0, 60)]
+    [InlineData(60.0, 120)]
+    [InlineData(119.88, 120)]
+    public void ACapAtTheRefreshRateOrAboveIsNoLimit(double refreshRate, int cap)
     {
         var (config, problem) = Create(Settings() with { FrameRateCap = cap }, "en-US", refreshRate);
 

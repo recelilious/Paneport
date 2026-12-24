@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Paneport.Core.Compat;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -45,7 +46,7 @@ public sealed partial class TitleSchemaTests
         Assert.Equal(["steamAppId", "exeSha256", "slug"], PropertyNames(Definition("id")));
         Assert.Equal(["path", "workingDirectory", "arguments"], PropertyNames(Definition("executable")));
         Assert.Equal(["steamApi", "steamStub", "steamAppIdFile", "ceg"], PropertyNames(Definition("drm")));
-        Assert.Equal(["renderScale", "metalFx", "frameRateCap"], PropertyNames(Definition("graphics")));
+        Assert.Equal(["renderScale", "metalFx", "frameRateCap", "heatPreset"], PropertyNames(Definition("graphics")));
         Assert.Equal(["blockedExecutables", "helperExecutables"], PropertyNames(Definition("helperPolicy")));
         Assert.Equal(
             [
@@ -76,7 +77,13 @@ public sealed partial class TitleSchemaTests
             PropertyNames(written["id"]!).Union(PropertyNames(localId)).Order(StringComparer.Ordinal));
         Assert.Equal(PropertyNames(Definition("executable")), PropertyNames(written["executable"]!));
         Assert.Equal(PropertyNames(Definition("drm")), PropertyNames(written["drm"]!));
-        Assert.Equal(PropertyNames(Definition("graphics")), PropertyNames(written["graphics"]!));
+
+        // heatPreset is the one field that only the device layer holds.
+        var chosen = TestEntries.Steam() with { Graphics = new GraphicsSettings { HeatPreset = HeatPreset.Saving } };
+        var device = JsonNode.Parse(TitleEntryJson.Write(chosen, CompatLayer.Device))!;
+        Assert.Equal(
+            PropertyNames(Definition("graphics")),
+            PropertyNames(written["graphics"]!).Union(PropertyNames(device["graphics"]!)));
         Assert.Equal(PropertyNames(Definition("helperPolicy")), PropertyNames(written["helperPolicy"]!));
         Assert.Equal(PropertyNames(Definition("report")), PropertyNames(written["reports"]![0]!));
     }
@@ -352,6 +359,14 @@ public sealed partial class TitleSchemaTests
         written => (string?)written["graphics"]!["metalFx"]);
 
     [Fact]
+    public void HeatPresetsAgree() => AssertAgree(
+        Strings(Definition("graphics")["properties"]!["heatPreset"]!["enum"]),
+        value => $"\"graphics\": {{ \"heatPreset\": \"{value}\" }}",
+        Enum.GetValues<HeatPreset>().Select(value => TestEntries.Steam() with { Graphics = new() { HeatPreset = value } }),
+        written => (string?)written["graphics"]!["heatPreset"],
+        CompatLayer.Device);
+
+    [Fact]
     public void PrefixModesAgree() => AssertAgree(
         Strings(Properties["prefix"]!["enum"]),
         value => $"\"prefix\": \"{value}\"",
@@ -386,7 +401,8 @@ public sealed partial class TitleSchemaTests
         string[] schemaValues,
         Func<string, string> field,
         IEnumerable<TitleEntry> entries,
-        Func<JsonNode, string?> writtenValue)
+        Func<JsonNode, string?> writtenValue,
+        CompatLayer layer = CompatLayer.Bundled)
     {
         foreach (var value in schemaValues)
         {
@@ -394,7 +410,7 @@ public sealed partial class TitleSchemaTests
                 { "schemaVersion": 1, "id": { "steamAppId": 4100000310, "slug": "copper-orchard" },
                   "name": "Copper Orchard", {{field(value)}} }
                 """;
-            var result = TitleEntryJson.Read(Encoding.UTF8.GetBytes(json), CompatLayer.Bundled);
+            var result = TitleEntryJson.Read(Encoding.UTF8.GetBytes(json), layer);
             Assert.True(
                 result.Status == TitleEntryStatus.Loaded, $"'{value}' did not read: {string.Join("; ", result.Problems)}");
         }
@@ -402,14 +418,14 @@ public sealed partial class TitleSchemaTests
         var written = new List<string>();
         foreach (var entry in entries)
         {
-            var problems = TitleEntryJson.Validate(entry, CompatLayer.Bundled);
+            var problems = TitleEntryJson.Validate(entry, layer);
             if (problems.Count > 0)
             {
                 Assert.All(problems, problem => Assert.Equal(CompatRule.InvalidValue, problem.Rule));
                 continue;
             }
 
-            written.Add(writtenValue(JsonNode.Parse(TitleEntryJson.Write(entry, CompatLayer.Bundled))!)!);
+            written.Add(writtenValue(JsonNode.Parse(TitleEntryJson.Write(entry, layer))!)!);
         }
 
         Assert.Equal(Sorted(schemaValues), Sorted(written));

@@ -840,7 +840,7 @@ C-0007 sections 3 and 4 tie two steps to the end of a Dock session: the login ca
 
 | Contract | Passage | What is open, and which stage |
 |---|---|---|
-| C-0008 section 2 | `memoryEstimateMiB` | Whether the estimate is for every process of the title's session. It is measured as the footprint of the app's one iOS process, so a measurement covers them all, but the contract does not say so. S8.1.4 needed no answer |
+| C-0008 section 2 | `memoryEstimateMiB` | Answered, yes (C-0008 1.3, 2026-12-24): the estimate is for every program of the title's session, which all run in the app's one iOS process |
 | C-0005 section 2, the JIT group, and C-0006 sections 3 and 4 | The pool's request, which names a size in MiB | It also names K, from the entry's field (Q7 (a), section 9.4). The stage that first runs a title that needs K = 2 or 3 |
 | C-0005 section 2 and C-0008 section 2 | A switch for the two rules on Chromium, which are not built | Only if M8.4's measurement asks for the rules (section 10.2) |
 

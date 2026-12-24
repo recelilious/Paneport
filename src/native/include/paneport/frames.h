@@ -69,17 +69,44 @@ PP_EXPORT pp_status_t pp_frames_read(uint64_t from, uint64_t *times_ns, uint32_t
 PP_EXPORT pp_status_t pp_frames_set_cap(uint32_t frames_per_second);
 
 /**
- * Tells how the host paces the session's presents now. While the device is hot, the host's governor
- * sets a cap of its own beside the session's, and the lower of the two counts; the governor never
- * raises the session's cap (docs/design/memory.md section 4). Version 1.20 added it.
+ * Tells how the host paces the session's presents now: under the session's own cap if one is set,
+ * and otherwise under the heat cap of pp_frames_set_heat_caps() for the thermal state that the
+ * governor's limit answers (docs/design/memory.md section 4). The governor never raises the
+ * session's cap, and it never slows the session below it either. Version 1.20 added the function,
+ * and version 1.25 the heat caps and this rule.
  *
  * Thread rule: [any]. Memory: the caller owns the out values. It never blocks.
  *
  * @param effective The cap that counts now, in frames per second; 0 for none.
- * @param thermal The governor's cap for a hot device; 0 while there is none.
+ * @param thermal The heat cap of the thermal state now, in any state and also while the session's
+ * own cap paces; 0 for none.
  * @return PP_OK; PP_E_INVALID_ARGUMENT for a NULL effective or thermal.
  */
 PP_EXPORT pp_status_t pp_frames_get_cap(uint32_t *effective, uint32_t *thermal);
+
+/**
+ * Sets the heat caps: the frame rate cap that applies in each thermal state. A session without a
+ * cap of its own is paced to the cap of the state that the governor's limit answers: a hotter state
+ * at once, a cooler one after the device has stayed cooler for a minute. A session with a cap of
+ * its own (pp_frames_set_cap()) keeps it, whatever the heat caps say. The new caps take effect at
+ * once for the state that the limit answers now, and hold until the next call, across sessions.
+ * Until the first call they are 0, 0, 40 and 30. Version 1.25 added it.
+ *
+ * While the host is not initialized, before pp_init() and after pp_shutdown(), the caps are only
+ * stored: nothing reads the thermal state then, so no heat cap paces, and pp_init() starts with
+ * them.
+ *
+ * Thread rule: [any], before and during a session. Memory: none.
+ *
+ * @param nominal The cap in the nominal state, at most PP_FRAMES_MAX_CAP; 0 for none.
+ * @param fair The cap in the fair state, not above nominal's.
+ * @param serious The cap in the serious state, not above fair's.
+ * @param critical The cap in the critical state, not above serious's.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for a cap above PP_FRAMES_MAX_CAP, or for a hotter state's
+ * cap above a cooler one's, where 0 counts as the highest. Nothing changes then.
+ */
+PP_EXPORT pp_status_t pp_frames_set_heat_caps(uint32_t nominal, uint32_t fair, uint32_t serious,
+                                              uint32_t critical);
 
 PP_EXTERN_C_END
 

@@ -1401,6 +1401,8 @@ internal static class Titles
     [
         ("/allOf/0/", "launch", "as the schema states the launch rule of C-0008 section 5"),
         ("/allOf/1/", "launch", "as the schema states the launch rule of C-0008 section 5"),
+        ("/allOf/4/", "device-only", "as a title's heat preset is the user's choice, which no file in compat/ states "
+            + "(C-0008 section 2)"),
         ("/allOf/2/then/properties/", "launch", "as the schema states the launch rule of C-0008 section 5"),
         ("/properties/translator/additionalProperties", "allow-list", "as the name is not on the schema's allow-list "
             + "(C-0008 section 2)"),
@@ -2126,6 +2128,7 @@ internal static class SelfTest
         ("allow-list-environment-name-not-listed", "allow-list"),
         ("allow-list-translator-option-not-listed", "allow-list"),
         ("allow-list-translator-value-not-listed", "allow-list"),
+        ("device-only-heat-preset", "device-only"),
         ("rating-higher-of-a-tie", "rating"),
         ("rating-earlier-report-of-a-device", "rating"),
         ("rating-earlier-report-of-one-day", "rating"),

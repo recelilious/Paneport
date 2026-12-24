@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// S8.4.4: what the governor does at each thermal state. A hotter state limits the frame rate at
-// once, a cooler one relaxes the limit only after a minute, and the limit divides the screen's
-// rate.
+// S8.4.4 and S8.4.6: what the governor does at each thermal state. Each state has a cap of its own,
+// a hotter state counts at once, and a cooler one only after a minute.
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -14,35 +14,28 @@
 #define START_MS UINT64_C(5000)
 
 static void states_have_their_caps(void) {
+    const pp_heat_caps_t caps = {{80U, 60U, 40U, 30U}};
+    PP_CHECK_EQUAL(pp_heat_cap_of(&caps, PP_THERMAL_STATE_NOMINAL), 80U);
+    PP_CHECK_EQUAL(pp_heat_cap_of(&caps, PP_THERMAL_STATE_FAIR), 60U);
+    PP_CHECK_EQUAL(pp_heat_cap_of(&caps, PP_THERMAL_STATE_SERIOUS), 40U);
+    PP_CHECK_EQUAL(pp_heat_cap_of(&caps, PP_THERMAL_STATE_CRITICAL), 30U);
+    // A state that this build does not know is hotter than those it does.
+    PP_CHECK_EQUAL(pp_heat_cap_of(&caps, PP_THERMAL_STATE_CRITICAL + 1U), 30U);
+}
+
+static void invalid_caps_are_refused(void) {
     static const struct {
-        uint32_t state;
-        uint32_t refresh_rate;
-        uint32_t cap;
+        pp_heat_caps_t caps;
+        bool valid;
     } k_expected[] = {
-        {PP_THERMAL_STATE_NOMINAL, 120U, 0U},
-        {PP_THERMAL_STATE_FAIR, 120U, 0U},
-        {PP_THERMAL_STATE_SERIOUS, 120U, 30U},
-        {PP_THERMAL_STATE_SERIOUS, 60U, 30U},
-        {PP_THERMAL_STATE_CRITICAL, 120U, 20U},
-        {PP_THERMAL_STATE_CRITICAL, 60U, 20U},
-        // A screen of 80 Hz has 20 as its largest divisor up to 30.
-        {PP_THERMAL_STATE_SERIOUS, 80U, 20U},
-        // Without a screen the limit is the state's own, and so it is for a rate whose divisors
-        // are far below it.
-        {PP_THERMAL_STATE_SERIOUS, 0U, 30U},
-        {PP_THERMAL_STATE_CRITICAL, 0U, 20U},
-        {PP_THERMAL_STATE_SERIOUS, 59U, 30U},
-        {PP_THERMAL_STATE_SERIOUS, 165U, 30U},
-        {PP_THERMAL_STATE_CRITICAL, 50U, 20U},
-        {PP_THERMAL_STATE_CRITICAL, 90U, 18U},
-        {PP_THERMAL_STATE_CRITICAL, 1U, 20U},
-        // A state that this build does not know is hotter than those it does.
-        {PP_THERMAL_STATE_CRITICAL + 1U, 60U, 20U},
+        {{{0U, 0U, 40U, 30U}}, true},      {{{80U, 60U, 40U, 30U}}, true},
+        {{{0U, 0U, 0U, 0U}}, true},        {{{40U, 40U, 40U, 40U}}, true},
+        {{{1000U, 1000U, 24U, 1U}}, true}, {{{1001U, 60U, 40U, 30U}}, false},
+        {{{80U, 90U, 40U, 30U}}, false},   {{{80U, 0U, 40U, 30U}}, false},
+        {{{80U, 60U, 40U, 0U}}, false},    {{{80U, 60U, 40U, 41U}}, false},
     };
     for (size_t index = 0U; index < sizeof k_expected / sizeof k_expected[0]; index++) {
-        PP_CHECK_EQUAL(
-            pp_thermal_limit_cap(k_expected[index].state, k_expected[index].refresh_rate),
-            k_expected[index].cap);
+        PP_CHECK_EQUAL(pp_heat_caps_valid(&k_expected[index].caps), k_expected[index].valid);
     }
 }
 
@@ -113,6 +106,7 @@ static void clock_may_start_at_zero(void) {
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"states_have_their_caps", states_have_their_caps},
+        {"invalid_caps_are_refused", invalid_caps_are_refused},
         {"hotter_counts_at_once", hotter_counts_at_once},
         {"cooler_counts_after_a_minute", cooler_counts_after_a_minute},
         {"hovering_keeps_the_limit", hovering_keeps_the_limit},

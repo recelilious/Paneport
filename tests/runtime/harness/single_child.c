@@ -21,6 +21,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <sys/resource.h>
 #include <sys/stat.h>
 
 #include <mach-o/dyld.h>
@@ -1990,6 +1991,10 @@ static script_t script_of(const pp_case_t *test) {
     } else if (test->input == PP_CASE_INPUT_WINDOW) {
         script.count = pp_input_window_count;
         script.step = pp_input_window_step;
+    } else if (test->input == PP_CASE_INPUT_CLOSE) {
+        script.count = pp_input_close_count;
+        script.step = pp_input_close_step;
+        script.step_seconds = PP_INPUT_CLOSE_STEP_SECONDS;
     }
     return script;
 }
@@ -2002,6 +2007,7 @@ static bool is_transcript_only(pp_case_input_t input) {
     case PP_CASE_INPUT_DIRECT:
     case PP_CASE_INPUT_ONE_PAD:
     case PP_CASE_INPUT_JOYSTICKS:
+    case PP_CASE_INPUT_CLOSE:
         return true;
     case PP_CASE_INPUT_NONE:
     case PP_CASE_INPUT_SEQUENCE:
@@ -2305,7 +2311,8 @@ static void play_script(run_t *run, pp_layer_host_t *layer) {
 }
 
 // Plays the script and then ends the program by making its file, also after a step that could not
-// go on, so that a failed case does not wait for the program's own time to pass.
+// go on, so that a failed case does not wait for the program's own time to pass. closing.exe ends
+// by itself and does not look for the file, which then only lies there.
 static void play_input(run_t *run, pp_layer_host_t *layer) {
     play_script(run, layer);
     make_mark(run, PP_INPUT_DONE_FILE);
@@ -2716,10 +2723,11 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
     if (test->has_image || test->ends_itself) {
         return true;
     }
-    // The programs of these inputs keep their window until the harness ends them.
+    // The harness leaves the display attached while the programs of these inputs run: they keep
+    // their window until the harness ends them, and closing.exe until it was asked to close.
     return (test->input == PP_CASE_INPUT_SEQUENCE || test->input == PP_CASE_INPUT_SMOKE ||
             test->input == PP_CASE_INPUT_DRAIN || test->input == PP_CASE_INPUT_TEXT ||
-            test->input == PP_CASE_INPUT_WINDOW) != 0;
+            test->input == PP_CASE_INPUT_WINDOW || test->input == PP_CASE_INPUT_CLOSE) != 0;
 }
 
 // What a launch from a thread of its own works with.
@@ -3028,6 +3036,44 @@ static void stop_at_line(run_t *run) {
     }
 }
 
+// What the child has used of the processor so far, of all its threads, and when that was read.
+typedef struct cost_t {
+    struct rusage used;
+    struct timespec at;
+} cost_t;
+
+static cost_t read_cost(void) {
+    cost_t cost;
+    memset(&cost, 0, sizeof cost);
+    (void)getrusage(RUSAGE_SELF, &cost.used);
+    (void)clock_gettime(CLOCK_MONOTONIC, &cost.at);
+    return cost;
+}
+
+static double seconds_between(const struct timeval *before, const struct timeval *after) {
+    return (double)(after->tv_sec - before->tv_sec) +
+           ((double)(after->tv_usec - before->tv_usec) / 1.0e6);
+}
+
+// For a case with a display, whose presents the host counts: says what the run cost, from before
+// the launch to the program's end, and judges nothing. The processor time is that of every thread
+// of the harness's child: the program's, the translator's, the wineserver's, the graphics layer's
+// and the harness's own.
+static void report_cost(run_t *run, const cost_t *before, uint64_t presents_before) {
+    if (!run->test->has_display) {
+        return;
+    }
+    const cost_t after = read_cost();
+    const double wall_seconds = (double)(after.at.tv_sec - before->at.tv_sec) +
+                                ((double)(after.at.tv_nsec - before->at.tv_nsec) / 1.0e9);
+    char summary[PP_RESULT_TEXT_SIZE];
+    pp_processor_time_summary(seconds_between(&before->used.ru_utime, &after.used.ru_utime),
+                              seconds_between(&before->used.ru_stime, &after.used.ru_stime),
+                              wall_seconds, presents_counted(run) - presents_before, summary,
+                              sizeof summary);
+    write_line(s_diagnostics, "paneport harness: ", summary);
+}
+
 // A program case: the session starts, the program runs in it with its output captured, and the
 // session ends after the end of the program and of a second process, or when the harness stops it.
 static void run_program(run_t *run) {
@@ -3065,6 +3111,7 @@ static void run_program(run_t *run) {
     }
     const uint64_t presents_before = presents_counted(run);
     (void)expect(run, "pp_frames_set_cap", pp_frames_set_cap(test->frame_rate_cap), PP_OK);
+    const cost_t cost_before = read_cost();
     status = launch_case(run, arguments);
     const uint64_t process = run->process;
     free(arguments);
@@ -3080,6 +3127,7 @@ static void run_program(run_t *run) {
         stop_at_line(run);
         pp_event_t exited;
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
+            report_cost(run, &cost_before, presents_before);
             ended = true;
             run->result->has_exit_code = true;
             run->result->exit_code = (uint32_t)exited.code;

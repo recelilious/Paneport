@@ -50,4 +50,7 @@ public enum CompatRule
 
     /// <summary>A value that the device layer never holds.</summary>
     DeviceLayer,
+
+    /// <summary>A value that a reviewed entry never holds, because only the user chooses it.</summary>
+    BundledLayer,
 }

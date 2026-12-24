@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// S6.1.3, S6.1.4, S6.0.1, S8.1.4: the scripted input of the cases "input", "input_text", "smoke"
-// and "kill_in_input_drain" and of those of Windows.Gaming.Input (harness/input_script.c) is well
-// formed, follows the rules of the host's input queue and the program's format, and equals the
-// expected output of the case; the log and the summary of the delays that the child uses work.
+// S6.1.3, S6.1.4, S6.0.1, S8.1.4: the scripted input of the cases "input", "input_text", "smoke",
+// "closing" and "kill_in_input_drain" and of those of Windows.Gaming.Input (harness/input_script.c)
+// is well formed, follows the rules of the host's input queue and the program's format, and equals
+// the expected output of the case; the log and the summary of the delays that the child uses work.
 
 #include <math.h>
 #include <pthread.h>
@@ -1694,6 +1694,80 @@ static void log_keeps_what_it_can(void) {
     pp_input_log_destroy(&log);
 }
 
+// Says that the program is gone, after its lines arrived: they came between the wait's look at the
+// log and the news of the end, as those of a program that ends right after its last line may.
+static bool gone_after_its_lines(void *context) {
+    pp_input_log_t *log = context;
+    pp_input_log_add(log, "input: one");
+    pp_input_log_add(log, "input: two");
+    return true;
+}
+
+static void log_takes_lines_that_came_with_the_end(void) {
+    static const char *const lines[] = {"input: one", "input: two"};
+    pp_input_log_t *log = calloc(1U, sizeof *log);
+    PP_CHECK(log != NULL && pp_input_log_init(log));
+    char message[256] = "";
+    PP_CHECK_EQUAL(pp_input_log_wait(log, 0U, lines, 2U, 5000U, gone_after_its_lines, NULL, log,
+                                     NULL, message, sizeof message),
+                   PP_INPUT_WAIT_OK);
+    pp_input_log_destroy(log);
+    free(log);
+}
+
+// --- The script of closing.exe -------------------------------------------------------------
+
+// Alt+F4: Left Alt goes down, F4 goes down and up, and Left Alt goes up, and the program then says
+// what it did.
+static void close_is_well_formed(void) {
+    static const uint32_t k_usages[] = {0xe2U, 0x3dU, 0x3dU, 0xe2U};
+    static const uint32_t k_states[] = {1U, 1U, 0U, 0U};
+    static const char *const k_lines[] = {
+        "input: asked to close",
+        "input: the save is written",
+        "input: the registry value is written",
+    };
+    PP_CHECK_EQUAL(pp_input_close_count(), 1U);
+    PP_CHECK(pp_input_close_step(1U) == NULL);
+    const pp_input_step_t *step = pp_input_close_step(0U);
+    PP_CHECK(step->name != NULL && step->name[0] != '\0');
+    PP_CHECK_EQUAL(step->kind, PP_INPUT_STEP_DEVICE);
+    PP_CHECK_EQUAL(pp_input_step_event_count(step), 4U);
+    for (size_t event = 0U; event < 4U; event++) {
+        check_event(&step->events[event]);
+        check_key(&step->events[event], k_usages[event], k_states[event]);
+    }
+    PP_CHECK_EQUAL(pp_input_step_line_count(step), 3U);
+    for (size_t line = 0U; line < 3U; line++) {
+        PP_CHECK_TEXT(step->lines[line], k_lines[line]);
+        PP_CHECK(strlen(step->lines[line]) < PP_INPUT_LOG_LINE_SIZE);
+    }
+}
+
+static void close_matches_expected_output(void) {
+    expect_file("closing.txt", pp_input_close_step, false);
+}
+
+// The cases of closing.exe play the script into a window on a display, and their timeout is above
+// the time that the script has and above the 120 seconds after which the program gives up.
+static void close_cases_match_script(void) {
+    static const char *const k_names[] = {"closing.json", "x86_closing.json"};
+    for (size_t index = 0U; index < sizeof k_names / sizeof k_names[0]; index++) {
+        char path[1024];
+        (void)snprintf(path, sizeof path, "%s/tests/runtime/cases/%s", PP_REPOSITORY_ROOT,
+                       k_names[index]);
+        pp_case_t test;
+        char error[256] = "";
+        PP_CHECK(pp_case_read(path, &test, error, sizeof error));
+        PP_CHECK(test.input == PP_CASE_INPUT_CLOSE);
+        PP_CHECK(test.has_display);
+        PP_CHECK_EQUAL(test.argument_count, 0U);
+        PP_CHECK(test.timeout_seconds > PP_INPUT_SEQUENCE_SECONDS + PP_INPUT_CLOSE_STEP_SECONDS);
+        PP_CHECK(test.timeout_seconds > 120U);
+        pp_case_free(&test);
+    }
+}
+
 static void latency_summary(void) {
     pp_input_latency_t latency = {.count = 0U};
     char text[256];
@@ -1762,6 +1836,10 @@ int main(int argc, char **argv) {
         {"log_times_out_and_cancels", log_times_out_and_cancels},
         {"log_wait_hands_time_to_idle", log_wait_hands_time_to_idle},
         {"log_keeps_what_it_can", log_keeps_what_it_can},
+        {"log_takes_lines_that_came_with_the_end", log_takes_lines_that_came_with_the_end},
+        {"close_is_well_formed", close_is_well_formed},
+        {"close_matches_expected_output", close_matches_expected_output},
+        {"close_cases_match_script", close_cases_match_script},
         {"latency_summary", latency_summary},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text.Json.Serialization;
+using Paneport.Core.Heat;
 
 namespace Paneport.Core.Settings;
 
@@ -9,4 +10,5 @@ namespace Paneport.Core.Settings;
 // written with two-space indents and LF line endings (C-0002 section 7).
 [JsonSourceGenerationOptions(WriteIndented = true, IndentSize = 2, NewLine = "\n")]
 [JsonSerializable(typeof(SettingsDocument))]
+[JsonSerializable(typeof(OwnRateDocument))]
 internal sealed partial class SettingsJsonContext : JsonSerializerContext;

@@ -100,10 +100,13 @@ if(PANEPORT_TESTS)
         keep_prefix_member steam_token_member
         error_contains_member modes_member modes_refused
         dead_names_member dead_names_refused
+        graphics_checks_member expected_later_member exit_code_status_member
+        unhandled_exception_member
         children_member children_refused blocked_programs_member helper_programs_member
         launch_as_member launch_refused_member
         session_end_members session_end_members_refused dock_host
-        companions_member companions_refused second_process_member second_process_refused
+        companions_member companions_architecture_member companions_refused
+        second_process_member second_process_refused
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
     paneport_harness_test(test_dxmt_log CASES
@@ -117,6 +120,7 @@ if(PANEPORT_TESTS)
         literal_and_pattern_lines carriage_returns pattern_matches_whole_line
         literal_is_not_a_pattern first_difference_named missing_lines extra_lines
         control_characters_quoted bad_expected_files crossed_parentheses_refused unhandled_reported
+        missing_function_reported_once unhandled_reported_again
         lock_check_reported info_lines_ignored errors_contain graphics_error_reported)
     paneport_harness_test(test_child CASES
         output_and_exit_code input_is_empty directory_is_used timeout_ends_the_group
@@ -145,6 +149,8 @@ if(PANEPORT_TESTS)
         drain_moves_stay_on_the_monitor
         log_waits_for_lines log_names_a_wrong_line log_times_out_and_cancels
         log_wait_hands_time_to_idle log_keeps_what_it_can
+        log_takes_lines_that_came_with_the_end
+        close_is_well_formed close_matches_expected_output close_cases_match_script
         latency_summary)
     target_compile_definitions(test_input_script PRIVATE
         "PP_REPOSITORY_ROOT=\"${PANEPORT_REPOSITORY_ROOT}\"")
@@ -168,7 +174,8 @@ if(PANEPORT_TESTS)
         failed_attach_that_stays_mounted_keeps_the_image)
     paneport_harness_test(test_run_result CASES
         round_trip exit_codes texts_stay_on_their_lines failed_write_changes_nothing
-        exit_code_compared_whole missing_file_named malformed_files_refused)
+        exit_code_compared_whole processor_time_summary missing_file_named
+        malformed_files_refused)
     paneport_harness_test(test_second_process CASES
         launches_in_turn output_starts_empty wrong_exit_code_named wrong_output_named
         refused_launch_named failed_query_named end_of_the_wait_named slot_given_out_again
@@ -184,7 +191,8 @@ if(PANEPORT_TESTS)
     paneport_harness_test(test_single_parent CASES
         whole_exit_code_judged lock_check_judged second_process_prepared
         other_name_and_refused_launch taken_base_starts_again
-        other_faults_stay)
+        other_faults_stay graphics_checks_judged later_runs_compared unhandled_exception_judged
+        missing_function_judged later_output_missing_named)
     target_compile_definitions(test_single_parent PRIVATE
         "PP_FAKE_CHILD_HARNESS=\"$<TARGET_FILE:paneport_harness_fake_child>\"")
     add_dependencies(test_single_parent paneport_harness_fake_child)

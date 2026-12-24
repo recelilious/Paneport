@@ -21,4 +21,17 @@ internal sealed class SettingsDocument
     [JsonPropertyName("touchMouseMode")]
     [JsonConverter(typeof(LenientStringConverter))]
     public string? TouchMouseMode { get; set; }
+
+    // Optional like the touch mode, each on its own: the points are used when the two together are valid.
+    [JsonPropertyName("heatPreset")]
+    [JsonConverter(typeof(LenientStringConverter))]
+    public string? HeatPreset { get; set; }
+
+    [JsonPropertyName("heatNormalRate")]
+    [JsonConverter(typeof(LenientInt32Converter))]
+    public int? HeatNormalRate { get; set; }
+
+    [JsonPropertyName("heatHighRate")]
+    [JsonConverter(typeof(LenientInt32Converter))]
+    public int? HeatHighRate { get; set; }
 }

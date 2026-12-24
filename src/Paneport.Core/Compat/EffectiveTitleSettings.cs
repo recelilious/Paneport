@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Heat;
 using Paneport.Core.Library;
 
 namespace Paneport.Core.Compat;
@@ -58,7 +59,10 @@ public sealed record EffectiveTitleSettings
     /// <summary>Gets the runtimes the title needs.</summary>
     public required IReadOnlyList<string> Runtimes { get; init; }
 
-    /// <summary>Gets the expected peak memory that the game adds, in MiB, if a layer sets it.</summary>
+    /// <summary>
+    /// Gets the expected peak memory that a session of the title adds to the app, with every program in it,
+    /// in MiB, if a layer sets it.
+    /// </summary>
     public int? MemoryEstimateMiB { get; init; }
 
     /// <summary>Gets the JIT pool size in MiB, if a layer sets it.</summary>
@@ -75,6 +79,11 @@ public sealed record EffectiveTitleSettings
 
     /// <summary>Gets the frame-rate cap, if a layer sets one.</summary>
     public int? FrameRateCap { get; init; }
+
+    /// <summary>
+    /// Gets the title's own heat preset, which the user chose, or null for the app's preset.
+    /// </summary>
+    public HeatPreset? HeatPreset { get; init; }
 
     /// <summary>Gets the environment variables for the game.</summary>
     public required IReadOnlyDictionary<string, string> Environment { get; init; }

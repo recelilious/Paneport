@@ -1,0 +1,19 @@
+= draws: an i686 build
+~ info: feature level 1[12]_[01]
+~ info: compressed formats, 2D texture/sampling: BC1 (yes|no)/(yes|no), BC2 (yes|no)/(yes|no), BC3 (yes|no)/(yes|no), BC4 (yes|no)/(yes|no), BC5 (yes|no)/(yes|no), BC6H (yes|no)/(yes|no), BC7 (yes|no)/(yes|no)
+~ info: 16-bit formats, 2D texture/sampling: B5G6R5 (yes|no)/(yes|no), B5G5R5A1 (yes|no)/(yes|no), B4G4R4A4 (yes|no)/(yes|no)
+= draws: textures: drawing
+= draws: textures: pass
+= draws: formats: drawing
+= draws: formats: pass
+= draws: blending: drawing
+= draws: blending: pass
+= draws: buffers: drawing
+= draws: buffers: pass
+= draws: targets: drawing
+= draws: targets: pass
+= draws: updates: drawing
+= draws: updates: pass
+= draws: depth: drawing
+= draws: depth: pass
+= result: pass

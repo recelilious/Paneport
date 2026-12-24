@@ -15,5 +15,6 @@
 ~ speed: SetEvent without a waiter: [0-9]+\.[0-9]{2} us
 ~ speed: semaphore released and taken: [0-9]+\.[0-9]{2} us
 ~ speed: Sleep\(1\): [0-9]+\.[0-9]{2} us
+~ speed: a call that Wine only logs: [0-9]+\.[0-9]{2} us
 = speed: every call ends as it must: pass
 = result: pass

@@ -1,0 +1,6 @@
+= region: code page 936, OEM code page 936
+= region: locale zh-CN, language 0x0804
+= region: time zone "China Standard Time", bias -480 minutes
+= region: bias of the C library: 0 minutes
+= region: a file named in the code page: pass
+= result: pass

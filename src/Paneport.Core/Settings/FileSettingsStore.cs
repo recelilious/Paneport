@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text.Json;
+using Paneport.Core.Heat;
 using Paneport.Core.Input;
 using Paneport.Core.Logging;
 using Paneport.Core.Storage;
@@ -100,6 +101,9 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
             Version = SettingsDocument.CurrentVersion,
             Locale = settings.Locale,
             TouchMouseMode = TouchModeName(settings.TouchMouseMode),
+            HeatPreset = HeatPresetNames.NameOf(settings.HeatPreset),
+            HeatNormalRate = settings.CustomHeatPoints.Normal,
+            HeatHighRate = settings.CustomHeatPoints.High,
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(document, SettingsJsonContext.Default.SettingsDocument);
 
@@ -148,7 +152,13 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
             return null;
         }
 
-        return new AppSettings { Locale = document.Locale, TouchMouseMode = ParseTouchMode(document.TouchMouseMode) };
+        return new AppSettings
+        {
+            Locale = document.Locale,
+            TouchMouseMode = ParseTouchMode(document.TouchMouseMode),
+            HeatPreset = HeatPresetNames.Find(document.HeatPreset) ?? AppSettings.Default.HeatPreset,
+            CustomHeatPoints = ParseHeatPoints(document.HeatNormalRate, document.HeatHighRate),
+        };
     }
 
     private static string TouchModeName(TouchMouseMode mode) => mode switch
@@ -165,6 +175,10 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
         "off" => TouchMouseMode.Off,
         _ => TouchMouseMode.Direct,
     };
+
+    // Points out of range, or half of a pair, are not a reason to reject the file either.
+    private static HeatPoints ParseHeatPoints(int? normal, int? high) =>
+        normal is { } top && high is { } low && new HeatPoints(top, low) is { IsValid: true } points ? points : HeatPoints.Default;
 
     private void RemoveTemporaryFile()
     {

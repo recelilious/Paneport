@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Heat;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Logging;
@@ -283,6 +284,63 @@ public sealed class SettingsViewModelTests
 
         Assert.Equal(0, fakes.Settings.SaveCount);
         Assert.Equal(TouchMouseMode.Trackpad, loading.SelectedTouchMode?.Mode);
+    }
+
+    // S8.4.6: which frame rate cap applies in each thermal state.
+    [Fact]
+    public async Task TheHeatPresetsAreFourWithBalancedChosenByDefault()
+    {
+        var settings = await LoadAsync(new FakeServices());
+
+        Assert.Equal(["Power saving", "Balanced", "Performance", "Custom"], settings.HeatPresets.Select(option => option.Name));
+        Assert.Equal(HeatPreset.Balanced, settings.SelectedHeatPreset?.Preset);
+        Assert.False(settings.IsCustomHeat);
+        Assert.Equal((80, 40), (settings.CustomNormalRate, settings.CustomHighRate));
+    }
+
+    [Fact]
+    public async Task ChoosingAHeatPresetSavesItAndCustomShowsItsNumbers()
+    {
+        var fakes = new FakeServices();
+        var settings = await LoadAsync(fakes);
+
+        settings.SelectedHeatPreset = HeatPresetOption.Find(HeatPreset.Custom);
+        await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
+
+        Assert.True(settings.IsCustomHeat);
+        Assert.Equal(HeatPreset.Custom, fakes.Settings.Saved?.HeatPreset);
+        Assert.Equal(HeatPreset.Custom, (await LoadAsync(fakes)).SelectedHeatPreset?.Preset);
+    }
+
+    // The hot rate is never above the cool one: the number that the user did not choose gives way.
+    [Fact]
+    public async Task TheCustomNumbersKeepTheirOrderAndAreSaved()
+    {
+        var fakes = new FakeServices();
+        var settings = await LoadAsync(fakes);
+
+        settings.CustomNormalRate = 30;
+        await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
+        Assert.Equal((30, 30), (settings.CustomNormalRate, settings.CustomHighRate));
+        Assert.Equal(new HeatPoints(30, 30), fakes.Settings.Saved?.CustomHeatPoints);
+
+        settings.CustomHighRate = 100;
+        await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
+        Assert.Equal((100, 100), (settings.CustomNormalRate, settings.CustomHighRate));
+        Assert.Equal(new HeatPoints(100, 100), fakes.Settings.Saved?.CustomHeatPoints);
+    }
+
+    [Fact]
+    public async Task ShowsTheSavedHeatSettingsWithoutSavingThem()
+    {
+        var fakes = new FakeServices();
+        fakes.Settings.Saved = new AppSettings { Locale = "de-DE", HeatPreset = HeatPreset.Saving, CustomHeatPoints = new HeatPoints(60, 24) };
+
+        var settings = await LoadAsync(fakes);
+
+        Assert.Equal(HeatPreset.Saving, settings.SelectedHeatPreset?.Preset);
+        Assert.Equal((60, 24), (settings.CustomNormalRate, settings.CustomHighRate));
+        Assert.Equal(0, fakes.Settings.SaveCount);
     }
 
     private static async Task<SettingsViewModel> LoadAsync(FakeServices fakes)

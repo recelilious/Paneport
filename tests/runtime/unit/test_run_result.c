@@ -320,6 +320,20 @@ static void malformed_files_refused(void) {
     remove_path(folder, path);
 }
 
+// The line of what a run cost, with the presents and without one.
+static void processor_time_summary(void) {
+    char text[256];
+    pp_processor_time_summary(2.90, 0.31, 10.5, 600U, text, sizeof text);
+    PP_CHECK_TEXT(text, "processor time 3.21 s (2.90 s user, 0.31 s system) in 10.50 s, 600 "
+                        "presents, 5.35 ms for each");
+    pp_processor_time_summary(0.25, 0.0, 2.0, 0U, text, sizeof text);
+    PP_CHECK_TEXT(text, "processor time 0.25 s (0.25 s user, 0.00 s system) in 2.00 s");
+    // A text that does not fit is cut.
+    char cut[20];
+    pp_processor_time_summary(2.90, 0.31, 10.5, 600U, cut, sizeof cut);
+    PP_CHECK_TEXT(cut, "processor time 3.21");
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"round_trip", round_trip},
@@ -327,6 +341,7 @@ int main(int argc, char **argv) {
         {"texts_stay_on_their_lines", texts_stay_on_their_lines},
         {"failed_write_changes_nothing", failed_write_changes_nothing},
         {"exit_code_compared_whole", exit_code_compared_whole},
+        {"processor_time_summary", processor_time_summary},
         {"missing_file_named", missing_file_named},
         {"malformed_files_refused", malformed_files_refused},
     };

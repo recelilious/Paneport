@@ -91,6 +91,7 @@ internal sealed class SessionReport
     private JsonObject? _cause;
     private string? _quit;
     private double? _noPictureAt;
+    private JsonObject? _ownRate;
     private readonly List<JsonObject> _cpu = [];
     private readonly List<JsonObject> _measuredCpu = [];
     private readonly List<JsonObject> _earlier = [];
@@ -260,6 +261,9 @@ internal sealed class SessionReport
                     break;
                 case "cause":
                     report._cause = entry;
+                    break;
+                case "ownRate":
+                    report._ownRate = entry;
                     break;
                 case "picture" when Text(entry, "state") == "none":
                     report._noPictureAt = Number(entry, "s");
@@ -523,6 +527,21 @@ internal sealed class SessionReport
         return summary.ToString();
     }
 
+    // The rate that the game held by itself, as the last line of it says. A record that names a heat preset
+    // is of a build that writes such lines.
+    private string OwnRateText(JsonObject? graphics)
+    {
+        if (_ownRate is { } line && Number(line, "fps") is { } rate)
+        {
+            var found = line["remembered"]?.GetValue<bool>() == true
+                ? "remembered"
+                : "found at " + Clock(Number(line, "s") ?? 0);
+            return Invariant($"{rate} fps, {found}");
+        }
+
+        return graphics is not null && Text(graphics, "heatPreset") is not null ? "none recognised" : NotRecorded;
+    }
+
     // The settings of the session, and what the app knew of a Steam title's download and scan. A record of
     // a version that did not write a member gives "unknown"; a title without a scan or a download that
     // ended in the run of the session gives no row for it.
@@ -533,6 +552,8 @@ internal sealed class SessionReport
             ? "unknown"
             : Invariant($"{Math.Round(scale * 100, 1)}%"));
         row("Upscaling with MetalFX", graphics is null ? "unknown" : Text(graphics, "metalFx") ?? "unknown");
+        row("Heat preset", graphics is null ? NotRecorded : Text(graphics, "heatPreset") ?? NotRecorded);
+        row("Game's own rate", OwnRateText(graphics));
         row("Frame rate limit", graphics is null
             ? "unknown"
             : Number(graphics, "frameRateCap") is { } cap ? Invariant($"{cap} fps") : "none");

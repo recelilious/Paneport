@@ -1,0 +1,1 @@
+{"program": "speed.exe", "environment": {"WINEDEBUG": "err+all,fixme+all"}, "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "speed.txt"}

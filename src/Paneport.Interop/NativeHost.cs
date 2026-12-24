@@ -313,7 +313,7 @@ public static unsafe class NativeHost
     /// Reads how the host paces the presents now, which version 1.20 of the interface added
     /// (<c>pp_frames_get_cap</c>). Any thread.
     /// </summary>
-    /// <returns>The cap that counts and the governor's cap for a hot device, each 0 for none.</returns>
+    /// <returns>The cap that paces and the heat cap of the thermal state, each 0 for none.</returns>
     /// <exception cref="HostException">The host refused the call.</exception>
     public static (int Effective, int Thermal) ReadFrameRateCap()
     {
@@ -321,6 +321,25 @@ public static unsafe class NativeHost
         uint thermal = 0;
         HostCalls.Check(NativeMethods.FramesGetCap(&effective, &thermal));
         return ((int)effective, (int)thermal);
+    }
+
+    /// <summary>
+    /// Sets the frame rate cap that applies in each thermal state, which version 1.25 of the interface
+    /// added (<c>pp_frames_set_heat_caps</c>). A session without a cap of its own is paced to the cap of
+    /// the state. Any thread.
+    /// </summary>
+    /// <param name="nominal">The cap in the nominal state, or 0 for none.</param>
+    /// <param name="fair">The cap in the fair state, not above the nominal one.</param>
+    /// <param name="serious">The cap in the serious state, not above the fair one.</param>
+    /// <param name="critical">The cap in the critical state, not above the serious one.</param>
+    /// <exception cref="HostException">The host refused the caps.</exception>
+    public static void SetHeatCaps(int nominal, int fair, int serious, int critical)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(nominal);
+        ArgumentOutOfRangeException.ThrowIfNegative(fair);
+        ArgumentOutOfRangeException.ThrowIfNegative(serious);
+        ArgumentOutOfRangeException.ThrowIfNegative(critical);
+        HostCalls.Check(NativeMethods.FramesSetHeatCaps((uint)nominal, (uint)fair, (uint)serious, (uint)critical));
     }
 
     /// <summary>

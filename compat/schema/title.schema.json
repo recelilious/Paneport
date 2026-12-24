@@ -51,7 +51,7 @@
       "default": []
     },
     "memoryEstimateMiB": {
-      "description": "Expected peak memory that the game adds, in MiB: the process footprint during play minus the footprint just before the game's first process started.",
+      "description": "Expected peak memory that a session of the title adds to the app, in MiB, with every program that runs in it (the game, its helpers and, on the Dock path, the Dock host): the app's footprint during play minus its footprint just before the session's first program started.",
       "type": "integer",
       "minimum": 1,
       "maximum": 2147483647
@@ -275,6 +275,17 @@
           }
         }
       }
+    },
+    {
+      "$comment": "C-0008 section 2: graphics.heatPreset is the user's choice and appears only in the device layer, whose files this schema does not check. $defs/graphics gives its values.",
+      "not": {
+        "required": ["graphics"],
+        "properties": {
+          "graphics": {
+            "required": ["heatPreset"]
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -426,6 +437,10 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 2147483647
+        },
+        "heatPreset": {
+          "description": "Which frame rate cap applies in each thermal state; without it the app's own preset applies. The user's choice, which only the device layer holds: no file in compat/ states it, and the compatibility check refuses one that does (C-0008 section 2).",
+          "enum": ["saving", "balanced", "performance", "custom"]
         }
       }
     },

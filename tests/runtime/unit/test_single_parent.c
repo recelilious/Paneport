@@ -255,8 +255,8 @@ static void second_process_prepared(void) {
         &folders, "multi", "in_multi_mode", other, 3,
         "SKIP in_multi_mode: it has a display, a memory stub, program_folder, audio, "
         "input, keep_prefix, steam_token, a second process, taken addresses, a refused "
-        "launch, left_behind, stop_at or dock_host, which needs a session of single or pool "
-        "mode\n");
+        "launch, left_behind, stop_at, dock_host, graphics_checks or an exit code above 255, "
+        "which needs a session of single or pool mode\n");
     char error[512] = "";
     PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
 }
@@ -434,6 +434,124 @@ static void other_faults_stay(void) {
     PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
 }
 
+// Runs the harness in mode on a case of the fake program, which reports the exit code code and gets
+// the second argument way, or none for NULL, with the members, and checks its status and line.
+static void check_way(const folders_t *folders, const char *mode, const char *name,
+                      const char *code, const char *way, const char *members, int status,
+                      const char *line) {
+    char text[512];
+    const int length = snprintf(text, sizeof text,
+                                "{\"program\": \"fake.exe\", \"arguments\": [\"%s\"%s%s%s], "
+                                "\"timeout_seconds\": 60, \"expected\": \"fake.txt\", %s}\n",
+                                code, way == NULL ? "" : ", \"", way == NULL ? "" : way,
+                                way == NULL ? "" : "\"", members);
+    PP_CHECK(length > 0 && (size_t)length < sizeof text);
+    check_case(folders, mode, name, text, status, line, strlen(line));
+}
+
+// A case with graphics_checks fails for an error of the graphics layer, which the line names, and
+// passes without one; the same line fails no other case.
+static void graphics_checks_judged(void) {
+    folders_t folders;
+    make_folders(&folders);
+    static const char checked[] = "\"exit_code\": 0, \"graphics_checks\": true";
+    check_way(&folders, "single", "quiet", "0", NULL, checked, 0, "PASS quiet (");
+    check_way(&folders, "single", "error", "0", "graphics_error", checked, 1,
+              "FAIL error: the graphics layer reported: err:   the fake graphics error\n");
+    check_way(&folders, "pool", "error_in_pool_mode", "0", "graphics_error", checked, 1,
+              "FAIL error_in_pool_mode: the graphics layer reported: err:   ");
+    check_way(&folders, "single", "unchecked_graphics", "0", "graphics_error", "\"exit_code\": 0",
+              0, "PASS unchecked_graphics (");
+    char error[512] = "";
+    PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
+}
+
+#define PP_DEVICE_MEMBERS                                                                          \
+    "\"exit_code\": 0, \"program_folder\": true, \"device_like\": \"captured\", "                  \
+    "\"pool_mib\": 512, \"runs\": 3"
+
+// The first run is compared with "expected" and every later one with "expected_later".
+static void later_runs_compared(void) {
+    folders_t folders;
+    make_folders(&folders);
+    char path[PATH_MAX];
+    path_of(path, sizeof path, folders.expected, "later.txt");
+    write_text(path, "= fake: what a later run prints\n");
+    check_way(&folders, "pool", "same_each_run", "0", NULL, PP_DEVICE_MEMBERS, 0,
+              "PASS same_each_run (");
+    check_way(&folders, "pool", "finds_the_save", "0", "later_line",
+              PP_DEVICE_MEMBERS ", \"expected_later\": \"later.txt\"", 0, "PASS finds_the_save (");
+    check_way(&folders, "pool", "save_lost", "0", NULL,
+              PP_DEVICE_MEMBERS ", \"expected_later\": \"later.txt\"", 1,
+              "FAIL save_lost: run 2 of 3: line 1 differs: expected = fake: what a later run "
+              "prints, printed fake: the program's only line\n");
+    // The first run is not compared with the later output.
+    check_way(&folders, "pool", "first_run_too_late", "0", "later_line", PP_DEVICE_MEMBERS, 1,
+              "FAIL first_run_too_late: run 2 of 3: line 1 differs: expected = fake: the "
+              "program's only line");
+    char error[512] = "";
+    PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
+}
+
+// A later output that cannot be read is an error of the case before its first run.
+static void later_output_missing_named(void) {
+    folders_t folders;
+    make_folders(&folders);
+    check_way(&folders, "pool", "no_later", "0", NULL,
+              PP_DEVICE_MEMBERS ", \"expected_later\": \"none.txt\"", 2,
+              "ERROR no_later: none.txt: cannot open ");
+    char path[PATH_MAX];
+    path_of(path, sizeof path, folders.expected, "broken.txt");
+    write_text(path, "no marker\n");
+    check_way(&folders, "pool", "broken_later", "0", NULL,
+              PP_DEVICE_MEMBERS ", \"expected_later\": \"broken.txt\"", 2,
+              "ERROR broken_later: broken.txt: line 1: ");
+    path_of(path, sizeof path, folders.logs, "no_later/run-result.txt");
+    PP_CHECK(access(path, F_OK) != 0);
+    char error[512] = "";
+    PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
+}
+
+#define PP_CRASH_MEMBERS "\"exit_code\": \"0xC0000005\", \"unhandled_exception\": true"
+
+// A case with unhandled_exception wants Wine's report of one, once, and is judged for everything
+// else as any case is.
+static void unhandled_exception_judged(void) {
+    folders_t folders;
+    make_folders(&folders);
+    static const char crash[] = "3221225477";
+    check_way(&folders, "single", "reported", crash, "unhandled", PP_CRASH_MEMBERS, 0,
+              "PASS reported (");
+    check_way(&folders, "pool", "missing_in_pool_mode", crash, "unimplemented", PP_CRASH_MEMBERS, 0,
+              "PASS missing_in_pool_mode (");
+    check_way(&folders, "single", "no_report", crash, NULL, PP_CRASH_MEMBERS, 1,
+              "FAIL no_report: Wine reported no unhandled exception\n");
+    check_way(&folders, "single", "reported_twice", crash, "unhandled_twice", PP_CRASH_MEMBERS, 1,
+              "FAIL reported_twice: Wine reported a second one: wine: Unhandled ");
+    check_way(&folders, "single", "other_code", "1", "unhandled", PP_CRASH_MEMBERS, 1,
+              "FAIL other_code: exited with 1, not 3221225477");
+    check_way(&folders, "single", "lock_held", crash, "unhandled_and_a_lock", PP_CRASH_MEMBERS, 1,
+              "FAIL lock_held: lock check: ");
+    check_way(&folders, "single", "call_refused", crash, "unhandled_and_a_call", PP_CRASH_MEMBERS,
+              1, "FAIL call_refused: the trap refused 1 call");
+    check_way(&folders, "single", "not_wanted", "0", "unhandled", "\"exit_code\": 0", 1,
+              "FAIL not_wanted: Wine reported: wine: Unhandled ");
+    char error[512] = "";
+    PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
+}
+
+// Wine's line for a call of a function that it lacks fails a case that does not want it.
+static void missing_function_judged(void) {
+    folders_t folders;
+    make_folders(&folders);
+    check_way(&folders, "single", "not_wanted", "0", "unimplemented", "\"exit_code\": 0", 1,
+              "FAIL not_wanted: Wine reported: wine: Unimplemented function ");
+    check_way(&folders, "pool", "not_wanted_in_pool_mode", "0", "unimplemented", "\"exit_code\": 0",
+              1, "FAIL not_wanted_in_pool_mode: Wine reported: wine: Unimplemented function ");
+    char error[512] = "";
+    PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"whole_exit_code_judged", whole_exit_code_judged},
@@ -442,6 +560,11 @@ int main(int argc, char **argv) {
         {"other_name_and_refused_launch", other_name_and_refused_launch},
         {"taken_base_starts_again", taken_base_starts_again},
         {"other_faults_stay", other_faults_stay},
+        {"graphics_checks_judged", graphics_checks_judged},
+        {"later_runs_compared", later_runs_compared},
+        {"later_output_missing_named", later_output_missing_named},
+        {"unhandled_exception_judged", unhandled_exception_judged},
+        {"missing_function_judged", missing_function_judged},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

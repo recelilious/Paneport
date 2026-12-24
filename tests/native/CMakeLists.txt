@@ -55,7 +55,8 @@ paneport_native_test(test_memory_pressure CASES
     limit_drops_in_the_background system_reports_count system_report_lapses
     unknown_headroom_is_safe)
 paneport_native_test(test_thermal_limit CASES
-    states_have_their_caps hotter_counts_at_once cooler_counts_after_a_minute
+    states_have_their_caps invalid_caps_are_refused hotter_counts_at_once
+    cooler_counts_after_a_minute
     hovering_keeps_the_limit relaxes_to_the_hottest_of_the_minute clock_may_start_at_zero)
 paneport_native_test(test_physical_memory CASES
     follows_the_limit jitter_changes_nothing small_and_unknown_limits
@@ -80,7 +81,7 @@ paneport_native_test(test_frames CASES
     cap_refuses_too_much pacer_keeps_the_beat pacer_starts_anew_after_a_pause
     pacer_follows_a_new_cap pacer_lines_up_several_threads cap_spaces_the_presents
     report_does_not_wait_for_the_cap thread_may_end_in_the_wait
-    cap_is_shared_by_threads lower_of_the_two_caps_counts)
+    cap_is_shared_by_threads own_cap_goes_before_the_heat_cap)
 # The input group (M6.1, docs/design/input.md section 3): validation, the queue with its producers,
 # overflow and wake-ups, and the gamepad slots under concurrent writers.
 paneport_native_test(test_input CASES

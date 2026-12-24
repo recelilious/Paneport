@@ -24,6 +24,11 @@
 //   --hold         keeps the last frame, with the swap chain, until the harness made the file
 //                  C:\paneport-tests\read, which says that it read the layer, and for a minute at
 //                  most
+//   --old-swap-chain
+//                  asks for the swap chain of older engines in place of the flip-model one: one
+//                  R8G8B8A8 buffer, DXGI_SWAP_EFFECT_DISCARD and the flag that allows a mode
+//                  switch, windowed. The self-check reads the pixels in the order of that format,
+//                  and everything else is the same.
 //   --resize-to WxH  after 10 frames, sets the window to a client area of W by H pixels with
 //                  SetWindowPos, which the program then follows as it follows a turn of the
 //                  device: the last frame is drawn, and with --self-check checked, at that size,
@@ -113,9 +118,10 @@
 #define RADIANS_PER_SECOND 1.5F
 
 // The circumradius of the triangle as a share of the window's shorter side, and the swap chain's
-// buffers.
+// buffers: the flip-model one and, with --old-swap-chain, the old one.
 #define TRIANGLE_RADIUS_SHARE 0.45F
 #define BUFFER_COUNT 2U
+#define OLD_BUFFER_COUNT 1U
 
 // --resize-to: the frames drawn before the window is resized, the fewest frames that a run with
 // --frames then needs (the resize, and a few frames at the new size, the last of which the
@@ -171,6 +177,7 @@ struct options {
     bool self_check;
     bool no_vsync;
     bool hold;
+    bool old_swap_chain;
     unsigned resize_width;
     unsigned resize_height;
 };
@@ -230,6 +237,11 @@ struct app {
     ID3D11Buffer *constants;
     ID3D11RasterizerState *rasterizer;
 };
+
+// The format of the back buffer, and of the staging texture that the self-check reads.
+static DXGI_FORMAT buffer_format(const struct options *options) {
+    return options->old_swap_chain ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+}
 
 // ---- Arguments ------------------------------------------------------------------------------
 
@@ -306,6 +318,26 @@ static bool parse_size_option(int argc, char *const *argv, int *index, struct op
     return true;
 }
 
+// Takes an option that stands alone, without a value. False for any other argument.
+static bool parse_switch(const char *argument, struct options *options) {
+    if (strcmp(argument, "--until-ended") == 0) {
+        options->until_ended = true;
+    } else if (strcmp(argument, "--clear-only") == 0) {
+        options->clear_only = true;
+    } else if (strcmp(argument, "--self-check") == 0) {
+        options->self_check = true;
+    } else if (strcmp(argument, "--no-vsync") == 0) {
+        options->no_vsync = true;
+    } else if (strcmp(argument, "--hold") == 0) {
+        options->hold = true;
+    } else if (strcmp(argument, "--old-swap-chain") == 0) {
+        options->old_swap_chain = true;
+    } else {
+        return false;
+    }
+    return true;
+}
+
 // Fills the options from the arguments. An unknown or malformed argument prints one line on the
 // standard error and gives false; main then exits with 2.
 static bool parse_options(int argc, char *const *argv, struct options *options) {
@@ -315,27 +347,17 @@ static bool parse_options(int argc, char *const *argv, struct options *options) 
             if (!parse_count_option(argc, argv, &index, options)) {
                 return false;
             }
-        } else if (strcmp(argument, "--until-ended") == 0) {
-            options->until_ended = true;
-        } else if (strcmp(argument, "--clear-only") == 0) {
-            options->clear_only = true;
-        } else if (strcmp(argument, "--self-check") == 0) {
-            options->self_check = true;
-        } else if (strcmp(argument, "--no-vsync") == 0) {
-            options->no_vsync = true;
-        } else if (strcmp(argument, "--hold") == 0) {
-            options->hold = true;
         } else if (strcmp(argument, "--resize-to") == 0) {
             if (!parse_size_option(argc, argv, &index, options)) {
                 return false;
             }
-        } else {
+        } else if (!parse_switch(argument, options)) {
             return bad_argument("unknown argument", argument);
         }
     }
     if (options->until_ended) {
         if (options->frames != 0U || options->seconds != 0U || options->self_check ||
-            options->hold || options->resize_width != 0U) {
+            options->hold || options->old_swap_chain || options->resize_width != 0U) {
             return bad_argument("goes with --clear-only and --no-vsync only", "--until-ended");
         }
         options->seconds = UNTIL_ENDED_SECONDS;
@@ -594,12 +616,12 @@ static bool create_window(struct app *app) {
 static bool create_device(struct app *app) {
     const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0};
     D3D_FEATURE_LEVEL achieved = D3D_FEATURE_LEVEL_11_0;
-    const DXGI_SWAP_CHAIN_DESC description = {
+    DXGI_SWAP_CHAIN_DESC description = {
         .BufferDesc =
             {
                 .Width = app->width,
                 .Height = app->height,
-                .Format = DXGI_FORMAT_B8G8R8A8_UNORM,
+                .Format = buffer_format(app->options),
             },
         .SampleDesc = {.Count = 1U, .Quality = 0U},
         .BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
@@ -608,6 +630,11 @@ static bool create_device(struct app *app) {
         .Windowed = TRUE,
         .SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD,
     };
+    if (app->options->old_swap_chain) {
+        description.BufferCount = OLD_BUFFER_COUNT;
+        description.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+        description.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+    }
     return succeeded(app, "D3D11CreateDeviceAndSwapChain",
                      D3D11CreateDeviceAndSwapChain(
                          NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0U, levels, 1U, D3D11_SDK_VERSION,
@@ -636,7 +663,7 @@ static bool create_staging(struct app *app) {
         .Height = app->height,
         .MipLevels = 1U,
         .ArraySize = 1U,
-        .Format = DXGI_FORMAT_B8G8R8A8_UNORM,
+        .Format = buffer_format(app->options),
         .SampleDesc = {.Count = 1U, .Quality = 0U},
         .Usage = D3D11_USAGE_STAGING,
         .CPUAccessFlags = D3D11_CPU_ACCESS_READ,
@@ -767,18 +794,23 @@ static void draw_triangle(struct app *app, float angle) {
 
 // ---- Self-check -----------------------------------------------------------------------------
 
-// Compares one pixel of the mapped copy, a B8G8R8A8 row after row, with the expected color. The
-// alpha byte is not compared, because the window has no alpha.
-static bool pixel_matches(const D3D11_MAPPED_SUBRESOURCE *mapped, unsigned x, unsigned y,
-                          unsigned red, unsigned green, unsigned blue, const char *name) {
+// Compares one pixel of the mapped copy, row after row in the format of the back buffer, with the
+// expected color; red_at is the byte of a pixel that holds red, 0 in R8G8B8A8 and 2 in B8G8R8A8,
+// and blue is at the other of the two. The alpha byte is not compared, because the window has no
+// alpha.
+static bool pixel_matches(const D3D11_MAPPED_SUBRESOURCE *mapped, unsigned red_at, unsigned x,
+                          unsigned y, unsigned red, unsigned green, unsigned blue,
+                          const char *name) {
     const uint8_t *pixel =
         (const uint8_t *)mapped->pData + ((size_t)y * mapped->RowPitch) + ((size_t)x * 4U);
-    if (pixel[2] == red && pixel[1] == green && pixel[0] == blue) {
+    const unsigned blue_at = 2U - red_at;
+    if (pixel[red_at] == red && pixel[1] == green && pixel[blue_at] == blue) {
         return true;
     }
-    (void)fprintf(
-        stderr, "d3d11_triangle: self-check: %s pixel (%u, %u) is %u %u %u, not %u %u %u\n", name,
-        x, y, (unsigned)pixel[2], (unsigned)pixel[1], (unsigned)pixel[0], red, green, blue);
+    (void)fprintf(stderr,
+                  "d3d11_triangle: self-check: %s pixel (%u, %u) is %u %u %u, not %u %u %u\n", name,
+                  x, y, (unsigned)pixel[red_at], (unsigned)pixel[1], (unsigned)pixel[blue_at], red,
+                  green, blue);
     return false;
 }
 
@@ -790,7 +822,8 @@ static bool check_pixels(const struct app *app, const D3D11_MAPPED_SUBRESOURCE *
     const unsigned inset_x = (app->width * 2U) / 100U;
     const unsigned inset_y = (app->height * 2U) / 100U;
     const bool clear_only = app->options->clear_only;
-    bool passed = pixel_matches(mapped, app->width / 2U, app->height / 2U,
+    const unsigned red_at = app->options->old_swap_chain ? 0U : 2U;
+    bool passed = pixel_matches(mapped, red_at, app->width / 2U, app->height / 2U,
                                 clear_only ? CLEAR_RED : TRIANGLE_RED,
                                 clear_only ? CLEAR_GREEN : TRIANGLE_GREEN,
                                 clear_only ? CLEAR_BLUE : TRIANGLE_BLUE, "center");
@@ -799,11 +832,11 @@ static bool check_pixels(const struct app *app, const D3D11_MAPPED_SUBRESOURCE *
     const unsigned inset_corner_x[4] = {inset_x, right - inset_x, inset_x, right - inset_x};
     const unsigned inset_corner_y[4] = {inset_y, inset_y, bottom - inset_y, bottom - inset_y};
     for (unsigned index = 0U; index < 4U; index++) {
-        if (!pixel_matches(mapped, corner_x[index], corner_y[index], CLEAR_RED, CLEAR_GREEN,
+        if (!pixel_matches(mapped, red_at, corner_x[index], corner_y[index], CLEAR_RED, CLEAR_GREEN,
                            CLEAR_BLUE, "corner")) {
             passed = false;
         }
-        if (!pixel_matches(mapped, inset_corner_x[index], inset_corner_y[index], CLEAR_RED,
+        if (!pixel_matches(mapped, red_at, inset_corner_x[index], inset_corner_y[index], CLEAR_RED,
                            CLEAR_GREEN, CLEAR_BLUE, "inset corner")) {
             passed = false;
         }
@@ -1218,7 +1251,7 @@ static void run_program(struct app *app) {
 }
 
 int main(int argc, char **argv) {
-    struct options options = {0U, 0U, false, false, false, false, false, 0U, 0U};
+    struct options options = {0U, 0U, false, false, false, false, false, false, 0U, 0U};
     if (!parse_options(argc, argv, &options)) {
         return 2;
     }

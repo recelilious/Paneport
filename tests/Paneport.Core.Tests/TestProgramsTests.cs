@@ -118,6 +118,35 @@ public sealed class TestProgramsTests : IDisposable
             programs.Programs.Select(program => program.Name));
     }
 
+    // The programs of the third work list. The page offers those that say something on a device: the
+    // ones that write beside themselves cannot, because the bundle is read-only.
+    [Fact]
+    public void ThePageOffersWhatGamesDrawSaveAndFailWith()
+    {
+        Put("console.exe", "saves.exe", "missing_dll.exe", "failures.exe", "d3d11_draws.exe", "d3d11_load.exe", "x86_d3d11_draws.exe", "x86_d3d11_load.exe");
+
+        var programs = TestPrograms.Read(_folder);
+
+        Assert.Null(programs.Problem);
+        Assert.Equal(
+            [
+                "console.exe",
+                "saves.exe",
+                "saves.exe region",
+                "missing_dll.exe",
+                "failures.exe null-read",
+                "failures.exe missing-function",
+                "d3d11_draws.exe",
+                "d3d11_draws.exe bc",
+                "d3d11_load.exe",
+                "x86_d3d11_draws.exe",
+                "x86_d3d11_load.exe",
+            ],
+            programs.Programs.Select(program => program.Name));
+        Assert.Equal(["d3d11_load.exe", "x86_d3d11_load.exe"], programs.Programs.Where(program => program.UsesDisplay).Select(program => program.Name));
+        Assert.All(programs.Programs, program => Assert.NotEmpty(program.Description));
+    }
+
     [Fact]
     public void AProgramTheTableDoesNotKnowDoesNotUseTheDisplay()
     {

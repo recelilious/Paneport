@@ -53,7 +53,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("d3d11_triangle.exe", [], "A Direct3D 11 triangle in a window over the game screen for 10 seconds, with the frame rate at the end.", true),
         ("d3d11_triangle.exe", ["--seconds", "60"], "The same triangle for 60 seconds, with a heartbeat every 10 seconds, for a short check of the display.", true),
         ("d3d11_triangle.exe", ["--seconds", "720"], "The same triangle for 12 minutes, the run of the phase 1 gate: the status line shows the time since the detach, the frames and the memory scans.", true),
-        ("d3d11_draws.exe", [], "What a 2D game draws on Direct3D 11: textures, blending, dynamic buffers, drawing into textures, depth. It compares the pixels, prints what the device answers about compressed textures, and shows nothing.", false),
+        ("d3d11_draws.exe", [], "What a 2D game draws on Direct3D 11: textures, blending, dynamic buffers, drawing into textures, depth. It compares the pixels, prints which compressed formats DXMT offers, and shows nothing.", false),
         ("d3d11_draws.exe", ["bc"], "The same for compressed textures, BC1 to BC7, as most games bring them.", false),
         ("d3d11_load.exe", [], "600 frames of 1500 small textured quads, as a 2D game draws them, with the time of one draw and of a frame at the end. It judges no time.", true),
         ("small_window.exe", ["--demo"], "A game window that is smaller than the game screen, for 80 seconds: a wide one, the same with a box inside it and with one that stands out of it, a tall one and one over the whole screen, ten seconds each. It must show whole, centered and with its yellow border, and a white square follows the finger.", true),

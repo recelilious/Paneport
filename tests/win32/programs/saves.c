@@ -259,12 +259,13 @@ static void check_one_folder(struct pp_test_run *run, int which) {
     }
     bool made = CreateDirectoryW(folder, NULL) != FALSE;
     DWORD error = GetLastError();
-    // The counter keeps its file in this folder of LocalLow from one run to the next.
-    bool kept = (which == KNOWN_LOCAL_LOW && error == ERROR_ALREADY_EXISTS) != 0;
+    // The counter keeps its file in the folder of LocalLow from one run to the next, and a run that
+    // was ended in the middle can have left any of them.
+    bool kept = error == ERROR_ALREADY_EXISTS;
     if (!check_code(run, (made || kept) != 0, error, "a new folder Paneport Tests")) {
         return;
     }
-    if (check_call(run, write_file(file, CREATE_NEW, "probe", 5), "a new file in the folder")) {
+    if (check_call(run, write_file(file, CREATE_ALWAYS, "probe", 5), "a new file in the folder")) {
         pp_test_check(run, file_holds(file, "probe"), "the file reads back");
         check_call(run, DeleteFileW(file) != FALSE, "the file goes");
     }
@@ -941,13 +942,16 @@ static const struct row s_rows[] = {
 
 #define ROW_COUNT (sizeof s_rows / sizeof s_rows[0])
 
+// A folder of a row's own has the time in its name too. A run that was ended in the middle leaves
+// it, and a program of a later session can have the same process id.
 static void run_row(struct pp_test_run *run, const struct row *row, bool skip_registry) {
     unsigned failures = run->failures;
     WCHAR name[64];
     WCHAR folder[PATH_CHARS] = L"";
     if (!row->own_folder) {
         row->check(run, folder, skip_registry);
-    } else if (swprintf(name, 64, L"Paneport Tests saves-%lu", GetCurrentProcessId()) >= 0 &&
+    } else if (swprintf(name, 64, L"Paneport Tests saves-%lu-%lu", GetCurrentProcessId(),
+                        GetTickCount()) >= 0 &&
                join(folder, s_places.target[KNOWN_ROAMING], name) &&
                check_call(run, CreateDirectoryW(folder, NULL) != FALSE, "the row's folder")) {
         row->check(run, folder, skip_registry);
@@ -1058,8 +1062,8 @@ static void use_named_file(struct pp_test_run *run, const WCHAR *folder, const W
         pp_test_check(run, false, "the path has a form in the code page");
         return;
     }
-    HANDLE file =
-        CreateFileA(narrow_path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE file = CreateFileA(narrow_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, NULL);
     if (!check_call(run, file != INVALID_HANDLE_VALUE, "CreateFileA makes the file")) {
         return;
     }
@@ -1090,20 +1094,20 @@ static void report_named_file(struct pp_test_run *run, const WCHAR *folder) {
     pp_test_line(run, "region: a file named in the code page: no name for code page %u", code_page);
 }
 
-// The folder of the program, or in a sandbox the sandbox itself.
+// The folder for temporary files, or in a sandbox the sandbox itself. The program's own folder
+// would not do: that of the app's test programs cannot be written to.
 static bool region_folder(const WCHAR *sandbox, WCHAR folder[PATH_CHARS]) {
     if (sandbox != NULL) {
         return full_sandbox(sandbox, folder);
     }
-    DWORD length = GetModuleFileNameW(NULL, folder, PATH_CHARS);
+    DWORD length = GetTempPathW(PATH_CHARS, folder);
     if (length == 0U || length >= PATH_CHARS) {
         return false;
     }
-    WCHAR *end = wcsrchr(folder, L'\\');
-    if (end == NULL) {
-        return false;
+    // The path ends in a backslash, which join adds itself.
+    if (folder[length - 1U] == L'\\') {
+        folder[length - 1U] = L'\0';
     }
-    *end = L'\0';
     return true;
 }
 

@@ -1801,7 +1801,7 @@ show_case_details() {
             # The processor time of a case with a display, for each frame that it showed.
             sed -n "s/^paneport harness: processor time/    processor time/p" "$logs/$name/stderr.txt" 2> /dev/null || true
             # The figures of speed.exe, compile.exe and d3d11_load.exe, which nothing judges, and what
-            # the device says about itself to a program that draws.
+            # Direct3D says about the device to a program that draws.
             case "$name" in
                 speed | speed_*) sed -n '/[nu]s$/s/^speed: /    speed: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 compile | compile_*) sed -n -E '/ (us|KiB|bytes)$/s/^compile: /    compile: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;

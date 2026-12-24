@@ -293,7 +293,7 @@ for source in "${programs[@]}" "${libraries[@]}"; do
             image="$name.dll"
             objects=()
             ;;
-        */proc_states.c | */proc_stragglers.c) objects+=("${end_objects[@]}") ;;
+        */proc_states.c | */proc_stragglers.c | */unix_abort.c) objects+=("${end_objects[@]}") ;;
     esac
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"

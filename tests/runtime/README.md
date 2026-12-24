@@ -13,7 +13,7 @@ The runtime harness: our own C17 code under MIT that runs the Win32 test program
 | [trap/](trap/) | The fork and exec trap of single mode, `libpaneport_trap.dylib` |
 | [cases/](cases/) | One JSON file per case. The programs of the cases `dockhost_*` come from `eng/mac/build-dockhost.sh`, those of all others from `eng/mac/build-win32-tests.sh` |
 | [expected/](expected/) | The expected outputs that the cases name |
-| [planted/](planted/) | Six cases that must fail: one with a wrong expected line, one with a wrong exit code, one with a wrong exit code of its second process, one whose window has another color than its output says, one whose Direct3D 11 image has another center color than the case expects, and one whose expected output of `input.exe` has a wrong button mask in its third line |
+| [planted/](planted/) | Seven cases that must fail: one with a wrong expected line, one with a wrong exit code, one with a wrong exit code of its second process, one whose window has another color than its output says, one whose Direct3D 11 image has another center color than the case expects, one whose expected output of `input.exe` has a wrong button mask in its third line, and one whose program calls the `abort` of the C library in a system call, which ends the app |
 | [unit/](unit/) | The CTest cases of the harness's own parts, and `fake_single_child.c`, a fake of single mode's child role, with which one of them runs the harness's parent role |
 | [fixtures/](fixtures/) | The title entry whose session configuration the case `session_config` starts |
 

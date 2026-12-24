@@ -24,8 +24,7 @@ _Exit                     winemetal.so     LLVM, Process::ExitNoCleanup: only it
 _exit                     ntdll.so         spawn_process, fork_and_exec, __wine_unix_spawnvp: in the forked child; abort_process: not in single-process mode
 _exit                     winemetal.so     LLVM, Execute: in a forked child; PreventCoreFiles: nothing calls it
 _exit                     wineserver.so    open_master_socket: the program only
-abort                     ntdll.so         paneport_fatal: a fatal error ends the app by design; paneport_interrupt_entry, append_output: a broken state
-abort                     winemetal.so     LLVM, report_fatal_error, llvm_unreachable: a shader can lead there; it takes the signals of all other threads (section 10.1)
+abort                     winemetal.so     that of ntdll.so; LLVM, report_fatal_error, llvm_unreachable: a shader can lead there, and only its call fails (section 10.1)
 abort                     wineserver.so    paneport_fatal_error: a fatal error ends the app by design; do_sigsegv: the program only
 alarm                     winemetal.so     LLVM, Wait: nothing starts a program; Watchdog: only its crash handlers, which nothing installs
 alarm                     wineserver.so    start_watchdog, stop_watchdog: only ptrace.c calls them, which this build leaves out
@@ -76,7 +75,7 @@ setsid                    wineserver.so    open_master_socket: the program only
 sigaction                 ntdll.so         init_server_signals, init_paneport_signals: once, at the session's start; signal_init_process: returns before it in single-process mode
 sigaction                 winemetal.so     _MTLDevice_newTemporalScaler: before macOS 16 only, so never on iOS; LLVM, RegisterHandlers, Wait, CrashRecoveryContext: only its tools
 sigaction                 wineserver.so    init_signals: the program only
-signal                    ntdll.so         exec_wineloader, fork_and_exec, __wine_unix_spawnvp: in a forked child
+signal                    ntdll.so         exec_wineloader, fork_and_exec, __wine_unix_spawnvp: in a forked child; paneport_abort: when the app ends anyway
 signal                    winemetal.so     LLVM, PreventCoreFiles: nothing calls it
 signal                    wineserver.so    main: the program only
 sigprocmask               winemetal.so     LLVM, SignalHandler, CrashRecoverySignalHandler: crash handlers, which nothing installs

@@ -3,8 +3,8 @@
 
 // What proc_states.c and proc_stragglers.c share, the two programs that end processes and threads
 // in known places (S8.1.4, docs/design/pseudo-processes.md section 11): what must still work after
-// an end, what may be left of it, what a child reports, and the roles. No other program links it,
-// because it needs user32 and gdi32.
+// an end, what may be left of it, what a child reports, and the roles. unix_abort.c takes the roles
+// and the look at the lock from here. No other program links it, because it needs user32 and gdi32.
 //
 // In single-process mode a process is gone only when its last thread has left Wine's Unix side,
 // which is later than the end that its parent sees. The harness's call of the Wine fork

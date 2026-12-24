@@ -12,7 +12,9 @@
 #     be on eng/mac/unix-state-symbols.txt, with its class from appendix A of that document. The
 #     symbols of wineserver.so are left out, because one server serves all processes anyway;
 #   - a call: eng/mac/unix-state-calls.txt names the calls that act on the app's whole process,
-#     and which library may import which of them. That goes for wineserver.so too.
+#     and which library may import which of them. That goes for wineserver.so too;
+#   - an abort of the C library: every library but wineserver.so must take abort, and what a failed
+#     assertion calls, from ntdll.so (section 10.1 there).
 #
 #   eng/mac/check-unix-state.sh [--symbols <list>] [--calls <list>] <library>...
 #   eng/mac/check-unix-state.sh --new-list [--symbols <list>] <library>...
@@ -198,6 +200,15 @@ judge() {
             return sprintf("%-16s %s", library, text)
         }
 
+        # An abort that does not come from ntdll.so, from a line of nm -m.
+        function foreign_abort(library, text,    name) {
+            name = "__assert_rtn"
+            if (text ~ / _abort \(/) name = "abort"
+            sub(/^.* _(abort|__assert_rtn) \(/, "", text)
+            sub(/\)$/, "", text)
+            return call_row(name, library, text)
+        }
+
         # Prints the rows of one kind below what is to say about them.
         function show(count, rows, text,    i) {
             if (count + 0 == 0) return
@@ -310,6 +321,9 @@ judge() {
             if ($0 ~ / non-external /) locals[library]++
             if (library != "wineserver.so" && $0 ~ /\(__DATA[A-Z_]*,__(data|bss|common)\) /) note(library, $NF)
             if ($0 ~ /\(undefined\) weak external /) weak_row[++weak] = weak_import(library, $0)
+            # An object file does not say where a symbol comes from.
+            if (library != "wineserver.so" && $0 ~ /\(undefined\) (weak )?external _(abort|__assert_rtn) \(/ &&
+                $0 !~ /\(from [^()]*ntdll[^()]*\)$/) foreign[++foreigners] = foreign_abort(library, $0)
             next
         }
 
@@ -375,6 +389,9 @@ judge() {
             show(refusals, refusal, "calls that " calls_list " does not allow: " refusals ". Each acts on the " \
                 "app\047s process, which all Windows processes share (section 6 of the design). Take the call " \
                 "out of the library, or add its row with the reason for the ?:")
+            show(foreigners, foreign, "aborts that do not come from ntdll.so: " foreigners ". That of the C library " \
+                "takes the signals of all other threads of the app (section 10.1 of the design). Give the " \
+                "library ntdll.so before the C library when it is linked:")
             show(unused, unused_row, "rows of " symbols_list " that no library needs any more: " unused)
             show(fewer, fewer_row, "rows of " symbols_list " that count more variables than there are: " fewer \
                 ". They need this count:")
@@ -383,7 +400,7 @@ judge() {
                 "must look for each before it uses it:")
             if (absent_libraries != "") printf "check-unix-state: not given, so not checked:%s\n", absent_libraries
 
-            if (missing || more || undecided || refusals || stripped) exit 1
+            if (missing || more || undecided || refusals || foreigners || stripped) exit 1
             printf "check-unix-state: %d libraries checked. The lists hold all of their variables, in %d rows " \
                 "(%d shared, %d needs-change, %d per-process), and all of their calls, in %d rows\n", libraries,
                 classes["shared"] + classes["needs-change"] + classes["per-process"], classes["shared"],
@@ -454,7 +471,8 @@ expect_failure() {
 
 # The second part has an nm of its own, which prints the files that this function writes, so that
 # names can be planted that only another compiler or a large library brings. A symbol is given as
-# its section and its name, an import as u and its name, and a weak import as w and its name.
+# its section and its name, an import as u and its name, one from ntdll.so as n and its name, and a
+# weak import as w and its name.
 describe() {
     local library=$1 symbol
     shift
@@ -464,6 +482,7 @@ describe() {
         for symbol in "$@"; do
             case "$symbol" in
                 u:*) printf '                 (undefined) external %s (from libSystem)\n' "${symbol#u:}" ;;
+                n:*) printf '                 (undefined) external %s (from @rpath/ntdll.so)\n' "${symbol#n:}" ;;
                 w:*) printf '                 (undefined) weak external %s (from libSystem)\n' "${symbol#w:}" ;;
                 *,*:*) printf '0000000000008000 (%s) %s\n' "${symbol%%:*}" "${symbol#*:}" ;;
                 *) printf '0000000000008000 (__DATA,__%s) non-external %s\n' "${symbol%%:*}" "${symbol#*:}" ;;
@@ -472,7 +491,7 @@ describe() {
     } > "$library-m"
     for symbol in "$@"; do
         case "$symbol" in
-            u:* | w:*) printf '%s\n' "${symbol#?:}" ;;
+            u:* | n:* | w:*) printf '%s\n' "${symbol#?:}" ;;
         esac
     done > "$library-u"
 }
@@ -616,8 +635,8 @@ EOF
     describe "$folder/described/winemetal.so" data:__MergedGlobals 'data:__OBJC_PROTOCOL_$_CAMetalDrawable' \
         bss:_draw:with:.once bss:_split common:_split.0 common:_split.1 objc_data:_a_class \
         bss:__ZN4llvm3optE bss:__ZGVZN4llvm3runEvE4once bss:__ZZNK4llvm3Set3getEvE4once.12 data:__ZL6option \
-        data:__ZN12_GLOBAL__N_16optionE bss:__ZNSt3__14coutE data:__ZTVN4llvm3SetE
-    describe "$folder/described/wineserver.so" data:_state u:_exit
+        data:__ZN12_GLOBAL__N_16optionE bss:__ZNSt3__14coutE data:__ZTVN4llvm3SetE n:_abort n:___assert_rtn
+    describe "$folder/described/wineserver.so" data:_state u:_exit u:_abort
     expect_pass "$folder/described" "check-unix-state: 3 libraries checked. The lists hold all of their variables, \
 in 14 rows (14 shared, 0 needs-change, 0 per-process), and all of their calls, in 3 rows" \
         "$(printf '%-16s %s' ntdll.so newer)"
@@ -663,6 +682,12 @@ in 14 rows (14 shared, 0 needs-change, 0 per-process), and all of their calls, i
     expect_failure "$folder/forbidden" "$(call_row system ntdll.so)"
     plant server wineserver.so u:_chdir
     expect_failure "$folder/server" "$(call_row chdir wineserver.so)"
+
+    # The abort of the C library, and what a failed assertion calls there.
+    plant abort winemetal.so u:_abort
+    expect_failure "$folder/abort" "$(call_row abort winemetal.so 'from libSystem')"
+    plant assertion ntdll.so u:___assert_rtn
+    expect_failure "$folder/assertion" "$(call_row __assert_rtn ntdll.so 'from libSystem')"
 
     # A library that was stripped, and one that nm cannot read.
     cp -R "$folder/described" "$folder/stripped"

@@ -254,9 +254,10 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
 
         for (var group = 0; group < groups.Count; group++)
         {
-            if (list.NumberOfItemsInSection(group) != groups[group].Rows.Count)
+            var (shown, wanted) = (list.NumberOfItemsInSection(group), groups[group].Rows.Count);
+            if (shown != wanted)
             {
-                return $"group {group} has {list.NumberOfItemsInSection(group)} rows and not {groups[group].Rows.Count}";
+                return $"group {group} has {shown} rows and not {wanted}";
             }
         }
 

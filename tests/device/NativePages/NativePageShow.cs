@@ -118,7 +118,7 @@ internal static class NativePageShow
             var culture = CultureInfo.CurrentUICulture.Name;
             if (UiLanguage.IsChinese != language.StartsWith("zh", StringComparison.Ordinal))
             {
-                throw new InvalidOperationException($"iOS chose {language} for the app, and the texts are in {culture}.");
+                throw new InvalidOperationException($"iOS chose {language}, and the texts are in {culture}.");
             }
 
             Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}");

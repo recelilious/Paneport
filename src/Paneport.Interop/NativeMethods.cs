@@ -45,6 +45,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_memory_get_timeline")]
     internal static partial int MemoryGetTimeline(NativeMemorySample* samples, uint capacity, uint* count);
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_threads_read_times")]
+    internal static partial int ThreadsReadTimes(NativeThreadTime* threads, uint capacity, uint* count);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_frames_read")]
     internal static partial int FramesRead(ulong from, ulong* timesNs, uint capacity, uint* count, ulong* first, ulong* total);
 

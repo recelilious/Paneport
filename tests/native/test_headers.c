@@ -16,6 +16,7 @@
 #include "paneport/session.h"
 #include "paneport/steam.h"
 #include "paneport/testing.h"
+#include "paneport/threads.h"
 #include "paneport/wine_bridge.h"
 
 // From test_headers_linkage.cpp: 0 when the calls from C++ worked.

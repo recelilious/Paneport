@@ -229,6 +229,54 @@ public static unsafe class NativeHost
     }
 
     /// <summary>
+    /// Reads how much processor time each thread of the process has used, which version 1.24 of
+    /// the interface added (<c>pp_threads_read_times</c>). The host keeps nothing between two calls,
+    /// so the caller subtracts two readings itself. Meant for every couple of seconds, not every
+    /// frame. Any thread.
+    /// </summary>
+    /// <returns>
+    /// One entry for each thread, in no particular order. Should the process gain threads faster
+    /// than the reading makes room for them, some are left out.
+    /// </returns>
+    /// <exception cref="HostException">The host refused the call.</exception>
+    public static IReadOnlyList<HostThreadTime> ReadThreadTimes()
+    {
+        const int Tries = 3;
+        const int Spare = 64;
+        var entries = new NativeThreadTime[256];
+        uint count = 0;
+        for (var attempt = 1; ; attempt++)
+        {
+            entries[0].StructSize = (uint)sizeof(NativeThreadTime);
+            fixed (NativeThreadTime* first = entries)
+            {
+                HostCalls.Check(NativeMethods.ThreadsReadTimes(first, (uint)entries.Length, &count));
+            }
+
+            if (count <= (uint)entries.Length || attempt == Tries)
+            {
+                break;
+            }
+
+            // Threads may start between two calls, so leave room beyond what there was.
+            entries = new NativeThreadTime[(int)count + Spare];
+        }
+
+        var times = new HostThreadTime[Math.Min(count, (uint)entries.Length)];
+        for (var index = 0; index < times.Length; index++)
+        {
+            ref readonly var entry = ref entries[index];
+            times[index] = new HostThreadTime(ThreadGroupOf(entry.Group), entry.Thread, entry.CpuNs);
+        }
+
+        return times;
+    }
+
+    // A newer host may name a group that these bindings do not know.
+    internal static HostThreadGroup ThreadGroupOf(uint group) =>
+        group <= (uint)HostThreadGroup.Host ? (HostThreadGroup)group : HostThreadGroup.Other;
+
+    /// <summary>
     /// Reads the times of presents from a sequence number on, the oldest first, which version 1.12
     /// of the interface added (<c>pp_frames_read</c>). Any thread.
     /// </summary>

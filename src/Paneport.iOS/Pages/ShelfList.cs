@@ -69,7 +69,10 @@ internal sealed class ShelfList : UICollectionView
         _cells.Renew();
 
         // Which section is the last one, and so has the footer, may have changed.
-        CollectionViewLayout.InvalidateLayout();
+        if (_contents.Trouble.Length > 0)
+        {
+            CollectionViewLayout.InvalidateLayout();
+        }
     }
 
     // The cells of the two views differ, so all are made anew, and what was at the top stays there.

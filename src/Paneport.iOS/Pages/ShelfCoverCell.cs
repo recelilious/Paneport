@@ -53,7 +53,7 @@ internal sealed class ShelfCoverCell : UICollectionViewCell, IShelfCell
 
         IsAccessibilityElement = true;
         AccessibilityLabel = row.Name;
-        AccessibilityValue = row.Line;
+        AccessibilityValue = row.Action == ShelfAction.ShowDownload ? $"{row.Line}, {row.ActionText}" : row.Line;
         AccessibilityTraits = UIAccessibilityTrait.Button;
     }
 

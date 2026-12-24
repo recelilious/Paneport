@@ -53,8 +53,8 @@ public sealed partial class ShelfSearchViewModel : PageViewModel
     [ObservableProperty]
     public partial string Refusal { get; private set; } = string.Empty;
 
-    /// <summary>Gets the alert's heading.</summary>
-    public string RefusalTitle { get; } = ShelfTexts.NotDownloadedTitle;
+    /// <summary>Gets the alert's heading, which belongs to the latest <see cref="Refusal"/>.</summary>
+    public string RefusalTitle => _catalog.RefusalTitle;
 
     /// <summary>Gets the alert's button, which runs <see cref="DismissRefusalCommand"/>.</summary>
     public string RefusalButton { get; } = ShelfTexts.Ok;

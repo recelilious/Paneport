@@ -189,8 +189,11 @@ public static class ShelfTexts
     /// <summary>A scope of the search that holds no title, before anything is typed.</summary>
     public static string NothingInScope => UiLanguage.Pick("Nothing here yet", "这里还没有内容");
 
-    /// <summary>The heading of the alert after a refused request.</summary>
+    /// <summary>The heading of the alert after a refused download.</summary>
     public static string NotDownloadedTitle => UiLanguage.Pick("Not downloaded", "没能下载");
+
+    /// <summary>The heading of the alert after a refused update.</summary>
+    public static string NotUpdatedTitle => UiLanguage.Pick("Not updated", "没能更新");
 
     /// <summary>The button that closes an alert.</summary>
     public static string Ok => UiLanguage.Pick("OK", "好");

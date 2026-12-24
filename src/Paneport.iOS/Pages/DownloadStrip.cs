@@ -62,5 +62,6 @@ internal sealed class DownloadStrip : UIView
         _line.Text = _model.Line;
         _percent.Text = _model.PercentText;
         AccessibilityLabel = _model.Label;
+        AccessibilityValue = _model.Line;
     }
 }

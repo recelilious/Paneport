@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using CoreGraphics;
 using Foundation;
 using Paneport.Core.ViewModels.Shelf;
@@ -11,22 +12,18 @@ namespace Paneport.IOS.Pages;
 // A plain cover: the dark colour with the name's first character in the pale one.
 internal static class PlainCover
 {
-    // A list can hold thousands of titles, and drawing one again costs less than keeping them all.
-    private const int Kept = 300;
-
-    private static readonly Dictionary<(string, CoverColors, nfloat, nfloat, nfloat), UIImage> s_drawn = [];
+    // A list can hold thousands of titles, a tile takes a megabyte, and drawing one again costs less than keeping
+    // them all. iOS empties the cache too when memory runs short, as it may while a game runs.
+    private static readonly NSCache s_drawn = new() { TotalCostLimit = 16 * 1024 * 1024 };
 
     public static UIImage Draw(string initial, CoverColors colors, nfloat width, nfloat height, nfloat cornerRadius)
     {
-        var key = (initial, colors, width, height, cornerRadius);
-        if (s_drawn.TryGetValue(key, out var drawn))
+        using var key = new NSString(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{initial} {colors.Background:X6} {colors.Foreground:X6} {width} {height} {cornerRadius}"));
+        if (s_drawn.ObjectForKey(key) is UIImage drawn)
         {
             return drawn;
-        }
-
-        if (s_drawn.Count >= Kept)
-        {
-            s_drawn.Clear();
         }
 
         using var renderer = new UIGraphicsImageRenderer(new CGSize(width, height));
@@ -45,7 +42,7 @@ internal static class PlainCover
             var origin = new CGPoint((width - size.Width) / 2, (height - size.Height) / 2);
             character.WeakDrawString(origin, attributes.Dictionary);
         });
-        s_drawn[key] = image;
+        s_drawn.SetCost(image, key, image.CGImage is { } pixels ? (nuint)(pixels.BytesPerRow * pixels.Height) : 0);
         return image;
     }
 

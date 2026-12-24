@@ -68,7 +68,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 - **When it was played last** is said by the calendar of the phone: "Played today", "Played yesterday", "Played on Sunday" up to six days back, then the day and the month, with the year when it is another one.
 - The row never says that a title cannot start. Its page says it, with the reason, and so does the start itself.
 - Start runs the start of the title. Until stage S8.5.5 it opens the title's page.
-- Download, Update, Resume and Try again ask the library at once. When it refuses, its sentence is shown in an alert, and the row stays as it is.
+- Download, Update, Resume and Try again ask the library at once. When it refuses, its sentence is shown in an alert, headed "Not downloaded" (没能下载) or "Not updated" (没能更新), and the row stays as it is.
 
 **Covers.** The view of covers has the same groups and headers as the list, as a grid of tiles without a card: the cover (3:4), the name and the line, one line each, in as many columns as fit at 104 pt or more, and in fewer with the accessibility text sizes. A download shows a thin bar at the foot of its cover. A tap opens the title's page, and a context menu offers the row's action where there is one; for a percentage its entry is what a screen reader says for it.
 
@@ -82,7 +82,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 
 **Added programs that cannot be read** hide no Steam game. The place for trouble says so, or the empty shelf does, and pulling down reads them again.
 
-**The empty shelf** uses iOS's own page for missing content: "Nothing here yet", one sentence, and the button "Sign in to Steam", with "Add a program from a file" below it. While the first list is read, the same page says that Paneport is reading it. A shelf that is empty only because of the chosen source says that, with a button that shows everything.
+**The empty shelf** uses iOS's own page for missing content: "Nothing here yet", one sentence, and the button "Sign in to Steam", with "Add a program from a file" below it. While the first list is read, the same page says that Paneport is reading it. A shelf that is empty only because of the chosen source says that, with a button that shows everything. With Steam alone chosen it also says what is wrong with Steam, or offers the sign-in.
 
 **Changes in place.** The list can hold thousands of titles. A row keeps its object while its title stays in its group, progress changes one row and no more, and the controls animate what moves.
 
@@ -90,7 +90,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 
 - The field is at the bottom, where the search tab puts it, with the scopes All (全部), On this iPhone (手机里) and Not downloaded (还没下载).
 - The results are the shelf's rows, in one list, by name. Without a text it lists everything in the scope.
-- Every word of the text has to be in the name, in any order. Capitals, accents, punctuation and marks such as ™ make no difference: "glass tides harbor" finds "GLASS TIDES™ Harbor", and "half light" finds "Half-Light". A title that Steam gives no name is found by its number.
+- Every word of the text has to be in the name, in any order. Capitals, accents, punctuation and marks such as ™ make no difference: "glass tides harbor" finds "GLASS TIDES™ Harbor", and "half light" and "half-light" find each other. A title that Steam gives no name is found by its number.
 - Without a result iOS's own page for an empty search is shown, with the text that was looked for.
 - The search leaves the choice of the source on the shelf alone, and follows the switch for tools and soundtracks.
 
@@ -121,7 +121,7 @@ The trial of 2026-12-24 taught five things about these controls:
 - The file is written in one step, as the settings are. A file that cannot be read counts as empty.
 - The times never go into a log, a record or an export.
 
-The shelf's view, its source and the switch for tools are app settings, in `settings.json`. The pages of all tabs live side by side, so a page writes only its own fields over the saved settings, and never a whole copy that it holds. Where the saved settings cannot be read, nothing is written.
+The shelf's view, its source and the switch for tools are app settings, in `settings.json`. The pages of all tabs live side by side, so a page writes only its own fields over the saved settings, and never a whole copy that it holds. While the file cannot be read, nothing is written. A file whose content is not valid counts as the defaults, as it does at a load, and is replaced.
 
 ## 8. Checks
 
@@ -157,6 +157,7 @@ The shelf's view, its source and the switch for tools are app settings, in `sett
 
 - **Covers from Steam.** C-0007 section 4 lists what the app asks Steam for, and pictures are not in it. Before they are loaded, a contract change has to say from where, how they are kept, and that they are only shown on the player's device.
 - **The Files tab.** The native pages become the app's own with S8.5.5, before the file manager exists (S8.5.9). Until then the main app has no Files tab.
+- **A program that comes or goes while the shelf shows.** The shelf lists the added programs when it opens and when it is pulled down. An import or a removal that ends while it is on the screen has to make it list them again. That comes with the pages that import and remove (S8.5.3).
 - **English names.** The mock-up is Chinese. "Library" stays the English name of the shelf, as in the app today.
 
 ## 11. Sources

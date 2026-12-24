@@ -180,6 +180,20 @@ public sealed class ShelfRowTests
     }
 
     [Fact]
+    public async Task ARefusedUpdateIsHeadedAsOne()
+    {
+        var fixture = new ShelfFixture();
+        await fixture.ShowAsync();
+        fixture.Publish([Present with { IsUpdatePending = true }]);
+        fixture.Library.InstallAnswer = InstallAnswer.Refused("Made-up refusal.");
+
+        await fixture.Row(Name).RunCommand.ExecuteAsync(null);
+
+        Assert.Equal(("Not updated", "Made-up refusal."), (fixture.Shelf.RefusalTitle, fixture.Shelf.Refusal));
+        Assert.Equal("Not updated", fixture.Frame.Search.RefusalTitle);
+    }
+
+    [Fact]
     public async Task ARefusalForSpaceSaysBothNumbersAndAFailureIsLoggedByItsTypeOnly()
     {
         var fixture = new ShelfFixture();

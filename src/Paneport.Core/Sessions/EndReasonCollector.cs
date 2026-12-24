@@ -7,14 +7,17 @@ using Paneport.Core.Hosting;
 namespace Paneport.Core.Sessions;
 
 /// <summary>
-/// Reads the lines that the host captured while a session runs for what can say why the game ended
-/// (docs/design/session-flow.md section 3). It keeps one match of each kind and no line. A line alone
-/// names no cause: the exit code must fit it too.
+/// Reads the lines that the host captured, and those of the runtime itself, while a session runs, for what
+/// can say why the game ended (docs/design/session-flow.md section 3). It keeps one match of each kind and
+/// no line. A line alone names no cause: the exit code must fit it too.
 /// </summary>
 public sealed class EndReasonCollector
 {
     /// <summary>The most characters of a library's or a function's name that are kept.</summary>
     public const int MaxNameLength = 80;
+
+    // The Wine fork hands this line to the host itself, so it has no prefix.
+    private const string TakenBaseLine = "main image: the program has no relocations, and its base 0x";
 
     private const uint DllNotFound = 0xC0000135;
     private const uint ConflictingAddresses = 0xC0000018;
@@ -28,7 +31,7 @@ public sealed class EndReasonCollector
     private bool _dotNet;
     private bool _unhandled;
 
-    /// <summary>Takes lines of the host; only the captured ones count.</summary>
+    /// <summary>Takes lines of the host; only the captured ones and the runtime's own count.</summary>
     /// <param name="entries">The lines, in their order.</param>
     public void Add(IReadOnlyList<HostLogEntry> entries)
     {
@@ -37,6 +40,8 @@ public sealed class EndReasonCollector
         {
             if (!entry.IsCaptured)
             {
+                _takenBase |= entry.Source == HostLineSource.Runtime
+                    && entry.Text.StartsWith(TakenBaseLine, StringComparison.Ordinal);
                 continue;
             }
 
@@ -47,7 +52,6 @@ public sealed class EndReasonCollector
             // call, also in a game with a handler of its own. The last call is the one that ended it.
             _function ??= NameBetween(line, "Unimplemented function ", " called", string.Empty);
             _calledFunction = NameBetween(line, " to unimplemented function ", ", aborting", string.Empty) ?? _calledFunction;
-            _takenBase |= line.Contains("main image: the program has no relocations, and its base 0x", StringComparison.Ordinal);
             _dotNet |= line.Contains("Wine Mono is not installed", StringComparison.Ordinal);
             _unhandled |= line.Contains("wine: Unhandled ", StringComparison.Ordinal);
         }

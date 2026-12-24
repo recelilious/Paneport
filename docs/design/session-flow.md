@@ -96,9 +96,9 @@ A folder can hold several programs, and the user can choose the wrong one at the
 - A program that exits before `pp_process_launch` returns is remembered and handled once the call returns.
 - **The game ends with its session,** as C-0005 section 2 has it, and not with the launched program, because a launcher may start the game and end (S8.1.4). `GameProcessTracker` follows the session's programs through the host's events, which name the program that started each one. The launched program's process-exited event stops the session only when no program has started another one. Otherwise the flow stays in `Running` until the host's session-ended event, which comes when no program is left that keeps the session. That event stops the session in `Launching` and `Running` in every case.
 - **The message names the exit code** of the launched program, in hexadecimal when it is above 255. When that program started others and ended with 0, as a launcher does, the code is that of the title's program that ended last. A launcher can also wait for its game and end after it, so when it ends with 0 at most 10 seconds after another program ended with the code of a crash, that code counts. A helper's code never does.
-- **Why a game ended** (the Direct path only). `EndReasonCollector` reads the lines that the session captures (section 8) and keeps one match of each kind. A cause needs both a line and an exit code that fits it, so a line that did not end the game names none:
+- **Why a game ended** (the Direct path only). `EndReasonCollector` reads the lines that the session captures (section 8), and those that the runtime hands to the host itself, and keeps one match of each kind. The line about the base address is the runtime's own; the others are captured. A cause needs both a line and an exit code that fits it, so a line that did not end the game names none:
 
-  | Cause | Captured line holds | Exit code |
+  | Cause | Line holds | Exit code |
   |---|---|---|
   | A file the game needs is missing | `Library NAME (which is needed by ...) not found` | `0xC0000135` |
   | The program's base address is taken | `main image: the program has no relocations, and its base 0x` | `0xC0000018` |

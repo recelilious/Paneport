@@ -14,8 +14,8 @@ public sealed class EndReasonCollectorTests
     private const string Library =
         "0024:err:module:import_dll Library example.dll (which is needed by L\"D:\\\\Example.exe\") not found";
 
-    private const string Base =
-        "0024:err:virtual:map_image main image: the program has no relocations, and its base 0x140000000 is taken";
+    // The fork's paneport_window_log writes it: a line of the runtime's own, not a captured one.
+    private const string Base = "main image: the program has no relocations, and its base 0x140000000 is taken";
 
     private const string DotNet = "0024:err:mscoree:CLRRuntimeInfo_GetRuntimeHost Wine Mono is not installed";
     private const string Function =
@@ -100,16 +100,20 @@ public sealed class EndReasonCollectorTests
     }
 
     [Fact]
-    public void OnlyCapturedLinesCount()
+    public void OnlyCapturedLinesAndTheRuntimesOwnCount()
     {
         var reasons = new EndReasonCollector();
         reasons.Add(
         [
             new HostLogEntry(LogLevel.Warning, 1, Library),
             new HostLogEntry(LogLevel.Warning, 1, HostLogEntry.CapturedPrefix + Library, HostLineSource.GuestErrors, 7),
+            new HostLogEntry(LogLevel.Error, 1, Base),
+            new HostLogEntry(LogLevel.Error, 1, Base, HostLineSource.GuestOutput, 7),
+            new HostLogEntry(LogLevel.Warning, 1, HostLogEntry.CapturedPrefix + Base, HostLineSource.Runtime),
         ]);
 
         Assert.Null(reasons.Find(0xC0000135, startFailed: false));
+        Assert.Null(reasons.Find(0xC0000018, startFailed: true));
     }
 
     [Theory]
@@ -143,8 +147,8 @@ public sealed class EndReasonCollectorTests
     private static EndReasonCollector Collect(params string[] lines)
     {
         var reasons = new EndReasonCollector();
-        reasons.Add([.. lines.Select(line =>
-            new HostLogEntry(LogLevel.Warning, 1, HostLogEntry.CapturedPrefix + line, HostLineSource.Runtime))]);
+        reasons.Add([.. lines.Select(line => new HostLogEntry(
+            LogLevel.Warning, 1, line == Base ? line : HostLogEntry.CapturedPrefix + line, HostLineSource.Runtime))]);
         return reasons;
     }
 }

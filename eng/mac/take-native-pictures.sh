@@ -16,9 +16,10 @@
 # Each picture is a launch of its own with --native-page <page>, with which the app shows that page
 # over invented titles and writes to Library/Caches/Paneport/native-page.txt when it is on the screen,
 # or what failed (tests/device/NativePages). The page "walk" works the pages first, as a player would,
-# and fails when a step shows something else than it should. A page that does not open twice fails the
-# script. The simulated iPhone is deleted at the end, also the one that it was given. It never downloads
-# a runtime. Bash 3.2 (C-0010 section 1).
+# and fails when a step shows something else than it should. The page "avalonia-settings" is today's
+# Settings page, in the shell. A page that does not open twice fails the script. The simulated iPhone is
+# deleted at the end, also the one that it was given. It never downloads a runtime. Bash 3.2 (C-0010
+# section 1).
 
 set -euo pipefail
 
@@ -270,7 +271,7 @@ for page in scrolled covers empty search nothing-found; do
 done
 # The picture of the walk is the shelf to which it comes back.
 picture walk light zh
-# Today's Settings page, which Avalonia draws, and whether its font has every Chinese letter.
+# Today's Settings page, which Avalonia draws. Its line says how many Chinese letters show as boxes.
 picture avalonia-settings light zh
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
 picture shelf light zh -large-text

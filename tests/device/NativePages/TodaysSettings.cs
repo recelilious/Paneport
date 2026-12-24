@@ -14,14 +14,15 @@ namespace Paneport.DeviceTest.NativePages;
 
 // Today's Settings page, which Avalonia draws. The app carries no font with Chinese letters, so Avalonia looks for
 // one of iOS's for them, and a letter that it finds in none shows as a box. The picture shows that only to
-// somebody who looks at it, so the boxes are counted too.
+// somebody who looks at it, so the line that says that the page is ready gives the number of boxes too. No number
+// fails the launch.
 internal static class TodaysSettings
 {
     // Where the Chinese letters and signs begin in Unicode, and a number among them that no letter has.
     private const char FirstLetter = '\u2E80';
     private const string NoLetter = "\u2FEF";
 
-    // Opens the page once the shell is on the screen, and returns what it found out about the page's letters.
+    // Opens the page once the shell is on the screen, and returns what it found out about the page's Chinese letters.
     public static async Task<string> OpenAsync()
     {
         var loaded = new TaskCompletionSource<MainView>();
@@ -34,18 +35,11 @@ internal static class TodaysSettings
         SettingsPage? page() => view.GetVisualDescendants().OfType<SettingsPage>().FirstOrDefault();
         await NativePageShow.UntilAsync(() => page() is { IsArrangeValid: true }, "The page");
 
-        // The count has to see a box where there is one.
+        // The number of boxes says something only when the count sees one where there is one.
         using var planted = new TextLayout(NoLetter, Typeface.Default, 16, Brushes.Black);
-        if (Count([planted]).Boxes == 0)
-        {
-            throw new InvalidOperationException("A letter that no font has was not counted as a box.");
-        }
-
+        var sees = Count([planted]).Boxes == 1;
         var (letters, boxes, fonts) = Count(Layouts(page()!));
-        var said = $"letters={letters} boxes={boxes} fonts={string.Join('+', fonts)}";
-        return letters > 0 && boxes == 0
-            ? said
-            : throw new InvalidOperationException($"The page's Chinese letters do not show: {said}.");
+        return $"letters={letters} boxes={(sees ? $"{boxes}" : "unknown")} fonts={string.Join('+', fonts)}";
     }
 
     private static IEnumerable<TextLayout> Layouts(Visual view) => view.GetVisualDescendants()

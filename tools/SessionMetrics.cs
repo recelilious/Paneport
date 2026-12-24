@@ -4,9 +4,9 @@
 
 // Prints what an evidence record and a test report take from a session export
 // (docs/design/session-flow.md section 9): the metrics table of the record, where the long frames
-// were, what the runtime printed to descriptor 2, a `reports` entry for the title file (C-0008
-// section 4), a summary of the session's log and what the export holds besides the session. An export
-// without a session prints the last part only.
+// were, what took the processor's time, what the runtime printed to descriptor 2, a `reports` entry
+// for the title file (C-0008 section 4), a summary of the session's log and what the export holds
+// besides the session. An export without a session prints the last part only.
 //
 //   dotnet run tools/SessionMetrics.cs -- <export.jsonl> [--rating <rating>] [--evidence <path>]
 //
@@ -78,6 +78,8 @@ Console.WriteLine("## Metrics\n");
 Console.Write(report.MetricsTable());
 Console.WriteLine("\n## Long frames\n");
 Console.Write(report.LongFrames());
+Console.WriteLine("\n## Processor time per frame\n");
+Console.Write(report.ProcessorTime());
 Console.WriteLine("\n## Captured lines\n");
 Console.Write(report.CapturedLines());
 Console.WriteLine("\n## Report entry\n");

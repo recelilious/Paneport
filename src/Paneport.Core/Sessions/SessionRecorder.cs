@@ -189,6 +189,31 @@ public sealed class SessionRecorder : IDisposable
         writer.WriteBoolean("gameMode", status.Budget.GameModeLevelReached);
     });
 
+    /// <summary>Adds what the groups of threads used of the processor over an interval.</summary>
+    /// <param name="seconds">The seconds since the session started, at the interval's end.</param>
+    /// <param name="length">The interval's length in seconds.</param>
+    /// <param name="frames">How many presents there were in the interval.</param>
+    /// <param name="use">The time of each group.</param>
+    public void Cpu(double seconds, double length, long frames, ThreadTimeUse use) => Line("cpu", writer =>
+    {
+        WriteSeconds(writer, seconds);
+        writer.WriteNumber("seconds", Math.Round(length, 3));
+        writer.WriteNumber("frames", frames);
+        writer.WriteStartObject("ms");
+        time("server", use.Server);
+        time("encode", use.Encode);
+        time("finish", use.Finish);
+        time("guestHighest", use.GuestHighest);
+        time("guest", use.Guest);
+        time("busiest", use.Busiest);
+        time("main", use.Main);
+        time("host", use.Host);
+        time("other", use.Other);
+        writer.WriteEndObject();
+
+        void time(string name, ulong nanoseconds) => writer.WriteNumber(name, Math.Round(nanoseconds / 1e6, 1));
+    });
+
     /// <summary>Marks the start or the end of a measurement of the frame rates.</summary>
     /// <param name="seconds">The seconds since the session started.</param>
     /// <param name="started">True at the start.</param>

@@ -394,7 +394,8 @@ internal static partial class CompositionRoot
             dispatcher,
             TimeProvider.System,
             log,
-            input: input);
+            input: input,
+            threadTimes: new DeviceThreadTimeSource());
 
         // A trip out of the app spoils no frame time and shows in the record (session-flow.md section 8).
         parts.Lifecycle.Deactivated += (_, _) => monitor.NotePresence(AppPresence.Inactive);

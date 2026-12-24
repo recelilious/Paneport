@@ -14,7 +14,8 @@ namespace Paneport.Core.Sessions;
 /// <summary>
 /// Watches a game session (docs/design/session-flow.md sections 7 and 8): it reads the times of the
 /// presents, works out the frame rates that the performance HUD shows, measures them over ten
-/// minutes when the user asks, and writes the session's record.
+/// minutes when the user asks, and writes the session's record, with the processor time that the
+/// groups of threads used.
 /// </summary>
 /// <remarks>
 /// It follows the <see cref="GameSessionController"/> from the start of its session to its end.
@@ -46,6 +47,12 @@ public sealed class SessionMonitor : IDisposable
     // The memory is read, and the measurement's rates are worked out again, every so many ticks.
     private const int MemoryEveryTicks = 2;
     private const int MeasurementEveryTicks = 4;
+
+    // The thread times are read every so many ticks, and then not right after a reading that something else
+    // asked for, since a reading asks the system about every thread.
+    private const int ThreadsEveryTicks = 4;
+    private static readonly TimeSpan s_threadsAtLeast = TimeSpan.FromSeconds(1);
+
     private const int ReadLength = 1024;
     private const string LogSource = nameof(SessionMonitor);
 
@@ -62,6 +69,8 @@ public sealed class SessionMonitor : IDisposable
     private readonly ILog _log;
     private readonly TimeSpan _period;
     private readonly IInputUse? _input;
+    private readonly IThreadTimeSource? _threadTimes;
+    private readonly ThreadTimeTally _tally = new();
 
     private readonly ulong[] _times = new ulong[ReadLength];
     private readonly Queue<double> _recent = new();
@@ -78,7 +87,12 @@ public sealed class SessionMonitor : IDisposable
     private int _ticks;
     private int _titleCap;
     private bool _framesFailed;
+    private bool _threadsFailed;
     private bool _limitFailed;
+
+    // When the thread times were last read, and the presents since then.
+    private long _threadsReadAt;
+    private long _presents;
     private bool _hostEnded;
     private RecordEnd? _recordEnd;
     private SessionRecorder? _recorder;
@@ -129,6 +143,7 @@ public sealed class SessionMonitor : IDisposable
     /// itself passes <see cref="Timeout.InfiniteTimeSpan"/>.
     /// </param>
     /// <param name="input">What reaches the game, for the record; null where nothing does.</param>
+    /// <param name="threadTimes">The threads' processor times, for the record; null where none are read.</param>
     public SessionMonitor(
         GameSessionController controller,
         IFrameSource frames,
@@ -142,7 +157,8 @@ public sealed class SessionMonitor : IDisposable
         TimeProvider time,
         ILog log,
         TimeSpan? period = null,
-        IInputUse? input = null)
+        IInputUse? input = null,
+        IThreadTimeSource? threadTimes = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         ArgumentNullException.ThrowIfNull(frames);
@@ -168,6 +184,7 @@ public sealed class SessionMonitor : IDisposable
         _log = log;
         _period = period ?? TickPeriod;
         _input = input;
+        _threadTimes = threadTimes;
         _controller.PropertyChanged += OnControllerChanged;
     }
 
@@ -214,8 +231,9 @@ public sealed class SessionMonitor : IDisposable
             return;
         }
 
-        // The presents up to now belong to what went before.
+        // The presents up to now belong to what went before, and so does the processor time.
         ReadFrames();
+        ReadThreads();
         _measured.Clear();
         Measurement = GameFrameRates.None;
         MeasurementElapsed = TimeSpan.Zero;
@@ -275,6 +293,9 @@ public sealed class SessionMonitor : IDisposable
         {
             NoteLeft();
             _onScreenAtLeft = OnScreen();
+
+            // What was used up to here was used in the app.
+            ReadThreads();
             if (IsMeasuring)
             {
                 MeasurementInterruptions++;
@@ -291,6 +312,11 @@ public sealed class SessionMonitor : IDisposable
         }
 
         _presence = presence;
+        if (presence == AppPresence.Active)
+        {
+            // No interval reaches over a trip out of the app.
+            TakeThreadBaseline();
+        }
 
         // A session that is over may still wait for its last lines. The flush comes before iOS can
         // suspend or end the app.
@@ -331,6 +357,11 @@ public sealed class SessionMonitor : IDisposable
             {
                 Measurement = GameFrameRates.Compute(_measured);
             }
+        }
+
+        if (_ticks % ThreadsEveryTicks == 0 && _time.GetElapsedTime(_threadsReadAt) >= s_threadsAtLeast)
+        {
+            ReadThreads();
         }
 
         _recorder?.Flush();
@@ -395,6 +426,7 @@ public sealed class SessionMonitor : IDisposable
         _last = null;
         _ticks = 0;
         _framesFailed = false;
+        _threadsFailed = false;
         _limitFailed = false;
         Limit = default;
         _titleCap = config.Graphics.FrameRateCap ?? 0;
@@ -444,6 +476,7 @@ public sealed class SessionMonitor : IDisposable
         _recorder?.App(0, _presence, awaySeconds: null);
         _recorder?.Flush();
         IsRunning = true;
+        TakeThreadBaseline();
         _host.LinesReceived += OnLines;
         _host.EventReceived += OnHostEvent;
         if (_period != Timeout.InfiniteTimeSpan)
@@ -513,8 +546,48 @@ public sealed class SessionMonitor : IDisposable
         _recorder = null;
     }
 
+    // The next interval starts here.
+    private void TakeThreadBaseline()
+    {
+        _tally.Reset();
+        ReadThreads();
+    }
+
+    // Writes what the groups of threads used since the reading before this one; the first reading after a
+    // reset writes nothing. The presents are read before it, so that they are the interval's. Nothing is
+    // read while the app is away or without a session.
+    private void ReadThreads()
+    {
+        if (_threadTimes is null || _threadsFailed || !IsRunning || IsAway)
+        {
+            return;
+        }
+
+        IReadOnlyList<ThreadTime> reading;
+        try
+        {
+            reading = _threadTimes.Read();
+        }
+        catch (NativeHostException exception)
+        {
+            _threadsFailed = true;
+            _log.Write(LogLevel.Warning, LogSource, $"Reading the thread times failed with the status {exception.Status}.");
+            return;
+        }
+
+        var now = _time.GetTimestamp();
+        if (_tally.Add(reading) is { } use)
+        {
+            _recorder?.Cpu(Seconds(), _time.GetElapsedTime(_threadsReadAt, now).TotalSeconds, _presents, use);
+        }
+
+        _threadsReadAt = now;
+        _presents = 0;
+    }
+
     private void EndMeasurement()
     {
+        ReadThreads();
         IsMeasuring = false;
         MeasurementElapsed = MeasuredTime();
         Measurement = GameFrameRates.Compute(_measured);
@@ -587,6 +660,8 @@ public sealed class SessionMonitor : IDisposable
                     _last = time;
                 }
 
+                // Also those that were overwritten before this read.
+                _presents += read.Next > _next ? (long)(read.Next - _next) : 0;
                 _next = read.Next;
                 if (read.Count < _times.Length)
                 {

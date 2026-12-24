@@ -53,6 +53,19 @@ internal sealed class SessionReport
     private const int ShownLogLines = 20;
     private const string NotRecorded = "not recorded";
 
+    // The groups of a `cpu` line's times. The busiest guest thread is also in one of the two guest groups.
+    private static readonly (string Member, string Name)[] s_threadGroups =
+    [
+        ("server", "Wineserver"),
+        ("encode", "DXMT encode thread"),
+        ("finish", "DXMT finish thread"),
+        ("guestHighest", "Other guest threads of the highest class"),
+        ("guest", "All other guest threads"),
+        ("main", "Main thread"),
+        ("host", "The host's other threads"),
+        ("other", "The rest"),
+    ];
+
     private readonly Dictionary<string, JsonNode?> _header;
     private readonly SessionTimeline _timeline = new();
     private readonly List<double> _all = [];
@@ -75,6 +88,11 @@ internal sealed class SessionReport
     private JsonObject? _crash;
     private JsonObject? _managed;
     private JsonObject? _jit;
+    private JsonObject? _cause;
+    private string? _quit;
+    private double? _noPictureAt;
+    private readonly List<JsonObject> _cpu = [];
+    private readonly List<JsonObject> _measuredCpu = [];
     private readonly List<JsonObject> _earlier = [];
     private readonly Queue<string> _appLog = new();
     private readonly List<string> _unreadLogs = [];
@@ -202,6 +220,7 @@ internal sealed class SessionReport
                     if (report._measuring)
                     {
                         report._measured.Clear();
+                        report._measuredCpu.Clear();
                         report._measurementStarted = Number(entry, "s") ?? 0;
                         report.MeasurementSeconds = 0;
                         report.MeasurementInterruptions = 0;
@@ -228,7 +247,24 @@ internal sealed class SessionReport
                 case "log":
                     report.AddLog(entry);
                     break;
+                // The monitor writes the interval that ends where a measurement begins before the measurement's
+                // line, and the one that ends where it ends before that line, so these lie inside it.
+                case "cpu":
+                    report._cpu.Add(entry);
+                    if (report._measuring)
+                    {
+                        report._measuredCpu.Add(entry);
+                    }
+
+                    break;
+                case "cause":
+                    report._cause = entry;
+                    break;
+                case "picture" when Text(entry, "state") == "none":
+                    report._noPictureAt = Number(entry, "s");
+                    break;
                 case "end":
+                    report._quit = Text(entry, "quit");
                     report.EndReason = Text(entry, "reason");
                     report.ExitCode = Number(entry, "exitCode") is { } code ? (long)code : null;
                     break;
@@ -303,9 +339,20 @@ internal sealed class SessionReport
             ? "not read"
             : string.Join(", ", Thermal.Select(change => Invariant($"{change.State} from {Clock(change.Seconds)}"))));
         row("Session length", Clock(Seconds));
+        row("Cause of the end", DescribeCause());
+        if (_quit is not null)
+        {
+            row("How the game was quit", DescribeQuit(_quit));
+        }
+
         row("Trips out of the app", DescribeTrips());
         row("Play to the program running", SincePlay(_programMs));
         row("Play to the first picture", SincePlay(_pictureMs));
+        if (_noPictureAt is { } waited)
+        {
+            row("No picture yet after", Clock(waited));
+        }
+
         row("Shader cache before the session", DescribeShaderCache());
         row("Controller", _input is null ? NotRecorded : Text(_input, "controller") ?? "none used");
         row("Input events", DescribeEvents());
@@ -375,6 +422,66 @@ internal sealed class SessionReport
 
     // The body of the section "Long frames".
     public string LongFrames() => _timeline.LongFrames(MeasurementSeconds is not null);
+
+    // The body of the section "Processor time per frame". An interval without frames counts for the share of
+    // a core and not for the time per frame.
+    public string ProcessorTime()
+    {
+        if (_cpu.Count == 0)
+        {
+            return "Not recorded: the export has no `cpu` lines.\n";
+        }
+
+        List<List<JsonObject>> spans = MeasurementSeconds is null ? [_cpu] : [_measuredCpu, _cpu];
+        var text = new StringBuilder("| Threads |");
+        if (MeasurementSeconds is not null)
+        {
+            text.Append(" Last measurement: ms per frame | Last measurement: share of one core |");
+        }
+
+        text.Append(" Whole session: ms per frame | Whole session: share of one core |\n|---|");
+        text.Append(string.Concat(Enumerable.Repeat("---|---|", spans.Count))).Append('\n');
+        foreach (var (member, name) in s_threadGroups)
+        {
+            row(name, [member]);
+            if (member == "guest")
+            {
+                row("Busiest guest thread of each interval (part of a guest group above)", ["busiest"]);
+            }
+        }
+
+        row("Sum of the groups", [.. s_threadGroups.Select(group => group.Member)]);
+        return text.ToString();
+
+        void row(string name, string[] members)
+        {
+            text.Append("| ").Append(name).Append(" |");
+            foreach (var span in spans)
+            {
+                var all = 0.0;
+                var seconds = 0.0;
+                var framed = 0.0;
+                var frames = 0.0;
+                foreach (var line in span)
+                {
+                    var times = line["ms"] as JsonObject;
+                    var used = times is null ? 0 : members.Sum(member => Number(times, member) ?? 0);
+                    all += used;
+                    seconds += Number(line, "seconds") ?? 0;
+                    if (Number(line, "frames") is { } count && count > 0)
+                    {
+                        framed += used;
+                        frames += count;
+                    }
+                }
+
+                text.Append(' ').Append(frames > 0 ? Invariant($"{framed / frames:0.00}") : "not measured").Append(" |");
+                text.Append(' ').Append(seconds > 0 ? Invariant($"{all / (seconds * 10):0.0}%") : "not measured").Append(" |");
+            }
+
+            text.Append('\n');
+        }
+    }
 
     // The body of the section "Captured lines".
     public string CapturedLines() => _timeline.CapturedLines();
@@ -516,6 +623,46 @@ internal sealed class SessionReport
             }
         }
     }
+
+    // The cause of the `cause` line. An export of a build that did not write one has no `export` line either.
+    private string DescribeCause()
+    {
+        if (_cause is null)
+        {
+            return _export is null ? NotRecorded : "none known";
+        }
+
+        var kind = Text(_cause, "kind");
+        var text = new StringBuilder(kind switch
+        {
+            "missingLibrary" => "a file that the game needs was not found",
+            "takenBase" => "the place in memory that the game needs was taken",
+            "dotNet" => "the game needs .NET",
+            "missingFunction" => "a part of Windows that Paneport does not have",
+            "crash" => "the game crashed",
+            _ => kind ?? "unknown",
+        });
+        if (Text(_cause, "name") is { } name)
+        {
+            text.Append(": ").Append(name);
+        }
+
+        if (Number(_cause, "exitCode") is { } code)
+        {
+            text.Append(Invariant($", exit code 0x{unchecked((uint)(long)code):X8}"));
+        }
+
+        return text.ToString();
+    }
+
+    private static string DescribeQuit(string quit) => quit switch
+    {
+        "closed" => "the game closed by itself when asked",
+        "timeout" => "asked to close, then ended by Paneport after the wait",
+        "again" => "ended by Paneport at a second Quit",
+        "direct" => "ended by Paneport at once, because the game could not be asked",
+        _ => quit,
+    };
 
     private static string SincePlay(long? milliseconds) =>
         milliseconds is { } value ? Invariant($"{value / 1000.0:0.0} s") : NotRecorded;

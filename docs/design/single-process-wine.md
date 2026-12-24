@@ -97,7 +97,7 @@ The host's dispatcher owns the six fault signals (C-0005 section 4). Every signa
 | SIGILL | `ill_handler` | The same |
 | SIGTRAP | `trap_handler`: breakpoints, single steps, and FEX's `brk` of the cooperative suspension | The same |
 | SIGFPE | `fpe_handler` | The same |
-| SIGABRT | `abrt_handler`: an assertion becomes `EXCEPTION_WINE_ASSERTION` | The same, but the other threads have lost their signals by then ([pseudo-processes.md](pseudo-processes.md) section 10.1) |
+| SIGABRT | `abrt_handler`: an assertion becomes `EXCEPTION_WINE_ASSERTION` | The same for an assertion or an `abort` of the Unix libraries, whose `abort` is the fork's own. One of the C library's own is declined, which ends the app ([pseudo-processes.md](pseudo-processes.md) section 10.1) |
 | SIGUSR1 | `usr1_handler`: suspension, contexts and system APCs, sent by the wineserver | Never sent. Thread control runs `usr1_handler` on the thread through SIGUSR2 (section 7) |
 | SIGQUIT | `quit_handler`: termination, sent by the wineserver | Never sent. Thread control runs `quit_handler` the same way |
 | SIGUSR2 | `usr2_handler`: a full context set on the return from a system call | Kept, with the same flags and mask, and it also brings thread control's interruptions. It sets the system call's frame only for the SIGUSR2 that `syscall_dispatcher_return_slowpath` raised for it, and only while no trampoline of thread control is on its way (section 7). On a thread of the host, which has no Wine data, it goes to the handler that was there before Wine's |

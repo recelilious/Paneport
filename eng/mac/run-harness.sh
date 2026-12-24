@@ -34,8 +34,9 @@
 #                  as the Wine fork reserved every free range before M4.4. The session's start must refuse
 #                  it, so every case fails, which CI checks
 #   --template     single and pool mode: run each case from a fresh copy of this template prefix,
-#                  such as the one eng/mac/make-template-prefix.sh makes, which the runtime job
-#                  makes once, checks, runs the cases from and hands to the ios job (S4.4.6).
+#                  such as the one eng/mac/make-template-prefix.sh makes, which CI's builds job
+#                  makes once, the runtime job checks and runs the cases from, and the ios job
+#                  embeds (S4.4.6).
 #                  Without it the runner makes a template of its own with that script, in the
 #                  build's runtime folder
 #   --planted      run the planted cases of tests/runtime/planted instead: each has one wrong
@@ -1416,11 +1417,12 @@ started=$(date +%s)
 if [ "$in_process" = true ]; then
     # Single mode and pool mode run each case from a fresh copy of the template that
     # eng/mac/make-template-prefix.sh makes: the one that the app ships, with a fixed user name,
-    # no host name, no link to the host and a version marker (S4.4.6). The runtime job makes it
-    # once and passes it with --template; a run without that option makes its own. The cases
-    # export no USER: the host's session adds USER=paneport to the session's environment
-    # (src/native/host/session.c), and Wine takes the user's name from it (dlls/ntdll/unix/
-    # loader.c, set_home_dir), so a case that finds the user folder of the template proves it.
+    # no host name, no link to the host and a version marker (S4.4.6). CI's builds job makes it
+    # once, and the runtime job passes it with --template; a run without that option makes its
+    # own. The cases export no USER: the host's session adds USER=paneport to the session's
+    # environment (src/native/host/session.c), and Wine takes the user's name from it
+    # (dlls/ntdll/unix/loader.c, set_home_dir), so a case that finds the user folder of the
+    # template proves it.
     if [ -n "$template_option" ]; then
         case $template_option in
             /*) template=$template_option ;;

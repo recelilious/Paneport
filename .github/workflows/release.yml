@@ -129,7 +129,8 @@ jobs:
       - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
         run: eng/mac/select-xcode.sh
 
-      # The keys of the runtime and ios jobs, whose builds of the forks this job restores.
+      # The keys of ci.yml's builds, runtime and ios jobs, whose builds of the forks this job
+      # restores.
       - name: Compute the cache keys (eng/mac/cache-keys.sh)
         id: keys
         run: |
@@ -174,7 +175,7 @@ jobs:
             build/native/ios-device-test/paneport_host.framework
 
       # The Wine runtime of the app (C-0009 section 4): the PE modules, FEX's module, the template
-      # prefix and the Unix side for iOS. Each comes from the entry that the runtime or the ios job
+      # prefix and the Unix side for iOS. Each comes from the entry that the builds or the ios job
       # saved under the exact key of the tagged tree. A run of a tag reads only the caches of its own
       # ref and of main, so a build that only a pull request made never reaches a release. Where an
       # entry is missing, the same script builds the piece here. This job saves no cache.
@@ -245,10 +246,10 @@ jobs:
           eng/mac/build-wine-ios.sh --tools "$RUNNER_TEMP/wine"
 
       # S5.2.1 and S7.0.4: DXMT's ARM64X and i386 modules, which take the place of Wine's, and its
-      # Unix side for iOS, as in the ios job, from the entries that the runtime and ios jobs saved.
-      # Where one is missing it is built here, with the static libraries of LLVM 15 from the runtime job's cache, or built
-      # here too when that has none: LLVM for macOS before LLVM for iOS, whose build runs a tool of
-      # the macOS build.
+      # Unix side for iOS, as in the ios job, from the entries that the builds and ios jobs saved.
+      # Where one is missing it is built here, with the static libraries of LLVM 15 from the builds
+      # job's cache, or built here too when that has none: LLVM for macOS before LLVM for iOS, whose
+      # build runs a tool of the macOS build.
       - name: Restore DXMT's build from the cache
         id: dxmt-cache
         if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
@@ -303,7 +304,7 @@ jobs:
           eng/mac/build-dxmt.sh --platform ios
 
       # The template prefix is made with DXMT's modules in place of Wine's, and its check prepares
-      # the same modules, so both come after DXMT is restored or built, as in the runtime job:
+      # the same modules, so both come after DXMT is restored or built, as in the builds job:
       # make-template-prefix.sh stops when Wine, FEX or DXMT is missing. As there, the make runs
       # only when Wine, FEX and DXMT each came from the cache or were built here, and the check
       # only when the template came from the cache or was made.

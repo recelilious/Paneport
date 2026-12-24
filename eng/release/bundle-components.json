@@ -278,7 +278,7 @@
     {
       "path": "wine/prefix-template/**",
       "components": ["Wine"],
-      "note": "The template prefix (C-0009 section 4, S4.4.6), which the runtime job's template step makes with the Wine fork's build and wineboot: the registry files, the files that wineboot writes under drive_c, the folders of the user paneport and the version marker paneport-template.json. It holds no PE module that wine/aarch64-windows holds too: the marker lists those for the installer to copy (S4.4.6), and the fonts of wine/fonts in the same way. Its files come from Wine and carry its license; the marker and the .paneport-keep files, which only keep an empty folder in the bundle, are data of Paneport's own build."
+      "note": "The template prefix (C-0009 section 4, S4.4.6), which the builds job's template step makes with the Wine fork's build and wineboot: the registry files, the files that wineboot writes under drive_c, the folders of the user paneport and the version marker paneport-template.json. It holds no PE module that wine/aarch64-windows holds too: the marker lists those for the installer to copy (S4.4.6), and the fonts of wine/fonts in the same way. Its files come from Wine and carry its license; the marker and the .paneport-keep files, which only keep an empty folder in the bundle, are data of Paneport's own build."
     },
     {
       "path": "dockhost/**",

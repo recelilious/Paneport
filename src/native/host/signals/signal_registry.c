@@ -141,6 +141,18 @@ pp_status_t pp_signals_unmark_thread(void) {
     return PP_OK;
 }
 
+bool pp_signals_is_marked(uintptr_t thread) {
+    const uint32_t used = atomic_load_explicit(&pp_signal_state.threads_used, memory_order_acquire);
+    // A free slot holds 0, which is no thread.
+    for (uint32_t index = 0U; thread != 0U && index < used; index++) {
+        if (atomic_load_explicit(&pp_signal_state.threads[index].thread, memory_order_acquire) ==
+            thread) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // The handle of a range: the slot's index plus one in bits 0 to 15, the table's tag in bits 16
 // to 23 and the slot's generation in bits 32 to 63, so that it is never 0 and a handle of a
 // removed range finds no slot.

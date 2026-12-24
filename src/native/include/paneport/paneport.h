@@ -20,5 +20,6 @@
 #include "paneport/memory.h"
 #include "paneport/session.h"
 #include "paneport/steam.h"
+#include "paneport/threads.h"
 
 #endif /* PP_PANEPORT_H */

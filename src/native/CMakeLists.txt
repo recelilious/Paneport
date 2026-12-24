@@ -97,6 +97,8 @@ set(PANEPORT_HOST_SOURCES
     host/steam_token.c
     host/thread_qos.c
     host/thread_role.c
+    host/thread_times.c
+    host/thread_times_darwin.c
 )
 # The JIT provider's backend (docs/design/jit.md section 2): the debugger broker on iOS, and the
 # simulated broker of the test builds and the harness on macOS.

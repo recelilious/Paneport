@@ -1,0 +1,1 @@
+{"program": "unix_abort.exe", "arguments": ["c_library"], "timeout_seconds": 120, "exit_code": 0, "expected": "abort_of_c_library.txt"}

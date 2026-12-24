@@ -1,0 +1,1 @@
+{"program": "unix_abort.exe", "arguments": ["in_call"], "modes": ["single", "pool"], "timeout_seconds": 120, "exit_code": 0, "expected": "abort_in_call.txt", "error_contains": [": abort called at ntdll", ": assertion failed: !(flags & HARNESS_ASSERT), function ", "paneport_harness_call"]}

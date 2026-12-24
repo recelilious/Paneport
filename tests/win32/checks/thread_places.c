@@ -54,11 +54,13 @@ static NTSTATUS NTAPI on_callback(void *parameters, ULONG size) {
     return 0;
 }
 
-bool pp_harness_make(struct pp_harness_call *call) {
+LONG pp_harness_status(struct pp_harness_call *call) {
     call->callback = (ULONGLONG)(ULONG_PTR)on_callback;
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): only the fork knows the class.
-    return NtSetInformationProcess(GetCurrentProcess(), PP_HARNESS_CLASS, call, sizeof *call) >= 0;
+    return NtSetInformationProcess(GetCurrentProcess(), PP_HARNESS_CLASS, call, sizeof *call);
 }
+
+bool pp_harness_make(struct pp_harness_call *call) { return pp_harness_status(call) >= 0; }
 
 bool pp_harness_count(struct pp_harness_call *counts, bool measure) {
     memset(counts, 0, sizeof *counts);

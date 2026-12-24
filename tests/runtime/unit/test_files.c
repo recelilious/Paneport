@@ -146,16 +146,17 @@ static void cases_are_valid(void) {
     PP_CHECK_EQUAL(kinds, every_kind);
     // The planted cases run a program, whose wrong line, wrong exit code and wrong colors the
     // runtime job looks for in their lines, or a second process with a wrong exit code.
-    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 6);
+    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 7);
     PP_CHECK_EQUAL(kinds, 1U << (unsigned)PP_CASE_PROGRAM);
 }
 
 // Every program ends with its result line but two builds of the Dock host: the one that ships
 // prints nothing at all, and the device test build ends its report with the exit code. In the case
 // whose child outlives the program, the child's one line follows the result. A title that the
-// harness stops gets no further than the line of its "stop_at"; the Dock host does.
+// harness stops gets no further than the line of its "stop_at"; the Dock host does. The planted
+// program that ends the app prints nothing before that.
 static void check_last_line(const char *name, const pp_expected_t *expected) {
-    if (strcmp(name, "dockhost_silent.txt") == 0) {
+    if (strcmp(name, "dockhost_silent.txt") == 0 || strcmp(name, "abort_of_c_library.txt") == 0) {
         PP_CHECK_EQUAL(expected->count, 0);
         return;
     }

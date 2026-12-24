@@ -726,7 +726,7 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/planted-map
           fi
 
-      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all six.
+      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all seven.
       # The job's summary keeps the table of the real cases only. It runs in the mode of the cases
       # above, which name it, since the runner's default became single mode in M4.3.
       - name: Run the planted cases, which must fail and be named
@@ -770,6 +770,11 @@ jobs:
           # S6.1.3: one button mask of the first gamepad state is wrong, in line 3 of the expected output.
           if ! grep -qxF "FAIL input_wrong_line: line 3 differs: expected = input: pad 0 buttons=0002 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0, printed input: pad 0 buttons=0001 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0" <<< "$output"; then
             echo "::error title=Planted cases::The run did not name input_wrong_line and its wrong line."
+            exit 1
+          fi
+          # M8.1: an abort of the C library's own on a program's thread ends the app, with a record.
+          if ! grep -qE "^FAIL abort_of_c_library: the harness child ended by signal 6; .*the crash record is " <<< "$output"; then
+            echo "::error title=Planted cases::The run did not name abort_of_c_library, its signal and its crash record."
             exit 1
           fi
           echo "The planted cases failed with their names, as expected."

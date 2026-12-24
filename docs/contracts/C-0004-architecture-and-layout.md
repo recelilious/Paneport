@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.7 |
-| Date | 2026-12-23 |
+| Version | 1.8 |
+| Date | 2026-12-24 |
 | Owner | recelilious |
 
 This contract fixes how Paneport is split into components, who owns what at run time, and where every kind of file lives, both in the repository and on the device. Later contracts refine the individual interfaces. The reasoning behind these choices is in [the roadmap](../research/roadmap-2026-10.md).
@@ -21,8 +21,8 @@ This contract fixes how Paneport is split into components, who owns what at run 
 
 | Thread | Owner | Work |
 |---|---|---|
-| Main thread | iOS and .NET | UIKit run loop, scene life cycle, Avalonia UI thread (layout, input, bindings) |
-| Avalonia render thread | Avalonia (.NET) | Rendering of the shell and the overlay, driven by a display link on its own thread |
+| Main thread | iOS and .NET | UIKit run loop, scene life cycle, the UIKit pages, Avalonia UI thread (layout, input, bindings) |
+| Avalonia render thread | Avalonia (.NET) | Rendering of the Avalonia pages and of the Avalonia overlay, driven by a display link on its own thread |
 | Managed worker threads | .NET | Steam service, downloads, library and file work |
 | Host event thread | Native host | Delivers host events and log lines to .NET |
 | wineserver thread | Wine fork | The wineserver event loop |
@@ -35,9 +35,9 @@ This contract fixes how Paneport is split into components, who owns what at run 
 |---|---|---|---|---|
 | Paneport.Core | C# | MIT | `src/Paneport.Core` | Domain model, view models, settings, compatibility database reader, and the interfaces that platform code implements. No platform APIs. |
 | Paneport.Steam | C# | MIT | `src/Paneport.Steam` | Steam sign-in, licenses, app information and depot downloads, built on SteamKit2 (C-0007). No UI code. |
-| Paneport.UI | C#, AXAML | MIT | `src/Paneport.UI` | Avalonia views, styles and the in-game overlay controls, shared by both app heads. |
+| Paneport.UI | C#, AXAML | MIT | `src/Paneport.UI` | Avalonia views and styles: the pages of developer mode, the in-game overlay controls that are not UIKit's, and the pages of the desktop head. |
 | Paneport.Interop | C# | MIT | `src/Paneport.Interop` | Source-generated bindings to the host interface (C-0005). The only project allowed to use unsafe code. |
-| Paneport.iOS | C# | MIT | `src/Paneport.iOS` | App entry point, the UIKit root view controller, the game view that owns the `CAMetalLayer`, the transparent Avalonia overlay, GameController input, the keychain token store and background tasks. |
+| Paneport.iOS | C# | MIT | `src/Paneport.iOS` | App entry point, the UIKit root view controller, the player's pages and the in-game menu in UIKit, the game view that owns the `CAMetalLayer`, the transparent Avalonia overlay, GameController input, the keychain token store and background tasks. |
 | Paneport.Desktop | C# | MIT | `src/Paneport.Desktop` | An Avalonia desktop head with a fake host, for working on the UI from Windows. Never shipped. It never writes a Steam sign-in token to disk. |
 | Native host | C17, Objective-C | MIT | `src/native/host` | Process-wide setup, the single signal dispatcher, the JIT code pool (C-0006), the memory and thermal governor, Wine session and pseudo-process control, display and input bridging, logging. |
 | Host interface headers | C17 | MIT | `src/native/include/paneport` | The public C headers of the host interface and the Wine bridge (C-0005). |
@@ -61,6 +61,8 @@ Windows-side binaries built with llvm-mingw also contain the mingw-w64 runtime a
 - The native host does not depend on .NET.
 - The Wine fork reaches the host only through the bridge header defined in C-0005, and the host reaches the Wine fork only through the fork's own entry header.
 - The Dock host reaches the native host only through a call that the Wine fork forwards over the bridge (C-0005 section 3).
+
+**The player's pages** hold no logic of their own. They show the view models of Paneport.Core and run their commands, as the Avalonia views do, so that both sets of pages behave alike and the logic stays testable without a device.
 
 **32-bit guests.** 32-bit (i686) guests run through FEX-Emu's WoW64 module, which the FEX fork already carries (see its row in the table above). Box64 stays the fallback translator that C-0001 section 4 names, and it is not a component. recelilious decided this on 2026-12-17 (plan decision D11), before the verdict of the phase 1 gate, which this section had waited for.
 
@@ -178,3 +180,4 @@ All paths are inside the app container.
 | 1.5 | 2026-12-17 | Accepted by recelilious. Comes from stages S7.0.2 and S7.3.5, and from recelilious's decisions of 2026-12-17 on plan decisions D10 and D11. D10: asked whether the notice and the export of a prefix's user folder are enough while saves are not backed up, recelilious answered that it is enough. Section 4: the table gains `Documents/Saves/`, where the exports go, and the open item becomes a rule. The app tells the user that saves inside the prefixes are not backed up and offers the export. The export only reads the prefix, replaces and deletes nothing in `Documents/Saves/`, and leaves no partial folder. D11, for 32-bit guests: recelilious decided that they run through FEX's WoW64 module, before the verdict of the phase 1 gate. Section 2: the open item on 32-bit guests and Box64 becomes that decision, and Box64 stays the fallback and is not a component. The open items on Direct3D 9, Direct3D 12 and extension processes stay. |
 | 1.6 | 2026-12-17 | Accepted by recelilious. Comes from the review of stage S7.0.2's pull request: the export staged its copy in hidden folders of `Documents/Saves/` and deleted the ones that a stopped export left behind, which cannot hold together with the rule that it deletes nothing there. Section 4: the export copies into a staging folder of `Library/Caches/Paneport/` and renames it into `Documents/Saves/` in one step, only when the copy is whole, so its only act in `Documents/Saves/` is that rename. The only things that it deletes are staging folders in `Library/Caches/Paneport/`, and the row of that folder names the unfinished copy of an export. |
 | 1.7 | 2026-12-23 | Accepted by recelilious, together with C-0005 1.7 and C-0006 1.4. Comes from stage M8.1 (S8.1.4). Section 1 speaks of the programs that a title starts, and names the Dock host, in place of "helper programs", because C-0005 section 2 now gives the word "helper" a narrower meaning. What a session may run does not change. |
+| 1.8 | 2026-12-24 | Accepted by recelilious, together with C-0001 1.3, C-0010 1.5 and C-0011 1.13. Comes from recelilious's decision of 2026-12-22 that the pages the player sees use Apple's own controls. Section 1: the main thread also runs the UIKit pages, and Avalonia's render thread draws only the Avalonia pages and overlay. Section 2: Paneport.iOS holds the player's pages and the in-game menu, Paneport.UI the pages of developer mode and of the desktop head, and the player's pages hold no logic of their own. |

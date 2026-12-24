@@ -5,11 +5,8 @@
 // allocates memory itself meanwhile (S7.0.4). A garbage collector does the same. A translator
 // may hold a lock of its own over such a system call, and then the program hangs when a thread
 // is stopped with that lock. Another part suspends threads that have only just been created,
-// as a translator also holds the lock while it prepares a thread. With the argument "running"
-// the program leaves that part out and suspends a thread only once it runs. A watchdog ends a
-// program that hangs.
-
-#include <string.h>
+// as a translator also holds the lock while it prepares a thread. A watchdog ends a program
+// that hangs. It takes no argument.
 
 #include "test_output.h"
 
@@ -71,13 +68,10 @@ static bool stop_and_allocate(HANDLE thread) {
     return (ResumeThread(thread) != (DWORD)-1 && read && allocated) != 0;
 }
 
-static bool suspend_a_worker(bool wait_until_it_runs) {
+static bool suspend_a_worker(void) {
     HANDLE worker = CreateThread(NULL, 0, allocate_in_a_loop, NULL, 0, NULL);
     if (worker == NULL) {
         return false;
-    }
-    while (wait_until_it_runs && InterlockedCompareExchange(&worker_rounds, 0, 0) == 0) {
-        Sleep(1);
     }
     bool good = true;
     for (unsigned round = 0; round < PP_SUSPEND_ROUNDS; round++) {
@@ -133,24 +127,20 @@ static bool suspend_new_threads(void) {
     return good;
 }
 
-int main(int argc, char **argv) {
-    const bool running_only = (argc > 1 && strcmp(argv[1], "running") == 0) != 0;
+int main(void) {
     struct pp_test_run run = {"suspend_alloc", 0U, false};
     HANDLE done = CreateEventW(NULL, TRUE, FALSE, NULL);
     HANDLE watchdog = CreateThread(NULL, 0, end_a_hanging_program, done, 0, NULL);
     if (pp_test_check(&run, (done != NULL && watchdog != NULL) != 0, "the watchdog started")) {
-        (void)pp_test_check(&run, suspend_a_worker(running_only),
-                            "a thread that allocates was suspended");
+        (void)pp_test_check(&run, suspend_a_worker(), "a thread that allocates was suspended");
         (void)pp_test_check(&run, terminate_workers(), "threads that allocate were terminated");
-        (void)pp_test_check(&run, (running_only || suspend_new_threads()) != 0,
-                            "new threads were suspended");
+        (void)pp_test_check(&run, suspend_new_threads(), "new threads were suspended");
         (void)pp_test_check(&run, InterlockedCompareExchange(&worker_failures, 0, 0) == 0,
                             "every allocation of the threads worked");
         (void)SetEvent(done);
         (void)WaitForSingleObject(watchdog, PP_SUSPEND_WAIT_MS);
         pp_test_line(&run, "suspend_alloc: %u suspensions, %u terminations, %u new threads",
-                     PP_SUSPEND_ROUNDS, PP_SUSPEND_TERMINATIONS,
-                     running_only ? 0U : PP_SUSPEND_STARTS);
+                     PP_SUSPEND_ROUNDS, PP_SUSPEND_TERMINATIONS, PP_SUSPEND_STARTS);
     }
     return pp_test_finish(&run, 0);
 }

@@ -1,1 +1,1 @@
-{"program": "suspend_alloc.exe", "arguments": ["running"], "timeout_seconds": 180, "exit_code": 0, "expected": "suspend_alloc.txt"}
+{"program": "suspend_alloc.exe", "timeout_seconds": 180, "exit_code": 0, "expected": "suspend_alloc.txt"}

@@ -1,1 +1,1 @@
-{"program": "suspend_alloc.exe", "architecture": "x86", "timeout_seconds": 180, "exit_code": 0, "expected": "x86_suspend_alloc.txt"}
+{"program": "suspend_alloc.exe", "architecture": "x86", "timeout_seconds": 180, "exit_code": 0, "expected": "suspend_alloc.txt"}

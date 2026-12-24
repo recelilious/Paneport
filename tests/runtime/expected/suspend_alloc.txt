@@ -1,2 +1,2 @@
-= suspend_alloc: 2000 suspensions, 100 terminations, 0 new threads
+= suspend_alloc: 2000 suspensions, 100 terminations, 200 new threads
 = result: pass

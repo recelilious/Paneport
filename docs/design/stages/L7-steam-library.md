@@ -208,11 +208,24 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
 - **2026-12-24 (UTC), branch `test/suspended-threads`, based on [#266](https://github.com/recelilious/Paneport/pull/266): threads that are suspended while they allocate memory (S7.0.4).**
   - **The cases of 2026-12-23 on a Mac.** All of them passed in single and in pool mode, among them `x86_x87_fault` and `x86_flags_fault` with FEX `86ce89b` (run [51445595027](https://github.com/recelilious/Paneport/actions/runs/51445595027)).
   - **The fault.** A review of M8.1 found by reading that FEX holds a lock of its own over the system calls for memory, so that a 32-bit program hangs when a thread is suspended there and another one needs the lock. `suspend_alloc.exe` shows it: the i686 build hung with FEX `86ce89b` in each of its three parts.
-  - **The repair.** The FEX fork's `d8e0c45`, in the WoW64 module alone. [wow64.md](../wow64.md) section 4 describes it. The pin moves in the last commit of the branch.
-  - **Checked.** On the ARM64 Linux build with Wine `5ca0f29` and FEX `d8e0c45`, 20 runs with pages of 4 KiB and 20 with pages of 16 KiB passed, for `x86_suspend_alloc` and for `suspend_alloc`. The program passes on Windows in both builds. This was the first time that the Linux build ran x86-64 programs.
-  - **Two gaps found while checking**, both open and described in wow64.md. `d8e0c45` brings one itself: a 32-bit program hung in 6 of 6 runs when its threads were suspended after another process had changed its memory, and in none of 6 with `86ce89b`. That program is a scratch one, and the Linux build delivers such notes only with a change to its server, because qemu has no `ptrace`. The other is older: a 64-bit thread that is suspended during its start hung in 20 of 20 runs, so the 64-bit case leaves that part out.
+  - **The repair, in three commits of the FEX fork.** [wow64.md](../wow64.md) section 4 describes them, and the pin moves in the last commit of the branch.
+    - `d8e0c45`: a thread of a 32-bit program never stops while it holds the lock.
+    - `c778457`, for both modules: the notes about another process's changes leave no lock behind. `d8e0c45` made this case worse. When the changes came first and the suspensions after them, a scratch program hung in 6 of 6 runs, and in none of 6 with `86ce89b`.
+    - `5dc8715`: a 64-bit thread that is suspended during its start does not stop with the lock. The fault is older than the fork's changes.
+  - **The cases.** `suspend_alloc` and `x86_suspend_alloc` suspend and end threads that allocate memory. `remote_suspend` and `x86_remote_suspend` suspend threads after and during the changes of another process, in single and in pool mode.
+  - **Checked.** On the ARM64 Linux build under qemu with Wine `5ca0f29` and FEX `5dc8715`, each of the four cases passed 20 runs with pages of 4 KiB and 20 with pages of 16 KiB. All pass on Windows. This was the first time that the Linux build ran x86-64 programs.
+
+    | Case | FEX `86ce89b` | FEX `d8e0c45` | FEX `5dc8715` |
+    |---|---|---|---|
+    | `x86_suspend_alloc` | hangs in each run | passes | passes |
+    | `suspend_alloc` | hangs in 20 of 20 runs | the module is the same | passes |
+    | `x86_remote_suspend` | hangs in 1 of 3 runs | hangs in 3 of 3 | passes |
+    | `remote_suspend` | hangs in 3 of 3 runs | the module is the same | passes |
+
+  - **What the Linux build had to change for this.** The notes between processes arrive there only when its server reads the other process through `/proc`, because qemu has no `ptrace`. Without that the two `remote_suspend` cases pass with every FEX. With a Wine that also loses every third note, so that only half of a pair comes, both passed 10 of 10 runs with `5dc8715`, and `x86_remote_suspend` hung in each run with the other two.
+  - **Threads that are ended at their start.** A scratch program ended 200 new threads in each run and allocated memory after each. With `5dc8715` all 12 runs of the x86-64 build came through, where the older module hung. One of 12 i686 runs stopped at the lock of the process heap in ntdll, which `TerminateThread` leaves behind when it meets it. So no case does this.
   - **Not checked.** The Linux build has no single-process mode, and only there does the server mark a thread in a system call, which then stops at the end of the call (M8.1). That way was read against the repair, not run.
-  - **Left.** The two cases on a Mac, the two gaps, and all of it on the iPhone (not yet verified on device).
+  - **Left.** The four cases on a Mac, and all of it on the iPhone (not yet verified on device).
 
 ## M7.1 Sign-in, library and downloads
 

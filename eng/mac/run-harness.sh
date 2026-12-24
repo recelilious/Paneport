@@ -1018,8 +1018,9 @@ wait_for_slot() {
 }
 
 # Ends the cases that still run when the script ends: TERM makes each slot's shell end its own case.
+# Then prints what each of them had written, which nothing else shows: no case collects it.
 stop_cases() {
-    local slot=0 running=
+    local slot=0 running= name
     while [ "$slot" -lt "${#slot_names[@]}" ]; do
         if [ -n "${slot_names[slot]}" ]; then
             running="$running ${slot_names[slot]}"
@@ -1033,6 +1034,10 @@ stop_cases() {
         slot=$((slot + 1))
     done
     [ -z "$running" ] || say "the run ended while these cases ran:$running" >&2
+    for name in $running; do
+        [ ! -s "$slots/$name.out" ] || cat "$slots/$name.out" >&2
+        [ ! -s "$slots/$name.err" ] || cat "$slots/$name.err" >&2
+    done
 }
 
 # Prints the line and the notes of the case $1, whose slot ended with the status $2 and ran beside the
@@ -1208,6 +1213,8 @@ slots_self_test() {
                     step=$!
                     ended=$folder/marks/$name.ended
                     trap ': > "$ended"; kill "$step"; wait "$step"; exit 143' TERM
+                    printf 'note of %s\n' "$name"
+                    printf 'error of %s\n' "$name" >&2
                     printf '%s\n' "$step" > "$folder/marks/$name"
                     wait "$step"
                     ;;
@@ -1273,6 +1280,9 @@ slots_self_test() {
                 printf 'self-test: the run that was interrupted did not end the case %s\n' "$name" >&2
                 result=1
             fi
+            for other in "note of $name" "error of $name"; do
+                expect "the output of an interrupted case" "$(grep -xF "$other" "$folder/out")" "$other"
+            done
         done
         [ "$result" -eq 0 ] || sed 's/^/    /' "$folder/out" >&2
         exit "$result"

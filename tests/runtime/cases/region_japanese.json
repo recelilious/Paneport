@@ -1,0 +1,1 @@
+{"program": "saves.exe", "arguments": ["region"], "environment": {"LANG": "ja_JP.UTF-8", "LC_ALL": "ja_JP.UTF-8", "TZ": "Asia/Tokyo"}, "modes": ["single", "pool"], "timeout_seconds": 120, "exit_code": 0, "expected": "region_japanese.txt"}

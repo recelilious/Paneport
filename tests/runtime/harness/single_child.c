@@ -1757,15 +1757,19 @@ static void check_image(run_t *run, pp_layer_host_t *layer) {
 }
 
 // Waits until the program keeps its last frame; fails the run when the process ended or the run's
-// deadline passed without that.
+// deadline passed without that. With children.outlives_program the launched program may end before
+// a program that it started, which then keeps the frame, so only the session's end says that none
+// will.
 static bool wait_for_hold(run_t *run) {
     child_t *child = run->child;
+    const uint32_t over =
+        run->test->children.outlives_program ? PP_EVENT_SESSION_ENDED : PP_EVENT_PROCESS_EXITED;
     pp_event_t exited;
     bool holding = false;
     for (;;) {
         (void)pthread_mutex_lock(&child->mutex);
         holding = child->holding;
-        const bool ended = find_event(run, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(run, over, &exited);
         (void)pthread_mutex_unlock(&child->mutex);
         if (holding || ended || getppid() != run->parent || past(&run->deadline)) {
             break;
@@ -3076,10 +3080,17 @@ static void run_program(run_t *run) {
             check_frame_rate_cap(run, presents_before);
             check_program_query(run, process, run->result->exit_code);
         }
+        // A program that the launched one started may still draw after its end, so the display then
+        // stays attached until the session has ended.
+        if (test->children.outlives_program) {
+            expect_session_end(run, PP_OK);
+        }
         if (is_attached_at_the_end(test)) {
             (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
         }
-        expect_session_end(run, PP_OK);
+        if (!test->children.outlives_program) {
+            expect_session_end(run, PP_OK);
+        }
     }
     status = pp_session_stop();
     (void)expect(run, "pp_session_stop", status, PP_OK);

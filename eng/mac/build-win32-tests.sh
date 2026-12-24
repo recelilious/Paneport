@@ -310,12 +310,15 @@ for source in "${programs[@]}" "${libraries[@]}"; do
     # smoke.exe loads XInput. crypto.exe imports crypt32.dll, whose load is part of what it checks,
     # and adapters.exe imports iphlpapi.dll. sockets.exe imports Winsock. tls.exe imports Schannel's
     # interface, crypt32, winhttp and Winsock. text.exe loads DirectWrite itself, and uuid holds the ID
-    # of IUnknown, which it answers for. The other programs link none of them. The array may be empty,
+    # of IUnknown, which it answers for. proc_launcher.exe and proc_launcher_game.exe import Winsock,
+    # and the game Direct3D 11. The other programs link none of them. The array may be empty,
     # which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
     program_libraries=()
     case "$name" in
         proc_d3d11) program_libraries=(-ld3d11 -ldxguid) ;;
         proc_audio) program_libraries=(-lole32) ;;
+        proc_launcher) program_libraries=(-lws2_32) ;;
+        proc_launcher_game) program_libraries=(-lws2_32 -ld3d11 -ldxguid) ;;
         d3d11_triangle) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
         sockets) program_libraries=(-lws2_32) ;;
         d3d11_calls) program_libraries=(-ld3d11 -ldxguid) ;;

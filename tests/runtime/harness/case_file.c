@@ -440,6 +440,7 @@ typedef struct seen_t {
     bool program;
     bool arguments;
     bool companions;
+    bool companions_architecture;
     bool second_process;
     bool error_contains;
     bool children;
@@ -1074,16 +1075,20 @@ static void read_second_process(reader_t *reader, pp_case_second_t *second) {
     }
 }
 
-// Reads the value of "architecture".
-static void read_architecture(reader_t *reader, pp_case_t *result) {
+// Reads the value of "architecture" or "companions_architecture" into *architecture; wrong is the
+// member's failure for any other value.
+static void read_architecture(reader_t *reader, pp_case_architecture_t *architecture,
+                              const char *wrong) {
     char *value = read_string(reader);
     if (value == NULL) {
         return;
     }
     if (strcmp(value, "x86") == 0) {
-        result->architecture = PP_CASE_X86;
-    } else if (strcmp(value, "x86_64") != 0) {
-        fail_at(reader, "\"architecture\" must be \"x86\" or \"x86_64\"");
+        *architecture = PP_CASE_X86;
+    } else if (strcmp(value, "x86_64") == 0) {
+        *architecture = PP_CASE_X86_64;
+    } else {
+        fail_at(reader, wrong);
     }
     free(value);
 }
@@ -1163,13 +1168,20 @@ static bool read_command_member(reader_t *reader, const char *name, pp_case_t *r
     return true;
 }
 
-// Reads a member that says how the program's addresses are, when name is one: architecture or
-// taken_addresses. Returns whether it was one; a failure shows in reader->failed.
+// Reads a member that says how the program's addresses are, when name is one: architecture,
+// companions_architecture or taken_addresses. Returns whether it was one; a failure shows in
+// reader->failed.
 static bool read_address_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     if (strcmp(name, "architecture") == 0) {
         if (first_time(reader, &seen->architecture)) {
-            read_architecture(reader, result);
+            read_architecture(reader, &result->architecture,
+                              "\"architecture\" must be \"x86\" or \"x86_64\"");
+        }
+    } else if (strcmp(name, "companions_architecture") == 0) {
+        if (first_time(reader, &seen->companions_architecture)) {
+            read_architecture(reader, &result->companions_architecture,
+                              "\"companions_architecture\" must be \"x86\" or \"x86_64\"");
         }
     } else if (strcmp(name, "taken_addresses") == 0) {
         if (first_time(reader, &seen->taken_addresses)) {
@@ -1412,7 +1424,8 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         !read_place_member(reader, name, result, seen) &&
         !read_display_member(reader, name, result, seen)) {
         fail_at(reader,
-                "unknown member; a case has program, arguments, companions, launch_as, "
+                "unknown member; a case has program, arguments, companions, "
+                "companions_architecture, launch_as, "
                 "launch_refused, left_behind, stop_at, dock_host, second_process, error_contains, "
                 "environment, runs, timeout_seconds, exit_code, expected, session, pool_mib, "
                 "pool_check, pool_image_regions, display, resize, image, drawable, shader_cache, "
@@ -1623,12 +1636,13 @@ static bool check_device_like(reader_t *reader, const pp_case_t *result, const s
 // Whether a session case, which runs no program, has a member that describes one: the members
 // of the command and of the program's environment.
 static bool has_program_member(const seen_t *seen) {
-    if (seen->program || seen->arguments || seen->companions || seen->second_process ||
-        seen->error_contains || seen->exit_code || seen->expected || seen->program_folder ||
-        seen->working_folder || seen->case_sensitive_volume || seen->audio || seen->input ||
-        seen->device_like || seen->steam_token || seen->architecture || seen->taken_addresses ||
-        seen->children || seen->blocked_programs || seen->helper_programs || seen->launch_as ||
-        seen->launch_refused || seen->left_behind || seen->stop_at || seen->dock_host) {
+    if (seen->program || seen->arguments || seen->companions || seen->companions_architecture ||
+        seen->second_process || seen->error_contains || seen->exit_code || seen->expected ||
+        seen->program_folder || seen->working_folder || seen->case_sensitive_volume ||
+        seen->audio || seen->input || seen->device_like || seen->steam_token ||
+        seen->architecture || seen->taken_addresses || seen->children || seen->blocked_programs ||
+        seen->helper_programs || seen->launch_as || seen->launch_refused || seen->left_behind ||
+        seen->stop_at || seen->dock_host) {
         return true;
     }
     return false;
@@ -1649,6 +1663,7 @@ static void check_session(reader_t *reader, const seen_t *seen) {
     if (has_program_member(seen) || has_display_or_memory_member(seen)) {
         fail_at(reader,
                 "a session case runs no program, so it has no program, arguments, companions, "
+                "companions_architecture, "
                 "launch_as, launch_refused, left_behind, stop_at, dock_host, second_process, "
                 "error_contains, "
                 "exit_code, expected, "
@@ -1908,8 +1923,17 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
         fail_at(reader, "\"program\" must be a file name ending in .exe, without a folder");
     } else if (!idle && !is_file_name(result->expected, ".txt")) {
         fail_at(reader, "\"expected\" must be a file name ending in .txt, without a folder");
+    } else if (seen->companions_architecture && !seen->companions) {
+        fail_at(reader, "\"companions_architecture\" needs \"companions\"");
     } else {
         check_companions(reader, result);
+    }
+}
+
+// Without "companions_architecture" the companions come from the build of the program.
+static void default_companions_architecture(pp_case_t *result, const seen_t *seen) {
+    if (!seen->companions_architecture) {
+        result->companions_architecture = result->architecture;
     }
 }
 
@@ -1948,6 +1972,7 @@ bool pp_case_parse(const char *text, size_t length, pp_case_t *result, char *err
         }
     }
     if (!reader.failed) {
+        default_companions_architecture(result, &seen);
         check_complete(&reader, result, &seen);
     }
     if (reader.failed) {

@@ -36,8 +36,8 @@ These cases run programs that do what games do ([tests/win32](../win32/README.md
 
 | Cases | What they show |
 |---|---|
-| `d3d11_draws`, `x86_d3d11_draws` | The draws of a 2D game, compared pixel by pixel, with `graphics_checks` |
-| `d3d11_draws_without_checks` | The same draws without Metal's validation layer, as the app runs a game. A row that fails in only one of the two points to that layer |
+| `d3d11_draws`, `x86_d3d11_draws` | The draws of a 2D game, compared pixel by pixel, with `graphics_checks`. They leave out the row `linear`, in which the GPU of the runner cannot pass these checks: DXMT makes a sampler with a border color there, and that GPU has none ([graphics-dxmt.md](../../docs/design/graphics-dxmt.md) section 5) |
+| `d3d11_draws_without_checks` | The same draws, and `linear`, without Metal's validation layer, as the app runs a game. A row that fails in only one of the two points to that layer |
 | `d3d11_draws_bc` | Block-compressed textures. A device without them may end the program, so they have a case of their own |
 | `d3d11_load`, `d3d11_load_tso_off` and their `x86_` forms | What one of 1,500 draws of a frame costs, with the translator's memory ordering and without it (`FEX_TSOENABLED=0`), in pool mode alone. No time is judged |
 | `d3d11_triangle_old_swap_chain` | The picture of a program with the swap chain of older engines, after a change of its size |

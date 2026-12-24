@@ -306,7 +306,7 @@ The case member `modes` (M8.1, S8.1.7) places a case in the harness's modes. It 
 
 The cases of what games do (section 4) brought these members, whose rules [tests/runtime/README.md](../../tests/runtime/README.md) holds:
 
-- **`graphics_checks`** gives a case without an image the two checks that an image case has beside its comparison: Metal's API validation, and the search of the error output for errors of DXMT and of Metal. `d3d11_draws` reads its pixels itself and shows no picture, and a draw that Metal's rules forbid may still give the right pixels on this GPU.
+- **`graphics_checks`** gives a case without an image the two checks that an image case has beside its comparison: Metal's API validation, and the search of the error output for errors of DXMT and of Metal. `d3d11_draws` reads its pixels itself and shows no picture, and a draw that Metal's rules forbid may still give the right pixels on this GPU. The first run found one: a linear filter, for which DXMT makes a sampler that this GPU does not have ([graphics-dxmt.md](graphics-dxmt.md) section 5).
 - **`expected_later`** names the expected output of every run after the first. Only the runs of a device-like case share a prefix, as the sessions of the app do, so it needs `device_like`. `saves_device` wants the counter 1 from its first run and 2 from its second.
 - **`exit_code` as a string**, such as `"0xC0000135"`, is for a program that ends with an NTSTATUS. Multi mode sees 8 bits of an exit code, so it skips such a case.
 - **`unhandled_exception`** wants the report of an unhandled exception that fails every other case, and wants it once. `error_contains` says which one it is. So `missing_function` fails when Wine gets the function, and also when the program goes wrong in another way.

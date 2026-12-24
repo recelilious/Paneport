@@ -5,8 +5,11 @@
 // with what the formulas of Direct3D give. It has no window and no swap chain: it draws into
 // textures of its own. The arguments name rows; without one every row but bc runs.
 //
-//   textures   texels of a quad in their places, both byte orders, tints, linear sampling, the
-//              address modes, triangle lists and strips
+//   textures   texels of a quad in their places, both byte orders, tints, the address modes,
+//              triangle lists and strips
+//   linear     two texels with a linear filter between them. A row of its own, because DXMT makes a
+//              second sampler beside each linear one, for cube maps, with a border color, and
+//              Metal's API validation ends the program there on a GPU that has none
 //   formats    one texel of each of a few formats, and a draw into an sRGB target
 //   blending   the blend states of a 2D engine, the write mask and clip
 //   buffers    dynamic vertex and index buffers as a sprite batch fills them, over 120 frames,
@@ -474,32 +477,6 @@ static void grid_tinted(struct draws *draws, ID3D11InputLayout *layout,
     pp_quads_release_texture(&grid);
 }
 
-// Two texels sampled with a linear filter at the middle between them, and a quarter of the way.
-static void linear_sampling(struct draws *draws) {
-    const struct pp_quads_color texels[2] = {{200U, 40U, 20U, 255U}, {40U, 160U, 240U, 255U}};
-    struct pp_quads_texture texture = {NULL, NULL, NULL};
-    struct picture picture;
-    if (pp_quads_texture_from(draws->run, &draws->gpu, 2U, 1U, DXGI_FORMAT_R8G8B8A8_UNORM, texels,
-                              2U * PP_QUADS_PIXEL_BYTES, &texture)) {
-        clear(draws, draws->screen.target, background);
-        use_sampler(draws, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_TEXTURE_ADDRESS_CLAMP, 0.0F,
-                    0.0F);
-        const struct pp_quads_rect middle = {0.5F, 0.5F, 0.5F, 0.5F};
-        const struct pp_quads_rect quarter = {0.375F, 0.5F, 0.375F, 0.5F};
-        draw_texture(draws, texture.view, cell(0U), middle, white);
-        draw_texture(draws, texture.view, cell(1U), quarter, white);
-        if (read_picture(draws, draws->screen.texture, &picture)) {
-            expect(draws, &picture, 4U, 4U, (struct pp_quads_color){120U, 100U, 130U, 255U}, MIXED,
-                   "linear, the middle");
-            expect(draws, &picture, 12U, 4U, (struct pp_quads_color){160U, 70U, 75U, 255U}, MIXED,
-                   "linear, a quarter");
-        }
-    }
-    use_point_sampler(draws);
-    unbind_texture(draws);
-    pp_quads_release_texture(&texture);
-}
-
 // Which texel of 4 the address mode picks for the texel number at, from 0 to 7.
 static unsigned addressed(D3D11_TEXTURE_ADDRESS_MODE mode, unsigned at) {
     if (mode == D3D11_TEXTURE_ADDRESS_WRAP) {
@@ -595,11 +572,38 @@ static void row_textures(struct draws *draws) {
                 "tint of an R8G8B8A8 vertex color");
     grid_tinted(draws, draws->layout_swapped, (struct pp_quads_color){0U, 128U, 255U, 255U},
                 "tint of a B8G8R8A8 vertex color");
-    linear_sampling(draws);
     address_mode(draws, D3D11_TEXTURE_ADDRESS_WRAP, "wrap");
     address_mode(draws, D3D11_TEXTURE_ADDRESS_CLAMP, "clamp");
     address_mode(draws, D3D11_TEXTURE_ADDRESS_MIRROR, "mirror");
     topologies(draws);
+}
+
+// ---- linear ---------------------------------------------------------------------------------
+
+// Two texels sampled with a linear filter at the middle between them, and a quarter of the way.
+static void row_linear(struct draws *draws) {
+    const struct pp_quads_color texels[2] = {{200U, 40U, 20U, 255U}, {40U, 160U, 240U, 255U}};
+    struct pp_quads_texture texture = {NULL, NULL, NULL};
+    struct picture picture;
+    if (pp_quads_texture_from(draws->run, &draws->gpu, 2U, 1U, DXGI_FORMAT_R8G8B8A8_UNORM, texels,
+                              2U * PP_QUADS_PIXEL_BYTES, &texture)) {
+        clear(draws, draws->screen.target, background);
+        use_sampler(draws, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_TEXTURE_ADDRESS_CLAMP, 0.0F,
+                    0.0F);
+        const struct pp_quads_rect middle = {0.5F, 0.5F, 0.5F, 0.5F};
+        const struct pp_quads_rect quarter = {0.375F, 0.5F, 0.375F, 0.5F};
+        draw_texture(draws, texture.view, cell(0U), middle, white);
+        draw_texture(draws, texture.view, cell(1U), quarter, white);
+        if (read_picture(draws, draws->screen.texture, &picture)) {
+            expect(draws, &picture, 4U, 4U, (struct pp_quads_color){120U, 100U, 130U, 255U}, MIXED,
+                   "linear, the middle");
+            expect(draws, &picture, 12U, 4U, (struct pp_quads_color){160U, 70U, 75U, 255U}, MIXED,
+                   "linear, a quarter");
+        }
+    }
+    use_point_sampler(draws);
+    unbind_texture(draws);
+    pp_quads_release_texture(&texture);
 }
 
 // ---- formats --------------------------------------------------------------------------------
@@ -2310,10 +2314,15 @@ struct row {
 };
 
 static const struct row rows[] = {
-    {"textures", row_textures, true}, {"formats", row_formats, true},
-    {"blending", row_blending, true}, {"buffers", row_buffers, true},
-    {"targets", row_targets, true},   {"updates", row_updates, true},
-    {"depth", row_depth, true},       {"bc", row_bc, false},
+    {"textures", row_textures, true},
+    {"linear", row_linear, true},
+    {"formats", row_formats, true},
+    {"blending", row_blending, true},
+    {"buffers", row_buffers, true},
+    {"targets", row_targets, true},
+    {"updates", row_updates, true},
+    {"depth", row_depth, true},
+    {"bc", row_bc, false},
 };
 
 #define ROWS (sizeof rows / sizeof rows[0])

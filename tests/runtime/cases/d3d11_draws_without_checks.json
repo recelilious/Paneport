@@ -1,1 +1,1 @@
-{"program": "d3d11_draws.exe", "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "d3d11_draws.txt"}
+{"program": "d3d11_draws.exe", "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "d3d11_draws_without_checks.txt"}

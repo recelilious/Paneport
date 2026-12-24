@@ -160,7 +160,7 @@ What the options do, as lld's MinGW mode implements them. They were confirmed wi
 - **`--image-base`** names the base. The fixed program gives the linker's default for its target, written out so that a change of the default cannot move the image.
 - **Why `dynamicbase` is off.** Windows moves an image that has the flag to a different base on each run, so the line that tells whether the image is at its preferred base would change from run to run. Without the flag, Windows maps the image at its preferred base when that range is free, as Wine does.
 
-On Windows 11 the lines should be those below, and in Wine the same when the loader gives the image its preferred base; otherwise the line `loaded at its preferred base` says `no, at 0x<base>`. `image base` and `relocation directory` are those of the file, not of the loader. For `loader_report.exe` for x86-64:
+On Windows 11 the lines should be those below, and in Wine the same when the loader gives the image its preferred base; otherwise the line `loaded at its preferred base` says `no, at 0x<base>: ` and what is at the preferred base: `the system has something there`, `something of this process is there` or `nothing is there`. Only the first is no fault of the loader, and only for the x86-64 build does the case accept it, because macOS holds that base in 3 to 4 of 100 starts ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md)). `image base` and `relocation directory` are those of the file, not of the loader. For `loader_report.exe` for x86-64:
 
 ```text
 loader_report: an x86-64 build

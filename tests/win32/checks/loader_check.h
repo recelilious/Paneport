@@ -33,13 +33,16 @@ enum pp_loader_kind {
 //     <area>: relocation directory: <present or none>
 //     <area>: loaded at its preferred base: yes
 //
-// The last line says "no, at 0x<base>" when the loader put the image elsewhere. The headers come
-// from the file because Windows writes the base that it chose into the headers of a moved image.
-// An i686 program also prints "<area>: large address aware: yes", and checks that it can use memory
-// above 2 GiB. The kind says what the linker was asked for, and the check fails when the headers
-// say another. Every program also checks that the pointers in its data hold the addresses of
-// their objects, which only holds when the loader applied the relocations, or put the image where
-// it had no need of them. Returns whether every check passed.
+// The last line says "no, at 0x<base>: " when the loader put the image elsewhere, and then what is
+// at the preferred base: "the system has something there", which no loader can help, or
+// "something of this process is there" or "nothing is there", which are faults of the loader.
+//
+// The headers come from the file because Windows writes the base that it chose into the headers of
+// a moved image. An i686 program also prints "<area>: large address aware: yes", and checks that it
+// can use memory above 2 GiB. The kind says what the linker was asked for, and the check fails when
+// the headers say another. Every program also checks that the pointers in its data hold the
+// addresses of their objects, which only holds when the loader applied the relocations, or put the
+// image where it had no need of them. Returns whether every check passed.
 bool pp_loader_report(struct pp_test_run *run, const char *area, enum pp_loader_kind kind);
 
 #endif

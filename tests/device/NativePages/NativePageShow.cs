@@ -48,17 +48,17 @@ internal static class NativePageShow
         try
         {
             var name = option + 1 < arguments.Length ? arguments[option + 1] : string.Empty;
-            if (name is not ("shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found"))
+            if (name is not ("shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk"))
             {
                 throw new ArgumentException($"There is no page called \"{name}\".");
             }
 
             var running = s_services ?? throw new InvalidOperationException("The app did not start.");
             var dispatcher = new MainQueueDispatcher();
-            var frame = new FrameViewModel(
-                SampleServices.For(running, name, dispatcher), dispatcher, TimeProvider.System);
+            var services = SampleServices.For(running, name, dispatcher);
+            var frame = new FrameViewModel(services, dispatcher, TimeProvider.System);
             var controller = new FrameController(frame, running.Log);
-            _ = ShowAsync(name, frame, controller);
+            _ = ShowAsync(name, frame, controller, (SampleSteamLibrary)services.SteamLibrary!.Library);
             return controller;
         }
         catch (Exception exception)
@@ -74,7 +74,8 @@ internal static class NativePageShow
             "Paneport"),
         FileName);
 
-    private static async Task ShowAsync(string name, FrameViewModel frame, FrameController controller)
+    private static async Task ShowAsync(
+        string name, FrameViewModel frame, FrameController controller, SampleSteamLibrary steam)
     {
         try
         {
@@ -105,6 +106,11 @@ internal static class NativePageShow
                 list.SetContentOffset(new CGPoint(offset.X, offset.Y + Scrolled), false);
             }
 
+            if (name == "walk")
+            {
+                await new NativePageWalk(frame, controller, steam, Append).RunAsync();
+            }
+
             await Task.Delay(1500);
             var language = NSBundle.MainBundle.PreferredLocalizations[0];
             var dark = controller.TraitCollection.UserInterfaceStyle == UIUserInterfaceStyle.Dark;
@@ -112,7 +118,7 @@ internal static class NativePageShow
             var culture = CultureInfo.CurrentUICulture.Name;
             if (UiLanguage.IsChinese != language.StartsWith("zh", StringComparison.Ordinal))
             {
-                throw new InvalidOperationException($"iOS chose {language} for the app, and the texts are in {culture}.");
+                throw new InvalidOperationException($"iOS chose {language}, and the texts are in {culture}.");
             }
 
             Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}");
@@ -138,13 +144,14 @@ internal static class NativePageShow
         throw new TimeoutException($"{what} did not come.");
     }
 
-    private static ShelfList? ListIn(UIView view) =>
+    public static ShelfList? ListIn(UIView view) =>
         view as ShelfList ?? view.Subviews.Select(ListIn).FirstOrDefault(found => found is not null);
 
+    // The script waits for the first line, and then prints them all.
     private static void Failed(Exception exception)
     {
-        Console.WriteLine(exception.ToString());
-        Append($"failed {exception.GetType().Name}: {exception.Message.ReplaceLineEndings(" ")}");
+        var message = exception.Message.ReplaceLineEndings(" ");
+        Append($"failed {exception.GetType().Name}: {message}\n{exception.StackTrace}");
     }
 
     private static void Append(string line)

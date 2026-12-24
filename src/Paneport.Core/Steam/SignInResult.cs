@@ -19,6 +19,18 @@ public sealed record SignInResult(
     TimeSpan WaitingForUser,
     string? Problem)
 {
+    private readonly string? _englishProblem;
+
+    /// <summary>
+    /// Gets <see cref="Problem"/> in English, for the developer pages and the log, which stay English. It is
+    /// <see cref="Problem"/> itself when no English form was given.
+    /// </summary>
+    public string? EnglishProblem
+    {
+        get => _englishProblem ?? Problem;
+        init => _englishProblem = value == Problem ? null : value;
+    }
+
     /// <summary>Gets the result of a resume that found no saved sign-in.</summary>
     public static SignInResult NothingSaved { get; } = new(SignInOutcome.NothingSaved, TimeSpan.Zero, TimeSpan.Zero, Problem: null);
 }

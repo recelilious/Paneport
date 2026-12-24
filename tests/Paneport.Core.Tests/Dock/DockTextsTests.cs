@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Dock;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.Core.Tests.Dock;
@@ -69,15 +70,18 @@ public sealed class DockTextsTests
     }
 
     [Theory]
-    [InlineData(ClientPackageRefusal.NoSupportedBuild, DockTexts.NoSupportedBuild)]
-    [InlineData(ClientPackageRefusal.UnknownBuild, DockTexts.NoSupportedBuild)]
-    [InlineData(ClientPackageRefusal.UnknownFile, DockTexts.NoSupportedBuild)]
-    [InlineData(ClientPackageRefusal.SizeMismatch, DockTexts.PackagesNotSupported)]
-    [InlineData(ClientPackageRefusal.HashMismatch, DockTexts.PackagesNotSupported)]
-    [InlineData(ClientPackageRefusal.NotServed, DockTexts.NoLongerServed)]
-    [InlineData(ClientPackageRefusal.TransferFailed, DockTexts.DownloadFailed)]
-    public void EachPackageRefusalHasItsMessage(ClientPackageRefusal refusal, string expected) =>
+    [InlineData(ClientPackageRefusal.NoSupportedBuild, nameof(DockTexts.NoSupportedBuild))]
+    [InlineData(ClientPackageRefusal.UnknownBuild, nameof(DockTexts.NoSupportedBuild))]
+    [InlineData(ClientPackageRefusal.UnknownFile, nameof(DockTexts.NoSupportedBuild))]
+    [InlineData(ClientPackageRefusal.SizeMismatch, nameof(DockTexts.PackagesNotSupported))]
+    [InlineData(ClientPackageRefusal.HashMismatch, nameof(DockTexts.PackagesNotSupported))]
+    [InlineData(ClientPackageRefusal.NotServed, nameof(DockTexts.NoLongerServed))]
+    [InlineData(ClientPackageRefusal.TransferFailed, nameof(DockTexts.DownloadFailed))]
+    public void EachPackageRefusalHasItsMessage(ClientPackageRefusal refusal, string expected)
+    {
+        expected = EnglishTexts.Text(typeof(DockTexts), expected);
         Assert.Equal(expected, DockTexts.Describe(refusal));
+    }
 
     [Fact]
     public void EveryPackageRefusalIsCoveredByATest() => Assert.Equal(

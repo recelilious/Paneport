@@ -9,11 +9,11 @@ namespace Paneport.Steam.SteamKit;
 // How the adapters await SteamKit2's jobs (steam-service.md section 3).
 internal static class SteamKitJobs
 {
-    public const string ConnectionEnded = "The connection to Steam ended. Try the step again once the session has logged on again.";
+    public static string ConnectionEnded => SteamTexts.ConnectionEnded;
 
-    public const string SteamFailed = "Steam could not complete the request. Try the step again.";
+    public static string SteamFailed => SteamTexts.SteamFailed;
 
-    public const string NoAnswer = "Steam did not answer in time. Try the step again.";
+    public static string NoAnswer => SteamTexts.NoAnswer;
 
     // Waits for a SteamKit2 task with the caller's token, which SteamKit2's jobs do not take, so
     // that a cancel ends the wait at once. The task that the wait then abandons is observed, so that
@@ -49,11 +49,11 @@ internal static class SteamKitJobs
         catch (AsyncJobFailedException exception)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            throw new SteamStepException(connected() ? SteamFailed : ConnectionEnded, exception);
+            throw SteamStepException.Of(() => connected() ? SteamFailed : ConnectionEnded, exception);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new SteamStepException(connected() ? NoAnswer : ConnectionEnded, exception);
+            throw SteamStepException.Of(() => connected() ? NoAnswer : ConnectionEnded, exception);
         }
     }
 }

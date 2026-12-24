@@ -12,8 +12,7 @@ namespace Paneport.Core.ViewModels;
 public static class LibraryText
 {
     /// <summary>What the page of a title asks before it removes the title, which also tells what stays.</summary>
-    public const string RemovalQuestion =
-        "Remove this game from this device? Its files are deleted. Saves inside the game's folder go with it. Saves in the Windows files stay.";
+    public static string RemovalQuestion => TitleTexts.RemovalQuestion;
 
     private static readonly string[] s_units = ["KB", "MB", "GB", "TB"];
 
@@ -63,17 +62,14 @@ public static class LibraryText
     {
         if (age < TimeSpan.FromMinutes(1))
         {
-            return "just now";
+            return LibraryTexts.JustNow;
         }
 
         if (age < TimeSpan.FromHours(1))
         {
-            return Count((int)age.TotalMinutes, "minute");
+            return LibraryTexts.MinutesAgo((int)age.TotalMinutes);
         }
 
-        return age < TimeSpan.FromDays(1) ? Count((int)age.TotalHours, "hour") : Count((int)age.TotalDays, "day");
+        return age < TimeSpan.FromDays(1) ? LibraryTexts.HoursAgo((int)age.TotalHours) : LibraryTexts.DaysAgo((int)age.TotalDays);
     }
-
-    private static string Count(int count, string unit) =>
-        string.Create(CultureInfo.InvariantCulture, $"{count} {unit}{(count == 1 ? string.Empty : "s")} ago");
 }

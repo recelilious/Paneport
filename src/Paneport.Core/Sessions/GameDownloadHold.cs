@@ -19,7 +19,7 @@ namespace Paneport.Core.Sessions;
 /// </remarks>
 public sealed class GameDownloadHold : IAsyncDisposable
 {
-    private const string Reason = "Downloads wait while a game runs.";
+    private static string Reason => DownloadTexts.WaitingForGame;
 
     private readonly GameSessionController _controller;
     private readonly ISteamLibrary _library;

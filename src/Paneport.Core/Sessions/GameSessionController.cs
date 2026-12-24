@@ -67,8 +67,7 @@ public sealed partial class GameSessionController : ObservableObject
     public const uint QuitExitCode = 0;
 
     /// <summary>What <see cref="Notice"/> says of a session that left a process behind (C-0005 section 2).</summary>
-    public const string LeftBehindNotice =
-        "A program of this game did not end cleanly. Restarting Paneport frees its memory.";
+    public static string LeftBehindNotice => LaunchTexts.LeftBehind;
 
     /// <summary>
     /// How long Quit on the Dock path waits for the end of the session, before it stops the session all the
@@ -81,9 +80,9 @@ public sealed partial class GameSessionController : ObservableObject
     /// </summary>
     public static readonly TimeSpan CloseBound = TimeSpan.FromSeconds(5);
 
-    private const string QuitMessage = "The game was quit.";
-    private const string AskingMessage = "Asking the game to close.";
-    private const string NoPictureMessage = "The game ended. Paneport did not see a picture from it.";
+    private static string QuitMessage => LaunchTexts.Quit;
+    private static string AskingMessage => LaunchTexts.AskingToClose;
+    private static string NoPictureMessage => LaunchTexts.NoPicture;
 
     private const string LogSource = nameof(GameSessionController);
     private const string JitNotReady = nameof(JitNotReady);
@@ -122,7 +121,7 @@ public sealed partial class GameSessionController : ObservableObject
     private bool _screenHeld;
 
     // The message of a Quit on the Dock path that waits for the end of the session, and its bound.
-    private string? _quitMessage;
+    private Func<string>? _quitMessage;
     private ITimer? _quitTimer;
 
     // The wait of a Quit on the Direct path for the game to close.
@@ -258,6 +257,9 @@ public sealed partial class GameSessionController : ObservableObject
     [ObservableProperty]
     public partial string Message { get; private set; } = string.Empty;
 
+    // Message in English, which the session's record keeps in every language.
+    internal string RecordMessage { get; private set; } = string.Empty;
+
     /// <summary>
     /// Gets what else to tell the user of the session that this launch ran, or null. It comes with the
     /// session's end, which the host may report only after <see cref="Phase"/> became
@@ -342,7 +344,7 @@ public sealed partial class GameSessionController : ObservableObject
         }
 
         Title = id;
-        Set(GameLaunchPhase.Checking, "Checking the game.");
+        Set(GameLaunchPhase.Checking, () => LaunchTexts.CheckingGame);
         try
         {
             if (await PrepareAsync(id, cancellationToken) is not { } ready)
@@ -355,18 +357,18 @@ public sealed partial class GameSessionController : ObservableObject
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !_startedSession)
         {
             await LeaveDockAsync();
-            Set(GameLaunchPhase.Idle, string.Empty);
+            Set(GameLaunchPhase.Idle, () => string.Empty);
             throw;
         }
         catch (ImportException exception)
         {
             await LeaveDockAsync();
-            Set(GameLaunchPhase.Failed, exception.Message);
+            Set(GameLaunchPhase.Failed, () => exception.Message);
         }
         catch (Exception exception)
         {
             _log.Write(LogLevel.Error, LogSource, $"The launch failed with {exception.GetType().Name}.");
-            await EndAfterFailureAsync($"The game could not start ({exception.GetType().Name}).");
+            await EndAfterFailureAsync(() => LaunchTexts.CouldNotStart(exception.GetType().Name));
         }
         finally
         {
@@ -414,7 +416,7 @@ public sealed partial class GameSessionController : ObservableObject
 
         _closeTimer = _time.CreateTimer(
             _ => _dispatcher.Post(EndUnclosedGame), null, CloseBound, Timeout.InfiniteTimeSpan);
-        Set(GameLaunchPhase.Running, AskingMessage);
+        Set(GameLaunchPhase.Running, () => AskingMessage);
     }
 
     // The bound of a Quit is over. The session may have ended meanwhile.
@@ -442,7 +444,7 @@ public sealed partial class GameSessionController : ObservableObject
             }
         }
 
-        BeginStop(QuitMessage);
+        BeginStop(() => QuitMessage);
     }
 
     // An end that the player asked for has no cause to look for.
@@ -462,7 +464,7 @@ public sealed partial class GameSessionController : ObservableObject
     // end the session, and its session-ended event, or the end of the bound, brings the stop that joins it.
     private void QuitDock(DockRun run)
     {
-        _quitMessage = run.Tracker.Ending(playerStopped: true).Describe();
+        _quitMessage = run.Tracker.Ending(playerStopped: true).Describe;
         _quitTimer = _time.CreateTimer(_ => _dispatcher.Post(FinishQuit), null, QuitBound, Timeout.InfiniteTimeSpan);
         Set(GameLaunchPhase.Stopping, _quitMessage);
         try
@@ -517,7 +519,7 @@ public sealed partial class GameSessionController : ObservableObject
                 var readiness = await dock.Readiness.CheckAsync(title.Effective, cancellationToken);
                 if (readiness is not { CanStart: true, BuildId: { } buildId })
                 {
-                    Set(GameLaunchPhase.Refused, readiness.Text);
+                    Set(GameLaunchPhase.Refused, () => readiness.Text);
                     return null;
                 }
 
@@ -527,7 +529,7 @@ public sealed partial class GameSessionController : ObservableObject
             }
             else if (!prepared.Decision.CanLaunch || prepared.Install is null)
             {
-                Set(GameLaunchPhase.Refused, string.Join(Environment.NewLine, LaunchRefusal.Reasons(prepared.Decision)));
+                Set(GameLaunchPhase.Refused, () => string.Join(Environment.NewLine, LaunchRefusal.Reasons(prepared.Decision)));
                 return null;
             }
             else
@@ -548,12 +550,12 @@ public sealed partial class GameSessionController : ObservableObject
             var refusal = LaunchRefusal.Reasons(title);
             if (refusal.Count == 0 && id.Source == TitleSource.Steam)
             {
-                refusal = ["This build of Paneport cannot start Steam games."];
+                refusal = [LaunchTexts.CannotStartSteamGames];
             }
 
             if (refusal.Count > 0)
             {
-                Set(GameLaunchPhase.Refused, string.Join(Environment.NewLine, refusal));
+                Set(GameLaunchPhase.Refused, () => string.Join(Environment.NewLine, refusal));
                 return null;
             }
 
@@ -563,7 +565,7 @@ public sealed partial class GameSessionController : ObservableObject
 
         if (config is null)
         {
-            Set(GameLaunchPhase.Refused, problem!);
+            Set(GameLaunchPhase.Refused, () => problem!);
             return null;
         }
 
@@ -606,7 +608,7 @@ public sealed partial class GameSessionController : ObservableObject
         if (!memory.Starts)
         {
             _log.Write(LogLevel.Information, LogSource, memory.Describe());
-            Set(GameLaunchPhase.Refused, memory.DescribeRefusal());
+            Set(GameLaunchPhase.Refused, () => memory.DescribeRefusal());
             return null;
         }
 
@@ -615,7 +617,7 @@ public sealed partial class GameSessionController : ObservableObject
         _jit.Refresh();
         if (_jit.Status is not { State: JitState.Ready } ready)
         {
-            Set(GameLaunchPhase.NeedsJit, "Enable JIT, then start the game again.");
+            Set(GameLaunchPhase.NeedsJit, () => LaunchTexts.EnableJitFirst);
             return null;
         }
 
@@ -634,9 +636,7 @@ public sealed partial class GameSessionController : ObservableObject
                     LogLevel.Warning,
                     LogSource,
                     $"JIT is ready with a pool of {mapped} MiB, asked for at {ready.RequestedMiB} MiB, and the title needs {wanted} MiB.");
-                Set(
-                    GameLaunchPhase.Refused,
-                    "JIT was enabled with a smaller code pool than this game needs. Close Paneport, open it again and enable JIT from this game's page.");
+                Set(GameLaunchPhase.Refused, () => LaunchTexts.PoolTooSmall);
                 return null;
             }
 
@@ -655,15 +655,15 @@ public sealed partial class GameSessionController : ObservableObject
 
         // A game needs the memory and the cores, as for the downloads of the library.
         Dock?.Download.Cancel(DockTexts.DownloadStoppedForGame);
-        Set(GameLaunchPhase.Preparing, "Preparing the Windows files.");
+        Set(GameLaunchPhase.Preparing, () => LaunchTexts.PreparingWindowsFiles);
         _screenHeld = true;
         await _screen.HoldLandscapeAsync(cancellationToken);
         var prefix = await _prefixes.InstallAsync(config.PrefixName, cancellationToken);
         if (!prefix.PrefixExists)
         {
-            Set(GameLaunchPhase.Failed, prefix.Outcome == PrefixInstallOutcome.NoTemplate
-                ? "This build has no Windows files to make a prefix from."
-                : $"The Windows files could not be prepared: {prefix.FailureReason}");
+            Set(GameLaunchPhase.Failed, () => prefix.Outcome == PrefixInstallOutcome.NoTemplate
+                ? LaunchTexts.NoWindowsTemplate
+                : LaunchTexts.WindowsFilesNotPrepared(prefix.FailureReason ?? string.Empty));
             return null;
         }
 
@@ -687,7 +687,7 @@ public sealed partial class GameSessionController : ObservableObject
         var prefixFolder = _prefixes.PathOf(config.PrefixName);
         if (Dock is { } services && !services.Drive.Remove(prefixFolder))
         {
-            Set(GameLaunchPhase.Failed, DockTexts.DriveNotRemoved);
+            Set(GameLaunchPhase.Failed, () => DockTexts.DriveNotRemoved);
             return null;
         }
 
@@ -722,7 +722,7 @@ public sealed partial class GameSessionController : ObservableObject
     private async Task<bool> PrepareDockAsync(DockPlan plan, string prefixFolder, CancellationToken cancellationToken)
     {
         var dock = plan.Services;
-        Set(GameLaunchPhase.Preparing, DockTexts.PreparingClient);
+        Set(GameLaunchPhase.Preparing, () => DockTexts.PreparingClient);
         var client = await dock.Client.PrepareAsync(plan.BuildId, prefixFolder, cancellationToken);
         if (client != DockClientOutcome.Ready)
         {
@@ -735,7 +735,7 @@ public sealed partial class GameSessionController : ObservableObject
 
             Set(
                 client == DockClientOutcome.Failed ? GameLaunchPhase.Failed : GameLaunchPhase.Refused,
-                DockTexts.Describe(client));
+                () => DockTexts.Describe(client));
 
             return false;
         }
@@ -749,17 +749,17 @@ public sealed partial class GameSessionController : ObservableObject
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return await RefuseDockAsync("Making the library drive", exception, DockTexts.DriveNotMade);
+            return await RefuseDockAsync("Making the library drive", exception, () => DockTexts.DriveNotMade);
         }
 
-        Set(GameLaunchPhase.Preparing, DockTexts.SigningOff);
+        Set(GameLaunchPhase.Preparing, () => DockTexts.SigningOff);
         try
         {
             run.Lease = await dock.Handoff.SignOffForDockAsync(cancellationToken);
         }
         catch (Exception exception) when (!IsCancel(exception, cancellationToken))
         {
-            return await RefuseDockAsync("Signing off for the Dock session", exception, DockTexts.SignOffFailed);
+            return await RefuseDockAsync("Signing off for the Dock session", exception, () => DockTexts.SignOffFailed);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -770,7 +770,7 @@ public sealed partial class GameSessionController : ObservableObject
         }
         catch (Exception exception) when (!IsCancel(exception, cancellationToken))
         {
-            return await RefuseDockAsync("Handing over the token", exception, DockTexts.TokenNotHandedOver);
+            return await RefuseDockAsync("Handing over the token", exception, () => DockTexts.TokenNotHandedOver);
         }
 
         if (handover != DockTokenHandover.HandedOver)
@@ -780,11 +780,11 @@ public sealed partial class GameSessionController : ObservableObject
             if (handover == DockTokenHandover.NothingSaved)
             {
                 // The user signed out since the first check.
-                Set(GameLaunchPhase.Refused, DockTexts.NotSignedIn);
+                Set(GameLaunchPhase.Refused, () => DockTexts.NotSignedIn);
             }
             else
             {
-                Set(GameLaunchPhase.Failed, DockTexts.TokenNotHandedOver);
+                Set(GameLaunchPhase.Failed, () => DockTexts.TokenNotHandedOver);
             }
 
             return false;
@@ -799,7 +799,7 @@ public sealed partial class GameSessionController : ObservableObject
     private static bool IsCancel(Exception exception, CancellationToken cancellationToken) =>
         exception is OperationCanceledException && cancellationToken.IsCancellationRequested;
 
-    private async Task<bool> RefuseDockAsync(string what, Exception exception, string message)
+    private async Task<bool> RefuseDockAsync(string what, Exception exception, Func<string> message)
     {
         _log.Write(LogLevel.Warning, LogSource, $"{what} failed with {exception.GetType().Name}.");
         await LeaveDockAsync();
@@ -867,7 +867,7 @@ public sealed partial class GameSessionController : ObservableObject
         _startExitCode = null;
         _presentsAtStart = _dockRun is null ? ReadPresents() : null;
         _sessionPrefixFolder = prefixFolder;
-        Set(GameLaunchPhase.Starting, "Starting the Windows session.");
+        Set(GameLaunchPhase.Starting, () => LaunchTexts.StartingWindows);
         await _screen.ShowAsync(config.Graphics);
         try
         {
@@ -882,18 +882,18 @@ public sealed partial class GameSessionController : ObservableObject
             {
                 case JitNotReady:
                     _jit.Refresh();
-                    Set(GameLaunchPhase.NeedsJit, "JIT is not ready. Enable JIT, then start the game again.");
+                    Set(GameLaunchPhase.NeedsJit, () => LaunchTexts.JitNotReady);
                     break;
                 case SessionExists:
                     _launchSession.MarkUsed(SessionUser.Game);
-                    Set(GameLaunchPhase.Ended, "A session has already run since Paneport was opened.");
+                    Set(GameLaunchPhase.Ended, () => LaunchTexts.SessionAlreadyRan);
                     break;
                 case { } status when s_refusedBeforeStart.Contains(status):
-                    Set(GameLaunchPhase.Failed, $"The Windows session could not start ({status}).");
+                    Set(GameLaunchPhase.Failed, () => LaunchTexts.WindowsCouldNotStart($"{exception.Status}"));
                     break;
                 default:
                     _launchSession.MarkUsed(SessionUser.Game);
-                    Set(GameLaunchPhase.Ended, $"The Windows session could not start ({exception.Status}).");
+                    Set(GameLaunchPhase.Ended, () => LaunchTexts.WindowsCouldNotStart($"{exception.Status}"));
                     break;
             }
 
@@ -902,7 +902,7 @@ public sealed partial class GameSessionController : ObservableObject
 
         _startedSession = true;
         _launchSession.MarkUsed(SessionUser.Game);
-        Set(GameLaunchPhase.Launching, _dockRun is null ? "Starting the game." : DockTexts.PreparingGame);
+        Set(GameLaunchPhase.Launching, () => _dockRun is null ? LaunchTexts.StartingGame : DockTexts.PreparingGame);
         _processes = new GameProcessTracker(_time);
         ulong process;
         try
@@ -914,15 +914,17 @@ public sealed partial class GameSessionController : ObservableObject
             _log.Write(LogLevel.Warning, LogSource, $"Launching the program failed ({exception.Status}).");
             if (_dockRun is not null)
             {
-                await EndAfterFailureAsync(DockTexts.Fault);
+                await EndAfterFailureAsync(() => DockTexts.Fault);
                 return;
             }
 
             _startFailed = true;
             _startExitCode = EndReasonCollector.ExitCodeIn(exception.Message);
-            await EndAfterFailureAsync((_processes.ProgramExitCode ?? _startExitCode) is { } code
-                ? $"The game's program could not start (exit code {ExitCodeText(code)})."
-                : $"The game's program could not start ({exception.Status}).");
+            var startCode = _processes.ProgramExitCode ?? _startExitCode;
+            var status = $"{exception.Status}";
+            await EndAfterFailureAsync(() => startCode is { } code
+                ? LaunchTexts.ProgramExitedAtStart(ExitCodeText(code))
+                : LaunchTexts.ProgramNotStarted(status));
 
             // The session may have ended while the program started.
             TellLateCause();
@@ -939,7 +941,7 @@ public sealed partial class GameSessionController : ObservableObject
         if (_dockRun is { } run)
         {
             run.Tracker.HostProcess = process;
-            Set(GameLaunchPhase.Running, run.Tracker.TitleRan ? string.Empty : DockTexts.PreparingGame);
+            Set(GameLaunchPhase.Running, () => run.Tracker.TitleRan ? string.Empty : DockTexts.PreparingGame);
             Started?.Invoke(this, config);
             if (run.Tracker.SessionEnded)
             {
@@ -949,7 +951,7 @@ public sealed partial class GameSessionController : ObservableObject
             return;
         }
 
-        Set(GameLaunchPhase.Running, string.Empty);
+        Set(GameLaunchPhase.Running, () => string.Empty);
         Started?.Invoke(this, config);
 
         // A program can exit before the call that launched it returns here.
@@ -995,9 +997,9 @@ public sealed partial class GameSessionController : ObservableObject
                 }
 
                 BeginStop(hostEvent.Code != 0
-                    ? string.Create(CultureInfo.InvariantCulture, $"The Windows session ended with status {hostEvent.Code}.")
+                    ? () => LaunchTexts.WindowsEndedWithStatus(hostEvent.Code)
                     : ExitCode is { } code ? EndMessage(code)
-                    : "The Windows session ended.");
+                    : () => LaunchTexts.WindowsEnded);
                 break;
             default:
                 break;
@@ -1018,10 +1020,10 @@ public sealed partial class GameSessionController : ObservableObject
 
     // How an end with an exit code is told. A code of 0 after no present at all is told as such, since the
     // player saw no game; a program that draws with GDI alone reports no present either.
-    private string EndMessage(long code) =>
+    private Func<string> EndMessage(long code) =>
         code == 0 && _presentsAtStart is { } start && ReadPresents() is { } now && now <= start
-            ? NoPictureMessage
-            : ExitMessage(code);
+            ? () => NoPictureMessage
+            : () => ExitMessage(code);
 
     // How many presents there were so far, or null when that cannot be read.
     private ulong? ReadPresents()
@@ -1051,11 +1053,17 @@ public sealed partial class GameSessionController : ObservableObject
     }
 
     // What happened comes first. For a crash the message says that, and the cause says what to do.
-    private string WithCause(string message) => TakeCause() switch
+    private Func<string> WithCause(Func<string> message)
     {
-        null => message,
-        { } cause => Cause is { Cause: EndCause.Crash } ? $"{message} {cause}" : $"{cause} {message}",
-    };
+        if (TakeCause() is null || Cause is not { } cause)
+        {
+            return message;
+        }
+
+        return cause.Cause == EndCause.Crash
+            ? () => UiLanguage.Sentences(message(), cause.Describe())
+            : () => UiLanguage.Sentences(cause.Describe(), message());
+    }
 
     // A cause that the last lines or events bring after the end goes into the notice.
     private void TellLateCause()
@@ -1099,7 +1107,7 @@ public sealed partial class GameSessionController : ObservableObject
         }
         else if (run.Tracker.TitleRan && Message.Length > 0)
         {
-            Set(GameLaunchPhase.Running, string.Empty);
+            Set(GameLaunchPhase.Running, () => string.Empty);
         }
     }
 
@@ -1113,14 +1121,14 @@ public sealed partial class GameSessionController : ObservableObject
                 CultureInfo.InvariantCulture,
                 $"The Dock session ended: a title ran {ending.TitleRan}, Dock host exit {(DockExitCode?)ending.HostExitCode} first {ending.HostEndedFirst}, status {ending.SessionStatus}."));
         ExitCode = ending.ExitCode;
-        BeginStop(ending.Describe());
+        BeginStop(ending.Describe);
     }
 
     // Shows that the session stops, then stops it once the screen had a chance to draw. A session
     // stops once: the first cause and its message stay when another one arrives, such as a failed
     // launch call after the session ended during it. The phase check is enough because a run has one
     // session (CanLaunch needs !SessionUsed), and every launch resets the phase through Set(Checking).
-    private void BeginStop(string message)
+    private void BeginStop(Func<string> message)
     {
         if (Phase is GameLaunchPhase.Stopping or GameLaunchPhase.Ended)
         {
@@ -1132,7 +1140,7 @@ public sealed partial class GameSessionController : ObservableObject
         {
             StopWaitingForClose();
             NoteQuit(GameQuit.Closed);
-            message = QuitMessage;
+            message = () => QuitMessage;
         }
 
         message = WithCause(message);
@@ -1141,7 +1149,7 @@ public sealed partial class GameSessionController : ObservableObject
         _dispatcher.PostBackground(() => FinishStop(message));
     }
 
-    private async Task EndAfterFailureAsync(string message)
+    private async Task EndAfterFailureAsync(Func<string> message)
     {
         if (_startedSession)
         {
@@ -1155,7 +1163,7 @@ public sealed partial class GameSessionController : ObservableObject
         }
     }
 
-    private void FinishStop(string message)
+    private void FinishStop(Func<string> message)
     {
         var stopped = false;
         try
@@ -1185,7 +1193,8 @@ public sealed partial class GameSessionController : ObservableObject
             // Valve's client may still be signed in, so Paneport stays signed off and the drive stays; the
             // next launch of the app removes it.
             ClearToken(run);
-            message += Environment.NewLine + DockTexts.CloseNow;
+            var ended = message;
+            message = () => ended() + Environment.NewLine + DockTexts.CloseNow;
         }
 
         _process = null;
@@ -1234,10 +1243,10 @@ public sealed partial class GameSessionController : ObservableObject
     // Also how a Dock session's title ended.
     internal static string ExitMessage(long code) => code switch
     {
-        0 => "The game ended.",
-        _ when IsCrash(unchecked((uint)code)) => $"The game crashed (exit code {ExitCodeText(code)}).",
-        > 255 or < 0 => $"The game stopped with exit code {ExitCodeText(code)}.",
-        _ => $"The game ended with exit code {ExitCodeText(code)}.",
+        0 => LaunchTexts.GameEnded,
+        _ when IsCrash(unchecked((uint)code)) => LaunchTexts.GameCrashed(ExitCodeText(code)),
+        > 255 or < 0 => LaunchTexts.GameStopped(ExitCodeText(code)),
+        _ => LaunchTexts.GameEndedWithCode(ExitCodeText(code)),
     };
 
     // An exception that nothing handled ends a program with the exception's code. The codes left out are
@@ -1249,9 +1258,10 @@ public sealed partial class GameSessionController : ObservableObject
         ? string.Create(CultureInfo.InvariantCulture, $"0x{unchecked((uint)code):X8}")
         : code.ToString(CultureInfo.InvariantCulture);
 
-    private void Set(GameLaunchPhase phase, string message)
+    private void Set(GameLaunchPhase phase, Func<string> message)
     {
-        Message = message;
+        RecordMessage = UiLanguage.InEnglish(message);
+        Message = message();
         Phase = phase;
         OnPropertyChanged(nameof(CanLaunch));
     }

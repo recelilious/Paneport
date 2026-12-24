@@ -5,17 +5,18 @@ SPDX-License-Identifier: MIT
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:t="using:Paneport.Core.Texts"
              x:Class="Paneport.UI.Views.GameGraphicsPage"
              x:DataType="vm:GameGraphicsViewModel">
   <ScrollViewer>
     <StackPanel Margin="16" MaxWidth="560" HorizontalAlignment="Left" Spacing="24">
       <TextBlock Classes="secondary" TextWrapping="Wrap"
-                 Text="Lower settings make a game faster and keep the phone cooler. A change counts from the next start of the game." />
+                 Text="{x:Static t:GraphicsTexts.Introduction}" />
       <TextBlock x:Name="Problem" Classes="error" Margin="0" Text="{Binding Problem}" TextWrapping="Wrap"
                  IsVisible="{Binding Problem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
       <StackPanel Spacing="6">
-        <TextBlock Classes="section" Text="Resolution" />
+        <TextBlock Classes="section" Text="{x:Static t:GraphicsTexts.Resolution}" />
         <!-- Lists and not drop-downs, whose box would look up a template for null while nothing is chosen. -->
         <ListBox x:Name="ResolutionChoice" MaxWidth="420" HorizontalAlignment="Left" IsEnabled="{Binding CanChange}"
                  ItemsSource="{Binding Resolutions}" SelectedItem="{Binding SelectedResolution}">
@@ -28,15 +29,16 @@ SPDX-License-Identifier: MIT
       </StackPanel>
 
       <StackPanel Spacing="6">
-        <TextBlock Classes="section" Text="Upscaling" />
+        <TextBlock Classes="section" Text="{x:Static t:GraphicsTexts.Upscaling}" />
         <TextBlock Classes="secondary" TextWrapping="Wrap"
-                   Text="Sharpens a game that runs below the screen's resolution. It has no effect on a game that draws at the screen's own resolution." />
+                   Text="{x:Static t:GraphicsTexts.UpscalingExplained}" />
         <ToggleSwitch x:Name="UpscalingChoice" IsEnabled="{Binding CanChange}" IsChecked="{Binding Upscales}"
-                      OnContent="On" OffContent="Off" AutomationProperties.Name="Upscaling" />
+                      OnContent="{x:Static t:CommonTexts.On}" OffContent="{x:Static t:CommonTexts.Off}"
+                      AutomationProperties.Name="{x:Static t:GraphicsTexts.Upscaling}" />
       </StackPanel>
 
       <StackPanel Spacing="6">
-        <TextBlock Classes="section" Text="Frame rate limit" />
+        <TextBlock Classes="section" Text="{x:Static t:GraphicsTexts.FrameRateLimit}" />
         <ListBox x:Name="FrameRateChoice" MaxWidth="420" HorizontalAlignment="Left" IsEnabled="{Binding CanChange}"
                  ItemsSource="{Binding FrameRates}" SelectedItem="{Binding SelectedFrameRate}">
           <ListBox.ItemTemplate>
@@ -48,9 +50,9 @@ SPDX-License-Identifier: MIT
       </StackPanel>
 
       <StackPanel Spacing="6">
-        <TextBlock Classes="section" Text="Frame rate and heat" />
+        <TextBlock Classes="section" Text="{x:Static t:SettingsTexts.HeatHeading}" />
         <TextBlock Classes="secondary" TextWrapping="Wrap"
-                   Text="Which frame rate cap applies in each thermal state of the phone while this game runs. With a frame rate limit above, the game keeps that limit." />
+                   Text="{x:Static t:GraphicsTexts.HeatExplained}" />
         <ListBox x:Name="HeatPresetChoice" MaxWidth="420" HorizontalAlignment="Left" IsEnabled="{Binding CanChange}"
                  ItemsSource="{Binding HeatPresets}" SelectedItem="{Binding SelectedHeatPreset}">
           <!-- Five items, none of them virtualized, for the reason that the Settings page gives. -->
@@ -71,7 +73,7 @@ SPDX-License-Identifier: MIT
       </StackPanel>
 
       <WrapPanel>
-        <Button x:Name="Reset" Classes="touch" Content="Use the recommended settings" Command="{Binding ResetCommand}" />
+        <Button x:Name="Reset" Classes="touch" Content="{x:Static t:GraphicsTexts.Reset}" Command="{Binding ResetCommand}" />
       </WrapPanel>
     </StackPanel>
   </ScrollViewer>

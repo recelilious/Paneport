@@ -120,7 +120,10 @@ public sealed class SteamService : ISteamService, IDisposable
         var elapsed = _time.GetElapsedTime(started);
         return result == SteamResult.OK
             ? new SignInResult(SignInOutcome.LoggedOn, elapsed, TimeSpan.Zero, Problem: null)
-            : new SignInResult(SignInOutcome.Failed, elapsed, TimeSpan.Zero, SteamResults.DescribeLogOnFailure(result));
+            : new SignInResult(SignInOutcome.Failed, elapsed, TimeSpan.Zero, SteamResults.DescribeLogOnFailure(result))
+            {
+                EnglishProblem = UiLanguage.InEnglish(() => SteamResults.DescribeLogOnFailure(result)),
+            };
     }
 
     /// <inheritdoc />
@@ -143,7 +146,7 @@ public sealed class SteamService : ISteamService, IDisposable
         ArgumentException.ThrowIfNullOrEmpty(password);
         if (!_store.TryBeginSignIn())
         {
-            return new EndedSignInAttempt(EndedSignInAttempt.HeldBack);
+            return new EndedSignInAttempt(() => EndedSignInAttempt.HeldBack);
         }
 
         // The attempt registers both values with the log filter before it starts, and takes them
@@ -158,7 +161,7 @@ public sealed class SteamService : ISteamService, IDisposable
     {
         if (!_store.TryBeginSignIn())
         {
-            return new EndedSignInAttempt(EndedSignInAttempt.HeldBack);
+            return new EndedSignInAttempt(() => EndedSignInAttempt.HeldBack);
         }
 
         var flow = SignInFlow.StartWithQrCode(_session, _authenticator, _tokens, _time, _log);

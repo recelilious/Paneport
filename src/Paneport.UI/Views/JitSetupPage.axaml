@@ -5,6 +5,7 @@ SPDX-License-Identifier: MIT
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:t="using:Paneport.Core.Texts"
              x:Class="Paneport.UI.Views.JitSetupPage"
              x:DataType="vm:JitSetupViewModel">
   <!--
@@ -33,7 +34,7 @@ SPDX-License-Identifier: MIT
                  IsVisible="{Binding BuildWarning, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
       <StackPanel Spacing="8">
-        <TextBlock Classes="section" Text="Steps" />
+        <TextBlock Classes="section" Text="{x:Static t:JitTexts.StepsHeading}" />
         <ItemsControl x:Name="Steps" ItemsSource="{Binding Steps}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="x:String">
@@ -43,7 +44,7 @@ SPDX-License-Identifier: MIT
         </ItemsControl>
         <Button x:Name="EnableButton"
                 HorizontalAlignment="Left"
-                Content="Enable JIT"
+                Content="{x:Static t:JitTexts.EnableJit}"
                 Command="{Binding EnableCommand}" />
         <TextBlock x:Name="OpenFailed"
                    Classes="error"
@@ -54,7 +55,7 @@ SPDX-License-Identifier: MIT
       </StackPanel>
 
       <StackPanel Spacing="8">
-        <TextBlock Classes="section" Text="State" />
+        <TextBlock Classes="section" Text="{x:Static t:JitTexts.StateHeading}" />
         <TextBlock x:Name="StateText" FontWeight="SemiBold" Text="{Binding StateText}" TextWrapping="Wrap" />
         <ProgressBar x:Name="Progress"
                      IsIndeterminate="True"
@@ -79,9 +80,9 @@ SPDX-License-Identifier: MIT
       </StackPanel>
 
       <StackPanel Spacing="8">
-        <TextBlock Classes="section" Text="Details" />
+        <TextBlock Classes="section" Text="{x:Static t:JitTexts.Details}" />
         <ItemsControl x:Name="DetailRows" ItemsSource="{Binding DetailRows}" />
-        <TextBlock Classes="label" Text="Timeline, oldest first" />
+        <TextBlock Classes="label" Text="{x:Static t:JitTexts.Timeline}" />
         <ItemsControl x:Name="Timeline" ItemsSource="{Binding Timeline}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="x:String">

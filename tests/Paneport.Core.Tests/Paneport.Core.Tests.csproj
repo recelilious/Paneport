@@ -20,6 +20,7 @@ SPDX-License-Identifier: MIT
 
   <ItemGroup>
     <Compile Include="..\Shared\ProjectReferences.cs" Link="Shared\ProjectReferences.cs" />
+    <Compile Include="..\Shared\EnglishTexts.cs" Link="Shared\EnglishTexts.cs" />
     <Compile Include="..\Shared\Fakes\*.cs" LinkBase="Shared\Fakes" />
     <Compile Include="../../src/Paneport.Desktop/Fakes/InMemoryTokenStore.cs" LinkBase="Desktop" />
     <Compile Include="../device/DeveloperAction.cs;../device/DeveloperEntry.cs;../device/DockTryBuild.cs;../device/DockTryViewModel.cs;../device/PrefixFilesViewModel.cs;../device/DeveloperMenuViewModel.cs;../device/DeveloperToolViewModel.cs;../device/ExceptionReport.cs;../device/TestPrograms.cs;../device/BlockCacheSwitch.cs;../device/AddressMapLines.cs;../device/BuildAndDeviceText.cs;../device/PreviousRunText.cs;../device/InputText.cs;../device/InputEventLog.cs;../device/RunWatch.cs;../device/RunStatusViewModel.cs;../device/WalkHeartbeat.cs;../device/WalkMarks.cs;../device/WalkTrace.cs" LinkBase="Device" />

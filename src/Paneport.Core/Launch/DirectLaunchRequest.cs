@@ -53,22 +53,22 @@ public static class DirectLaunchRequest
 
         if (!decision.CanLaunch)
         {
-            return (null, "This game does not start directly.");
+            return (null, LaunchTexts.NotDirect);
         }
 
         if (!Directory.Exists(install.InstallFolder))
         {
-            return (null, "The game's folder is missing.");
+            return (null, LaunchTexts.FolderMissing);
         }
 
         if (title.Effective.Executable is not { Path: { } program })
         {
-            return (null, "No program is chosen for this game.");
+            return (null, LaunchTexts.NoProgram);
         }
 
         if (!File.Exists(Path.Combine(install.InstallFolder, program)))
         {
-            return (null, "The game's program is missing from its folder.");
+            return (null, LaunchTexts.ProgramMissing);
         }
 
         if (title.Device.Entry?.Executable is { } device)
@@ -80,7 +80,7 @@ public static class DirectLaunchRequest
                 || GameSessionConfig.StartFolderOf(program, device.WorkingDirectory)
                     != GameSessionConfig.StartFolderOf(program, reviewed.WorkingDirectory))
             {
-                return (null, "The program's arguments or working directory on this device are not the reviewed ones.");
+                return (null, LaunchTexts.ArgumentsNotReviewed);
             }
         }
 
@@ -93,7 +93,7 @@ public static class DirectLaunchRequest
 
         if (config.Environment.Any(pair => IsSteamVariable(pair.Key)))
         {
-            return (null, "This game's settings name a Steam variable, which Paneport never sets.");
+            return (null, LaunchTexts.SteamVariable);
         }
 
         // A Steam title's build is its Steam build ID, as a report names it (C-0008 section 4), not the

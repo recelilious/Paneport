@@ -150,7 +150,7 @@ public sealed partial class LibraryViewModel : PageViewModel
     public partial string EmptyText { get; private set; } = string.Empty;
 
     /// <summary>Gets the page's heading.</summary>
-    public override string Header => "Library";
+    public override string Header => LibraryTexts.Header;
 
     /// <summary>Gets the choices of the filter, in order, one of which is selected.</summary>
     public IReadOnlyList<LibraryFilterOption> Filters { get; }
@@ -181,7 +181,7 @@ public sealed partial class LibraryViewModel : PageViewModel
         var unfinished = _games is null ? null : await _games.Records.TakeUnfinishedAsync(cancellationToken);
         if (_crashRecords is { NoticeDue: true })
         {
-            CrashNotice = "The previous run of Paneport ended in a crash. Diagnostics shows what it recorded.";
+            CrashNotice = LibraryTexts.CrashNotice;
             await _crashRecords.MarkNoticedAsync(cancellationToken);
         }
         else if (unfinished is not null)
@@ -194,9 +194,10 @@ public sealed partial class LibraryViewModel : PageViewModel
     private static string Describe(UnfinishedSession session)
     {
         var memory = session is { FootprintMiB: { } footprint, LimitMiB: { } limit }
-            ? string.Create(CultureInfo.InvariantCulture, $" At the last reading Paneport used {footprint} of {limit} MB of memory.")
+            ? LibraryTexts.MemoryAtLastReading(
+                footprint.ToString(CultureInfo.InvariantCulture), limit.ToString(CultureInfo.InvariantCulture))
             : string.Empty;
-        return $"The last game session stopped without an end.{memory} \"Export the last session\" holds more.";
+        return UiLanguage.Sentences(LibraryTexts.SessionUnfinished, memory, LibraryTexts.ExportHoldsMore);
     }
 
     // A page that the shell returns to lists the titles again, since one may have been added or
@@ -357,16 +358,16 @@ public sealed partial class LibraryViewModel : PageViewModel
         {
             if (status.State == SteamSessionState.Offline)
             {
-                SteamLine = "Paneport cannot reach Steam. The list may be out of date.";
+                SteamLine = LibraryTexts.CannotReachSteam;
                 CanRetry = true;
             }
             else if (status.SignInSaved == true && status.State != SteamSessionState.SigningOut)
             {
-                SteamLine = "Connecting to Steam";
+                SteamLine = LibraryTexts.ConnectingToSteam;
             }
             else
             {
-                SteamLine = "Sign in to Steam to install your games.";
+                SteamLine = LibraryTexts.SignInToInstall;
                 CanSignIn = true;
             }
 
@@ -375,23 +376,23 @@ public sealed partial class LibraryViewModel : PageViewModel
 
         if (state.IsSyncing)
         {
-            SteamLine = "Reading your library from Steam";
+            SteamLine = LibraryTexts.ReadingFromSteam;
             return;
         }
 
         CanRefresh = true;
         if (state.SyncProblem is { Length: > 0 } problem)
         {
-            SteamLine = problem + " The list may be out of date.";
+            SteamLine = UiLanguage.Sentences(problem, LibraryTexts.ListMayBeOld);
         }
         else if (state.SyncedAt is { } syncedAt)
         {
-            var updated = "Updated " + LibraryText.Ago(_steam!.Time.GetUtcNow() - syncedAt);
-            SteamLine = state.SyncGap is { Length: > 0 } gap ? $"{updated}. {gap}" : updated;
+            var updated = LibraryTexts.Updated(LibraryText.Ago(_steam!.Time.GetUtcNow() - syncedAt));
+            SteamLine = state.SyncGap is { Length: > 0 } gap ? UiLanguage.Sentences(updated + UiLanguage.Pick(".", "。"), gap) : updated;
         }
         else
         {
-            SteamLine = "Your library has not been read from Steam yet.";
+            SteamLine = LibraryTexts.NeverRead;
         }
     }
 
@@ -407,17 +408,22 @@ public sealed partial class LibraryViewModel : PageViewModel
 
         if (downloads.FirstOrDefault(download => download.Status == InstallStatus.Downloading) is { } active)
         {
-            DownloadsLine = string.Create(CultureInfo.InvariantCulture, $"Downloading {active.Name}, {LibraryText.Percent(active.Progress)}%");
+            DownloadsLine = LibraryTexts.Downloading(active.Name, LibraryText.Percent(active.Progress));
             return;
         }
 
-        var (status, word) = downloads.Any(download => download.Status == InstallStatus.Queued)
-            ? (InstallStatus.Queued, "waiting")
+        var status = downloads.Any(download => download.Status == InstallStatus.Queued)
+            ? InstallStatus.Queued
             : downloads.Any(download => download.Status == InstallStatus.Paused)
-                ? (InstallStatus.Paused, "paused")
-                : (InstallStatus.Failed, "failed");
+                ? InstallStatus.Paused
+                : InstallStatus.Failed;
         var count = downloads.Count(download => download.Status == status);
-        DownloadsLine = string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? "download" : "downloads")} {word}");
+        DownloadsLine = status switch
+        {
+            InstallStatus.Queued => LibraryTexts.DownloadsWaiting(count),
+            InstallStatus.Paused => LibraryTexts.DownloadsPaused(count),
+            _ => LibraryTexts.DownloadsFailed(count),
+        };
     }
 
     // Brings the rows in line with the titles that pass the filter and the search. A row that stays
@@ -543,21 +549,21 @@ public sealed partial class LibraryViewModel : PageViewModel
         }
         else if (search.Length > 0 || _local.Count > 0 || _steam.Library.State.Titles.Count > 0)
         {
-            EmptyText = "No title matches. Change the search or the choice above.";
+            EmptyText = LibraryTexts.NoMatch;
         }
         else if (!CanSignIn)
         {
             // Signed in, or about to be. Until the list was read, the line above says what goes on.
             var state = _steam.Library.State;
             EmptyText = CanRefresh && state is { SyncedAt: not null, SyncProblem: null or "", SyncGap: null or "" }
-                ? "Your Steam library has no games that Paneport lists."
+                ? LibraryTexts.NoGamesListed
                 : string.Empty;
         }
         else
         {
             EmptyText = CanAddGames
-                ? "Your library is empty. Sign in to Steam to see your games, or add a game."
-                : "Your library is empty. Sign in to Steam to see your games.";
+                ? LibraryTexts.EmptySignInOrAdd
+                : LibraryTexts.EmptySignIn;
         }
     }
 
@@ -591,7 +597,7 @@ public sealed partial class LibraryViewModel : PageViewModel
     }
 
     private static string DisplayName(SteamTitle title) =>
-        string.IsNullOrWhiteSpace(title.Name) ? string.Create(CultureInfo.InvariantCulture, $"Steam app {title.AppId}") : title.Name;
+        string.IsNullOrWhiteSpace(title.Name) ? LibraryTexts.SteamApp(title.AppId) : title.Name;
 
     // The title that a row shows for a Steam title. An update that Steam knows of shows as pending
     // when the library still calls the title installed.

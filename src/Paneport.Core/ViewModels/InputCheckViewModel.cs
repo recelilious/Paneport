@@ -47,22 +47,16 @@ public sealed partial class InputCheckViewModel : PageViewModel
     }
 
     /// <inheritdoc />
-    public override string Header => "Input check";
+    public override string Header => InputCheckTexts.Header;
 
     /// <summary>Gets what the page is for.</summary>
-    public static string Introduction =>
-        "Press buttons and keys, and move the sticks and the mouse. This page shows what a game would get. "
-        + "Controller buttons and keys do nothing else here, so tap Back to leave.";
+    public static string Introduction => InputCheckTexts.Introduction;
 
     /// <summary>Gets what to do when no controller is connected.</summary>
-    public static string ConnectText =>
-        "No controller is connected. Pair one in the iPhone's Settings under Bluetooth, or attach one to the phone; "
-        + "it appears here by itself. If iOS lists it and this page does not, it lacks the full set of buttons and "
-        + "sticks that Paneport needs.";
+    public static string ConnectText => InputCheckTexts.ConnectController;
 
     /// <summary>Gets how a controller opens the in-game menu (<see cref="MenuChord"/>).</summary>
-    public static string MenuText =>
-        "In a game, hold View and Menu, the two small buttons in the middle, together for half a second to open Paneport's menu.";
+    public static string MenuText => InputCheckTexts.OpenMenu;
 
     /// <summary>Gets the connected controllers in the order of their player slots.</summary>
     public ObservableCollection<InputCheckPadViewModel> Pads { get; } = [];
@@ -137,16 +131,16 @@ public sealed partial class InputCheckViewModel : PageViewModel
         switch (_source.Access)
         {
             case InputCheckAccess.Game:
-                End("A game took the controllers, the keyboard and the mouse. Open this page again after the game.");
+                End(InputCheckTexts.TakenByGame);
                 break;
             case InputCheckAccess.Background:
                 _isPaused = true;
-                End("Paused while Paneport is in the background.");
+                End(InputCheckTexts.InBackground);
                 break;
             default:
                 _isStarting = true;
-                Status = "Looking for controllers, a keyboard and a mouse.";
-                _gate.Begin(() => Status = "iOS has not answered for 5 seconds. The page starts when it does.", Read);
+                Status = InputCheckTexts.Looking;
+                _gate.Begin(() => Status = InputCheckTexts.NoAnswer, Read);
                 break;
         }
     }
@@ -164,7 +158,7 @@ public sealed partial class InputCheckViewModel : PageViewModel
         catch (Exception exception)
         {
             Log.Write(LogLevel.Warning, nameof(InputCheckViewModel), $"Starting the input failed with {exception.GetType().Name}.");
-            End("Paneport cannot read controllers, keyboards and mice here.");
+            End(InputCheckTexts.CannotRead);
             return;
         }
 
@@ -277,30 +271,43 @@ public sealed partial class InputCheckViewModel : PageViewModel
     }
 
     private void ShowKeys() => KeyboardText = _source.HasKeyboard
-        ? $"Keys held: {InputNames.OfKeys(_state.Keys)}."
-        : "No keyboard is connected.";
+        ? InputCheckTexts.KeysHeld(Held(InputNames.OfKeys(_state.Keys)))
+        : InputCheckTexts.NoKeyboard;
 
     private void ShowMouse() => MouseText = _source.HasMouse
-        ? string.Create(
-            CultureInfo.InvariantCulture,
-            $"Buttons held: {InputNames.OfMouseButtons(_state.MouseButtons)}. "
-            + $"Moved in all: {Way(_state.MovedX, "right", "left")}, {Way(_state.MovedY, "down", "up")}. "
-            + $"Wheel in all: {Way(_state.WheelY / CountsPerNotch, "up", "down")}, {Way(_state.WheelX / CountsPerNotch, "right", "left")}.")
-        : "No mouse is connected.";
+        ? InputCheckTexts.MouseState(
+            Held(string.Join('+', _state.MouseButtons.Select(MouseButtonName))),
+            Way(_state.MovedX, InputCheckTexts.ToTheRight, InputCheckTexts.ToTheLeft),
+            Way(_state.MovedY, InputCheckTexts.Downwards, InputCheckTexts.Upwards),
+            Way(_state.WheelY / CountsPerNotch, InputCheckTexts.Upwards, InputCheckTexts.Downwards),
+            Way(_state.WheelX / CountsPerNotch, InputCheckTexts.ToTheRight, InputCheckTexts.ToTheLeft))
+        : InputCheckTexts.NoMouse;
 
     private void ShowTouches()
     {
         var touches = _state.Touches;
-        var places = touches.Select(touch => string.Create(
-            CultureInfo.InvariantCulture,
-            $"{Math.Round(touch.X * 100 / PositionMax)}% across and {Math.Round(touch.Y * 100 / PositionMax)}% down"));
+        var places = touches.Select(
+            touch => InputCheckTexts.FingerPlace(Math.Round(touch.X * 100 / PositionMax), Math.Round(touch.Y * 100 / PositionMax)));
         TouchText = touches.Count == 0
-            ? "Fingers: none."
-            : string.Create(CultureInfo.InvariantCulture, $"Fingers: {touches.Count}. {string.Join("; ", places)}.");
+            ? InputCheckTexts.NoFingers
+            : InputCheckTexts.Fingers(touches.Count, string.Join(UiLanguage.Pick("; ", "；"), places));
     }
 
-    private static string Way(double value, string positive, string negative) =>
-        string.Create(CultureInfo.InvariantCulture, $"{Math.Abs(value):0.#} {(value < 0 ? negative : positive)}");
+    private static string Way(double value, Func<string, string> positive, Func<string, string> negative) =>
+        (value < 0 ? negative : positive)(Math.Abs(value).ToString("0.#", CultureInfo.InvariantCulture));
+
+    // The names that InputNames gives are the same in every language, save the word for nothing.
+    private static string Held(string names) => names.Length == 0 || names == InputNames.None ? InputCheckTexts.NothingHeld : names;
+
+    private static string MouseButtonName(uint button) => (MouseButton)button switch
+    {
+        MouseButton.Left => InputCheckTexts.LeftButton,
+        MouseButton.Right => InputCheckTexts.RightButton,
+        MouseButton.Middle => InputCheckTexts.MiddleButton,
+        MouseButton.Extra1 => InputCheckTexts.ExtraButton(1),
+        MouseButton.Extra2 => InputCheckTexts.ExtraButton(2),
+        _ => InputCheckTexts.OtherButton(button),
+    };
 
     private sealed class PageSink(InputCheckViewModel page) : IInputSink
     {

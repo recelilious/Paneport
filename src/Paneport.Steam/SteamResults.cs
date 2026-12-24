@@ -28,9 +28,9 @@ internal static class SteamResults
     // cancelled logon are not refusals by Steam, so they get words of their own.
     public static string DescribeLogOnFailure(SteamResult result) => result switch
     {
-        SteamResult.NoConnection => "Paneport could not reach Steam to log on.",
-        SteamResult.Cancelled => "The logon was cancelled.",
-        _ => $"Steam refused the logon: {Describe(result)}.",
+        SteamResult.NoConnection => SignInTexts.LogOnUnreachable,
+        SteamResult.Cancelled => SignInTexts.LogOnCancelled,
+        _ => SignInTexts.LogOnRefused(Describe(result)),
     };
 
     // The result's name, or its number for one that SteamResult does not name. Neither holds a

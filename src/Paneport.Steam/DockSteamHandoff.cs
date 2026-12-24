@@ -52,7 +52,7 @@ namespace Paneport.Steam;
 public sealed class DockSteamHandoff : IDockSteamHandoff
 {
     /// <summary>The reason that the Downloads page shows while the lease is active.</summary>
-    public const string HoldReason = "A game is using Steam.";
+    public static string HoldReason => Paneport.Core.Texts.DownloadTexts.SteamInUse;
 
     /// <summary>The longest account name that a payload carries, in bytes of UTF-8.</summary>
     /// <remarks>

@@ -16,6 +16,7 @@ using Paneport.Core.Settings;
 using Paneport.Core.Tests.Input;
 using Paneport.Core.Tests.Library;
 using Paneport.Tests.Fakes;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.Core.Tests.Sessions;
@@ -588,6 +589,19 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Contains("failed to initialize, aborting", text, StringComparison.Ordinal);
         Assert.DoesNotContain("after the session", text, StringComparison.Ordinal);
         Assert.Equal(_controller.Message, (await ReadReportAsync()).EndReason);
+    }
+
+    [Fact]
+    public async Task TheRecordSaysInEnglishHowASessionEndedWhilePageIsChinese()
+    {
+        using var chinese = EnglishTexts.Chinese();
+        await RunAsync();
+        End(1);
+
+        var reason = (await ReadReportAsync()).EndReason!;
+        Assert.Contains(_controller.Message, character => character is >= '\u4e00' and <= '\u9fff');
+        Assert.StartsWith("The game ", reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(reason, character => character is >= '\u3000');
     }
 
     // The app can die right after such a line, as in the third attempt of the L5 record, so the line

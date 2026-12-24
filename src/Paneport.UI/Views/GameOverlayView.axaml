@@ -15,6 +15,7 @@ of the gamepad (docs/design/input.md section 8). The code behind moves both clea
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:t="using:Paneport.Core.Texts"
              xmlns:input="using:Paneport.UI.Input"
              x:Class="Paneport.UI.Views.GameOverlayView"
              x:DataType="vm:GameOverlayViewModel">
@@ -71,7 +72,7 @@ of the gamepad (docs/design/input.md section 8). The code behind moves both clea
             BorderBrush="#E0FFFFFF"
             BorderThickness="1.5"
             Foreground="White"
-            Content="Menu"
+            Content="{x:Static t:OverlayTexts.Menu}"
             Command="{Binding OpenMenuCommand}"
             IsVisible="{Binding IsRunning}" />
 
@@ -84,7 +85,7 @@ of the gamepad (docs/design/input.md section 8). The code behind moves both clea
               Background="{DynamicResource SystemRegionBrush}">
         <ScrollViewer>
           <StackPanel MinWidth="280" Spacing="8">
-            <Button x:Name="Resume" Classes="title" Content="Resume" Command="{Binding ResumeCommand}" />
+            <Button x:Name="Resume" Classes="title" Content="{x:Static t:OverlayTexts.Resume}" Command="{Binding ResumeCommand}" />
             <!-- Second, so that it stays above the phone's keyboard, which covers the lower half. -->
             <Button x:Name="KeyboardToggle"
                     Classes="title"
@@ -98,7 +99,7 @@ of the gamepad (docs/design/input.md section 8). The code behind moves both clea
                     Command="{Binding ToggleGamepadCommand}"
                     IsEnabled="{Binding HasGamepad}" />
             <Button x:Name="Measurement" Classes="title" Content="{Binding MeasurementButtonText}" Command="{Binding ToggleMeasurementCommand}" />
-            <Button x:Name="Quit" Classes="title" Content="Quit game" Command="{Binding QuitCommand}" />
+            <Button x:Name="Quit" Classes="title" Content="{x:Static t:OverlayTexts.Quit}" Command="{Binding QuitCommand}" />
           </StackPanel>
         </ScrollViewer>
       </Border>

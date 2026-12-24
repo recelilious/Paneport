@@ -44,7 +44,7 @@ public sealed partial class ImportViewModel : PageViewModel
     }
 
     /// <inheritdoc/>
-    public override string Header => "Add a game";
+    public override string Header => AddTexts.Header;
 
     /// <summary>Gets the folders that wait in the Import folder.</summary>
     public ObservableCollection<ImportFolderViewModel> Folders { get; } = [];
@@ -158,7 +158,7 @@ public sealed partial class ImportViewModel : PageViewModel
 
         IsBusy = true;
         Progress = 0;
-        Message = candidate.Moves ? "Moving the game's files." : "Copying the game's files. Keep Paneport open until it is done.";
+        Message = candidate.Moves ? AddTexts.Moving : AddTexts.Copying;
         try
         {
             // The progress arrives on the thread that made it, the UI thread.
@@ -166,14 +166,14 @@ public sealed partial class ImportViewModel : PageViewModel
                 Progress = step.TotalBytes > 0 ? (double)step.CopiedBytes / step.TotalBytes : 1);
             Imported = await _games.Importer.ImportAsync(candidate, program, Name, progress, cancellationToken);
             Progress = 1;
-            Message = $"{Name.Trim()} is in the library.";
+            Message = AddTexts.Added(Name.Trim());
             Release();
             ListFolders();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             Progress = 0;
-            Message = "The import was cancelled. Nothing was added.";
+            Message = AddTexts.Cancelled;
         }
         catch (ImportException exception)
         {
@@ -182,7 +182,7 @@ public sealed partial class ImportViewModel : PageViewModel
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Log.Write(LogLevel.Warning, nameof(ImportViewModel), $"The import failed with {exception.GetType().Name}.");
-            Message = $"The import failed ({exception.GetType().Name}).";
+            Message = AddTexts.ImportFailed(exception.GetType().Name);
         }
         finally
         {
@@ -208,7 +208,7 @@ public sealed partial class ImportViewModel : PageViewModel
         IsBusy = true;
         Imported = null;
         Progress = 0;
-        Message = "Reading the folder.";
+        Message = AddTexts.ReadingFolder;
         try
         {
             var candidate = await _games.Importer.InspectAsync(folder, cancellationToken);
@@ -224,7 +224,7 @@ public sealed partial class ImportViewModel : PageViewModel
             CandidateText = Describe(candidate);
             HasCandidate = true;
             Message = candidate.LacksSpace
-                ? "There is not enough free space for this game."
+                ? AddTexts.NotEnoughSpaceForGame
                 : string.Empty;
         }
         catch (ImportException exception)
@@ -236,7 +236,7 @@ public sealed partial class ImportViewModel : PageViewModel
         {
             Release();
             Log.Write(LogLevel.Warning, nameof(ImportViewModel), $"Reading a folder failed with {exception.GetType().Name}.");
-            Message = $"The folder could not be read ({exception.GetType().Name}).";
+            Message = AddTexts.FolderUnreadable(exception.GetType().Name);
         }
         finally
         {
@@ -270,16 +270,16 @@ public sealed partial class ImportViewModel : PageViewModel
 
     private static string Describe(ImportCandidate candidate)
     {
-        var text = string.Create(CultureInfo.InvariantCulture, $"Size: {Megabytes(candidate.TotalBytes)} MB.");
+        var text = AddTexts.SizeIs(Megabytes(candidate.TotalBytes));
         if (candidate.FreeBytes is { } free)
         {
-            text += string.Create(CultureInfo.InvariantCulture, $" Free space: {Megabytes(free)} MB.");
+            text = UiLanguage.Sentences(text, AddTexts.FreeSpaceIs(Megabytes(free)));
         }
 
-        text += candidate.Moves ? " The files are moved into the library." : " The files are copied into the library.";
+        text = UiLanguage.Sentences(text, candidate.Moves ? AddTexts.FilesAreMoved : AddTexts.FilesAreCopied);
         if (candidate.Match is not null)
         {
-            text += " A reviewed record matches one of these programs.";
+            text = UiLanguage.Sentences(text, AddTexts.RecordMatches);
         }
 
         return text;

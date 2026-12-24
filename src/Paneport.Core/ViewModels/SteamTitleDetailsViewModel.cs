@@ -29,46 +29,46 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <summary>
     /// What stands where a local title has its Play button when the page has no compatibility database.
     /// </summary>
-    public const string CannotStartYet = "This version installs Steam games. It cannot start them yet.";
+    public static string CannotStartYet => TitleTexts.CannotStartYet;
 
     /// <summary>What an update that is pending says, because the title does not start before it.</summary>
-    public const string UpdateNeeded = "An update is needed before this game can start.";
+    public static string UpdateNeeded => TitleTexts.UpdateNeeded;
 
     /// <summary>What the page says of a title that the launch decision lets start (steam-classification.md section 11).</summary>
-    public const string StartsDirectly = "Starts directly.";
+    public static string StartsDirectly => TitleTexts.StartsDirectly;
 
     /// <summary>
     /// What the page says of a title that needs the Dock path where that path is missing: the head has
     /// none, or this version pins no build of Valve's client (docs/design/dock-host.md section 4.1).
     /// </summary>
-    public const string NeedsDock = DockTexts.NoSupportedBuild;
+    public static string NeedsDock => DockTexts.NoSupportedBuild;
 
     /// <summary>What the page says of a title whose files are not classified.</summary>
-    public const string NotClassifiedYet = "Not classified yet.";
+    public static string NotClassifiedYet => TitleTexts.NotClassifiedYet;
 
     /// <summary>What the page adds where the head classifies no Steam titles, such as the desktop's.</summary>
-    public const string DoesNotClassify = "This version of Paneport does not classify Steam games, so it does not start them.";
+    public static string DoesNotClassify => TitleTexts.DoesNotClassify;
 
     /// <summary>What the page adds where the head meant to classify Steam titles but could not start its classifier.</summary>
-    public const string ClassifierFailed = "Paneport could not start its check of Steam games, so it does not start them. Close Paneport and open it again.";
+    public static string ClassifierFailed => TitleTexts.ClassifierFailed;
 
     /// <summary>What the page adds where the head classifies Steam titles but starts no games.</summary>
-    public const string StartsNoGames = "This version of Paneport does not start games.";
+    public static string StartsNoGames => TitleTexts.StartsNoGames;
 
     /// <summary>What the page says while it scans the title's files again.</summary>
-    public const string Checking = "Checking the game's files.";
+    public static string Checking => TitleTexts.Checking;
 
     /// <summary>What the page says when the title's entries on this device could not be read.</summary>
-    public const string ClassificationUnreadable = "The game's classification on this device could not be read.";
+    public static string ClassificationUnreadable => TitleTexts.ClassificationUnreadable;
 
     /// <summary>What the page says when Check again found no installed files.</summary>
-    public const string FilesNotFound = "The game's files were not found.";
+    public static string FilesNotFound => TitleTexts.FilesNotFound;
 
     /// <summary>The headline of a launch that was refused or failed; the flow's own lines go beneath it.</summary>
-    public const string NotStarted = "The game did not start.";
+    public static string NotStarted => TitleTexts.NotStarted;
 
     /// <summary>What a Direct title says after a game ran in this run (decision D9).</summary>
-    public const string SessionUsedText = "A game already ran since Paneport was opened. Close it and open it again to play.";
+    public static string SessionUsedText => TitleTexts.SessionUsed;
 
     private readonly uint _appId;
     private readonly string _name;
@@ -138,7 +138,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
                 _scanningFollower.Handler(this, EventArgs.Empty);
             }
         };
-        SourceText = string.Create(CultureInfo.InvariantCulture, $"Steam app {appId}");
+        SourceText = TitleTexts.SteamApp(appId);
         Refresh();
     }
 
@@ -251,7 +251,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
     /// <summary>Gets the way the title starts: from the launch decision, or as the compatibility database gives it before there is one.</summary>
     [ObservableProperty]
-    public partial string LaunchPathText { get; private set; } = "Not classified yet";
+    public partial string LaunchPathText { get; private set; } = TitleTexts.Unclassified;
 
     /// <summary>Gets whether the compatibility database gave a rating to show.</summary>
     [ObservableProperty]
@@ -342,7 +342,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     public partial bool ConfirmsCancel { get; private set; }
 
     /// <summary>Gets what the removal's question says, which also tells what stays.</summary>
-    public string RemovalQuestion { get; } = LibraryText.RemovalQuestion;
+    public string RemovalQuestion { get; } = TitleTexts.RemovalQuestion;
 
     /// <summary>Gets what the cancel question says, with the size that was written.</summary>
     [ObservableProperty]
@@ -672,7 +672,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             switch (decision.Verdict)
             {
                 case SteamLaunchVerdict.Direct:
-                    LaunchPathText = "Direct";
+                    LaunchPathText = TitleTexts.Direct;
                     showsPlay = starts;
                     if (!starts)
                     {
@@ -681,7 +681,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
                     break;
                 case SteamLaunchVerdict.Dock:
-                    LaunchPathText = "Dock";
+                    LaunchPathText = TitleTexts.Dock;
                     if (_steam.Games?.Controller.Dock is { } dock)
                     {
                         if (!ReferenceEquals(_dockReadFor, _compat))
@@ -700,7 +700,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
                     lines.AddRange(TextsOf(decision, SteamLaunchReason.NeedsDockPath));
                     break;
                 case SteamLaunchVerdict.NotClassified:
-                    LaunchPathText = "Not classified yet";
+                    LaunchPathText = TitleTexts.Unclassified;
                     showsCheckAgain = classifies;
                     lines.AddRange(TextsOf(decision, SteamLaunchReason.NotClassified));
                     if (!classifies)
@@ -746,13 +746,13 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         ShowsDockDownload = offers;
         IsDownloadingDock = offers && download!.IsRunning;
         CanDownloadDock = offers && !download!.IsRunning && _steam.Games!.Controller is { IsBusy: false, Unavailable: null };
-        DockDownloadText = offers ? $"Download ({LibraryText.Size(readiness!.MissingBytes)})" : string.Empty;
+        DockDownloadText = offers ? TitleTexts.DownloadSize(LibraryText.Size(readiness!.MissingBytes)) : string.Empty;
         DockNote = offers ? download!.Note : string.Empty;
         DockProgressValue = IsDownloadingDock && download!.TotalBytes > 0
             ? Math.Clamp((double)download.ReceivedBytes / download.TotalBytes, 0, 1)
             : 0;
         DockProgressText = IsDownloadingDock
-            ? $"{LibraryText.Size(download!.ReceivedBytes)} of {LibraryText.Size(download.TotalBytes)}"
+            ? TitleTexts.DockProgress(LibraryText.Size(download!.ReceivedBytes), LibraryText.Size(download.TotalBytes))
             : string.Empty;
         if (IsDownloadingDock)
         {
@@ -918,8 +918,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"Removing a title failed with {exception.GetType().Name}.");
             var untouched = _steam.Library.State.Titles.Any(title => title.AppId == _appId && title.IsInstalled);
             AnswerText = untouched
-                ? "The game could not be removed. Try again."
-                : "The game was removed, but some of its files could not be deleted. Paneport tries again at its next start.";
+                ? TitleTexts.RemovalFailed
+                : TitleTexts.RemovedPartly;
             _answerFromCheck = false;
         }
         catch (Exception exception)
@@ -957,7 +957,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         _title = state.Titles.FirstOrDefault(title => title.AppId == _appId);
         _download = state.Downloads.FirstOrDefault(download => download.AppId == _appId);
         IsKnown = _title is not null || _download is not null;
-        MissingText = IsKnown ? string.Empty : "This title is not in your library any more.";
+        MissingText = IsKnown ? string.Empty : TitleTexts.NotInLibrary;
 
         var status = _download?.Status ?? _title?.Install.Status ?? InstallStatus.NotInstalled;
         var installed = _title is { IsInstalled: true } || status is InstallStatus.Installed or InstallStatus.UpdatePending;
@@ -965,7 +965,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         var updatePending = _title is { IsUpdatePending: true } || status == InstallStatus.UpdatePending;
 
         StateText = StateWords(status, _download, _title);
-        SizeText = (_download?.TotalBytes ?? _title?.Size) is { } size ? LibraryText.Size(size) : "Not known";
+        SizeText = (_download?.TotalBytes ?? _title?.Size) is { } size ? LibraryText.Size(size) : TitleTexts.NotKnown;
         ShowProgress();
         UpdateText = installed && updatePending ? UpdateNeeded : string.Empty;
         ProblemText = _title is { InstallProblem: { Length: > 0 } problem } && !installed && _download is null ? problem : string.Empty;
@@ -1008,7 +1008,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         ProgressValue = download.Progress;
         if (download.IsFinishing)
         {
-            ProgressText = "Checking the files";
+            ProgressText = TitleTexts.CheckingFiles;
         }
         else
         {
@@ -1022,14 +1022,14 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         var percent = LibraryText.Percent(download?.Progress ?? title?.Install.DownloadProgress ?? 0);
         return status switch
         {
-            InstallStatus.NotInstalled => "Not installed",
-            InstallStatus.Queued => updating ? "Update queued" : "Queued",
-            InstallStatus.Downloading => string.Create(CultureInfo.InvariantCulture, $"{(updating ? "Updating" : "Downloading")}, {percent}%"),
-            InstallStatus.Paused => string.Create(CultureInfo.InvariantCulture, $"Paused, {percent}%"),
-            InstallStatus.Failed => updating ? "Update failed" : "Download failed",
-            InstallStatus.Installed => "Installed",
-            InstallStatus.UpdatePending => "Update pending",
-            _ => "Not installed",
+            InstallStatus.NotInstalled => TitleTexts.NotInstalled,
+            InstallStatus.Queued => updating ? TitleTexts.UpdateQueued : TitleTexts.Queued,
+            InstallStatus.Downloading => updating ? TitleTexts.Updating(percent) : TitleTexts.Downloading(percent),
+            InstallStatus.Paused => TitleTexts.Paused(percent),
+            InstallStatus.Failed => updating ? TitleTexts.UpdateFailed : TitleTexts.DownloadFailed,
+            InstallStatus.Installed => TitleTexts.Installed,
+            InstallStatus.UpdatePending => TitleTexts.UpdatePending,
+            _ => TitleTexts.NotInstalled,
         };
     }
 
@@ -1039,22 +1039,22 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         HasRating = true;
         RatingText = settings.Rating switch
         {
-            CompatRating.Perfect => "Perfect",
-            CompatRating.Playable => "Playable",
-            CompatRating.Runs => "Runs",
-            CompatRating.Boots => "Boots",
-            CompatRating.Broken => "Broken",
-            _ => "Untested",
+            CompatRating.Perfect => TitleTexts.Perfect,
+            CompatRating.Playable => TitleTexts.Playable,
+            CompatRating.Runs => TitleTexts.Runs,
+            CompatRating.Boots => TitleTexts.Boots,
+            CompatRating.Broken => TitleTexts.Broken,
+            _ => TitleTexts.Untested,
         };
         LaunchPathText = settings.Launch switch
         {
-            LaunchDecision.Direct => "Direct",
-            LaunchDecision.Dock => "Dock",
-            LaunchDecision.Refused => "Cannot start",
-            _ => "Not classified yet",
+            LaunchDecision.Direct => TitleTexts.Direct,
+            LaunchDecision.Dock => TitleTexts.Dock,
+            LaunchDecision.Refused => TitleTexts.CannotStart,
+            _ => TitleTexts.Unclassified,
         };
         RatingNote = settings.ReviewedClassification == ReviewedClassificationUse.OtherProgram
-            ? "The rating and the reviewed settings of this title belong to another program than the one this device runs."
+            ? TitleTexts.RecordOfOtherProgram
             : settings.Reports.LastOrDefault(report => !string.IsNullOrWhiteSpace(report.Notes))?.Notes ?? string.Empty;
     }
 }

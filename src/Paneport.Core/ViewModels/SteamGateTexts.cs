@@ -49,7 +49,7 @@ internal static class SteamGateTexts
         SignInStage.ShowingQrCode => "Scan the code with the Steam mobile app on another device.",
         SignInStage.LoggingOn => "Logging on.",
         SignInStage.LoggedOn => "Logged on.",
-        SignInStage.Failed => $"The sign-in failed. {progress.Problem}".TrimEnd(),
+        SignInStage.Failed => $"The sign-in failed. {progress.EnglishProblem}".TrimEnd(),
         SignInStage.Cancelled => "The sign-in was cancelled.",
         _ => progress.Stage.ToString(),
     };

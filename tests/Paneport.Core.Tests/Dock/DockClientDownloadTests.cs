@@ -4,6 +4,7 @@
 using Paneport.Core.Dock;
 using Paneport.Core.Tests.Compat;
 using Paneport.Tests.Fakes;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.Core.Tests.Dock;
@@ -58,9 +59,10 @@ public sealed class DockClientDownloadTests : IDisposable
 
     [Theory]
     [InlineData("")]
-    [InlineData(DockTexts.DownloadStoppedForGame)]
+    [InlineData(nameof(DockTexts.DownloadStoppedForGame))]
     public async Task ACancelStopsItAndLeavesNoFile(string note)
     {
+        note = note.Length == 0 ? note : EnglishTexts.Text(typeof(DockTexts), note);
         Hold();
         var running = Download.StartAsync();
 

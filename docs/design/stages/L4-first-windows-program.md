@@ -574,6 +574,10 @@ Out: single-process mode, the native host and the bridge (M4.3); iOS builds (M4.
   - **Done.** The branch, rebased onto `ea8ee29` without conflicts: its tree differs from `ccf0625` only by #29's changes under `docs/contracts/`. With `actions/cache` in the register on `main`, the license check of the `checks` job passes too. M4.2 and S4.2.1 to S4.2.6 are set to Done, since only the merge is left of the Done-when list (plan section 3.3).
   - **Verification.** CI on the rebased head, which the pull request lists.
   - **Left.** recelilious merges #22. Then each fork's `paneport/integration` is fast-forwarded to the recorded commit, Wine's `51a6336` and FEX's `aa8f7a6`, by recelilious or by Claude when recelilious asks, and the forks' `paneport/M4.2` branches are deleted (forks.md section 4.2). The items that wait on recelilious stay as fix round 2 lists them.
+- **2026-12-24 (UTC), the Mac jobs side by side.** Branch `ci/parallel-mac-jobs`, with C-0011 1.12, which recelilious accepted. Claude Sonnet 5.6 wrote the workflow change.
+  - **Done.** A new job, `builds`, makes what `runtime` and `ios` share: the forks' builds, LLVM 15, the template prefix, the test programs and the Dock host. It saves the builds to the cache as before and uploads the programs as an artifact of the run. `runtime` and `ios` both wait for it and run beside each other. `runtime` builds no fork, builds the programs again and fails when a file differs from the list of `builds`, and `ios` takes the files from the artifact and checks them against the same job's lists. The time limits are 150 minutes for `builds`, 120 for `runtime` and 130 for `ios`.
+  - **Verification.** On the workstation, all 138 programs and libraries, built twice in two folders, gave the same bytes, and the steps of the workflow that list and compare hashes passed on them and failed on a changed file. CI on the pull request.
+  - **Left.** The first runs on GitHub show the times of the three jobs, and whether a lookup in the cache keeps an entry from being evicted as a restore does.
 
 ## M4.3 Single-process Wine on macOS
 

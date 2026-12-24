@@ -8,7 +8,8 @@ namespace Paneport.DeviceTest;
 
 // The test programs of tests/win32 that the flavor bundles as test-programs/ with their list of
 // SHA-256 hashes (C-0009 section 4). The ios job checks that the list is the one of the files that
-// the runtime job ran, and this check, made once for each launch, that the installed files still
+// the builds job built, and the runtime job fails when the files that it runs differ from those
+// (C-0011 section 4). This check, made once for each launch, is that the installed files still
 // match the list. A program that does not match makes the whole list unusable.
 internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string? Problem)
 {
@@ -32,6 +33,11 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("compile.exe", ["--copies", "2", "--threads", "80"], "The same with 80 threads that start on the way and then wait, and how many addresses a thread takes.", false),
         ("aligned.exe", [], "Memory at aligned addresses beside small gaps, which must never lie over other memory.", false),
         ("block_cache.exe", [], "Code that changes under the same name: a copy of the program with a patched file, and code written over older code.", false),
+        ("thread_waits.exe", [], "Threads that wait in ten ways while the program stops them and reads their registers, as Unity does.", false),
+        ("sections.exe", [], "Sections of 4 KiB, as the programs of players have them: data beside constants, shared data off a host page, code beside data.", false),
+        ("sections_large.exe", [], "The same with 24 MiB of code.", false),
+        ("game_imports.exe", [], "The 20 modules that a game made with GameMaker imports, loaded before the program starts.", false),
+        ("video_open.exe", [], "A short video opened in the three ways that games use. Each has to end with an error soon, since nothing here can decode a video yet.", false),
         ("computer_name.exe", ["PANEPORT"], "The computer's name from Windows' calls and from the environment.", false),
         ("seh.exe", [], "Structured exception handling, with vectored handlers.", false),
         ("shared_data.exe", [], "The shared user data at its fixed address, 0x7ffe0000.", false),
@@ -44,6 +50,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("d3d11_triangle.exe", [], "A Direct3D 11 triangle in a window over the game screen for 10 seconds, with the frame rate at the end.", true),
         ("d3d11_triangle.exe", ["--seconds", "60"], "The same triangle for 60 seconds, with a heartbeat every 10 seconds, for a short check of the display.", true),
         ("d3d11_triangle.exe", ["--seconds", "720"], "The same triangle for 12 minutes, the run of the phase 1 gate: the status line shows the time since the detach, the frames and the memory scans.", true),
+        ("small_window.exe", ["--demo"], "A game window that is smaller than the game screen, for 80 seconds: a wide one, the same with a box inside it and with one that stands out of it, a tall one and one over the whole screen, ten seconds each. It must show whole, centered and with its yellow border, and a white square follows the finger.", true),
         ("tone.exe", [], "The audio endpoints, then a 440 Hz tone of 2 seconds through WASAPI.", false),
         ("tone.exe", ["--xaudio2"], "The same tone through XAudio2.", false),
         ("tone.exe", ["--seconds", "30"], "A tone of 30 seconds, for a check of an interruption.", false),
@@ -57,6 +64,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("controls.exe", [], "Two dialogs with the controls that every Windows has. They end before they show anything.", true),
         ("tls.exe", [], "HTTPS with itself: a TLS server and clients through Schannel and winhttp over the loopback interface, and a certificate that nobody trusts, which must be refused.", false),
         ("d3d11_calls.exe", [], "Direct3D 11 calls that few games make: copies between compressed and plain textures, a command list in another one, and calls that must be refused without ending the program. It draws nothing.", false),
+        ("dxgi_calls.exe", [], "How a game finds its graphics card, its display and the object that makes its swap chain. It draws nothing.", false),
         ("d3d11_calls.exe", ["d3d12-first"], "A program that asks for Direct3D 12 first: the answer must be no, and Direct3D 11 must work after it.", false),
         ("modules.exe", ["unity"], "Loads each module that a Unity player imports or loads later, with a line for each.", false),
         ("modules.exe", ["unreal"], "The same for the modules that a large C++ engine asks for.", false),
@@ -77,6 +85,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("x86_window.exe", [], "The borderless window of window.exe, made by a 32-bit program.", true),
         ("x86_controls.exe", [], "The dialogs of controls.exe in a 32-bit program.", true),
         ("x86_d3d11_triangle.exe", [], "The Direct3D 11 triangle of d3d11_triangle.exe for 10 seconds, drawn by a 32-bit program.", true),
+        ("x86_smoke.exe", [], "The smoke program as a 32-bit program, for 60 seconds: a turning triangle, a steady tone and the controller.", true),
     ];
 
     public GuestProgram? Sample => Programs.FirstOrDefault(program => program.File == SampleFile);

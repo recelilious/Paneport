@@ -17,6 +17,7 @@
 // Apple silicon, so that no host page holds two protections. The faults happen at an offset in the
 // block, so that an exception that names the page instead of the address shows.
 #define PP_VECTORED_BLOCK 16384U
+#define PP_VECTORED_PAGE 4096U
 #define PP_VECTORED_OFFSET 0x48CU
 
 // What the faulting instructions read and write: a value that the handler never sees, and one that
@@ -652,6 +653,39 @@ static bool check_guard_page(struct pp_test_run *run, const char *area) {
     return finish(run, area, failures, "a guard page, which raised one exception and no second");
 }
 
+// Reads and writes the data on both sides of one guard page of 4 KiB. All of it lies on one page of
+// a host whose pages have 16 KiB, where the guard cannot be kept but must raise nothing.
+static void use_data_beside_guard(struct pp_test_run *run, unsigned char *block) {
+    const uint32_t stored = PP_VECTORED_STORED;
+    unsigned char *before = block + PP_VECTORED_OFFSET;
+    unsigned char *after = block + PP_VECTORED_BLOCK - sizeof stored;
+    memcpy(before, &stored, sizeof stored);
+    DWORD old = 0U;
+    if (!pp_test_check(run,
+                       VirtualProtect(block + PP_VECTORED_PAGE, PP_VECTORED_PAGE,
+                                      PAGE_READWRITE | PAGE_GUARD, &old) != FALSE,
+                       "VirtualProtect makes one page of the block a guard page")) {
+        return;
+    }
+    expect(EXCEPTION_GUARD_PAGE, ANSWER_CONTINUE);
+    const uint32_t first = read_at((ULONG_PTR)before);
+    write_at((ULONG_PTR)after, stored);
+    const uint32_t second = read_at((ULONG_PTR)after);
+    pp_test_check(run, first == stored, "the data before the guard page can be read");
+    pp_test_check(run, second == stored, "the data after the guard page can be written");
+    pp_test_check(run, g_watch.seen == 0U, "the data beside a guard page raises no exception");
+}
+
+static bool check_beside_guard(struct pp_test_run *run, const char *area) {
+    const unsigned failures = run->failures;
+    unsigned char *block = take_block(run, MEM_RESERVE | MEM_COMMIT);
+    if (block != NULL) {
+        use_data_beside_guard(run, block);
+        free_block(run, block);
+    }
+    return finish(run, area, failures, "data beside a guard page, which raised no exception");
+}
+
 static bool check_divide(struct pp_test_run *run, const char *area) {
     const unsigned failures = run->failures;
     expect(EXCEPTION_INT_DIVIDE_BY_ZERO, ANSWER_SKIP);
@@ -910,6 +944,7 @@ bool pp_vectored_check(struct pp_test_run *run, const char *area) {
         check_read_only_write(run, area);
         check_reserved_write(run, area);
         check_guard_page(run, area);
+        check_beside_guard(run, area);
         check_divide(run, area);
         check_illegal_instruction(run, area);
         check_breakpoint(run, area);

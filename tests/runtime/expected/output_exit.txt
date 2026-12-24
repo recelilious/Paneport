@@ -1,0 +1,2 @@
+= proc_stragglers: the program ends with a thread in a long call
+= result: pass

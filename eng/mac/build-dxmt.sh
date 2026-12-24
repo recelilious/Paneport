@@ -13,8 +13,9 @@
 #          $PANEPORT_BUILD_DIR/wine/install and LLVM 15 for macOS (eng/mac/build-llvm.sh). They go
 #          to $PANEPORT_BUILD_DIR/dxmt/install/aarch64-windows, i386-windows and aarch64-unix.
 #   ios    only the Unix side winemetal.so, for iOS devices. Needs the Unix side of Wine for iOS
-#          in $PANEPORT_BUILD_DIR/wine-ios/unix (eng/mac/build-wine-ios.sh) and LLVM 15 for iOS.
-#          It goes to $PANEPORT_BUILD_DIR/dxmt-ios/unix.
+#          in $PANEPORT_BUILD_DIR/wine-ios/unix (eng/mac/build-wine-ios.sh), the headers of Wine's
+#          install in $PANEPORT_BUILD_DIR/wine/install, since the build for iOS installs none, and
+#          LLVM 15 for iOS. It goes to $PANEPORT_BUILD_DIR/dxmt-ios/unix.
 #
 # $PANEPORT_BUILD_DIR is build/ in the repository by default. Each run starts from an empty build
 # tree. The fork tools come from eng/mac/bootstrap.sh --forks: Meson, Ninja and Python on the
@@ -67,6 +68,7 @@ case $build_dir in
     *) fail "PANEPORT_BUILD_DIR must be an absolute path, not $build_dir." ;;
 esac
 llvm="$build_dir/llvm/install/$platform"
+wine="$build_dir/wine/install"
 [ -f "$llvm/lib/libLLVMCore.a" ] || fail "LLVM 15 is not built for $platform. Run: eng/mac/build-llvm.sh --platform $platform"
 xcrun metal --version > /dev/null 2>&1 \
     || fail "Xcode has no Metal toolchain. Install it with: xcodebuild -downloadComponent MetalToolchain"
@@ -92,6 +94,9 @@ say "meson $(meson --version); ninja $(ninja --version); $(xcrun metal --version
 pe_check="$repo/eng/mac/check-pe-modules.sh"
 # eng/mac/cache-keys.sh looks for this line as it is, without an indent.
 pe_check_sha256=22cb98cb633109352e152e002c94fd3aa3530550431ed0e8497cfc69e9da1598
+thunk_check="$repo/eng/mac/check-entry-thunks.sh"
+# The same line for the check that only DXMT needs, the one C++ module that x86-64 programs call.
+thunk_check_sha256=579d534419d94b34ab9d9233f7df65ad1d1b10fac6b62c6d5d6fbf288b8111cc
 
 if [ "$platform" = macos ]; then
     [ -n "${LLVM_MINGW:-}" ] || fail "LLVM_MINGW is not set. Run eng/mac/bootstrap.sh --forks and the \
@@ -99,13 +104,15 @@ export lines it prints."
     for target in arm64ec i686; do
         [ -x "$LLVM_MINGW/bin/$target-w64-mingw32-clang" ] || fail "LLVM_MINGW does not name an llvm-mingw folder."
     done
-    wine="$build_dir/wine/install"
     [ -x "$wine/bin/winebuild" ] || fail "Wine is not built. Run: eng/mac/build-wine.sh"
     # As in eng/mac/build-fex.sh: the script's hash makes the cache key follow the checks below.
     [ "$(shasum -a 256 "$pe_check" | cut -d ' ' -f 1)" = "$pe_check_sha256" ] \
         || fail "eng/mac/check-pe-modules.sh has changed: write its new SHA-256 into pe_check_sha256 \
 in this script, in eng/mac/build-fex.sh and in eng/mac/build-wine.sh, so that the caches of the \
 fork builds follow it."
+    [ "$(shasum -a 256 "$thunk_check" | cut -d ' ' -f 1)" = "$thunk_check_sha256" ] \
+        || fail "eng/mac/check-entry-thunks.sh has changed: write its new SHA-256 into \
+thunk_check_sha256 in this script, so that the cache of DXMT's build follows it."
     work="$build_dir/dxmt/build"
     work_i386="$build_dir/dxmt/build-i386"
     out="$build_dir/dxmt/install"
@@ -116,9 +123,11 @@ fork builds follow it."
 else
     wine_unix="$build_dir/wine-ios/unix"
     [ -f "$wine_unix/ntdll.so" ] || fail "the Unix side of Wine for iOS is not built. Run: eng/mac/build-wine-ios.sh"
+    [ -d "$wine/include/wine" ] || fail "Wine's headers are not installed. Run: eng/mac/build-wine.sh"
     work="$build_dir/dxmt-ios/build"
     out="$build_dir/dxmt-ios/unix"
-    set -- --cross-file "$source/build-ios.txt" "-Dwine_ios_unix_path=$wine_unix"
+    set -- --cross-file "$source/build-ios.txt" "-Dwine_ios_unix_path=$wine_unix" \
+        "-Dwine_install_path=$wine"
 fi
 
 # This checkout's folders are mapped out of what the compilers write (C-0009 section 6): the scan of
@@ -146,8 +155,11 @@ if [ "$platform" = macos ]; then
         "-Dcpp_args=[$(cross_args cpp_args "$source/build-arm64ec.txt"), $map, $tools]" \
         "-Dbuild.c_args=[$map]" "-Dbuild.cpp_args=[$map]"
 else
-    set -- "$@" "-Dc_args=[$(cross_args c_args "$source/build-ios.txt"), $map]" \
-        "-Dcpp_args=[$(cross_args cpp_args "$source/build-ios.txt"), $map]"
+    # At -O3 the compiler joins the static variables of a file into one, _MergedGlobals, and their
+    # names are gone. eng/mac/check-unix-state.sh needs them.
+    names="'-mno-global-merge'"
+    set -- "$@" "-Dc_args=[$(cross_args c_args "$source/build-ios.txt"), $map, $names]" \
+        "-Dcpp_args=[$(cross_args cpp_args "$source/build-ios.txt"), $map, $names]"
 fi
 
 # Sets up and builds the copy of the fork in the folder $1, with the rest as Meson's arguments. The
@@ -353,4 +365,16 @@ check_modules i386-windows "$work_i386" IMAGE_FILE_MACHINE_I386 4096 i386- "$rev
 "$pe_check" --allow 'd3d11.dll:unw_getcontext' --allow 'dxgi.dll:unw_getcontext' \
     --allow 'd3d10core.dll:unw_getcontext' "$out/aarch64-windows" \
     || fail "DXMT's PE modules failed the checks of eng/mac/check-pe-modules.sh; see above."
+
+# An x86-64 program must reach DXMT's functions with its arguments in their places, in the modules
+# and in every object file, of which the linker takes one or another. The check proves itself first.
+# The two names allowed stand for different code, but only functions inside DXMT and libc++ have
+# them: with the first, ArgumentEncodingContext's access and flushCommands beside a stream's
+# seekoff, and with the second a map and std::format. No x86-64 program calls one.
+"$thunk_check" --self-test || fail "eng/mac/check-entry-thunks.sh failed its self-test; see above."
+# shellcheck disable=SC2016 # The dollar signs belong to the names of the thunks.
+"$thunk_check" --allow '$ientry_thunk$cdecl$m16$i8i8i8i8' --allow '$ientry_thunk$cdecl$v$i8m16' \
+    "$out/aarch64-windows" "$work/src" "$work/libs" \
+    || fail "a thunk of DXMT does not fit every function of its name; see above. When it moves the \
+arguments, mark the class that the functions return with [[clang::trivial_abi]]."
 say "ready: $out"

@@ -1,0 +1,1 @@
+{"program": "text.exe", "arguments": ["gdi", "936"], "environment": {"LANG": "zh_CN.UTF-8", "LC_ALL": "zh_CN.UTF-8"}, "timeout_seconds": 120, "exit_code": 0, "expected": "text_gdi_chinese.txt"}

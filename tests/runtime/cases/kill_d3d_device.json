@@ -1,0 +1,1 @@
+{"program": "proc_d3d11.exe", "arguments": ["kill", "5", "harness"], "modes": ["single"], "display": {"width": 512, "height": 256, "scale": 2, "refresh_rate": 60}, "image": {"center": [40, 160, 90], "corners": [40, 160, 90]}, "children": {"started": 19, "ended": 19, "ended_max": 149}, "timeout_seconds": 600, "exit_code": 0, "expected": "kill_d3d_device.txt"}

@@ -30,6 +30,9 @@ internal sealed class DeviceGameSession : IGameSession
     // The host paces the presents since interface 1.19 (paneport/frames.h).
     private static readonly HostAbiVersion s_capAddedIn = new(1, 19);
 
+    // The host ends a session without blocking the caller since interface 1.23.
+    private static readonly HostAbiVersion s_beginStopAddedIn = new(1, 23);
+
     // The exit code of a game that the user quits, which the launch flow also names.
     private const uint TerminatedExitCode = GameSessionController.QuitExitCode;
 
@@ -69,6 +72,9 @@ internal sealed class DeviceGameSession : IGameSession
                     RuntimeFolder = _runtimeFolder,
                     Environment = config.Environment,
                     ShaderCacheFolder = config.ShaderCacheFolder,
+                    InstallFolder = config.InstallFolder,
+                    BlockedPrograms = config.BlockedExecutables,
+                    HelperPrograms = config.HelperExecutables,
                 });
                 return true;
             });
@@ -82,7 +88,8 @@ internal sealed class DeviceGameSession : IGameSession
         }
     }
 
-    // pp_process_launch returns once the program finished its start, up to 120 s later.
+    // pp_process_launch returns once the program finished its start, up to 120 s later. ProgramRole has the
+    // values of HostProgramKind.
     public Task<ulong> LaunchAsync(GameSessionConfig config) => Task.Run(() => Call(() => HostSession.Launch(new HostProcessOptions
     {
         ProgramFolder = config.ProgramFolder,
@@ -90,11 +97,18 @@ internal sealed class DeviceGameSession : IGameSession
         Arguments = config.Arguments,
         WorkingFolder = config.WorkingFolder,
         CaptureOutput = config.CapturesOutput,
+        Kind = (HostProgramKind)(int)config.Role,
     })));
 
     public void Terminate(ulong process) => Call(() =>
     {
         HostSession.Terminate(process, TerminatedExitCode);
+        return true;
+    });
+
+    public void BeginStop() => Call(s_beginStopAddedIn, () =>
+    {
+        HostSession.BeginStop();
         return true;
     });
 
@@ -251,6 +265,44 @@ internal sealed class DeviceFrameSource : IFrameSource
             throw new NativeHostException(exception.Status.ToString(), exception.Message, exception);
         }
     });
+}
+
+internal sealed class DeviceThreadTimeSource : IThreadTimeSource
+{
+    // The thread group is in interface 1.24 (paneport/threads.h).
+    private static readonly HostAbiVersion s_addedIn = new(1, 24);
+
+    public IReadOnlyList<ThreadTime> Read() => HostExports.Call(s_addedIn, () =>
+    {
+        try
+        {
+            var read = NativeHost.ReadThreadTimes();
+            var threads = new ThreadTime[read.Count];
+            for (var index = 0; index < threads.Length; index++)
+            {
+                var thread = read[index];
+                threads[index] = new ThreadTime(GroupOf(thread.Group), thread.Thread, thread.CpuNs);
+            }
+
+            return threads;
+        }
+        catch (HostException exception)
+        {
+            throw new NativeHostException(exception.Status.ToString(), exception.Message, exception);
+        }
+    });
+
+    private static ThreadTimeGroup GroupOf(HostThreadGroup group) => group switch
+    {
+        HostThreadGroup.Wineserver => ThreadTimeGroup.Wineserver,
+        HostThreadGroup.DxmtEncode => ThreadTimeGroup.DxmtEncode,
+        HostThreadGroup.DxmtFinish => ThreadTimeGroup.DxmtFinish,
+        HostThreadGroup.GuestHighest => ThreadTimeGroup.GuestHighest,
+        HostThreadGroup.Guest => ThreadTimeGroup.Guest,
+        HostThreadGroup.Main => ThreadTimeGroup.Main,
+        HostThreadGroup.Host => ThreadTimeGroup.Host,
+        _ => ThreadTimeGroup.Other,
+    };
 }
 
 // Decision D9: a button ends the app, and the user opens it again. iOS has no call for this, so the

@@ -1,0 +1,1 @@
+{"program": "proc_pool.exe", "arguments": ["3", "6"], "pool_mib": 256, "children": {"started": 6, "ended": 6}, "timeout_seconds": 300, "exit_code": 0, "expected": "pool_children.txt"}

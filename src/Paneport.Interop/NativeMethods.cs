@@ -45,6 +45,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_memory_get_timeline")]
     internal static partial int MemoryGetTimeline(NativeMemorySample* samples, uint capacity, uint* count);
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_threads_read_times")]
+    internal static partial int ThreadsReadTimes(NativeThreadTime* threads, uint capacity, uint* count);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_frames_read")]
     internal static partial int FramesRead(ulong from, ulong* timesNs, uint capacity, uint* count, ulong* first, ulong* total);
 
@@ -70,6 +73,9 @@ internal static unsafe partial class NativeMethods
     internal static partial int JitRequestPool(uint sizeMiB);
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_session_start")]
     internal static partial int SessionStart(NativeSessionConfig* config);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_session_begin_stop")]
+    internal static partial int SessionBeginStop();
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_session_stop")]
     internal static partial int SessionStop();

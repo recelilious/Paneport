@@ -73,24 +73,34 @@ static void check_source(const char *path, const char *name) {
     }
 }
 
-// Checks that a program case names a program and companions that have a source and, unless it is
-// planted, an expected output that exists. The program of a case with taken addresses does not
-// start, so that case has no expected output. Planted cases may name an expected output that
-// eng/mac/run-harness.sh derives from a real one.
+// Checks that an expected output that a case names exists, unless the case is planted. Planted
+// cases may name an expected output that eng/mac/run-harness.sh derives from a real one.
+static void check_output(const char *path, const char *output, bool planted) {
+    char expected[PP_PATH_SIZE];
+    join(expected, "tests/runtime/expected", output);
+    if (!planted && !exists(expected)) {
+        (void)fprintf(stderr, "%s names %s, which does not exist\n", path, output);
+        PP_CHECK(false);
+    }
+}
+
+// Checks the files that a program case names: its program, its companions and its expected output,
+// and the program and the expected output of its second process. A case whose program never runs
+// has no expected output.
 static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
     check_source(path, test->program);
     for (size_t index = 0U; index < test->companion_count; index++) {
         check_source(path, test->companions[index]);
     }
-    if (test->taken != PP_CASE_TAKEN_NONE) {
+    if (pp_case_never_runs(test)) {
         PP_CHECK(test->expected == NULL);
         return;
     }
-    char expected[PP_PATH_SIZE];
-    join(expected, "tests/runtime/expected", test->expected);
-    if (!planted && !exists(expected)) {
-        (void)fprintf(stderr, "%s names %s, which does not exist\n", path, test->expected);
-        PP_CHECK(false);
+    check_output(path, test->expected, planted);
+    if (test->has_second_process) {
+        const pp_case_second_t *second = &test->second_process;
+        check_source(path, second->program == NULL ? test->program : second->program);
+        check_output(path, second->expected, planted);
     }
 }
 
@@ -135,20 +145,28 @@ static void cases_are_valid(void) {
         (1U << (unsigned)PP_CASE_DISPATCHER_CHECK);
     PP_CHECK_EQUAL(kinds, every_kind);
     // The planted cases run a program, whose wrong line, wrong exit code and wrong colors the
-    // runtime job looks for in their lines.
-    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 5);
+    // runtime job looks for in their lines, or a second process with a wrong exit code.
+    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 7);
     PP_CHECK_EQUAL(kinds, 1U << (unsigned)PP_CASE_PROGRAM);
 }
 
 // Every program ends with its result line but two builds of the Dock host: the one that ships
-// prints nothing at all, and the device test build ends its report with the exit code.
+// prints nothing at all, and the device test build ends its report with the exit code. In the case
+// whose child outlives the program, the child's one line follows the result. A title that the
+// harness stops gets no further than the line of its "stop_at"; the Dock host does. The planted
+// program that ends the app prints nothing before that.
 static void check_last_line(const char *name, const pp_expected_t *expected) {
-    if (strcmp(name, "dockhost_silent.txt") == 0) {
+    if (strcmp(name, "dockhost_silent.txt") == 0 || strcmp(name, "abort_of_c_library.txt") == 0) {
         PP_CHECK_EQUAL(expected->count, 0);
         return;
     }
-    PP_CHECK(expected->count >= 2U);
-    const char *last = expected->lines[expected->count - 1U].text;
+    if (strcmp(name, "session_end_stragglers.txt") == 0) {
+        PP_CHECK_EQUAL(expected->count, 1);
+        return;
+    }
+    const size_t after = strcmp(name, "launcher_exit_event_single.txt") == 0 ? 1U : 0U;
+    PP_CHECK(expected->count >= 2U + after);
+    const char *last = expected->lines[expected->count - 1U - after].text;
     if (strcmp(name, "dockhost_device_try.txt") == 0 ||
         strcmp(name, "dockhost_device_second_round.txt") == 0) {
         PP_CHECK_TEXT(last, "dock-try: exit 66");

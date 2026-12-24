@@ -13,12 +13,30 @@
 //                      finds its own xinput1_3.dll. It goes with every mode, and with
 //                      program_folder, whose folder is the one that the companions are copied into.
 //                      A session case, which runs no program, has none
+//   "companions_architecture"
+//                      optional, with "companions": the build that the companions come from, "x86"
+//                      from the folder of --programs-x86 or "x86_64" from that of --programs, by
+//                      default the build of the program ("architecture"), for a program that starts
+//                      one of the other architecture, as a 32-bit launcher starts a 64-bit game
+//   "second_process"   optional, for a program: a program that the harness's child starts in the
+//                      session of the case's program as well, beside it, with the launch of the
+//                      Wine fork itself, since the host starts one program in a session
+//                      (second_process.h, S8.1.2). An object with "exit_code" and "expected", which
+//                      are for the second process what the case's own are for its program, and
+//                      three optional members: "program", the file name of another program of the
+//                      programs folder, the case's own when it is left out; "arguments", as the
+//                      case's, but none of them empty; and "launches", how many times it is
+//                      started, each time once the last one has ended, from 1 to 200, 1 when it is
+//                      left out. The run passes only when each of them ended with that code and
+//                      printed that output. It does not go with "display", "input", "audio",
+//                      "memory_tier", "device_like" or "program_folder"
 //   "environment"      optional: an object whose members are environment variables, each
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
-//                      underscores, does not start with a digit, and is not WINEPREFIX or
+//                      underscores, does not start with a digit, and is not WINEPREFIX,
 //                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap" or
-//                      "drawable"
+//                      "drawable", or PANEPORT_CHECK_LOCKS, which it sets for every run of single
+//                      and pool mode
 //   "runs"             optional: how many times the program runs, from 1 to 100, 1 when it is
 //                      left out. The case passes only when every run passes, and its runs stop
 //                      at the first that fails
@@ -34,7 +52,7 @@
 //   "pool_mib"         optional: the size of the JIT code pool that the run requests in pool mode,
 //                      from 256 to 896, the default pool of 512 MiB when it is left out
 //   "pool_check"       optional, for a program: what the run also checks of the pool's counters
-//                      in pool mode, "refusal" or "evict" (pp_pool_check_t)
+//                      in pool mode, "refusal", "evict" or "images" (pp_pool_check_t)
 //   "pool_image_regions" optional, for a program: how many regions of the JIT code pool the fork
 //                      keeps for images in pool mode, 1 or 2, 1 when it is left out, which is
 //                      what the product's pool keeps. A case whose images add up to more than
@@ -69,7 +87,8 @@
 //                      center and of every one of the four corners. Each must be within 2 of that
 //                      per channel. The program then ends by itself, and the comparison of its
 //                      output ignores the lines that start with "info: "
-//   "drawable"         optional, with "image": the size in pixels of that last image, as an object
+//   "drawable"         optional, with "image", or with "input" as "window" for each of its
+//                      pictures: the size in pixels of that last image, as an object
 //                      of the integers width and height, from 1 to 16384. A case whose environment
 //                      makes DXMT upscale the frame to the screen's own pixels says here what must
 //                      reach the layer (S8.4.1). The harness also sets DXMT_LOG_PATH, as for
@@ -145,7 +164,9 @@
 //                      --pattern, "tone" for its two seconds of 440 Hz, "interrupted" for the same
 //                      tone with the harness reporting audio inactive for a second during it,
 //                      "late" for the same tone through an output that cannot start at first,
-//                      "left" for the stream that tone.exe --leave leaves playing
+//                      "left" for the stream that tone.exe --leave leaves playing, "children", with
+//                      the member of that name, for the same tone beside a silent stream of each
+//                      child: no child's stream may play on once the child was ended
 //   "input"            optional, for a program: "sequence", with "display", makes the harness play
 //                      the scripted input of input_script.h through pp_input_submit once the
 //                      program says "input: ready", one step after another as the program prints
@@ -153,9 +174,18 @@
 //                      waits for. "pads", without "display", plays the gamepad states alone, into
 //                      a program that makes no window, so the display driver must stay unloaded.
 //                      "text", with "display", plays the characters of the text script in the same
-//                      way. None of the three goes with "resize", "image" or "audio". "smoke" plays
-//                      the smoke script of input_script.h into smoke.exe in the same way, with
-//                      "display", and goes with "image", "audio" and "memory" but not with "resize"
+//                      way. None of the three goes with "resize", "image" or "audio". "smoke"
+//                      plays the smoke script of input_script.h into smoke.exe in the same way,
+//                      with "display", and goes with "image", "audio" and "memory" but not with
+//                      "resize". "gaming_input" plays the script of gamepad states for
+//                      gaming_input.exe, and "direct_input", "one_pad" and "joysticks" those for
+//                      direct_input.exe, under the rules of "pads". "drain", with "display", plays
+//                      the script of the case kill_in_input_drain into proc_input.exe, whose
+//                      children are ended while they take what the harness sends; it goes with none
+//                      of "resize", "image" and "audio". "window", with "display",
+//                      plays touches into small_window.exe and compares the picture in the layer
+//                      after each; with "drawable" every picture has that size, in the place of
+//                      the sizes of the script
 //   "device_like"      optional, for a program, with "program_folder": true, "pool_mib" and
 //                      "runs" of 2 or more, and without "environment": "captured" or "dev_null"
 //                      makes every run start the program as the app on a device does, so far as the
@@ -193,32 +223,74 @@
 //                      line that the guard of DXMT's Unix side prints for an Objective-C exception
 //                      (winemetal_guard.exe). Each run of the case is checked. It does not go
 //                      with device_like "dev_null", whose error output is /dev/null
+//   "children"         optional, for a program: what single and pool mode expect of the processes
+//                      that the program and its children start (event_log.h), as an object:
+//                      "ended", an integer from 1 to 2000, how many they are, each of which reports
+//                      its end once; "started", optional, from 0 to "ended", how many of them
+//                      report their start, left out where a child may be ended before that;
+//                      "ended_max", optional, above "ended" and up to 2000, for a program that
+//                      starts children until it has met a moment of theirs often enough, which
+//                      makes this the most that they are, and "ended" and "started" the least;
+//                      "helpers", optional, from 0 to "ended", how many of them are helpers, which
+//                      do not keep the session, none without it; and "outlives_program", optional:
+//                      true says that a child ends, and that a line of the program's output
+//                      arrives, after the program's own end. A case without the member has no
+//                      child, and fails in those modes when it has one. Multi mode does not see the
+//                      processes, so the member does not go with "modes" that names "multi" alone
+//   "blocked_programs" optional, for a program with "program_folder": true: an array of 1 to 4
+//                      paths below the program's folder, which the session refuses to start
+//                      (blocked_programs of pp_session_config_t, with D:\ as install_folder)
+//   "helper_programs"  optional, of the form of "blocked_programs": the programs that the session
+//                      runs as helpers (helper_programs of pp_session_config_t)
+//   "launch_as"        optional, for a program: another file name ending in .exe, without a folder.
+//                      The harness puts the program into the prefix under that name and starts it
+//                      there, for a rule that goes by the name of a program's file
+//   "launch_refused"   optional, for a program that the session refuses to run: "launch" or
+//                      "start", by when it does so. The host must report the program's end once,
+//                      and no start. The program prints nothing, so the case has no exit_code and
+//                      no expected. The case needs a session.
+//                      "launch" is for Steam's client: pp_process_launch must return
+//                      PP_E_UNSUPPORTED before there is a process, the program's end has exit code
+//                      1, as for every launch that the runtime refuses (paneport/session.h), and
+//                      the session must still stop as one without a program does.
+//                      "start" is for the rules that hold for every program of the session, such
+//                      as "blocked_programs": the program's first thread ends it before it runs,
+//                      so pp_process_launch must return PP_E_SYSTEM, the end has exit code
+//                      0xC0000022, and the session ends with its only program
+//   "left_behind"      optional, for a program: an integer from 1 to 8, how many processes the
+//                      session must leave behind when it ends, because a thread of each is held in
+//                      the runtime (left_behind of pp_event_t). Without the member it may leave
+//                      none. The case needs a session
+//   "stop_at"          optional, for a program without a display, audio, input or a second process:
+//                      a whole line of its output, at which the harness stops the session while the
+//                      program and its children run, which end with exit code 1 then, but for the
+//                      Dock host of "dock_host". The case needs a session
+//   "dock_host"        optional, for a program: true makes the harness launch it as the app
+//   launches
+//                      dockhost.exe, as PP_PROGRAM_DOCK_HOST in kind of pp_process_config_t: it
+//                      does not keep the session, and one that has asked for the event of the
+//                      session's end gets time after a stop and ends with a code of its own.
+//                      The events of the program must name that role. The case needs a session
 //   "modes"            optional: an array of 1 to 3 distinct strings, each "single", "pool" or
 //                      "multi", the harness's modes (--mode of main.c). The case runs only in the
 //                      modes that it names; any other mode skips it, as it skips a session case in
-//                      multi mode. It is for the multi-process cases of M8.1, which are listed for
-//                      multi mode only until single mode has a CreateProcess path (S8.1.4), so that
-//                      the single and pool runs do not fail on them, and for the case of the
-//                      CreateProcess failure, which runs in single and pool mode only. The reader
-//                      refuses a list that names a mode which the other members rule out: "multi"
-//                      for a session case or a case that needs a session, "single" or "multi" for
-//                      a case that runs in pool mode only
-//   "trap_expected"    optional, for a program, with "modes", which must not name "multi", since
-//                      multi mode has no trap: an array of 1 to 4 non-empty strings, each the start
-//                      of a report of the fork and exec trap (trap.h), such as "fork from
-//                      ntdll.so!spawn_process". It is for a case whose program calls CreateProcess
-//                      while single-process mode cannot start a second process: the armed trap
-//                      refuses Wine's fork, CreateProcess fails and the program goes on. The run
-//                      passes the trap's part only when the trap refused at least one call, every
-//                      refused call has its report kept, and every report starts with one of the
-//                      strings (pp_run_result_trap_matches). Without the member, any refused call
-//                      fails the run
+//                      multi mode. It is for the multi-process cases of M8.1 that behave
+//                      differently in the modes or that take too long for the runner in single and
+//                      pool mode. The reader refuses a list that names a mode which the other
+//                      members rule out: "multi" for a session case or a case that needs a session,
+//                      "single" or "multi" for a case that runs in pool mode only
+//   "dead_names_max"   optional: how many Mach names of the harness child's process may become
+//                      dead names over a run, an integer from 0 to 1000000. Single and pool
+//                      mode count the dead names before pp_init and again after pp_shutdown, and
+//                      fail the run when they grew by more (single_child.c): a send right to a
+//                      guest thread's port that the fork does not give back shows as one. Multi
+//                      mode ignores it
 //
-// A case with a display, a memory stub, program_folder, audio, input or steam_token needs a
-// session, so multi mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool
-// mode only; the other modes skip it. pool_image_regions does not make a case one of pool mode
-// only. A case with "modes" runs in the modes that it names, and that check comes before the
-// others.
+// A case with a display, a memory stub, program_folder, audio, input, steam_token, a second
+// process, taken_addresses, launch_refused, left_behind, stop_at or dock_host needs a session, so
+// multi mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the
+// other modes skip it. pool_image_regions does not make a case one of pool mode only. A case with
+// "modes" runs in the modes that it names, and that check comes before the others.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -234,11 +306,17 @@
 #define PP_CASE_MAX_ARGUMENTS 16U
 #define PP_CASE_MAX_COMPANIONS 4U
 #define PP_CASE_MAX_ERROR_STRINGS 12U
-#define PP_CASE_MAX_TRAP_STRINGS 4U
+#define PP_CASE_MAX_BLOCKED 4U
+#define PP_CASE_MAX_HELPERS 4U
+#define PP_CASE_MAX_CHILDREN 2000
+#define PP_CASE_MAX_LEFT_BEHIND 8
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
+#define PP_CASE_MAX_LAUNCHES 200
 #define PP_CASE_MAX_FRAME_RATE_CAP 240
 #define PP_CASE_MAX_DRAWABLE 16384
+// The largest bound of "dead_names_max".
+#define PP_CASE_MAX_DEAD_NAMES 1000000
 #define PP_CASE_MAX_SIZE ((size_t)64U * 1024U)
 #define PP_CASE_MAX_ENVIRONMENT 4096U
 // The sizes of a JIT code pool, PP_JIT_POOL_MIN_MIB and PP_JIT_POOL_MAX_MIB of paneport/jit.h.
@@ -275,6 +353,9 @@ typedef enum pp_pool_check_t {
     // "evict": the pool handed out at least four ranges and got at least one back, as a
     // translator does whose code buffer filled more than once.
     PP_POOL_CHECK_EVICT,
+    // "images": the pool's image part refused at least one image, for a case whose processes map
+    // more images than it holds. A refused image fails the run of any other case.
+    PP_POOL_CHECK_IMAGES,
 } pp_pool_check_t;
 
 // What a program case does with the memory tier (docs/design/memory.md section 9). The tier needs
@@ -301,9 +382,13 @@ typedef enum pp_case_audio_t {
     // "late": as "tone", with a capture file whose folder the harness makes only once the driver
     // said that its output did not start.
     PP_CASE_AUDIO_LATE,
-    // "left": the program ends without releasing its stream, whose output must go on until the
-    // harness reports audio inactive after the session, and stop then.
+    // "left": the program ends without releasing its stream, whose output must have ended with the
+    // process once the session has ended.
     PP_CASE_AUDIO_LEFT,
+    // "children": as "tone", while each of the program's children plays a stream without sound and
+    // is ended before the tone is. The capture must hold a stream for each child, and each must
+    // have stopped with its process (pp_audio_check_children).
+    PP_CASE_AUDIO_CHILDREN,
 } pp_case_audio_t;
 
 // What a case does with input.
@@ -317,8 +402,22 @@ typedef enum pp_case_input_t {
     // "smoke": the smoke script of input_script.h, slot 0 of the gamepad, into smoke.exe, which has
     // a window, an image, a tone and a memory report beside it.
     PP_CASE_INPUT_SMOKE,
+    // "gaming_input": the script of Windows.Gaming.Input of input_script.h, gamepad states alone,
+    // for gaming_input.exe, which has no window.
+    PP_CASE_INPUT_GAMING,
+    // "direct_input", "one_pad" and "joysticks": the scripts of DirectInput of input_script.h,
+    // gamepad states alone, for direct_input.exe, which has no window.
+    PP_CASE_INPUT_DIRECT,
+    PP_CASE_INPUT_ONE_PAD,
+    PP_CASE_INPUT_JOYSTICKS,
+    // "drain": the script of input_script.h for proc_input.exe, keys for the program and mouse
+    // moves for its children.
+    PP_CASE_INPUT_DRAIN,
     // "text": the text script of input_script.h, one character after another, into input.exe.
     PP_CASE_INPUT_TEXT,
+    // "window": the touches of input_script.h into small_window.exe, whose window covers a part of
+    // the monitor, with a check of the picture in the layer after each.
+    PP_CASE_INPUT_WINDOW,
 } pp_case_input_t;
 
 // How a program case copies the app's way of starting a program (docs/design/runtime-ios.md
@@ -355,6 +454,20 @@ typedef enum pp_case_taken_t {
 #define PP_CASE_EXIT_NO_BASE 0xC0000018U
 #define PP_CASE_EXIT_NO_WINDOW 0xC0000017U
 
+// How the session refuses to run the program that the harness launches ("launch_refused").
+typedef enum pp_case_refusal_t {
+    PP_CASE_REFUSED_NONE = 0,
+    // "launch": the launch fails, and there is no process.
+    PP_CASE_REFUSED_LAUNCH,
+    // "start": the process ends before the program runs.
+    PP_CASE_REFUSED_START,
+} pp_case_refusal_t;
+
+// The exit codes of such a program: the host's for a launch that the runtime refused, and
+// STATUS_ACCESS_DENIED for a program that may not start.
+#define PP_CASE_EXIT_REFUSED 1U
+#define PP_CASE_EXIT_DENIED 0xC0000022U
+
 // The bits of pp_case_t's modes, one for each mode of the harness.
 #define PP_CASE_MODE_SINGLE 1U
 #define PP_CASE_MODE_POOL 2U
@@ -374,23 +487,70 @@ typedef struct pp_case_image_t {
     unsigned corners[3];
 } pp_case_image_t;
 
+// What a case says of the processes that its program and their children start ("children").
+typedef struct pp_case_children_t {
+    // How many they are, 0 for a case without the member. When the case says the most that they are
+    // as well, in ended_max, ended and started are the least; otherwise ended_max is 0.
+    unsigned ended;
+    unsigned ended_max;
+    // How many of them report their start; has_started is false when the case does not say it.
+    bool has_started;
+    unsigned started;
+    // How many of them are helpers. Every other one is a program of the title.
+    unsigned helpers;
+    // Whether a child ends, and a line of the program's output arrives, after the program's end.
+    bool outlives_program;
+} pp_case_children_t;
+
+// The second process of a case ("second_process").
+typedef struct pp_case_second_t {
+    // The program's file name, or NULL for the case's own program.
+    char *program;
+    char *arguments[PP_CASE_MAX_ARGUMENTS];
+    size_t argument_count;
+    int exit_code;
+    char *expected;
+    // How many times it is started, one after another.
+    unsigned launches;
+} pp_case_second_t;
+
 // One case. The strings are owned by the case and freed by pp_case_free. A session case has no
-// program and no expected output, so both are NULL. Nor does a case with taken addresses have an
-// expected output, since its program prints nothing.
+// program and no expected output, so both are NULL. Nor does a case have an expected output whose
+// program never runs (pp_case_never_runs), since that program prints nothing.
 typedef struct pp_case_t {
     pp_case_kind_t kind;
     char *program;
+    // The name under which the program is put into the prefix and started ("launch_as"), or NULL
+    // for its own name.
+    char *launch_as;
+    // How the session refuses to run the program ("launch_refused").
+    pp_case_refusal_t launch_refused;
+    // How many processes the session leaves behind ("left_behind"), 0 for a case without it.
+    unsigned left_behind;
+    // The program's line at which the harness stops the session ("stop_at"), or NULL.
+    char *stop_at;
+    // Whether the program is the session's Dock host ("dock_host").
+    bool dock_host;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
     // The programs and libraries that the harness copies beside the program ("companions").
     char *companions[PP_CASE_MAX_COMPANIONS];
     size_t companion_count;
+    // The process that the harness's child starts beside the program; has_second_process is false
+    // for a case without one.
+    bool has_second_process;
+    pp_case_second_t second_process;
     // The strings that the error output of each run must hold ("error_contains").
     char *error_contains[PP_CASE_MAX_ERROR_STRINGS];
     size_t error_contains_count;
-    // The starts of the reports that the trap may give ("trap_expected").
-    char *trap_expected[PP_CASE_MAX_TRAP_STRINGS];
-    size_t trap_expected_count;
+    // What the case expects of the processes that its program starts.
+    pp_case_children_t children;
+    // The programs that the session refuses to start ("blocked_programs").
+    char *blocked_programs[PP_CASE_MAX_BLOCKED];
+    size_t blocked_program_count;
+    // The programs that the session runs as helpers ("helper_programs").
+    char *helper_programs[PP_CASE_MAX_HELPERS];
+    size_t helper_program_count;
     // The modes that the case runs in, as PP_CASE_MODE_ bits, or 0 for a case without "modes",
     // which the other rules place.
     unsigned modes;
@@ -399,7 +559,7 @@ typedef struct pp_case_t {
     size_t variable_count;
     unsigned runs;
     unsigned timeout_seconds;
-    // The whole Windows exit code: from 0 to 255, or the status of a refused start.
+    // The whole Windows exit code: from 0 to 255, or that of a program that never runs.
     uint32_t exit_code;
     char *expected;
     // The pool's size in MiB, or 0 for the default; and the pool check.
@@ -448,12 +608,19 @@ typedef struct pp_case_t {
     pp_case_audio_t audio;
     // What the case does with input.
     pp_case_input_t input;
+    // How many dead Mach names the run may leave ("dead_names_max"); has_dead_names_max is false
+    // for a case without the member, which is not checked, since 0 is a bound of its own.
+    bool has_dead_names_max;
+    unsigned dead_names_max;
     // Whether the program starts the way the app starts it on a device.
     pp_case_device_t device_like;
     // Whether the runs after the first reuse the prefix of the run before.
     bool keep_prefix;
     // Which build of the program runs.
     pp_case_architecture_t architecture;
+    // Which build the companions come from ("companions_architecture"), the program's without the
+    // member.
+    pp_case_architecture_t companions_architecture;
     // Which addresses the child takes, so that the program cannot start.
     pp_case_taken_t taken;
     // Whether the harness gives the host a Steam token before the session.
@@ -467,9 +634,20 @@ typedef struct pp_case_t {
 bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
-// memory stub, program_folder, audio, input, steam_token or taken addresses, or it keeps its
-// prefix, whose runs multi mode does not tell apart.
+// memory stub, program_folder, audio, input, steam_token, a second process, taken addresses, a
+// refused launch, left_behind, stop_at or dock_host, or it keeps its prefix, whose runs multi mode
+// does not tell apart.
 bool pp_case_needs_session(const pp_case_t *test);
+
+// Whether a case's program never runs, so that it has no output and uses nothing: its addresses are
+// taken, or the session refuses it.
+bool pp_case_never_runs(const pp_case_t *test);
+
+// The file name under which a case's program lies in the prefix: that of "launch_as", or its own.
+const char *pp_case_launch_name(const pp_case_t *test);
+
+// The most children that a run of the case may have.
+unsigned pp_case_most_children(const pp_case_t *test);
 
 // Whether a case's "modes" allows a run in the mode, "single", "pool" or "multi"; true for a case
 // without "modes", and false for any other name when it has them.
@@ -505,10 +683,11 @@ char **pp_case_environment(const pp_case_t *test, char *const base[], const char
 // that the case sets, which reach the session through its configuration instead, so that no
 // inherited value competes with them. A device-like case also loses WINEDEBUG and
 // WINEDLLOVERRIDES, which eng/mac/run-harness.sh exports for every case and the app does not set.
-// Then added, an entry that the harness gives the child, unless it is NULL; base's entry of the
-// same name is left out. The caller frees the array; the strings stay owned by base and by the
-// caller. Returns NULL when out of memory.
-char **pp_case_inherited_environment(const pp_case_t *test, char *const base[], char *added);
+// Then the entries of added, which the harness gives the child, up to the NULL that ends them;
+// base's entries of the same names are left out. The caller frees the array; the strings stay owned
+// by base and by the caller. Returns NULL when out of memory.
+char **pp_case_inherited_environment(const pp_case_t *test, char *const base[],
+                                     char *const added[]);
 
 // Frees what pp_case_parse put in a case, and clears it.
 void pp_case_free(pp_case_t *value);

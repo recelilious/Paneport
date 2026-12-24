@@ -31,11 +31,16 @@ public sealed class DockLaunchTests : IDisposable
     private readonly FakePrefixInstaller _prefixes = new();
     private readonly FakeSettingsStore _settings = new();
     private readonly FakeUiDispatcher _dispatcher = new();
+    private readonly FakeTimeProvider _time = new();
     private readonly FakeSteamLaunchSource _steam = new();
     private readonly FakeValveClientCacheCleaner _valveCache = new();
     private readonly TemporaryFolder _folder = new();
     private readonly FakeDock _dock;
     private readonly GameSessionController _controller;
+
+    // What the Direct path uses at its end and its Quit, which the Dock path leaves alone.
+    private readonly FakeCloseRequest _closer = new();
+    private readonly FakeFrameSource _frames = new();
 
     public DockLaunchTests()
     {
@@ -175,6 +180,21 @@ public sealed class DockLaunchTests : IDisposable
         Assert.Equal(3, _controller.ExitCode);
     }
 
+    // Neither the Dock host's own start nor that of a helper which it started is the title's.
+    [Fact]
+    public async Task OnlyAProcessOfTheTitleEndsThePreparation()
+    {
+        await LaunchAsync();
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, Host, 0, Role: ProgramRole.DockHost));
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, 9, 0, Parent: Host, Role: ProgramRole.Helper));
+        Assert.Equal(DockTexts.PreparingGame, _controller.Message);
+
+        StartTitle();
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Empty(_controller.Message);
+    }
+
     // The events can arrive before the launch call has returned here.
     [Fact]
     public async Task ADockHostThatEndedDuringItsLaunchIsStillTold()
@@ -202,12 +222,55 @@ public sealed class DockLaunchTests : IDisposable
         }
 
         _controller.Quit();
+        _dispatcher.RunPending();
+
+        // The UI thread does not wait for the Dock host, which signs off. No key goes to the game.
+        Assert.Equal(0, _closer.Asked);
+        Assert.Null(_controller.QuitEnding);
+        Assert.Equal(["Show", "Start", "Launch", "BeginStop"], _session.Calls);
+        Assert.Equal(GameLaunchPhase.Stopping, _controller.Phase);
+        Assert.Equal("The game was quit.", _controller.Message);
+        Assert.True(_dock.LeaseActive);
+
         End(exit: 0);
         _dispatcher.RunPending();
 
-        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+        Assert.Equal(["Show", "Start", "Launch", "BeginStop", "Stop", "Hide"], _session.Calls);
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal(0, _time.ActiveTimers);
         Assert.Equal("The game was quit.", _controller.Message);
         Assert.Null(_controller.ExitCode);
+        ClearedOnce();
+    }
+
+    // The stop comes once whatever happens: when the host does not begin it, and when it never reports the
+    // end of the session.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AQuitWithoutTheEndOfTheSessionStopsItAllTheSame(bool refused)
+    {
+        _session.BeginStopFailure = refused ? "SystemFailure" : null;
+        await LaunchAsync();
+        StartTitle();
+
+        _controller.Quit();
+        if (!refused)
+        {
+            _time.Advance(GameSessionController.QuitBound - TimeSpan.FromSeconds(1));
+            _dispatcher.RunPending();
+            Assert.DoesNotContain("Stop", _session.Calls);
+            _time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        _dispatcher.RunPending();
+        End(exit: 0);
+        _dispatcher.RunPending();
+
+        Assert.Single(_session.Calls, call => call == "Stop");
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The game was quit.", _controller.Message);
+        Assert.Equal(0, _time.ActiveTimers);
         ClearedOnce();
     }
 
@@ -227,6 +290,24 @@ public sealed class DockLaunchTests : IDisposable
         Assert.False(_dock.HostHasToken);
         Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
         Assert.EndsWith(DockTexts.CloseNow, _controller.Message, StringComparison.Ordinal);
+    }
+
+    // A Dock host that was left behind may write its login state again, and still holds its memory
+    // (C-0005 section 2).
+    [Fact]
+    public async Task ADockHostThatWasLeftBehindIsTold()
+    {
+        await LaunchAsync();
+        StartTitle();
+        _controller.Quit();
+        _dispatcher.RunPending();
+        Assert.Null(_controller.Notice);
+
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0, LeftBehind: 1));
+
+        Assert.Equal(GameSessionController.LeftBehindNotice, _controller.Notice);
+        _dispatcher.RunPending();
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
     }
 
     public static TheoryData<string> StartFailures => ["JitNotReady", "SessionExists", "InvalidArgument", "SystemFailure"];
@@ -615,6 +696,7 @@ public sealed class DockLaunchTests : IDisposable
         Assert.True(_session.Config!.CapturesOutput);
 
         // A Direct game still ends with its own program.
+        _frames.Present(16);
         Exit(Host, 0);
         _dispatcher.RunPending();
         Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
@@ -642,9 +724,11 @@ public sealed class DockLaunchTests : IDisposable
     private Task LaunchAsync() => _controller.LaunchAsync(TestEntries.SteamId, Token);
 
     private void StartTitle() =>
-        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, Title, FakeDock.TitleAddress));
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, Title, 0, Parent: Host));
 
-    private void Exit(ulong process, long code) => _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, code, process, 0));
+    private void Exit(ulong process, long code) => _host.Raise(process == Host
+        ? new HostEventInfo(SessionEvents.ProcessExited, code, Host, 0, Role: ProgramRole.DockHost)
+        : new HostEventInfo(SessionEvents.ProcessExited, code, process, 0, Parent: Host));
 
     private void EndSession() => _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
 
@@ -692,11 +776,13 @@ public sealed class DockLaunchTests : IDisposable
         _settings,
         Path.Combine(_workspace.Root, "shader-caches"),
         _dispatcher,
-        TimeProvider.System,
+        _time,
         _workspace.Log,
         _steam,
         _valveCache,
-        dock);
+        dock,
+        frames: _frames,
+        closer: _closer);
 
     // What the Steam side of the launch answers.
     private void Prepare(

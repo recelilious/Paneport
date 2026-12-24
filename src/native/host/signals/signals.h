@@ -141,6 +141,11 @@ pp_status_t pp_signals_mark_thread(uint32_t mark);
 // pp_signals_mark_thread set. Returns PP_OK.
 pp_status_t pp_signals_unmark_thread(void);
 
+// Returns whether the thread, a pthread_self() value, is marked. Any thread. It needs no lock: a
+// slot's thread is one atomic that only that thread writes, the value is compared and never
+// followed, and a mark that is set or taken away during the call counts as before or after it.
+bool pp_signals_is_marked(uintptr_t thread);
+
 // Returns the calling thread's mark (PP_THREAD_MARK_), or PP_THREAD_MARK_NONE for a thread without
 // one. It reads the table of marked threads without a lock and calls nothing but pthread_self, as
 // the dispatcher does. Any thread; the uncaught-exception handler of the host reads it

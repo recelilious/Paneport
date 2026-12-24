@@ -104,7 +104,7 @@ say "$(bison --version | head -n 1); $(flex --version)"
 rm -rf "$work" "$out"
 mkdir -p "$work" "$out"
 
-# FreeType, which dwrite.so links statically (docs/design/fonts.md).
+# FreeType, which dwrite.so and win32u.so link statically (docs/design/fonts.md).
 freetype="$build_dir/freetype"
 "$repo/eng/mac/build-freetype.sh" --platform ios || fail "FreeType could not be built."
 cd "$work"
@@ -115,6 +115,9 @@ cd "$work"
 # where the fork's configure finds it with a compile test of TARGET_OS_IPHONE. A build triple
 # that differs from the host's in spelling makes configure treat this as cross-compiling, which
 # it would not after running a test program, since the build machine cannot run an iOS one.
+# iOS has pipe2 only since version 27, but the SDK links it for iOS 26 too, so configure would take
+# it. It is told that there is none, and ntdll uses pipe and fcntl (docs/design/runtime-ios.md
+# section 2).
 build_triple=aarch64-apple-darwin$(uname -r)
 started=$(date +%s)
 say "configuring"
@@ -124,6 +127,7 @@ if ! "$source/configure" --host=aarch64-apple-darwin --build="$build_triple" \
     CC="$cc_path -target $target -isysroot $sdk" \
     CXX="$cxx_path -target $target -isysroot $sdk" \
     CFLAGS="-g -O2 $maps -I$repo/src/native/include" LDFLAGS="-Wl,-headerpad_max_install_names" \
+    ac_cv_func_pipe2=no \
     --with-freetype=static FREETYPE_CFLAGS="-I$freetype/include" \
     FREETYPE_LIBS="-Wl,-load_hidden,$freetype/ios/libfreetype.a" \
     --without-alsa --without-capi --without-cups --without-dbus \
@@ -141,7 +145,17 @@ fi
 grep -E '^configure: (WARNING|NOTICE)' configure.log || true
 ios=$(sed -n 's/^checking whether the target is iOS\.\.\. //p' configure.log | head -n 1)
 [ "$ios" = yes ] || fail "the fork's configure did not detect iOS (it answered \"${ios:-nothing}\"): the SDK or the target flags are wrong."
+if grep -q '^#define HAVE_PIPE2' "$work/include/config.h"; then
+    fail "configure took pipe2, which iOS 26 lacks."
+fi
 say "configured in $(($(date +%s) - started)) s"
+
+# S8.1.2 and S8.1.4: the accessor of a process's record and the test of an ended thread stay at
+# their bounds for iOS too, as in build-wine.sh. The key of this build follows the check through
+# eng/mac/cache-keys.sh.
+accessor_check="$repo/eng/mac/check-process-accessor.sh"
+"$accessor_check" --self-test "$work" || fail "the check of the hot paths misses a planted fault; see above."
+"$accessor_check" "$work" || fail "what the processes add to the hot paths is over its bound; see above."
 
 # Only the Unix libraries, by name, the ones of eng/mac/ios-unix-libraries.txt that Wine builds. No
 # loader, no PE module, no install.
@@ -184,11 +198,17 @@ for target_path in $targets; do
 done
 [ "$problems" -eq 0 ] || fail "a library is not as the app needs it; see above."
 
-# FreeType's code is inside dwrite.so, which neither exports nor imports a symbol of it.
-dwrite=$(nm -g "$out/dwrite.so") || fail "nm cannot read dwrite.so."
-if grep -q '_FT_' <<< "$dwrite"; then
-    fail "dwrite.so exports or imports FreeType's symbols instead of holding them."
-fi
+# FreeType's code is inside dwrite.so and win32u.so, each with a copy of its own, which it neither
+# exports nor imports. Wine builds either library without it when configure does not find it, so
+# each must hold it, which nm shows as a local symbol until the library is stripped.
+for name in dwrite.so win32u.so; do
+    global=$(nm -g "$out/$name") || fail "nm cannot read $name."
+    if grep -q '_FT_' <<< "$global"; then
+        fail "$name exports or imports FreeType's symbols instead of holding them."
+    fi
+    symbols=$(nm "$out/$name") || fail "nm cannot read $name."
+    grep -q ' t _FT_Init_FreeType$' <<< "$symbols" || fail "$name does not hold FreeType."
+done
 grep -q '^#define HAVE_STATIC_FREETYPE 1' "$work/include/config.h" \
     || fail "the fork's configure did not take the static FreeType."
 

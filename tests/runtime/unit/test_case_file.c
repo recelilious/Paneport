@@ -57,6 +57,19 @@ static void valid_case(void) {
     PP_CHECK_EQUAL(result.pool_check, PP_POOL_CHECK_EVICT);
     PP_CHECK(pp_case_needs_pool(&result));
     pp_case_free(&result);
+    // The other two checks. That of the image part needs no pool_mib, and goes with children.
+    PP_CHECK(parse("{\"program\": \"pool.exe\", \"pool_check\": \"refusal\", "
+                   "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.pool_check, PP_POOL_CHECK_REFUSAL);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"pool.exe\", \"pool_check\": \"images\", \"modes\": [\"pool\"], "
+                   "\"children\": {\"ended\": 10}, \"timeout_seconds\": 60, \"exit_code\": 0, "
+                   "\"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.pool_check, PP_POOL_CHECK_IMAGES);
+    PP_CHECK(pp_case_needs_pool(&result));
+    pp_case_free(&result);
     PP_CHECK(parse("{\"session\": \"start_stop\", \"pool_mib\": 896, \"timeout_seconds\": 60}",
                    &result, error, sizeof error));
     PP_CHECK(pp_case_needs_pool(&result));
@@ -170,6 +183,7 @@ static void environment_and_runs_refused(void) {
     refused_with("{\"\": \"0\"}", "1", "capital letters");
     refused_with("{\"WINEPREFIX\": \"/tmp\"}", "1", "WINEPREFIX");
     refused_with("{\"DXMT_LOG_PATH\": \"C:\\\\logs\"}", "1", "DXMT_LOG_PATH");
+    refused_with("{\"PANEPORT_CHECK_LOCKS\": \"0\"}", "1", "PANEPORT_CHECK_LOCKS");
     refused_with("{\"A\": \"0\", \"A\": \"1\"}", "1", "twice");
     refused_with("{\"A\": 0}", "1", "string");
     refused_with("[\"A=0\"]", "1", "object");
@@ -227,7 +241,8 @@ static void inherited_environment(void) {
     // A capture file of the caller's would make every case use the capture back end.
     char capture[] = "PANEPORT_AUDIO_CAPTURE=/old";
     char *const base[] = {path, shorter, inherited, longer, prefix, debug, capture, NULL};
-    char **environment = pp_case_inherited_environment(&result, base, NULL);
+    char *const nothing[] = {NULL};
+    char **environment = pp_case_inherited_environment(&result, base, nothing);
     PP_CHECK(environment != NULL);
     if (environment != NULL) {
         PP_CHECK_TEXT(environment[0], "PATH=/bin");
@@ -237,14 +252,21 @@ static void inherited_environment(void) {
         PP_CHECK(environment[4] == NULL);
     }
     free((void *)environment);
-    // An entry that the harness adds takes the place of an inherited one of its name.
-    char added[] = "FEX=2";
+    // Each entry that the harness adds takes the place of an inherited one of its name, and stays
+    // when there is none.
+    char replacing[] = "FEX=2";
+    char another[] = "PANEPORT_CHECK_LOCKS=1";
+    char debugging[] = "WINEDEBUG=-all";
+    char *const added[] = {replacing, another, debugging, NULL};
     environment = pp_case_inherited_environment(&result, base, added);
     PP_CHECK(environment != NULL);
     if (environment != NULL) {
+        PP_CHECK_TEXT(environment[0], "PATH=/bin");
         PP_CHECK_TEXT(environment[1], "FEX_MULTIBLOCKS=1");
-        PP_CHECK_TEXT(environment[3], "FEX=2");
-        PP_CHECK(environment[4] == NULL);
+        PP_CHECK_TEXT(environment[2], "FEX=2");
+        PP_CHECK_TEXT(environment[3], "PANEPORT_CHECK_LOCKS=1");
+        PP_CHECK_TEXT(environment[4], "WINEDEBUG=-all");
+        PP_CHECK(environment[5] == NULL);
     }
     free((void *)environment);
     pp_case_free(&result);
@@ -748,6 +770,11 @@ static void audio_member(void) {
             "{\"program\": \"a.exe\", \"audio\": \"left\", " PP_TAIL_PROGRAM,
             PP_CASE_AUDIO_LEFT,
         },
+        {
+            "{\"program\": \"a.exe\", \"children\": {\"ended\": 3}, \"audio\": "
+            "\"children\", " PP_TAIL_PROGRAM,
+            PP_CASE_AUDIO_CHILDREN,
+        },
         {"{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, PP_CASE_AUDIO_NONE},
     };
     pp_case_t result;
@@ -760,6 +787,12 @@ static void audio_member(void) {
     }
     refused("{\"program\": \"a.exe\", \"audio\": \"loud\", " PP_TAIL_PROGRAM, "\"audio\" must be");
     refused("{\"program\": \"a.exe\", \"audio\": true, " PP_TAIL_PROGRAM, "expected a string");
+    // The number of streams that must have stopped is the number of children.
+    refused("{\"program\": \"a.exe\", \"audio\": \"children\", " PP_TAIL_PROGRAM,
+            "\"audio\" as \"children\" needs \"children\"");
+    refused("{\"program\": \"a.exe\", \"audio\": \"children\", \"children\": {\"ended\": 1, "
+            "\"ended_max\": 2}, " PP_TAIL_PROGRAM,
+            "\"audio\" as \"children\" needs \"children\" without ended_max");
     refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"audio\": \"tone\"}",
             "runs no program");
 }
@@ -797,6 +830,43 @@ static void input_member(void) {
     refused(text, "does not go with \"display\"");
     refused("{\"program\": \"a.exe\", \"input\": \"pads\", \"audio\": \"tone\", " PP_TAIL_PROGRAM,
             "does not go with");
+    // The gamepad states for Windows.Gaming.Input go by the same rules.
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"input\": \"gaming_input\", " PP_TAIL_PROGRAM,
+                   &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_GAMING);
+    PP_CHECK(!result.has_display);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"gaming_input\", %s" PP_TAIL_PROGRAM,
+                   display);
+    refused(text, "does not go with \"display\"");
+    refused("{\"program\": \"a.exe\", \"input\": \"gaming_input\", \"audio\": "
+            "\"tone\", " PP_TAIL_PROGRAM,
+            "does not go with");
+    // So do those for DirectInput.
+    static const struct {
+        const char *name;
+        pp_case_input_t input;
+    } direct[] = {
+        {"direct_input", PP_CASE_INPUT_DIRECT},
+        {"one_pad", PP_CASE_INPUT_ONE_PAD},
+        {"joysticks", PP_CASE_INPUT_JOYSTICKS},
+    };
+    for (size_t index = 0U; index < sizeof direct / sizeof direct[0]; index++) {
+        (void)snprintf(text, sizeof text,
+                       "{\"program\": \"a.exe\", \"input\": \"%s\", " PP_TAIL_PROGRAM,
+                       direct[index].name);
+        PP_CHECK(parse(text, &result, error, sizeof error));
+        PP_CHECK(result.input == direct[index].input);
+        PP_CHECK(!result.has_display);
+        PP_CHECK(pp_case_needs_session(&result));
+        pp_case_free(&result);
+        (void)snprintf(text, sizeof text,
+                       "{\"program\": \"a.exe\", \"input\": \"%s\", %s" PP_TAIL_PROGRAM,
+                       direct[index].name, display);
+        refused(text, "does not go with \"display\"");
+    }
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM, "\"input\" must be");
     refused("{\"program\": \"a.exe\", \"input\": true, " PP_TAIL_PROGRAM, "expected a string");
     (void)snprintf(text, sizeof text,
@@ -861,13 +931,38 @@ static void input_member(void) {
                    "{\"program\": \"a.exe\", \"input\": \"smoke\", %s" PP_TAIL_PROGRAM, display);
     refused(text, "needs \"image\"");
     refused("{\"program\": \"a.exe\", \"input\": \"smoke\", " PP_TAIL_PROGRAM, "needs \"display\"");
+
+    // The script of the drain case goes with the display alone.
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"drain\", %s" PP_TAIL_PROGRAM, display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_DRAIN);
+    PP_CHECK(result.has_display);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"input\": \"drain\", " PP_TAIL_PROGRAM, "needs \"display\"");
+    (void)snprintf(
+        text, sizeof text,
+        "{\"program\": \"a.exe\", \"input\": \"drain\", %s\"audio\": \"tone\", " PP_TAIL_PROGRAM,
+        display);
+    refused(text, "does not go with");
     (void)snprintf(text, sizeof text,
                    "{\"program\": \"a.exe\", \"input\": \"smoke\", %s\"resize\": {\"width\": 5, "
                    "\"height\": 6, \"scale\": 1, \"refresh_rate\": 60}, " PP_TAIL_PROGRAM,
                    display);
     refused(text, "does not go with \"resize\"");
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
-            "must be \"sequence\", \"pads\", \"smoke\" or \"text\"");
+            "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\" or \"window\"");
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"window\", %s\"drawable\": "
+                   "{\"width\": 1024, \"height\": 512}, " PP_TAIL_PROGRAM,
+                   display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_WINDOW);
+    PP_CHECK_EQUAL(result.drawable_width, 1024U);
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"input\": \"window\", " PP_TAIL_PROGRAM,
+            "needs \"display\"");
 }
 
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.
@@ -973,7 +1068,8 @@ static void device_like(void) {
     char overrides[] = "WINEDLLOVERRIDES=mscoree,mshtml=d";
     char similar[] = "WINEDEBUGGER=1";
     char *const base[] = {path, debug, overrides, similar, NULL};
-    char **environment = pp_case_inherited_environment(&result, base, NULL);
+    char *const added[] = {NULL};
+    char **environment = pp_case_inherited_environment(&result, base, added);
     PP_CHECK(environment != NULL);
     if (environment != NULL) {
         PP_CHECK_TEXT(environment[0], "PATH=/bin");
@@ -990,7 +1086,7 @@ static void device_like(void) {
     // Another case keeps both variables.
     PP_CHECK(parse(PP_DEVICE_HEAD PP_DEVICE_TAIL, &result, error, sizeof error));
     PP_CHECK_EQUAL(result.device_like, PP_CASE_DEVICE_OFF);
-    environment = pp_case_inherited_environment(&result, base, NULL);
+    environment = pp_case_inherited_environment(&result, base, added);
     PP_CHECK(environment != NULL);
     if (environment != NULL) {
         PP_CHECK_TEXT(environment[1], "WINEDEBUG=err+all,fixme-all");
@@ -1114,6 +1210,13 @@ static void taken_member(void) {
     refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
             "\"modes\": [\"multi\"], \"timeout_seconds\": 60}",
             "taken_addresses");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+            "\"second_process\": {\"exit_code\": 0, \"expected\": \"b.txt\"}, "
+            "\"timeout_seconds\": 60}",
+            "\"taken_addresses\" is for a program that cannot start");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+            "\"children\": {\"ended\": 1}, \"timeout_seconds\": 60}",
+            "\"taken_addresses\" is for a program that cannot start");
     refused("{\"taken_addresses\": \"image_base\", \"timeout_seconds\": 60}", "needs program");
     refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, "
             "\"taken_addresses\": \"image_base\"}",
@@ -1247,8 +1350,8 @@ static void error_contains_member(void) {
             "/dev/null");
 }
 
-// The start and the end of a program case's object, which the cases of "modes" and
-// "trap_expected" tests take around the members that they try.
+// The start and the end of a program case's object, which the tests of "modes" and of the members
+// about the session's processes take around the members that they try.
 #define PP_MODES_HEAD "{\"program\": \"a.exe\", "
 #define PP_MODES_TAIL ", \"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}"
 
@@ -1354,58 +1457,333 @@ static void modes_refused(void) {
             "pool mode only");
 }
 
-static void trap_expected_member(void) {
+static void children_member(void) {
     pp_case_t result;
     char error[256] = "";
-    PP_CHECK(parse(PP_MODES_HEAD "\"modes\": [\"single\", \"pool\"], \"trap_expected\": "
-                                 "[\"fork from ntdll.so!spawn_process\"]" PP_MODES_TAIL,
+    PP_CHECK(parse(PP_MODES_HEAD "\"children\": {\"started\": 24, \"ended\": 25, "
+                                 "\"outlives_program\": true}" PP_MODES_TAIL,
                    &result, error, sizeof error));
-    PP_CHECK_EQUAL(result.trap_expected_count, 1);
-    PP_CHECK_TEXT(result.trap_expected[0], "fork from ntdll.so!spawn_process");
+    PP_CHECK_EQUAL(result.children.ended, 25);
+    PP_CHECK(result.children.has_started);
+    PP_CHECK_EQUAL(result.children.started, 24);
+    PP_CHECK(result.children.outlives_program);
     pp_case_free(&result);
-    PP_CHECK_EQUAL(result.trap_expected_count, 0);
-    PP_CHECK(result.trap_expected[0] == NULL);
-
-    PP_CHECK(parse(PP_MODES_HEAD "\"trap_expected\": [\"a\", \"b\", \"c\", \"d\"], "
-                                 "\"modes\": [\"pool\"]" PP_MODES_TAIL,
+    // The three optional members, and a case that names multi mode beside others.
+    PP_CHECK(parse(PP_MODES_HEAD "\"children\": {\"ended\": 2000}, \"modes\": [\"multi\", "
+                                 "\"single\"]" PP_MODES_TAIL,
                    &result, error, sizeof error));
-    PP_CHECK_EQUAL(result.trap_expected_count, 4);
-    PP_CHECK_TEXT(result.trap_expected[3], "d");
+    PP_CHECK_EQUAL(result.children.ended, 2000);
+    PP_CHECK(!result.children.has_started);
+    PP_CHECK_EQUAL(result.children.helpers, 0);
+    PP_CHECK(!result.children.outlives_program);
     pp_case_free(&result);
-
-    // Without the member, a case expects no refused call.
+    PP_CHECK(parse(PP_MODES_HEAD "\"children\": {\"helpers\": 2, \"ended\": 2}" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.children.helpers, 2);
+    PP_CHECK_EQUAL(result.children.ended_max, 0);
+    PP_CHECK_EQUAL(pp_case_most_children(&result), 2);
+    pp_case_free(&result);
+    // A number that is luck: the least and the most.
     PP_CHECK(
-        parse(PP_MODES_HEAD "\"modes\": [\"pool\"]" PP_MODES_TAIL, &result, error, sizeof error));
-    PP_CHECK_EQUAL(result.trap_expected_count, 0);
+        parse(PP_MODES_HEAD
+              "\"children\": {\"ended_max\": 2000, \"started\": 5, \"ended\": 7}" PP_MODES_TAIL,
+              &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.children.ended, 7);
+    PP_CHECK_EQUAL(result.children.ended_max, 2000);
+    PP_CHECK_EQUAL(result.children.started, 5);
+    PP_CHECK_EQUAL(pp_case_most_children(&result), 2000);
+    pp_case_free(&result);
+    PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.children.ended, 0);
+    PP_CHECK_EQUAL(pp_case_most_children(&result), 0);
     pp_case_free(&result);
 }
 
-static void trap_expected_refused(void) {
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": []" PP_MODES_TAIL,
-            "expected a string");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [\"\"]" PP_MODES_TAIL,
-            "must not be empty");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [1]" PP_MODES_TAIL,
-            "expected a string");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": \"fork\"" PP_MODES_TAIL,
-            "array of strings");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [\"1\", \"2\", \"3\", \"4\", "
-                          "\"5\"]" PP_MODES_TAIL,
-            "at most 4");
-    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [\"a\"], \"trap_expected\": "
-                          "[\"b\"]" PP_MODES_TAIL,
-            "twice");
-    // It needs "modes", which must not name multi mode, which has no trap.
-    refused(PP_MODES_HEAD "\"trap_expected\": [\"fork\"]" PP_MODES_TAIL, "needs \"modes\"");
+static void children_refused(void) {
+    refused(PP_MODES_HEAD "\"children\": 1" PP_MODES_TAIL, "is an object");
+    refused(PP_MODES_HEAD "\"children\": {\"started\": 1}" PP_MODES_TAIL, "needs ended");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 0}" PP_MODES_TAIL, "from 1 to 2000");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 2001}" PP_MODES_TAIL, "from 1 to 2000");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"started\": 2}" PP_MODES_TAIL,
+            "neither started nor helpers is above it");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"helpers\": 2}" PP_MODES_TAIL,
+            "neither started nor helpers is above it");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"helpers\": -1}" PP_MODES_TAIL,
+            "from 0 to 2000");
+    refused(PP_MODES_HEAD "\"children\": {\"helpers\": 1, \"helpers\": 1}" PP_MODES_TAIL, "twice");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"ended\": 1}" PP_MODES_TAIL, "twice");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"other\": 1}" PP_MODES_TAIL,
+            "has ended, ended_max, started, helpers and outlives_program");
+    refused(PP_MODES_HEAD "\"children\": {\"ended_max\": 1}" PP_MODES_TAIL, "needs ended");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"ended_max\": 1}" PP_MODES_TAIL,
+            "must be above ended");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"ended_max\": 0}" PP_MODES_TAIL,
+            "\"ended_max\" must be from 1 to 2000");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"ended_max\": 2001}" PP_MODES_TAIL,
+            "\"ended_max\" must be from 1 to 2000");
     refused(PP_MODES_HEAD
-            "\"modes\": [\"single\", \"multi\"], \"trap_expected\": [\"fork\"]" PP_MODES_TAIL,
-            "has no trap");
-    refused(PP_MODES_HEAD "\"modes\": [\"multi\"], \"trap_expected\": [\"fork\"]" PP_MODES_TAIL,
-            "has no trap");
-    // A session case runs no program, so it has nothing that the trap could refuse.
-    refused("{\"session\": \"start_stop\", \"modes\": [\"single\"], \"trap_expected\": [\"fork\"], "
-            "\"timeout_seconds\": 5}",
-            "trap_expected");
+            "\"children\": {\"ended_max\": 2, \"ended_max\": 2, \"ended\": 1}" PP_MODES_TAIL,
+            "twice");
+    refused(PP_MODES_HEAD
+            "\"children\": {\"ended\": 1, \"ended_max\": 3, \"started\": 2}" PP_MODES_TAIL,
+            "neither started nor helpers is above it");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"outlives_program\": 1}" PP_MODES_TAIL,
+            "true or false");
+    refused(PP_MODES_HEAD
+            "\"children\": {\"ended\": 1}, \"children\": {\"ended\": 1}" PP_MODES_TAIL,
+            "twice");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1}, \"modes\": [\"multi\"]" PP_MODES_TAIL,
+            "names \"multi\" alone");
+    refused("{\"session\": \"start_stop\", \"children\": {\"ended\": 1}, \"timeout_seconds\": 5}",
+            "runs no program");
+}
+
+static void blocked_programs_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"blocked_programs\": [\"a.exe\", \"tools/b.exe\"], "
+                                 "\"program_folder\": true" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.blocked_program_count, 2);
+    PP_CHECK_TEXT(result.blocked_programs[1], "tools/b.exe");
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(result.blocked_programs[0] == NULL);
+    refused(PP_MODES_HEAD "\"blocked_programs\": [\"a.exe\"]" PP_MODES_TAIL, "program_folder");
+    refused(PP_MODES_HEAD "\"blocked_programs\": [\"\"], \"program_folder\": true" PP_MODES_TAIL,
+            "must not be empty");
+    refused("{\"session\": \"start_stop\", \"blocked_programs\": [\"a\"], \"timeout_seconds\": 5}",
+            "runs no program");
+}
+
+static void helper_programs_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"helper_programs\": [\"tools/a.exe\", \"b.exe\", \"c.exe\", "
+                                 "\"d.exe\"], \"program_folder\": true" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.helper_program_count, 4);
+    PP_CHECK_TEXT(result.helper_programs[0], "tools/a.exe");
+    PP_CHECK_EQUAL(result.blocked_program_count, 0);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(result.helper_programs[0] == NULL);
+    refused(PP_MODES_HEAD "\"helper_programs\": [\"a.exe\"]" PP_MODES_TAIL, "program_folder");
+    refused(PP_MODES_HEAD "\"helper_programs\": [\"a\", \"b\", \"c\", \"d\", \"e\"], "
+                          "\"program_folder\": true" PP_MODES_TAIL,
+            "\"helper_programs\" has at most 4 strings");
+    refused(PP_MODES_HEAD "\"helper_programs\": [\"a\"], \"helper_programs\": [\"b\"], "
+                          "\"program_folder\": true" PP_MODES_TAIL,
+            "twice");
+    refused("{\"session\": \"start_stop\", \"helper_programs\": [\"a\"], \"timeout_seconds\": 5}",
+            "runs no program");
+}
+
+static void launch_as_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    // The name alone keeps the case one of every mode, and changes nothing but the name.
+    PP_CHECK(parse(PP_MODES_HEAD "\"launch_as\": \"steam.exe\", \"companions\": "
+                                 "[\"c.exe\"]" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_TEXT(result.program, "a.exe");
+    PP_CHECK_TEXT(pp_case_launch_name(&result), "steam.exe");
+    PP_CHECK(!pp_case_needs_session(&result) && !pp_case_never_runs(&result));
+    pp_case_free(&result);
+    PP_CHECK(result.launch_as == NULL);
+    PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK_TEXT(pp_case_launch_name(&result), "a.exe");
+    pp_case_free(&result);
+    refused(PP_MODES_HEAD "\"launch_as\": \"steam\"" PP_MODES_TAIL, "\"launch_as\" must be a file");
+    refused(PP_MODES_HEAD "\"launch_as\": \"bin/steam.exe\"" PP_MODES_TAIL,
+            "\"launch_as\" must be a file");
+    refused(PP_MODES_HEAD "\"launch_as\": 1" PP_MODES_TAIL, "expected a string");
+    refused(PP_MODES_HEAD "\"launch_as\": \"b.exe\", \"launch_as\": \"b.exe\"" PP_MODES_TAIL,
+            "twice");
+    refused(PP_MODES_HEAD "\"launch_as\": \"b.exe\", \"companions\": [\"b.exe\"]" PP_MODES_TAIL,
+            "or its \"launch_as\"");
+    refused("{\"session\": \"start_stop\", \"launch_as\": \"b.exe\", \"timeout_seconds\": 5}",
+            "runs no program");
+}
+
+// left_behind and stop_at, which say how the session of a program ends.
+static void session_end_members(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"left_behind\": 1, \"stop_at\": \"a: the session can stop\", "
+                                 "\"modes\": [\"single\", \"pool\"]" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.left_behind, 1);
+    PP_CHECK_TEXT(result.stop_at, "a: the session can stop");
+    PP_CHECK(pp_case_needs_session(&result) && !pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(result.stop_at == NULL);
+    // Each of the two alone needs a session, and a case without them leaves nothing behind.
+    PP_CHECK(parse(PP_MODES_HEAD "\"left_behind\": 8" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.left_behind == 8U && result.stop_at == NULL);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse(PP_MODES_HEAD "\"stop_at\": \"b\"" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.left_behind == 0U && pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.left_behind == 0U && result.stop_at == NULL && !pp_case_needs_session(&result));
+    pp_case_free(&result);
+}
+
+// dock_host, which launches the program as the session's Dock host.
+static void dock_host(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"dock_host\": true, \"stop_at\": \"b\"" PP_MODES_TAIL, &result,
+                   error, sizeof error));
+    PP_CHECK(result.dock_host && pp_case_needs_session(&result) && !pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    // It needs a session by itself, and a case without it, or with false, launches the title.
+    PP_CHECK(
+        parse(PP_MODES_HEAD "\"dock_host\": true" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.dock_host && pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(
+        parse(PP_MODES_HEAD "\"dock_host\": false" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(!result.dock_host && !pp_case_needs_session(&result));
+    pp_case_free(&result);
+    refused(PP_MODES_HEAD "\"dock_host\": 1" PP_MODES_TAIL, "expected true or false");
+    refused(PP_MODES_HEAD "\"dock_host\": true, \"dock_host\": true" PP_MODES_TAIL, "twice");
+    refused(PP_MODES_HEAD "\"dock_host\": true, \"modes\": [\"multi\"]" PP_MODES_TAIL,
+            "left_behind, stop_at or dock_host");
+    refused("{\"session\": \"start_stop\", \"dock_host\": true, \"timeout_seconds\": 5}",
+            "runs no program");
+    refused("{\"program\": \"a.exe\", \"launch_refused\": \"start\", \"dock_host\": true, "
+            "\"timeout_seconds\": 60}",
+            "are for a program that runs");
+}
+
+static void session_end_members_refused(void) {
+    refused(PP_MODES_HEAD "\"left_behind\": 0" PP_MODES_TAIL,
+            "\"left_behind\" must be from 1 to 8");
+    refused(PP_MODES_HEAD "\"left_behind\": 9" PP_MODES_TAIL,
+            "\"left_behind\" must be from 1 to 8");
+    refused(PP_MODES_HEAD "\"left_behind\": 1, \"left_behind\": 1" PP_MODES_TAIL, "twice");
+    refused(PP_MODES_HEAD "\"stop_at\": 1" PP_MODES_TAIL, "expected a string");
+    refused(PP_MODES_HEAD "\"stop_at\": \"\"" PP_MODES_TAIL, "\"stop_at\" is a line");
+    refused(PP_MODES_HEAD "\"stop_at\": \"b\", \"stop_at\": \"b\"" PP_MODES_TAIL, "twice");
+    refused(PP_MODES_HEAD "\"stop_at\": \"b\", \"audio\": \"pattern\"" PP_MODES_TAIL,
+            "\"stop_at\" is a line, for a case without display");
+    refused(PP_MODES_HEAD "\"left_behind\": 1, \"modes\": [\"multi\"]" PP_MODES_TAIL,
+            "left_behind, stop_at or dock_host");
+    refused(PP_MODES_HEAD "\"stop_at\": \"b\", \"modes\": [\"multi\"]" PP_MODES_TAIL,
+            "left_behind, stop_at or dock_host");
+    refused("{\"session\": \"start_stop\", \"left_behind\": 1, \"timeout_seconds\": 5}",
+            "runs no program");
+    refused("{\"session\": \"start_stop\", \"stop_at\": \"b\", \"timeout_seconds\": 5}",
+            "runs no program");
+    refused("{\"program\": \"a.exe\", \"launch_refused\": \"start\", \"left_behind\": 1, "
+            "\"timeout_seconds\": 60}",
+            "are for a program that runs");
+}
+
+#define PP_REFUSED_HEAD "{\"program\": \"a.exe\", \"launch_refused\": \"launch\", "
+#define PP_DENIED_HEAD "{\"program\": \"a.exe\", \"launch_refused\": \"start\", "
+#define PP_REFUSED_TAIL ", \"timeout_seconds\": 60}"
+
+static void launch_refused_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_REFUSED_HEAD "\"launch_as\": \"steam.exe\", \"arguments\": [\"exit\", "
+                                   "\"41\"], \"modes\": [\"single\", \"pool\"]" PP_REFUSED_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.launch_refused, PP_CASE_REFUSED_LAUNCH);
+    PP_CHECK(pp_case_never_runs(&result) && pp_case_needs_session(&result));
+    PP_CHECK(!pp_case_needs_pool(&result) && result.expected == NULL);
+    PP_CHECK_EQUAL(result.exit_code, 1);
+    pp_case_free(&result);
+    // The rules of every program refuse this one, and the title's list is one of them.
+    PP_CHECK(parse(PP_DENIED_HEAD "\"program_folder\": true, \"blocked_programs\": [\"a.exe\"], "
+                                  "\"error_contains\": [\"b\"]" PP_REFUSED_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.launch_refused, PP_CASE_REFUSED_START);
+    PP_CHECK(pp_case_never_runs(&result) && pp_case_needs_session(&result));
+    PP_CHECK_EQUAL(result.exit_code, 0xC0000022U);
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"launch_refused\": \"never\"" PP_REFUSED_TAIL,
+            "must be \"launch\" or \"start\"");
+    refused("{\"program\": \"a.exe\", \"launch_refused\": true" PP_REFUSED_TAIL,
+            "expected a string");
+    refused(PP_REFUSED_HEAD "\"launch_refused\": \"start\"" PP_REFUSED_TAIL, "twice");
+    refused(PP_REFUSED_HEAD "\"modes\": [\"multi\"]" PP_REFUSED_TAIL, "launch_refused");
+    refused("{\"session\": \"start_stop\", \"launch_refused\": \"start\", \"timeout_seconds\": 5}",
+            "runs no program");
+    refused("{\"launch_refused\": \"start\", \"timeout_seconds\": 60}", "needs program");
+    // Everything that such a program could use, show or say.
+    static const char *const members[] = {
+        "\"exit_code\": 1",
+        "\"expected\": \"a.txt\"",
+        "\"display\": {\"width\": 64, \"height\": 64, \"scale\": 1, \"refresh_rate\": 60}",
+        "\"audio\": \"pattern\"",
+        "\"input\": \"pads\"",
+        "\"program_folder\": true, \"device_like\": \"captured\", \"pool_mib\": 512, \"runs\": 2",
+        "\"memory\": {\"available_mib\": 1, \"footprint_mib\": 1}",
+        "\"memory_tier\": \"on\"",
+        "\"pool_check\": \"images\"",
+        "\"second_process\": {\"exit_code\": 0, \"expected\": \"b.txt\"}",
+        "\"steam_token\": true",
+        "\"children\": {\"ended\": 1}",
+        "\"taken_addresses\": \"image_base\"",
+    };
+    const size_t count = sizeof members / sizeof members[0];
+    for (size_t index = 0U; index < 2U * count; index++) {
+        char text[512];
+        (void)snprintf(text, sizeof text, "%s%s%s",
+                       index < count ? PP_REFUSED_HEAD : PP_DENIED_HEAD, members[index % count],
+                       PP_REFUSED_TAIL);
+        const bool passed = parse(text, &result, error, sizeof error);
+        if (passed || (strstr(error, "that never runs") == NULL &&
+                       strstr(error, "that cannot start") == NULL)) {
+            (void)fprintf(stderr, "%s: %s\n", text, passed ? "accepted" : error);
+            PP_CHECK(false);
+        }
+    }
+}
+
+static void dead_names_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(
+        parse(PP_MODES_HEAD "\"dead_names_max\": 64" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.has_dead_names_max);
+    PP_CHECK_EQUAL(result.dead_names_max, 64);
+    pp_case_free(&result);
+
+    // 0 is a bound of its own, not the member left out.
+    PP_CHECK(
+        parse(PP_MODES_HEAD "\"dead_names_max\": 0" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.has_dead_names_max);
+    PP_CHECK_EQUAL(result.dead_names_max, 0);
+    pp_case_free(&result);
+
+    PP_CHECK(parse(PP_MODES_HEAD "\"dead_names_max\": 1000000" PP_MODES_TAIL, &result, error,
+                   sizeof error));
+    PP_CHECK_EQUAL(result.dead_names_max, 1000000);
+    pp_case_free(&result);
+
+    PP_CHECK(parse("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"dead_names_max\": 8}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.has_dead_names_max);
+    pp_case_free(&result);
+
+    PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(!result.has_dead_names_max);
+    pp_case_free(&result);
+}
+
+static void dead_names_refused(void) {
+    refused(PP_MODES_HEAD "\"dead_names_max\": -1" PP_MODES_TAIL, "from 0 to 1000000");
+    refused(PP_MODES_HEAD "\"dead_names_max\": 1000001" PP_MODES_TAIL, "from 0 to 1000000");
+    refused(PP_MODES_HEAD "\"dead_names_max\": 1.5" PP_MODES_TAIL, "expected , or }");
+    refused(PP_MODES_HEAD "\"dead_names_max\": \"64\"" PP_MODES_TAIL, "expected an integer");
+    refused(PP_MODES_HEAD "\"dead_names_max\": true" PP_MODES_TAIL, "expected an integer");
+    refused(PP_MODES_HEAD "\"dead_names_max\": 1, \"dead_names_max\": 2" PP_MODES_TAIL, "twice");
 }
 
 static void companions_member(void) {
@@ -1469,6 +1847,135 @@ static void companions_refused(void) {
             "companions");
 }
 
+// The build of the companions: that of the program without the member, and either build with it.
+static void companions_architecture_member(void) {
+    static const struct {
+        const char *members;
+        pp_case_architecture_t program;
+        pp_case_architecture_t companions;
+    } k_cases[] = {
+        {"", PP_CASE_X86_64, PP_CASE_X86_64},
+        {"\"architecture\": \"x86\", ", PP_CASE_X86, PP_CASE_X86},
+        {
+            "\"architecture\": \"x86\", \"companions_architecture\": \"x86_64\", ",
+            PP_CASE_X86,
+            PP_CASE_X86_64,
+        },
+        {"\"companions_architecture\": \"x86\", ", PP_CASE_X86_64, PP_CASE_X86},
+    };
+    for (size_t index = 0U; index < sizeof k_cases / sizeof k_cases[0]; index++) {
+        char text[512];
+        PP_CHECK((size_t)snprintf(
+                     text, sizeof text, "%s%s\"companions\": [\"b.exe\"], \"modes\": [\"multi\"]%s",
+                     PP_MODES_HEAD, k_cases[index].members, PP_MODES_TAIL) < sizeof text);
+        pp_case_t result;
+        char error[256] = "";
+        PP_CHECK(parse(text, &result, error, sizeof error));
+        PP_CHECK_EQUAL(result.architecture, k_cases[index].program);
+        PP_CHECK_EQUAL(result.companions_architecture, k_cases[index].companions);
+        pp_case_free(&result);
+    }
+    refused(PP_MODES_HEAD "\"companions_architecture\": \"x86\"" PP_MODES_TAIL,
+            "needs \"companions\"");
+    refused(PP_MODES_HEAD "\"companions\": [\"b.exe\"], "
+                          "\"companions_architecture\": \"i686\"" PP_MODES_TAIL,
+            "\"companions_architecture\" must be");
+    refused(PP_MODES_HEAD "\"companions\": [\"b.exe\"], \"companions_architecture\": \"x86\", "
+                          "\"companions_architecture\": \"x86\"" PP_MODES_TAIL,
+            "twice");
+    refused("{\"session\": \"start_stop\", \"companions_architecture\": \"x86\", "
+            "\"timeout_seconds\": 5}",
+            "companions_architecture");
+}
+
+// The second process of a case: its program, which may be the case's own, its arguments, exit code
+// and expected output, and how often it is started. It needs a session, so it rules multi mode out.
+static void second_process_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"second_process\": {\"program\": \"b.exe\", "
+                                 "\"arguments\": [\"--one\", \"two\"], \"exit_code\": 3, "
+                                 "\"expected\": \"b.txt\", \"launches\": 200}" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK(result.has_second_process);
+    PP_CHECK_TEXT(result.program, "a.exe");
+    PP_CHECK_EQUAL(result.argument_count, 0);
+    PP_CHECK_TEXT(result.second_process.program, "b.exe");
+    PP_CHECK_EQUAL(result.second_process.argument_count, 2);
+    PP_CHECK_TEXT(result.second_process.arguments[0], "--one");
+    PP_CHECK_TEXT(result.second_process.arguments[1], "two");
+    PP_CHECK_EQUAL(result.second_process.exit_code, 3);
+    PP_CHECK_TEXT(result.second_process.expected, "b.txt");
+    PP_CHECK_EQUAL(result.second_process.launches, 200);
+    PP_CHECK(pp_case_needs_session(&result));
+    PP_CHECK(!pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(!result.has_second_process && result.second_process.program == NULL);
+
+    PP_CHECK(parse(PP_MODES_HEAD "\"program_folder\": false, \"companions\": [\"b.exe\"], "
+                                 "\"modes\": [\"single\", \"pool\"], \"second_process\": "
+                                 "{\"exit_code\": 0, \"expected\": \"b.txt\"}" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK(result.second_process.program == NULL);
+    PP_CHECK_EQUAL(result.second_process.argument_count, 0);
+    PP_CHECK_EQUAL(result.second_process.launches, 1);
+    pp_case_free(&result);
+
+    PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(!result.has_second_process);
+    PP_CHECK(!pp_case_needs_session(&result));
+    pp_case_free(&result);
+}
+
+// A case with this value of "second_process" is refused with a message that holds part.
+static void second_refused(const char *value, const char *part) {
+    char text[512];
+    const int length =
+        snprintf(text, sizeof text, PP_MODES_HEAD "\"second_process\": %s" PP_MODES_TAIL, value);
+    PP_CHECK(length > 0 && (size_t)length < sizeof text);
+    refused(text, part);
+}
+
+#define PP_SECOND_MEMBER "\"second_process\": {\"exit_code\": 0, \"expected\": \"b.txt\"}"
+
+static void second_process_refused(void) {
+    second_refused("\"b.exe\"", "is an object");
+    second_refused("{}", "expected a string");
+    second_refused("{\"exit_code\": 0}", "needs exit_code and expected");
+    second_refused("{\"expected\": \"b.txt\"}", "needs exit_code and expected");
+    second_refused("{\"exit_code\": 256, \"expected\": \"b.txt\"}", "from 0 to 255");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\", \"launches\": 0}", "from 1 to 200");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\", \"launches\": 201}",
+                   "from 1 to 200");
+    second_refused("{\"exit_code\": 0, \"exit_code\": 0}", "twice");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\", \"runs\": 2}",
+                   "arguments, exit_code, expected and launches");
+    second_refused("{\"exit_code\": 0, \"expected\": \"dir/b.txt\"}", "ending in .txt");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\", \"program\": \"b.dll\"}",
+                   "ending in .exe");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\", \"arguments\": [\"a\", \"\"]}",
+                   "must not be empty");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, " PP_SECOND_MEMBER, "twice");
+
+    // The members whose checks are made for one program in the session.
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, \"program_folder\": true",
+                   "does not go with");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, \"input\": \"pads\"",
+                   "does not go with");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, \"audio\": \"tone\"",
+                   "does not go with");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, \"memory_tier\": \"on\"",
+                   "does not go with");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, \"display\": {\"width\": 8, "
+                   "\"height\": 8, \"scale\": 1, \"refresh_rate\": 60}",
+                   "does not go with");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, \"modes\": [\"multi\"]",
+                   "a second process");
+    // A session case runs no program, so nothing is there for a second one to run beside.
+    refused("{\"session\": \"start_stop\", " PP_SECOND_MEMBER ", \"timeout_seconds\": 5}",
+            "second_process");
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"valid_case", valid_case},
@@ -1507,10 +2014,22 @@ int main(int argc, char **argv) {
         {"steam_token_member", steam_token_member},
         {"modes_member", modes_member},
         {"modes_refused", modes_refused},
-        {"trap_expected_member", trap_expected_member},
-        {"trap_expected_refused", trap_expected_refused},
+        {"children_member", children_member},
+        {"children_refused", children_refused},
+        {"blocked_programs_member", blocked_programs_member},
+        {"helper_programs_member", helper_programs_member},
+        {"launch_as_member", launch_as_member},
+        {"launch_refused_member", launch_refused_member},
+        {"session_end_members", session_end_members},
+        {"session_end_members_refused", session_end_members_refused},
+        {"dock_host", dock_host},
+        {"dead_names_member", dead_names_member},
+        {"dead_names_refused", dead_names_refused},
         {"companions_member", companions_member},
         {"companions_refused", companions_refused},
+        {"companions_architecture_member", companions_architecture_member},
+        {"second_process_member", second_process_member},
+        {"second_process_refused", second_process_refused},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

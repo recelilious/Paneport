@@ -10,8 +10,8 @@ namespace Paneport.Core.Logging;
 
 /// <summary>
 /// The log of the device: one file per run, <c>paneport.log</c>, in the logs folder below
-/// <c>Library/Caches/Paneport/</c>, which iOS may purge (C-0004 section 4). The previous run's
-/// file is kept once, as <c>paneport.previous.log</c>.
+/// <c>Library/Caches/Paneport/</c>, which iOS may purge (C-0004 section 4). The files of three
+/// earlier runs are kept (<see cref="FileNames"/>), the newest as <c>paneport.previous.log</c>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,8 +21,8 @@ namespace Paneport.Core.Logging;
 /// </para>
 /// <para>
 /// A run's file stops growing at <see cref="MaxBytes"/>, with one last line that says so. The log
-/// holds no password, token or other secret (C-0010 section 2); exporting it, which needs the
-/// scrubbing of C-0004 section 4, comes with a later stage.
+/// holds no password, token or other secret (C-0010 section 2); the export of a session takes the
+/// end of each file, scrubbed as C-0004 section 4 asks (<see cref="Sessions.ExportContext"/>).
 /// </para>
 /// <para>
 /// When a write or a flush fails, such as on a full device, the log stops for the rest of the run:
@@ -35,11 +35,18 @@ public sealed class FileLog : IFlushableLog, IDisposable
     /// <summary>The name of the current run's file.</summary>
     public const string FileName = "paneport.log";
 
-    /// <summary>The name of the previous run's file.</summary>
+    /// <summary>The name of the newest earlier run's file.</summary>
     public const string PreviousFileName = "paneport.previous.log";
 
     /// <summary>The size at which a run's file stops growing.</summary>
     public const long MaxBytes = 4 * 1024 * 1024;
+
+    /// <summary>
+    /// Gets the names of the log's files, this run's first and then the three earlier runs', the newest
+    /// first.
+    /// </summary>
+    public static IReadOnlyList<string> FileNames { get; } =
+        [FileName, PreviousFileName, "paneport.previous.2.log", "paneport.previous.3.log"];
 
     private const string LimitLine = "The log reached its size limit; later lines are dropped.";
 
@@ -54,7 +61,7 @@ public sealed class FileLog : IFlushableLog, IDisposable
     private long _queued;
     private long _flushed;
 
-    /// <summary>Starts the log in a folder, which it creates if needed, and keeps the previous run's file once.</summary>
+    /// <summary>Starts the log in a folder, which it creates if needed, and keeps the files of three earlier runs.</summary>
     /// <param name="folder">The logs folder.</param>
     /// <param name="time">The clock that stamps the lines.</param>
     /// <exception cref="IOException">The folder or the file cannot be opened. The message can hold a local path.</exception>
@@ -72,13 +79,13 @@ public sealed class FileLog : IFlushableLog, IDisposable
         _time = time;
         Directory.CreateDirectory(folder);
         Path = System.IO.Path.Combine(folder, FileName);
-        if (File.Exists(Path))
-        {
-            File.Move(Path, System.IO.Path.Combine(folder, PreviousFileName), overwrite: true);
-        }
-
+        var failure = KeepEarlierRuns(folder);
         var stream = openFile(Path);
         _writer = Task.Run(() => WriteLinesAsync(stream));
+        if (failure is not null)
+        {
+            Write(LogLevel.Warning, nameof(FileLog), $"Keeping an earlier run's log failed with {failure}.");
+        }
     }
 
     /// <summary>Gets the path of the current run's file.</summary>
@@ -138,6 +145,30 @@ public sealed class FileLog : IFlushableLog, IDisposable
     {
         _lines.Writer.TryComplete();
         _writer.Wait(TimeSpan.FromSeconds(5));
+    }
+
+    // Moves each run's file one place on, the oldest first. A move that fails must not keep the app from
+    // opening its log: it gives the failure's type, and the others are still tried.
+    private static string? KeepEarlierRuns(string folder)
+    {
+        string? failure = null;
+        for (var index = FileNames.Count - 1; index > 0; index--)
+        {
+            try
+            {
+                var from = System.IO.Path.Combine(folder, FileNames[index - 1]);
+                if (File.Exists(from))
+                {
+                    File.Move(from, System.IO.Path.Combine(folder, FileNames[index]), overwrite: true);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                failure = exception.GetType().Name;
+            }
+        }
+
+        return failure;
     }
 
     // Writes until the queue is closed. A failed write or flush stops the log: the queue is

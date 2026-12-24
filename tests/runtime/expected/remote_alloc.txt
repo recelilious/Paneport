@@ -1,0 +1,6 @@
+= proc_remote: the parent worked in a child that waits in a read
+= proc_remote: the child's read returned what the parent wrote after that
+= proc_remote: the parent worked in a child that sleeps
+= proc_remote: the parent worked in a child that computes
+= proc_remote: the child went on after that
+= result: pass

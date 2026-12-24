@@ -27,15 +27,16 @@
 //                 with TerminateProcess at pseudo-random moments (a fixed seed), among them
 //                 those before the child's threads exist and, in every fourth round and the last,
 //                 one after each thread has counted; after the child's handle is signalled no
-//                 counter may move for 300 ms. Case kill_in_exception, with N = 100; the design's
-//                 1000 rounds are for single mode (S8.1.4).
+//                 counter may move for 300 ms. Cases kill_in_exception, with N = 100, and
+//                 kill_in_exception_short, with N = 20.
 //   files N       N rounds, 1 to 1000. Each round starts a child with 128 open files of its own,
 //                 whose four threads loop on ReadFile, WriteFile, CloseHandle with a reopen, and
 //                 DuplicateHandle with DUPLICATE_CLOSE_SOURCE. The parent keeps 16 files of its
 //                 own, which it opens, writes, reads and checks (content and size) before, while
 //                 and after the child runs, and ends the child after a pseudo-random delay. In
 //                 the end the parent's files are closed, opened again by name and checked, and
-//                 every temporary file is deleted. Case fd_reuse.
+//                 every temporary file is deleted. Cases fd_reuse, with N = 80, and
+//                 fd_reuse_short, with N = 20.
 //   under_lock    Five rounds in which the child ends itself with ExitProcess and five in which
 //                 the parent calls TerminateProcess, while the child's five threads loop on
 //                 message-only window creation and DestroyWindow, the display devices
@@ -49,12 +50,12 @@
 //                 a mapping and ending with its own known code; then ten children each killed
 //                 while a thread of it is blocked in ReadFile on a pipe. Case relaunch_slots.
 //
-// What this program leaves to S8.1.4, because only single mode can see it: the reaper's counter
-// and line, the count of open descriptors and the counter that only the reaper closed the
-// process's descriptors (fd_reuse), pool_pe_slot_bytes and the variant with a live D3D device
-// (relaunch_slots), and the audio thread in buffer calls under the stream lock (exit_under_lock).
-// The cases run in multi mode only, until S8.1.4 gives single mode a CreateProcess path; their
-// outputs hold in both modes, so they then need only their "modes" member changed.
+// The outputs hold in every mode. Single and pool mode, where all processes share one Unix process,
+// run exceptions and files with fewer rounds, in the two short cases. What such a mode shows
+// besides is checked elsewhere: the harness sees in the host's events that each child is reported
+// once and that none is left behind, proc_states.exe compares the open descriptors and the memory
+// after many children, proc_d3d11.exe ends children with a live Direct3D device, and proc_audio.exe
+// ends children that play sound.
 
 #include <stdarg.h>
 #include <stdbool.h>
@@ -79,7 +80,11 @@
 #define PP_LEFTOVERS_COMMAND_MAX 2048U
 #define PP_LEFTOVERS_NAME_MAX 160U
 #define PP_LEFTOVERS_PAGE 4096U
-#define PP_LEFTOVERS_GUARD_BYTES ((size_t)PP_LEFTOVERS_PAGE * 2U)
+// The two guarded pages lie apart by the allocation granularity, which is a multiple of every page
+// size that a host of the runtime has. A page that shares a page of the host with a guarded one
+// faults as long as that one is guarded, and two such pages would fault for ever.
+#define PP_LEFTOVERS_GUARD_STRIDE 65536U
+#define PP_LEFTOVERS_GUARD_BYTES ((size_t)PP_LEFTOVERS_GUARD_STRIDE + PP_LEFTOVERS_PAGE)
 #define PP_LEFTOVERS_KILL_CODE 9U
 #define PP_LEFTOVERS_EXIT_CODE 77U
 #define PP_LEFTOVERS_WORK_CODE_BASE 20U
@@ -354,6 +359,11 @@ static bool delete_file_again(const char *name) {
 // the other one again, so that every later touch of the pair faults once as well.
 static unsigned char *volatile g_guard_base;
 
+static bool guard_page(unsigned char *page) {
+    DWORD old = 0U;
+    return VirtualProtect(page, PP_LEFTOVERS_PAGE, PAGE_READWRITE | PAGE_GUARD, &old) != FALSE;
+}
+
 static LONG WINAPI leftovers_handler(PEXCEPTION_POINTERS information) {
     const EXCEPTION_RECORD *record = information->ExceptionRecord;
     if (record->ExceptionCode == PP_LEFTOVERS_RAISE_CODE) {
@@ -365,10 +375,8 @@ static LONG WINAPI leftovers_handler(PEXCEPTION_POINTERS information) {
         const uintptr_t address = (uintptr_t)record->ExceptionInformation[1];
         const uintptr_t start = (uintptr_t)base;
         if (address >= start && address < start + PP_LEFTOVERS_GUARD_BYTES) {
-            const size_t touched = (size_t)((address - start) / PP_LEFTOVERS_PAGE);
-            DWORD old = 0U;
-            (void)VirtualProtect(base + ((1U - touched) * PP_LEFTOVERS_PAGE), PP_LEFTOVERS_PAGE,
-                                 PAGE_READWRITE | PAGE_GUARD, &old);
+            const size_t touched = (size_t)((address - start) / PP_LEFTOVERS_GUARD_STRIDE);
+            (void)guard_page(base + ((1U - touched) * PP_LEFTOVERS_GUARD_STRIDE));
             return EXCEPTION_CONTINUE_EXECUTION;
         }
     }
@@ -385,9 +393,7 @@ static bool install_guard_pages(void) {
     if (base == NULL) {
         return false;
     }
-    DWORD old = 0U;
-    if (VirtualProtect(base, PP_LEFTOVERS_GUARD_BYTES, PAGE_READWRITE | PAGE_GUARD, &old) ==
-        FALSE) {
+    if (!guard_page(base) || !guard_page(base + PP_LEFTOVERS_GUARD_STRIDE)) {
         return false;
     }
     g_guard_base = base;
@@ -398,7 +404,7 @@ static bool install_guard_pages(void) {
 static void touch_guard_pages(void) {
     volatile unsigned char *base = g_guard_base;
     base[0] = 1U;
-    base[PP_LEFTOVERS_PAGE] = 1U;
+    base[PP_LEFTOVERS_GUARD_STRIDE] = 1U;
 }
 
 // ---- exceptions ----
@@ -430,6 +436,15 @@ static void exc_step_raise_data(volatile struct exc_shared *shared) {
     RaiseException(PP_LEFTOVERS_RAISE_CODE, 0U, 3U, k_information);
 }
 
+// Gives the calling function a frame-pointer frame. clang leaves the frame pointer out of an i686
+// build, also of a function that it does not optimize, except where a function uses the address of
+// its own frame.
+#define PP_LEFTOVERS_KEEP_FRAME_POINTER()                                                          \
+    do {                                                                                           \
+        void *volatile frame = __builtin_frame_address(0);                                         \
+        (void)frame;                                                                               \
+    } while (false)
+
 // Captures the thread's context, and continues from the capture once, through NtContinue. The
 // local that tells the second pass from the first is volatile, and the function is built without
 // optimization, so that it and its caller (exc_thread) keep nothing in registers and address
@@ -441,6 +456,7 @@ static void exc_step_raise_data(volatile struct exc_shared *shared) {
 // the step.
 static void __attribute__((noinline, optnone))
 exc_step_continue(volatile struct exc_shared *shared) {
+    PP_LEFTOVERS_KEEP_FRAME_POINTER();
     CONTEXT context;
     volatile LONG resumed = 0;
     RtlCaptureContext(&context);
@@ -455,6 +471,7 @@ exc_step_continue(volatile struct exc_shared *shared) {
 // As exc_step_continue, with SetThreadContext on the thread's own handle.
 static void __attribute__((noinline, optnone))
 exc_step_set_context(volatile struct exc_shared *shared) {
+    PP_LEFTOVERS_KEEP_FRAME_POINTER();
     CONTEXT context;
     volatile LONG resumed = 0;
     RtlCaptureContext(&context);
@@ -498,6 +515,7 @@ static const exc_step_function k_exc_steps[PP_LEFTOVERS_EXC_THREADS] = {
 static const unsigned k_exc_slots[PP_LEFTOVERS_EXC_THREADS] = {0U, 1U, 2U, 3U, 4U, 5U};
 
 static DWORD WINAPI __attribute__((optnone)) exc_thread(LPVOID parameter) {
+    PP_LEFTOVERS_KEEP_FRAME_POINTER();
     const unsigned slot = *(const unsigned *)parameter;
     for (;;) {
         k_exc_steps[slot](g_exc_shared);

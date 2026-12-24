@@ -45,7 +45,7 @@ Wine's WoW64 layer takes a 32-bit pointer for a host address whose upper half is
 - **The display driver.** `wineios.drv` has one Unix call, which takes no argument, and never calls back into the PE side. Its i386 module needs no conversion.
 - **DXMT** has its own rule for the pointers in its Unix calls ([graphics-dxmt.md](graphics-dxmt.md) section 6).
 
-A cross-process memory call of a 32-bit program uses the caller's base for the other process. One session runs one Windows process today, so this is left to M8.1.
+**The memory of another process.** The address that a 32-bit program gives for it reaches the server as one of the caller's own window, like every pointer that the program passes. Since S8.1.4 a session runs several processes, so the server moves the address into the window of the other one (`get_process_address` in `server/process.c`). The case `x86_child_code` writes into a child that way.
 
 **Known limits.** The generated thunks of OpenGL and Vulkan take some numbers for pointers: OpenGL the offsets into a bound buffer, Vulkan its handles. In a window those numbers would be moved, so neither works for 32-bit programs. The app has neither of them: Wine is configured without OpenGL, and `winevulkan` is not among the modules built for iOS. A build that adds one has to change its thunks first.
 
@@ -53,7 +53,7 @@ A cross-process memory call of a 32-bit program uses the caller's base for the o
 
 FEX's 32-bit mode computes an address in 32 bits and used it as a host address. With a window, one host register holds `B`, and every access to the program's memory adds it. The addresses that FEX keeps for its own use, such as the block lookup and the call stack, are the program's; those that Wine passes to it, in the memory notifications and in faults, are the host's, and the WoW64 module converts them at that border.
 
-FEX's other memory, such as its heaps and lookup caches, lies outside the window: the module asks Wine for addresses above those of the program (`ReserveAligned` and `VirtualAlloc` in `Source/Windows/Common/WinAPI/Alloc.cpp`).
+FEX's other memory, such as its heaps and lookup caches, lies outside the window: the module asks Wine for addresses above those of the program (`ReserveAligned` and `VirtualAlloc` in `Source/Windows/Common/WinAPI/Alloc.cpp`). Its first requests come before it has read where the program's addresses end, and name no limit; Wine puts a request of 64-bit code without a limit outside the window too.
 
 The memory of the generated code comes from Wine with the attribute `MEM_EXTENDED_PARAMETER_EC_CODE`, as that of the ARM64EC module does: from the JIT code pool in a session with one, else from `MAP_JIT`. The fork accepts the attribute in a 32-bit process on ARM64 only for a request that names no address and no limit, and `wow64.dll` refuses it in every request of the program, for its own process or another one, with `ERROR_INVALID_PARAMETER`. So no program gets memory that it cannot reach.
 
@@ -66,13 +66,21 @@ Two gaps are the same for 64-bit programs, come from the sources that the forks 
 - **A view of a section that is mapped with the right to run.** Wine tells the emulator of views of images only, so code in a view of data faults until the program calls `VirtualProtect` on it. Runtimes that keep one writable and one runnable view of their code need this.
 - **When a note is read.** The emulator reads the notes when a system call begins and before it translates new code. A program that waits for the one that changes its code runs the old translation until its next system call.
 
+**Threads that another thread suspends.** FEX guards its list of threads and its records of code with one lock. A thread holds it from before to after each system call that allocates, frees, protects or unmaps memory, while it handles lost watches, and while it prepares itself at its start. A garbage collector suspends threads and then allocates memory itself, and `TerminateThread` suspends its thread first. When the thread stopped with the lock, the other one waited for it for good. Since the fork's `d8e0c45`, a thread of a 32-bit program counts as being in a callback (`InSyscallCallback`) while it holds the lock or waits for it. Wine then only sets its doorbell, and it stops at its next block, without the lock. For 64-bit programs ntdll marks the calls itself, but Wine heeds the mark only when the thread has a doorbell, which it got at the end of its start. Since `5dc8715` it has one from the beginning. The cases `x86_suspend_alloc` and `suspend_alloc` hang without these two changes.
+
+**Threads that are suspended while another process changes their memory.** `VirtualAllocEx`, `VirtualProtectEx` and `VirtualFreeEx` leave two notes, one from before the change and one from after it. The first took FEX's lock and the second gave it back, as in the program's own calls. But any thread may read either note, and only one may come, because the other process can end in between, or because the list is full. The lock, or the mark of the 32-bit module, then stayed with a thread that had long gone on, and the program hung when that thread was suspended. Since `c778457` the first note takes no lock, and the second takes it for its own work only.
+
+Nothing is lost by that. In a call of the program itself, the lock keeps other threads from handling a write to code between the change and its record. Another process does not wait until its notes are read, so its change can be long done when the first one is, and the lock never covered it. The gap between the change and the reading of the notes is the one described above. The cases `remote_suspend` and `x86_remote_suspend` check this.
+
+**When a 32-bit game is slow, look at its copies through x87 first.** A pair such as `fld qword [a]` and `fstp qword [b]` was a plain load and store until the FEX fork's `c61e91b`. Since then FEX converts the number to 80 bits before the store, as a handler of a fault there must find it. On the Linux build under qemu each pair takes about 24 ns more, 8 times as long as before. The way to make it fast again, not built yet: leave the conversion out when the pair stands back to back and has one size, and note in the table from host to guest addresses which host register holds the number. FEX then converts it only after a fault, so the pair costs what it did before, and handlers still see the right state. `X87ReducedPrecision` avoids the cost too, but gives up the repair for x87.
+
 ## 5. Programs without relocations
 
 A program that was linked without relocations runs only at its preferred base.
 
 - **64-bit.** The usual base is `0x140000000`. `pp_init` reserves up to 512 MiB there before anything else can take it, and Wine hands the range to the program ([native-host.md](native-host.md) section 3).
 - **32-bit.** The usual base is `0x400000`, in the program's own new window, where nothing else has been mapped.
-- **When the base is taken.** Upstream starts such a program in another process, which a session cannot do. The fork refuses it: the log says `main image: the program has no relocations, and its base 0x… is taken`, and the exit code is `STATUS_CONFLICTING_ADDRESSES`. A program with relocations is moved, as before.
+- **When the base is taken.** Upstream starts such a program in another process, which a session cannot do. The fork refuses it: the log says `main image: the program has no relocations, and its base 0x… is taken`, and the exit code is `STATUS_CONFLICTING_ADDRESSES`. A program with relocations is moved, as before. For a 64-bit program, closing the app and opening it again usually helps ([runtime-ios.md](runtime-ios.md) section 6.3).
 
 **What a tester reads.** Every start in a session logs one line with the address of the program, the base that it wants, and whether it has relocations: `main image: mapped at 0x…, wants 0x…, with relocations`. A 32-bit program logs its window before it: `wow64 window: base 0x… size 0x100000000`. Both are lines of information, so they are in the in-app console, in the session record and in its export ([session-flow.md](session-flow.md) section 8), and neither holds a path.
 
@@ -102,18 +110,33 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | The network adapters and TLS, whose Unix libraries convert the program's pointers | `x86_adapters`, `x86_tls`, `x86_tls_host_roots` |
 | Aligned memory beside small gaps, from both ends of the window | `x86_aligned` |
 | FEX's cache of translated blocks, each compared with a new translation | `x86_block_cache_validation` |
+| Sections of 4 KiB, as games have them, so that code, constants and data share a page of 16 KiB | `x86_sections` |
 | A program with megabytes of code, and 80 threads of one, each with a heap of FEX's | `x86_compile`, `x86_compile_threads` |
 | The display driver: the monitor, its modes, a window, its messages and its image | `x86_window` |
+| The picture of a Direct3D 11 program after the swap chain changes its size | `x86_d3d11_triangle_resize` |
+| The Direct3D 11 calls that few games make, and Direct3D 12 refused | `x86_d3d11_calls`, `x86_d3d11_calls_d3d12_first` |
+| Picture, sound, gamepad and the answers about memory in one program, as in a small game | `x86_smoke` |
+| Keyboard, mouse and raw input, whose structures `wow64win` converts | `x86_input` |
+| Gamepads through XInput | `x86_input`, `x86_input_xinput1_3`, `x86_input_xinput9_1_0`, `x86_smoke` |
+| Sound through WASAPI and through XAudio2 | `x86_audio_wasapi`, `x86_audio_xaudio2` |
+| The x87 unit, in both precisions of FEX | `x86_x87`, `x86_x87_reduced` |
+| 512 threads that start and end | `x86_thread_churn` |
+| Values in x87 and MMX registers over a fault that a handler repairs | `x86_x87_fault`, not with `X87ReducedPrecision` |
+| The carry and the direction flag over such a fault | `x86_flags_fault` |
+| Suspending and ending threads that allocate memory, and suspending threads during their start | `x86_suspend_alloc`, and `suspend_alloc` for 64-bit programs |
+| Suspending threads after and during another process's changes to the program's memory, in single and in pool mode | `x86_remote_suspend`, and `remote_suspend` for 64-bit programs |
+| DirectWrite, whose Unix library has 32-bit entries of its own | `x86_text_directwrite` |
+| Text drawn with GDI, also by processes of which one ends while another draws | `x86_text_gdi`, `x86_text_gdi_pair` |
 | A dialog with the system's controls, whose state and window procedures are pointers that go to `win32u` as numbers | `controls`, `x86_controls` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
 | No room for a window | `x86_no_window` |
 | Direct3D 11 through DXMT's i386 modules, with the layer's pixels read back | `x86_d3d11_triangle` |
-| A 32-bit program that starts 32-bit programs, in multi mode until M8.1, whose S8.1.7 brings the CI step that runs them | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
-| A program that changes code which its 32-bit child has already run, in multi mode too | `x86_child_code`, and `child_code` for 64-bit programs |
+| A 32-bit program that starts 32-bit programs, in every mode since S8.1.4 | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
+| A program that changes code which its 32-bit child has already run, in single and in pool mode. In multi mode the server cannot write to a page whose write permission the watch of the child's translator took | `x86_child_code`, and `child_code` for 64-bit programs |
 | The lines of the host's log about the program's address and its window | `main_image_line`, `x86_main_image_line` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
-The device test flavor carries twelve of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
+The device test flavor carries thirteen of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
 
 **32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
 

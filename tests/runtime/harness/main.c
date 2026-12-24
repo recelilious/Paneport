@@ -27,17 +27,23 @@
 //
 // It prints one line: "PASS <case> (<seconds> s)", with ", <n> runs" after the seconds for a
 // case of more than one run; "FAIL <case>: <why>", which names the failed run in such a case; or
-// "SKIP <case>: <why>". It writes the last run's output, its error output and the result into
-// <logs>/<case>/, and exits with 0 when the case passed, 1 when it failed, 2 when it could not
-// run and 3 when it was skipped.
+// "SKIP <case>: <why>". In single and pool mode a run that failed because the system had taken the
+// base of a program without relocations before the host could reserve it is started again, once per
+// case, and a line that starts with "    restart: " says so before the case's line, and
+// <logs>/<case>/restart.txt holds that line without its spaces.
+//
+// It writes the last run's output, its error output and the result into <logs>/<case>/, and exits
+// with 0 when the case passed, 1 when it failed, 2 when it could not run and 3 when it was skipped.
 //
 // The child role, which only the harness itself starts:
 //
 //   paneport_harness --run-single <case file> --prefix <folder> --runtime <folder> --logs <folder>
 //                    [--jit pool] [--address-map small|small-unbounded] [--shader-cache <folder>]
+//                    [--expected <folder>]
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -67,7 +73,8 @@ extern char **environ;
 typedef struct options_t {
     const char *case_path;
     const char *programs;
-    // The folder of the i686 build, which a case with "architecture" as "x86" needs.
+    // The folder of the i686 build, which a case with "architecture" or "companions_architecture"
+    // as "x86" needs.
     const char *programs_x86;
     const char *expected;
     const char *prefix;
@@ -246,14 +253,14 @@ static void add_reason(char *reasons, const char *reason) {
                    reason);
 }
 
-// Copies a program of the programs folder into the folder of the prefix. Says which one, in
-// error, when it cannot.
-static bool stage_file(const char *programs, const char *folder, const char *name, const char *role,
-                       char *error) {
+// Copies a program of the programs folder into the folder of the prefix, as staged. Says which one,
+// in error, when it cannot.
+static bool stage_file(const char *programs, const char *name, const char *folder,
+                       const char *staged, const char *role, char *error) {
     char source[PATH_MAX];
     char target[PATH_MAX];
     if (!join(source, sizeof source, programs, name) ||
-        !join(target, sizeof target, folder, name)) {
+        !join(target, sizeof target, folder, staged)) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
         return false;
     }
@@ -265,8 +272,8 @@ static bool stage_file(const char *programs, const char *folder, const char *nam
     return true;
 }
 
-// Puts the program and its companions into the prefix and returns their folder there, the working
-// folder of the run.
+// Puts the program, under the name that it is started by, its companions and another program for
+// the second process into the prefix and returns their folder there, the working folder of the run.
 static bool stage_program(const options_t *options, const pp_case_t *test, char *folder,
                           size_t folder_size, char *error) {
     char drive[PATH_MAX];
@@ -293,13 +300,25 @@ static bool stage_program(const options_t *options, const pp_case_t *test, char 
                        test->program);
         return false;
     }
-    if (!stage_file(programs, folder, test->program, "", error)) {
+    if (!stage_file(programs, test->program, folder, pp_case_launch_name(test), "", error)) {
+        return false;
+    }
+    const char *companion_programs =
+        test->companions_architecture == PP_CASE_X86 ? options->programs_x86 : options->programs;
+    if (test->companion_count > 0U && companion_programs == NULL) {
+        (void)snprintf(error, PP_HARNESS_ERROR_SIZE,
+                       "the case has a 32-bit companion, which needs --programs-x86");
         return false;
     }
     for (size_t index = 0; index < test->companion_count; index++) {
-        if (!stage_file(programs, folder, test->companions[index], "the companion ", error)) {
+        const char *name = test->companions[index];
+        if (!stage_file(companion_programs, name, folder, name, "the companion ", error)) {
             return false;
         }
+    }
+    const char *second = test->second_process.program;
+    if (second != NULL) {
+        return stage_file(programs, second, folder, second, "the second program ", error);
     }
     return true;
 }
@@ -451,13 +470,7 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
         add_list(reasons, "the harness child found: ", result->failures, result->failure_count,
                  tail);
     }
-    if (test->trap_expected_count > 0U) {
-        char trap_reason[PP_HARNESS_REASONS_SIZE];
-        if (!pp_run_result_trap_matches(result, test->trap_expected, test->trap_expected_count,
-                                        trap_reason, sizeof trap_reason)) {
-            add_reason(reasons, trap_reason);
-        }
-    } else if (result->trap_count > 0U) {
+    if (result->trap_count > 0U) {
         char head[64];
         (void)snprintf(head, sizeof head,
                        "the trap refused %u call%s: ", (unsigned)result->trap_count,
@@ -465,8 +478,7 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
         add_list(reasons, head, result->traps, result->trap_lines,
                  result->trap_count > result->trap_lines ? "; and more" : "");
     }
-    // A refused call explains the child's exit with 1, an expected one too: the child exits with 1
-    // whenever the trap refused a call (single_child.c), and the trap's part has judged it above.
+    // A refused call explains the child's exit with 1 as well (single_child.c).
     const bool explained = (result->failure_count + result->trap_count) > 0U;
     if (child->exited && child->exit_code != 0 && !explained) {
         (void)snprintf(reason, sizeof reason, "the harness child exited with %d", child->exit_code);
@@ -478,8 +490,24 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
     }
 }
 
+// The lock check's part of a run: its first report, or that the fork did not say that it checks.
+// The session of "jit_not_ready" never reaches the fork. A run without a result, or whose error
+// output was cut, fails for that, and the fork's line may be missing for the same reason.
+static void judge_lock_check(const pp_case_t *test, const single_run_t *run, char *reasons) {
+    const pp_child_result_t *child = &run->child;
+    const char *errors = child->errors == NULL ? "" : child->errors;
+    char line[512];
+    if (pp_wine_reported_lock(errors, child->errors_length, line, sizeof line)) {
+        add_reason(reasons, line);
+    }
+    if (test->kind != PP_CASE_JIT_NOT_READY && run->result_read && !child->errors_truncated &&
+        !pp_errors_contain(errors, child->errors_length, PP_LOCK_CHECK_LINE)) {
+        add_reason(reasons, "Wine did not say that it checks the locks");
+    }
+}
+
 // Judges a run of single mode: the same comparison and reports of Wine as in multi mode, the
-// program's whole exit code, then what the harness child found.
+// program's whole exit code, the lock check, then what the harness child found.
 static void judge_single(const pp_case_t *test, const pp_expected_t *expected,
                          const single_run_t *run, char *reasons) {
     const pp_child_result_t *child = &run->child;
@@ -501,9 +529,11 @@ static void judge_single(const pp_case_t *test, const pp_expected_t *expected,
         }
     }
     report_streams(test, child, reasons);
+    judge_lock_check(test, run, reasons);
+    const char *errors = child->errors == NULL ? "" : child->errors;
     char line[512];
-    if (test->has_image && pp_graphics_reported_error(child->errors == NULL ? "" : child->errors,
-                                                      child->errors_length, line, sizeof line)) {
+    if (test->has_image &&
+        pp_graphics_reported_error(errors, child->errors_length, line, sizeof line)) {
         char reason[600];
         (void)snprintf(reason, sizeof reason, "the graphics layer reported: %s", line);
         add_reason(reasons, reason);
@@ -574,7 +604,8 @@ static int run_multi(const options_t *options, const char *name, const pp_case_t
     char folder[PATH_MAX];
     char windows_path[PATH_MAX];
     if (!stage_program(options, test, folder, sizeof folder, error) ||
-        snprintf(windows_path, sizeof windows_path, "C:\\paneport-tests\\%s", test->program) <= 0) {
+        snprintf(windows_path, sizeof windows_path, "C:\\paneport-tests\\%s",
+                 pp_case_launch_name(test)) <= 0) {
         (void)printf("ERROR %s: %s\n", name, error);
         return 2;
     }
@@ -651,11 +682,12 @@ static int skip(const options_t *options, const char *name, const pp_case_t *tes
             "only\n",
             name);
     } else if (pp_case_needs_session(test)) {
-        (void)snprintf(summary, sizeof summary,
-                       "SKIP %s: it has a display, a memory stub, program_folder, audio, input, "
-                       "keep_prefix, steam_token or taken addresses, which needs a session of "
-                       "single or pool mode\n",
-                       name);
+        (void)snprintf(
+            summary, sizeof summary,
+            "SKIP %s: it has a display, a memory stub, program_folder, audio, input, "
+            "keep_prefix, steam_token, a second process, taken addresses, a refused launch, "
+            "left_behind, stop_at or dock_host, which needs a session of single or pool mode\n",
+            name);
     } else {
         (void)snprintf(summary, sizeof summary,
                        "SKIP %s: %s is a session case, which runs in single mode only\n", name,
@@ -679,6 +711,8 @@ typedef struct single_t {
     char runtime[PATH_MAX];
     char logs[PATH_MAX];
     char result[PATH_MAX];
+    // The file that says that a run of the case started again.
+    char restart[PATH_MAX];
     // The case's shader cache folder, or "" for a case without one.
     char shader_cache[PATH_MAX];
 } single_t;
@@ -704,13 +738,13 @@ static bool prepare_single(const options_t *options, const char *name, single_t 
                            char *error) {
     const char *const paths[] = {
         options->case_path, options->prefix, options->template_folder,
-        options->loader,    options->logs,
+        options->loader,    options->logs,   options->expected,
     };
     for (size_t index = 0; index < sizeof paths / sizeof paths[0]; index++) {
         if (paths[index] == NULL || paths[index][0] != '/') {
             (void)snprintf(error, PP_HARNESS_ERROR_SIZE,
                            "single mode needs --template, and absolute paths for --case, "
-                           "--prefix, --template, --loader and --logs");
+                           "--prefix, --template, --loader, --logs and --expected");
             return false;
         }
     }
@@ -729,8 +763,14 @@ static bool prepare_single(const options_t *options, const char *name, single_t 
     }
     if (!join(single->logs, sizeof single->logs, options->logs, name) ||
         !join(single->result, sizeof single->result, single->logs, PP_RESULT_FILE) ||
+        !join(single->restart, sizeof single->restart, single->logs, "restart.txt") ||
         !make_folder(options->logs) || !make_folder(single->logs)) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "cannot make the log folder of the case");
+        return false;
+    }
+    // An earlier run of the harness may have left one; the file is to belong to this run alone.
+    if (unlink(single->restart) != 0 && errno != ENOENT) {
+        (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "cannot remove the last run's restart file");
         return false;
     }
     return true;
@@ -767,7 +807,7 @@ static void judge_shader_cache(const single_t *single, unsigned number, pp_shade
 static bool set_program_folder_writable(const pp_case_t *test, const char *folder, bool writable,
                                         char *error) {
     char program[PATH_MAX];
-    if (!join(program, sizeof program, folder, test->program)) {
+    if (!join(program, sizeof program, folder, pp_case_launch_name(test))) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
         return false;
     }
@@ -819,7 +859,8 @@ static bool run_single_once(const options_t *options, const single_t *single, co
         return false;
     }
     // In pool mode the child takes its code memory from the JIT code pool; "--jit pool" says so,
-    // and "--address-map" goes on to the child as it came.
+    // and "--address-map" goes on to the child as it came. The child judges the second process of a
+    // case itself, so it gets the folder of the expected outputs for one.
     char *arguments[] = {
         (char *)single->self,
         "--run-single",
@@ -830,6 +871,8 @@ static bool run_single_once(const options_t *options, const single_t *single, co
         (char *)single->runtime,
         "--logs",
         (char *)single->logs,
+        NULL,
+        NULL,
         NULL,
         NULL,
         NULL,
@@ -850,6 +893,10 @@ static bool run_single_once(const options_t *options, const single_t *single, co
     if (single->shader_cache[0] != '\0') {
         arguments[next++] = "--shader-cache";
         arguments[next++] = (char *)single->shader_cache;
+    }
+    if (test->has_second_process) {
+        arguments[next++] = "--expected";
+        arguments[next++] = (char *)options->expected;
     }
     if (device && !set_program_folder_writable(test, folder, false, error)) {
         return false;
@@ -889,6 +936,87 @@ static void remove_shader_cache(const single_t *single) {
     }
 }
 
+// Judges run number of single mode: the run itself, the shader cache after a run that passed, and
+// the crash record that a failed run left.
+static void judge_single_run(const single_t *single, const pp_case_t *test,
+                             const pp_expected_t *expected, const single_run_t *run,
+                             unsigned number, pp_shader_cache_t *first_cache, char *reasons) {
+    judge_single(test, expected, run, reasons);
+    if (single->shader_cache[0] != '\0' && reasons[0] == '\0') {
+        judge_shader_cache(single, number, first_cache, reasons);
+    }
+    if (reasons[0] != '\0' && run->crash_record[0] != '\0') {
+        char named[PP_HARNESS_ERROR_SIZE];
+        (void)snprintf(named, sizeof named, "the crash record is %s", run->crash_record);
+        add_reason(reasons, named);
+    }
+}
+
+// Whether a failed run is one that the system caused, so that a new process, which gets another
+// layout, may well run it: the runtime refused the program because its base was taken, which the
+// host had not reserved. A refused start fails by itself in several ways, so the failures do not
+// tell; what a start without a program cannot explain does. A second start must not hide it: a
+// crash record, a refused call, a child that did not exit by itself or ran out of time, and a
+// report of the lock check. A case that takes addresses itself wants the refusal.
+static bool refused_by_system(const pp_case_t *test, const single_run_t *run) {
+    if (!run->result_read || !run->result.base_taken) {
+        return false;
+    }
+    if (test->taken != PP_CASE_TAKEN_NONE || run->crash_record[0] != '\0') {
+        return false;
+    }
+    if (run->result.trap_count != 0U) {
+        return false;
+    }
+    const pp_child_result_t *child = &run->child;
+    if (!child->exited || child->timed_out) {
+        return false;
+    }
+    const char *errors = child->errors == NULL ? "" : child->errors;
+    char line[512];
+    if (pp_wine_reported_lock(errors, child->errors_length, line, sizeof line)) {
+        return false;
+    }
+    return true;
+}
+
+// The line of a run that starts again. It starts with four spaces, as a note that
+// eng/mac/run-harness.sh prints under the case's line, and it keeps the reasons of the refused
+// start, on one line. The case's restart file gets the line too, without the spaces: the runner
+// counts the cases that have one.
+static void print_restart_note(const single_t *single, unsigned number, unsigned runs,
+                               char *reasons) {
+    for (char *next = reasons; *next != '\0'; next++) {
+        if (*next == '\n' || *next == '\r') {
+            *next = ' ';
+        }
+    }
+    char line[PP_HARNESS_REASONS_SIZE + 256U];
+    (void)snprintf(line, sizeof line,
+                   "restart: run %u of %u starts again, because the system had taken 0x%" PRIx64
+                   ", the base of a program without relocations, before the host could reserve "
+                   "it; the refused start: %s\n",
+                   number, runs, PP_ADDRESS_MAP_IMAGE_BASE, reasons);
+    (void)printf("    %s", line);
+    if (!write_file(single->restart, line, strlen(line))) {
+        (void)fprintf(stderr, "paneport_harness: cannot write %s\n", single->restart);
+    }
+}
+
+// Whether run number, which was judged, starts again; then the reasons of the refused start are
+// printed and cleared. restarted says that the case had its one restart.
+static bool restart_refused_start(const single_t *single, const pp_case_t *test,
+                                  const single_run_t *run, unsigned number, bool *restarted,
+                                  char *reasons) {
+    if (*restarted || reasons[0] == '\0' || !refused_by_system(test, run)) {
+        return false;
+    }
+    *restarted = true;
+    print_restart_note(single, number, test->runs, reasons);
+    reasons[0] = '\0';
+    return true;
+}
+
 static int run_single(const options_t *options, const char *name, const pp_case_t *test,
                       const pp_expected_t *expected) {
     char error[PP_HARNESS_ERROR_SIZE] = "";
@@ -912,14 +1040,17 @@ static int run_single(const options_t *options, const char *name, const pp_case_
         remove_shader_cache(&single);
         return 2;
     }
-    // A case with audio names the capture file to the driver in the child's environment.
+    // The session of every run checks the locks of Wine's Unix libraries. It reads its variable
+    // before it takes the case's own ones, so the variable is in the child's environment.
+    char lock_check[] = PP_LOCK_CHECK_VARIABLE "=1";
+    // A case with audio names the capture file to the driver there too.
     char capture[sizeof PP_AUDIO_CAPTURE_VARIABLE + PATH_MAX];
-    char *added = NULL;
+    char *added[] = {lock_check, NULL, NULL};
     if (test->audio != PP_CASE_AUDIO_NONE) {
         const char *folder = test->audio == PP_CASE_AUDIO_LATE ? PP_AUDIO_LATE_FOLDER "/" : "";
         (void)snprintf(capture, sizeof capture, "%s=%s/%s%s", PP_AUDIO_CAPTURE_VARIABLE,
                        single.logs, folder, PP_AUDIO_CAPTURE_FILE);
-        added = capture;
+        added[1] = capture;
     }
     char **environment = pp_case_inherited_environment(test, environ, added);
     if (environment == NULL) {
@@ -935,24 +1066,21 @@ static int run_single(const options_t *options, const char *name, const pp_case_
     unsigned runs_done = 0;
     double seconds = 0.0;
     bool started = true;
+    bool restarted = false;
     while (started && runs_done < test->runs && reasons[0] == '\0') {
         pp_child_result_free(&run.child);
         pp_run_result_init(&run.result);
         run.result_read = false;
         run.crash_record[0] = '\0';
         started = run_single_once(options, &single, test, environment, runs_done + 1U, &run, error);
-        if (started) {
+        if (!started) {
+            break;
+        }
+        judge_single_run(&single, test, expected, &run, runs_done + 1U, &first_cache, reasons);
+        // A refused start is no run of the case: the same number runs again.
+        if (!restart_refused_start(&single, test, &run, runs_done + 1U, &restarted, reasons)) {
             runs_done++;
             seconds += run.child.seconds;
-            judge_single(test, expected, &run, reasons);
-            if (single.shader_cache[0] != '\0' && reasons[0] == '\0') {
-                judge_shader_cache(&single, runs_done, &first_cache, reasons);
-            }
-            if (reasons[0] != '\0' && run.crash_record[0] != '\0') {
-                char named[PP_HARNESS_ERROR_SIZE];
-                (void)snprintf(named, sizeof named, "the crash record is %s", run.crash_record);
-                add_reason(reasons, named);
-            }
         }
     }
     free((void *)environment);
@@ -986,7 +1114,7 @@ static int run_case(const options_t *options, const char *name, bool single) {
     }
     pp_expected_t expected;
     memset(&expected, 0, sizeof expected);
-    if (test.kind == PP_CASE_PROGRAM && test.taken == PP_CASE_TAKEN_NONE) {
+    if (test.kind == PP_CASE_PROGRAM && !pp_case_never_runs(&test)) {
         char expected_path[PATH_MAX];
         if (!join(expected_path, sizeof expected_path, options->expected, test.expected) ||
             !pp_expected_read(expected_path, &expected, error, sizeof error)) {
@@ -1031,6 +1159,7 @@ int main(int argc, char **argv) {
             .pool = options.jit != NULL,
             .address_map = address_map,
             .shader_cache = options.shader_cache,
+            .expected = options.expected,
         };
         return pp_single_child_run(&child);
     }

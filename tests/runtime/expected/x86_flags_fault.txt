@@ -1,0 +1,8 @@
+= flags_fault: an i686 build
+= flags_fault: the carry of an addition over a load: pass
+= flags_fault: an addition of two parts, the second from the page: pass
+= flags_fault: a subtraction of two parts, the second from the page: pass
+= flags_fault: the carry over an increment on a read-only page: pass
+= flags_fault: a copy downwards after a load: pass
+= flags_fault: a load from an address inside the instruction: pass
+= result: pass

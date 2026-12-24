@@ -2,7 +2,7 @@
 = loader: machine: x86-64 (0x8664)
 = loader: image base: 0x140000000
 = loader: relocation directory: present
-= loader: loaded at its preferred base: yes
+~ loader: loaded at its preferred base: (yes|no, at 0x[0-9a-f]+: the system has something there)
 = loader: the headers of the file and of the image agree with the build: pass
 = loader: the pointers in the image's data hold the addresses of their objects: pass
 = result: pass

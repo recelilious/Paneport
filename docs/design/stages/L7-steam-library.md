@@ -14,7 +14,7 @@ Back to the [development plan](../development-plan.md).
 | S7.0.1 | Desktop download check | Small | Planned | | |
 | S7.0.2 | Save backup notice and export | Small | Done | `feat/s7-0-2-save-export` | 2026-12-17 |
 | S7.0.3 | Compatibility entries for the test titles | Small | Planned | | |
-| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236) | 2026-12-23 |
+| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236), `test/suspended-threads` | 2026-12-24 |
 | M7.1 | Sign-in, library and downloads | Medium | Done | `feat/m7-1-library-and-downloads`, `feat/m7-1-pages` | 2026-12-17 |
 | S7.1.1 | Library sync | Small | Done | | |
 | S7.1.2 | Download queue, free-space check and resume state | Small | Done | | |
@@ -192,7 +192,40 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
   - **The second join** (2026-12-23). `main` with [#248](https://github.com/recelilious/Paneport/pull/248), L6's [#250](https://github.com/recelilious/Paneport/pull/250) and M8.4's branch `fix/m8-4-cap-cases`. Wine is `cea769ef` and FEX `bf53123e`, each a merge; DXMT stays. One place of the forks needed thought: the search for free addresses in Wine (`map_reserved_area`) keeps to the window of a 32-bit program and, since L6's fix, takes no gap without an aligned address. The merged search does both.
   - **New cases.** `x86_adapters` (which L6's log asks for), `x86_tls` and `x86_tls_host_roots` send a 32-bit program through the Unix libraries that L6 and L8 added. `x86_aligned` covers the merged search. `x86_modules_gamemaker` loads the modules of a GameMaker game, since many older ones are 32-bit programs. `x86_compile` and `x86_compile_threads` time FEX's compiler for a 32-bit program and give 80 threads of one a heap of FEX's each.
   - **Checked before CI.** On Windows the i686 builds print the expected lines, but for `tls_host_roots`, which runs only under Wine. On the ARM64 Linux build of the merged forks, in a forced window with pages of 16 KiB, the 18 usual programs pass, and so do `controls`, `aligned`, `modules gamemaker`, and `compile` with 80 threads, which use FEX's smaller heaps. A trace of `compile` with 8 threads shows all 85 requests of FEX answered outside the program's window, 41 of them for 16 MiB or more. That build has no single-process mode, no TLS library and no IPv6 name server, so `tls` cannot run there, and `adapters` passes in all checks but the one that asks for IPv6 addresses. The 32-bit entries of `secur32.so`, `crypt32.so` and `nsiproxy.so` were compared with their structures by reading.
-  - **Left.** A 32-bit game on the iPhone (not yet verified on device). The new cases on a Mac.
+  - **The second join on a Mac** ([51335308328](https://github.com/recelilious/Paneport/actions/runs/51335308328), at `bf790ad0`). All six jobs passed: 178 cases in single and 138 in pool mode, the seven new ones in both. [#236](https://github.com/recelilious/Paneport/pull/236) was merged with that head on 2026-12-23, and [#217](https://github.com/recelilious/Paneport/pull/217) and [#243](https://github.com/recelilious/Paneport/pull/243) with it.
+  - **Left.** A 32-bit game on the iPhone (not yet verified on device).
+
+- **2026-12-23 (UTC), branch `test/32-bit-game-programs`, based on `main` after [#236](https://github.com/recelilious/Paneport/pull/236): more of S7.0.4's cases.**
+  - **Why.** One Direct3D program ran as a 32-bit program, and none used picture, sound and input together, which is what a 32-bit game does.
+  - **Cases.** `x86_smoke`, `x86_input`, `x86_input_xinput1_3`, `x86_d3d11_triangle_resize`, `x86_d3d11_calls`, `x86_d3d11_calls_d3d12_first` and `x86_text_directwrite`: the i686 builds of programs that exist, with the checks of the 64-bit cases, and without a change of the programs. The branch holds the lane of [#258](https://github.com/recelilious/Paneport/pull/258), and with it that lane's Wine, FEX and DXMT.
+  - **Sections of 4 KiB.** No 32-bit program with them had run here, although games have them: our build aligns sections to 16 KiB. `sections.exe` (L6) now has an i686 build without its exceptions, and the case `x86_sections`. On the ARM64 Linux build with pages of 16 KiB and a window, the program is refused by Wine `cea769ef`, for its shared sections, and passes with the lane's Wine `5eba0201`, which has L6's repair `c925b8f`.
+  - **Sound, x87, XInput 9.1.0 and threads.** `x86_audio_wasapi`, `x86_audio_xaudio2`, `x86_x87`, `x86_x87_reduced`, `x86_input_xinput9_1_0` and `x86_thread_churn` are twins of the same kind.
+  - **x87 against Windows.** A scratch program compared the unit with an x86 processor under Windows 11: precision control, rounding, comparisons and the functions for usual arguments give the same bits. Three differences remain, all rare: `fsin` of 2^63 and more gives 0 and leaves C2 clear, the status word never shows a division by zero or an inexact result, and the tag word calls a zero a normal number. One mattered: values held in x87 and MMX registers were lost over a fault that a handler repaired. The review of the repair then found the same for the carry after an addition, for the direction flag, and for loads from a fixed address, which made the instructions before them run twice. The FEX fork's `8fd8447` to `86ce89b` repair all of it, and `x86_x87_fault` and `x86_flags_fault` fail without them. Two cases stay: x87 with `X87ReducedPrecision`, and `adc`, `sbb`, `rcl` and `rcr` to a read-only page whose own carry is used afterwards.
+  - **The phone.** The device test flavor offers `x86_smoke.exe`, so one step there shows picture, sound and controller in a 32-bit program.
+  - **Read before CI**, in Wine `cea769ef`. The 32-bit entries of `winecoreaudio.so` and `dwrite.so`, and the conversion of the gamepad call and of raw input in `wow64win`. The sound buffer that the Unix side allocates for the program has a limit below 4 GiB, so Wine puts it into the program's window. No fault was found.
+  - **Checked before CI.** `d3d11_calls` and `text directwrite` print the expected lines as i686 programs on Windows. The others need a display, a sound device or a gamepad, or answer as Wine does, so only the Mac runs them.
+  - **Left.** The cases on a Mac, and all of it on the iPhone (not yet verified on device).
+- **2026-12-24 (UTC), branch `test/suspended-threads`, based on [#266](https://github.com/recelilious/Paneport/pull/266): threads that are suspended while they allocate memory (S7.0.4).**
+  - **The cases of 2026-12-23 on a Mac.** All of them passed in single and in pool mode, among them `x86_x87_fault` and `x86_flags_fault` with FEX `86ce89b` (run [51445595027](https://github.com/recelilious/Paneport/actions/runs/51445595027)).
+  - **The fault.** A review of M8.1 found by reading that FEX holds a lock of its own over the system calls for memory, so that a 32-bit program hangs when a thread is suspended there and another one needs the lock. `suspend_alloc.exe` shows it: the i686 build hung with FEX `86ce89b` in each of its three parts.
+  - **The repair, in three commits of the FEX fork.** [wow64.md](../wow64.md) section 4 describes them, and the pin moves in the last commit of the branch.
+    - `d8e0c45`: a thread of a 32-bit program never stops while it holds the lock.
+    - `c778457`, for both modules: the notes about another process's changes leave no lock behind. `d8e0c45` made this case worse. When the changes came first and the suspensions after them, a scratch program hung in 6 of 6 runs, and in none of 6 with `86ce89b`.
+    - `5dc8715`: a 64-bit thread that is suspended during its start does not stop with the lock. The fault is older than the fork's changes.
+  - **The cases.** `suspend_alloc` and `x86_suspend_alloc` suspend and end threads that allocate memory. `remote_suspend` and `x86_remote_suspend` suspend threads after and during the changes of another process, in single and in pool mode.
+  - **Checked.** On the ARM64 Linux build under qemu with Wine `5ca0f29` and FEX `5dc8715`, each of the four cases passed 20 runs with pages of 4 KiB and 20 with pages of 16 KiB. All pass on Windows. This was the first time that the Linux build ran x86-64 programs.
+
+    | Case | FEX `86ce89b` | FEX `d8e0c45` | FEX `5dc8715` |
+    |---|---|---|---|
+    | `x86_suspend_alloc` | hangs in each run | passes | passes |
+    | `suspend_alloc` | hangs in 20 of 20 runs | the module is the same | passes |
+    | `x86_remote_suspend` | hangs in 1 of 3 runs | hangs in 3 of 3 | passes |
+    | `remote_suspend` | hangs in 3 of 3 runs | the module is the same | passes |
+
+  - **What the Linux build had to change for this.** The notes between processes arrive there only when its server reads the other process through `/proc`, because qemu has no `ptrace`. Without that the two `remote_suspend` cases pass with every FEX. With a Wine that also loses every third note, so that only half of a pair comes, both passed 10 of 10 runs with `5dc8715`, and `x86_remote_suspend` hung in each run with the other two.
+  - **Threads that are ended at their start.** A scratch program ended 200 new threads in each run and allocated memory after each. With `5dc8715` all 12 runs of the x86-64 build came through, where the older module hung. One of 12 i686 runs stopped at the lock of the process heap in ntdll, which `TerminateThread` leaves behind when it meets it. So no case does this.
+  - **Not checked.** The Linux build has no single-process mode, and only there does the server mark a thread in a system call, which then stops at the end of the call (M8.1). That way was read against the repair, not run.
+  - **Left.** The four cases on a Mac, and all of it on the iPhone (not yet verified on device).
 
 ## M7.1 Sign-in, library and downloads
 

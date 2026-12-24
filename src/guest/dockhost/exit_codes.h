@@ -9,7 +9,7 @@
 #define DOCK_EXIT_CODES_H
 
 enum dock_exit {
-    // The title ran and ended.
+    // The title ran and ended, or the session did, which the app or the title decided.
     DOCK_EXIT_OK = 0,
     // An argument is missing or malformed.
     DOCK_EXIT_ARGUMENTS = 64,

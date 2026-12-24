@@ -16,6 +16,9 @@
 //   failure <text>   something that the child found wrong with the run, for the first
 //                    PP_RESULT_ITEMS; failures_cut says that more were found
 //   failures_cut 1
+//   base_taken 1     the runtime refused the program because its base was taken and the host had
+//                    not reserved it, while the checks that need no program held
+//                    (single_child.c): the parent may start the run again
 //   pool <text>      in pool mode, the counters of the JIT code pool that the runtime logged when
 //                    the program ended, as names and decimal values in turn: pool_fex_bytes,
 //                    pool_pe_bytes, exec_pages_outside_pool and the others of
@@ -60,6 +63,7 @@ typedef struct pp_run_result_t {
     char failures[PP_RESULT_ITEMS][PP_RESULT_TEXT_SIZE];
     size_t failure_count;
     bool failures_cut;
+    bool base_taken;
     bool has_pool;
     char pool[PP_RESULT_TEXT_SIZE];
     bool has_icache;
@@ -116,15 +120,5 @@ bool pp_run_result_read(const char *path, pp_run_result_t *result, char *error, 
 // NTSTATUS reads: "exited with 3221225781, not 0 (Windows exit code 0xc0000135)".
 bool pp_run_result_exit_code_matches(uint32_t exit_code, uint32_t expected, char *reason,
                                      size_t reason_size);
-
-// Judges the trap's part of a run for a case with "trap_expected": true when the trap refused at
-// least one call, every refused call has its report kept (trap_count is not above trap_lines),
-// and every kept report starts with one of the expected strings. Otherwise it returns false and
-// writes one reason into reason, which says which part failed and lists the kept reports, cut to
-// fit: "the trap refused no call, and trap_expected wants at least one", "the trap refused 2 calls,
-// not all as trap_expected says: <report>; <report>" or, when reports were left out, "the trap
-// refused 9 calls and kept 8 reports, so trap_expected cannot judge every call: <report>; ...".
-bool pp_run_result_trap_matches(const pp_run_result_t *result, char *const expected[],
-                                size_t expected_count, char *reason, size_t reason_size);
 
 #endif

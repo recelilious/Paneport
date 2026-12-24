@@ -327,7 +327,7 @@ enum dock_exit dock_try_run(const struct dock_host *host, struct dock_token *tok
         }
         // The code stands. What is left are two questions to Windows, which a library that holds a
         // lock could still keep from being answered.
-        dock_watch_arm(&watch, host->limits->sign_off, code);
+        dock_watch_arm(&watch, host->limits->try_end, code);
         report_threads(DOCK_FACT_THREADS_AFTER);
         report_modules(host->observer);
     }

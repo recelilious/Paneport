@@ -7,7 +7,8 @@
 # process, writes a summary, and exits non-zero on any failure.
 #
 #   eng/mac/run-harness.sh [--mode single|pool|multi] [--address-map small|small-unbounded]
-#                          [--template <folder>] [--planted] [--no-build] [<case> ...]
+#                          [--template <folder>] [--planted] [--cases-of-mode] [--jobs <n>]
+#                          [--no-build] [<case> ...]
 #   eng/mac/run-harness.sh --self-test
 #
 #   --mode single  the default: the wineserver as a thread and the program as a group of threads
@@ -20,7 +21,8 @@
 #                  skip, and prints the pool's counters of each program
 #   --mode multi   Wine as upstream runs it, with the wineserver and every Windows process as
 #                  processes of their own and a copy of the template prefix for each case, for
-#                  comparisons; it skips the session cases
+#                  comparisons and for the cases of several processes (M8.1); it skips the
+#                  session cases
 #   --address-map small
 #                  pool mode only: the harness's child maps inaccessible memory over every free
 #                  range from 512 GiB up before it starts the host, and tells the session that
@@ -32,16 +34,32 @@
 #                  as the Wine fork reserved every free range before M4.4. The session's start must refuse
 #                  it, so every case fails, which CI checks
 #   --template     single and pool mode: run each case from a fresh copy of this template prefix,
-#                  such as the one eng/mac/make-template-prefix.sh makes, which the runtime job
-#                  makes once, checks, runs the cases from and hands to the ios job (S4.4.6).
+#                  such as the one eng/mac/make-template-prefix.sh makes, which CI's builds job
+#                  makes once, the runtime job checks and runs the cases from, and the ios job
+#                  embeds (S4.4.6).
 #                  Without it the runner makes a template of its own with that script, in the
 #                  build's runtime folder
 #   --planted      run the planted cases of tests/runtime/planted instead: each has one wrong
 #                  expectation, so the run fails and names them, which CI checks
+#   --cases-of-mode
+#                  run the cases whose member modes names the mode of the run, and no others, as
+#                  the runtime job does in multi mode (S8.1.7). It takes no names of cases
+#   --jobs <n>     run up to n cases at once, from 1 to 9: 1 by default, and 2 in the long runs of the
+#                  runtime job, whose runner has 3 cores. A case whose result depends on time, or on
+#                  something that the machine has once, runs alone after the others (runs_alone). The
+#                  log has the cases in the order in which they ended, each in one piece
 #   --no-build     use what is built, and fail when something is missing
-#   --self-test    run the judgment of the lookup cache's speed (below) on planted figures and
-#                  exit: nothing is built or run
+#   --self-test    run the judgment of the lookup cache's speed (below) on planted figures, the
+#                  choice of the cases of a mode on planted case files, the watch for stacks on a
+#                  planted process and the slots of --jobs on planted cases, and exit: nothing is
+#                  built or run
 #   <case>         the names of the cases to run, such as console; all of them by default
+#
+# The summary counts the cases that ran, passed, failed and were skipped, and those of which a run
+# was started again: in single and pool mode the harness does so, once per case, when the system had
+# taken the base of a program without relocations before the host could reserve it, and leaves a
+# restart.txt in the case's log folder. A run in which no case ran fails, because it checked
+# nothing.
 #
 # When a run holds both file_lookup_bench and file_lookup_bench_uncached and both passed, the
 # script also judges the lookup cache's speed (S6.6.1): the warm_us of the cached run must be at
@@ -76,7 +94,9 @@ mode=single
 template_option=
 address_map=
 planted=false
+cases_of_mode=false
 build=true
+jobs=1
 self_test=false
 names=()
 while [ $# -gt 0 ]; do
@@ -96,12 +116,18 @@ while [ $# -gt 0 ]; do
             template_option=$2
             shift 2
             ;;
+        --jobs)
+            [ $# -ge 2 ] || fail "--jobs needs a value."
+            jobs=$2
+            shift 2
+            ;;
         --planted) planted=true; shift ;;
+        --cases-of-mode) cases_of_mode=true; shift ;;
         --no-build) build=false; shift ;;
         --self-test)
-            [ $# -eq 1 ] && [ "$mode" = single ] && [ -z "$template_option$address_map" ] &&
-                [ "$planted" = false ] && [ "$build" = true ] && [ ${#names[@]} -eq 0 ] ||
-                fail "--self-test takes no other argument."
+            [ $# -eq 1 ] && [ "$jobs" = 1 ] && [ "$mode" = single ] && [ -z "$template_option$address_map" ] &&
+                [ "$planted" = false ] && [ "$cases_of_mode" = false ] && [ "$build" = true ] &&
+                [ ${#names[@]} -eq 0 ] || fail "--self-test takes no other argument."
             self_test=true
             shift
             ;;
@@ -112,6 +138,10 @@ done
 case "$mode" in
     single | pool | multi) ;;
     *) fail "unknown mode $mode." ;;
+esac
+case "$jobs" in
+    [1-9]) ;;
+    *) fail "--jobs takes a number from 1 to 9, not $jobs." ;;
 esac
 # Single mode and pool mode run the session in the harness's child; pool mode differs only in
 # where the child's code memory comes from.
@@ -130,6 +160,9 @@ if [ -n "$address_map" ]; then
     esac
     [ "$mode" = pool ] || fail "--address-map needs --mode pool."
     map_options=(--address-map "$address_map")
+fi
+if [ "$cases_of_mode" = true ] && [ ${#names[@]} -gt 0 ]; then
+    fail "--cases-of-mode chooses the cases itself and takes no names."
 fi
 
 # Prints the value of a counter from a text of names and values in turn, or a dash.
@@ -154,6 +187,8 @@ dockhost_programs="$build_dir/dockhost/x86_64"
 harness="$build_dir/native/macos-harness/runtime/paneport_harness"
 runtime="$build_dir/runtime"
 logs="$runtime/logs"
+# What each case leaves for the script's own shell (start_case), in files that carry the case's name.
+slots="$runtime/slots"
 
 # Ends the wineserver of the current case's prefix, with every Wine process that uses it.
 end_case_server() {
@@ -164,6 +199,117 @@ end_case_server() {
 # the case's file.
 end_case_child() {
     pkill -KILL -f -- "--run-single $case_file " > /dev/null 2>&1 || true
+}
+
+# Ends all that is left of the current case: its harness first, so that it starts no further run, and
+# then the harness's child, or in multi mode the case's wineserver.
+end_case() {
+    pkill -KILL -f -- "--case $case_file " > /dev/null 2>&1 || true
+    if [ "$in_process" = true ]; then
+        end_case_child
+    else
+        end_case_server
+    fi
+}
+
+# The seconds that the process $1 has run, or 0 when it is gone.
+age_of() {
+    ps -o etime= -p "$1" 2> /dev/null | awk '
+        { days = 0; text = $1
+          if (index(text, "-")) { split(text, parts, "-"); days = parts[1]; text = parts[2] }
+          count = split(text, parts, ":"); seconds = 0
+          for (i = 1; i <= count; i++) seconds = seconds * 60 + parts[i]
+          print days * 86400 + seconds; found = 1 }
+        END { if (!found) print 0 }' || true
+}
+
+# The age, in seconds, at which the stacks of a child of the case file $1 are due: a tenth of the
+# case's time before the end, and at least 15 s, which the tool needs. It is 0 or less when the time
+# is too short for that, or missing.
+stacks_due() {
+    local limit margin
+    limit=$(sed -n 's/.*"timeout_seconds" *: *\([0-9][0-9]*\).*/\1/p' "$1" | head -n 1)
+    margin=$((${limit:-0} / 10))
+    [ "$margin" -ge 15 ] || margin=15
+    printf '%s\n' $((${limit:-0} - margin))
+}
+
+# Writes where the threads of the process $1 stand into the file $2: on a runner as root, whose sudo asks
+# for no password there, so that no rule on who may look into a process stands in the way.
+take_stacks() {
+    if [ -n "${GITHUB_ACTIONS:-}" ] && sudo -n /usr/bin/sample "$1" 1 -file "$2"; then
+        return 0
+    fi
+    /usr/bin/sample "$1" 1 -file "$2"
+}
+
+# Takes the stacks of the current case's child shortly before its time runs out, once for each run of
+# the case: the harness ends such a child with SIGKILL, and nothing else says where its threads stood.
+# $1 is the case's file, $2 the age at which the stacks are due, and $3 the folder for them. It sleeps
+# until a child can be that old, so a case that ends in time pays nothing for it.
+watch_case_child() {
+    local pause=$2
+    local taken=0
+    local last=
+    local step=
+    local pid age
+    trap 'kill "$step" 2> /dev/null; exit 0' TERM
+    # The shell of the script, which a signal may end without end_case_watch.
+    while kill -0 "$$" 2> /dev/null; do
+        sleep "$pause" &
+        step=$!
+        wait "$step" || true
+        pause=2
+        pid=$(pgrep -f -- "--run-single $1 " | head -n 1) || true
+        if [ -z "$pid" ] || [ "$pid" = "$last" ]; then
+            continue
+        fi
+        age=$(age_of "$pid")
+        if [ "$age" -lt "$2" ]; then
+            pause=$(($2 - age))
+            continue
+        fi
+        last=$pid
+        taken=$((taken + 1))
+        take_stacks "$pid" "$3/stacks-$taken.txt" &
+        step=$!
+        wait "$step" || true
+    done
+}
+
+# Starts the watch of the case file $1 with the due age $2 and the folder $3, unless the case's time
+# is too short for it, and ends it.
+case_watch=
+begin_case_watch() {
+    case_watch=
+    if [ "$2" -gt 0 ]; then
+        watch_case_child "$1" "$2" "$3" > /dev/null 2>&1 < /dev/null &
+        case_watch=$!
+    fi
+}
+end_case_watch() {
+    if [ -n "$case_watch" ]; then
+        kill "$case_watch" 2> /dev/null || true
+        wait "$case_watch" 2> /dev/null || true
+        case_watch=
+    fi
+}
+
+# Prints the stacks that the watch took of a failed case, which the logs hold whole; under GitHub
+# Actions in a group of its own.
+show_case_stacks() {
+    local file
+    for file in "$logs/$1"/stacks-*.txt; do
+        [ -s "$file" ] || continue
+        if [ -n "${GITHUB_ACTIONS:-}" ]; then
+            printf '::group::Where the threads of %s stood shortly before its time ran out\n' "$1"
+        fi
+        printf -- '--- the first 600 lines of the stacks in %s/%s\n' "$1" "${file##*/}"
+        awk '/^Call graph:/ { on = 1 } /^Total number in stack/ { exit } on && ++lines <= 600' "$file"
+        if [ -n "${GITHUB_ACTIONS:-}" ]; then
+            printf '::endgroup::\n'
+        fi
+    done
 }
 
 # Prints the end of a failed case's error output and output, those of its last run, so that the
@@ -247,6 +393,62 @@ show_crash_records() {
     done
 }
 
+# Prints the reports that macOS wrote of harness children since the case $1 began. A signal may also end
+# a child of the case beside it, so a report that names another case's harness as the parent stays out.
+crash_reports() {
+    local own others report parent
+    own=$(cat "$slots/$1.pid" 2> /dev/null) || own=
+    others=" $(cat "$slots"/*.pid 2> /dev/null | tr '\n' ' ')" || true
+    find "$HOME/Library/Logs/DiagnosticReports" -name "${harness##*/}-*.ips" \
+        -newer "$slots/$1.started" 2> /dev/null | sort | while IFS= read -r report; do
+        parent=$(tail -n +2 "$report" 2> /dev/null | jq -r '.parentPid // empty' 2> /dev/null) || parent=
+        if [ -n "$parent" ] && [ "$parent" != "$own" ]; then
+            case $others in
+                *" $parent "*) continue ;;
+            esac
+        fi
+        printf '%s\n' "$report"
+    done || true
+}
+
+# Keeps the system's crash reports of a failed case whose child a signal ended, and prints the thread
+# that ended the last one. The host's handler writes the crash record, so a child that the system
+# ends without running it leaves none: a fault on a thread whose signal stack is gone, for one. The
+# report comes some seconds after the end. $1 is the case and $2 its line.
+keep_crash_reports() {
+    local folder="$logs/$1"
+    local waited=0
+    local report last=
+    case $2 in
+        *" ended by signal "*) ;;
+        *) return 0 ;;
+    esac
+    while [ -z "$(crash_reports "$1")" ]; do
+        if [ "$waited" -ge 20 ]; then
+            printf 'the system wrote no crash report of %s within %s s\n' "$1" "$waited"
+            return 0
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    while IFS= read -r report; do
+        cp "$report" "$folder/" || true
+        last=$report
+    done < <(crash_reports "$1")
+    printf -- '--- %s/%s\n' "$1" "${last##*/}"
+    # A report is two JSON objects, the first of them on a line of its own.
+    tail -n +2 "$last" | jq -r '
+        .usedImages as $images
+        | (.exception | "exception: \(.type) \(.signal) \(.codes) \(.subtype // "")"),
+          (.termination // {} | "termination: \(.namespace) \(.code) \(.indicator // "")"),
+          (.threads[] | select(.triggered)
+            | "thread: \(.name // .queue // "no name")",
+              (.frames[]
+                | "    \($images[.imageIndex].name // "?") + \(.imageOffset)"
+                  + if .symbol then " \(.symbol) + \(.symbolLocation // 0)" else "" end))
+        ' || printf 'the report could not be read\n'
+}
+
 # Runs a command and ends it after the given number of seconds; returns 124 then.
 with_timeout() {
     local seconds=$1
@@ -293,13 +495,12 @@ figure_text() {
 }
 
 # Judges the two runs of file_lookup_bench from their standard output logs, the cached run $1
-# FAIL (and, for a fail that is under 3 times, a line that names the switch), and create_us of both
-# runs. Returns 0 for a pass and 1 for a fail. Only the first line
-# FAIL, and create_us of both runs. Returns 0 for a pass and 1 for a fail. Only the first line
-# decides. The creates are a printed note on purpose: the figure is the time of 4,000 creates on
-# a shared runner, which varies by more than the cache's cost of one fstatat and one lock for
-# each create, so a limit would fail runs for the runner's noise. The first figures of the job
-# show whether a limit has ground.
+# and the uncached run $2. Prints the verdict on warm_us, which starts with PASS or FAIL (and, for
+# a fail that is under 3 times, a line that names the switch), and create_us of both runs. Returns
+# 0 for a pass and 1 for a fail. Only the first line decides. The creates are a printed note on
+# purpose: the figure is the time of 4,000 creates on a shared runner, which varies by more than
+# the cache's cost of one fstatat and one lock for each create, so a limit would fail runs for the
+# runner's noise. The first figures of the job show whether a limit has ground.
 judge_lookup_speed() {
     local cached_warm uncached_warm cached_create uncached_create
     cached_warm=$(lookup_figure "$1" warm_us)
@@ -351,7 +552,7 @@ judge_lookup_speed() {
     fi
     local note=
     if [ -n "$cached_create" ] && [ -n "$uncached_create" ] && [ "$((cached_create * 2))" -gt "$((uncached_create * 3))" ]; then
-        note="; the creates are more than half as slow again with the cache, which no one judges yet"
+        note="; the creates are more than half as slow again with the cache, as a busy runner can make either run"
     fi
     printf 'create_us of the cached run %s, of the uncached run %s%s\n' \
         "$(figure_text "$cached_create")" \
@@ -433,14 +634,15 @@ lookup_speed_self_test() {
     # Expects the verdict $1 (pass or fail) on the first line of the text $2, and each further
     # argument somewhere in it.
     expect_verdict() {
-        local want=$1 got=0 text=$2
+        local want=$1 text=$2 first part
         shift 2
-        printf '%s\n' "$text" | head -n 1 | grep -q "^$(printf '%s' "$want" | tr 'a-z' 'A-Z') lookup_cache_speed: " || got=1
-        if [ "$got" -ne 0 ]; then
-            printf 'self-test: expected %s, got: %s\n' "$want" "$(printf '%s' "$text" | head -n 1)" >&2
-            status=1
-        fi
-        local part
+        # Without a pipe into head: that one ends after the line, and under pipefail the writer of
+        # the lines after it then fails now and then.
+        first=${text%%$'\n'*}
+        case "$first" in
+            "$(printf '%s' "$want" | tr 'a-z' 'A-Z') lookup_cache_speed: "*) ;;
+            *) printf 'self-test: expected %s, got: %s\n' "$want" "$first" >&2; status=1 ;;
+        esac
         for part in "$@"; do
             case "$text" in
                 *"$part"*) ;;
@@ -520,7 +722,7 @@ lookup_speed_self_test() {
     planted_log "$cached" 1400 100
     planted_log "$uncached" 600 2500
     out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
-    expect_verdict pass "$out" "create_us of the cached run 1400 us, of the uncached run 600 us" "no one judges yet"
+    expect_verdict pass "$out" "create_us of the cached run 1400 us, of the uncached run 600 us" "as a busy runner can make either run"
     [ "$rc" -eq 0 ] || { echo "self-test: slower creates returned $rc." >&2; status=1; }
     # Missing creates are a note as well.
     printf 'file_lookup: timing files=1 lookups=1 cold_us=1 warm_us=100 exact_us=1\n' > "$cached"
@@ -582,8 +784,547 @@ lookup_speed_self_test() {
     say "the judgment of the lookup cache's speed passed its self-test on planted figures"
 }
 
+# --- The cases of a mode, and a run's verdict (S8.1.7) ----------------------------------------
+
+# Whether the member modes of the case file $1 names the mode $2. The harness reads the file with
+# its own strict reader (tests/runtime/harness/case_file.c) and has the last word on where a case
+# runs; here the member only chooses the cases of a run. White space goes first, so that every
+# spelling of the array reads the same. No string of the file can be taken for the member, because
+# the quotes inside a JSON string are escaped.
+case_names_mode() {
+    local text modes
+    text=$(tr -d ' \t\r\n' < "$1")
+    case $text in
+        *'"modes":['*) ;;
+        *) return 1 ;;
+    esac
+    modes=${text#*'"modes":['}
+    case ",${modes%%]*}," in
+        *",\"$2\","*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# The verdict of a run of $1 cases that ran, $2 of which failed: it fails when one failed, and
+# when none ran, because a run that skipped every case checked nothing.
+judge_run() {
+    if [ "$1" -eq 0 ]; then
+        printf 'FAIL no_case_ran: no case ran in this run, so it checked nothing\n'
+        return 1
+    fi
+    [ "$2" -eq 0 ]
+}
+
+# Prints how many cases have a restart.txt that is not empty in their folder below the logs $1: the
+# harness writes it when it starts a run of the case again.
+count_started_again() {
+    local file count=0
+    # A pattern that matches no file stays as it is, and -s is false for it.
+    for file in "$1"/*/restart.txt; do
+        if [ -s "$file" ]; then
+            count=$((count + 1))
+        fi
+    done
+    printf '%s\n' "$count"
+}
+
+# Runs case_names_mode on planted case files and judge_run on planted counts, and fails unless each
+# gives the answer that it must.
+case_choice_self_test() {
+    local folder out status=0
+    folder=$(mktemp -d "${TMPDIR:-/tmp}/paneport-case-choice.XXXXXX") || fail "no folder for the self-test."
+    # Expects the modes $2, a list of names with spaces between them, from the case file $1.
+    expect_modes() {
+        local name found=
+        for name in single pool multi; do
+            if case_names_mode "$folder/$1.json" "$name"; then
+                found="$found $name"
+            fi
+        done
+        if [ "${found# }" != "$2" ]; then
+            printf 'self-test: the case file %s names the modes "%s", not "%s"\n' "$1" "${found# }" "$2" >&2
+            status=1
+        fi
+    }
+    # Expects the exit status $3 of a run of $1 cases with $2 failures, and the text $4 in its output.
+    expect_run() {
+        local got=0
+        out=$(judge_run "$1" "$2") || got=$?
+        case "$got:$out" in
+            "$3:"*"$4"*) ;;
+            *)
+                printf 'self-test: a run of %s cases with %s failed gave %s: %s\n' "$1" "$2" "$got" "$out" >&2
+                status=1
+                ;;
+        esac
+    }
+    printf '{"program": "a.exe", "modes": ["multi"], "timeout_seconds": 9}\n' > "$folder/multi.json"
+    printf '{\n  "modes" :\r\n\t[ "single" ,\n    "multi" ],\n  "program": "a.exe"\n}\n' > "$folder/spaced.json"
+    printf '{"program": "a.exe", "modes": ["single", "pool"], "arguments": ["multi"]}\n' > "$folder/in-process.json"
+    printf '{"program": "a.exe", "timeout_seconds": 9}\n' > "$folder/without.json"
+    # The member's text inside a string, whose quotes JSON escapes, and in a member's name.
+    printf '%s\n' '{"program": "a.exe", "arguments": ["\"modes\": [\"multi\"]"], "old_modes": ["multi"]}' \
+        > "$folder/quoted.json"
+    expect_modes multi multi
+    expect_modes spaced "single multi"
+    expect_modes in-process "single pool"
+    expect_modes without ""
+    expect_modes quoted ""
+    expect_run 3 0 0 ""
+    expect_run 3 1 1 ""
+    expect_run 0 0 1 "no case ran"
+    # Two cases with the file, one without it and one whose file is empty, after a folder with none.
+    mkdir -p "$folder/logs/again" "$folder/logs/too" "$folder/logs/once" "$folder/logs/empty"
+    [ "$(count_started_again "$folder/logs")" = 0 ] || status=1
+    printf 'restart: a line\n' > "$folder/logs/again/restart.txt"
+    : > "$folder/logs/empty/restart.txt"
+    [ "$(count_started_again "$folder/logs")" = 1 ] || status=1
+    printf 'restart: another line\n' > "$folder/logs/too/restart.txt"
+    [ "$(count_started_again "$folder/logs")" = 2 ] || status=1
+    rm -rf "$folder"
+    if [ "$status" -ne 0 ]; then
+        fail "the self-test of the choice of a mode's cases failed."
+    fi
+    say "the choice of a mode's cases passed its self-test on planted case files"
+}
+
+# Runs the watch for stacks on a planted process, and fails unless it takes the stacks of that
+# process, once and not before they are due, and ends when it is told to.
+stacks_self_test() {
+    local folder status=0
+    folder=$(mktemp -d "${TMPDIR:-/tmp}/paneport-case-stacks.XXXXXX") || fail "no folder for the self-test."
+    expect_due() {
+        printf '{"program": "a.exe", "timeout_seconds": %s, "exit_code": 0}\n' "$1" > "$folder/due.json"
+        if [ "$(stacks_due "$folder/due.json")" != "$2" ]; then
+            printf 'self-test: the stacks of a case of %s s are due at %s s, not at %s s\n' "$1" \
+                "$(stacks_due "$folder/due.json")" "$2" >&2
+            status=1
+        fi
+    }
+    expect_due 900 810
+    expect_due 120 105
+    expect_due 10 -5
+    printf '{"program": "a.exe"}\n' > "$folder/planted.json"
+    if [ "$(stacks_due "$folder/planted.json")" -gt 0 ]; then
+        echo "self-test: the stacks of a case without a time are due." >&2
+        status=1
+    fi
+    # The function of this shell stands in for the system's tool, which other systems lack.
+    (
+        take_stacks() {
+            printf '%s at %s\n' "$1" "$(age_of "$1")" >> "$2"
+        }
+        bash -c 'while :; do sleep 1; done' planted --run-single "$folder/planted.json" --next \
+            > /dev/null 2>&1 &
+        planted_child=$!
+        begin_case_watch "$folder/planted.json" 3 "$folder"
+        watch=$case_watch
+        waited=0
+        while [ ! -s "$folder/stacks-1.txt" ] && [ "$waited" -lt 20 ]; do
+            sleep 1
+            waited=$((waited + 1))
+        done
+        # Long enough for a second look of the watch.
+        sleep 3
+        end_case_watch
+        result=0
+        if kill -0 "$watch" 2> /dev/null; then
+            echo "self-test: the watch goes on after its end." >&2
+            result=1
+        fi
+        kill "$planted_child" 2> /dev/null || true
+        wait "$planted_child" 2> /dev/null || true
+        read -r pid at age < "$folder/stacks-1.txt" || true
+        if [ "${pid:-}" != "$planted_child" ] || [ "${age:-0}" -lt 3 ]; then
+            printf 'self-test: the stacks were of the process "%s" %s "%s" s, not of %s at 3 s or later\n' \
+                "${pid:-}" "${at:-at}" "${age:-}" "$planted_child" >&2
+            result=1
+        fi
+        if [ "$(cat "$folder"/stacks-*.txt | wc -l)" -ne 1 ]; then
+            echo "self-test: the watch took the stacks of one process more than once." >&2
+            result=1
+        fi
+        exit "$result"
+    ) || status=1
+    rm -rf "$folder"
+    if [ "$status" -ne 0 ]; then
+        fail "the self-test of the watch for stacks failed."
+    fi
+    say "the watch for stacks passed its self-test on a planted process"
+}
+
+# --- Cases at once (--jobs) --------------------------------------------------------------------
+
+# Whether the case $1 runs with no other beside it. A case that fails only beside others belongs here
+# too: no time limit grows for it.
+runs_alone() {
+    case $1 in
+        # The threads of a child must end within the 2 s that the fork gives them.
+        kill_d3d_device | self_exit_stragglers) return 0 ;;
+        # They use 4 s of the 5 s that the end of a Dock host's session may take.
+        dockhost_end_at_limit | dockhost_end_in_*_blocks) return 0 ;;
+        # Nobody judges the figures of speed.exe and compile.exe, but beside another case they say
+        # nothing.
+        speed | speed_* | compile | compile_* | x86_compile | x86_compile_*) return 0 ;;
+        # They judge the clocks of Windows with about 17 ms to spare, the time that the wineserver's
+        # thread has to store them.
+        console | console_* | session_bundle_layout | shared_data) return 0 ;;
+        threads | threads_multiblock_off | threads_repeated | x86_threads) return 0 ;;
+        thread_waits | x86_thread_waits) return 0 ;;
+    esac
+    # Sound that must not run dry; a disk image, which one service of the system mounts, and which a
+    # busy runner has refused; and a layer on the one GPU, whose frames some of these cases count.
+    grep -qE '"(audio|case_sensitive_volume|display)" *:' "$case_folder/$1.json"
+}
+
+# Prints the names $@, first that of the case which may take the longest by its file: its runs times
+# its time limit. Equal ones come backwards, because most of them are taken from the end (run_cases).
+longest_first() {
+    local name files
+    files=()
+    for name in "$@"; do
+        files+=("$name.json")
+    done
+    (cd "$case_folder" && grep -oHE '"(runs|timeout_seconds)" *: *[0-9]+' "${files[@]}") |
+        awk -F: '{ sub(/\.json$/, "", $1); time[$1] = ($1 in time ? time[$1] : 1) * $NF }
+            END { for (name in time) print time[name], name }' |
+        LC_ALL=C sort -k1,1nr -k2,2r | cut -d' ' -f2
+}
+
+# For each slot the name of the case in it, or nothing, the pid of its shell, and the names of the
+# cases that ran beside it.
+slot_names=()
+slot_pids=()
+slot_beside=()
+ended_slot=
+
+# Starts the case $2 in the slot $1: in a shell of its own, which writes to files of the case's own,
+# and at its end the case's name into the pipe $slots/ended. Only the script's own shell prints and
+# counts, one case at a time, so that two cases never mix.
+start_case() {
+    local slot=$1 name=$2 other=0
+    rm -f "$slots/$name.pid" "$slots/$name.done"
+    touch "$slots/$name.started"
+    (
+        # A global: an EXIT trap that runs after an exit inside a function sees no local of this one.
+        slot_case=$name
+        trap 'printf "%s\n" "$slot_case" 1<> "$slots/ended"' EXIT
+        exec 3>&-
+        run_case "$name"
+    ) > "$slots/$name.out" 2> "$slots/$name.err" &
+    slot_pids[slot]=$!
+    slot_names[slot]=$name
+    slot_beside[slot]=
+    while [ "$other" -lt "${#slot_names[@]}" ]; do
+        if [ "$other" -ne "$slot" ] && [ -n "${slot_names[other]}" ]; then
+            slot_beside[slot]="${slot_beside[slot]} ${slot_names[other]}"
+            slot_beside[other]="${slot_beside[other]} $name"
+        fi
+        other=$((other + 1))
+    done
+}
+
+# Waits until the case of a slot has ended, and sets ended_slot. A shell that was killed writes no
+# name, so the wait also looks every second whether each one is still there.
+wait_for_slot() {
+    local name slot
+    while :; do
+        name=
+        read -r -t 1 -u 3 name || name=
+        slot=0
+        while [ "$slot" -lt "${#slot_names[@]}" ]; do
+            if [ -n "${slot_names[slot]}" ] &&
+                { [ "$name" = "${slot_names[slot]}" ] || ! kill -0 "${slot_pids[slot]}" 2> /dev/null; }; then
+                ended_slot=$slot
+                return 0
+            fi
+            slot=$((slot + 1))
+        done
+    done
+}
+
+# Ends the cases that still run when the script ends: TERM makes each slot's shell end its own case.
+# Then prints what each of them had written, which nothing else shows: no case collects it.
+stop_cases() {
+    local slot=0 running= name
+    while [ "$slot" -lt "${#slot_names[@]}" ]; do
+        if [ -n "${slot_names[slot]}" ]; then
+            running="$running ${slot_names[slot]}"
+            kill "${slot_pids[slot]}" 2> /dev/null || true
+        fi
+        slot=$((slot + 1))
+    done
+    slot=0
+    while [ "$slot" -lt "${#slot_names[@]}" ]; do
+        [ -z "${slot_names[slot]}" ] || wait "${slot_pids[slot]}" 2> /dev/null || true
+        slot=$((slot + 1))
+    done
+    [ -z "$running" ] || say "the run ended while these cases ran:$running" >&2
+    for name in $running; do
+        [ ! -s "$slots/$name.out" ] || cat "$slots/$name.out" >&2
+        [ ! -s "$slots/$name.err" ] || cat "$slots/$name.err" >&2
+    done
+}
+
+# Prints the line and the notes of the case $1, whose slot ended with the status $2 and ran beside the
+# cases $3, counts it and adds its row.
+collect_case() {
+    local name=$1 notes line
+    local case_file="$case_folder/$name.json"
+    local prefix="$runtime/prefixes/$name"
+    # The harness prints a note of its own as a line that starts with four spaces, before the case's
+    # line: a volume that was detached although the tool reported a failure, or a try to make or
+    # mount a volume that failed and was repeated. It goes under the line.
+    notes=$(sed -n '/^    /p' "$slots/$name.out")
+    line=$(sed '/^    /d' "$slots/$name.out")
+    # A slot's shell that did not come to the end of run_case has failed its case, whatever the
+    # harness printed, and what the case started may still run.
+    if [ ! -e "$slots/$name.done" ]; then
+        end_case
+        line="FAIL $name: its slot ended early with status $2${line:+, after the line: $line}"
+    elif [ -z "$line" ]; then
+        line="FAIL $name: the harness printed no line, and its slot ended with status $2"
+    fi
+    printf '%s\n' "$line"
+    [ -z "$notes" ] || printf '%s\n' "$notes"
+    [ ! -s "$slots/$name.err" ] || cat "$slots/$name.err" >&2
+    # A session case has no session to run in multi mode, so it neither passes nor fails there.
+    case "$line" in
+        "PASS "*) passed=$((passed + 1)) ;;
+        "SKIP "*) skipped=$((skipped + 1)) ;;
+        *)
+            failed=$((failed + 1))
+            [ -z "$3" ] || printf '    beside it ran:%s\n' "$3"
+            ;;
+    esac
+    show_case_details "$name" "$line"
+    printf '| %s | %s |\n' "$name" "$(printf '%s' "$line" | sed 's/|/\\|/g')" >> "$case_rows"
+}
+
+# Runs the cases after $1, up to $1 of them at once, and collects each when it has ended. The first
+# slot takes them from the front and the others from the end, so that with the longest in front a long
+# case runs beside short ones.
+run_cases() {
+    local slot_count=$1
+    shift
+    local queue left=$# first=0 last=$(($# - 1)) slot=0 name status
+    [ "$left" -gt 0 ] || return 0
+    queue=("$@")
+    slot_names=()
+    while [ "$slot" -lt "$slot_count" ]; do
+        slot_names[slot]=
+        slot=$((slot + 1))
+    done
+    # Open for reading and writing, so that neither end of the pipe ever waits for the other.
+    rm -f "$slots/ended"
+    mkfifo "$slots/ended"
+    exec 3<> "$slots/ended"
+    trap stop_cases EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    while [ "$left" -gt 0 ]; do
+        slot=0
+        while [ "$slot" -lt "$slot_count" ] && [ "$first" -le "$last" ]; do
+            if [ -z "${slot_names[slot]}" ]; then
+                if [ "$slot" -eq 0 ]; then
+                    start_case "$slot" "${queue[first]}"
+                    first=$((first + 1))
+                else
+                    start_case "$slot" "${queue[last]}"
+                    last=$((last - 1))
+                fi
+            fi
+            slot=$((slot + 1))
+        done
+        wait_for_slot
+        name=${slot_names[ended_slot]}
+        status=0
+        wait "${slot_pids[ended_slot]}" || status=$?
+        slot_names[ended_slot]=
+        collect_case "$name" "$status" "${slot_beside[ended_slot]}"
+        left=$((left - 1))
+    done
+    trap - EXIT INT TERM
+    exec 3>&-
+}
+
+# Runs the cases $@. With --jobs above 1 those that may share the machine come first, and when all of
+# them have ended, those that run alone, one by one. With one slot the cases keep their order.
+run_all_cases() {
+    local name seen=" " shared alone ordered
+    shared=()
+    alone=()
+    for name in "$@"; do
+        [ -f "$case_folder/$name.json" ] || fail "there is no case $name in $case_folder."
+        if [ "$jobs" -gt 1 ]; then
+            case $seen in
+                *" $name "*) fail "--jobs $jobs cannot run $name twice, because the files of a case carry its name." ;;
+            esac
+            seen="$seen$name "
+        fi
+        if [ "$jobs" -gt 1 ] && runs_alone "$name"; then
+            alone+=("$name")
+        else
+            shared+=("$name")
+        fi
+    done
+    if [ "$jobs" -gt 1 ] && [ ${#shared[@]} -gt 0 ]; then
+        ordered=()
+        while IFS= read -r name; do
+            ordered+=("$name")
+        done < <(longest_first "${shared[@]}")
+        [ ${#ordered[@]} -eq ${#shared[@]} ] || fail "a case in $case_folder has no timeout_seconds."
+        shared=("${ordered[@]}")
+        say "up to $jobs of ${#shared[@]} cases run at once, the longest first"
+    fi
+    run_cases "$jobs" ${shared[@]+"${shared[@]}"}
+    [ ${#alone[@]} -eq 0 ] || say "${#alone[@]} cases run alone"
+    run_cases 1 ${alone[@]+"${alone[@]}"}
+}
+
+# Runs planted cases in the slots, and fails unless two that may share the machine run at the same
+# moment, nothing runs beside one that runs alone, every fault is counted and named, that of a killed
+# slot too, and a run that is interrupted ends the cases of all its slots.
+slots_self_test() {
+    local folder name status=0 case_folder="$repo/tests/runtime/cases"
+    # A case or a member that got another name would share the machine in silence.
+    for name in kill_d3d_device self_exit_stragglers dockhost_end_at_limit dockhost_end_in_load_blocks \
+        speed compile console_repeated shared_data x86_threads thread_waits audio_pattern \
+        file_lookup_bench d3d11_triangle; do
+        if [ ! -f "$case_folder/$name.json" ] || ! runs_alone "$name"; then
+            printf 'self-test: the case %s is gone, or would share the machine\n' "$name" >&2
+            status=1
+        fi
+    done
+    folder=$(mktemp -d "${TMPDIR:-/tmp}/paneport-case-slots.XXXXXX") || fail "no folder for the self-test."
+    # The functions of this shell stand in for those that need the harness, its variables for a run's.
+    (
+        runtime=$folder slots="$folder/slots" case_folder="$folder/cases" case_rows="$folder/rows"
+        in_process=true jobs=2 passed=0 failed=0 skipped=0 result=0
+        mkdir "$slots" "$case_folder" "$folder/marks" "$folder/running"
+        runs_alone() { [ "${1#alone_}" != "$1" ]; }
+        show_case_details() { :; }
+        # Waits for the file $1, about 20 s at most, or about 1 s while patience is 10.
+        patience=200
+        wait_for_file() {
+            local tries=0
+            while [ ! -e "$1" ]; do
+                [ "$tries" -lt "$patience" ] || return 1
+                sleep 0.1
+                tries=$((tries + 1))
+            done
+        }
+        # Passes only when the case $1 runs at the same moment: each of the two waits for the other's
+        # first mark, and then for its second, which a case that has ended cannot make any more.
+        meet() {
+            : > "$folder/marks/$name.here"
+            if wait_for_file "$folder/marks/$1.here" && : > "$folder/marks/$name.met" &&
+                wait_for_file "$folder/marks/$1.met"; then
+                printf 'PASS %s (0.1 s)\n' "$name"
+            else
+                printf 'FAIL %s: %s did not run beside it\n' "$name" "$1"
+            fi
+        }
+        run_case() {
+            local name=$1 other
+            case $name in
+                early)
+                    printf 'PASS early (0.1 s)\n'
+                    return 4
+                    ;;
+                # The parent of sh is the slot's shell.
+                killed) sh -c 'kill -KILL "$PPID"' ;;
+                endless_*)
+                    sleep 60 &
+                    step=$!
+                    ended=$folder/marks/$name.ended
+                    trap ': > "$ended"; kill "$step"; wait "$step"; exit 143' TERM
+                    printf 'note of %s\n' "$name"
+                    printf 'error of %s\n' "$name" >&2
+                    printf '%s\n' "$step" > "$folder/marks/$name"
+                    wait "$step"
+                    ;;
+            esac
+            : > "$slots/$name.done"
+            # Of two cases that overlap, the later one finds the mark of the other.
+            : > "$folder/running/$name"
+            for other in "$folder/running"/*; do
+                other=${other##*/}
+                if [ "$other" != "$name" ] && [[ $name == alone_* || $other == alone_* ]]; then
+                    printf 'FAIL %s: %s ran beside it\n' "$name" "$other"
+                    return 1
+                fi
+            done
+            case $name in
+                meet_a) meet meet_b ;;
+                meet_b) meet meet_a ;;
+                alone_*)
+                    sleep 0.3
+                    printf 'PASS %s (0.3 s)\n' "$name"
+                    ;;
+                wrong) printf 'FAIL wrong: planted\n' ;;
+                left_out) printf 'SKIP left_out: planted\n' ;;
+            esac
+            rm "$folder/running/$name"
+        }
+        # Expects the text $3 for what $1 names, which gave $2.
+        expect() {
+            if [ "$2" != "$3" ]; then
+                printf 'self-test: %s: "%s", not "%s"\n' "$1" "$2" "$3" >&2
+                result=1
+            fi
+        }
+        for name in meet_a alone_a wrong silent alone_b killed left_out early; do
+            printf '{"program": "a.exe", "timeout_seconds": 9}\n' > "$case_folder/$name.json"
+        done
+        printf '{"program": "a.exe", "runs" : 3,\n "timeout_seconds": 5}\n' > "$case_folder/meet_b.json"
+        expect "the order" "$(longest_first killed meet_a meet_b silent | tr '\n' ' ')" \
+            "meet_b silent meet_a killed "
+        run_all_cases meet_a alone_a wrong meet_b silent alone_b killed left_out early > "$folder/out" 2>&1
+        expect "passed, failed and skipped" "$passed $failed $skipped" "4 4 1"
+        expect "the rows" "$(sed 's/^| \([a-z_]*\) .*/\1/' "$case_rows" | LC_ALL=C sort | tr '\n' ' ')" \
+            "alone_a alone_b early killed left_out meet_a meet_b silent wrong "
+        for name in "wrong: planted" "silent: the harness printed no line, and its slot ended with status 0" \
+            "killed: its slot ended early with status 137" \
+            "early: its slot ended early with status 4, after the line: PASS early (0.1 s)"; do
+            expect "the line of a failed case" "$(grep -xF "FAIL $name" "$folder/out")" "FAIL $name"
+        done
+        # With one slot the two cannot meet, so in the run above they did run at the same moment.
+        rm "$folder"/marks/*
+        patience=10 passed=0
+        run_cases 1 meet_a meet_b >> "$folder/out" 2>&1
+        expect "the cases that met in one slot" "$passed" 0
+        # A run that is interrupted.
+        patience=200
+        (run_cases 2 endless_a endless_b) >> "$folder/out" 2>&1 &
+        interrupted=$!
+        { wait_for_file "$folder/marks/endless_a" && wait_for_file "$folder/marks/endless_b"; } || true
+        kill "$interrupted" 2> /dev/null || true
+        wait "$interrupted" 2> /dev/null || true
+        for name in endless_a endless_b; do
+            if [ ! -e "$folder/marks/$name.ended" ] || kill -0 "$(cat "$folder/marks/$name")" 2> /dev/null; then
+                printf 'self-test: the run that was interrupted did not end the case %s\n' "$name" >&2
+                result=1
+            fi
+            for other in "note of $name" "error of $name"; do
+                expect "the output of an interrupted case" "$(grep -xF "$other" "$folder/out")" "$other"
+            done
+        done
+        [ "$result" -eq 0 ] || sed 's/^/    /' "$folder/out" >&2
+        exit "$result"
+    ) || status=1
+    rm -rf "$folder"
+    if [ "$status" -ne 0 ]; then
+        fail "the self-test of the slots failed."
+    fi
+    say "the slots passed their self-test on planted cases, with Bash ${BASH_VERSION%%(*}"
+}
+
 if [ "$self_test" = true ]; then
     lookup_speed_self_test
+    case_choice_self_test
+    stacks_self_test
+    slots_self_test
     exit 0
 fi
 
@@ -618,8 +1359,8 @@ done
 [ -f "$dockhost_programs/dockhost_test.exe" ] || fail "the Dock host is not built; run eng/mac/build-dockhost.sh."
 [ -x "$harness" ] || fail "the harness is not built; run this script without --no-build, which builds it in $build_dir/native/macos-harness."
 
-rm -rf "$logs"
-mkdir -p "$logs"
+rm -rf "$logs" "$slots"
+mkdir -p "$logs" "$slots"
 
 # --- The runtime: Wine's install with FEX and DXMT beside its modules -----------------------
 
@@ -676,11 +1417,12 @@ started=$(date +%s)
 if [ "$in_process" = true ]; then
     # Single mode and pool mode run each case from a fresh copy of the template that
     # eng/mac/make-template-prefix.sh makes: the one that the app ships, with a fixed user name,
-    # no host name, no link to the host and a version marker (S4.4.6). The runtime job makes it
-    # once and passes it with --template; a run without that option makes its own. The cases
-    # export no USER: the host's session adds USER=paneport to the session's environment
-    # (src/native/host/session.c), and Wine takes the user's name from it (dlls/ntdll/unix/
-    # loader.c, set_home_dir), so a case that finds the user folder of the template proves it.
+    # no host name, no link to the host and a version marker (S4.4.6). CI's builds job makes it
+    # once, and the runtime job passes it with --template; a run without that option makes its
+    # own. The cases export no USER: the host's session adds USER=paneport to the session's
+    # environment (src/native/host/session.c), and Wine takes the user's name from it
+    # (dlls/ntdll/unix/loader.c, set_home_dir), so a case that finds the user folder of the
+    # template proves it.
     if [ -n "$template_option" ]; then
         case $template_option in
             /*) template=$template_option ;;
@@ -715,9 +1457,9 @@ else
         /d libarm64ecfex.dll /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the emulator failed."
     WINEPREFIX="$template" "$loader" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ \
         /d null /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the display driver failed."
-    # The font of the text cases, where DirectWrite looks for it. Upstream's win32u would fill this
-    # list, and ours has no FreeType yet; eng/mac/make-template-prefix.sh does the same for the
-    # template that the app ships (docs/design/fonts.md section 4).
+    # The font of the text cases, where DirectWrite and GDI look for it. Upstream's win32u would fill
+    # this list, but ours does not scan Wine's data folder; eng/mac/make-template-prefix.sh does the
+    # same for the template that the app ships (docs/design/fonts.md section 4).
     fonts_folder=$(find "$template/drive_c/windows" -maxdepth 1 -type d -iname fonts | head -n 1)
     fonts_folder=${fonts_folder:-$template/drive_c/windows/Fonts}
     mkdir -p "$fonts_folder"
@@ -758,7 +1500,18 @@ else
     expected="$repo/tests/runtime/expected"
 fi
 lookup_scope=part
-if [ ${#names[@]} -eq 0 ]; then
+if [ "$cases_of_mode" = true ]; then
+    # The choice first proves itself on planted case files, so that a case that it misses does not
+    # drop out of the run in silence.
+    case_choice_self_test
+    for file in "$case_folder"/*.json; do
+        if case_names_mode "$file" "$mode"; then
+            names+=("$(basename "$file" .json)")
+        fi
+    done
+    [ ${#names[@]} -gt 0 ] || fail "no case in $case_folder names $mode mode in its member modes."
+    say "${#names[@]} cases name $mode mode: ${names[*]}"
+elif [ ${#names[@]} -eq 0 ]; then
     [ "$planted" = true ] || lookup_scope=full
     for file in "$case_folder"/*.json; do
         names+=("$(basename "$file" .json)")
@@ -790,29 +1543,44 @@ fi
 # the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
 # from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
 # d3d11_calls and d3d11_calls_d3d12_first (L8) ask for Direct3D 11 and 12 with the
-# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4). The x86_ cases below (M7.3,
-# S7.0.4) are the same programs built for 32-bit x86, whose pointers those libraries convert.
+# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4), and dxgi_calls (L6) walks
+# from a device to its adapter, its display and its factory. small_window and
+# small_window_upscaled (L8) show a Direct3D 11 window that is smaller than the monitor
+# (docs/design/display-driver.md section 8). The x86_ cases below (M7.3, S7.0.4) are the same
+# programs built for 32-bit x86, whose pointers those libraries convert.
 #
-# text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
-# the fonts of the bundle (docs/design/fonts.md).
+# text_directwrite and the text_gdi cases run from it so that DirectWrite and GDI have the Unix
+# libraries that the phone has, and the fonts of the bundle (docs/design/fonts.md).
+#
+# So do video_open and x86_video_open (L6), which ask what the phone answers to a video. The 26
+# modules that their three ways load do not fit pool mode's image region with their debug sections.
+#
+# Every case that counts children runs from it (S8.1.4). The images of all its processes share the
+# one image region of pool mode, and with their debug sections those of a single x86-64 console
+# program take 30 MB of its 128 MiB, where the app's modules take 12 MB.
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
 # Whether the case $1 runs from the app's shape of the runtime.
 runs_from_app() {
     [ "$in_process" = true ] && [ "$planted" = false ] || return 1
+    grep -q '"children":' "$case_folder/$1.json" 2> /dev/null && return 0
     case $1 in
         session_bundle_layout | console_device_captured | console_device_dev_null | \
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
             d3d11_triangle_cap | d3d11_triangle_cap_ended | \
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
+            small_window | small_window_upscaled | \
             smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
-            d3d11_calls | d3d11_calls_d3d12_first | \
+            d3d11_calls | d3d11_calls_d3d12_first | dxgi_calls | \
             modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
-            text_directwrite | \
+            sections_large_device | game_imports_device | \
+            text_directwrite | text_gdi | text_gdi_chinese | video_open | x86_video_open | \
             x86_crypto | x86_adapters | x86_tls | x86_tls_host_roots | \
             x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \
-            x86_d3d11_triangle) return 0 ;;
+            x86_d3d11_triangle | x86_d3d11_triangle_resize | \
+            x86_d3d11_calls | x86_d3d11_calls_d3d12_first | x86_dxgi_calls | \
+            x86_smoke | x86_small_window | x86_text_directwrite | x86_text_gdi) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -889,12 +1657,28 @@ share_rows="$logs/share-rows.md"
 : > "$share_rows"
 address_rows="$logs/address-rows.md"
 : > "$address_rows"
+case_rows="$logs/case-rows.md"
+: > "$case_rows"
 # The lines of the two runs of the lookup cache's benchmark, for the judgment after the cases.
 bench_line=
 bench_uncached_line=
-for name in "${names[@]}"; do
+
+# Runs the harness with the arguments $@ and keeps its status. It runs in the background, because a
+# shell acts on a signal at once while it waits, but only at the end of a command in the foreground.
+# Its pid tells the crash reports of its children from those of a case beside it.
+run_harness() {
+    "$harness" "$@" &
+    printf '%s\n' "$!" > "$slots/$name.pid"
+    wait "$!" || status=$?
+}
+
+# Runs the case $1 in the shell of its slot (start_case), where all that it sets stays. It prints the
+# harness's line and the notes for it, returns the harness's status, and leaves $slots/$1.done when it
+# came to its end.
+run_case() {
+    name=$1
+    status=0
     case_file="$case_folder/$name.json"
-    [ -f "$case_file" ] || fail "there is no case $name in $case_folder."
     # The programs of the Dock host come from a build of their own (S8.2.3), which the device test
     # flavor does not bundle.
     case_programs=$programs
@@ -903,21 +1687,19 @@ for name in "${names[@]}"; do
     esac
     if [ "$name" = session_bundle_layout ] && [ "$in_process" = false ]; then
         printf 'SKIP %s: the layout of the app is for the modes that run a session\n' "$name"
-        printf '| %s | SKIP: the layout of the app is for the modes that run a session |\n' "$name" >> "$summary"
-        skipped=$((skipped + 1))
-        continue
+        : > "$slots/$name.done"
+        return 0
     fi
     prefix="$runtime/prefixes/$name"
     chmod -R u+w "$prefix" 2> /dev/null || true
     rm -rf "$prefix"
     mkdir -p "$runtime/prefixes"
+    # The program runs in a process group of its own, which Ctrl-C does not reach, and a wineserver
+    # never ends by itself, so an interrupted run ends them here (stop_cases).
+    trap 'end_case_watch; end_case; exit 143' TERM
     if [ "$in_process" = true ]; then
         # The harness makes the prefix a fresh copy of the template before each run, and its
-        # child runs the session in a process of its own, with no wineserver beside it. The
-        # child's process group, which Ctrl-C does not reach, ends here when the run is
-        # interrupted.
-        trap 'end_case_child; exit 130' INT
-        trap 'end_case_child; exit 143' TERM
+        # child runs the session in a process of its own, with no wineserver beside it.
         # The child takes the runtime folder from the loader's path, the folder above its bin/.
         # The app's shape has no loader, but its wine/ folder is the runtime folder, so the path
         # names where bin/wine would be.
@@ -927,10 +1709,11 @@ for name in "${names[@]}"; do
             case_loader="$app/wine/bin/wine"
             case_template=$app_template
         fi
-        line=$("$harness" --mode "$mode" --case "$case_file" --programs "$case_programs" \
+        begin_case_watch "$case_file" "$(stacks_due "$case_file")" "$logs/$name"
+        run_harness --mode "$mode" --case "$case_file" --programs "$case_programs" \
             --programs-x86 "$programs_x86" --expected "$expected" --template "$case_template" --prefix "$prefix" \
-            --loader "$case_loader" --logs "$logs" ${map_options[@]+"${map_options[@]}"}) || true
-        trap - INT TERM
+            --loader "$case_loader" --logs "$logs" ${map_options[@]+"${map_options[@]}"}
+        end_case_watch
     else
         cp -Rc "$template" "$prefix" 2>/dev/null || cp -R "$template" "$prefix"
         # A wineserver of the case's own, started before the program and outside its process
@@ -938,31 +1721,25 @@ for name in "${names[@]}"; do
         # case. The session's first program runs wineboot --init, whose helpers keep the case's
         # error stream open until the server ends.
         WINEPREFIX="$prefix" "$server" -p > "$logs/$name.wineserver.log" 2>&1 || true
-        # The server never ends by itself, and the program runs in a process group of its own
-        # that Ctrl-C does not reach, so an interrupted run ends them here.
-        trap end_case_server EXIT
-        trap 'end_case_server; exit 130' INT
-        trap 'end_case_server; exit 143' TERM
-        line=$("$harness" --mode multi --case "$case_file" --programs "$case_programs" \
-            --programs-x86 "$programs_x86" --expected "$expected" --prefix "$prefix" --loader "$loader" --logs "$logs") || true
+        run_harness --mode multi --case "$case_file" --programs "$case_programs" \
+            --programs-x86 "$programs_x86" --expected "$expected" --prefix "$prefix" --loader "$loader" --logs "$logs"
         end_case_server
-        trap - EXIT INT TERM
     fi
-    # The harness prints a note of its own as a line that starts with four spaces, before the case's
-    # line: a volume that was detached although the tool reported a failure, or a try to make or
-    # mount a volume that failed and was repeated. It goes under the line.
-    notes=$(printf '%s\n' "$line" | sed -n '/^    /p')
-    line=$(printf '%s\n' "$line" | sed '/^    /d')
-    printf '%s\n' "$line"
-    if [ -n "$notes" ]; then
-        printf '%s\n' "$notes"
-    fi
-    # The prefix goes after the line, and a failure to remove it does not end the run: a volume that
-    # stays mounted in it would otherwise take the reason of its case and every later case along.
+    # A failure to remove the prefix does not end the run: a volume that stays mounted in it would
+    # otherwise take the reason of its case and every later case along.
     chmod -R u+w "$prefix" 2> /dev/null || true
     if ! rm -rf "$prefix"; then
         printf '    prefix: %s could not be removed; a volume may still be mounted in it\n' "$prefix"
     fi
+    : > "$slots/$name.done"
+    return "$status"
+}
+
+# Prints under the line $2 of the case $1 the counters and figures that its logs hold, and for a case
+# that failed the end of its logs, its stacks and its crashes. It keeps the lines of the two
+# benchmarks.
+show_case_details() {
+    local name=$1 line=$2
     # In pool mode the result of a program's last run holds the counters of the JIT code pool.
     if [ "$mode" = pool ] && [ -f "$logs/$name/run-result.txt" ]; then
         pool_counters=$(sed -n 's/^pool //p' "$logs/$name/run-result.txt")
@@ -1010,10 +1787,8 @@ for name in "${names[@]}"; do
             esac
         fi
     fi
-    # A session case has no session to run in multi mode, so it neither passes nor fails there.
     case "$line" in
         "PASS "*)
-            passed=$((passed + 1))
             # The delay from a submitted event to the program, which the case "input" measures.
             sed -n "s/^paneport_harness: input delay/    input delay/p" "$logs/$name/stderr.txt" 2> /dev/null || true
             # The figures of speed.exe and compile.exe, which nothing judges.
@@ -1022,21 +1797,43 @@ for name in "${names[@]}"; do
                 compile | compile_*) sed -n -E '/ (us|KiB|bytes)$/s/^compile: /    compile: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
             esac
             ;;
-        "SKIP "*) skipped=$((skipped + 1)) ;;
+        "SKIP "*) ;;
         *)
-            failed=$((failed + 1))
             if [ "$planted" = false ]; then
                 show_case_logs "$name"
+                show_case_stacks "$name"
                 show_crash_records "$name"
+                keep_crash_reports "$name" "$line"
             fi
             ;;
     esac
-    printf '| %s | %s |\n' "$name" "$(printf '%s' "$line" | sed 's/|/\\|/g')" >> "$summary"
     case "$name" in
         file_lookup_bench) bench_line=$line ;;
         file_lookup_bench_uncached) bench_uncached_line=$line ;;
     esac
-done
+}
+
+# The slots first prove themselves on planted cases, in the Bash that is to run the real ones.
+if [ "$jobs" -gt 1 ]; then
+    slots_self_test
+fi
+run_all_cases "${names[@]}"
+# No case may drop out in silence.
+[ $((passed + failed + skipped)) -eq ${#names[@]} ] ||
+    fail "$((passed + failed + skipped)) of ${#names[@]} cases were counted."
+
+# With more than one slot the rows came in the order in which the cases ended, and a reader looks for
+# a name. With one they keep the order in which the cases were chosen.
+if [ "$jobs" -gt 1 ]; then
+    for rows in "$case_rows" "$pool_rows" "$share_rows" "$address_rows"; do
+        LC_ALL=C sort -o "$rows" "$rows"
+    done
+fi
+cat "$case_rows" >> "$summary"
+
+# The cases that ran, counted before the judgment below, which counts a failure of its own.
+ran=$((passed + failed))
+restarted=$(count_started_again "$logs")
 
 # S6.6.1: when the run holds both benchmark cases and both passed, the cached run's warm_us must be
 # at least 10 times smaller than the uncached run's. It is judged here, after the cases, because it
@@ -1055,7 +1852,13 @@ if [ "$planted" = false ]; then
         lookup_rows=$(printf '%s\n' "$lookup_text" | sed 's/^/- /')
     fi
 fi
-printf '\n%s passed, %s failed, %s skipped.\n' "$passed" "$failed" "$skipped" >> "$summary"
+verdict=0
+verdict_text=$(judge_run "$ran" "$failed") || verdict=1
+{
+    printf '\n%s ran, %s passed, %s failed, %s skipped, %s started again.\n' \
+        "$ran" "$passed" "$failed" "$skipped" "$restarted"
+    [ -z "$verdict_text" ] || printf '\n%s\n' "$verdict_text"
+} >> "$summary"
 if [ -n "$lookup_rows" ]; then
     {
         printf '\n### The lookup cache\n\n'
@@ -1084,10 +1887,13 @@ if [ -s "$address_rows" ]; then
         cat "$address_rows"
     } >> "$summary"
 fi
-rm -f "$pool_rows" "$share_rows" "$address_rows"
+rm -f "$case_rows" "$pool_rows" "$share_rows" "$address_rows"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     cat "$summary" >> "$GITHUB_STEP_SUMMARY"
 fi
 
-say "$passed passed, $failed failed, $skipped skipped; the logs are in $logs"
-[ "$failed" -eq 0 ]
+if [ -n "$verdict_text" ]; then
+    printf '%s\n' "$verdict_text"
+fi
+say "$ran ran, $passed passed, $failed failed, $skipped skipped, $restarted started again; the logs are in $logs"
+exit "$verdict"

@@ -32,6 +32,7 @@
 #include "paneport/memory.h"
 #include "paneport/session.h"
 #include "paneport/testing.h"
+#include "paneport/threads.h"
 #include "paneport/wine_bridge.h"
 #include "region_scan.h"
 #include "signals/signals.h"
@@ -55,8 +56,10 @@ static const pp_test_layout_member_t k_init_config_members[] = {
 };
 
 static const pp_test_layout_member_t k_event_members[] = {
-    PP_MEMBER(pp_event_t, struct_size), PP_MEMBER(pp_event_t, kind),    PP_MEMBER(pp_event_t, code),
-    PP_MEMBER(pp_event_t, handle),      PP_MEMBER(pp_event_t, address),
+    PP_MEMBER(pp_event_t, struct_size), PP_MEMBER(pp_event_t, kind),
+    PP_MEMBER(pp_event_t, code),        PP_MEMBER(pp_event_t, handle),
+    PP_MEMBER(pp_event_t, address),     PP_MEMBER(pp_event_t, parent),
+    PP_MEMBER(pp_event_t, left_behind), PP_MEMBER(pp_event_t, role),
 };
 
 static const pp_test_layout_member_t k_log_line_members[] = {
@@ -73,12 +76,20 @@ static const pp_test_layout_member_t k_session_config_members[] = {
     PP_MEMBER(pp_session_config_t, runtime_folder),
     PP_MEMBER(pp_session_config_t, environment),
     PP_MEMBER(pp_session_config_t, shader_cache_folder),
+    PP_MEMBER(pp_session_config_t, install_folder),
+    PP_MEMBER(pp_session_config_t, blocked_programs),
+    PP_MEMBER(pp_session_config_t, helper_programs),
+    PP_MEMBER(pp_session_config_t, title_share),
+    PP_MEMBER(pp_session_config_t, program_share),
+    PP_MEMBER(pp_session_config_t, helper_share),
+    PP_MEMBER(pp_session_config_t, reserved),
 };
 
 static const pp_test_layout_member_t k_process_config_members[] = {
     PP_MEMBER(pp_process_config_t, struct_size),    PP_MEMBER(pp_process_config_t, capture_output),
     PP_MEMBER(pp_process_config_t, program_folder), PP_MEMBER(pp_process_config_t, program),
     PP_MEMBER(pp_process_config_t, arguments),      PP_MEMBER(pp_process_config_t, working_folder),
+    PP_MEMBER(pp_process_config_t, kind),           PP_MEMBER(pp_process_config_t, reserved),
 };
 
 static const pp_test_layout_member_t k_process_state_members[] = {
@@ -197,6 +208,13 @@ static const pp_test_layout_member_t k_memory_sample_members[] = {
     PP_MEMBER(pp_memory_sample_t, footprint_bytes),
 };
 
+static const pp_test_layout_member_t k_thread_time_members[] = {
+    PP_MEMBER(pp_thread_time_t, struct_size),
+    PP_MEMBER(pp_thread_time_t, group),
+    PP_MEMBER(pp_thread_time_t, thread),
+    PP_MEMBER(pp_thread_time_t, cpu_ns),
+};
+
 static const pp_test_layout_member_t k_tier_canary_members[] = {
     PP_MEMBER(pp_test_memory_tier_canary_t, struct_size),
     PP_MEMBER(pp_test_memory_tier_canary_t, commits),
@@ -242,6 +260,7 @@ static const pp_test_layout_struct_t k_layout_table[] = {
     PP_STRUCT(pp_process_state_t, k_process_state_members),
     PP_STRUCT(pp_display_size_t, k_display_size_members),
     PP_STRUCT(pp_input_event_t, k_input_event_members),
+    PP_STRUCT(pp_thread_time_t, k_thread_time_members),
     PP_STRUCT(pp_test_layout_member_t, k_layout_member_members),
     PP_STRUCT(pp_test_layout_struct_t, k_layout_struct_members),
     PP_STRUCT(pp_test_signal_harness_config_t, k_harness_config_members),

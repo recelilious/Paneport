@@ -26,6 +26,11 @@
       "note": "The list of iOS builds on which the JIT request protocol was verified (C-0006 section 6), which the app reads at launch; its own data, from compat/."
     },
     {
+      "path": "compat/titles/**",
+      "components": ["Paneport"],
+      "note": "The bundled snapshot of the compatibility database (C-0009 section 4), which the app reads, and the README that keeps its folder there without a title file; its own data, from compat/."
+    },
+    {
       "path": "Paneport.*",
       "components": ["Paneport"],
       "note": "Our assemblies, those of the head and of the device test flavor among them, and their ahead-of-time data."
@@ -52,9 +57,14 @@
       "note": "The Unix side of Wine's DirectWrite, dwrite.so, under the LGPL-2.1-or-later, a library of its own like Wine's others. It holds the static library of FreeType that eng/mac/build-freetype.sh builds, under the FTL (docs/design/fonts.md section 2). It comes before the rule for Wine's libraries, since the first rule that matches a file attributes it."
     },
     {
+      "path": "Frameworks/wine_win32u.framework/**",
+      "components": ["Wine", "FreeType"],
+      "note": "win32u.so of the Wine fork, the Unix side of the windows and of GDI, under the LGPL-2.1-or-later, a library of its own like Wine's others. It holds a copy of its own of the static library of FreeType, under the FTL (docs/design/fonts.md section 2). It comes before the rule for Wine's libraries, since the first rule that matches a file attributes it."
+    },
+    {
       "path": "Frameworks/wine_*.framework/**",
       "components": ["Wine"],
-      "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, docs/design/runtime-ios.md section 2): ntdll, the server's library, win32u, ws2_32, the display driver wineios, the audio driver winecoreaudio, opengl32, crypt32, nsiproxy and secur32, under the LGPL-2.1-or-later. Each is a library of its own, so that each is replaceable by itself (C-0003 section 3)."
+      "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, docs/design/runtime-ios.md section 2): ntdll, the server's library, ws2_32, the display driver wineios, the audio driver winecoreaudio, opengl32, crypt32, nsiproxy and secur32, under the LGPL-2.1-or-later. Each is a library of its own, so that each is replaceable by itself (C-0003 section 3)."
     },
     {
       "path": "wine/aarch64-windows/libarm64ecfex.dll",
@@ -273,7 +283,7 @@
     {
       "path": "wine/prefix-template/**",
       "components": ["Wine"],
-      "note": "The template prefix (C-0009 section 4, S4.4.6), which the runtime job's template step makes with the Wine fork's build and wineboot: the registry files, the files that wineboot writes under drive_c, the folders of the user paneport and the version marker paneport-template.json. It holds no PE module that wine/aarch64-windows holds too: the marker lists those for the installer to copy (S4.4.6), and the fonts of wine/fonts in the same way. Its files come from Wine and carry its license; the marker and the .paneport-keep files, which only keep an empty folder in the bundle, are data of Paneport's own build."
+      "note": "The template prefix (C-0009 section 4, S4.4.6), which the builds job's template step makes with the Wine fork's build and wineboot: the registry files, the files that wineboot writes under drive_c, the folders of the user paneport and the version marker paneport-template.json. It holds no PE module that wine/aarch64-windows holds too: the marker lists those for the installer to copy (S4.4.6), and the fonts of wine/fonts in the same way. Its files come from Wine and carry its license; the marker and the .paneport-keep files, which only keep an empty folder in the bundle, are data of Paneport's own build."
     },
     {
       "path": "dockhost/**",

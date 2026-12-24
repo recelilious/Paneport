@@ -43,6 +43,22 @@
 #define PP_INPUT_SEQUENCE_SECONDS 60U
 #define PP_INPUT_STEP_SECONDS 5U
 
+// The same for the scripts of direct_input.exe. In its first step the program describes the gamepad
+// through DirectInput, WMI, SetupDi and raw input, whose libraries it then loads and runs for the
+// first time, and it asks the three lists again whenever a gamepad comes or goes.
+#define PP_INPUT_DIRECT_SEQUENCE_SECONDS 120U
+#define PP_INPUT_DIRECT_STEP_SECONDS 30U
+
+// The same for the case "kill_in_input_drain", whose steps start and end processes. A step has more
+// time than the program's own bounds for it add up to, so that the program says itself which of
+// them failed.
+#define PP_INPUT_DRAIN_SEQUENCE_SECONDS 240U
+#define PP_INPUT_DRAIN_STEP_SECONDS 150U
+
+// How many moves of that case go in one direction before as many go back, one pixel each. They stay
+// on the monitor, wherever the pointer was at the start.
+#define PP_INPUT_DRAIN_TURN 256U
+
 // How long the child waits after the last step for a line that no step expects, in milliseconds.
 #define PP_INPUT_SETTLE_MILLISECONDS 300U
 
@@ -65,7 +81,25 @@ typedef enum pp_input_step_kind_t {
     // last a gamepad state, after which the program reads again. It takes no part in the statistics
     // of the delay.
     PP_INPUT_STEP_LOSS,
+    // A step without events of its own: one move after another (pp_input_drain_move), without a
+    // pause, until the program prints the step's first line. It takes no part in the statistics of
+    // the delay.
+    PP_INPUT_STEP_MOVES,
 } pp_input_step_kind_t;
+
+// The picture that the layer must show once a step's lines arrived (the case "window").
+typedef struct pp_input_picture_t {
+    // The size of the drawable, unless the case names one.
+    uint32_t width;
+    uint32_t height;
+    // One letter for each point of PP_LAYER_POINTS: 'i' for the color of the program's picture,
+    // 'b' for that of its border, 'k' for the black beside it.
+    const char *points;
+    uint8_t inside[3];
+    // Where the program's box lies above the picture, as left, top, width and height in shares of
+    // the layer, or NULL for no box.
+    const double *box;
+} pp_input_picture_t;
 
 // One step. The events end at the first one whose kind is 0, and the lines at the first NULL.
 // A line is the whole line as the program prints it, such as "input: pad 0 connected".
@@ -74,6 +108,8 @@ typedef struct pp_input_step_t {
     pp_input_step_kind_t kind;
     pp_input_event_t events[PP_INPUT_STEP_MAX_EVENTS];
     const char *lines[PP_INPUT_STEP_MAX_LINES];
+    // NULL when the step checks no picture.
+    const pp_input_picture_t *picture;
 } pp_input_step_t;
 
 // The steps of the sequence, in order.
@@ -85,13 +121,50 @@ const pp_input_step_t *pp_input_script_step(size_t index);
 size_t pp_input_smoke_count(void);
 const pp_input_step_t *pp_input_smoke_step(size_t index);
 
+// The steps of the cases of Windows.Gaming.Input, in order: gamepad states alone, in all four
+// slots, for tests/win32/programs/gaming_input.c.
+size_t pp_input_gaming_count(void);
+const pp_input_step_t *pp_input_gaming_step(size_t index);
+
+// The steps of the cases of DirectInput, in order: gamepad states alone, in all four slots for its
+// devices, in two for the count of a game that reads XInput too, which ends with one gamepad, and
+// in two for the joysticks of winmm.dll. All are for tests/win32/programs/direct_input.c.
+size_t pp_input_direct_count(void);
+const pp_input_step_t *pp_input_direct_step(size_t index);
+size_t pp_input_one_pad_count(void);
+const pp_input_step_t *pp_input_one_pad_step(size_t index);
+size_t pp_input_joysticks_count(void);
+const pp_input_step_t *pp_input_joysticks_step(size_t index);
+
+// The steps of the input "window", in order, for tests/win32/programs/small_window.c, whose window
+// covers only a part of the monitor. Most of them are touches, and each says what the layer shows.
+size_t pp_input_window_count(void);
+const pp_input_step_t *pp_input_window_step(size_t index);
+
+// The colors of the border and of the box of small_window.exe.
+extern const uint8_t pp_input_window_border[3];
+extern const uint8_t pp_input_window_box[3];
+
+// The steps of the case "kill_in_input_drain", in order, for tests/win32/programs/proc_input.c: the
+// keys that the parent waits for, one move for the child that is ended in its window procedure, and
+// moves for each child that is ended while it takes them. Their lines are all that the program
+// prints between the ready line and its result.
+size_t pp_input_drain_count(void);
+const pp_input_step_t *pp_input_drain_step(size_t index);
+
+// Writes move number index of the steps of the kind PP_INPUT_STEP_MOVES, counted through all of
+// them, to event. The driver adds up the moves that it takes at once and drops a sum of 0, so the
+// pointer goes one way for PP_INPUT_DRAIN_TURN moves, and then as far back.
+void pp_input_drain_move(size_t index, pp_input_event_t *event);
+
 // The steps of the case "input_text", in order: one character of the phone's keyboard each, for
 // input.exe --no-raw.
 size_t pp_input_text_count(void);
 const pp_input_step_t *pp_input_text_step(size_t index);
 
-// The start of every line that the case "smoke" collects in the log. The program prints other lines
-// before the ready line and after the last step, which the log leaves out.
+// The start of every line that the case "smoke" and those of Windows.Gaming.Input and DirectInput
+// collect in the log. Their programs print other lines before the ready line and after the last
+// step, which the log leaves out.
 #define PP_INPUT_TRANSCRIPT_PREFIX "input: "
 
 // How many events and lines a step has.

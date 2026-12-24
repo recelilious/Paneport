@@ -40,7 +40,7 @@ public sealed class SessionRecordStore
     {
         "type", "format", "startedUtc", "paneportVersion", "commit", "configuration", "device",
         "iosVersion", "iosBuild", "gameBuild", "level", "from", "thermal", "pressure", "state",
-        "metalFx", "touchMode", "finishedUtc",
+        "metalFx", "touchMode", "finishedUtc", "what", "exportedUtc",
     };
 
     // The export is read by people before it is shared, so it keeps < and > as they are.
@@ -180,27 +180,151 @@ public sealed class SessionRecordStore
     /// <param name="cancellationToken">Cancels the export.</param>
     /// <returns>The export's full path.</returns>
     /// <exception cref="IOException">The record cannot be read or the export cannot be written.</exception>
-    public async Task<string> ExportAsync(string record, PersonalDataRedactor redactor, CancellationToken cancellationToken)
+    public Task<string> ExportAsync(string record, PersonalDataRedactor redactor, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(record);
+        return ExportAsync(record, default, redactor, [], cancellationToken);
+    }
+
+    /// <summary>
+    /// Writes an export: the record's lines as above, when there is a record, and after them further lines,
+    /// whose texts are redacted in the same way.
+    /// </summary>
+    /// <param name="record">The record's full path, or null when there is none.</param>
+    /// <param name="now">The export's time, which names the file of an export without a record.</param>
+    /// <param name="redactor">Removes the personal data.</param>
+    /// <param name="added">The further lines; their texts are changed in place.</param>
+    /// <param name="cancellationToken">Cancels the export.</param>
+    /// <returns>The export's full path.</returns>
+    /// <exception cref="IOException">The record cannot be read or the export cannot be written.</exception>
+    public async Task<string> ExportAsync(
+        string? record,
+        DateTimeOffset now,
+        PersonalDataRedactor redactor,
+        IReadOnlyList<JsonObject> added,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(redactor);
+        ArgumentNullException.ThrowIfNull(added);
 
         var lines = new List<string>();
-        await foreach (var line in ReadLinesAsync(record, cancellationToken).ConfigureAwait(false))
+        if (record is not null)
         {
-            if (ParseLine(line) is { } entry)
+            await foreach (var line in ReadLinesAsync(record, cancellationToken).ConfigureAwait(false))
             {
-                Redact(entry, redactor);
-                lines.Add(entry.ToJsonString(s_export));
+                if (ParseLine(line) is { } entry)
+                {
+                    Redact(entry, redactor);
+                    lines.Add(entry.ToJsonString(s_export));
+                }
             }
+        }
+
+        foreach (var entry in added)
+        {
+            Redact(entry, redactor);
+            lines.Add(entry.ToJsonString(s_export));
         }
 
         var folder = Path.Combine(_folder, ExportFolderName);
         Directory.CreateDirectory(folder);
         var export = Path.Combine(
-            folder, "paneport-session-" + Path.GetFileNameWithoutExtension(record) + Extension);
+            folder,
+            record is null
+                ? $"paneport-app-{now.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}{Extension}"
+                : "paneport-session-" + Path.GetFileNameWithoutExtension(record) + Extension);
         await File.WriteAllLinesAsync(export, lines, cancellationToken).ConfigureAwait(false);
         return export;
+    }
+
+    // A line of the export for each record but the exported one, the newest first. It names no title:
+    // which other games the player has is nobody's business.
+    internal async Task<IReadOnlyList<JsonObject>> EarlierSessionsAsync(string? exported, CancellationToken cancellationToken)
+    {
+        var sessions = new List<JsonObject>();
+        foreach (var record in List().Where(record => record != exported))
+        {
+            try
+            {
+                sessions.Add(await SummarizeAsync(record, cancellationToken).ConfigureAwait(false));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                sessions.Add(new JsonObject
+                {
+                    ["type"] = "earlierSession",
+                    ["problem"] = $"Could not be read ({exception.GetType().Name}).",
+                });
+            }
+        }
+
+        return sessions;
+    }
+
+    private static async Task<JsonObject> SummarizeAsync(string record, CancellationToken cancellationToken)
+    {
+        string? started = null;
+        double? seconds = null;
+        string? cause = null;
+        JsonObject? end = null;
+        await foreach (var line in ReadLinesAsync(record, cancellationToken).ConfigureAwait(false))
+        {
+            // Most of a long record is frame times, which say nothing here.
+            if (line.StartsWith(FramesStart, StringComparison.Ordinal) || ParseLine(line) is not { } entry)
+            {
+                continue;
+            }
+
+            seconds = Value<double?>(entry, "s") ?? seconds;
+            switch (Value<string>(entry, "type"))
+            {
+                case "session":
+                    started = Value<string>(entry, "startedUtc");
+                    break;
+                case "cause":
+                    cause = Value<string>(entry, "kind");
+                    break;
+                case "end":
+                    end = entry;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        var summary = new JsonObject { ["type"] = "earlierSession" };
+        if (started is not null)
+        {
+            summary["startedUtc"] = started;
+        }
+
+        if (seconds is { } length)
+        {
+            summary["seconds"] = length;
+        }
+
+        if (end is null)
+        {
+            summary["ended"] = false;
+            return summary;
+        }
+
+        // The reason of an end with a known cause can name a file of the game.
+        if (cause is not null)
+        {
+            summary["cause"] = cause;
+        }
+        else if (Value<string>(end, "reason") is { } reason)
+        {
+            summary["reason"] = reason;
+        }
+
+        if (Value<long?>(end, "exitCode") is { } code)
+        {
+            summary["exitCode"] = code;
+        }
+
+        return summary;
     }
 
     // The recorder may still hold the file open: a session that is over waits for its last lines.

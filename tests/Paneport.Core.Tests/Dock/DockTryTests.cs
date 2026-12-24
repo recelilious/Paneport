@@ -211,6 +211,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Assert.Equal(
             ["--try", "--client", @"C:\Program Files (x86)\Steam", "--library", "1234:" + LibrarySha], config.Arguments);
         Assert.True(config.CapturesOutput);
+        Assert.Equal(ProgramRole.DockHost, config.Role);
         Assert.Equal(["LANG", "LC_ALL"], config.Environment.Select(pair => pair.Key));
         Assert.Equal(_prefixes.PathOf("dock-try"), _session.PrefixFolder);
 

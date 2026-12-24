@@ -3,6 +3,7 @@
 = vectored: a write to a read-only page, which the handler made writable: pass
 = vectored: a write to reserved memory, which the handler committed: pass
 = vectored: a guard page, which raised one exception and no second: pass
+= vectored: data beside a guard page, which raised no exception: pass
 = vectored: an integer divide by zero, which the handler skipped: pass
 = vectored: an illegal instruction, which the handler skipped: pass
 = vectored: a breakpoint, which the handler skipped: pass

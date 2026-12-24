@@ -1,0 +1,1 @@
+{"program": "small_window.exe", "architecture": "x86", "arguments": ["--seconds", "120"], "input": "window", "display": {"width": 512, "height": 256, "scale": 2, "refresh_rate": 60}, "timeout_seconds": 300, "exit_code": 0, "expected": "small_window.txt"}

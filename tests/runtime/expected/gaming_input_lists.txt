@@ -1,0 +1,175 @@
+= input: ready
+~ first activation: [0-9]+ ms
+= first lists hold 1 gamepads and 1 raw controllers
+= input: pad 0 raw added: 045e:028e, buttons 10, switches 1, axes 6
+= input: pad 0 is "Xbox 360 Controller for Windows", {wgi/nrid/paneport-0}
+= input: pad 0 gamepad added
+= input: lists hold 1 gamepads and 1 raw controllers
+= input: pad 0 gamepad buttons=00000004 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=1000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000008 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0100000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000010 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0010000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000020 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0001000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000400 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000100000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000800 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000010000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000002 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000001000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000001 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000100 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00001000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000010 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00002000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000001 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000040 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=1 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000240 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=2 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000200 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=3 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000280 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=4 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000080 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=5 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000180 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=6 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000100 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=7 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000140 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=8 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000080 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=5 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00003c3f lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=1111111111 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.003922 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.003922 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=1.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 1.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.003922 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.003922
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=1.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 1.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=-1.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.000000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=1.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 1.000000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000031 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500015 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=-0.000031 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.499985 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=-1.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.000000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=1.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=1.000000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000031 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500015 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=-0.000031 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.499985 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=-1.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.000000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=1.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 1.000000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000031 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500015 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=-0.000031 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.499985 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=-1.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.000000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=1.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 1.000000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000031
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500015 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=-0.000031
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.499985 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.501961 rt=0.250980 lx=0.500015 ly=-0.500000 rx=0.250008 ry=-0.250000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.250000 0.750008 0.375000 0.625004 0.501961 0.250980
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000020 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0001000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 1 raw added: 045e:028e, buttons 10, switches 1, axes 6
+= input: pad 1 is "Xbox 360 Controller for Windows", {wgi/nrid/paneport-1}
+= input: pad 1 gamepad added
+= input: lists hold 2 gamepads and 2 raw controllers
+= input: pad 1 gamepad buttons=00000010 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 1 raw buttons=0010000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 2 raw added: 045e:028e, buttons 10, switches 1, axes 6
+= input: pad 2 is "Xbox 360 Controller for Windows", {wgi/nrid/paneport-2}
+= input: pad 2 gamepad added
+= input: lists hold 3 gamepads and 3 raw controllers
+= input: pad 3 raw added: 045e:028e, buttons 10, switches 1, axes 6
+= input: pad 3 is "Xbox 360 Controller for Windows", {wgi/nrid/paneport-3}
+= input: pad 3 gamepad added
+= input: lists hold 4 gamepads and 4 raw controllers
+= input: pad 3 gamepad buttons=00000008 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 3 raw buttons=0100000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 2 gamepad buttons=00000004 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 2 raw buttons=1000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 1 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 1 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 1 raw removed
+= input: pad 1 gamepad removed
+= input: lists hold 3 gamepads and 3 raw controllers
+= input: pad 1 raw added: 045e:028e, buttons 10, switches 1, axes 6
+= input: pad 1 is "Xbox 360 Controller for Windows", {wgi/nrid/paneport-1}
+= input: pad 1 gamepad added
+= input: lists hold 4 gamepads and 4 raw controllers
+= input: pad 1 raw buttons=1000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 1 gamepad buttons=00000008 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 1 raw buttons=0100000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 1 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 1 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 1 gamepad buttons=00000020 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 1 raw buttons=0001000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 1 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 1 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 1 raw removed
+= input: pad 1 gamepad removed
+= input: lists hold 3 gamepads and 3 raw controllers
+= input: pad 1 raw added: 045e:028e, buttons 10, switches 1, axes 6
+= input: pad 1 is "Xbox 360 Controller for Windows", {wgi/nrid/paneport-1}
+= input: pad 1 gamepad added
+= input: lists hold 4 gamepads and 4 raw controllers
+= input: pad 1 raw buttons=1000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 1 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 3 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 3 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 2 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 2 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 3 raw removed
+= input: pad 3 gamepad removed
+= input: lists hold 3 gamepads and 3 raw controllers
+= input: pad 0 raw removed
+= input: pad 0 gamepad removed
+= input: lists hold 2 gamepads and 2 raw controllers
+= input: pad 2 raw removed
+= input: pad 2 gamepad removed
+= input: lists hold 1 gamepads and 1 raw controllers
+= input: pad 1 raw removed
+= input: pad 1 gamepad removed
+= input: lists hold 0 gamepads and 0 raw controllers
+= input: pad 0 raw added: 045e:028e, buttons 10, switches 1, axes 6
+= input: pad 0 is "Xbox 360 Controller for Windows", {wgi/nrid/paneport-0}
+= input: pad 0 gamepad added
+= input: lists hold 1 gamepads and 1 raw controllers
+= input: pad 0 gamepad buttons=00000004 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=1000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 gamepad buttons=00000000 lt=0.000000 rt=0.000000 lx=0.000000 ly=0.000000 rx=0.000000 ry=0.000000
+= input: pad 0 raw buttons=0000000000 switch=0 axes=0.500000 0.500000 0.500000 0.500000 0.000000 0.000000
+= input: pad 0 raw removed
+= input: pad 0 gamepad removed
+= input: lists hold 0 gamepads and 0 raw controllers
+= last lists hold 0 gamepads and 0 raw controllers
+= added events of gamepads from the first list: 0
+= calls of a handler that takes itself off: 0
+= result: pass

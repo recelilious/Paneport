@@ -55,6 +55,7 @@ static void round_trip(void) {
     pp_run_result_add_trap(&written, "kill(SIGUSR1) from ntdll.so+0x1c0");
     pp_run_result_add_failure(&written, "pp_session_stop returned %s, not %s", "PP_E_SYSTEM",
                               "PP_OK");
+    written.base_taken = true;
     pp_run_result_set_pool(&written, "regions 4 pool_fex_bytes 16842752 exec_pages_outside_pool 0");
     pp_run_result_set_icache(&written, "icache_flushes 1203 icache_flush_bytes 8847360");
     pp_run_result_set_address(&written, "exec_pages_other 0 free_below_limit 42949672960");
@@ -79,6 +80,7 @@ static void round_trip(void) {
     PP_CHECK_EQUAL(read.failure_count, 1);
     PP_CHECK_TEXT(read.failures[0], "pp_session_stop returned PP_E_SYSTEM, not PP_OK");
     PP_CHECK(!read.failures_cut);
+    PP_CHECK(read.base_taken);
     // The counters of the JIT code pool, which pool mode adds, and their reader.
     PP_CHECK(read.has_pool);
     PP_CHECK_TEXT(read.pool, "regions 4 pool_fex_bytes 16842752 exec_pages_outside_pool 0");
@@ -296,6 +298,8 @@ static void malformed_files_refused(void) {
     refused(path, "trap_count 0\nthreads changes_main 1\nthreads changes_main 2\n", 3U);
     refused(path, "failure\n", 1U);
     refused(path, "failures_cut 2\n", 1U);
+    refused(path, "base_taken 0\ntrap_count 0\n", 1U);
+    refused(path, "trap_count 0\nbase_taken 1\nbase_taken 1\n", 3U);
     refused(path, "trap_count x\n", 1U);
     refused(path, "trap_count 01\n", 1U);
     // trap_count comes once, and the trap lines after it, no more of them than it counts.
@@ -316,63 +320,6 @@ static void malformed_files_refused(void) {
     remove_path(folder, path);
 }
 
-// Adds a refused call with its report to a result, as the child does.
-static void add_refusal(pp_run_result_t *result, const char *report) {
-    result->trap_count++;
-    pp_run_result_add_trap(result, report);
-}
-
-static void trap_matches_expected(void) {
-    char *const expected[] = {"fork from ntdll.so!spawn_process", "posix_spawn from "};
-    const size_t count = sizeof expected / sizeof expected[0];
-    char reason[1024] = "";
-    pp_run_result_t result;
-
-    // No call refused: the case wants at least one.
-    pp_run_result_init(&result);
-    PP_CHECK(!pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-    PP_CHECK_TEXT(reason, "the trap refused no call, and trap_expected wants at least one");
-
-    // Every report starts with one of the strings: a start, not the whole report.
-    add_refusal(&result, "fork from ntdll.so!spawn_process+0xd4");
-    PP_CHECK(pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-    add_refusal(&result, "posix_spawn from ntdll.so!spawn_process+0x48");
-    add_refusal(&result, "fork from ntdll.so!spawn_process");
-    PP_CHECK(pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-
-    // One report that no string starts: the reason lists every kept report.
-    add_refusal(&result, "kill(SIGUSR1) from ntdll.so+0x1c0");
-    strcpy(reason, "unchanged");
-    PP_CHECK(!pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-    PP_CHECK_TEXT(reason, "the trap refused 4 calls, not all as trap_expected says: "
-                          "fork from ntdll.so!spawn_process+0xd4; "
-                          "posix_spawn from ntdll.so!spawn_process+0x48; "
-                          "fork from ntdll.so!spawn_process; kill(SIGUSR1) from ntdll.so+0x1c0");
-
-    // A string matches at the start only, and the first call alone is "1 call".
-    pp_run_result_init(&result);
-    add_refusal(&result, "execv from fork from ntdll.so!spawn_process");
-    PP_CHECK(!pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-    PP_CHECK_TEXT(reason, "the trap refused 1 call, not all as trap_expected says: "
-                          "execv from fork from ntdll.so!spawn_process");
-
-    // More refused calls than kept reports: the count says it, whatever the kept reports are.
-    pp_run_result_init(&result);
-    for (unsigned index = 0U; index < PP_RESULT_ITEMS; index++) {
-        add_refusal(&result, "fork from ntdll.so!spawn_process");
-    }
-    PP_CHECK(pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-    result.trap_count++;
-    PP_CHECK(!pp_run_result_trap_matches(&result, expected, count, reason, sizeof reason));
-    PP_CHECK(strstr(reason, "the trap refused 17 calls and kept 16 reports") == reason);
-    PP_CHECK(strstr(reason, "cannot judge every call: fork from ntdll.so!spawn_process; ") != NULL);
-
-    // A reason that does not fit is cut, and stays a string.
-    char small[48];
-    PP_CHECK(!pp_run_result_trap_matches(&result, expected, count, small, sizeof small));
-    PP_CHECK_EQUAL(strlen(small), sizeof small - 1U);
-}
-
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"round_trip", round_trip},
@@ -382,7 +329,6 @@ int main(int argc, char **argv) {
         {"exit_code_compared_whole", exit_code_compared_whole},
         {"missing_file_named", missing_file_named},
         {"malformed_files_refused", malformed_files_refused},
-        {"trap_matches_expected", trap_matches_expected},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

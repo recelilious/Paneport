@@ -1,0 +1,3 @@
+= proc_suspend: a child suspended its threads after its parent's changes
+= proc_suspend: a child suspended its threads during its parent's changes
+= result: pass

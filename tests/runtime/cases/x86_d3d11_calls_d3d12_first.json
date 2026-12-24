@@ -1,0 +1,1 @@
+{"program": "d3d11_calls.exe", "architecture": "x86", "arguments": ["d3d12-first"], "modes": ["single", "pool"], "timeout_seconds": 180, "exit_code": 0, "expected": "x86_d3d11_calls_d3d12_first.txt"}

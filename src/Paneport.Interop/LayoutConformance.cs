@@ -24,6 +24,9 @@ public static class LayoutConformance
             .Member("code", (ref NativeEvent value) => ref value.Code)
             .Member("handle", (ref NativeEvent value) => ref value.Handle)
             .Member("address", (ref NativeEvent value) => ref value.Address)
+            .Member("parent", (ref NativeEvent value) => ref value.Parent)
+            .Member("left_behind", (ref NativeEvent value) => ref value.LeftBehind)
+            .Member("role", (ref NativeEvent value) => ref value.Role)
             .Build(),
         new StructLayoutBuilder<NativeLogLine>("pp_log_line_t")
             .Member("struct_size", (ref NativeLogLine value) => ref value.StructSize)
@@ -93,6 +96,13 @@ public static class LayoutConformance
             .Member("runtime_folder", (ref NativeSessionConfig value) => ref value.RuntimeFolder)
             .Member("environment", (ref NativeSessionConfig value) => ref value.Environment)
             .Member("shader_cache_folder", (ref NativeSessionConfig value) => ref value.ShaderCacheFolder)
+            .Member("install_folder", (ref NativeSessionConfig value) => ref value.InstallFolder)
+            .Member("blocked_programs", (ref NativeSessionConfig value) => ref value.BlockedPrograms)
+            .Member("helper_programs", (ref NativeSessionConfig value) => ref value.HelperPrograms)
+            .Member("title_share", (ref NativeSessionConfig value) => ref value.TitleShare)
+            .Member("program_share", (ref NativeSessionConfig value) => ref value.ProgramShare)
+            .Member("helper_share", (ref NativeSessionConfig value) => ref value.HelperShare)
+            .Member("reserved", (ref NativeSessionConfig value) => ref value.Reserved)
             .Build(),
         new StructLayoutBuilder<NativeProcessConfig>("pp_process_config_t")
             .Member("struct_size", (ref NativeProcessConfig value) => ref value.StructSize)
@@ -101,6 +111,8 @@ public static class LayoutConformance
             .Member("program", (ref NativeProcessConfig value) => ref value.Program)
             .Member("arguments", (ref NativeProcessConfig value) => ref value.Arguments)
             .Member("working_folder", (ref NativeProcessConfig value) => ref value.WorkingFolder)
+            .Member("kind", (ref NativeProcessConfig value) => ref value.Kind)
+            .Member("reserved", (ref NativeProcessConfig value) => ref value.Reserved)
             .Build(),
         new StructLayoutBuilder<NativeProcessState>("pp_process_state_t")
             .Member("struct_size", (ref NativeProcessState value) => ref value.StructSize)
@@ -129,6 +141,12 @@ public static class LayoutConformance
             .Member("left_trigger", (ref NativeInputEvent value) => ref value.LeftTrigger)
             .Member("right_trigger", (ref NativeInputEvent value) => ref value.RightTrigger)
             .Member("reserved", (ref NativeInputEvent value) => ref value.Reserved)
+            .Build(),
+        new StructLayoutBuilder<NativeThreadTime>("pp_thread_time_t")
+            .Member("struct_size", (ref NativeThreadTime value) => ref value.StructSize)
+            .Member("group", (ref NativeThreadTime value) => ref value.Group)
+            .Member("thread", (ref NativeThreadTime value) => ref value.Thread)
+            .Member("cpu_ns", (ref NativeThreadTime value) => ref value.CpuNs)
             .Build(),
         new StructLayoutBuilder<NativeLayoutMember>("pp_test_layout_member_t")
             .Member("struct_size", (ref NativeLayoutMember value) => ref value.StructSize)

@@ -1791,10 +1791,13 @@ run_all_cases "${names[@]}"
 [ $((passed + failed + skipped)) -eq ${#names[@]} ] ||
     fail "$((passed + failed + skipped)) of ${#names[@]} cases were counted."
 
-# The rows came in the order in which the cases ended, and a reader looks for a name.
-for rows in "$case_rows" "$pool_rows" "$share_rows" "$address_rows"; do
-    LC_ALL=C sort -o "$rows" "$rows"
-done
+# With more than one slot the rows came in the order in which the cases ended, and a reader looks for
+# a name. With one they keep the order in which the cases were chosen.
+if [ "$jobs" -gt 1 ]; then
+    for rows in "$case_rows" "$pool_rows" "$share_rows" "$address_rows"; do
+        LC_ALL=C sort -o "$rows" "$rows"
+    done
+fi
 cat "$case_rows" >> "$summary"
 
 # The cases that ran, counted before the judgment below, which counts a failure of its own.

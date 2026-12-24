@@ -570,7 +570,9 @@ public sealed partial class GameSessionController : ObservableObject
         // The session leaves out a cap that does not divide the screen's refresh rate, and one that cannot
         // be checked because the screen has none to give (compat-db.md section 8), and the launch goes on
         // without it. The line says which of the two it was.
-        if (title.Effective.FrameRateCap is not null && config.Graphics.FrameRateCap is null)
+        // A cap at the screen's rate or above it is no limit, and is dropped without a line.
+        if (title.Effective.FrameRateCap is { } entryCap && config.Graphics.FrameRateCap is null
+            && !GameGraphics.HoldsNothingBack(entryCap, refreshRate))
         {
             _log.Write(
                 LogLevel.Warning,

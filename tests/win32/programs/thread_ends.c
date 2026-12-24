@@ -20,7 +20,8 @@
 
 #define ROUNDS 2000U
 #define MEASURED_ROUNDS 50U
-#define STEPS 100U // points of a thread's end at which it is suspended, one after another
+#define STEPS 100U        // points of a thread's end at which it is suspended, one after another
+#define SUSPENDED_MIN 50U // of the rounds; in the others the thread had ended before
 #define OTHERS 2U
 #define STUCK_MS 5000U
 #define WAIT_MS 60000U
@@ -29,7 +30,8 @@ static volatile LONG g_near_end; // the thread of this round is about to return
 static volatile LONG g_stop;
 static volatile LONG g_since; // when the main thread suspended a thread, or 0
 static volatile LONG g_stuck; // the watchdog had to resume one
-static HANDLE g_handles[2];   // the watchdog itself, and the thread of this round
+static HANDLE g_handles[2];   // the main thread, and the thread of this round
+static unsigned g_suspended;  // threads that were suspended, counted by the main thread
 
 static LONGLONG now(void) {
     LARGE_INTEGER ticks;
@@ -60,8 +62,8 @@ static DWORD WINAPI start_threads(void *parameter) {
     return 0;
 }
 
-// Does the same each time, stuck or not, and resumes itself if not: it could not run new code when
-// it has to help.
+// Does the same each time, stuck or not, because it could not run new code when it has to help.
+// When no thread is stuck it resumes the main thread, which nobody suspends.
 static DWORD WINAPI resume_a_stuck_thread(void *parameter) {
     (void)parameter;
     while (InterlockedCompareExchange(&g_stop, 0, 0) == 0) {
@@ -104,7 +106,7 @@ static LONGLONG measure_an_end(void) {
     return sum / MEASURED_ROUNDS;
 }
 
-// The thread may have ended before it is suspended, so nothing depends on that here.
+// The thread may have ended before it is suspended, so a round without a suspension is good too.
 static bool suspend_after(LONGLONG ticks) {
     CONTEXT context = {.ContextFlags = CONTEXT_CONTROL};
     HANDLE thread = start_near_its_end();
@@ -119,6 +121,7 @@ static bool suspend_after(LONGLONG ticks) {
     if (SuspendThread(thread) != (DWORD)-1) {
         (void)InterlockedExchange(&g_since, (LONG)(GetTickCount() | 1U));
         (void)GetThreadContext(thread, &context); // returns when the thread stands
+        g_suspended++;
         good = pp_run_new_code();
         (void)InterlockedExchange(&g_since, 0);
         (void)ResumeThread(thread);
@@ -150,8 +153,12 @@ int main(void) {
                               WAIT_OBJECT_0 + ARRAYSIZE(others),
                           "the other threads end") &&
             good) != 0;
+    good = (pp_test_check(&run, g_suspended >= SUSPENDED_MIN,
+                          "some of the threads are suspended before they have ended") &&
+            good) != 0;
     if (good) {
-        pp_test_line(&run, PROGRAM ": %u threads were suspended in their last steps", ROUNDS);
+        pp_test_line(&run, PROGRAM ": %u of %u threads were suspended in their last steps",
+                     g_suspended, ROUNDS);
     }
     return pp_test_finish(&run, 0);
 }

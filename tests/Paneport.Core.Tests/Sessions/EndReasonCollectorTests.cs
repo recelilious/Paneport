@@ -27,14 +27,21 @@ public sealed class EndReasonCollectorTests
     private const string Crash =
         "wine: Unhandled page fault on read access to 0000000000000000 at address 0000000140001000 (thread 0024), starting debugger...";
 
+    // The same from a 32-bit program.
+    private const string Crash32 =
+        "wine: Unhandled page fault on read access to 00000000 at address 00401000 (thread 0024), starting debugger...";
+
     [Theory]
     [InlineData(Library, 0xC0000135L, EndCause.MissingLibrary, "example.dll")]
     [InlineData(Library, -1073741515L, EndCause.MissingLibrary, "example.dll")]
     [InlineData(Base, 0xC0000018L, EndCause.TakenBase, null)]
     [InlineData(DotNet, 1L, EndCause.DotNet, null)]
+    [InlineData(DotNet, 0xFFFFFFFFL, EndCause.DotNet, null)]
+    [InlineData(DotNet, -1L, EndCause.DotNet, null)]
     [InlineData(Function, 0x80000100L, EndCause.MissingFunction, "example.dll.DoIt")]
     [InlineData(Call, 0x80000100L, EndCause.MissingFunction, "example.dll.DoIt")]
     [InlineData(Crash, 0xC0000005L, EndCause.Crash, null)]
+    [InlineData(Crash32, 0xC0000005L, EndCause.Crash, null)]
     [InlineData(Crash, 0xE0434352L, EndCause.Crash, null)]
     public void ALineAndACodeThatFitsNameACause(string line, long code, EndCause cause, string? name)
     {

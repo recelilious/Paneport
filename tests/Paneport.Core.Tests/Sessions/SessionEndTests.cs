@@ -177,6 +177,24 @@ public sealed class SessionEndTests : IDisposable
             $"{Missing} The game's program could not start (exit code 0xC0000135).", _controller.Message);
     }
 
+    // The runtime reports a start before it loads the libraries of the program, so a missing one ends a
+    // program whose launch succeeded, often before the launch call has returned.
+    [Fact]
+    public async Task AProgramThatEndsWhileItsLaunchSucceedsTellsItsCause()
+    {
+        _session.DuringLaunch = () =>
+        {
+            Lines(Library);
+            Exit(NotFound);
+        };
+
+        await _controller.LaunchAsync(await PlayableAsync(), Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal($"{Missing} The game stopped with exit code 0xC0000135.", _controller.Message);
+    }
+
     [Fact]
     public async Task AFailedStartWithNoCauseNamesItsCode()
     {

@@ -193,7 +193,7 @@ FEX can keep the blocks that it compiled in a file, and take them from there whe
 
 **What a block is known by.** The folder is named after a hash of the format's version, the processor's features and, since the fork's `11cd881`, the commit that FEX was built from. The file is named after a hash of the process's bitness and of every option that changes the generated code. In the file, a block has the address in its module with the module's name, time stamp and size, or a hash of its first 64 bytes when it belongs to no file. None of this says that the code is still the same, so every hit also compares a hash of the program's code as it is in memory now with the one that was stored.
 
-**What the fork adds.** The branch `paneport/L6` of the FEX fork, up to `0ace8e1`, which joins it with the 32-bit branch of `main`:
+**What the fork adds.** The branch `paneport/L6` of the FEX fork, up to `0ace8e1`, which joins it with the 32-bit branch of `main`, and `e2d38d9`, which joins it with the locks that a process takes before it ends:
 
 - **A checksum of each stored block** (`5e6cb53`). Nothing noticed a damaged file: a changed byte in the stored code ran, and one in the list of the addresses to patch could write outside the block. The checksum covers all that a hit takes from the data file, and the key of the block, so that a damaged index cannot lead to the sound code of another block. A block that fails is compiled again.
 - **An empty cache after an update** (`11cd881`). The version of the format has to be raised by hand with each change to the generated code. The commit in the folder's name does not depend on that.
@@ -208,6 +208,8 @@ FEX can keep the blocks that it compiled in a file, and take them from there whe
 **What it saves.** On the CI Mac, with 2.3 MB of code in 4096 functions (run 51343867824, case `compile_cache`), the first pass took 329 ms in the first run and 58 and 59 ms in the next two in single mode, and 348, 39 and 56 ms in pool mode. The files then hold 15.4 MB, about 6.6 times the program's code. No figure of a device exists.
 
 **What it costs.** A thread of FEX's own writes each new block, at a low priority: a lock and an unlock for each of two files and two writes. A block that comes from the file also reads constants of the shared user data at `0x7ffe0000` as the program does, through a fault that FEX answers ([runtime-macos-harness.md](runtime-macos-harness.md) section 3), where a new block may hold the value itself. The file of a program does not shrink, and nothing but another build of FEX deletes it.
+
+**Suspended threads and the end of a process.** The cache reads its file under one of FEX's locks. [wow64.md](wow64.md) section 4 says why no thread stops there, and [pseudo-processes.md](pseudo-processes.md) section 10 what stays open when a process ends while the cache's thread writes.
 
 **The option `DiskCacheMemorySize` stays 0.** It keeps blocks in memory too, and copies them from the wrong place at the pin.
 

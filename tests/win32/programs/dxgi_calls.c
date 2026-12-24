@@ -71,7 +71,7 @@ static bool same_object(void *first, void *second) {
     const bool same =
         (SUCCEEDED(IUnknown_QueryInterface((IUnknown *)first, &IID_IUnknown, (void **)&one)) &&
          SUCCEEDED(IUnknown_QueryInterface((IUnknown *)second, &IID_IUnknown, (void **)&other)) &&
-         one == other) != 0;
+         one != NULL && one == other) != 0;
     RELEASE(one);
     RELEASE(other);
     return same;
@@ -250,7 +250,8 @@ static void check_objects(struct pp_test_run *run, IDXGIFactory1 *factory) {
     report(run, (refused == E_NOINTERFACE && absent == NULL) != 0, "and it is no device");
     LARGE_INTEGER version = {.QuadPart = 0};
     report(run,
-           SUCCEEDED(IDXGIAdapter_CheckInterfaceSupport(adapter, &IID_IDXGIDevice, &version)) != 0,
+           (SUCCEEDED(IDXGIAdapter_CheckInterfaceSupport(adapter, &IID_IDXGIDevice, &version)) &&
+            version.QuadPart != 0) != 0,
            "it supports devices");
 
     const HRESULT set =
@@ -268,13 +269,18 @@ static void check_objects(struct pp_test_run *run, IDXGIFactory1 *factory) {
 }
 
 static void check_window(struct pp_test_run *run, IDXGIFactory1 *factory) {
+    HWND told = NULL;
     HWND window = CreateWindowExW(0U, L"STATIC", L"", WS_OVERLAPPED, 0, 0, 64, 64, NULL, NULL,
                                   GetModuleHandleW(NULL), NULL);
     const HRESULT made =
         window == NULL
             ? E_FAIL
             : IDXGIFactory1_MakeWindowAssociation(factory, window, DXGI_MWA_NO_ALT_ENTER);
-    report(run, SUCCEEDED(made) != 0, "the factory is told which window to leave alone");
+    const HRESULT asked =
+        SUCCEEDED(made) ? IDXGIFactory1_GetWindowAssociation(factory, &told) : made;
+    // Windows 11 answers with no window, whatever it was told. DXMT names the window.
+    report(run, (SUCCEEDED(asked) && (told == window || !runs_under_wine())) != 0,
+           "the factory is told which window to leave alone");
     if (window != NULL) {
         (void)DestroyWindow(window);
     }

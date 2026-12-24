@@ -167,6 +167,7 @@ The first version of the governor took every report for the system's. Under a li
 - **It never raises a cap.** The governor's cap stands beside the session's (`pp_frames_set_cap`), and the pacer takes the lower one ([display-driver.md](display-driver.md) section 6). The overlay blames the heat only when the title's own cap is higher or missing. `pp_frames_get_cap`, version 1.20, gives the cap that counts and the governor's. The host logs each change of its cap, so the session's record holds it.
 - **What it does about memory.** iOS ends an app that passes its limit, and the host cannot take memory back from a game. The pool and the game's own memory are not caches. So the governor warns: the event reaches the shell, which asks the caches to let go and tells the player to save (section 7).
 - The two rates, the minute and the choice of the lever are choices of this stage, not measurements. A device run with a heavy title shows whether 30 holds the phone out of the critical state (section 11).
+- **What the first game on a device showed** ([L6 record](../evidence/2026-12-24-l6-2d-game.md) of 2026-12-24). The state became serious after six minutes, and the limit came at once. In the next 5:19 at 30 frames per second it stayed serious, and never became critical. It fell to fair while the app was in the background. This game's speed follows its frame rate, so with the limit it ran at about half its speed.
 
 ## 5. The platform seam
 
@@ -296,7 +297,7 @@ The fork's side is in `paneport/wine_bridge.h`, version 4: `get_memory` with `pp
 - **The two meanings of a critical report** (section 4). The rule rests on the public source of iOS 26's kernel, and the iPhone runs iOS 27. The second run above shows whether the warning at 80 % comes as critical, how long after the passing it comes, whether it comes again after the limit has dropped and returned, and that the level stays the headroom's. The 256 MiB, the 2 s and the 60 s are choices until then. When iOS reports the whole system's pressure to the app in front, and whether a normal report follows, is on no record either; a long session with a heavy game would show it.
 - The pressure thresholds and the reserve are choices, not measurements of Paneport.
 - **Numbers without a basis of their own.** The 512 MiB left out in section 3 and the margin of 384 MiB in section 6 came from a range in Q7 of the research note, and the shell's target of 150 MB in section 7 from risk 4 of the roadmap. Both lines are now marked too, so all three numbers are choices. M6.6 sets the first two from the peak of the test title against its estimate and from the footprint outside the guest during play, and the third from the shell's share of the footprint.
-- The governor's limit on a device: whether 30 and 20 frames per second let a hot phone cool down, whether a minute is long enough, and how the change feels in a game.
+- The governor's limit on a device: whether 30 frames per second let a hot phone cool down in a longer time than the 5:19 of section 4, the limit of 20, and whether a minute is long enough.
 
 ## 12. Sources
 

@@ -241,9 +241,19 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
   - **The cases.** `exit_busy` and `x86_exit_busy` came through 11 and 8 runs with `fa02839`, 3 and 2 of them with pages of 16 KiB, and hung in 2 of 2 runs each with `5dc8715`. Both pass on Windows.
   - **Not explained.** With a version of the repair without the third lock, one x86-64 child of 480 hung and waited for no lock that the trace knew. It did not come again.
   - **After the review.** A thread could suspend the last one while that one took the locks or ended the others. The process then never ended, because nobody was left to resume it. In the FEX fork's `5fa84df` the last thread resumes itself once the others are gone. The cases `exit_suspended` and `x86_exit_suspended` came through 6 runs each with it, 2 of them with pages of 16 KiB, and hung in 2 of 2 runs each with `fa02839` and with `5dc8715`. The table's four rows with `5fa84df`: 0 of 690 ends hung for x86-64 and 0 of 540 for i686. Windows 11 hangs in these two cases itself, in 6 of 6 runs.
-  - **On a Mac**, with `fa02839` (run [51550585242](https://github.com/recelilious/Paneport/actions/runs/51550585242)): `exit_busy` and `x86_exit_busy` passed 20 of 20 runs each in single and in pool mode, and `self_exit_stragglers` passed 100 of 100. Half of the ends took under 17 ms in the first two.
-  - **Not explained.** A few ends of the 32-bit child take 5 s: 6 of 400 on the Linux build, and at least one in each mode on the Mac. A thread of the 32-bit `ntdll` then waits for a critical section that nobody owns, until the first timeout of that wait. None of 300 ends of the 64-bit child did so.
-  - **Left.** The Mac runs with `5fa84df`, and all of it on the iPhone (not yet verified on device).
+  - **On a Mac**, runs [51550585242](https://github.com/recelilious/Paneport/actions/runs/51550585242) and [51557868349](https://github.com/recelilious/Paneport/actions/runs/51557868349), which ran the cases many times (hung of all runs):
+
+    | Case | FEX `5dc8715`, single | `fa02839`, single and pool | `5fa84df`, single and pool |
+    |---|---|---|---|
+    | `exit_busy` | 3 of 3 | 0 of 40 | 0 of 20 |
+    | `x86_exit_busy` | 3 of 3 | 0 of 40 | 0 of 20 |
+    | `self_exit_stragglers`, single mode only | 3 of 60 | 0 of 100 | 0 of 60 |
+    | `exit_suspended`, `x86_exit_suspended` | not run | not run | 0 of 80 |
+    | `remote_suspend`, `x86_remote_suspend` | not run | not run | 0 of 8 |
+
+    With FEX `86ce89b`, from before the repairs of suspended threads, `remote_suspend` failed in 2 of 2 runs and `x86_remote_suspend` in 1 of 2. So the notes between processes arrive on macOS too.
+  - **Found, and not repaired yet: a lost wake-up in 32-bit programs.** A few ends of the 32-bit child take 5 s, on the Mac too. Each thread has one flag that wakes it, and two waits use it: that of the 32-bit `ntdll` and that of FEX's own locks. When FEX waits for a lock after the program's wait is listed and before it begins, it takes the wake that was meant for the program. The program's thread then stands until its limit, 5 s for a critical section. On the Linux build that happened at about one in 2700 starts of a thread while others started and ran new code, also with `86ce89b`. An SRW lock has no limit, but none of 320,000 hung.
+  - **Left.** The lost wake-up, and all of it on the iPhone (not yet verified on device).
 
 ## M7.1 Sign-in, library and downloads
 

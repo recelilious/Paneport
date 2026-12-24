@@ -14,7 +14,7 @@ Back to the [development plan](../development-plan.md).
 | S7.0.1 | Desktop download check | Small | Planned | | |
 | S7.0.2 | Save backup notice and export | Small | Done | `feat/s7-0-2-save-export` | 2026-12-17 |
 | S7.0.3 | Compatibility entries for the test titles | Small | Planned | | |
-| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236), `test/suspended-threads` | 2026-12-24 |
+| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236), `test/suspended-threads`, `fix/exit-locks` | 2026-12-24 |
 | M7.1 | Sign-in, library and downloads | Medium | Done | `feat/m7-1-library-and-downloads`, `feat/m7-1-pages` | 2026-12-17 |
 | S7.1.1 | Library sync | Small | Done | | |
 | S7.1.2 | Download queue, free-space check and resume state | Small | Done | | |
@@ -226,6 +226,34 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
   - **Threads that are ended at their start.** A scratch program ended 200 new threads in each run and allocated memory after each. With `5dc8715` all 12 runs of the x86-64 build came through, where the older module hung. One of 12 i686 runs stopped at the lock of the process heap in ntdll, which `TerminateThread` leaves behind when it meets it. So no case does this.
   - **Not checked.** The Linux build has no single-process mode, and only there does the server mark a thread in a system call, which then stops at the end of the call (M8.1). That way was read against the repair, not run.
   - **Left.** The four cases on a Mac, and all of it on the iPhone (not yet verified on device).
+- **2026-12-24 (UTC), branch `fix/exit-locks`, based on `fix/approved-fork-repairs`: programs that end while their threads are busy (S7.0.4).**
+  - **The fault.** `ExitProcess` ends the other threads wherever they are. One that ended in FEX kept its lock, and the last thread then waited for good when the DLLs' last steps freed memory or ran new code. It is older than the repairs of suspended threads.
+  - **The repair.** The FEX fork's `fa02839` takes three locks before the others end and gives them back after. [pseudo-processes.md](../pseudo-processes.md) section 10 describes it, and the pin moves in the last commit of the branch.
+  - **Checked** on the ARM64 Linux build under qemu with Wine `5ca0f29`. A scratch program counted the children that had not ended after 11 s:
+
+    | The child's threads | FEX `5dc8715`, x86-64 | i686 | FEX `fa02839`, x86-64 | i686 |
+    |---|---|---|---|---|
+    | Start threads | 4 of 100 | 29 of 80 | 0 of 240 | 0 of 180 |
+    | Also run new code and change memory | 33 of 40 | 23 of 24 | 0 of 240 | 0 of 180 |
+    | The same, pages of 16 KiB | not run | not run | 0 of 150 | 0 of 120 |
+    | The same, suspended right before the end | not run | not run | 0 of 60 | 0 of 60 |
+
+  - **The cases.** `exit_busy` and `x86_exit_busy` came through 11 and 8 runs with `fa02839`, 3 and 2 of them with pages of 16 KiB, and hung in 2 of 2 runs each with `5dc8715`. Both pass on Windows.
+  - **Not explained.** With a version of the repair without the third lock, one x86-64 child of 480 hung and waited for no lock that the trace knew. It did not come again.
+  - **After the review.** A thread could suspend the last one while that one took the locks or ended the others. The process then never ended, because nobody was left to resume it. In the FEX fork's `5fa84df` the last thread resumes itself once the others are gone. The cases `exit_suspended` and `x86_exit_suspended` came through 6 runs each with it, 2 of them with pages of 16 KiB, and hung in 2 of 2 runs each with `fa02839` and with `5dc8715`. The table's four rows with `5fa84df`: 0 of 690 ends hung for x86-64 and 0 of 540 for i686. Windows 11 hangs in these two cases itself, in 6 of 6 runs.
+  - **On a Mac**, runs [51550585242](https://github.com/recelilious/Paneport/actions/runs/51550585242) and [51557868349](https://github.com/recelilious/Paneport/actions/runs/51557868349), which ran the cases many times (hung of all runs):
+
+    | Case | FEX `5dc8715`, single | `fa02839`, single and pool | `5fa84df`, single and pool |
+    |---|---|---|---|
+    | `exit_busy` | 3 of 3 | 0 of 40 | 0 of 20 |
+    | `x86_exit_busy` | 3 of 3 | 0 of 40 | 0 of 20 |
+    | `self_exit_stragglers`, single mode only | 3 of 60 | 0 of 100 | 0 of 60 |
+    | `exit_suspended`, `x86_exit_suspended` | not run | not run | 0 of 80 |
+    | `remote_suspend`, `x86_remote_suspend` | not run | not run | 0 of 8 |
+
+    With FEX `86ce89b`, from before the repairs of suspended threads, `remote_suspend` failed in 2 of 2 runs and `x86_remote_suspend` in 1 of 2. So the notes between processes arrive on macOS too.
+  - **Found, and not repaired yet: a lost wake-up in 32-bit programs.** A few ends of the 32-bit child take 5 s, on the Mac too. Each thread has one flag that wakes it, and two waits use it: that of the 32-bit `ntdll` and that of FEX's own locks. When FEX waits for a lock after the program's wait is listed and before it begins, it takes the wake that was meant for the program. The program's thread then stands until its limit, 5 s for a critical section. On the Linux build that happened at about one in 2700 starts of a thread while others started and ran new code, also with `86ce89b`. An SRW lock has no limit, but none of 320,000 hung.
+  - **Left.** The lost wake-up, and all of it on the iPhone (not yet verified on device).
 
 ## M7.1 Sign-in, library and downloads
 

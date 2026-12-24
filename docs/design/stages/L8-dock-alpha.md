@@ -41,7 +41,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.5 | Launcher-service session under the helper policy | Small | In progress | `feat/m8-4-launcher-session` | 2026-12-23 |
 | S8.4.6 | Automatic frame-rate control | Small | In progress | `feat/m8-4-heat-curve` | 2026-12-25 |
 | M8.5 | Native interface | Medium | In progress | `feat/m8-5-texts` | 2026-12-24 |
-| S8.5.1 | Texts in two languages | Small | In progress | `feat/m8-5-texts` | 2026-12-24 |
+| S8.5.1 | Texts in two languages | Small | Done | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.2 | Frame and shelf | Small | Planned | | |
 | S8.5.3 | A program's page, and adding one | Small | Planned | | |
 | S8.5.4 | Downloads, settings and the developer mode | Small | Planned | | |
@@ -862,3 +862,10 @@ Back to the [development plan](../development-plan.md).
   - **Left.** The Settings page, a game's graphics page and the overlay. M8.4 changes the same files, so their texts follow when it is merged, and the row in the table above is Done after that.
   - **Left for later.** A screen reader hears the buttons of a scroll bar in English, because their names come from Avalonia's theme. A phone whose first language is neither English nor Chinese, with Chinese second, gets English texts and Chinese system controls; S8.5.2 can take the language that iOS chose for the app.
   - **Not yet verified on device.** Windows cannot compile the code of the iPhone app, and no phone has shown the Chinese texts yet.
+- **2026-12-24 (UTC), branch `feat/m8-5-texts`, with `feat/m8-4-heat-curve` at `8f61444f` merged in: S8.5.1, the last three pages.** Claude Opus 5.6 wrote the Chinese texts and the documents, Claude Sonnet 5.6 the code and the tests.
+  - **Done.** The Settings page, a game's graphics page and the overlay take their sentences from the table too, the heat presets and the notices of M8.4 among them. Every page of the player now has both languages, and the table holds about 625 texts. The Chinese names of the four presets are recelilious's own. The options on the Settings page are made anew on each access, because a kept list would keep the language of its first use.
+  - **The Chinese font.** The app carries none, so the source of Avalonia 12.1.4, the version in use, was read for what happens on the iPhone. It looks for a font for each character and checks that the font has it. Its issue 21556, common Chinese characters drawn as boxes on iOS, is fixed since 12.1.0.
+  - **Review.** One independent review of this part found nothing high and one medium point, which is fixed: the headless test in Chinese did not reach ten of the notices and readings, and a single word left in English passed it. Now it opens each of them, and a shown text that is the English version of one in the table fails it; four English texts, put back one after the other, were each found. The four low points, all on the wording, are fixed too.
+  - **Verification.** On Windows: 5079 tests of `Paneport.Core.Tests`, 369 of `Paneport.Steam.Tests` and 414 of `Paneport.UI.Tests`, none failed, 9 skipped. A script found every English sentence of the merged branch again, but for the lines of the readings, which are whole sentences now instead of parts.
+  - **Before the merge.** recelilious reads the Chinese texts first. Changes of wording follow as a commit of their own.
+  - **Not yet verified on device.** As above: no phone has shown the Chinese texts yet. If its fonts fail, the app can be set to English in the iPhone's Settings.

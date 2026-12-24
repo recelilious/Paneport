@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.2 |
-| Date | 2026-12-22 |
+| Version | 1.3 |
+| Date | 2026-12-24 |
 | Owner | recelilious |
 
 ## 1. Goals
@@ -36,7 +36,7 @@ These directions guide the early research. The roadmap and later contracts set t
 
 | Layer | Direction |
 |---|---|
-| UI shell | Avalonia (.NET), chosen by recelilious |
+| UI shell | On the iPhone, the player's pages use Apple's own controls (UIKit), written in C# through .NET for iOS. The pages of developer mode and the desktop head use Avalonia (.NET). Both chosen by recelilious. |
 | Windows compatibility layer | ARM64 build of upstream Wine |
 | CPU translation | Upstream FEX-Emu, with Box64 as the fallback |
 | Graphics | Direct3D 9 to 11 translated directly to Metal; Direct3D 12 evaluated separately |
@@ -73,3 +73,4 @@ recelilious requires that no code is copied from existing products, while existi
 | 1.0 | 2026-10-28 | Accepted by recelilious; translated to English |
 | 1.1 | 2026-10-28 | Accepted by recelilious: section 7 item 3 records the bounded exception for the login state Valve's client caches (C-0007 section 3) |
 | 1.2 | 2026-12-22 | Accepted by recelilious, together with C-0007 1.5. Section 6 item 3 names the one exception for facts about the interfaces of Valve's Steam client, whose limits are in C-0007 section 6 |
+| 1.3 | 2026-12-24 | Accepted by recelilious, together with C-0004 1.8, C-0010 1.5 and C-0011 1.13. Comes from recelilious's decision of 2026-12-22 that the pages the player sees use Apple's own controls. Section 4: the row of the UI shell names UIKit for them, and Avalonia for developer mode and the desktop head. |

@@ -39,6 +39,17 @@ Back to the [development plan](../development-plan.md).
 | S8.4.3 | Per-title translator tuning | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.4 | Thermal governor and memory-limit use | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.5 | Launcher-service session under the helper policy | Small | In progress | `feat/m8-4-launcher-session` | 2026-12-23 |
+| M8.5 | Native interface | Medium | In progress | `feat/m8-5-texts` | 2026-12-24 |
+| S8.5.1 | Texts in two languages | Small | In progress | `feat/m8-5-texts` | 2026-12-24 |
+| S8.5.2 | Frame and shelf | Small | Planned | | |
+| S8.5.3 | A program's page, and adding one | Small | Planned | | |
+| S8.5.4 | Downloads, settings and the developer mode | Small | Planned | | |
+| S8.5.5 | Starting and ending a program | Small | Planned | | |
+| S8.5.6 | Defaults for all programs | Small | Planned | | |
+| S8.5.7 | Frame rate by temperature | Small | Planned | | |
+| S8.5.8 | Game menu and on-screen controls | Small | Planned | | |
+| S8.5.9 | File manager | Small | Planned | | |
+| S8.5.10 | Controls beside the picture | Small | Planned | | |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
 
@@ -768,3 +779,67 @@ Back to the [development plan](../development-plan.md).
   - **The trial before it.** An earlier state passed every case on a Mac ([#267](https://github.com/recelilious/Paneport/pull/267)): 394 in single mode, 235 in pool mode, 3 with the small address map and 25 in multi mode. It had Wine at `ee63c8c`, without the `abort` repair and the choice of Tahoma for a missing font, and the FEX and DXMT of main. Its iOS build did not run, because clang-tidy had findings in the two programs of GDI text, which are repaired here.
   - **The first run on the Macs,** [51538330225](https://github.com/recelilious/Paneport/actions/runs/51538330225) of `b4feef68`: both apps are built and packaged for the iPhone, and every case passed but `abort_in_call`: 401 of 402 in single mode, 242 of 243 in pool mode, 3 with the small address map and 25 in multi mode. The program of that case had passed. Its case file looked for `ntdll` as the name of the image in the line of an `abort`, and the harness's runtime is `wine_ntdll`.
   - **Not verified.** The join has not run on the iPhone.
+
+## M8.5 Native interface
+
+| Field | Value |
+|---|---|
+| Level | Medium |
+| Parent | L8 |
+| Depends on | M6.5, M7.2; S8.5.7 also needs the frame rate control of M8.4 |
+| Size | XL |
+| Branch | One for each Small stage, `feat/m8-5-<summary>` |
+| Decisions needed | None for S8.5.1. S8.5.2, S8.5.6 and S8.5.9 each wait for a contract change that recelilious approves (plan section 8). |
+| Design documents | [app-shell.md](../app-shell.md) section 5.1 for the texts. The design of the pages, which recelilious approved on 2026-12-23, comes into `docs/design/` with S8.5.2. |
+
+**Goal.** Give the player an interface made of Apple's own controls, in English and Simplified Chinese: a quiet shelf of games and programs, one page for each of them that is the same for all, downloads, settings and a file manager. Nothing that exists today is lost. The tools for testing move into a developer mode, which stays hidden until the player opens it.
+
+**Scope.**
+
+- In: the app's texts in two languages; the player's pages in UIKit from C#, on the view models of Paneport.Core; settings that the player makes once for all programs and can change for one; the menu in a game; the on-screen controls, over the picture and beside it; the file manager; a developer mode that holds today's diagnostics, console, gates and probes, which stay in Avalonia.
+- Out: a game's own settings and saves, which Paneport cannot know; the full Steam client with its Big Picture mode, because no session runs `steam.exe` (C-0007 section 6); other languages; the iPad.
+
+**Read first.**
+
+- C-0001 section 4, C-0004 sections 1 to 4, C-0010 section 1 and C-0011 section 1, with the changes for native pages once they are accepted.
+- C-0008 sections 1 and 2 (where a title's settings come from and which layer wins).
+- [app-shell.md](../app-shell.md) (the view models, the navigation and the texts), [ios-app-head.md](../ios-app-head.md) (the app on the iPhone) and [game-view-and-overlay.md](../game-view-and-overlay.md) (the picture and what lies over it).
+
+**Deliverables.**
+
+- `src/Paneport.Core/Texts/`: the table of texts, and the view models and services that take their sentences from it.
+- `src/Paneport.iOS/`: the native pages, on the view models that the Avalonia pages use.
+- `src/Paneport.Core/`: the player's defaults, and the rules of the file manager.
+- `docs/design/`: the design of the native pages.
+- `eng/mac/walk-pages.sh` and `tests/device/`: a picture of each native page from the simulator walk.
+
+**Small stages.**
+
+| ID | Module | Location | Waits for | Independent check |
+|---|---|---|---|---|
+| S8.5.1 | Texts in two languages | `src/Paneport.Core`, `src/Paneport.UI`, `src/Paneport.Steam` | | Unit tests: every text exists in both languages, with the same arguments. A headless test opens the player's pages in Chinese and finds no English sentence. Log lines stay English. |
+| S8.5.2 | Frame and shelf: the tab bar, the shelf as a list, the search and the strip that shows a download | `src/Paneport.iOS` | S8.5.1; the contract change for native pages | View model tests. The simulator walk keeps a picture of each page, light and dark, in both languages. |
+| S8.5.3 | A program's page with the settings that exist today, and adding a program | `src/Paneport.iOS` | S8.5.2 | As S8.5.2 |
+| S8.5.4 | Downloads, settings and the developer mode | `src/Paneport.iOS`, `src/Paneport.UI` | S8.5.2 | As S8.5.2, and the Avalonia pages open inside the native frame |
+| S8.5.5 | Starting and ending a program: the preparation, failures in plain words, what comes after a game, and the first start of the app | `src/Paneport.iOS` | S8.5.3, S8.5.4 | As S8.5.2, and a run on the iPhone |
+| S8.5.6 | Defaults for all programs, and what a program sets for itself | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.3; the contract change for the defaults | Unit tests of the order of the layers |
+| S8.5.7 | Frame rate by temperature | `src/Paneport.iOS` | S8.5.6; the control of M8.4 | View model tests, and M8.4's own measurements |
+| S8.5.8 | Game menu and on-screen controls | `src/Paneport.iOS` | S8.5.5; a trial of Apple's Touch Controller | A run on the iPhone |
+| S8.5.9 | File manager | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.2; the contract change for the file manager | Unit tests of every rule, in a folder of the test's own |
+| S8.5.10 | Controls beside the picture | `src/Paneport.iOS`, `src/native/host` | S8.5.8; a 16:9 picture that does not fill the screen | A run on the iPhone |
+
+**Order.** Until S8.5.5 is done, the main app keeps today's pages, and only the device test flavor opens the native ones, so no test of a game on the iPhone waits for this stage. recelilious looks at pictures of the pages after S8.5.2, S8.5.3, S8.5.4 and S8.5.5, each before the next one starts, and at the iPhone after S8.5.5, S8.5.8 and S8.5.10. S8.5.3 and S8.5.4 can run at the same time, and so can S8.5.6 and S8.5.9.
+
+**Verification.** The `dotnet` job runs the unit tests and the headless tests. From S8.5.2 on, the `ios` job walks the native pages in the simulator and keeps their pictures, which hold sample data only. What only a phone shows is marked "not yet verified on device" (C-0012 section 1 item 9) until recelilious has run it there.
+
+**Done when.** The ten Small stages are merged, the main app opens with the native pages, the developer mode holds every tool that today's app has, and the change meets the definition of done in C-0012 section 1.
+
+**Risks and fallbacks.**
+
+- The headless tests do not reach native pages, and Windows cannot show them. The rules therefore stay in the view models, which keep their tests, and the simulator walk keeps pictures.
+- .NET's bindings may lack a control of iOS 26, or the control may look different from the design. A small trial, on a branch that is never merged, shows this before S8.5.2.
+- Apple's Touch Controller may not allow what the design needs. The present on-screen controls then stay.
+
+**Hands over to.** L9, whose first release shows this interface.
+
+**Session log.**

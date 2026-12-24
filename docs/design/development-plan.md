@@ -210,6 +210,7 @@ The last column holds recelilious's answer and the date it was given. A stage se
 | M8.2 | Dock host | L8 | M8.1, M7.1, M7.2 | XL | Unit tests with fakes; device runs only |
 | M8.3 | Compatibility checks and reports | L8 | M6.4; D8 | M | The CI compatibility check, with failing fixtures |
 | M8.4 | AAA performance and launcher-service titles | L8 | M8.1, M8.2, M6.3; D6 | L | Measurements on the device |
+| M8.5 | Native interface | L8 | M6.5, M7.2; one Small stage also M8.4 | XL | Unit tests of the texts and the view models; a picture of each page from the simulator walk; runs on the device |
 | M9.1 | Release workflow and compliance artifacts | L9 | M1.3 (the release itself waits for L8); its S9.1.1 comes first, before M2.3 merges | L | A dry-run release produces every artifact |
 | M10.1 | Signals and threads on CoreCLR | L10 | L2, and .NET 11 for iOS released | M | Contract changes; dispatcher tests with CoreCLR on macOS |
 | M10.2 | Build and runtime migration | L10 | M10.1 | L | Every CI job on .NET 11; the 60-minute interplay run of M10.1 (D1: no local Mac); the device gate |
@@ -286,6 +287,9 @@ flowchart TD
   M2_2 --> M2_4
   M2_1 --> M6_5
   M6_3 --> M8_4
+  M6_5 --> M8_5["M8.5"]
+  M7_2 --> M8_5
+  M8_4 -. "S8.5.7" .-> M8_5
   L0n["L0"] --> M1_1
   M0_2 --> L0n
   M0_3 --> L0n
@@ -310,7 +314,7 @@ Stages in the same wave do not depend on each other and can run in parallel. A l
 | 11 | M5.2, M6.1 |
 | 12 | L5, M6.5 |
 | 13 | M6.6, M7.2 |
-| 14 | L6, M8.2 |
+| 14 | L6, M8.2, M8.5 |
 | 15 | L7, M8.4 |
 | 16 | L8 |
 | 17 | L9 |
@@ -323,6 +327,8 @@ M4.5 was added on 2026-11-23. The review of #22 found that x86-64 guest code tha
 M2.4 was added on 2026-11-26. The review of #42, the fix of the device test flavor's Settings crash on L1's device run, found that neither flavor records a managed exception that ends the app: the host's crash record of the abort that follows names no exception, so on Diagnostics a managed exception looks like a native fault, while the phase 0 signal gate asks for no native crashes (C-0012 section 3). recelilious decided that the record is a stage of its own, added after the pull requests then open: its contract changes are drafted first for recelilious's approval, and its implementation starts once they are accepted, which recelilious did on 2026-11-27. It also starts after the pull requests that were open when recelilious chose this, on 2026-11-26: #24 (L1), #33 (M2.3), #37 (M9.1) and #44 (M8.3). That wait is an order of work, not a dependency. So, unlike the other stages of wave 8, M2.4's implementation does not run in parallel with those pull requests. It needs M2.2 and M1.3, both Done, and L2's integration waits for it ([L2 brief](stages/L2-phase-0-gates.md)).
 
 M2.5 was added on 2026-12-03. Two device runs of the test flavor had ended when a page was opened: the Settings page on 2026-11-24 (#42) and the Steam gate page of #33 on 2026-12-03. Each cost recelilious a device run. recelilious agreed to have CI open the pages in the iOS simulator and accepted C-0011 1.6 for it first (#61). It needs M1.3, whose test flavor it walks, and nothing waits for it ([L2 brief](stages/L2-phase-0-gates.md)).
+
+M8.5 was added on 2026-12-24. recelilious chose Apple's own controls for the player's pages on 2026-12-22 and approved the design of the pages on 2026-12-23. On 2026-12-24 they let the work start beside the work on games: "可以和整个页面UI的重新设计部署并行做" ("It can be done in parallel with redesigning and rolling out the UI of all the pages"). It needs M6.5 and M7.2, whose pages it takes over, and its S8.5.7 also needs the frame rate control of M8.4. L8's acceptance does not wait for it, because today's pages can start the titles of the phase 4 gate ([L8 brief](stages/L8-dock-alpha.md)).
 
 The critical path runs through the native runtime: M0.1, M1.1, M4.1, M4.2, M4.3, M4.4, M5.1, M5.2, M6.5, M6.6, L6, M7.2, L7, M8.2, M8.4, L8. M4.1 should start as soon as M1.1 is done, in parallel with the work on L1 to L3.
 
@@ -383,6 +389,8 @@ Each of these goes through the contract process (C-0012 section 2) when its stag
 | M7.3 | C-0004 | Record the decision on 32-bit guests (D11). Drafted early, as C-0004 1.5 with D10, after recelilious's answer of 2026-12-17 (S7.3.5). |
 | When Direct3D 11 is finished (D11) | C-0004 | Settle the paths for Vulkan, Direct3D 9, OpenGL and Direct3D 12 when the turn of each comes. |
 | M8.3 | C-0003, C-0011, C-0004 | Record the JsonSchema.Net decision (D8): drop its row from the register of C-0003 and its paragraph from section 5 of C-0011. Add `tests/compat/`, the title files on which the compatibility check tests itself, to the tree of C-0004 section 3. |
+| M8.5 | C-0001, C-0004, C-0010, C-0011 | Let the player's pages on the iPhone be native pages, UIKit from C#, beside the Avalonia pages, which stay for the desktop head and the developer mode. Say how native pages are tested. |
+| M8.5 | C-0008, C-0004 | Give the player's own defaults for all programs a file and a place in the order of the layers. Give the file manager its folders and rules in C-0004 section 4. |
 | M9.1, L9 | C-0003 | Register any shipped component that the release dry run finds missing from the register. |
 | M10.1 | C-0005, C-0009, C-0010, C-0012 | Signal handling and the runtime on CoreCLR. Accepted on 2026-12-18 as C-0005 1.5, C-0010 1.4, C-0009 1.7 and C-0012 1.2 (S10.1.2). |
 
@@ -411,7 +419,7 @@ Not yet broken into stages:
 - Cloud saves for Direct-path titles (C-0007 section 7).
 - The Steam overlay, Steam Workshop and family sharing.
 - Isolating helper programs in app-extension processes (C-0004 section 2).
-- External displays, controller haptics, an editor for on-screen controls, iPad support and localization.
+- External displays, controller haptics, an editor for on-screen controls, iPad support, and languages beside English and Simplified Chinese (M8.5).
 
 ## 11. Sources
 

@@ -295,7 +295,8 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
   - **Decision** (recelilious, 2026-12-24): title A is Dusk City (Steam app 2973120). Title B is still open.
   - **Done.** `compat/titles/steam-2973120.json` names the program `Dusk City.exe`, x86-64, with `ceg` `no`; the device's classification fills in the other `drm` members. The plan's row of D6, this brief and the record's template name the title. Corrected in the brief and the template: an export does hold the last lines of the app's own log, and step 13's log lines exist.
   - **Review.** The app's own loader, classifier and launch decision read the entry over made-up install folders. The path is Direct with the entry's program at the top of the folder, and Dock with another letter case, name or folder, or with a `steam_api64.dll`. Steps 7 and 8 now come after step 12, so that step 8 does not cost the export of step 12 the times of title A's download.
-  - **Left.** recelilious's own check of what the entry rests on (S7.0.3, C-0008 section 5): the program's file name in its exact letter case, the architecture and CEG. Also the graphics API, which should be Direct3D 10 or 11. Title B and its entry. Test reports, once the evidence record exists. Not yet verified on device.
+  - **recelilious's check** of what the entry rests on (S7.0.3, C-0008 section 5), on Windows on 2026-12-24, with the copy that our own desktop program had installed: `Dusk City.exe` lies at the top of the install folder with `UnityCrashHandler64.exe` beside it, and the game opens while the Steam client is closed completely. So the path, `x86_64` and `ceg` `no` stand. The game's own log of that start names Unity 2022.3.16f1 and Direct3D 11.
+  - **Left.** Title B and its entry. Test reports, once the evidence record exists. Not yet verified on device.
 
 ## M7.1 Sign-in, library and downloads
 

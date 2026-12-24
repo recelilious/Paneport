@@ -440,7 +440,6 @@ static void check_caps(uint32_t effective, uint32_t thermal) {
 // A hot device gets the cap of its thermal state at the next reading. A session with a cap of its
 // own keeps it, and new heat caps count at once. The minute that a relaxed limit waits for is in
 // test_thermal_limit.
-// raises. The minute that a relaxed limit waits for is in test_thermal_limit.
 static void heat_limits_the_frame_rate(void) {
     pp_start_host(NULL);
     // Until the first call the two hot states have a cap, the two cooler ones none.

@@ -527,9 +527,6 @@ internal sealed class SessionReport
         return summary.ToString();
     }
 
-    // The settings of the session, and what the app knew of a Steam title's download and scan. A record of
-    // a version that did not write a member gives "unknown"; a title without a scan or a download that
-    // ended in the run of the session gives no row for it.
     // The rate that the game held by itself, as the last line of it says. A record that names a heat preset
     // is of a build that writes such lines.
     private string OwnRateText(JsonObject? graphics)
@@ -545,6 +542,9 @@ internal sealed class SessionReport
         return graphics is not null && Text(graphics, "heatPreset") is not null ? "none recognised" : NotRecorded;
     }
 
+    // The settings of the session, and what the app knew of a Steam title's download and scan. A record of
+    // a version that did not write a member gives "unknown"; a title without a scan or a download that
+    // ended in the run of the session gives no row for it.
     private void AddSettings(Action<string, string> row)
     {
         var graphics = _header.GetValueOrDefault("graphics") as JsonObject;

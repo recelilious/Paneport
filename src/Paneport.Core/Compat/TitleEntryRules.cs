@@ -342,7 +342,6 @@ internal static partial class TitleEntryRules
         }
     }
 
-    // The device layer holds the computed classification and the user's overrides (C-0008 section 1).
     // What only the user chooses, which no reviewed entry states (C-0008 section 2).
     private static void CheckReviewedLayer(TitleEntry entry, List<CompatProblem> problems)
     {
@@ -355,6 +354,7 @@ internal static partial class TitleEntryRules
         }
     }
 
+    // The device layer holds the computed classification and the user's overrides (C-0008 section 1).
     private static void CheckDeviceLayer(TitleEntry entry, List<CompatProblem> problems)
     {
         if (entry.Launch is not null)

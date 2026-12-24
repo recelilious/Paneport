@@ -25,6 +25,13 @@ internal static class EnglishTexts
     // Makes the texts Chinese until the result is disposed, for the test that calls it.
     public static IDisposable Chinese() => new Culture(CultureInfo.GetCultureInfo("zh-CN"));
 
+    // The classes of the table.
+    public static Type[] Tables() =>
+    [
+        .. typeof(UiLanguage).Assembly.GetTypes()
+            .Where(type => type.Namespace == typeof(UiLanguage).Namespace && type.Name.EndsWith("Texts", StringComparison.Ordinal)),
+    ];
+
     // A text of the table by its member's name, for the data of a theory, which takes constants only.
     public static string Text(Type table, string member) => (string)table.GetProperty(member)!.GetValue(null)!;
 

@@ -40,8 +40,6 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
     // The slowest limit that the page offers, in frames per second.
     private const int SlowestOffered = 24;
 
-    private const string SaveProblem = "The change could not be saved.";
-
     private static readonly double[] s_scales = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
 
     private readonly TitleId _id;
@@ -98,7 +96,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
     /// <summary>Gets the heat presets to choose from: the app's, and the four of the settings page.</summary>
     public IReadOnlyList<HeatPresetChoice> HeatPresets { get; } =
     [
-        new(null, "Use the app's setting", "The preset chosen in Settings"),
+        new(null, GraphicsTexts.UseAppSetting, GraphicsTexts.UseAppSettingExplained),
         .. HeatPresetOption.Supported.Select(option => new HeatPresetChoice(option.Preset, option.Name, option.Description)),
     ];
 
@@ -207,7 +205,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
 
         IsChanged = title.Device.Entry?.Graphics is { } own && own != new GraphicsSettings();
         CanChange = writable;
-        Problem = writable ? string.Empty : "The settings of this game cannot be changed, because its record on this device cannot be read.";
+        Problem = writable ? string.Empty : GraphicsTexts.RecordUnreadable;
     }
 
     // The limits that divide the refresh rate, so that each frame stays for the same number of refreshes.
@@ -230,17 +228,15 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
 
     private static GraphicsOption ResolutionOf(double scale) => new(
         scale,
-        scale == 1
-            ? "Full resolution"
-            : string.Create(CultureInfo.InvariantCulture, $"{Math.Round(scale * 100, 1)}% of the resolution"));
+        scale == 1 ? GraphicsTexts.FullResolution : GraphicsTexts.PartOfResolution(Math.Round(scale * 100, 1)));
 
     private GraphicsOption FrameRateOf(int cap) => new(
         cap,
         cap == 0
-            ? "No limit"
+            ? GraphicsTexts.NoLimit
             : GameGraphics.CapDivides(cap, _refreshRate)
-                ? string.Create(CultureInfo.InvariantCulture, $"{cap} frames per second")
-                : string.Create(CultureInfo.InvariantCulture, $"{cap} frames per second (does not fit this screen, not used)"));
+                ? GraphicsTexts.FrameRate(cap)
+                : GraphicsTexts.FrameRateNotUsed(cap));
 
     private void Save(Func<GraphicsSettings, GraphicsSettings> change)
     {
@@ -261,7 +257,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
             Show(await _compat.LoadAsync(_id, CancellationToken.None));
             if (saved is null)
             {
-                Problem = SaveProblem;
+                Problem = GraphicsTexts.SaveFailed;
                 Log.Write(LogLevel.Warning, nameof(GameGraphicsViewModel), "A title's graphics settings were not saved: it has no entry.");
                 return;
             }
@@ -273,7 +269,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
             // Only the exception type is logged; its message can hold a local path.
             Log.Write(LogLevel.Error, nameof(GameGraphicsViewModel), $"Saving a title's graphics settings failed with {exception.GetType().Name}.");
             await ShowStoredAsync();
-            Problem = SaveProblem;
+            Problem = GraphicsTexts.SaveFailed;
         }
     }
 

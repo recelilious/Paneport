@@ -84,7 +84,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     public SavesSection Saves { get; }
 
     /// <summary>Gets the page's heading.</summary>
-    public override string Header => "Settings";
+    public override string Header => SettingsTexts.Header;
 
     /// <summary>Gets the locales to choose from.</summary>
     public IReadOnlyList<LocaleOption> Locales { get; } = LocaleOption.Supported;
@@ -126,6 +126,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// that too.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CustomNormalText))]
     public partial int CustomNormalRate { get; set; } = HeatPoints.Default.Normal;
 
     /// <summary>
@@ -133,7 +134,14 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// that too.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CustomHighText))]
     public partial int CustomHighRate { get; set; } = HeatPoints.Default.High;
+
+    /// <summary>Gets what the page says of <see cref="CustomNormalRate"/>.</summary>
+    public string CustomNormalText => SettingsTexts.WhenCool(CustomNormalRate);
+
+    /// <summary>Gets what the page says of <see cref="CustomHighRate"/>.</summary>
+    public string CustomHighText => SettingsTexts.WhenHot(CustomHighRate);
 
     /// <summary>
     /// Gets a message for the user when the latest save failed; otherwise null. The next save that
@@ -146,7 +154,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     public bool OffersInputCheck => _inputCheck is not null;
 
     /// <summary>Gets whether the user is signed in to Steam, as text.</summary>
-    public string SteamAccountText => _steam.SignInState == SteamSignInState.SignedIn ? "Signed in" : "Signed out";
+    public string SteamAccountText => _steam.SignInState == SteamSignInState.SignedIn ? SettingsTexts.SignedIn : SettingsTexts.SignedOut;
 
     /// <summary>Gets whether the page offers the Steam sign-in and sign-out, which needs the Steam library.</summary>
     public bool HasSteamLibrary => _steamLibrary is not null;
@@ -166,8 +174,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     public partial bool ConfirmsSignOut { get; private set; }
 
     /// <summary>Gets what the sign-out question says.</summary>
-    public string SignOutQuestion { get; } =
-        "Downloads stop. Installed games stay. You need to sign in again to install or update games.";
+    public string SignOutQuestion { get; } = SettingsTexts.SignOutQuestion;
 
     /// <summary>Gets what a failed sign-out says, or an empty text.</summary>
     [ObservableProperty]
@@ -344,7 +351,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         catch (Exception exception)
         {
             Log.Write(LogLevel.Warning, nameof(SettingsViewModel), $"Signing out failed with {exception.GetType().Name}.");
-            SignOutProblem = "Signing out did not work. Try again.";
+            SignOutProblem = SettingsTexts.SignOutFailed;
         }
 
         ShowSteamAccount();
@@ -371,7 +378,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         catch (Exception exception)
         {
             // Only the exception type is logged; its message can hold a local path.
-            SaveError = "The settings could not be saved.";
+            SaveError = SettingsTexts.SaveFailed;
             Log.Write(LogLevel.Error, nameof(SettingsViewModel), $"Saving the settings failed with {exception.GetType().Name}.");
         }
     }

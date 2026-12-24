@@ -17,11 +17,10 @@ public sealed class TextTableTests
     // The only calls that give an empty text: a session may start, and nothing is to be said.
     private static readonly string[] s_empty = ["DockTexts.Describe(Ready)"];
 
-    private static readonly Type[] s_tables =
-    [
-        .. typeof(UiLanguage).Assembly.GetTypes()
-            .Where(type => type.Namespace == typeof(UiLanguage).Namespace && type.Name.EndsWith("Texts", StringComparison.Ordinal)),
-    ];
+    // The one call whose English writes a word where Chinese writes the number: "Interrupted once".
+    private static readonly string[] s_word = ["OverlayTexts.Interrupted(1)"];
+
+    private static readonly Type[] s_tables = EnglishTexts.Tables();
 
     [Fact]
     public void EveryTextSaysItInBothLanguages()
@@ -120,7 +119,7 @@ public sealed class TextTableTests
 
         foreach (var argument in arguments)
         {
-            if (argument is string or int or uint or long or ulong or double)
+            if (argument is string or int or uint or long or ulong or double && !s_word.Contains(call))
             {
                 var written = Convert.ToString(argument, CultureInfo.InvariantCulture)!;
                 if (english.Contains(written, StringComparison.Ordinal) != chinese.Contains(written, StringComparison.Ordinal)

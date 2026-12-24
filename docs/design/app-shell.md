@@ -85,7 +85,7 @@ Rules that the types enforce:
 
 These are all settings so far. A setting is saved as soon as the user changes it; there is no Save button. A newer change cancels a save that has not finished and saves in its place, which is not logged as a failure. The choices stay disabled until the page has loaded, because the loaded value would overwrite an earlier choice. Opening the Settings page again shows the value from the store.
 
-The Settings page offers these locales, each with an English display name: `zh-CN`, `zh-TW`, `en-GB`, `en-US`, `fr-FR`, `de-DE`, `it-IT`, `ja-JP`, `ko-KR`, `pl-PL`, `pt-BR`, `ru-RU` and `es-ES`. The names are written out in `LocaleOption` rather than read from `CultureInfo`, because the iOS build may run in globalization-invariant mode, where most cultures are missing. A saved locale that is not on the list leaves no choice marked instead of failing.
+The Settings page offers these locales, in the order of their English names: `zh-CN`, `zh-TW`, `en-GB`, `en-US`, `fr-FR`, `de-DE`, `it-IT`, `ja-JP`, `ko-KR`, `pl-PL`, `pt-BR`, `ru-RU` and `es-ES`. The names are written out in both languages in `SettingsTexts` (section 5.1) rather than read from `CultureInfo`, because the iOS build may run in globalization-invariant mode, where most cultures are missing. A saved locale that is not on the list leaves no choice marked instead of failing.
 
 ## 5. View models, navigation and views
 
@@ -129,8 +129,8 @@ Every text that a player sees has an English and a Simplified Chinese version (s
 - **The language.** `UiLanguage` takes Chinese when `CultureInfo.CurrentUICulture` names the language `zh`, and English for everything else. On the iPhone .NET takes this culture from the first of the phone's preferred languages, or from the language that the user chose for the app in the iPhone's Settings. Each use of a text asks again, so no text is kept in a static field or a cached list. The current culture, which formats numbers, is not changed. In globalization-invariant mode (section 4) the UI culture names no language, so the app would stay English.
 - **Adding a text.** Add it to the class of its page, with both versions, and use it from the view model, or from the view with `{x:Static t:Class.Member}`. The app's `Info.plist` lists `en` and `zh-Hans`, so that iOS offers both for the app and shows its own controls in the same language.
 - **What stays English.** The developer mode's pages, every log line, export, crash record, report and saved file, and exception messages that only a developer sees. Where one sentence goes both to a page and to a log or a record, the log or the record takes the English version (`UiLanguage.InEnglish`) or a sentence or name of its own. Sentences that are data stay as they are written: the notes of compatibility entries, names and texts from Steam, license texts and file names.
-- **Not yet in two languages.** The Settings page, a game's graphics page and the overlay. Stage M8.4 changes the same files, so their texts follow when it is merged.
-- **Tests.** One test reads every text of the table in both languages. The existing tests run with English texts whatever the machine's language is. A headless test opens the pages over sample data with Chinese texts and fails on two English words in a row that are not data, and others check that the log stays English.
+- **The font.** The app carries no Chinese font. For each character that the default font lacks, Avalonia asks the system for a font that has it, which on the iPhone is iOS's own Chinese font.
+- **Tests.** One test reads every text of the table in both languages. The existing tests run with English texts whatever the machine's language is. A headless test opens the pages over sample data with Chinese texts and fails on two English words in a row that are not data, and on a text that is the English version of one in the table. Others check that the log stays English.
 
 ## 6. Desktop head and fakes
 

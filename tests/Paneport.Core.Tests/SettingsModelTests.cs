@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Heat;
+using Paneport.Core.Input;
 using Paneport.Core.Settings;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.Core.Tests;
@@ -45,6 +48,22 @@ public sealed class SettingsModelTests
 
         Assert.Equal(supported.Count, supported.Select(option => option.Tag).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.Equal(supported.OrderBy(option => option.DisplayName, StringComparer.Ordinal), supported);
+    }
+
+    [Fact]
+    public void TheListsOfChoicesFollowTheLanguageAfterTheyWereReadInEnglish()
+    {
+        Assert.Equal("German (Germany)", LocaleOption.Find("de-DE")!.DisplayName);
+        Assert.Equal("Trackpad", TouchModeOption.Find(TouchMouseMode.Trackpad).Name);
+        Assert.Equal("Balanced", HeatPresetOption.Find(HeatPreset.Balanced).Name);
+        var tags = LocaleOption.Supported.Select(option => option.Tag).ToArray();
+
+        using var chinese = EnglishTexts.Chinese();
+
+        Assert.Equal("德语（德国）", LocaleOption.Find("de-DE")!.DisplayName);
+        Assert.Equal("触控板", TouchModeOption.Find(TouchMouseMode.Trackpad).Name);
+        Assert.Equal("均衡", HeatPresetOption.Find(HeatPreset.Balanced).Name);
+        Assert.Equal(tags, LocaleOption.Supported.Select(option => option.Tag));
     }
 
     [Fact]

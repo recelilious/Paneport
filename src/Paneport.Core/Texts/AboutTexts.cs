@@ -6,6 +6,18 @@ namespace Paneport.Core.Texts;
 /// <summary>The texts of the About section, of the license pages and of the request to open Paneport again.</summary>
 public static class AboutTexts
 {
+    /// <summary>The heading of the About section.</summary>
+    public static string Heading => UiLanguage.Pick("About", "关于");
+
+    /// <summary>The app's version.</summary>
+    public static string Version(string version) => UiLanguage.Pick($"Version {version}", $"版本 {version}");
+
+    /// <summary>The button that opens Paneport's own license.</summary>
+    public static string PaneportLicense => UiLanguage.Pick("Paneport license", "Paneport 的许可");
+
+    /// <summary>The button that opens the source link.</summary>
+    public static string OpenSource => UiLanguage.Pick("Open the source", "打开源代码页面");
+
     /// <summary>Paneport's own license.</summary>
     public static string License => UiLanguage.Pick(
         "Paneport's own code is under the MIT license. Each component that it contains keeps its own license.",

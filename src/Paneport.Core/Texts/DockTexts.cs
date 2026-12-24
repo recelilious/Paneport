@@ -118,7 +118,7 @@ public static class DockTexts
     /// <summary>The session could not be stopped, so Valve's client may still be signed in.</summary>
     public static string CloseNow => UiLanguage.Pick(
         "The Windows session could not be stopped. Close Paneport now.",
-        "Windows 环境停不下来。现在就关掉 Paneport。");
+        "Windows 停不下来。现在就关掉 Paneport。");
 
     /// <summary>The Dock host ended before the title did.</summary>
     public static string HostEndedFirst => UiLanguage.Pick(

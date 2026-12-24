@@ -15,11 +15,11 @@ namespace Paneport.Core.Settings;
 public sealed record TouchModeOption(TouchMouseMode Mode, string Name, string Description)
 {
     /// <summary>Gets the modes that the Settings page offers, in the order of the setting.</summary>
-    public static IReadOnlyList<TouchModeOption> Supported { get; } =
+    public static IReadOnlyList<TouchModeOption> Supported =>
     [
-        new(TouchMouseMode.Direct, "Direct", "The pointer jumps to the finger"),
-        new(TouchMouseMode.Trackpad, "Trackpad", "The finger moves the pointer"),
-        new(TouchMouseMode.Off, "Off", "Touches on the game do nothing"),
+        new(TouchMouseMode.Direct, SettingsTexts.TouchDirect, SettingsTexts.TouchDirectExplained),
+        new(TouchMouseMode.Trackpad, SettingsTexts.TouchTrackpad, SettingsTexts.TouchTrackpadExplained),
+        new(TouchMouseMode.Off, SettingsTexts.TouchOff, SettingsTexts.TouchOffExplained),
     ];
 
     /// <summary>Finds the option of a mode.</summary>
@@ -27,7 +27,8 @@ public sealed record TouchModeOption(TouchMouseMode Mode, string Name, string De
     /// <returns>The option, or the first one when the mode is not one of the three.</returns>
     public static TouchModeOption Find(TouchMouseMode mode)
     {
-        foreach (var option in Supported)
+        var options = Supported;
+        foreach (var option in options)
         {
             if (option.Mode == mode)
             {
@@ -35,6 +36,6 @@ public sealed record TouchModeOption(TouchMouseMode Mode, string Name, string De
             }
         }
 
-        return Supported[0];
+        return options[0];
     }
 }

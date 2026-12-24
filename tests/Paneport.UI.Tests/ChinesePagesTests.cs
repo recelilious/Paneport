@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Automation;
@@ -21,9 +22,9 @@ namespace Paneport.UI.Tests;
 
 // Opens the pages that a player sees with Chinese texts, over sample data, and fails on a text that
 // still holds two English words in a row, which is what a sentence that nobody put into the table
-// looks like (docs/design/app-shell.md section 5.1). The Settings page, the game's graphics page and
-// the overlay get their two languages with the pages that replace them, and the developer mode's
-// pages stay English; none of them is looked at here.
+// looks like (docs/design/app-shell.md section 5.1). The developer mode's pages stay English and are not
+// looked at here. A single word left in English passes that rule, so a shown text that is the English of
+// a text in the table fails too.
 public sealed partial class ChinesePagesTests
 {
     // Names that the sample data and other products give, which a Chinese page shows as they are.
@@ -36,8 +37,8 @@ public sealed partial class ChinesePagesTests
         "Portions of this software are the work of the Cedar Sample authors.", "The Cedar text.", "Alder Sample", "Birch Sample", "Cedar Sample",
     ];
 
-    // The states of the render run that show a page that is not translated yet.
-    private static readonly string[] s_leftOut = ["32-settings", "33-settings", "34-settings", "40-settings", "50-settings"];
+    // The English of each text without arguments that has another Chinese version.
+    private static readonly HashSet<string> s_english = EnglishOfTheTable();
 
     [AvaloniaFact]
     public async Task EveryPlayerPageSaysItsOwnSentencesInChinese()
@@ -45,21 +46,30 @@ public sealed partial class ChinesePagesTests
         using var chinese = EnglishTexts.Chinese();
         var findings = new SortedSet<string>(StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var renders = new PageRenders((name, harness) =>
+        var shown = new HashSet<string>(StringComparer.Ordinal);
+        var renders = new PageRenders((name, root) =>
         {
-            if (!s_leftOut.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
-            {
-                seen.Add(name);
-                Look(name, harness.Window, findings);
-            }
+            seen.Add(name);
+            shown.UnionWith(Texts(root).SelectMany(text => text.Split('\n')));
+            Look(name, root, findings);
         });
 
         await renders.RendersThePagesToPngFilesWhenAFolderIsNamed();
         await renders.RendersTheAboutAndLicensesPagesToPngFilesWhenAFolderIsNamed();
         await renders.RendersTheInputCheckPageToPngFilesWhenAFolderIsNamed();
+        await renders.RendersTheSettingsGraphicsAndOverlayToPngFilesWhenAFolderIsNamed();
 
         Assert.True(seen.Count > 40, $"Only {seen.Count} states were looked at.");
         Assert.True(findings.Count == 0, "English on a Chinese page:\n" + string.Join('\n', findings));
+
+        // The lines and messages that only one state shows were among them.
+        string[] expected =
+        [
+            OverlayTexts.Interrupted(1), OverlayTexts.LimitOwnRate(60), OverlayTexts.LimitPreset(60), OverlayTexts.Now(OverlayTexts.NoFrames),
+            OverlayTexts.MemoryNotRead, GraphicsTexts.RecordUnreadable, GraphicsTexts.SaveFailed, GraphicsTexts.FrameRateNotUsed(50),
+            SettingsTexts.SaveFailed, SettingsTexts.SignOutFailed,
+        ];
+        Assert.Empty(expected.Except(shown));
     }
 
     // The pages of an imported program, the notices of the Library and the prompt after a session.
@@ -152,7 +162,7 @@ public sealed partial class ChinesePagesTests
         foreach (var text in Texts(root))
         {
             var rest = s_data.Aggregate(text, static (left, name) => left.Replace(name, "|", StringComparison.Ordinal));
-            if (EnglishWords().IsMatch(rest))
+            if (EnglishWords().IsMatch(rest) || s_english.Contains(text))
             {
                 findings.Add($"{state}: {text}");
             }
@@ -172,6 +182,8 @@ public sealed partial class ChinesePagesTests
                 (control as TextBox)?.PlaceholderText,
                 ToolTip.GetTip(control) as string,
                 AutomationProperties.GetName(control),
+                (control as ToggleSwitch)?.OnContent as string,
+                (control as ToggleSwitch)?.OffContent as string,
             ];
             foreach (var text in texts)
             {
@@ -181,6 +193,28 @@ public sealed partial class ChinesePagesTests
                 }
             }
         }
+    }
+
+    private static HashSet<string> EnglishOfTheTable()
+    {
+        var english = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var table in EnglishTexts.Tables())
+        {
+            var texts = table.GetProperties(BindingFlags.Public | BindingFlags.Static)
+                .Where(property => property.PropertyType == typeof(string))
+                .Select(property => (Func<string>)(() => (string)property.GetValue(null)!));
+            foreach (var text in texts)
+            {
+                var said = UiLanguage.InEnglish(text);
+                using var chinese = EnglishTexts.Chinese();
+                if (text() != said)
+                {
+                    english.Add(said);
+                }
+            }
+        }
+
+        return english;
     }
 
     [GeneratedRegex(@"[A-Za-z]{1,}(?:['’][a-z]+)?[,:;]? +[A-Za-z]{2,}")]

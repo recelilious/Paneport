@@ -36,6 +36,9 @@ public sealed partial class AboutSection : ObservableObject
     /// <summary>Gets the version, such as <c>0.1.0 (123)</c>.</summary>
     public string VersionText => _sources.Version.Text;
 
+    /// <summary>Gets the line that shows the version.</summary>
+    public string VersionLine => AboutTexts.Version(VersionText);
+
     /// <summary>Gets what the section says of Paneport's own license, whose text its button opens.</summary>
     public string LicenseText { get; } = AboutTexts.License;
 

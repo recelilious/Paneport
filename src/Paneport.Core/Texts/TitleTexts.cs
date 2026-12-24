@@ -50,7 +50,7 @@ public static class TitleTexts
     public static string SetUpJit => UiLanguage.Pick("Set up JIT", "开始前的准备");
 
     /// <summary>The button that opens a game's graphics settings.</summary>
-    public static string GraphicsSettings => UiLanguage.Pick("Graphics settings", "画面设置");
+    public static string GraphicsSettings => UiLanguage.Pick("Graphics settings", "画面设定");
 
     /// <summary>The button that asks to remove a brought-in program.</summary>
     public static string RemoveFromLibrary => UiLanguage.Pick("Remove from the library", "从手机删除");
@@ -180,12 +180,12 @@ public static class TitleTexts
     /// <summary>The rating belongs to another build.</summary>
     public static string RecordOfOtherBuild => UiLanguage.Pick(
         "The rating and the reviewed settings of this title belong to another build of the game.",
-        "兼容情况和核对过的设置，是针对这个游戏另一个版本的。");
+        "兼容情况和核对过的设定，是针对这个游戏另一个版本的。");
 
     /// <summary>The rating belongs to another program.</summary>
     public static string RecordOfOtherProgram => UiLanguage.Pick(
         "The rating and the reviewed settings of this title belong to another program than the one this device runs.",
-        "兼容情况和核对过的设置是针对另一个程序的，不是这台设备运行的这个。");
+        "兼容情况和核对过的设定是针对另一个程序的，不是这台设备运行的这个。");
 
     /// <summary>A game already ran in this run of the app.</summary>
     public static string SessionUsed => UiLanguage.Pick(

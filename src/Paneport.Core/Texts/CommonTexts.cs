@@ -34,4 +34,10 @@ public static class CommonTexts
     public static string PageNotLoaded => UiLanguage.Pick(
         "This page could not load its data.",
         "这一页的内容没能读出来。");
+
+    /// <summary>A switch that is on.</summary>
+    public static string On => UiLanguage.Pick("On", "开");
+
+    /// <summary>A switch that is off.</summary>
+    public static string Off => UiLanguage.Pick("Off", "关");
 }

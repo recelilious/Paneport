@@ -66,7 +66,7 @@ public static class LaunchTexts
     /// <summary>Kept settings from another version.</summary>
     public static string DeviceEntryRejected => UiLanguage.Pick(
         "This game's settings on this device come from another version of Paneport and cannot be read, so its classification is not kept.",
-        "这台设备上这个游戏的设置来自另一个版本的 Paneport，读不出来，所以之前的检查结果没有保留。");
+        "这台设备上这个游戏的设定来自另一个版本的 Paneport，读不出来，所以之前的检查结果没有保留。");
 
     /// <summary>The Steam API was found.</summary>
     public static string SteamApiFound => UiLanguage.Pick(
@@ -101,7 +101,7 @@ public static class LaunchTexts
     /// <summary>The device starts another program.</summary>
     public static string OtherProgram => UiLanguage.Pick(
         "The device starts another program than the reviewed one, so the reviewed values do not count.",
-        "这台设备启动的不是核对过的那个程序，所以核对过的设置不算数。");
+        "这台设备启动的不是核对过的那个程序，所以核对过的设定不算数。");
 
     /// <summary>The game needs Steam's software.</summary>
     public static string NeedsSteamSoftware => UiLanguage.Pick(
@@ -127,7 +127,7 @@ public static class LaunchTexts
     /// <summary>The settings name a Steam variable.</summary>
     public static string SteamVariable => UiLanguage.Pick(
         "This game's settings name a Steam variable, which Paneport never sets.",
-        "这个游戏的设置里指定了一个 Steam 变量，Paneport 从不设置这类变量。");
+        "这个游戏的设定里指定了一个 Steam 变量，Paneport 从不设置这类变量。");
 
     /// <summary>A program for another processor.</summary>
     public static string ArchitectureNotRun => UiLanguage.Pick(
@@ -137,12 +137,12 @@ public static class LaunchTexts
     /// <summary>The folder to start in is not there.</summary>
     public static string StartFolderMissing => UiLanguage.Pick(
         "This game's settings name a folder to start in that is not among its files.",
-        "这个游戏的设置指定从某个文件夹启动，可游戏文件里没有它。");
+        "这个游戏的设定指定从某个文件夹启动，可游戏文件里没有它。");
 
     /// <summary>A setting that this version does not know.</summary>
     public static string UnknownTranslatorOption => UiLanguage.Pick(
         "This game's settings hold a translator option that this version of Paneport does not know.",
-        "这个游戏的设置里有一个翻译器选项，这个版本的 Paneport 不认识。");
+        "这个游戏的设定里有一个翻译器选项，这个版本的 Paneport 不认识。");
 
     /// <summary>The game needs more memory than iOS allows.</summary>
     public static string DoesNotFit(double needs, double limit) => UiLanguage.Pick(
@@ -182,7 +182,7 @@ public static class LaunchTexts
     /// <summary>The game asked for a part of Windows that is missing.</summary>
     public static string MissingFunction(string name) => UiLanguage.Pick(
         $"The game asked for a part of Windows that Paneport does not have: {name}. No setting adds it. The export of the last session helps to report it.",
-        $"游戏用到了 Paneport 没有的 Windows 功能：{name}。改设置也补不上。反馈问题时，带上导出的上次运行记录。");
+        $"游戏用到了 Paneport 没有的 Windows 功能：{name}。改设定也补不上。反馈问题时，带上导出的上次运行记录。");
 
     /// <summary>What to do after a crash.</summary>
     public static string Crashed => UiLanguage.Pick(
@@ -267,7 +267,7 @@ public static class LaunchTexts
         $"系统环境没能准备好（{reason}）。");
 
     /// <summary>While the Windows session starts.</summary>
-    public static string StartingWindows => UiLanguage.Pick("Starting the Windows session.", "正在启动 Windows 环境。");
+    public static string StartingWindows => UiLanguage.Pick("Starting the Windows session.", "正在启动 Windows。");
 
     /// <summary>The preparation is not finished.</summary>
     public static string JitNotReady => UiLanguage.Pick(
@@ -282,7 +282,7 @@ public static class LaunchTexts
     /// <summary>The Windows session did not start.</summary>
     public static string WindowsCouldNotStart(string status) => UiLanguage.Pick(
         $"The Windows session could not start ({status}).",
-        $"Windows 环境没能启动（{status}）。");
+        $"Windows 没能启动（{status}）。");
 
     /// <summary>While the game's program starts.</summary>
     public static string StartingGame => UiLanguage.Pick("Starting the game.", "正在启动游戏。");
@@ -300,10 +300,10 @@ public static class LaunchTexts
     /// <summary>The Windows session ended with a problem.</summary>
     public static string WindowsEndedWithStatus(long status) => UiLanguage.Pick(
         string.Create(CultureInfo.InvariantCulture, $"The Windows session ended with status {status}."),
-        string.Create(CultureInfo.InvariantCulture, $"Windows 环境结束了，状态是 {status}。"));
+        string.Create(CultureInfo.InvariantCulture, $"Windows 已结束，状态是 {status}。"));
 
     /// <summary>The Windows session ended.</summary>
-    public static string WindowsEnded => UiLanguage.Pick("The Windows session ended.", "Windows 环境结束了。");
+    public static string WindowsEnded => UiLanguage.Pick("The Windows session ended.", "Windows 已结束。");
 
     /// <summary>The game ended well.</summary>
     public static string GameEnded => UiLanguage.Pick("The game ended.", "游戏结束了。");

@@ -4,17 +4,17 @@
 namespace Paneport.Core.Settings;
 
 /// <summary>
-/// A locale that the Settings page offers: a BCP 47 language tag and its English display name.
+/// A locale that the Settings page offers: a BCP 47 language tag and its display name.
 /// </summary>
 /// <remarks>
-/// The names are written out here instead of coming from <see cref="System.Globalization.CultureInfo"/>,
+/// The names are written out in the table of texts instead of coming from <see cref="System.Globalization.CultureInfo"/>,
 /// because the iOS build may run in globalization-invariant mode, where most cultures are missing.
 /// </remarks>
 public sealed record LocaleOption
 {
     /// <summary>Creates a locale option.</summary>
     /// <param name="tag">The BCP 47 language tag, such as <c>en-US</c>.</param>
-    /// <param name="displayName">The English display name, such as <c>English (United States)</c>.</param>
+    /// <param name="displayName">The display name, such as <c>English (United States)</c>.</param>
     public LocaleOption(string tag, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tag);
@@ -23,28 +23,28 @@ public sealed record LocaleOption
         DisplayName = displayName;
     }
 
-    /// <summary>Gets the locales that the Settings page offers, sorted by display name.</summary>
-    public static IReadOnlyList<LocaleOption> Supported { get; } =
+    /// <summary>Gets the locales that the Settings page offers, sorted by their English display name.</summary>
+    public static IReadOnlyList<LocaleOption> Supported =>
     [
-        new("zh-CN", "Chinese (Simplified, China)"),
-        new("zh-TW", "Chinese (Traditional, Taiwan)"),
-        new("en-GB", "English (United Kingdom)"),
-        new("en-US", "English (United States)"),
-        new("fr-FR", "French (France)"),
-        new("de-DE", "German (Germany)"),
-        new("it-IT", "Italian (Italy)"),
-        new("ja-JP", "Japanese (Japan)"),
-        new("ko-KR", "Korean (Korea)"),
-        new("pl-PL", "Polish (Poland)"),
-        new("pt-BR", "Portuguese (Brazil)"),
-        new("ru-RU", "Russian (Russia)"),
-        new("es-ES", "Spanish (Spain)"),
+        new("zh-CN", SettingsTexts.ChineseChina),
+        new("zh-TW", SettingsTexts.ChineseTaiwan),
+        new("en-GB", SettingsTexts.EnglishUnitedKingdom),
+        new("en-US", SettingsTexts.EnglishUnitedStates),
+        new("fr-FR", SettingsTexts.FrenchFrance),
+        new("de-DE", SettingsTexts.GermanGermany),
+        new("it-IT", SettingsTexts.ItalianItaly),
+        new("ja-JP", SettingsTexts.JapaneseJapan),
+        new("ko-KR", SettingsTexts.KoreanKorea),
+        new("pl-PL", SettingsTexts.PolishPoland),
+        new("pt-BR", SettingsTexts.PortugueseBrazil),
+        new("ru-RU", SettingsTexts.RussianRussia),
+        new("es-ES", SettingsTexts.SpanishSpain),
     ];
 
     /// <summary>Gets the BCP 47 language tag.</summary>
     public string Tag { get; }
 
-    /// <summary>Gets the English display name.</summary>
+    /// <summary>Gets the display name, in the language of the texts.</summary>
     public string DisplayName { get; }
 
     /// <summary>Finds a supported locale by its tag.</summary>

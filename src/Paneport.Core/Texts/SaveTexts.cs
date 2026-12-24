@@ -72,6 +72,9 @@ public static class SaveTexts
         string.Create(CultureInfo.InvariantCulture, $"{done} of {all} folders were already added to the Saves folder and are whole"),
         string.Create(CultureInfo.InvariantCulture, $"{all} 个文件夹里已经有 {done} 个完整地放进了 Saves 文件夹"));
 
+    /// <summary>The button that exports the saves.</summary>
+    public static string Export => UiLanguage.Pick("Export saves", "导出存档");
+
     private static string Counted(int number, string noun) =>
         string.Create(CultureInfo.InvariantCulture, $"{number} {noun}{(number == 1 ? string.Empty : "s")}");
 }

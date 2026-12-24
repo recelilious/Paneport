@@ -79,12 +79,12 @@ The cases `text_directwrite` and `text_gdi` run `text.exe`, in single and pool m
 - **No ClearType and no smoothing by the font's wish**, as section 4 says.
 - **`RemoveFontMemResourceEx` does nothing,** as in upstream Wine; the font goes with its process.
 - **A prefix that is already installed gets the fonts but not their registry values,** because an update of the template leaves the registry alone ([runtime-ios.md](runtime-ios.md) section 7). GDI scans `C:\windows\Fonts` and draws there all the same; DirectWrite's text stays missing until a rule of the marker can add values.
-- **Not yet verified:** the GDI half has run on neither a Mac nor a phone, and its builds for macOS and iOS have not been made. On a workstation, `text.exe` and `proc_text.exe` passed on Windows for x86-64 and i686, the fork's `freetype.c` rendered Wine's Tahoma and the test's font in a small harness on Linux, `font.c` and `freetype.c` compile for syntax, and the code of `font.c` that looks for a font chose Tahoma in a second harness on Linux, for each of the charsets and for code page 936, with a list like that of the app. DirectWrite's half is proven on macOS by CI and not on a device.
+- **Not yet verified:** the GDI half on a phone. On a Mac it passed `text_gdi` and `text_gdi_pair`, with their twins, in the trial [#267](https://github.com/recelilious/Paneport/pull/267) of 2026-12-24, whose Wine fork stood at `ee63c8c`. The choice of Tahoma for a missing font, the case `text_gdi_chinese` and the build for iOS came after it, and first run in the pull request that joins them. On a workstation, `text.exe` and `proc_text.exe` passed on Windows for x86-64 and i686, the fork's `freetype.c` rendered Wine's Tahoma and the test's font in a small harness on Linux, `font.c` and `freetype.c` compile for syntax, and the code of `font.c` that looks for a font chose Tahoma in a second harness on Linux, for each of the charsets and for code page 936, with a list like that of the app. DirectWrite's half is proven on macOS by CI and not on a device.
 - **The memory that text takes in a running game is not measured.** The harness reads no footprint of the process, so only the figures of section 3 are known.
 
 ## 7. What is left
 
-A run of the builds and the cases on a Mac, and then on a phone. DirectWrite's collection still takes its files from the values that the template writes, since `win32u` writes none for the fonts of `C:\windows\Fonts`.
+The run on a phone. DirectWrite's collection still takes its files from the values that the template writes, since `win32u` writes none for the fonts of `C:\windows\Fonts`.
 
 ## 8. Sources
 

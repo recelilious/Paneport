@@ -336,6 +336,8 @@ typedef struct run_t {
     // The runtime's entry points for the second process of a case, once the child found them.
     bool has_second_calls;
     pp_second_calls_t second_calls;
+    // Whether the second process of a case ran as often as its launches say, and passed.
+    bool second_passed;
 } run_t;
 
 // Where the child's own lines go: its standard error, unless a device-like case with "dev_null"
@@ -1021,6 +1023,11 @@ static void check_generated_code(run_t *run, uint64_t allocations, uint64_t icac
 static void check_code_shares(run_t *run, const pp_code_shares_t *shares) {
     unsigned launches = 0U;
     if (run->test->has_second_process) {
+        // The launches stop at one that fails, and the run failed for it already: how many shares
+        // there should be is then not known.
+        if (!run->second_passed) {
+            return;
+        }
         launches = run->test->second_process.launches;
     }
     char reason[PP_RESULT_TEXT_SIZE];
@@ -2836,7 +2843,8 @@ static void run_second_process(run_t *run, pp_status_t launched) {
         .expected = &expected,
         .launches = second->launches,
     };
-    if (!pp_second_process_run(&process, &run->second_calls, error, sizeof error)) {
+    run->second_passed = pp_second_process_run(&process, &run->second_calls, error, sizeof error);
+    if (!run->second_passed) {
         fail(run, "%s", error);
     }
     free(arguments);

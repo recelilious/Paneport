@@ -1924,11 +1924,10 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
 static bool check_modes(reader_t *reader, const pp_case_t *result) {
     if ((result->modes & PP_CASE_MODE_MULTI) != 0U &&
         (result->kind != PP_CASE_PROGRAM || pp_case_needs_session(result))) {
-        fail_at(reader,
-                "\"modes\" names \"multi\", which skips session cases and cases with display, "
-                "memory, program_folder, audio, input, keep_prefix, steam_token, a second "
-                "process, taken_addresses, launch_refused, graphics_checks, exit_code above 255, "
-                "left_behind, stop_at or dock_host");
+        fail_at(reader, "\"multi\" of \"modes\" skips session cases and any with display, memory, "
+                        "program_folder, audio, input, keep_prefix, steam_token, a second process, "
+                        "taken_addresses, launch_refused, graphics_checks, exit_code above 255, "
+                        "left_behind, stop_at or dock_host");
         return false;
     }
     if ((result->modes & (PP_CASE_MODE_SINGLE | PP_CASE_MODE_MULTI)) != 0U &&

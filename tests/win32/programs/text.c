@@ -470,6 +470,7 @@ static int CALLBACK see_family(const LOGFONTW *font, const TEXTMETRICW *metrics,
                                LPARAM parameter) {
     (void)metrics;
     (void)type;
+    // NOLINTNEXTLINE(performance-no-int-to-ptr): the parameter is the address of the struct.
     struct families *families = (struct families *)parameter;
     const WCHAR *name = font->lfFaceName;
     if (name[0] == L'@') {
@@ -557,6 +558,7 @@ static bool is_symbol_family(const WCHAR *family) {
 // the app carries with outlines.
 static void check_fallback(struct pp_test_run *run, HDC context) {
     CHARSETINFO session = {.ciCharset = ANSI_CHARSET};
+    // NOLINTNEXTLINE(performance-no-int-to-ptr): the function takes the code page as a pointer.
     (void)TranslateCharsetInfo((DWORD *)(UINT_PTR)GetACP(), &session, TCI_SRCCODEPAGE);
     const struct {
         const WCHAR *face;
@@ -630,27 +632,28 @@ static const uint16_t k_head[] = {
     1, 0, 1, 0, 0,   0, 0x5F0F, 0x3CF5, 0x000B, 1000, 0, 0, 0, 0,
     0, 0, 0, 0, 100, 0, 900,    800,    0,      8,    2, 0, 0,
 };
-static const uint16_t k_hhea[] = {1, 0, 800, 0xFF38, 0, 1000, 100, 100, 900,
-                                  1, 0, 0,   0,      0, 0,    0,   0,   2};
+static const uint16_t k_hhea[] = {
+    1, 0, 800, 0xFF38, 0, 1000, 100, 100, 900, 1, 0, 0, 0, 0, 0, 0, 0, 2,
+};
 static const uint16_t k_hmtx[] = {1000, 0, 1000, 100};
 static const uint16_t k_loca[] = {0, 0, 18};
 static const uint16_t k_maxp[] = {1, 0, 2, 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0};
 static const uint16_t k_post[] = {3, 0, 0, 0, 0xFF9C, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
 static void put_word(BYTE *at, unsigned value) {
-    at[0] = (BYTE)(value >> 8);
+    at[0] = (BYTE)(value >> 8U);
     at[1] = (BYTE)value;
 }
 
 static void put_long(BYTE *at, uint32_t value) {
-    put_word(at, value >> 16);
+    put_word(at, value >> 16U);
     put_word(at + 2, value);
 }
 
 static uint32_t checksum(const BYTE *data, size_t size) {
     uint32_t sum = 0U;
     for (size_t i = 0U; i < size; i++) {
-        sum += (uint32_t)data[i] << (24U - 8U * (i % 4U));
+        sum += (uint32_t)data[i] << (24U - (8U * (i % 4U)));
     }
     return sum;
 }
@@ -661,13 +664,13 @@ static size_t write_names(BYTE *table) {
         OWN_FAMILY, L"Regular", L"Paneport Square 1", OWN_FAMILY, L"Version 1.0", L"PaneportSquare",
     };
     const unsigned count = sizeof(names) / sizeof(names[0]);
-    const unsigned strings = 6U + 12U * count;
+    const unsigned strings = 6U + (12U * count);
     unsigned used = 0U;
     put_word(table, 0U);
     put_word(table + 2, count);
     put_word(table + 4, strings);
     for (unsigned i = 0U; i < count; i++) {
-        BYTE *record = table + 6U + 12U * i;
+        BYTE *record = table + 6U + ((size_t)i * 12U);
         const unsigned length = (unsigned)wcslen(names[i]);
         put_word(record, 3U);          // Windows
         put_word(record + 2, 1U);      // Unicode
@@ -676,7 +679,7 @@ static size_t write_names(BYTE *table) {
         put_word(record + 8, length * 2U);
         put_word(record + 10, used);
         for (unsigned c = 0U; c < length; c++) {
-            put_word(table + strings + used + c * 2U, names[i][c]);
+            put_word(table + strings + used + ((size_t)c * 2U), names[i][c]);
         }
         used += length * 2U;
     }
@@ -697,7 +700,7 @@ static DWORD write_own_font(BYTE *file) {
         {"name", NULL, 0U},    TABLE("post", k_post),
 #undef TABLE
     };
-    size_t offset = 12U + 16U * OWN_TABLES;
+    size_t offset = 12U + (16U * OWN_TABLES);
     size_t head = 0U;
     put_long(file, 0x00010000U);
     put_word(file + 4, OWN_TABLES);
@@ -707,14 +710,14 @@ static DWORD write_own_font(BYTE *file) {
     for (unsigned i = 0U; i < OWN_TABLES; i++) {
         size_t length = tables[i].count * 2U;
         for (size_t word = 0U; word < tables[i].count; word++) {
-            put_word(file + offset + word * 2U, tables[i].words[word]);
+            put_word(file + offset + (word * 2U), tables[i].words[word]);
         }
         if (tables[i].words == NULL) {
             length = write_names(file + offset);
         } else if (tables[i].words == k_head) {
             head = offset;
         }
-        BYTE *record = file + 12U + 16U * i;
+        BYTE *record = file + 12U + ((size_t)i * 16U);
         memcpy(record, tables[i].tag, 4U);
         put_long(record + 4, checksum(file + offset, length));
         put_long(record + 8, (uint32_t)offset);
@@ -743,8 +746,8 @@ static void check_own_font(struct pp_test_run *run, HDC context) {
         (void)TextOutW(context, ORIGIN_X, BASELINE_Y, L"AAAA", 4);
         // Four squares of 0.8 em, and black in the middle of the first one.
         const unsigned changed = changed_pixels(context);
-        const bool filled =
-            GetPixel(context, ORIGIN_X + EM_SIZE / 2, BASELINE_Y - EM_SIZE * 2 / 5) == RGB(0, 0, 0);
+        const bool filled = GetPixel(context, ORIGIN_X + (EM_SIZE / 2),
+                                     BASELINE_Y - (EM_SIZE * 2 / 5)) == RGB(0, 0, 0);
         passed =
             (wcscmp(name, OWN_FAMILY) == 0 && filled && changed >= 2000U && changed <= 3200U) != 0;
         if (!passed) {

@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// proc_text.exe, GDI text in two processes at once (docs/design/fonts.md). Each process has its own
-// lists of fonts, but in the app all of them use one FreeType, one set of mapped font files and one
-// lock. The program starts two children of itself. All three draw Tahoma in many sizes and a bitmap
-// font again and again, and each compares every picture with its first one, pixel for pixel. One
-// child ends by itself and the other is terminated while it draws, and the parent goes on drawing
-// after each end. A child reports through its exit code and a counter in its page, and prints
-// nothing.
+// proc_text.exe, GDI text in three processes at once (docs/design/fonts.md). Each process has its
+// own lists of fonts, but in the app all of them use one FreeType, one set of mapped font files and
+// one lock. The program starts two children of itself. All three draw Tahoma in many sizes and a
+// bitmap font again and again, and each compares every picture with its first one, pixel for pixel.
+// One child ends by itself and the other is terminated while it draws, and the parent goes on
+// drawing after each end. A child reports through its exit code and a counter in its page, and
+// prints nothing.
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -66,10 +66,13 @@ struct canvas {
     struct picture now;
 };
 
-static struct canvas *open_canvas(void) {
+// The canvas of this process. A child ends with it as it is.
+static struct canvas *g_canvas;
+
+static bool open_canvas(void) {
     struct canvas *canvas = calloc(1U, sizeof(*canvas));
     if (canvas == NULL) {
-        return NULL;
+        return false;
     }
     BITMAPINFO info;
     memset(&info, 0, sizeof(info));
@@ -84,11 +87,12 @@ static struct canvas *open_canvas(void) {
     canvas->bitmap = CreateDIBSection(canvas->context, &info, DIB_RGB_COLORS, &bits, NULL, 0U);
     if (canvas->context == NULL || canvas->bitmap == NULL) {
         free(canvas);
-        return NULL;
+        return false;
     }
     canvas->bits = bits;
     canvas->old_bitmap = SelectObject(canvas->context, canvas->bitmap);
-    return canvas;
+    g_canvas = canvas;
+    return true;
 }
 
 static void close_canvas(struct canvas *canvas) {
@@ -153,12 +157,18 @@ static bool draw_first(struct canvas *canvas) {
     return true;
 }
 
+// Compares what was drawn and read, and not the padding that the struct may have.
+static bool same_picture(const struct picture *one, const struct picture *other) {
+    return (memcmp(one->pixels, other->pixels, sizeof(one->pixels)) == 0 &&
+            memcmp(one->outline, other->outline, sizeof(one->outline)) == 0 &&
+            memcmp(one->table, other->table, sizeof(one->table)) == 0) != 0;
+}
+
 // Draws every picture again and compares it with the first one. Returns the index of the first
 // that differs or cannot be drawn, or -1.
 static int draw_round(struct canvas *canvas) {
     for (int index = 0; index < PICTURES; index++) {
-        if (!draw_picture(canvas, index) ||
-            memcmp(&canvas->now, &canvas->first[index], sizeof(canvas->now)) != 0) {
+        if (!draw_picture(canvas, index) || !same_picture(&canvas->now, &canvas->first[index])) {
             return index;
         }
     }
@@ -191,12 +201,11 @@ static int draw_as_child(int argc, char **argv) {
     }
     const bool leaves = strcmp(self.option, "leave") == 0;
     volatile LONG *rounds = self.page;
-    struct canvas *canvas = open_canvas();
-    if (canvas == NULL || !draw_first(canvas) || !pp_child_self_ready(&self)) {
+    if (!open_canvas() || !draw_first(g_canvas) || !pp_child_self_ready(&self)) {
         return PP_CHILD_EXIT_SETUP;
     }
     while (!leaves || *rounds < LEAVING_ROUNDS) {
-        if (draw_round(canvas) >= 0) {
+        if (draw_round(g_canvas) >= 0) {
             return EXIT_DIFFERENT;
         }
         (void)InterlockedIncrement(rounds);
@@ -226,11 +235,11 @@ static void draw_as_parent(struct pp_test_run *run, struct canvas *canvas) {
 
         const volatile LONG *rounds = killed.page;
         const bool drawing =
-            pp_test_check(run, pp_wait_for_count(killed.process, rounds, KILLED_AFTER_ROUNDS),
-                          "the second child draws") &&
-            check_round(run, canvas) &&
-            pp_test_check(run, pp_wait_for_count(killed.process, rounds, *rounds + 1),
-                          "the second child still draws");
+            (pp_test_check(run, pp_wait_for_count(killed.process, rounds, KILLED_AFTER_ROUNDS),
+                           "the second child draws") &&
+             check_round(run, canvas) &&
+             pp_test_check(run, pp_wait_for_count(killed.process, rounds, *rounds + 1),
+                           "the second child still draws")) != 0;
         const bool ended = (pp_child_kill(run, &killed, EXIT_KILLED) && drawing &&
                             check_rounds(run, canvas, ROUNDS_AFTER_END)) != 0;
         pp_test_line(run, PROGRAM ": a child that was terminated %s", pp_test_verdict(ended));
@@ -245,14 +254,13 @@ int main(int argc, char **argv) {
     }
     struct pp_test_run run = {.program = PROGRAM, .failures = 0U, .output_failed = false};
     pp_test_line(&run, PROGRAM ": an %s build", PP_TEST_ARCHITECTURE);
-    struct canvas *canvas = open_canvas();
-    if (pp_test_check(&run, canvas != NULL, "GDI makes a bitmap")) {
-        const bool drawn = pp_test_check(&run, draw_first(canvas), "GDI draws every font");
+    if (pp_test_check(&run, open_canvas(), "GDI makes a bitmap")) {
+        const bool drawn = pp_test_check(&run, draw_first(g_canvas), "GDI draws every font");
         pp_test_line(&run, PROGRAM ": first pictures %s", pp_test_verdict(drawn));
         if (drawn) {
-            draw_as_parent(&run, canvas);
+            draw_as_parent(&run, g_canvas);
         }
-        close_canvas(canvas);
+        close_canvas(g_canvas);
     }
     return pp_test_finish(&run, 0);
 }

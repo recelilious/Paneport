@@ -1,0 +1,8 @@
+= text: an x86-64 build
+= gdi: font pass
+= gdi: measure pass
+= gdi: draw pass
+= gdi: smooth pass
+= gdi: files pass
+= gdi: own pass
+= result: pass

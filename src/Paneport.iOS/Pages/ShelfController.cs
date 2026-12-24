@@ -28,7 +28,7 @@ internal sealed class ShelfController : UIViewController
         _model = model;
         _log = log;
         _follower = new ModelFollower(Draw);
-        _refusal = new RefusalAlert(this);
+        _refusal = new RefusalAlert(this, model);
 
         NavigationItem.Title = model.Header;
         NavigationItem.LargeTitle = model.Header;
@@ -77,7 +77,7 @@ internal sealed class ShelfController : UIViewController
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
-        ShowRefusal();
+        _refusal.Show();
     }
 
     public override void ViewDidDisappear(bool animated)
@@ -108,7 +108,7 @@ internal sealed class ShelfController : UIViewController
         }
 
         DrawMissing();
-        ShowRefusal();
+        _refusal.Show();
     }
 
     // Never together with rows; while the first list is read and nothing is known, the page is blank. It lies
@@ -131,9 +131,6 @@ internal sealed class ShelfController : UIViewController
         };
         _list.BackgroundView = page is null ? null : new UIContentUnavailableView(page);
     }
-
-    private void ShowRefusal() =>
-        _refusal.Show(_model.Refusal, _model.RefusalTitle, _model.RefusalButton, _model.DismissRefusalCommand);
 
     private async void OnPulled(object? sender, EventArgs e)
     {

@@ -14,7 +14,7 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// The native shelf: the titles of Steam and the added programs in two groups
 /// (<c>docs/design/native-pages.md</c> section 4). The page holds no rule; it shows these members.
 /// </summary>
-public sealed partial class ShelfViewModel : PageViewModel
+public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
 {
     private readonly ShelfCatalog _catalog;
     private readonly AppServices _services;
@@ -86,14 +86,14 @@ public sealed partial class ShelfViewModel : PageViewModel
     [ObservableProperty]
     public partial IReadOnlyList<IReadOnlyList<ShelfMenuItem>> Menu { get; private set; } = [];
 
-    /// <summary>Gets why the latest request was refused, for an alert, or an empty text.</summary>
+    /// <inheritdoc/>
     [ObservableProperty]
     public partial string Refusal { get; private set; } = string.Empty;
 
-    /// <summary>Gets the alert's heading, which belongs to the latest <see cref="Refusal"/>.</summary>
+    /// <inheritdoc/>
     public string RefusalTitle => _catalog.RefusalTitle;
 
-    /// <summary>Gets the alert's button, which runs <see cref="DismissRefusalCommand"/>.</summary>
+    /// <inheritdoc/>
     public string RefusalButton { get; } = ShelfTexts.Ok;
 
     /// <inheritdoc/>

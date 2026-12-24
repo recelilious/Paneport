@@ -101,13 +101,14 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 - All texts use the system's text styles and grow with the size that the player chose in iOS: `headline` for a row's name, `subheadline` for its line. Whatever can be touched is at least 44 pt high.
 - Symbols are SF Symbols, whose license binds them to Apple's platforms, so no file of the repository holds one.
 
-The trial of 2026-12-24 taught five things about these controls:
+Trials in the simulator on 2026-12-24 taught six things about these controls:
 
 1. The main button of a page is a filled button. Prominent glass in black or white draws its title too faint to read, or not at all in the dark look.
 2. iOS fixes the height of the strip, so the text in it stops growing at `extraExtraLarge`.
 3. A mark beside a value needs a holder as high as the value's button, or it stands too high.
 4. The percentage at the end of a row ends where the buttons end.
 5. The first section of a page without a header needs a smaller inset at the top.
+6. iOS holds an alert back while the search field opens or closes, and shows it afterwards. So an alert that a page asked for counts as there until it was shown and is gone. While the search is open, the frame presents a page's alerts and the page does not know of them, so whoever looks for the topmost controller starts at the window's root.
 
 **Covers.** A title without a cover gets a plain one: the first letter or digit of its name in a pale tone on a dark one. The pair of colours comes from a fixed list, chosen by the title's identity, so that it never changes. Covers from Steam are a stage of their own, because loading and keeping them needs rules first (section 10).
 

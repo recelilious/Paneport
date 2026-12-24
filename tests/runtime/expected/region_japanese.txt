@@ -1,0 +1,6 @@
+= region: code page 932, OEM code page 932
+= region: locale ja-JP, language 0x0411
+= region: time zone "Tokyo Standard Time", bias -540 minutes
+= region: bias of the C library: 0 minutes
+= region: a file named in the code page: pass
+= result: pass

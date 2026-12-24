@@ -151,6 +151,32 @@ static void unhandled_reported(void) {
     PP_CHECK(pp_wine_reported_unhandled(debugger, strlen(debugger), line, sizeof line));
 }
 
+// Wine writes two lines on a call of a function that it lacks: one at the call, which a program can
+// still handle, and one when nothing did. Only the second reports an unhandled exception.
+static void missing_function_reported_once(void) {
+    char line[256] = "";
+    const char *errors =
+        "wine: Call from 00006FFFFF9E7DD0 (kernelbase.dll+0001565d) to unimplemented function "
+        "KERNEL32.dll.FindNextVolumeMountPointW, aborting\n"
+        "wine: Unimplemented function KERNEL32.dll.FindNextVolumeMountPointW called at address "
+        "00006FFFFF9E7DD0 (thread 0024), starting debugger...\n";
+    PP_CHECK(pp_wine_reported_unhandled(errors, strlen(errors), line, sizeof line));
+    holds(line, "wine: Unimplemented function KERNEL32.dll.FindNextVolumeMountPointW");
+    PP_CHECK(!pp_wine_reported_unhandled_again(errors, strlen(errors), line, sizeof line));
+}
+
+// The second report of an unhandled exception, of either kind, is found apart from the first.
+static void unhandled_reported_again(void) {
+    char line[256] = "";
+    const char *one = "0024:fixme:ntdll:x\nwine: Unhandled page fault on read access\nmore\n";
+    PP_CHECK(!pp_wine_reported_unhandled_again(one, strlen(one), line, sizeof line));
+    const char *two = "wine: Unimplemented function a.dll.b called at address 1\n"
+                      "0024:fixme:ntdll:x\n"
+                      "wine: Unhandled page fault on read access\n";
+    PP_CHECK(pp_wine_reported_unhandled_again(two, strlen(two), line, sizeof line));
+    PP_CHECK_TEXT(line, "wine: Unhandled page fault on read access");
+}
+
 // A line of the fork's lock check is found, the first of several, also behind what another thread
 // wrote without its line feed. The host's lines about locks are none.
 static void lock_check_reported(void) {
@@ -213,6 +239,8 @@ int main(int argc, char **argv) {
         {"bad_expected_files", bad_expected_files},
         {"crossed_parentheses_refused", crossed_parentheses_refused},
         {"unhandled_reported", unhandled_reported},
+        {"missing_function_reported_once", missing_function_reported_once},
+        {"unhandled_reported_again", unhandled_reported_again},
         {"lock_check_reported", lock_check_reported},
         {"info_lines_ignored", info_lines_ignored},
         {"errors_contain", errors_contain},

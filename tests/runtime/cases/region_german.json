@@ -1,0 +1,1 @@
+{"program": "saves.exe", "arguments": ["region"], "environment": {"LANG": "de_DE.UTF-8", "LC_ALL": "de_DE.UTF-8"}, "modes": ["single", "pool"], "timeout_seconds": 120, "exit_code": 0, "expected": "region_german.txt"}

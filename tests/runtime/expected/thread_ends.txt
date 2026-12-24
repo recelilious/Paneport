@@ -1,0 +1,2 @@
+~ thread_ends: [0-9]+ of 2000 threads were suspended in their last steps
+= result: pass

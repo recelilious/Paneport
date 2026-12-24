@@ -55,6 +55,11 @@
 #define PP_INPUT_DRAIN_SEQUENCE_SECONDS 240U
 #define PP_INPUT_DRAIN_STEP_SECONDS 150U
 
+// The longest that the one step of closing.exe may wait for its lines, in seconds; the sequence has
+// PP_INPUT_SEQUENCE_SECONDS. Before its last line the program flushes a file through to the disk
+// and writes a value of the registry, which on a loaded machine takes longer than a key's way.
+#define PP_INPUT_CLOSE_STEP_SECONDS 30U
+
 // How many moves of that case go in one direction before as many go back, one pixel each. They stay
 // on the monitor, wherever the pointer was at the start.
 #define PP_INPUT_DRAIN_TURN 256U
@@ -136,6 +141,11 @@ const pp_input_step_t *pp_input_one_pad_step(size_t index);
 size_t pp_input_joysticks_count(void);
 const pp_input_step_t *pp_input_joysticks_step(size_t index);
 
+// The step of the input "close", for tests/win32/programs/closing.c: Alt+F4, after which the
+// program says what it kept and ends by itself.
+size_t pp_input_close_count(void);
+const pp_input_step_t *pp_input_close_step(size_t index);
+
 // The steps of the input "window", in order, for tests/win32/programs/small_window.c, whose window
 // covers only a part of the monitor. Most of them are touches, and each says what the layer shows.
 size_t pp_input_window_count(void);
@@ -162,9 +172,9 @@ void pp_input_drain_move(size_t index, pp_input_event_t *event);
 size_t pp_input_text_count(void);
 const pp_input_step_t *pp_input_text_step(size_t index);
 
-// The start of every line that the case "smoke" and those of Windows.Gaming.Input and DirectInput
-// collect in the log. Their programs print other lines before the ready line and after the last
-// step, which the log leaves out.
+// The start of every line that the case "smoke", the cases of closing.exe and those of
+// Windows.Gaming.Input and DirectInput collect in the log. Their programs print other lines before
+// the ready line and after the last step, which the log leaves out.
 #define PP_INPUT_TRANSCRIPT_PREFIX "input: "
 
 // How many events and lines a step has.
@@ -232,13 +242,14 @@ typedef enum pp_input_wait_t {
 // the same place in lines, as soon as it arrives, so that a wrong line ends the wait at once. At
 // most timeout_milliseconds pass; cancelled, which may be NULL, is asked about at every look at the
 // log, at least every 50 ms, with its context and ends the wait with PP_INPUT_WAIT_CANCELLED when
-// it returns true. Between two looks the wait sleeps on the log's condition variable, which a new
-// line wakes, for 50 ms at most; when idle is not NULL, it calls idle instead, with its context and
-// 10 ms in nanoseconds, during which the caller's thread may do other work, such as run its main
-// run loop (main_loop.h). The callbacks run without the log's lock. The time at which the first of
-// the lines arrived, in nanoseconds of the monotonic clock, goes to first_arrival when it is not
-// NULL and the wait did not time out before it. A message for the outcomes other than OK goes to
-// message. Lines beyond the expected ones are not looked at.
+// it returns true and the lines are still not all there: a program may end right after its last
+// line, which arrives before the news of the end. Between two looks the wait sleeps on the log's
+// condition variable, which a new line wakes, for 50 ms at most; when idle is not NULL, it calls
+// idle instead, with its context and 10 ms in nanoseconds, during which the caller's thread may do
+// other work, such as run its main run loop (main_loop.h). The callbacks run without the log's
+// lock. The time at which the first of the lines arrived, in nanoseconds of the monotonic clock,
+// goes to first_arrival when it is not NULL and the wait did not time out before it. A message for
+// the outcomes other than OK goes to message. Lines beyond the expected ones are not looked at.
 pp_input_wait_t pp_input_log_wait(pp_input_log_t *log, size_t first, const char *const *lines,
                                   size_t count, unsigned timeout_milliseconds,
                                   bool (*cancelled)(void *), void (*idle)(void *, long),

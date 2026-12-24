@@ -1,0 +1,1 @@
+{"program": "failures.exe", "arguments": ["null-read"], "modes": ["single", "pool"], "timeout_seconds": 120, "unhandled_exception": true, "exit_code": "0xC0000005", "error_contains": ["wine: Unhandled page fault on read access to 0000000000000000 at address "], "expected": "null_read.txt"}

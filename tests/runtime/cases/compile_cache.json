@@ -1,0 +1,1 @@
+{"program": "compile.exe", "arguments": ["--kept", "C:\\paneport-block-cache"], "environment": {"FEX_DISKCACHE": "1", "FEX_DISKCACHEPATH": "C:/paneport-block-cache/"}, "runs": 3, "keep_prefix": true, "timeout_seconds": 300, "exit_code": 0, "expected": "compile_cache.txt"}

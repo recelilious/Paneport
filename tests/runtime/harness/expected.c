@@ -244,20 +244,12 @@ void pp_expected_compare_ignoring(const pp_expected_t *expected, const char *out
     free(kept);
 }
 
-// Copies the first line of the error output that holds one of the markers into line.
-static bool find_marked_line(const char *errors, size_t length, const char *const markers[],
-                             size_t marker_count, char *line, size_t line_size) {
-    size_t offset = 0;
-    while (offset < length) {
-        line_t current = next_line(errors, length, &offset);
-        for (size_t index = 0; index < marker_count; index++) {
-            size_t marker_length = strlen(markers[index]);
-            bool found = false;
-            for (size_t start = 0; !found && start + marker_length <= current.length; start++) {
-                found = memcmp(current.start + start, markers[index], marker_length) == 0;
-            }
-            if (found) {
-                quote_line(line, line_size, current);
+// Whether the line holds one of the markers.
+static bool is_marked(line_t current, const char *const markers[], size_t marker_count) {
+    for (size_t index = 0; index < marker_count; index++) {
+        size_t marker_length = strlen(markers[index]);
+        for (size_t start = 0; start + marker_length <= current.length; start++) {
+            if (memcmp(current.start + start, markers[index], marker_length) == 0) {
                 return true;
             }
         }
@@ -265,15 +257,50 @@ static bool find_marked_line(const char *errors, size_t length, const char *cons
     return false;
 }
 
-bool pp_wine_reported_unhandled(const char *errors, size_t length, char *line, size_t line_size) {
-    static const char *const markers[] = {"wine: Unhandled ", "Unhandled exception: "};
-    return find_marked_line(errors, length, markers, sizeof markers / sizeof markers[0], line,
+// Copies the first line of the error output that holds one of the markers into line, after the
+// first skip such lines.
+static bool find_marked_line(const char *errors, size_t length, const char *const markers[],
+                             size_t marker_count, size_t skip, char *line, size_t line_size) {
+    size_t offset = 0;
+    while (offset < length) {
+        line_t current = next_line(errors, length, &offset);
+        if (!is_marked(current, markers, marker_count)) {
+            continue;
+        }
+        if (skip == 0U) {
+            quote_line(line, line_size, current);
+            return true;
+        }
+        skip--;
+    }
+    return false;
+}
+
+// Copies the line of an unhandled exception after the first skip of them into line.
+static bool find_unhandled(const char *errors, size_t length, size_t skip, char *line,
+                           size_t line_size) {
+    // The last is what Wine says of an exception that a function which it only names raises.
+    static const char *const markers[] = {
+        "wine: Unhandled ",
+        "Unhandled exception: ",
+        "wine: Unimplemented function ",
+    };
+    return find_marked_line(errors, length, markers, sizeof markers / sizeof markers[0], skip, line,
                             line_size);
+}
+
+bool pp_wine_reported_unhandled(const char *errors, size_t length, char *line, size_t line_size) {
+    return find_unhandled(errors, length, 0U, line, line_size);
+}
+
+bool pp_wine_reported_unhandled_again(const char *errors, size_t length, char *line,
+                                      size_t line_size) {
+    return find_unhandled(errors, length, 1U, line, line_size);
 }
 
 bool pp_wine_reported_lock(const char *errors, size_t length, char *line, size_t line_size) {
     static const char *const markers[] = {"lock check: "};
-    return find_marked_line(errors, length, markers, sizeof markers / sizeof markers[0], line,
+    return find_marked_line(errors, length, markers, sizeof markers / sizeof markers[0], 0U, line,
                             line_size);
 }
 
@@ -298,6 +325,6 @@ bool pp_graphics_reported_error(const char *errors, size_t length, char *line, s
         "[CacheWriter] ",
         "failed assertion",
     };
-    return find_marked_line(errors, length, markers, sizeof markers / sizeof markers[0], line,
+    return find_marked_line(errors, length, markers, sizeof markers / sizeof markers[0], 0U, line,
                             line_size);
 }

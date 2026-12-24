@@ -1,0 +1,8 @@
+= compile: an x86-64 build
+~ compile: code: [0-9]+ bytes
+~ compile: first pass: [0-9]+ us
+~ compile: second pass: [0-9]+ us
+= compile: 4096 functions give 6f5cf5f9
+~ compile: first pass of each run so far:( [0-9]+)+ us
+~ compile: size of the cache: [0-9]+ bytes
+= result: pass

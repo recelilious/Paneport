@@ -8,7 +8,7 @@ Back to the [design index](README.md).
 
 This document describes stage M6.2 (see the [L6 brief](stages/L6-2d-game.md)): how Windows programs play sound on the iPhone. Wine's `winecoreaudio.drv` is ported to the iOS RemoteIO unit in the Wine fork, the app owns the audio session and the interruptions, and the host passes the fork whether audio is active. Audio capture, MIDI, media decoding, layouts beyond stereo and background audio are out of its scope.
 
-Nothing here has run on a device. What only a device can show is **not yet verified on device** (C-0012 section 1 item 9).
+On a device, only this is known: a first game played its sound on an iPhone on 2026-12-24 ([L6 record](../evidence/2026-12-24-l6-2d-game.md)). Everything else that only a device can show is **not yet verified on device** (C-0012 section 1 item 9).
 
 **Status.** Implemented in M6.2. The fork's part is on its branch `paneport/M6.2`. The `runtime` job runs the host's and the harness's tests and the cases of section 8, with the capture back end; the iOS driver is only built and linked there.
 
@@ -144,7 +144,7 @@ XAudio2 titles use Wine's built-in `xaudio2_*.dll`, which are built on the FAudi
 
 ## 9. Device check
 
-Not yet verified on device. In the device test build's console, with a JIT session:
+None of these steps has run yet. In the device test build's console, with a JIT session:
 
 1. Run `tone.exe` and `tone.exe --xaudio2`: each is audible and steady. With music from another app playing, both are heard.
 2. Run `tone.exe --seconds 30` and interrupt it, for example with a phone call or a timer: the tone pauses and resumes.

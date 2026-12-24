@@ -41,9 +41,23 @@
 //                      left out. The case passes only when every run passes, and its runs stop
 //                      at the first that fails
 //   "timeout_seconds"  how long each run of the program may take, from 1 to 3600
-//   "exit_code"        the exit code the program must return, from 0 to 255
+//   "exit_code"        the exit code the program must return: a number from 0 to 255, or, for a
+//                      program that ends with an NTSTATUS, a string of 0x and eight hexadecimal
+//                      digits in capitals, such as "0xC0000135", of a value of 0x100 or more. Multi
+//                      mode sees the low 8 bits only, so a case with such a string needs a session
+//   "unhandled_exception"
+//                      optional, for a program: true says that it ends by an exception that
+//                      nothing handles, which Wine must report: the run fails when the error output
+//                      holds no line in which Wine reports one, and one such line is no fault,
+//                      while a second is. Everything else fails such a run as it fails any other.
+//                      The text of the line is for "error_contains". It needs an "exit_code" in the
+//                      form of a string, and does not go with "device_like" as "dev_null"
 //   "expected"         the file name of its expected output in tests/runtime/expected, ending
 //                      in .txt
+//   "expected_later"   optional: the file name of another expected output, of the same form, for a
+//                      case whose later runs find what the first one left. The first run is
+//                      compared with "expected", every run after it with this one. It needs
+//                      "device_like", whose runs alone share a prefix, and so "runs" of 2 or more
 //   "session"          optional: makes the case a session case, which runs no program and checks
 //                      the session API of single mode instead: "start_stop", "second_start",
 //                      "jit_not_ready" or "dispatcher_check" (pp_case_kind_t). A session case has
@@ -102,6 +116,12 @@
 //                      file's size or modification time, or add or remove a file, which shows
 //                      that the run found the first run's entries (shader_cache.h names the
 //                      files that do not count)
+//   "graphics_checks"  optional, for a program that draws without an image to compare: true turns
+//                      Metal's API validation on for the runs and fails a run whose error output
+//                      holds an error of DXMT or of Metal, as "image" does beside its comparison.
+//                      The comparison of the output keeps the lines that start with "info: ". A
+//                      case with "image" has these checks, so the two do not go together, and it
+//                      does not go with "device_like" as "dev_null"
 //   "present_count"    optional, with "display": true makes the harness compare the presents
 //                      that the host counted while the program ran (pp_frames_read) with the
 //                      number of frames that the program says it drew, its line
@@ -185,7 +205,9 @@
 //                      of "resize", "image" and "audio". "window", with "display",
 //                      plays touches into small_window.exe and compares the picture in the layer
 //                      after each; with "drawable" every picture has that size, in the place of
-//                      the sizes of the script
+//                      the sizes of the script. "close", with "display", presses Alt+F4 for
+//                      closing.exe, which then ends by itself; it goes with none of "resize",
+//                      "image" and "audio"
 //   "device_like"      optional, for a program, with "program_folder": true, "pool_mib" and
 //                      "runs" of 2 or more, and without "environment": "captured" or "dev_null"
 //                      makes every run start the program as the app on a device does, so far as the
@@ -196,6 +218,12 @@
 //                      a fresh copy of the template. With "captured" the child's standard error
 //                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
 //                      the child's own lines go to a copy of the pipe that it made before
+//   "keep_prefix"      optional, for a program, with "runs" of 2 or more: true makes the runs after
+//                      the first start in the prefix that the run before left, as the launches of
+//                      a game do, where the other cases start each run from a fresh copy of the
+//                      template. The program's file is copied into it again before each run. It
+//                      runs in single and pool mode. "device_like" does the same by itself, so the
+//                      two do not go together
 //   "architecture"     optional, for a program: "x86" runs the program of the i686 build, from the
 //                      folder of --programs-x86, in a session of that architecture; "x86_64", as
 //                      without the member, that of the x86-64 build
@@ -281,10 +309,11 @@
 //                      mode ignores it
 //
 // A case with a display, a memory stub, program_folder, audio, input, steam_token, a second
-// process, taken_addresses, launch_refused, left_behind, stop_at or dock_host needs a session, so
-// multi mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the
-// other modes skip it. pool_image_regions does not make a case one of pool mode only. A case with
-// "modes" runs in the modes that it names, and that check comes before the others.
+// process, taken_addresses, launch_refused, left_behind, stop_at, dock_host, graphics_checks or
+// an exit_code above 255 needs a session, so multi mode skips it. A case with pool_mib, pool_check
+// or memory_tier runs in pool mode only; the other modes skip it. pool_image_regions does not make
+// a case one of pool mode only. A case with "modes" runs in the modes that it names, and that check
+// comes before the others.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -412,6 +441,8 @@ typedef enum pp_case_input_t {
     // "window": the touches of input_script.h into small_window.exe, whose window covers a part of
     // the monitor, with a check of the picture in the layer after each.
     PP_CASE_INPUT_WINDOW,
+    // "close": the Alt+F4 of input_script.h into closing.exe, which ends by itself after it.
+    PP_CASE_INPUT_CLOSE,
 } pp_case_input_t;
 
 // How a program case copies the app's way of starting a program (docs/design/runtime-ios.md
@@ -553,9 +584,14 @@ typedef struct pp_case_t {
     size_t variable_count;
     unsigned runs;
     unsigned timeout_seconds;
-    // The whole Windows exit code: from 0 to 255, or that of a program that never runs.
+    // The whole Windows exit code: from 0 to 255, an NTSTATUS above that, or that of a program
+    // that never runs.
     uint32_t exit_code;
+    // Whether the program ends by an exception that nothing handles, which Wine must report.
+    bool unhandled_exception;
     char *expected;
+    // The expected output of every run after the first, or NULL when all runs have "expected".
+    char *expected_later;
     // The pool's size in MiB, or 0 for the default; and the pool check.
     unsigned pool_mib;
     pp_pool_check_t pool_check;
@@ -577,6 +613,8 @@ typedef struct pp_case_t {
     unsigned drawable_height;
     // Whether a program with a display paints nothing for the harness and ends by itself.
     bool ends_itself;
+    // Whether the runs have the checks of the graphics layer without an image to compare.
+    bool graphics_checks;
     // Whether the runs share a temporary shader cache folder.
     bool shader_cache;
     // The memory stub that the harness plants before the session starts, in MiB; has_memory is
@@ -608,6 +646,8 @@ typedef struct pp_case_t {
     unsigned dead_names_max;
     // Whether the program starts the way the app starts it on a device.
     pp_case_device_t device_like;
+    // Whether the runs after the first reuse the prefix of the run before.
+    bool keep_prefix;
     // Which build of the program runs.
     pp_case_architecture_t architecture;
     // Which build the companions come from ("companions_architecture"), the program's without the
@@ -627,8 +667,13 @@ bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
 // memory stub, program_folder, audio, input, steam_token, a second process, taken addresses, a
-// refused launch, left_behind, stop_at or dock_host.
+// refused launch, left_behind, stop_at, dock_host, graphics_checks or an exit code above 255, or it
+// keeps its prefix, whose runs multi mode does not tell apart.
 bool pp_case_needs_session(const pp_case_t *test);
+
+// Whether a case's runs have Metal's API validation and fail for an error of the graphics layer:
+// it has an image or graphics_checks.
+bool pp_case_checks_graphics(const pp_case_t *test);
 
 // Whether a case's program never runs, so that it has no output and uses nothing: its addresses are
 // taken, or the session refuses it.

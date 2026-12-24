@@ -45,6 +45,23 @@ The Files app shows the folder because Info.plist has `UIFileSharingEnabled` and
 - **The name.** `<prefix name>-<yyyyMMdd>T<HHmmss>Z`, in UTC, such as `shared-20261217T083000Z`. When a file or folder of that name exists, the export takes the first of `-2`, `-3` and so on that does not. An export of several prefixes in one run has the same time in each name.
 - **A prefix that is in use.** The export reads a live prefix: it takes no lock and does not wait for a prefix install or upgrade, a running game or any other writer. A file that changes while it is copied gives a copy of what the export read, so the files of one export may come from slightly different moments, and the sizes in the result and in the progress are the bytes copied, not those of the listing: a file that grows or shrinks after the listing counts as what was read. A file or folder that disappears during the copy, as when an install replaces a prefix, fails the export with the file system's exception; the run's staging folder goes and the user sees the exception's type.
 
+### 3.1 When a save is in the files
+
+An export copies what the files hold at that moment, and iOS may end the app at any time. So it matters when a write of a game reaches its file. The table was read in the Wine fork at its commit `5ca0f29d`.
+
+| What the game uses | What happens | What an end of the app can take away |
+|---|---|---|
+| `WriteFile` | The bytes go to the host's file at once | Nothing |
+| `FlushFileBuffers` | `fsync` of the host's file | Nothing |
+| A mapped view of a file, and `FlushViewOfFile` | The view shares the pages of the host's file, and the flush is `msync` with `MS_ASYNC` | Nothing |
+| `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING` | One `rename` of the host, so the name holds the old save or the new one at any moment. It is refused while the old file is open | Nothing |
+| `ReplaceFileW` | Two steps. The old file goes to the backup's name, or to a temporary name where it is deleted. Then the new file takes the name of the save | Between the two steps no file has the name of the save. The new content is still there, under the name that the game wrote it to |
+| The registry: `RegSetValueExW`, and `RegFlushKey` | The wineserver keeps the registry in memory. It writes what changed every 30 seconds, through a temporary file and a `rename`, and at the end of the session. `RegFlushKey` does nothing | The values of up to 30 seconds, also those that the game flushed |
+
+The harness cases `saves_device` and `x86_saves_device` write in each of these ways and read all of it back, and a counter in a file and in the registry must rise from one session on a prefix to the next ([tests/win32/README.md](../../tests/win32/README.md), `saves.exe`). No case ends the app before the wineserver has written the registry.
+
+So a game that keeps its progress in the registry can lose half a minute of it, and an export does not have it at all, because the registry files lie outside the user folder. A flush that writes the file would be a change of the Wine fork, and the registry in an export a change of C-0004. Neither is decided.
+
 ## 4. The steps of an export
 
 `SaveExporter.ExportAsync` runs one export at a time, on a worker thread, and logs only counts and exception types. The lock that serializes the exports belongs to the exporter, and the iOS head makes one.

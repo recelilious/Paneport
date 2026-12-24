@@ -1,0 +1,2 @@
+= proc_exit_busy: 10 children ended themselves while a thread suspended them
+= result: pass

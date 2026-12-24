@@ -1,0 +1,1 @@
+{"program": "failures.exe", "architecture": "x86", "arguments": ["dotnet"], "modes": ["single", "pool"], "environment": {"WINEDLLOVERRIDES": "winemac.drv=d"}, "timeout_seconds": 120, "exit_code": "0xFFFFFFFF", "error_contains": ["Wine Mono is not installed"], "expected": "dotnet_entry.txt"}

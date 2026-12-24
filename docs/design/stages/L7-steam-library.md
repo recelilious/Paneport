@@ -11,10 +11,10 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L7 | Steam library and downloads | Large | Planned | | |
-| S7.0.1 | Desktop download check | Small | Planned | | |
+| S7.0.1 | Desktop download check | Small | Done | `fix/steam-own-licenses` | 2026-12-24 |
 | S7.0.2 | Save backup notice and export | Small | Done | `feat/s7-0-2-save-export` | 2026-12-17 |
-| S7.0.3 | Compatibility entries for the test titles | Small | Planned | | |
-| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236), `test/suspended-threads` | 2026-12-24 |
+| S7.0.3 | Compatibility entries for the test titles | Small | In progress | `feat/l7-titles` | 2026-12-24 |
+| S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236), `test/suspended-threads`, `fix/exit-locks` | 2026-12-24 |
 | M7.1 | Sign-in, library and downloads | Medium | Done | `feat/m7-1-library-and-downloads`, `feat/m7-1-pages` | 2026-12-17 |
 | S7.1.1 | Library sync | Small | Done | | |
 | S7.1.2 | Download queue, free-space check and resume state | Small | Done | | |
@@ -47,7 +47,7 @@ Back to the [development plan](../development-plan.md).
 | C-0012 gate | Phase 3, "Steam download" (C-0012 section 3) |
 | Size | M |
 | Branch | `feat/l7-steam-library` |
-| Decisions needed | D6 (the two test titles, with the conditions listed under the acceptance steps) and D10 (whether exporting saves to `Documents/` is enough). |
+| Decisions needed | D6 (the two test titles, with the conditions listed under the acceptance steps): title A is Dusk City (Steam app 2973120), chosen by recelilious on 2026-12-24, and title B is still open. D10 (whether exporting saves to `Documents/` is enough): enough (2026-12-17). |
 
 **Goal.** recelilious signs in to Steam on the iPhone with their own account, browses the library, downloads a DRM-free game they own and plays it, and starts a fixed-base or 32-bit game that loads correctly. That is the phase 3 gate (C-0012 section 3). The stage also leaves L8 a library with verified installs, Steam app manifests and a launch decision that already sends protected titles to the Dock path.
 
@@ -67,7 +67,7 @@ Before the run:
 
 - M7.1, M7.2 and M7.3 are Done. S7.0.2 and S7.0.3 are done, and S7.0.4 is done or Dropped. Step 1 runs S7.0.1.
 - D6 names two titles from recelilious's own library. Both must take the Direct path: no `steam_api.dll` or `steam_api64.dll` anywhere in the install folder or in any program's imports, no SteamStub, and `ceg` set to `no` in a reviewed entry (C-0007 section 5, C-0008 section 5). Both should use Direct3D 10 or 11, which DXMT covers (C-0004 section 2), because the Direct3D 9 path may still be open (plan section 8). Both should fit the memory limit.
-  - Title A is a DRM-free Steam game, ideally a small download.
+  - Title A is a DRM-free Steam game, ideally a small download. It is Dusk City (Steam app 2973120, D6, 2026-12-24), a 64-bit Unity game of about 0.3 GB. Its download is probably over within the two minutes of step 7, so steps 7 and 8, the background and the resume, are done with a second, bigger download of recelilious's choice, which is not named here. They come after step 12, because step 8 closes Paneport, and the export of step 12 holds the times of title A's download only when Paneport stays open from its end to the session (step 9). recelilious decides whether this counts.
   - Title B is a fixed-base x86-64 game or a 32-bit game. It may come from Steam or be a copy the user imports, which makes it a `local-` title (C-0008 section 1). A 32-bit Direct3D game also needs S7.0.4. The fixed-base examples in the research are large commercial titles (`process_and_memory_model.md` Q3), which often need the Dock path, so a suitable title B may be hard to find. If none exists, recelilious decides how to proceed, and only recelilious can waive a gate (C-0012 section 3).
 - D10 is recorded.
 - The build under test comes from the L7 branch, its bundled `compat/` snapshot holds the entries of S7.0.3, and it is installed through a supported route (C-0009 section 5). StikDebug and its pairing setup work as they did for L3 (C-0006).
@@ -83,7 +83,7 @@ Steps:
 6. Open title A's page and tap "Install", and note the time. Expected: the download starts, and its progress shows on the Downloads page. The page names the space the title needs and the free space only when there is too little.
 7. During the download, go to the Home Screen for at least two minutes. Expected: Downloads does not say "Downloads stop when you leave Paneport. iOS did not allow them in the background.", and a Live Activity shows the progress. Back in Paneport, the progress has moved on.
 8. During the download, swipe Paneport away in the app switcher, then open it again. Expected: the download continues by itself once Steam is connected, from about where it stopped, not from zero. One that iOS paused in the background waits for a tap on "Resume" (C-0007 section 4).
-9. Wait for the download to finish, note the time, and open title A's page. Do not close Paneport before step 10: the export of step 12 holds the start and the end of the download only when the session follows it in the same run of the app (library-and-downloads.md section 8), and otherwise the noted times count. Expected: it reads "Installed", "Launch path" reads "Direct", which takes no Steam API, no SteamStub and `ceg` `no`, and "Starts directly." stands above "Play". The page has no row for these markers and does not say whether the game ships a `steam_appid.txt`. Note the launch path, and the reasons if there are any, for the record (C-0007 section 5). The scan logs its cost without a path, as a line that starts "Classified a Steam title in" with the time, the number of files and the bytes read (steam-classification.md section 6). That line is in the app's own log, which is not in the export, but the export of a session holds the same three numbers for its own title. Take them from there for the largest Steam title of the run.
+9. Wait for the download to finish, note the time, and open title A's page. Do not close Paneport before step 10: the export of step 12 holds the start and the end of the download only when the session follows it in the same run of the app (library-and-downloads.md section 8), and otherwise the noted times count. Expected: it reads "Installed", "Launch path" reads "Direct", which takes no Steam API, no SteamStub and `ceg` `no`, and "Starts directly." stands above "Play". The page has no row for these markers and does not say whether the game ships a `steam_appid.txt`. Note the launch path, and the reasons if there are any, for the record (C-0007 section 5). The scan logs its cost without a path, as a line that starts "Classified a Steam title in" with the time, the number of files and the bytes read (steam-classification.md section 6). That line is in the app's own log, of which an export holds only the last lines, 300 of this run and 100 of each of the three runs before it (session-flow.md section 8), so it may be missing there. The export of a session holds the same three numbers for its own title. Take them from there for the largest Steam title of the run.
 10. Tap "Play" on title A's page, and "Set up JIT" when it asks for JIT. Expected: State on the JIT setup page reads "Ready (ready)" (C-0006 section 5), and the game starts full screen and reaches gameplay.
 11. Tap "Menu", then "Start the 10-minute measurement" (M6.5), and play until it ends. Expected: no crash and no memory kill. Take from the export of step 12 the median and 1% low frame rates, the peak footprint, the thermal state over time, the memory limit and whether Game Mode was active (C-0011 section 1). C-0012 sets no frame-rate threshold for this gate.
 12. Tap "Menu", then "Quit game", then "Close Paneport" on the relaunch prompt (D9). Open Paneport again and tap "Export the last session" on Library, because the next session replaces it. Expected: title A still reads "Installed".
@@ -150,8 +150,8 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
 - M8.3 ([L8 brief](L8-dock-alpha.md#m83-compatibility-checks-and-reports), session log of 2026-11-23): `tools/CheckCompat.cs` in the `checks` job checks the entries of S7.0.3 against the schema, and checks their file names, the launch and allow-list rules, the rating and the evidence records. A report names a record that the same change adds or that is merged already. The entry's `rating` is the computed one: `untested` while the reports name commit hashes, and after a release the lowest of what the target devices report on the highest release, each device's latest report replacing its earlier ones (`compat-db.md` sections 2.2 and 8.1).
 - M7.1 (session log of 2026-12-13): acceptance step 18, after a sign-out: installed titles stay in the list and can be removed; their updates wait for the next sign-in; titles that are not installed leave the list; unfinished downloads stay as paused on the Downloads page and can be cancelled, and after a sign-in they go on after a tap on Resume (`library-and-downloads.md` section 15).
 - M7.1 (session log of 2026-12-13): step 1 runs `dotnet run --project src/Paneport.Desktop -c Release -- --folder <path>`, with a folder outside any git working tree. Step 8: a download that was running when the app was swiped away goes on by itself once Steam is connected; one that iOS ended in the background waits for a tap on Resume. Step 6: the page shows the space needed and the free space only when there is not enough (sections 7, 12 and 13).
-- M7.1 (session log of 2026-12-13): nothing of the background task is verified on a device. The task's identifier is the installed app's bundle identifier and `.download`, and Info.plist permits it with `io.github.recelilious.paneport.*`. Step 7 settles whether iOS accepts that after a sideloading tool changed the bundle identifier: start a download, open the Downloads page and look for the sentence that downloads stop when the user leaves Paneport. It must not be there, and the Live Activity must appear after Home. If the sentence is there, the app's own log (Developer, "Previous run", in the device test app; no export holds it) says whether Info.plist did not permit the identifier, or iOS refused the registration or the request (section 13). The step also covers two returns to the app, one while the download still runs, where it must go on without a pause, and, with L7's game, that no Live Activity stays while the game runs.
-- M7.2 (session log of 2026-12-16): each scan logs one line with its time, the files it met and the bytes it read, with no path, for example "Classified a Steam title in 840 ms, 2113 files, 1572864 bytes read: no marker." The line therefore gives the scan time that M7.2's risks ask L7 to note on the device. It is in the app's own log, which no export holds; since `feat/record-gaps` the export of the title's session holds the numbers (step 9). A scan runs after an install or an update, at start for a title that is not classified yet, and before a launch unless this run already scanned the same content; the title page shows "Checking the game's files." while it waits or runs (`steam-classification.md` sections 6 and 11).
+- M7.1 (session log of 2026-12-13): nothing of the background task is verified on a device. The task's identifier is the installed app's bundle identifier and `.download`, and Info.plist permits it with `io.github.recelilious.paneport.*`. Step 7 settles whether iOS accepts that after a sideloading tool changed the bundle identifier: start a download, open the Downloads page and look for the sentence that downloads stop when the user leaves Paneport. It must not be there, and the Live Activity must appear after Home. If the sentence is there, the app's own log (Developer, "Previous run", in the device test app; an export holds its last lines too, session-flow.md section 8) says whether Info.plist did not permit the identifier, or iOS refused the registration or the request (section 13). The step also covers two returns to the app, one while the download still runs, where it must go on without a pause, and, with L7's game, that no Live Activity stays while the game runs.
+- M7.2 (session log of 2026-12-16): each scan logs one line with its time, the files it met and the bytes it read, with no path, for example "Classified a Steam title in 840 ms, 2113 files, 1572864 bytes read: no marker." The line therefore gives the scan time that M7.2's risks ask L7 to note on the device. It is in the app's own log, of which an export holds the last lines (session-flow.md section 8), and since `feat/record-gaps` the export of the title's session holds the numbers as well (step 9). A scan runs after an install or an update, at start for a title that is not classified yet, and before a launch unless this run already scanned the same content; the title page shows "Checking the game's files." while it waits or runs (`steam-classification.md` sections 6 and 11).
 
 **Session log.**
 
@@ -226,6 +226,77 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
   - **Threads that are ended at their start.** A scratch program ended 200 new threads in each run and allocated memory after each. With `5dc8715` all 12 runs of the x86-64 build came through, where the older module hung. One of 12 i686 runs stopped at the lock of the process heap in ntdll, which `TerminateThread` leaves behind when it meets it. So no case does this.
   - **Not checked.** The Linux build has no single-process mode, and only there does the server mark a thread in a system call, which then stops at the end of the call (M8.1). That way was read against the repair, not run.
   - **Left.** The four cases on a Mac, and all of it on the iPhone (not yet verified on device).
+- **2026-12-24 (UTC), branch `fix/exit-locks`, based on `fix/approved-fork-repairs`: programs that end while their threads are busy (S7.0.4).**
+  - **The fault.** `ExitProcess` ends the other threads wherever they are. One that ended in FEX kept its lock, and the last thread then waited for good when the DLLs' last steps freed memory or ran new code. It is older than the repairs of suspended threads.
+  - **The repair.** The FEX fork's `fa02839` takes three locks before the others end and gives them back after. [pseudo-processes.md](../pseudo-processes.md) section 10 describes it, and the pin moves in the last commit of the branch.
+  - **Checked** on the ARM64 Linux build under qemu with Wine `5ca0f29`. A scratch program counted the children that had not ended after 11 s:
+
+    | The child's threads | FEX `5dc8715`, x86-64 | i686 | FEX `fa02839`, x86-64 | i686 |
+    |---|---|---|---|---|
+    | Start threads | 4 of 100 | 29 of 80 | 0 of 240 | 0 of 180 |
+    | Also run new code and change memory | 33 of 40 | 23 of 24 | 0 of 240 | 0 of 180 |
+    | The same, pages of 16 KiB | not run | not run | 0 of 150 | 0 of 120 |
+    | The same, suspended right before the end | not run | not run | 0 of 60 | 0 of 60 |
+
+  - **The cases.** `exit_busy` and `x86_exit_busy` came through 11 and 8 runs with `fa02839`, 3 and 2 of them with pages of 16 KiB, and hung in 2 of 2 runs each with `5dc8715`. Both pass on Windows.
+  - **Not explained.** With a version of the repair without the third lock, one x86-64 child of 480 hung and waited for no lock that the trace knew. It did not come again.
+  - **After the review.** A thread could suspend the last one while that one took the locks or ended the others. The process then never ended, because nobody was left to resume it. In the FEX fork's `5fa84df` the last thread resumes itself once the others are gone. The cases `exit_suspended` and `x86_exit_suspended` came through 6 runs each with it, 2 of them with pages of 16 KiB, and hung in 2 of 2 runs each with `fa02839` and with `5dc8715`. The table's four rows with `5fa84df`: 0 of 690 ends hung for x86-64 and 0 of 540 for i686. Windows 11 hangs in these two cases itself, in 6 of 6 runs.
+  - **On a Mac**, runs [51550585242](https://github.com/recelilious/Paneport/actions/runs/51550585242) and [51557868349](https://github.com/recelilious/Paneport/actions/runs/51557868349), which ran the cases many times (hung of all runs):
+
+    | Case | FEX `5dc8715`, single | `fa02839`, single and pool | `5fa84df`, single and pool |
+    |---|---|---|---|
+    | `exit_busy` | 3 of 3 | 0 of 40 | 0 of 20 |
+    | `x86_exit_busy` | 3 of 3 | 0 of 40 | 0 of 20 |
+    | `self_exit_stragglers`, single mode only | 3 of 60 | 0 of 100 | 0 of 60 |
+    | `exit_suspended`, `x86_exit_suspended` | not run | not run | 0 of 80 |
+    | `remote_suspend`, `x86_remote_suspend` | not run | not run | 0 of 8 |
+
+    With FEX `86ce89b`, from before the repairs of suspended threads, `remote_suspend` failed in 2 of 2 runs and `x86_remote_suspend` in 1 of 2. So the notes between processes arrive on macOS too.
+  - **A lost wake-up in 32-bit programs.** On the Mac too, a few ends of the 32-bit child had taken 5 s. Each thread has one alert that ends its wait, and two waits use it: that of the 32-bit `ntdll` and that of FEX's own locks. FEX could take the alert that was meant for the program ([wow64.md](../wow64.md) section 4). On the Linux build that happened at about one in 2700 starts of a thread while others started and ran new code, also with `86ce89b`. An SRW lock and a condition variable have no limit, so there the thread would stand for good.
+  - **Two more repairs in the FEX fork**, which the review and the lost wake-up led to. The pin moves to `d7212ab` in the last commit of the branch.
+    - `282197f`: a thread that ends frees its state under `ThreadCreationMutex`, with a mark or a doorbell of its own for that time, so neither the end of the process nor a suspension stops it with a lock. The WoW64 module also reads the notes of other processes before it looks for a suspension.
+    - `d7212ab`: a thread of a 32-bit program that waited for FEX alerts itself before its next system call.
+  - **Their cases on the Linux build** (failed of all runs):
+
+    | Case | FEX `5fa84df` | `d7212ab` | `d7212ab`, pages of 16 KiB |
+    |---|---|---|---|
+    | `thread_ends` | 3 of 3 | 0 of 3 | 0 of 1 |
+    | `x86_thread_ends` | 4 of 4 | 0 of 3 | 0 of 1 |
+    | `x86_lock_wake`, all three kinds of lock | 2 of 2 | 0 of 7 | 0 of 2 |
+    | `x86_lock_wake`, one kind alone | 9 of 9, 3 for each kind | not run | not run |
+    | `exit_ending`, `x86_exit_ending` | 0 of 6 | 0 of 12 | 0 of 4 |
+
+    `exit_ending` does not show the fault that `282197f` repairs: the thread must end within a few steps, and 400 s of such ends in a row, for each architecture, did not meet it. With `5dc8715`, from before `fa02839`, the cases failed in 8 of 8 runs. The cases for busy, suspended and churning threads, faults, x87 and windows pass as before. All new cases pass on Windows 11 for both architectures.
+  - **On a Mac**, run [51574921985](https://github.com/recelilious/Paneport/actions/runs/51574921985) (failed of all runs):
+
+    | Case | FEX `5fa84df`, single | `d7212ab`, single and pool |
+    |---|---|---|
+    | `thread_ends` | 4 of 4 | 0 of 12 |
+    | `x86_thread_ends` | 4 of 4 | 0 of 12 |
+    | `x86_lock_wake` | 6 of 6 | 0 of 16 |
+    | `exit_ending`, `x86_exit_ending` | 0 of 12 | 0 of 40 |
+    | `exit_busy`, `exit_suspended`, `suspend_alloc`, `remote_suspend` and their `x86_` twins | not run | 0 of 80 |
+    | `self_exit_stragglers`, single mode only | not run | 0 of 20 |
+
+    No wait for a critical section ran into its 5 s with `d7212ab`.
+  - **Left.** All of it on the iPhone (not yet verified on device).
+- **2026-12-24 (UTC), branch `fix/steam-own-licenses`, based on `main` at `462b2e8b`: S7.0.1, the desktop check, run by recelilious on Windows.**
+  - **The defect it found.** On `main`, Library listed only a handful of the account's games. The log of a changed build gave the cause: nearly every license carried SteamKit2's flag `RegionRestrictionExpired`, which the adapter had taken for an ended license since its first version. The flag says that a restriction to a region has ended. It no longer rules a license out, and the log now says as numbers why licenses do not count and why owned apps are left out ([library-and-downloads.md](../library-and-downloads.md) section 3). recelilious then confirmed that the list is complete.
+  - **Results.**
+    1. After the sign-in the page showed the whole library.
+    2. An install of a title with two depots, 3,474 MB, was running when the window was closed after two minutes, at 1,730 MB. The journal held 1,607 chunks. There was no app manifest and nothing in `steamapps/common`.
+    3. After the next start the app asked for the sign-in. The download then went on by itself, from chunk 1,607 and not from zero, and ended after two minutes and twenty seconds. The finished files and the app manifest appeared together.
+    4. The title's page read "Installed". A small program outside the app read the two depot manifests and checked the files: all 70 files and 32 folders were there with the right sizes, the SHA-1 of each of the 3,378 chunks was right, and there was no other file. A search of the cache, the app manifest, the download's state and the log found no token and no account name field.
+    5. Remove left "Not installed", and Sign out of Steam left "Signed out". Only empty folders were left then: no game file, no manifest and no cached list.
+  - **Verdict.** The pass rule of S7.0.1 is met, and the stage is Done with the merge. Step 1 of the acceptance steps asks for the gate's commit; if the Steam code or the desktop head changes until then, recelilious says whether the check runs again.
+  - **Also repaired.** Each logon read the whole library twice, because the license list that comes with a logon counted as a change ([steam-service.md](../steam-service.md) section 4). This repair came after the run. With `--folder` the desktop head no longer shows the sample title among the account's own.
+  - **Not covered.** An update, a pause, the Steam Guard code path, a title with shared depots, and too little space. Which sign-in path was used is not recorded. Four apps gave no information that could be read; why is not known, and the page counts them. Nothing here is verified on the device.
+- **2026-12-24 (UTC), branch `feat/l7-titles`: S7.0.3, title A's entry.**
+  - **Decision** (recelilious, 2026-12-24): title A is Dusk City (Steam app 2973120). Title B is still open.
+  - **Done.** `compat/titles/steam-2973120.json` names the program `Dusk City.exe`, x86-64, with `ceg` `no`; the device's classification fills in the other `drm` members. The plan's row of D6, this brief and the record's template name the title. Corrected in the brief and the template: an export does hold the last lines of the app's own log, and step 13's log lines exist.
+  - **Review.** The app's own loader, classifier and launch decision read the entry over made-up install folders. The path is Direct with the entry's program at the top of the folder, and Dock with another letter case, name or folder, or with a `steam_api64.dll`. Steps 7 and 8 now come after step 12, so that step 8 does not cost the export of step 12 the times of title A's download.
+  - **recelilious's check** of what the entry rests on (S7.0.3, C-0008 section 5), on Windows on 2026-12-24, with the copy that our own desktop program had installed: `Dusk City.exe` lies at the top of the install folder with `UnityCrashHandler64.exe` beside it, and the game opens while the Steam client is closed completely. So the path, `x86_64` and `ceg` `no` stand. The game's own log of that start names Unity 2022.3.16f1 and Direct3D 11.
+  - **Left.** Title B and its entry. Test reports, once the evidence record exists. Not yet verified on device.
 
 ## M7.1 Sign-in, library and downloads
 

@@ -52,10 +52,7 @@ internal sealed class SteamKitConnection : ISteamConnection, IDisposable
         _callbacks.Subscribe<SteamClient.DisconnectedCallback>(callback => Listener?.OnDisconnected(callback.UserInitiated));
         _callbacks.Subscribe<SteamUser.LoggedOnCallback>(OnLoggedOn);
         _callbacks.Subscribe<SteamUser.LoggedOffCallback>(callback => Listener?.OnLoggedOff(Convert(callback.Result)));
-        _callbacks.Subscribe<SteamApps.LicenseListCallback>(callback =>
-            Listener?.OnLicenseList(
-                Convert(callback.Result),
-                new SteamLicenseList(_client.SteamID?.AccountID ?? 0, [.. callback.LicenseList.Select(SteamKitLicenses.Copy)])));
+        _callbacks.Subscribe<SteamApps.LicenseListCallback>(OnLicenseList);
         _thread = new Thread(RunCallbacks) { IsBackground = true, Name = "SteamKit2 callbacks" };
         _thread.Start();
     }
@@ -228,6 +225,16 @@ internal sealed class SteamKitConnection : ISteamConnection, IDisposable
         }
 
         Listener?.OnLoggedOn(Convert(callback.Result));
+    }
+
+    private void OnLicenseList(SteamApps.LicenseListCallback callback)
+    {
+        var own = _client.SteamID?.AccountID ?? 0;
+        _log.Write(
+            LogLevel.Information,
+            LogSource,
+            SteamKitLicenses.Summarize(callback.LicenseList.Select(license => (license.LicenseFlags, license.OwnerAccountID)), own));
+        Listener?.OnLicenseList(Convert(callback.Result), new SteamLicenseList(own, [.. callback.LicenseList.Select(SteamKitLicenses.Copy)]));
     }
 
     // By endpoint only: SteamKit2 gives the pick with the chosen protocol alone, and its list the

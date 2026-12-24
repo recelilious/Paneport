@@ -1,0 +1,8 @@
+= load: an i686 build
+= load: 600 frames of 1500 draws
+~ load: one draw, the median frame: [0-9]+\.[0-9]{2} us
+~ load: one frame before Present, the median: [0-9]+\.[0-9]{2} ms
+~ load: inside Present, the median: [0-9]+\.[0-9]{2} ms
+~ load: the longest frame: [0-9]+\.[0-9]{2} ms
+= load: the pixels of the last frame: pass
+= result: pass

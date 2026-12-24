@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "steamAppId": 2973120,
+    "slug": "dusk-city"
+  },
+  "name": "Dusk City",
+  "executable": {
+    "path": "Dusk City.exe"
+  },
+  "architecture": "x86_64",
+  "drm": {
+    "ceg": "no"
+  }
+}

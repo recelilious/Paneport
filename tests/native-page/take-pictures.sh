@@ -64,7 +64,7 @@ say "a simulated $name with iOS $version; the SDK is $sdk."
 device=$(bounded 120 xcrun simctl create "Paneport native page" "$type" "$runtime")
 bounded 600 xcrun simctl bootstatus "$device" -b
 bounded 60 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 \
-    --cellularBars 4 --wifiBars 3
+    --cellularBars 4 --wifiBars 3 || say "the status bar keeps the simulator's own values."
 bounded 300 xcrun simctl install "$device" "$app"
 
 failures=0
@@ -139,8 +139,18 @@ picture() {
 }
 
 # A simulator is slow right after its first boot, so the first launch gets more time and no picture.
+# One that did not answer is started again, once.
 signal=
-open_page shelf light zh 240 || { say "the first launch did not show its page:"; explain; }
+if ! open_page shelf light zh 240; then
+    say "the first launch did not show its page; the app's output, the last 40 lines:"
+    explain
+    if [ -z "$signal" ] || [ ! -f "$signal" ]; then
+        say "starting the simulator again."
+        bounded 120 xcrun simctl shutdown "$device" || true
+        bounded 600 xcrun simctl bootstatus "$device" -b
+        open_page shelf light zh 240 || explain
+    fi
+fi
 
 for page in shelf title menu; do
     for look in light dark; do

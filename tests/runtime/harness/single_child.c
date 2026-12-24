@@ -30,6 +30,7 @@
 #include "address_space.h"
 #include "audio_capture.h"
 #include "case_file.h"
+#include "code_shares.h"
 #include "dxmt_log.h"
 #include "event_log.h"
 #include "expected.h"
@@ -250,6 +251,8 @@ typedef struct child_t {
     bool code_ranges_unordered;
     bool window_seen;
     char window[PP_RESULT_TEXT_SIZE];
+    // The shares of the pool that the runtime's lines said the processes got (code_shares.h).
+    pp_code_shares_t shares;
     // The last image that a display case's program painted, by its number, and whether the
     // runtime said which driver shows it.
     uint32_t painted;
@@ -661,11 +664,15 @@ static void note_tier(child_t *child, const char *text) {
 }
 
 // Keeps what the checks of a run read in the runtime's own lines: the pool's counters and those of
-// the instruction cache, the ranges of generated code, the session's window, that the display
-// driver loaded, and that an audio output did not start.
+// the instruction cache, the ranges of generated code, the processes' shares of the pool, the
+// session's window, that the display driver loaded, and that an audio output did not start.
 static void note_runtime_line(child_t *child, const char *text) {
     const size_t prefix = sizeof PP_CHILD_POOL_PREFIX - 1U;
     const size_t window = sizeof PP_CHILD_WINDOW_PREFIX - 1U;
+    // Every line, since one of the shares' lines starts as the counters do.
+    (void)pthread_mutex_lock(&child->mutex);
+    pp_code_shares_note(&child->shares, text);
+    (void)pthread_mutex_unlock(&child->mutex);
     if (strncmp(text, PP_CHILD_POOL_PREFIX, prefix) == 0) {
         (void)pthread_mutex_lock(&child->mutex);
         if (strncmp(text + prefix, PP_CHILD_ICACHE_PREFIX, sizeof PP_CHILD_ICACHE_PREFIX - 1U) ==
@@ -998,6 +1005,20 @@ static void check_generated_code(run_t *run, uint64_t allocations, uint64_t icac
     }
 }
 
+// Judges the share of the pool that each process got against its role. The programs of a case
+// with a second process are the harness's own launches, of which the host sends no events.
+static void check_code_shares(run_t *run, const pp_code_shares_t *shares) {
+    unsigned launches = 0U;
+    if (run->test->has_second_process) {
+        launches = run->test->second_process.launches;
+    }
+    char reason[PP_RESULT_TEXT_SIZE];
+    if (!pp_code_shares_judge(shares, &run->child->events, run->process, launches, reason,
+                              sizeof reason)) {
+        fail(run, "%s", reason);
+    }
+}
+
 // In pool mode, after a program ran and the host stopped, so that every log line has arrived:
 // puts the pool's counters into the result and checks them. The translator's code came from the
 // pool, at least its dispatcher and one code buffer, no host page outside the pool became
@@ -1016,6 +1037,7 @@ static void check_pool(run_t *run) {
     (void)snprintf(counters, sizeof counters, "%s", run->child->pool);
     const bool icache_seen = run->child->icache_seen;
     (void)snprintf(icache, sizeof icache, "%s", run->child->icache);
+    const pp_code_shares_t shares = run->child->shares;
     (void)pthread_mutex_unlock(&run->child->mutex);
     if (!seen) {
         fail(run, "the runtime logged no counters of the JIT code pool");
@@ -1027,6 +1049,7 @@ static void check_pool(run_t *run) {
         return;
     }
     pp_run_result_set_icache(run->result, icache);
+    check_code_shares(run, &shares);
     uint64_t allocations = 0U;
     uint64_t frees = 0U;
     uint64_t refusals = 0U;

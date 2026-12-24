@@ -415,8 +415,12 @@ static void taken_base_starts_again(void) {
 static void other_faults_stay(void) {
     folders_t folders;
     make_folders(&folders);
-    static const char *const faults[] = {"base_taken_and_a_call", "base_taken_and_a_crash",
-                                         "base_taken_and_a_lock", "base_taken_and_killed"};
+    static const char *const faults[] = {
+        "base_taken_and_a_call",
+        "base_taken_and_a_crash",
+        "base_taken_and_a_lock",
+        "base_taken_and_killed",
+    };
     for (size_t index = 0U; index < sizeof faults / sizeof faults[0]; index++) {
         char arguments[96];
         (void)snprintf(arguments, sizeof arguments, "\"3221225496\", \"%s\"", faults[index]);

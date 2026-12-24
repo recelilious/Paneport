@@ -37,8 +37,9 @@
 #include "video_clip.h"
 
 // How long a way may take. A few seconds are enough, but the first call of each library also waits
-// for its code to be translated.
-#define WAY_LIMIT_MS 15000U
+// for its code to be translated, the list of devices that DirectShow makes starts the system's MIDI
+// service, and in CI another case may run beside this one.
+#define WAY_LIMIT_MS 30000U
 
 // The clip of --make-clip.
 #define CLIP_WIDTH 160U

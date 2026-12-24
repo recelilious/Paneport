@@ -1,1 +1,1 @@
-{"program": "video_open.exe", "timeout_seconds": 120, "exit_code": 0, "expected": "video_open.txt"}
+{"program": "video_open.exe", "timeout_seconds": 180, "exit_code": 0, "expected": "video_open.txt"}

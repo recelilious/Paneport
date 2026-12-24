@@ -1549,6 +1549,9 @@ fi
 # text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
 # the fonts of the bundle (docs/design/fonts.md).
 #
+# So do video_open and x86_video_open (L6), which ask what the phone answers to a video. The 26
+# modules that their three ways load do not fit pool mode's image region with their debug sections.
+#
 # Every case that counts children runs from it (S8.1.4). The images of all its processes share the
 # one image region of pool mode, and with their debug sections those of a single x86-64 console
 # program take 30 MB of its 128 MiB, where the app's modules take 12 MB.
@@ -1569,7 +1572,7 @@ runs_from_app() {
             d3d11_calls | d3d11_calls_d3d12_first | \
             modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
             sections_large_device | game_imports_device | \
-            text_directwrite | \
+            text_directwrite | video_open | x86_video_open | \
             x86_crypto | x86_adapters | x86_tls | x86_tls_host_roots | \
             x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \
             x86_d3d11_triangle | x86_d3d11_triangle_resize | \

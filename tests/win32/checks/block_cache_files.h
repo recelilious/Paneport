@@ -39,8 +39,8 @@ uint64_t pp_block_cache_size(const char *file);
 bool pp_block_cache_settle(const struct pp_block_cache *cache);
 
 // Reads the notes that the run before left in a file beside the program, or fills them with
-// zeros when there is no such file, as in the first run. Returns false when there is a file of
-// another size.
+// zeros when there is no such file or an empty one, as in the first run. Returns false when there
+// is a file of another size.
 bool pp_kept_notes_read(void *notes, size_t size);
 
 // Writes the notes for the next run, and returns whether that worked.

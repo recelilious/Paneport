@@ -10,16 +10,22 @@
 //
 // Without an argument that is all, and it needs no cache.
 //
-//   block_cache.exe <folder>
+//   block_cache.exe <folder> [<folder of compiled blocks>]
 //
 // says that the program runs again and again in one prefix with FEX_DISKCACHE=1 and
 // FEX_DISKCACHEPATH=<folder>. Then it checks from the size of the index whether FEX kept the
 // cache or began a new one, and at its end it damages the files for the next run, each run in
 // another way (k_steps).
+//
+// The index does not show whether FEX used what it found: a block that it refuses and compiles
+// again adds nothing to it. For that there is the second folder, which FEX_DUMPIR names too. FEX
+// then writes a file into it for each block that it compiles, and none for one from the cache. The
+// folder exists only while the 256 functions run, and the program counts the files.
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -37,6 +43,10 @@
 // The distance between two damaged bytes: a prime number, so that they meet every member of the
 // structures in the files.
 #define PP_CACHE_DAMAGE_DISTANCE 61U
+
+// With a kept cache FEX compiles fewer blocks than this while the 256 functions run: those of the
+// calls around them that it does not store.
+#define PP_CACHE_COMPILED_MAX 64U
 
 #define PP_CHANGED_FILE "block-cache-changed.exe"
 #define PP_GENERATED_SIZE 4096U
@@ -89,6 +99,8 @@ struct cache_run {
     struct pp_block_cache files;
     struct cache_notes notes;
     uint64_t index_at_start;
+    const char *compiled_folder; // NULL when nothing is counted
+    unsigned compiled;           // blocks that FEX compiled while the functions ran
 };
 
 typedef uint32_t (*cache_function)(void);
@@ -330,11 +342,56 @@ static void settle(struct pp_test_run *run, const struct cache_run *cache) {
     }
 }
 
-static void run_code(struct pp_test_run *run, const struct cache_run *cache) {
+// Takes the folder away from FEX under a new name, which stays, and counts the files in it.
+static bool count_compiled(struct cache_run *cache) {
+    char path[PP_BLOCK_CACHE_PATH_MAX];
+    int length =
+        snprintf(path, sizeof path, "%s-%u", cache->compiled_folder, (unsigned)cache->notes.runs);
+    if (length < 0 || (size_t)length >= sizeof path ||
+        MoveFileA(cache->compiled_folder, path) == FALSE) {
+        return false;
+    }
+    char search[PP_BLOCK_CACHE_PATH_MAX];
+    length = snprintf(search, sizeof search, "%s\\*", path);
+    if (length < 0 || (size_t)length >= sizeof search) {
+        return false;
+    }
+    WIN32_FIND_DATAA entry;
+    HANDLE find = FindFirstFileA(search, &entry);
+    if (find == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    do {
+        // The folder itself and the one above it are in the list too.
+        if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0U) {
+            cache->compiled++;
+        }
+    } while (FindNextFileA(find, &entry) != FALSE);
+    return FindClose(find) != FALSE;
+}
+
+static uint32_t call_functions(void) {
     uint32_t sum = 1U;
     for (size_t index = 0; index < PP_CACHE_FUNCTIONS; index++) {
         sum = rotate(sum, 4U) ^ k_functions[index](sum);
     }
+    return sum;
+}
+
+static uint32_t call_and_count(struct pp_test_run *run, struct cache_run *cache) {
+    if (cache == NULL || cache->compiled_folder == NULL) {
+        return call_functions();
+    }
+    (void)pp_test_check(run, CreateDirectoryA(cache->compiled_folder, NULL) != FALSE,
+                        "block_cache: a new folder for the blocks that FEX compiles");
+    const uint32_t sum = call_functions();
+    (void)pp_test_check(run, count_compiled(cache),
+                        "block_cache: the blocks that FEX compiled are counted");
+    return sum;
+}
+
+static void run_code(struct pp_test_run *run, struct cache_run *cache) {
+    const uint32_t sum = call_and_count(run, cache);
     pp_test_line(run, "block_cache: %u functions give %08x", (unsigned)PP_CACHE_FUNCTIONS,
                  (unsigned)sum);
 
@@ -453,6 +510,18 @@ static bool index_is_right(const struct cache_run *cache, enum cache_found found
     return end - cache->index_at_start < full / 4U;
 }
 
+// Whether FEX took the functions from a kept cache, and compiled them all when there was none or
+// when their blocks were damaged.
+static bool compiled_is_right(const struct cache_run *cache, enum cache_found found) {
+    if (cache->compiled_folder == NULL) {
+        return true;
+    }
+    if (found == PP_FOUND_KEPT) {
+        return cache->compiled < PP_CACHE_COMPILED_MAX;
+    }
+    return cache->compiled >= PP_CACHE_FUNCTIONS;
+}
+
 static void end_run(struct pp_test_run *run, struct cache_run *cache) {
     settle(run, cache);
     const size_t step = cache->notes.runs - 1U;
@@ -464,11 +533,17 @@ static void end_run(struct pp_test_run *run, struct cache_run *cache) {
     if (step == 0U) {
         cache->notes.index_size = end;
     }
-    pp_test_line(run, "block_cache: run %u, %s: the index had %llu bytes and has %llu",
+    char compiled[32] = "";
+    if (cache->compiled_folder != NULL) {
+        (void)snprintf(compiled, sizeof compiled, "; %u blocks compiled", cache->compiled);
+    }
+    pp_test_line(run, "block_cache: run %u, %s: the index had %llu bytes and has %llu%s",
                  (unsigned)cache->notes.runs, k_steps[step].name,
-                 (unsigned long long)cache->index_at_start, (unsigned long long)end);
+                 (unsigned long long)cache->index_at_start, (unsigned long long)end, compiled);
     (void)pp_test_check(run, index_is_right(cache, k_steps[step].found, end),
                         "block_cache: FEX keeps a sound cache and begins a new one otherwise");
+    (void)pp_test_check(run, compiled_is_right(cache, k_steps[step].found),
+                        "block_cache: FEX uses the blocks of a kept cache and compiles all others");
     (void)pp_test_check(run, leave_files(&cache->files, k_steps[step].leave),
                         "block_cache: the files for the next run");
     (void)pp_test_check(run, pp_kept_notes_write(&cache->notes, sizeof cache->notes),
@@ -478,10 +553,13 @@ static void end_run(struct pp_test_run *run, struct cache_run *cache) {
 int main(int argc, char **argv) {
     struct pp_test_run run = {"block_cache", 0U, false};
     pp_test_line(&run, "block_cache: an %s build", PP_TEST_ARCHITECTURE);
-    if (!pp_test_check(&run, argc <= 2, "block_cache: the only argument is the cache's folder")) {
+    if (!pp_test_check(&run, argc <= 3,
+                       "block_cache: the arguments are the cache's folder and one for the blocks "
+                       "that FEX compiles")) {
         return pp_test_finish(&run, 0);
     }
     static struct cache_run cache;
+    cache.compiled_folder = argc == 3 ? argv[2] : NULL;
     if (argc == 1) {
         run_code(&run, NULL);
     } else if (begin_run(&run, argv[1], &cache)) {

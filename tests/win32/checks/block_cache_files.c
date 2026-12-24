@@ -118,17 +118,17 @@ bool pp_kept_notes_read(void *notes, size_t size) {
     if (!pp_beside_program(PP_NOTES_FILE, path)) {
         return false;
     }
-    if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) {
-        return GetLastError() == ERROR_FILE_NOT_FOUND;
-    }
-    HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0U, NULL);
+    // Makes an empty file when there is none. The last error would tell the two apart, but a file
+    // that FEX fails to open while it compiles changes that of a 64-bit program.
+    HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_ALWAYS, 0U, NULL);
     if (file == INVALID_HANDLE_VALUE) {
         return false;
     }
+    const DWORD found = GetFileSize(file, NULL);
     DWORD read = 0;
-    bool complete = pp_block_cache_size(path) == size;
-    if (ReadFile(file, notes, (DWORD)size, &read, NULL) == FALSE || read != size) {
-        complete = false;
+    bool complete = found == 0U;
+    if (found == size && ReadFile(file, notes, (DWORD)size, &read, NULL) != FALSE) {
+        complete = read == size;
     }
     (void)CloseHandle(file);
     return complete;

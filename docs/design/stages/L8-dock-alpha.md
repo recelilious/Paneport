@@ -42,7 +42,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.6 | Automatic frame-rate control | Small | In progress | `feat/m8-4-heat-curve` | 2026-12-25 |
 | M8.5 | Native interface | Medium | In progress | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.1 | Texts in two languages | Small | Done | `feat/m8-5-texts` | 2026-12-24 |
-| S8.5.2 | Frame and shelf | Small | Planned | | |
+| S8.5.2 | Frame and shelf | Small | In progress | `feat/m8-5-shelf` | 2026-12-24 |
 | S8.5.3 | A program's page, and adding one | Small | Planned | | |
 | S8.5.4 | Downloads, settings and the developer mode | Small | Planned | | |
 | S8.5.5 | Starting and ending a program | Small | Planned | | |
@@ -798,8 +798,8 @@ Back to the [development plan](../development-plan.md).
 | Depends on | M6.5, M7.2; S8.5.7 also needs the frame rate control of M8.4 |
 | Size | XL |
 | Branch | One for each Small stage, `feat/m8-5-<summary>` |
-| Decisions needed | None for S8.5.1. S8.5.2, S8.5.6 and S8.5.9 each wait for a contract change that recelilious approves (plan section 8). |
-| Design documents | [app-shell.md](../app-shell.md) section 5.1 for the texts. The design of the pages, which recelilious approved on 2026-12-23, comes into `docs/design/` with S8.5.2. |
+| Decisions needed | The contract change for the native pages, which S8.5.2 to S8.5.5 rest on, was accepted by recelilious on 2026-12-24. S8.5.6 and S8.5.9 each wait for one of their own (plan section 8). |
+| Design documents | [native-pages.md](../native-pages.md) for the pages, and [app-shell.md](../app-shell.md) section 5.1 for the texts. |
 
 **Goal.** Give the player an interface made of Apple's own controls, in English and Simplified Chinese: a quiet shelf of games and programs, one page for each of them that is the same for all, downloads, settings and a file manager. Nothing that exists today is lost. The tools for testing move into a developer mode, which stays hidden until the player opens it.
 
@@ -810,7 +810,7 @@ Back to the [development plan](../development-plan.md).
 
 **Read first.**
 
-- C-0001 section 4, C-0004 sections 1 to 4, C-0010 section 1 and C-0011 section 1, with the changes for native pages once they are accepted.
+- C-0001 section 4, C-0004 sections 1 to 4, C-0010 section 1 and C-0011 sections 1 and 4.
 - C-0008 sections 1 and 2 (where a title's settings come from and which layer wins).
 - [app-shell.md](../app-shell.md) (the view models, the navigation and the texts), [ios-app-head.md](../ios-app-head.md) (the app on the iPhone) and [game-view-and-overlay.md](../game-view-and-overlay.md) (the picture and what lies over it).
 

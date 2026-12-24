@@ -34,6 +34,8 @@ public sealed class SessionMonitorTests : IDisposable
     private readonly FakeTimeProvider _time = new();
     private readonly FakeFrameSource _frames = new();
     private readonly FakeSettingsStore _settings = new();
+    private readonly FakeFileSystem _ownRateFiles = new();
+    private readonly FileOwnRateStore _ownRates;
     private readonly GameSessionController _controller;
     private readonly SessionMonitor _monitor;
     private readonly SessionRecordStore _records;
@@ -60,6 +62,7 @@ public sealed class SessionMonitorTests : IDisposable
         _recordFolder = Path.Combine(_workspace.Root, "sessions");
         _records = new SessionRecordStore(_recordFolder, _workspace.Log);
         _router = new GameInputRouter(new RecordingInputSink(), _time, new ManualScheduler(_time).Schedule);
+        _ownRates = new FileOwnRateStore(_workspace.Root, _ownRateFiles, _workspace.Log);
         _monitor = new SessionMonitor(
             _controller,
             _frames,
@@ -73,14 +76,47 @@ public sealed class SessionMonitorTests : IDisposable
             _time,
             _workspace.Log,
             Timeout.InfiniteTimeSpan,
-            _router);
+            _router,
+            ownRates: _ownRates);
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    // A controller and a monitor that know the games' own rates, as a head composes them.
+    private GameSessionController ControllerWithOwnRates() => new(
+        _workspace.Compat,
+        _workspace.Importer,
+        _host,
+        new JitFlow(_host, new FakeUrlOpener(), VerifiedIosBuilds.Empty, "test.paneport", 1, TimeProvider.System, _workspace.Log),
+        new FakePrefixInstaller(),
+        _session,
+        _session,
+        _settings,
+        Path.Combine(_workspace.Root, "shader-caches"),
+        _dispatcher,
+        TimeProvider.System,
+        _workspace.Log,
+        ownRates: _ownRates);
+
+    private SessionMonitor MonitorOf(GameSessionController controller) => new(
+        controller,
+        _frames,
+        new MemoryWatch(_host, _workspace.Log),
+        _host,
+        new FakeDeviceInfo(),
+        new BuildStamp(Commit, "0.1.0", "Release", "Mono", "AOT", "off", "framework"),
+        [],
+        _records,
+        _dispatcher,
+        _time,
+        _workspace.Log,
+        Timeout.InfiniteTimeSpan,
+        ownRates: _ownRates);
+
     public void Dispose()
     {
         _monitor.Dispose();
+        _ownRates.Dispose();
         _workspace.Dispose();
     }
 
@@ -452,6 +488,7 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Contains("| Upscaling with MetalFX | spatial |", table, StringComparison.Ordinal);
         Assert.Contains("| Frame rate limit | 60 fps |", table, StringComparison.Ordinal);
         Assert.Contains("| Heat preset | balanced |", table, StringComparison.Ordinal);
+        Assert.Contains("| Game's own rate | none recognised |", table, StringComparison.Ordinal);
         Assert.Contains("| Touch mode | trackpad |", table, StringComparison.Ordinal);
 
         // A title from outside Steam has neither.
@@ -500,6 +537,7 @@ public sealed class SessionMonitorTests : IDisposable
         var table = SessionReport.Read(["""{"type":"session","format":1,"startedUtc":"2026-12-20T10:00:00Z"}"""]).MetricsTable();
 
         Assert.Contains("| Heat preset | not recorded |", table, StringComparison.Ordinal);
+        Assert.Contains("| Game's own rate | not recorded |", table, StringComparison.Ordinal);
         foreach (var name in new[] { "Resolution", "Upscaling with MetalFX", "Frame rate limit", "Touch mode" })
         {
             Assert.Contains($"| {name} | unknown |", table, StringComparison.Ordinal);
@@ -960,7 +998,8 @@ public sealed class SessionMonitorTests : IDisposable
         _session.RefreshRate = 120;
         _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Custom, CustomHeatPoints = new HeatPoints(60, 24) };
 
-        await RunAsync();
+        // With a limit of its own the title learns nothing, so the preset's caps are the session's.
+        await RunAsync(new GraphicsSettings { FrameRateCap = 30 });
 
         Assert.Equal([new HeatCaps(60, 30, 24, 24)], _frames.HeatCaps);
     }
@@ -976,7 +1015,7 @@ public sealed class SessionMonitorTests : IDisposable
         _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Saving };
         var saving = new HeatCaps(60, 40, 30, 24);
         var balanced = new HeatCaps(80, 60, 40, 30);
-        await RunAsync();
+        await RunAsync(new GraphicsSettings { FrameRateCap = 30 });
         Assert.Equal([saving], _frames.HeatCaps);
 
         _monitor.StartMeasurement();
@@ -1005,9 +1044,9 @@ public sealed class SessionMonitorTests : IDisposable
     [Fact]
     public async Task TheScreenIsAskedFor80HertzWhileTheCapIs80()
     {
-        _frames.Limit = new FrameLimit(80, 80);
         await RunAsync();
         Assert.False(_monitor.Asks80Hertz);
+        _frames.Limit = new FrameLimit(80, 80);
         Tick();
         Tick();
         Assert.True(_monitor.Asks80Hertz);
@@ -1029,6 +1068,57 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.False(_monitor.Asks80Hertz);
     }
 
+    // A game that holds 30 by itself: found, kept for the next start, raised to in the caps and told in
+    // the record.
+    [Fact]
+    public async Task TheGamesOwnRateIsFoundKeptAndToldInTheRecord()
+    {
+        _session.RefreshRate = 120;
+        var id = await RunAsync();
+        Present(30, 33);
+
+        Assert.Equal(30, await _ownRates.LoadAsync(id, Token));
+        Assert.Equal(new HeatCaps(80, 60, 40, 30), _frames.HeatCaps[^1]);
+        End(0);
+
+        var table = (await ReadReportAsync()).MetricsTable();
+        Assert.Contains("| Game's own rate | 30 fps, found at 0:00:31 |", table, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARememberedRateHoldsTheCapsFromTheStart()
+    {
+        _session.RefreshRate = 120;
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        await _ownRates.SaveAsync(id, 60, Token);
+        var controller = ControllerWithOwnRates();
+        using var monitor = MonitorOf(controller);
+
+        await controller.LaunchAsync(id, Token);
+
+        Assert.Equal([new HeatCaps(80, 60, 60, 60)], _frames.HeatCaps);
+        monitor.Dispose();
+        Assert.Contains("| Game's own rate | 60 fps, remembered |", (await ReadReportAsync()).MetricsTable(), StringComparison.Ordinal);
+    }
+
+    // The trial: the game has presented for 30 s, the phone is serious, and the caps are lifted.
+    [Fact]
+    public async Task TheCapsAreLiftedForATrialBeforeACapBelow60()
+    {
+        _session.RefreshRate = 120;
+        _host.Thermal = ThermalState.Serious;
+        await RunAsync();
+        Assert.Equal([new HeatCaps(80, 60, 60, 30)], _frames.HeatCaps);
+
+        Present(90, 32);
+        Assert.Equal(new HeatCaps(0, 0, 0, 30), _frames.HeatCaps[^1]);
+
+        Present(90, 33);
+        Assert.Equal(new HeatCaps(80, 60, 40, 30), _frames.HeatCaps[^1]);
+    }
+
+    // An older host has no such call. The session runs, and the log says so once.
     [Fact]
     public async Task AHostWithoutHeatCapsIsAskedOnceInASession()
     {
@@ -1062,6 +1152,16 @@ public sealed class SessionMonitorTests : IDisposable
 
         Assert.True(_monitor.Limit.IsHeatCap);
         Assert.Equal(hot, _monitor.Limit.IsHot);
+    }
+
+    // Frames at a rate for so many seconds, half a second per tick.
+    private void Present(double rate, int seconds)
+    {
+        for (var tick = 0; tick < seconds * 2; tick++)
+        {
+            _frames.PresentMany((int)(rate / 2), 1000 / rate);
+            Tick();
+        }
     }
 
     private async Task<string> ReadExportAsync()

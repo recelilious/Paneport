@@ -57,6 +57,12 @@ public readonly record struct FrameLimit(int FramesPerSecond, int ThermalFramesP
     /// <see cref="SessionMonitor"/> adds it, from the thermal state and the caps that it set.
     /// </summary>
     public bool IsHot { get; init; }
+
+    /// <summary>
+    /// Gets whether the rate that the game holds by itself keeps the heat cap above the preset's.
+    /// <see cref="SessionMonitor"/> adds it.
+    /// </summary>
+    public bool IsOwnRate { get; init; }
 }
 
 /// <summary>What a read of present times gave.</summary>

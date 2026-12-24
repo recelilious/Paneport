@@ -4,6 +4,7 @@
 using System.Text;
 using Paneport.Core.Heat;
 using Paneport.Core.Library;
+using Paneport.Core.Tests.Library;
 using Paneport.Tests.Fakes;
 using Xunit;
 
@@ -80,6 +81,22 @@ public sealed class FileOwnRateStoreTests
 
         Assert.Equal(30, await store.LoadAsync(s_orchard, Token));
         Assert.Single(_log.Lines);
+    }
+
+    // A title that is removed takes its rate with it.
+    [Fact]
+    public async Task RemovingAnImportedTitleForgetsItsRate()
+    {
+        using var workspace = new ImportWorkspace();
+        using var store = Open();
+        var importer = new GameImporter(
+            workspace.Root, workspace.Storage, workspace.Compat, _ => workspace.FreeBytes, workspace.Log, ownRates: store);
+        var id = await workspace.ImportAsync("Orchard", "clean");
+        await store.SaveAsync(id, 60, Token);
+
+        await importer.RemoveAsync(id, Token);
+
+        Assert.Equal(0, await store.LoadAsync(id, Token));
     }
 
     private FileOwnRateStore Open() => new(s_folder, _files, _log);

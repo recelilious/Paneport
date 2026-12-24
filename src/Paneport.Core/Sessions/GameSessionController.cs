@@ -5,6 +5,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Paneport.Core.Compat;
 using Paneport.Core.Dock;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
@@ -102,6 +103,7 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly IGameSession _session;
     private readonly IGameScreen _screen;
     private readonly ISettingsStore _settings;
+    private readonly IOwnRateStore? _ownRates;
     private readonly string _shaderCacheRoot;
     private readonly IUiDispatcher _dispatcher;
     private readonly TimeProvider _time;
@@ -178,6 +180,7 @@ public sealed partial class GameSessionController : ObservableObject
     /// <param name="closer">
     /// Asks a game to close before Quit ends it on the Direct path; null where nothing can ask.
     /// </param>
+    /// <param name="ownRates">Where the games' own rates are kept; null where none are.</param>
     public GameSessionController(
         CompatDatabase compat,
         GameImporter importer,
@@ -196,7 +199,8 @@ public sealed partial class GameSessionController : ObservableObject
         DockServices? dock = null,
         LaunchSession? launchSession = null,
         IFrameSource? frames = null,
-        IGameCloseRequest? closer = null)
+        IGameCloseRequest? closer = null,
+        IOwnRateStore? ownRates = null)
     {
         ArgumentNullException.ThrowIfNull(compat);
         ArgumentNullException.ThrowIfNull(importer);
@@ -229,6 +233,7 @@ public sealed partial class GameSessionController : ObservableObject
         _launchSession = launchSession ?? new LaunchSession();
         _frames = frames;
         _closer = closer;
+        _ownRates = ownRates;
         SessionUsed = _launchSession.IsUsed;
         _launchSession.Changed += (_, _) =>
         {
@@ -702,6 +707,9 @@ public sealed partial class GameSessionController : ObservableObject
             TouchMode = settings.TouchMouseMode,
             HeatPreset = settings.HeatPreset,
             CustomHeatPoints = settings.CustomHeatPoints,
+            OwnRate = _ownRates is null || config.Graphics.FrameRateCap is not null
+                ? 0
+                : await _ownRates.LoadAsync(config.Id, cancellationToken),
         };
         return (config, prefixFolder);
     }

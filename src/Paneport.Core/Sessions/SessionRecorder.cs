@@ -296,6 +296,17 @@ public sealed class SessionRecorder : IDisposable
         writer.WriteString("state", "none");
     });
 
+    /// <summary>Notes the frame rate that the game holds by itself.</summary>
+    /// <param name="seconds">The seconds since the session started.</param>
+    /// <param name="rate">The rate, in frames per second.</param>
+    /// <param name="remembered">Whether an earlier session found it, or this one did now.</param>
+    public void OwnRate(double seconds, int rate, bool remembered) => Line("ownRate", writer =>
+    {
+        WriteSeconds(writer, seconds);
+        writer.WriteNumber("fps", rate);
+        writer.WriteBoolean("remembered", remembered);
+    });
+
     /// <summary>Adds why the game ended; it comes before <see cref="End"/>.</summary>
     /// <param name="seconds">The seconds since the session started.</param>
     /// <param name="cause">The cause.</param>

@@ -125,6 +125,12 @@ public sealed record GameSessionConfig(
     /// <summary>Gets the two points of the preset Custom.</summary>
     public HeatPoints CustomHeatPoints { get; init; } = HeatPoints.Default;
 
+    /// <summary>
+    /// Gets the frame rate that an earlier session recognised the game to hold by itself, or 0 for none;
+    /// 0 for a title with a limit of its own.
+    /// </summary>
+    public int OwnRate { get; init; }
+
     /// <summary>Gets what the scan of a Steam title's install folder cost, for the session record, or null.</summary>
     public SteamScanCost? ScanCost { get; init; }
 

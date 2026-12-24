@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Display;
+using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
@@ -32,6 +33,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     private readonly GameKeyboard? _keyboard;
     private int _heatLimit;
     private int _heatNoticeLeft;
+    private bool _wasCritical;
+    private int _criticalNoticeLeft;
     private bool _pictureMissing;
     private int _pictureNoticeLeft;
 
@@ -276,8 +279,23 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
             // A limit that is relaxed needs no notice; one that begins or tightens does, when the phone is
             // hot. A preset's cap for a cool phone is not news.
             var lower = limit != 0 && (_heatLimit == 0 || limit < _heatLimit);
-            _heatNoticeLeft = lower && _monitor.Limit.IsHot ? HeatNoticeReadings : 0;
+            // A cap that only meets the game's own rate slows nothing.
+            _heatNoticeLeft = lower && _monitor.Limit.IsHot && !_monitor.Limit.IsOwnRate ? HeatNoticeReadings : 0;
             _heatLimit = limit;
+        }
+
+        // Once each time the phone becomes very hot, whether or not a cap applies. It goes before the notice
+        // of a limit, and the two never show together.
+        var critical = _monitor.IsRunning && _monitor.Memory is { Thermal: ThermalState.Critical };
+        if (critical != _wasCritical)
+        {
+            _wasCritical = critical;
+            _criticalNoticeLeft = critical ? HeatNoticeReadings : 0;
+        }
+
+        if (critical)
+        {
+            _heatNoticeLeft = 0;
         }
 
         if (_monitor.IsPictureMissing != _pictureMissing)
@@ -293,6 +311,11 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         else if (_monitor.Memory is { Pressure: MemoryPressure.Critical })
         {
             NoticeText = "Memory is nearly full. Save your game now: iOS may close Paneport.";
+        }
+        else if (_criticalNoticeLeft > 0)
+        {
+            _criticalNoticeLeft--;
+            NoticeText = "The phone is very hot. Take a break, or lower the game's resolution.";
         }
         else if (_heatNoticeLeft > 0)
         {
@@ -369,6 +392,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         if (_monitor.Limit is { FramesPerSecond: > 0 } limit)
         {
             var why = !limit.IsHeatCap ? string.Empty
+                : limit.IsOwnRate ? ", the game's own rate"
                 : limit.IsHot ? ", because the phone is hot"
                 : ", by the heat preset";
             lines.Add(string.Create(CultureInfo.InvariantCulture, $"Limit: {limit.FramesPerSecond} fps{why}"));

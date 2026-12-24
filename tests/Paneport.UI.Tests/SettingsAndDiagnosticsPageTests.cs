@@ -3,6 +3,7 @@
 
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Paneport.Core.Heat;
 using Paneport.Core.Input;
 using Paneport.Core.Settings;
 using Paneport.Core.ViewModels;
@@ -56,6 +57,41 @@ public sealed class SettingsAndDiagnosticsPageTests
         harness.OpenSection(ShellSection.Settings);
         var again = harness.Page<SettingsPage>().FindControl<ListBox>("TouchModeChoice");
         Assert.Equal(TouchMouseMode.Trackpad, Assert.IsType<TouchModeOption>(again?.SelectedItem).Mode);
+        Assert.Empty(warnings.Entries);
+    }
+
+    // S8.4.6: the four presets are listed with what they do, the two numbers show under Custom alone, and
+    // the choices are saved at once.
+    [AvaloniaFact]
+    public void SettingsOffersTheHeatPresetsAndCustomItsTwoNumbers()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var harness = ShellHarness.Show();
+        harness.OpenSection(ShellSection.Settings);
+        var page = harness.Page<SettingsPage>();
+        var choice = page.FindControl<ListBox>("HeatPresetChoice");
+        var custom = page.FindControl<StackPanel>("CustomHeat");
+        Assert.NotNull(choice);
+        Assert.NotNull(custom);
+        Assert.Equal(HeatPreset.Balanced, Assert.IsType<HeatPresetOption>(choice.SelectedItem).Preset);
+        Assert.Contains("80 fps when cool, 40 when hot", ShellHarness.TextsIn(choice));
+        Assert.False(custom.IsVisible);
+
+        choice.SelectedItem = HeatPresetOption.Find(HeatPreset.Custom);
+        harness.Settle();
+        Assert.True(custom.IsVisible);
+        var normal = page.FindControl<Slider>("CustomNormalChoice");
+        var high = page.FindControl<Slider>("CustomHighChoice");
+        Assert.Equal(80, normal?.Value);
+        Assert.Equal(40, high?.Value);
+
+        high!.Value = 90;
+        harness.Settle();
+
+        Assert.Equal(90, normal!.Value);
+        Assert.Equal("When hot: 90 fps", page.FindControl<TextBlock>("CustomHighText")?.Text);
+        Assert.Equal(HeatPreset.Custom, harness.Fakes.Settings.Saved?.HeatPreset);
+        Assert.Equal(new HeatPoints(90, 90), harness.Fakes.Settings.Saved?.CustomHeatPoints);
         Assert.Empty(warnings.Entries);
     }
 

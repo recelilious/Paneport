@@ -107,6 +107,53 @@ SPDX-License-Identifier: MIT
                 Command="{Binding OpenJitSetupCommand}" />
       </StackPanel>
 
+      <StackPanel Spacing="6">
+        <TextBlock Classes="section" Text="Frame rate and heat" />
+        <TextBlock Classes="secondary"
+                   Text="Which frame rate cap applies in each thermal state of the phone. A game with a limit of its own keeps that limit."
+                   TextWrapping="Wrap" />
+        <!-- Disabled until the saved value arrives, and a list for the reason that the touch modes are. -->
+        <ListBox x:Name="HeatPresetChoice"
+                 MaxWidth="420"
+                 HorizontalAlignment="Left"
+                 IsEnabled="{Binding !IsLoading}"
+                 ItemsSource="{Binding HeatPresets}"
+                 SelectedItem="{Binding SelectedHeatPreset}">
+          <!--
+          Four items, none of them virtualized: the list starts below the screen of a phone, where a
+          virtualizing panel recycles an item to scroll to the chosen one (docs/design/app-shell.md
+          section 3).
+          -->
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="settings:HeatPresetOption">
+              <StackPanel>
+                <TextBlock Classes="name" Text="{Binding Name}" />
+                <TextBlock Classes="secondary" Text="{Binding Description}" TextWrapping="Wrap" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <StackPanel x:Name="CustomHeat" Spacing="6" IsVisible="{Binding IsCustomHeat}">
+          <TextBlock x:Name="CustomNormalText" Text="{Binding CustomNormalRate, StringFormat='When cool: {0} fps'}" />
+          <Slider x:Name="CustomNormalChoice"
+                  Minimum="24" Maximum="120" TickFrequency="1" IsSnapToTickEnabled="True"
+                  MaxWidth="420"
+                  IsEnabled="{Binding !IsLoading}"
+                  Value="{Binding CustomNormalRate}" />
+          <TextBlock x:Name="CustomHighText" Text="{Binding CustomHighRate, StringFormat='When hot: {0} fps'}" />
+          <Slider x:Name="CustomHighChoice"
+                  Minimum="24" Maximum="120" TickFrequency="1" IsSnapToTickEnabled="True"
+                  MaxWidth="420"
+                  IsEnabled="{Binding !IsLoading}"
+                  Value="{Binding CustomHighRate}" />
+        </StackPanel>
+      </StackPanel>
+
       <!--
       S7.0.2: the notice that the games' save files are not backed up, and the export of them to the
       Saves folder, which the Files app shows. The notice is always there; the export, only where the

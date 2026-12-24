@@ -92,6 +92,10 @@ PP_EXPORT pp_status_t pp_frames_get_cap(uint32_t *effective, uint32_t *thermal);
  * once for the state that the limit answers now, and hold until the next call, across sessions.
  * Until the first call they are 0, 0, 40 and 30. Version 1.25 added it.
  *
+ * While the host is not initialized, before pp_init() and after pp_shutdown(), the caps are only
+ * stored: nothing reads the thermal state then, so no heat cap paces, and pp_init() starts with
+ * them.
+ *
  * Thread rule: [any], before and during a session. Memory: none.
  *
  * @param nominal The cap in the nominal state, at most PP_FRAMES_MAX_CAP; 0 for none.

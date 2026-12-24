@@ -44,6 +44,9 @@ static struct {
     // The cap of each thermal state, the one that the pacer has from them, and the one that the
     // last log line said paces, 0 for none.
     pp_heat_caps_t heat_caps;
+    // Whether the heat caps count: from pp_governor_start to pp_governor_stop, while something
+    // reads the thermal state.
+    bool follows_heat;
     uint32_t thermal_cap;
     uint32_t said_cap;
     // The level and the state of the last event that the queue took. Both start at 0, normal and
@@ -87,8 +90,12 @@ static void post_changes(void) {
                 &s_governor.posted_thermal);
 }
 
-// Gives the pacer the heat cap of the state that the limit answers. The caller holds the mutex.
+// Gives the pacer the heat cap of the state that the limit answers, and nothing while the
+// governor does not run: the caps are only stored then. The caller holds the mutex.
 static void apply_heat_cap(void) {
+    if (!s_governor.follows_heat) {
+        return;
+    }
     s_governor.thermal_cap = pp_heat_cap_of(&s_governor.heat_caps, s_governor.thermal_limit.state);
     pp_frame_pacer_set_thermal_cap(s_governor.thermal_cap);
 }
@@ -96,6 +103,9 @@ static void apply_heat_cap(void) {
 // Follows the heat (S8.4.4), and says when the heat cap that paces the session changes; nothing
 // while the session has a cap of its own. The caller holds the mutex.
 static void follow_heat(uint64_t now_ms) {
+    if (!s_governor.follows_heat) {
+        return;
+    }
     const uint32_t state =
         pp_thermal_limit_update(&s_governor.thermal_limit, s_governor.thermal_state, now_ms);
     apply_heat_cap();
@@ -192,6 +202,16 @@ static void *governor_main(void *argument) {
     return NULL;
 }
 
+// Takes the heat cap off the pacer and keeps the caps that were set for the next start. The
+// caller holds the mutex.
+static void end_heat_limit(void) {
+    s_governor.follows_heat = false;
+    s_governor.thermal_limit = (pp_thermal_limit_t){0};
+    s_governor.said_cap = 0U;
+    s_governor.thermal_cap = 0U;
+    pp_frame_pacer_set_thermal_cap(0U);
+}
+
 pp_status_t pp_governor_start(void) {
     (void)pthread_mutex_lock(&s_governor.mutex);
     s_governor.stop_requested = false;
@@ -201,10 +221,14 @@ pp_status_t pp_governor_start(void) {
     // The first reading limits the frame rate again if the device is still hot.
     s_governor.thermal_limit = (pp_thermal_limit_t){0};
     s_governor.said_cap = 0U;
+    s_governor.follows_heat = true;
     apply_heat_cap();
     (void)pthread_mutex_unlock(&s_governor.mutex);
 
     if (pthread_create(&s_governor.thread, NULL, governor_main, NULL) != 0) {
+        (void)pthread_mutex_lock(&s_governor.mutex);
+        end_heat_limit();
+        (void)pthread_mutex_unlock(&s_governor.mutex);
         return PP_E_SYSTEM;
     }
     s_governor.running = true;
@@ -225,10 +249,7 @@ void pp_governor_stop(void) {
     s_governor.running = false;
     // Nothing reads the thermal state from here on, so no limit may outlast the governor.
     (void)pthread_mutex_lock(&s_governor.mutex);
-    s_governor.thermal_limit = (pp_thermal_limit_t){0};
-    s_governor.said_cap = 0U;
-    s_governor.thermal_cap = 0U;
-    pp_frame_pacer_set_thermal_cap(0U);
+    end_heat_limit();
     (void)pthread_mutex_unlock(&s_governor.mutex);
 }
 

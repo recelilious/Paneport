@@ -472,15 +472,21 @@ static void heat_limits_the_frame_rate(void) {
 }
 
 // The limit ends with the governor, which no longer reads the thermal state, and the session's cap
-// stays. A process starts its host only once, so the test ends it with the host.
+// stays. Heat caps that are set while it does not run are kept and do not pace. A process starts
+// its host only once, so the test ends it with the host.
 static void limit_ends_with_the_governor(void) {
+    PP_CHECK_EQUAL(pp_frames_set_heat_caps(90U, 60U, 40U, 30U), PP_OK);
+    check_caps(0U, 0U);
     pp_start_host(NULL);
+    check_caps(90U, 90U);
     PP_CHECK_EQUAL(pp_frames_set_cap(60U), PP_OK);
     set_thermal(PP_THERMAL_STATE_CRITICAL);
     check_caps(60U, 30U);
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
     check_caps(60U, 0U);
     PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
+    PP_CHECK_EQUAL(pp_frames_set_heat_caps(80U, 60U, 40U, 30U), PP_OK);
+    check_caps(0U, 0U);
 }
 
 int main(int argc, char **argv) {

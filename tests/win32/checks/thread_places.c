@@ -10,9 +10,6 @@
 
 #include "child_process.h"
 
-// The class of the harness's call, which no version of Windows has.
-#define HARNESS_CLASS ((PROCESSINFOCLASS)1003)
-
 // How long a thread tries for the harness's lock, which another thread may hold until it is ended,
 // and the work of a short call, in milliseconds.
 #define LOCK_WAIT_MS 60000U
@@ -60,7 +57,7 @@ static NTSTATUS NTAPI on_callback(void *parameters, ULONG size) {
 bool pp_harness_make(struct pp_harness_call *call) {
     call->callback = (ULONGLONG)(ULONG_PTR)on_callback;
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): only the fork knows the class.
-    return NtSetInformationProcess(GetCurrentProcess(), HARNESS_CLASS, call, sizeof *call) >= 0;
+    return NtSetInformationProcess(GetCurrentProcess(), PP_HARNESS_CLASS, call, sizeof *call) >= 0;
 }
 
 bool pp_harness_count(struct pp_harness_call *counts, bool measure) {

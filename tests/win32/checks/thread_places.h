@@ -7,7 +7,7 @@
 // way. This file takes a thread to a place that a case names and keeps it there, or lets it go
 // there over and over, so that a kill at any moment finds it at the place or on its way.
 // proc_states.c and proc_stragglers.c use it, and no other program links it, because it needs
-// user32.
+// user32. process_identity.c makes the harness's call itself, with the layout below.
 //
 // Two kinds of place need help from Wine's Unix side: a callback into the program under a lock, and
 // long work without a point where a thread may leave. The functions of Wine that do such things do
@@ -26,6 +26,9 @@
 #include <windows.h>
 
 // ---- the harness's call ----
+
+// Its class, for a caller that has winternl.h. No version of Windows has it.
+#define PP_HARNESS_CLASS ((PROCESSINFOCLASS)1003)
 
 // What the call does, in this order: it takes the lock and holds it to the end, calls back into the
 // program, and works, for which work_ms says how long. PP_HARNESS_SLEEP lets it work in sleeps of

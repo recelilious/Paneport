@@ -224,6 +224,11 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
     // and no package of the account holds it.
     private void LogLeftOut(List<LibraryAppInfo> leftOut)
     {
+        if (leftOut.Count == 0)
+        {
+            return;
+        }
+
         var withoutWindows = leftOut.Where(app => !app.Depots.Any(depot => depot.IsWindows)).ToList();
         var notHeld = leftOut.Count - withoutWindows.Count;
         var games = leftOut.Count(IsGame);

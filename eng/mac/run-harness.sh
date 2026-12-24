@@ -1546,8 +1546,8 @@ fi
 # (docs/design/display-driver.md section 8). The x86_ cases below (M7.3, S7.0.4) are the same
 # programs built for 32-bit x86, whose pointers those libraries convert.
 #
-# text_directwrite and text_gdi run from it so that DirectWrite and GDI have the Unix libraries that
-# the phone has, and the fonts of the bundle (docs/design/fonts.md).
+# text_directwrite and the text_gdi cases run from it so that DirectWrite and GDI have the Unix
+# libraries that the phone has, and the fonts of the bundle (docs/design/fonts.md).
 #
 # So do video_open and x86_video_open (L6), which ask what the phone answers to a video. The 26
 # modules that their three ways load do not fit pool mode's image region with their debug sections.
@@ -1572,7 +1572,7 @@ runs_from_app() {
             d3d11_calls | d3d11_calls_d3d12_first | \
             modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
             sections_large_device | game_imports_device | \
-            text_directwrite | text_gdi | video_open | x86_video_open | \
+            text_directwrite | text_gdi | text_gdi_chinese | video_open | x86_video_open | \
             x86_crypto | x86_adapters | x86_tls | x86_tls_host_roots | \
             x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \
             x86_d3d11_triangle | x86_d3d11_triangle_resize | \

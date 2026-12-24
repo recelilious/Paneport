@@ -9,7 +9,9 @@
 //                layout in a family that no system has, for which another font must stand
 //                in, the outlines of the glyphs, and a glyph run on a bitmap render target
 //   gdi          GDI: a font, the extent of a text, and TextOutW into a DIB section; the smooth
-//                edges of small text, the list of fonts, and a font that the program brings
+//                edges of small text, the list of fonts, what stands in for a font that is not
+//                there, and a font that the program brings. A number after it is the ANSI code
+//                page that the session must have, for a case that sets the session's locale
 //
 // Without an argument it runs both, for a run by hand. Wine without a font library draws nothing
 // and still reports success from most of these calls, so every check looks at what came out: the
@@ -19,6 +21,7 @@
 #include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 
@@ -499,6 +502,105 @@ static void check_font_list(struct pp_test_run *run, HDC context) {
                  pp_test_verdict(pp_test_check(run, passed, "GDI lists the fonts of the files")));
 }
 
+// What GDI takes for a font: its family, and what it says of its charset.
+struct chosen {
+    WCHAR family[LF_FACESIZE];
+    int charset;
+    bool has_letter;
+};
+
+// Asks for a face and a charset. The family is that of the font itself, since GetTextFaceW gives
+// the name that was asked for when the registry names a substitute. It stays empty for a bitmap
+// font.
+static struct chosen choose_font(HDC context, const WCHAR *face, DWORD charset, DWORD precision) {
+    struct chosen chosen = {.family = L"", .charset = -1, .has_letter = false};
+    HFONT font = CreateFontW(-EM_SIZE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, charset, precision,
+                             CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH, face);
+    if (font == NULL) {
+        return chosen;
+    }
+    HGDIOBJ old_font = SelectObject(context, font);
+    union {
+        OUTLINETEXTMETRICW metrics;
+        BYTE bytes[2048];
+    } outline;
+    memset(&outline, 0, sizeof(outline));
+    if (GetOutlineTextMetricsW(context, sizeof(outline), &outline.metrics) != 0U) {
+        // The member is an offset from the start of the structure.
+        const size_t offset = (size_t)outline.metrics.otmpFamilyName;
+        (void)wcsncpy(chosen.family, (const WCHAR *)(const void *)(outline.bytes + offset),
+                      LF_FACESIZE - 1);
+    }
+    chosen.charset = GetTextCharset(context);
+    WORD glyph = 0xFFFFU;
+    chosen.has_letter =
+        (GetGlyphIndicesW(context, L"H", 1, &glyph, GGI_MARK_NONEXISTING_GLYPHS) == 1U &&
+         glyph != 0xFFFFU) != 0;
+    (void)SelectObject(context, old_font);
+    (void)DeleteObject(font);
+    return chosen;
+}
+
+static bool is_symbol_family(const WCHAR *family) {
+    static const WCHAR *const symbols[] = {L"Marlett", L"Symbol", L"Webdings", L"Wingdings"};
+    for (size_t i = 0U; i < sizeof(symbols) / sizeof(symbols[0]); i++) {
+        if (_wcsicmp(family, symbols[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A face that is not there is replaced by one with letters, whatever the charset, and the font has
+// the charset that was asked for, by which the A functions read the text of the program. For the
+// default charset that is the session's. Under Wine the font is Tahoma, the only one for text that
+// the app carries with outlines.
+static void check_fallback(struct pp_test_run *run, HDC context) {
+    CHARSETINFO session = {.ciCharset = ANSI_CHARSET};
+    (void)TranslateCharsetInfo((DWORD *)(UINT_PTR)GetACP(), &session, TCI_SRCCODEPAGE);
+    const struct {
+        const WCHAR *face;
+        DWORD charset;
+        DWORD precision;
+        // The charset of the font, or -1 where Windows may have the face, with a charset of its
+        // own.
+        int expected;
+    } wanted[] = {
+        {MISSING_FAMILY, SHIFTJIS_CHARSET, OUT_DEFAULT_PRECIS, SHIFTJIS_CHARSET},
+        {MISSING_FAMILY, GB2312_CHARSET, OUT_DEFAULT_PRECIS, GB2312_CHARSET},
+        {MISSING_FAMILY, HANGEUL_CHARSET, OUT_DEFAULT_PRECIS, HANGEUL_CHARSET},
+        {MISSING_FAMILY, CHINESEBIG5_CHARSET, OUT_DEFAULT_PRECIS, CHINESEBIG5_CHARSET},
+        {MISSING_FAMILY, GREEK_CHARSET, OUT_DEFAULT_PRECIS, GREEK_CHARSET},
+        {MISSING_FAMILY, HEBREW_CHARSET, OUT_DEFAULT_PRECIS, HEBREW_CHARSET},
+        {MISSING_FAMILY, BALTIC_CHARSET, OUT_DEFAULT_PRECIS, BALTIC_CHARSET},
+        {MISSING_FAMILY, THAI_CHARSET, OUT_DEFAULT_PRECIS, THAI_CHARSET},
+        {MISSING_FAMILY, VIETNAMESE_CHARSET, OUT_DEFAULT_PRECIS, VIETNAMESE_CHARSET},
+        {MISSING_FAMILY, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, (int)session.ciCharset},
+        {MISSING_FAMILY, DEFAULT_CHARSET, OUT_TT_ONLY_PRECIS, (int)session.ciCharset},
+        {FAMILY, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, (int)session.ciCharset},
+        {L"Segoe UI", DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, -1},
+        {L"MS Shell Dlg", DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, -1},
+    };
+    const bool wine = runs_under_wine();
+    bool passed = true;
+    for (size_t i = 0U; i < sizeof(wanted) / sizeof(wanted[0]); i++) {
+        const struct chosen chosen =
+            choose_font(context, wanted[i].face, wanted[i].charset, wanted[i].precision);
+        const bool right = (chosen.has_letter && !is_symbol_family(chosen.family) &&
+                            (wanted[i].expected < 0 || chosen.charset == wanted[i].expected) &&
+                            (!wine || _wcsicmp(chosen.family, FAMILY) == 0)) != 0;
+        if (!right) {
+            pp_test_line(run, "text: %ls with charset %lu gives \"%ls\", charset %d, %s an H",
+                         wanted[i].face, wanted[i].charset, chosen.family, chosen.charset,
+                         chosen.has_letter ? "with" : "without");
+        }
+        passed = (passed && right) != 0;
+    }
+    pp_test_line(
+        run, "gdi: fallback %s",
+        pp_test_verdict(pp_test_check(run, passed, "GDI replaces a missing font by one for text")));
+}
+
 // A font of the program's own, as a game brings letters that the system lacks: a TrueType file
 // that this program writes, with one glyph, a square, for the letter A. No system has its family,
 // so a pass shows that the file is what drew. The tables are in the units of the format, in big
@@ -510,9 +612,9 @@ static void check_font_list(struct pp_test_run *run, HDC context) {
 // OS/2, version 1: a regular font with the Latin 1 code page, 800 units above the baseline and
 // 200 below it.
 static const uint16_t k_os2[] = {
-    1,   1000,   400,    5,      0,      650,    600, 0,      75, 650, 600, 0, 350, 50,
-    260, 0,      0,      0,      0,      0,      0,   0,      1,  0,   0,   0, 0,   0,
-    0,   0x504E, 0x5054, 0x0040, 0x0041, 0x0041, 800, 0xFF38, 0,  800, 200, 1, 0,   0,
+    1,      1000,   400,    5,      0,   650,    600, 0,   75,  650, 600, 0, 350, 50, 260,
+    0,      0,      0,      0,      0,   0,      0,   1,   0,   0,   0,   0, 0,   0,  0x504E,
+    0x5054, 0x0040, 0x0041, 0x0041, 800, 0xFF38, 0,   800, 200, 0,   1,   0, 0,
 };
 // cmap: Unicode for Windows, format 4, which maps A to glyph 1.
 static const uint16_t k_cmap[] = {
@@ -699,6 +801,7 @@ static void check_gdi(struct pp_test_run *run) {
                      pp_test_verdict(check_changed(run, "GDI", changed_pixels(context))));
         check_smoothing(run, context);
         check_font_list(run, context);
+        check_fallback(run, context);
         // Last, because it adds a family to the list.
         check_own_font(run, context);
         (void)SelectObject(context, old_font);
@@ -719,11 +822,17 @@ int main(int argc, char **argv) {
     struct pp_test_run run = {.program = "text", .failures = 0U, .output_failed = false};
     const bool both = argc == 1;
     const bool directwrite = (both || (argc == 2 && strcmp(argv[1], "directwrite") == 0)) != 0;
-    const bool gdi = (both || (argc == 2 && strcmp(argv[1], "gdi") == 0)) != 0;
+    const bool gdi = (both || ((argc == 2 || argc == 3) && strcmp(argv[1], "gdi") == 0)) != 0;
     pp_test_line(&run, "text: an %s build", PP_TEST_ARCHITECTURE);
     if (pp_test_check(&run, (directwrite || gdi) != 0, "the argument is directwrite or gdi")) {
         if (directwrite) {
             check_directwrite(&run);
+        }
+        if (argc == 3) {
+            const unsigned long page = strtoul(argv[2], NULL, 10);
+            const bool passed =
+                pp_test_check(&run, GetACP() == page, "the session has the code page");
+            pp_test_line(&run, "gdi: code page %u %s", GetACP(), pp_test_verdict(passed));
         }
         if (gdi) {
             check_gdi(&run);

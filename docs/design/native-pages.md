@@ -111,10 +111,13 @@ The trial of 2026-12-24 taught five things about these controls:
 
 `last-used.json` lies beside the app's settings, in the settings folder of C-0004 section 4, as the games' own rates do. For each title it holds its identity, when a session of it last started, and when it came onto the phone, and nothing else.
 
-- The start of a session writes the first time. The shelf writes the second one when it sees a title on the phone for the first time. Titles that are there when the file is made get no time.
-- Removing an added program removes its entry. Removing a Steam game removes only the time at which it came onto the phone.
-- It is written in one step, as the settings are. A file that cannot be read counts as empty.
+- The start of a session writes the first time. The end of an install or of an import writes the second; an update writes none. A title that was on the phone before the file existed has neither until it is started.
+- `LastUsedRecorder` writes them for as long as the app runs, whichever page is shown. It counts a Steam title as arrived when the library showed it as not installed and now shows it as installed. The library begins empty and then reads the disk, so its first list is no arrival.
+- Removing an added program removes its entry. A Steam game that is removed keeps its entry, so that the line on its last play is still right when it comes back. Signing out of Steam forgets the Steam games that are not on the phone, as the library forgets its list.
+- The file is written in one step, as the settings are. A file that cannot be read counts as empty.
 - The times never go into a log, a record or an export.
+
+The shelf's view, its source and the switch for tools are app settings, in `settings.json`. The pages of all tabs live side by side, so a page writes only its own fields over the saved settings, and never a whole copy that it holds.
 
 ## 8. Checks
 

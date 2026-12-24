@@ -10,7 +10,6 @@
 #include <string.h>
 #include <time.h>
 
-#include "display_state.h"
 #include "error.h"
 #include "event_thread.h"
 #include "frame_pacer.h"
@@ -20,6 +19,7 @@
 #include "log.h"
 #include "memory_budget.h"
 #include "memory_sampler.h"
+#include "paneport/frames.h"
 #include "paneport/host.h"
 #include "physical_memory.h"
 #include "platform.h"
@@ -41,8 +41,11 @@ static struct {
     pp_pressure_t pressure;
     uint32_t thermal_state;
     pp_thermal_limit_t thermal_limit;
-    // The cap that the pacer has from the limit, 0 for none.
+    // The cap of each thermal state, the one that the pacer has from them, and the one that the
+    // last log line said paces, 0 for none.
+    pp_heat_caps_t heat_caps;
     uint32_t thermal_cap;
+    uint32_t said_cap;
     // The level and the state of the last event that the queue took. Both start at 0, normal and
     // nominal, so that the first event reports a departure from them.
     uint32_t posted_pressure;
@@ -51,6 +54,7 @@ static struct {
 } s_governor = {
     .mutex = PTHREAD_MUTEX_INITIALIZER,
     .wake = PTHREAD_COND_INITIALIZER,
+    .heat_caps = {{0U, 0U, PP_HEAT_DEFAULT_SERIOUS_CAP, PP_HEAT_DEFAULT_CRITICAL_CAP}},
 };
 
 static uint64_t monotonic_milliseconds(void) {
@@ -83,24 +87,39 @@ static void post_changes(void) {
                 &s_governor.posted_thermal);
 }
 
-// Limits the frame rate while the device is hot (S8.4.4). The caller holds the mutex.
+// Gives the pacer the heat cap of the state that the limit answers. The caller holds the mutex.
+static void apply_heat_cap(void) {
+    s_governor.thermal_cap = pp_heat_cap_of(&s_governor.heat_caps, s_governor.thermal_limit.state);
+    pp_frame_pacer_set_thermal_cap(s_governor.thermal_cap);
+}
+
+// Follows the heat (S8.4.4), and says when the heat cap that paces the session changes; nothing
+// while the session has a cap of its own. The caller holds the mutex.
 static void follow_heat(uint64_t now_ms) {
     const uint32_t state =
         pp_thermal_limit_update(&s_governor.thermal_limit, s_governor.thermal_state, now_ms);
-    const uint32_t cap = pp_thermal_limit_cap(state, pp_display_refresh_rate());
-    if (cap == s_governor.thermal_cap) {
+    apply_heat_cap();
+    const bool own = pp_frame_pacer_cap() != 0U;
+    const uint32_t cap = own ? 0U : s_governor.thermal_cap;
+    if (cap == s_governor.said_cap) {
         return;
     }
-    s_governor.thermal_cap = cap;
-    pp_frame_pacer_set_thermal_cap(cap);
+    s_governor.said_cap = cap;
+    if (own) {
+        return;
+    }
     if (cap == 0U) {
-        (void)pp_log(PP_LOG_INFO,
-                     "The device has cooled down, so the host no longer limits the frame rate.");
-        return;
+        (void)pp_log(PP_LOG_INFO, "No heat cap limits the frame rate in thermal state %u.",
+                     (unsigned)state);
+    } else if (state < PP_THERMAL_STATE_SERIOUS) {
+        (void)pp_log(PP_LOG_INFO, "The heat cap limits the frame rate to %u in thermal state %u.",
+                     (unsigned)cap, (unsigned)state);
+    } else {
+        (void)pp_log(PP_LOG_WARNING,
+                     "The device is hot (thermal state %u), so the host limits the frame rate to "
+                     "%u.",
+                     (unsigned)state, (unsigned)cap);
     }
-    (void)pp_log(PP_LOG_WARNING,
-                 "The device is hot (thermal state %u), so the host limits the frame rate to %u.",
-                 (unsigned)state, (unsigned)cap);
 }
 
 // Reads, records and reports. The caller holds the mutex.
@@ -181,8 +200,8 @@ pp_status_t pp_governor_start(void) {
     s_governor.posted_thermal = PP_THERMAL_STATE_NOMINAL;
     // The first reading limits the frame rate again if the device is still hot.
     s_governor.thermal_limit = (pp_thermal_limit_t){0};
-    s_governor.thermal_cap = 0U;
-    pp_frame_pacer_set_thermal_cap(0U);
+    s_governor.said_cap = 0U;
+    apply_heat_cap();
     (void)pthread_mutex_unlock(&s_governor.mutex);
 
     if (pthread_create(&s_governor.thread, NULL, governor_main, NULL) != 0) {
@@ -207,6 +226,7 @@ void pp_governor_stop(void) {
     // Nothing reads the thermal state from here on, so no limit may outlast the governor.
     (void)pthread_mutex_lock(&s_governor.mutex);
     s_governor.thermal_limit = (pp_thermal_limit_t){0};
+    s_governor.said_cap = 0U;
     s_governor.thermal_cap = 0U;
     pp_frame_pacer_set_thermal_cap(0U);
     (void)pthread_mutex_unlock(&s_governor.mutex);
@@ -366,5 +386,21 @@ PP_EXPORT pp_status_t pp_memory_get_timeline(pp_memory_sample_t *samples, uint32
     }
     (void)pthread_mutex_unlock(&s_governor.mutex);
     *count = kept;
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_frames_set_heat_caps(uint32_t nominal, uint32_t fair, uint32_t serious,
+                                              uint32_t critical) {
+    pp_error_clear();
+    const pp_heat_caps_t caps = {{nominal, fair, serious, critical}};
+    if (!pp_heat_caps_valid(&caps)) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_frames_set_heat_caps takes at most 1000 frames per second in each "
+                            "state, or 0 for no cap, and no higher cap for a hotter state.");
+    }
+    (void)pthread_mutex_lock(&s_governor.mutex);
+    s_governor.heat_caps = caps;
+    apply_heat_cap();
+    (void)pthread_mutex_unlock(&s_governor.mutex);
     return PP_OK;
 }

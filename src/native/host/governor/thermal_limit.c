@@ -3,6 +3,8 @@
 
 #include "thermal_limit.h"
 
+#include "paneport/frames.h"
+
 uint32_t pp_thermal_limit_update(pp_thermal_limit_t *limit, uint32_t thermal_state,
                                  uint64_t now_ms) {
     if (thermal_state >= limit->state) {
@@ -29,20 +31,22 @@ uint32_t pp_thermal_limit_update(pp_thermal_limit_t *limit, uint32_t thermal_sta
     return limit->state;
 }
 
-uint32_t pp_thermal_limit_cap(uint32_t thermal_state, uint32_t refresh_rate) {
-    if (thermal_state < PP_THERMAL_STATE_SERIOUS) {
-        return 0U;
+bool pp_heat_caps_valid(const pp_heat_caps_t *caps) {
+    uint32_t cooler = UINT32_MAX;
+    for (uint32_t state = 0U; state < PP_HEAT_STATES; state++) {
+        const uint32_t cap = caps->cap[state];
+        if (cap > PP_FRAMES_MAX_CAP) {
+            return false;
+        }
+        const uint32_t rank = cap == 0U ? UINT32_MAX : cap;
+        if (rank > cooler) {
+            return false;
+        }
+        cooler = rank;
     }
-    const uint32_t most = thermal_state == PP_THERMAL_STATE_SERIOUS ? PP_THERMAL_SERIOUS_RATE
-                                                                    : PP_THERMAL_CRITICAL_RATE;
-    if (refresh_rate == 0U) {
-        return most;
-    }
-    uint32_t cap = most;
-    while (refresh_rate % cap != 0U) {
-        cap--;
-    }
-    // A screen whose rate has no divisor near the limit gets the limit itself: an uneven pace is
-    // better than one that is much slower than the heat asks for.
-    return cap * 3U >= most * 2U ? cap : most;
+    return true;
+}
+
+uint32_t pp_heat_cap_of(const pp_heat_caps_t *caps, uint32_t thermal_state) {
+    return caps->cap[thermal_state < PP_HEAT_STATES ? thermal_state : PP_HEAT_STATES - 1U];
 }

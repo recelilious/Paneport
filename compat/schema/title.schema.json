@@ -51,7 +51,7 @@
       "default": []
     },
     "memoryEstimateMiB": {
-      "description": "Expected peak memory that the game adds, in MiB: the process footprint during play minus the footprint just before the game's first process started.",
+      "description": "Expected peak memory that a session of the title adds to the app, in MiB, with every program that runs in it (the game, its helpers and, on the Dock path, the Dock host): the app's footprint during play minus its footprint just before the session's first program started.",
       "type": "integer",
       "minimum": 1,
       "maximum": 2147483647

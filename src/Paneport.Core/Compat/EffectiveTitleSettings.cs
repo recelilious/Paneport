@@ -60,7 +60,10 @@ public sealed record EffectiveTitleSettings
     /// <summary>Gets the runtimes the title needs.</summary>
     public required IReadOnlyList<string> Runtimes { get; init; }
 
-    /// <summary>Gets the expected peak memory that the game adds, in MiB, if a layer sets it.</summary>
+    /// <summary>
+    /// Gets the expected peak memory that a session of the title adds to the app, with every program in it,
+    /// in MiB, if a layer sets it.
+    /// </summary>
     public int? MemoryEstimateMiB { get; init; }
 
     /// <summary>Gets the JIT pool size in MiB, if a layer sets it.</summary>

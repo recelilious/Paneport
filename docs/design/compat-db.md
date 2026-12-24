@@ -46,7 +46,7 @@ Every row of C-0008 section 2, and of section 4 for the reports, maps to a claus
 | `launch` | `direct` or `dock`, with the conditions under `allOf` (section 5) | The same |
 | `graphicsApi` | unique items of `gdi`, `ddraw`, `d3d8`, `d3d9`, `d3d10`, `d3d11`, `d3d12`, `opengl`, `vulkan`; default `[]` | The same |
 | `runtimes` | unique items of `$defs/runtime`, the fixed list `vcredist-v14-x64`, `vcredist-v14-x86`; default `[]` | `CompatLists.RuntimeIds` |
-| `memoryEstimateMiB` | integer from 1 to 2147483647 | The same |
+| `memoryEstimateMiB` | integer from 1 to 2147483647: what a session of the title adds to the app, with every program that runs in it (C-0008 1.3) | The same |
 | `jitPoolMiB` | integer from 256 to 896 | The same; the JIT flow still applies C-0006 section 4 |
 | `translator` | object whose keys are the `properties` listed: `TSOEnabled`, `VectorTSOEnabled` and `MemcpySetTSOEnabled`, each with the string `"0"` or `"1"`; default `{}` | `TranslatorOptions.All`, which `CompatLists.TranslatorKeys` is made from; a value that the option does not take is `InvalidValue` at `$.translator.<key>` |
 | `graphics.renderScale` | number greater than 0 and at most 1; default 1 | The same |

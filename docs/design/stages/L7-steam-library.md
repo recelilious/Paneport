@@ -252,8 +252,34 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
     | `remote_suspend`, `x86_remote_suspend` | not run | not run | 0 of 8 |
 
     With FEX `86ce89b`, from before the repairs of suspended threads, `remote_suspend` failed in 2 of 2 runs and `x86_remote_suspend` in 1 of 2. So the notes between processes arrive on macOS too.
-  - **Found, and not repaired yet: a lost wake-up in 32-bit programs.** A few ends of the 32-bit child take 5 s, on the Mac too. Each thread has one flag that wakes it, and two waits use it: that of the 32-bit `ntdll` and that of FEX's own locks. When FEX waits for a lock after the program's wait is listed and before it begins, it takes the wake that was meant for the program. The program's thread then stands until its limit, 5 s for a critical section. On the Linux build that happened at about one in 2700 starts of a thread while others started and ran new code, also with `86ce89b`. An SRW lock has no limit, but none of 320,000 hung.
-  - **Left.** The lost wake-up, and all of it on the iPhone (not yet verified on device).
+  - **A lost wake-up in 32-bit programs.** On the Mac too, a few ends of the 32-bit child had taken 5 s. Each thread has one alert that ends its wait, and two waits use it: that of the 32-bit `ntdll` and that of FEX's own locks. FEX could take the alert that was meant for the program ([wow64.md](../wow64.md) section 4). On the Linux build that happened at about one in 2700 starts of a thread while others started and ran new code, also with `86ce89b`. An SRW lock and a condition variable have no limit, so there the thread would stand for good.
+  - **Two more repairs in the FEX fork**, which the review and the lost wake-up led to. The pin moves to `d7212ab` in the last commit of the branch.
+    - `282197f`: a thread that ends frees its state under `ThreadCreationMutex`, with a mark or a doorbell of its own for that time, so neither the end of the process nor a suspension stops it with a lock. The WoW64 module also reads the notes of other processes before it looks for a suspension.
+    - `d7212ab`: a thread of a 32-bit program that waited for FEX alerts itself before its next system call.
+  - **Their cases on the Linux build** (failed of all runs):
+
+    | Case | FEX `5fa84df` | `d7212ab` | `d7212ab`, pages of 16 KiB |
+    |---|---|---|---|
+    | `thread_ends` | 3 of 3 | 0 of 3 | 0 of 1 |
+    | `x86_thread_ends` | 4 of 4 | 0 of 3 | 0 of 1 |
+    | `x86_lock_wake`, all three kinds of lock | 2 of 2 | 0 of 7 | 0 of 2 |
+    | `x86_lock_wake`, one kind alone | 9 of 9, 3 for each kind | not run | not run |
+    | `exit_ending`, `x86_exit_ending` | 0 of 6 | 0 of 12 | 0 of 4 |
+
+    `exit_ending` does not show the fault that `282197f` repairs: the thread must end within a few steps, and 400 s of such ends in a row, for each architecture, did not meet it. With `5dc8715`, from before `fa02839`, the cases failed in 8 of 8 runs. The cases for busy, suspended and churning threads, faults, x87 and windows pass as before. All new cases pass on Windows 11 for both architectures.
+  - **On a Mac**, run [51574921985](https://github.com/recelilious/Paneport/actions/runs/51574921985) (failed of all runs):
+
+    | Case | FEX `5fa84df`, single | `d7212ab`, single and pool |
+    |---|---|---|
+    | `thread_ends` | 4 of 4 | 0 of 12 |
+    | `x86_thread_ends` | 4 of 4 | 0 of 12 |
+    | `x86_lock_wake` | 6 of 6 | 0 of 16 |
+    | `exit_ending`, `x86_exit_ending` | 0 of 12 | 0 of 40 |
+    | `exit_busy`, `exit_suspended`, `suspend_alloc`, `remote_suspend` and their `x86_` twins | not run | 0 of 80 |
+    | `self_exit_stragglers`, single mode only | not run | 0 of 20 |
+
+    No wait for a critical section ran into its 5 s with `d7212ab`.
+  - **Left.** All of it on the iPhone (not yet verified on device).
 
 ## M7.1 Sign-in, library and downloads
 

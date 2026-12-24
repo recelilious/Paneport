@@ -7,6 +7,7 @@
 //
 //   proc_exit_busy.exe work
 //   proc_exit_busy.exe suspended
+//   proc_exit_busy.exe work --kept <folder>
 //
 // ExitProcess ends the other threads wherever they are, and the last one then runs what the DLLs do
 // at the end. A thread that ends in the translator with one of its locks never gives it back. If
@@ -19,6 +20,11 @@
 // With suspended, one more thread suspends the main thread, reads its registers and resumes it,
 // again and again. If it ends between the first and the last, nobody resumes the main thread. That
 // is how Windows 11 behaves, whose processes then never end; the translator's must.
+//
+// The cases exit_busy_block_cache and x86_exit_busy_block_cache (L6) turn on FEX's cache of
+// translated blocks, whose own thread then writes each new block. That thread can end with one of
+// the cache's locks too. With --kept and the cache's folder, the parent checks that the cache was
+// in use.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -26,6 +32,7 @@
 
 #include <windows.h>
 
+#include "block_cache_files.h"
 #include "child_process.h"
 #include "test_output.h"
 
@@ -211,7 +218,10 @@ int main(int argc, char **argv) {
         }
     }
 
+    static struct pp_kept_cache cache;
+    const char *const kept = pp_kept_cache_argument(&argc, argv);
     struct pp_test_run run = {PROGRAM, 0U, false};
+    const bool watched = pp_kept_cache_begin(&run, kept, &cache);
     const bool known = (argc == 2 && way != NULL) != 0;
     if (pp_test_check(&run, known, "the argument is work or suspended") && known) {
         unsigned number = 1U;
@@ -221,6 +231,9 @@ int main(int argc, char **argv) {
         if (number > CHILDREN) {
             pp_test_line(&run, PROGRAM ": %u %s", CHILDREN, way->line);
         }
+    }
+    if (watched) {
+        pp_kept_cache_end(&run, &cache);
     }
     return pp_test_finish(&run, 0);
 }

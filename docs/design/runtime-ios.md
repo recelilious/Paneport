@@ -209,7 +209,7 @@ FEX can keep the blocks that it compiled in a file, and take them from there whe
 
 **What it costs.** A thread of FEX's own writes each new block, at a low priority: a lock and an unlock for each of two files and two writes. A block that comes from the file also reads constants of the shared user data at `0x7ffe0000` as the program does, through a fault that FEX answers ([runtime-macos-harness.md](runtime-macos-harness.md) section 3), where a new block may hold the value itself. The file of a program does not shrink, and nothing but another build of FEX deletes it.
 
-**Suspended threads and the end of a process.** The cache reads its file under one of FEX's locks. [wow64.md](wow64.md) section 4 says why no thread stops there, and [pseudo-processes.md](pseudo-processes.md) section 10 what stays open when a process ends while the cache's thread writes.
+**Suspended threads and the end of a process.** The cache reads its file under one of FEX's locks. [wow64.md](wow64.md) section 4 says why no thread stops there, and [pseudo-processes.md](pseudo-processes.md) section 10 why the last thread of a process leaves the cache alone once the others are gone (`d9ffe5f`, the fork's last change here).
 
 **The option `DiskCacheMemorySize` stays 0.** It keeps blocks in memory too, and copies them from the wrong place at the pin.
 

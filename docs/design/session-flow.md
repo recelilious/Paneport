@@ -96,7 +96,19 @@ A folder can hold several programs, and the user can choose the wrong one at the
 - A program that exits before `pp_process_launch` returns is remembered and handled once the call returns.
 - **The game ends with its session,** as C-0005 section 2 has it, and not with the launched program, because a launcher may start the game and end (S8.1.4). `GameProcessTracker` follows the session's programs through the host's events, which name the program that started each one. The launched program's process-exited event stops the session only when no program has started another one. Otherwise the flow stays in `Running` until the host's session-ended event, which comes when no program is left that keeps the session. That event stops the session in `Launching` and `Running` in every case.
 - **The message names the exit code** of the launched program, in hexadecimal when it is above 255. When that program started others and ended with 0, as a launcher does, the code is that of the title's program that ended last. A launcher can also wait for its game and end after it, so when it ends with 0 at most 10 seconds after another program ended with the code of a crash, that code counts. A helper's code never does.
-- **Quit** from the menu calls `pp_process_terminate` with exit code 0, unless the launched program has ended already, and then `pp_session_stop`, which ends every program that still runs.
+- **Why a game ended** (the Direct path only). `EndReasonCollector` reads the lines that the session captures (section 8) and keeps one match of each kind. A cause needs both a line and an exit code that fits it, so a line that did not end the game names none:
+
+  | Cause | Captured line holds | Exit code |
+  |---|---|---|
+  | A file the game needs is missing | `Library NAME (which is needed by ...) not found` | `0xC0000135` |
+  | The program's base address is taken | `main image: the program has no relocations, and its base 0x` | `0xC0000018` |
+  | The game needs .NET | `Wine Mono is not installed` | any but 0, or a failed start |
+  | A function of Windows is missing | `Unimplemented function DLL.FUNCTION called`, or the last `to unimplemented function DLL.FUNCTION, aborting` | `0x80000100` |
+  | The game crashed | `wine: Unhandled ` | `0xC0000000` or above |
+
+  A cause whose code is one exact value wins over the two others. `NAME` is kept as a file name alone and `DLL.FUNCTION` likewise, without control characters and at most 80 characters. A cause that is known when the game ends stands in front of the message, as a sentence about the cause and one about what the player can do. The last captured lines can arrive after the stop, so the flow asks again when the phase becomes `Ended`, and after that when lines or the session-ended event arrive; a cause that comes only then goes into the notice (section 3.3). A cause is told once. A failed start takes the exit code from the program's process-exited event, or else from the host's message, and names it in place of the host's status, also without a cause.
+- **An end with exit code 0 and no present** in the whole session says "The game ended. Paneport did not see a picture from it." in place of "The game ended.", when the presents could be read. A program that draws with GDI alone reports no present either (section 6).
+- **Quit** from the menu asks the game to close first. `GameInputRouter` lets go of what is held and sends Left Alt and F4, which Wine's default window procedure turns into a request to close ([input.md](input.md) section 7). The phase stays `Running`, the message says "Asking the game to close.", and the menu can still be opened. When the session's programs end by themselves within 5 seconds (`GameSessionController.CloseBound`), the session stops as after any end. When the time is over, at a second Quit, or when the keys cannot be sent, the flow calls `pp_process_terminate` with exit code 0, unless the launched program has ended already, and then `pp_session_stop`, which ends every program that still runs. After a Quit the message is "The game was quit." and no cause is looked for.
 
 ### 3.1 The refusal rule
 
@@ -112,7 +124,7 @@ Before it asks for JIT, the controller sets the pool size to the title's `jitPoo
 
 **D9, decided by recelilious on 2026-12-04:** option (b) of the brief, a button that ends the app, after which the user opens it again. Asked how the app asks for the relaunch, recelilious answered, in Chinese, with that option: "b: the button ends the app".
 
-Once the session has ended, whether the game quit, exited or crashed, a prompt covers the whole shell. It shows how the session ended and one button, which ends the process with `Environment.Exit(0)`, because iOS has no call for it. What the app keeps is on disk by then: each log line and each tick of the session record is written as it comes, and the button first ends a record that still waits for last lines (section 8). Behind the prompt no launch is offered: `CanLaunch` is false for the rest of the run.
+Once the session has ended, whether the game quit, exited or crashed, a prompt covers the whole shell. A cause of the end that became known only after it stands below the message, on a line of its own beside the notice of a process left behind. It shows how the session ended and one button, which ends the process with `Environment.Exit(0)`, because iOS has no call for it. What the app keeps is on disk by then: each log line and each tick of the session record is written as it comes, and the button first ends a record that still waits for last lines (section 8). Behind the prompt no launch is offered: `CanLaunch` is false for the rest of the run.
 
 **The notice of a process left behind.** When the session-ended event says that a thread of a program did not end (C-0005 section 2, "Processes left behind"), the prompt says below the message: "A program of this game did not end cleanly. Restarting Paneport frees its memory." The log gets a warning with the number of such processes. When the app stops the session, the event arrives after the stop has returned, so the prompt can show first and the notice a moment later (`GameSessionController.Notice`). It holds for both paths.
 
@@ -186,6 +198,7 @@ The overlay is a transparent Avalonia view over the game view ([game-view-and-ov
 
 - **Opening.** The button, or a controller: **View and Menu held together for half a second** (`MenuChord`). Both must be released before the combination fires again. These two buttons are rarely held together in a game. The input layer of M6.1 feeds `MenuChord` and raises `IGameInput.MenuRequested`.
 - **Entries.** Resume, the phone's keyboard shown or hidden ([input.md](input.md) section 7.1), Quit game, the performance HUD on or off, the on-screen gamepad on or off (only where there is one), and the 10-minute measurement, whose start closes the menu.
+- **Quit game** closes the menu first, so that the input passes again, and then asks the game to close (section 3). Its second use, while the game is asked, ends the game at once.
 - **Input.** While the menu is open, `IGameInput.IsBlocked` is true, so nothing reaches the game. On the device `GameInputRouter` is that input (M6.1); `NoGameInput` remains for a head or a test that sends none to a game.
 - **The game keeps running.** The menu does not freeze the game's threads. A freeze would need a new host function (C-0005 section 1), could stop a thread while it holds a lock that the audio or the presentation needs, and would hide the load that the HUD and a measurement report. Games that need a pause have their own.
 - **System gestures.** While the game shows, the home indicator hides, a first swipe from any edge goes to the game instead of the system, and the screen does not turn itself off.
@@ -198,6 +211,8 @@ The overlay is a transparent Avalonia view over the game view ([game-view-and-ov
 **What reports a present.** DXMT hands every drawable of a swapchain to `present_drawable` of the table that the display driver exports ([display-driver.md](display-driver.md) section 6). The driver calls `report_present` of the Wine bridge there (bridge version 5, C-0005 section 3), once for each drawable, and the host takes the time of its monotonic clock and puts it into the ring. The wait of a frame rate cap comes earlier, before the driver takes the drawable (`wait_for_present`, bridge version 10). The time is therefore taken when the swapchain submits the present, on the thread that submits it, before the command buffer is committed: it is neither the end of the GPU's work nor the moment at which the screen shows the image. A swapchain gets drawables no faster than the layer hands them out, so the times follow the rate of the frames that reach the layer. The evidence of a measurement names this point, because different points give slightly different numbers.
 
 **What is not counted.** A present without a drawable, as while no layer is attached, reports nothing. The images that the driver composes of windows are not frames: a program that draws with GDI alone reports no present, and the HUD and the measurements say "no frames reported" for it.
+
+**No picture yet.** On the Direct path, when a game has run for 30 seconds with the app active (`SessionMonitor.PictureWait`) and the session has had no present, the record gets a `picture` line (section 8) and the overlay says for ten seconds: "Paneport has not seen a picture from the game yet. Some games take longer to start." The warnings about memory and heat go before it, and it goes at the first present. A reading that fails is not taken as "no present". This happens once a session.
 
 **The check.** The harness case `d3d11_triangle` compares the presents counted while the program ran with the frames that the program says it drew, within 1 (`present_count`, [tests/runtime/README.md](../../tests/runtime/README.md)).
 
@@ -234,8 +249,12 @@ The recent rates cover the newest frames whose times add up to about five second
 | `measurement` | `s`, `state`: `start` or `end` |
 | `app` (first as the session begins, then at each change) | `s`, `state`: `active`, `inactive` (a call, Control Center, the app switcher) or `background`; at a return, `awaySeconds` |
 | `log` | `s`, `level`, `from`, `text`, `continuation`, `dropped` |
-| `input` (right before `end`) | `controller`, `events` (`gamepad`, `key`, `mouseMove`, `mousePosition`, `mouseButton`, `mouseWheel`, `touch`), `onScreenSeconds` |
-| `end` | `s`, `reason`, `exitCode`, `logLinesLeftOut` |
+| `picture` (at most once) | `s`, `state`: `none`, no present had come when the game had run for 30 seconds (section 6) |
+| `input` (before `cause` and `end`) | `controller`, `events` (`gamepad`, `key`, `mouseMove`, `mousePosition`, `mouseButton`, `mouseWheel`, `touch`), `onScreenSeconds` |
+| `cause` (only when one is known, before `end`) | `s`, the time of the end; `kind`: `missingLibrary`, `takenBase`, `dotNet`, `missingFunction` or `crash`; `exitCode`, when known; `name`, the library or `DLL.FUNCTION` |
+| `end` | `s`, `reason`, `exitCode`, `quit`, `logLinesLeftOut` |
+
+`quit` is there only after a Quit on the Direct path: `closed` when the game ended by itself after it was asked, `timeout` when Paneport ended it after the wait, `again` when a second Quit did, and `direct` when it could not be asked.
 
 **The settings and the Steam values.** They are here so that a tester can fill in an evidence record from the export.
 
@@ -321,6 +340,7 @@ What this can miss: after lost presents, the frames of the `frames` lines up to 
 | The times of `frames` lines, the `started` and `input` lines and the shader cache in a session | `SessionMonitorTests`; `GameInputRouterTests` for what the router counts |
 | The export's further lines, planted values, an export without a session, a source or a readable log, the shader cache's count, the tool on these and on an old record | `SessionExportTests`; `FileLogTests` for the earlier runs' files; `GamePageTests` for the button |
 | A session that was cut off: with an end, a trip, a cut line, no `app` line, no lines, an unreadable file or a failed write; said once; a crash record's notice in its place; the end that the prompt's button writes | `UnfinishedSessionTests`, `GamePageTests` |
+| Why a game ended, an end without a picture, Quit | `EndReasonCollectorTests` and `SessionEndTests` in `tests/Paneport.Core.Tests/Sessions/`; the keys in `GameInputRouterTests`; the notice and the menu in `GameOverlayViewModelTests` and `GamePageTests` of `tests/Paneport.UI.Tests/` |
 | Menu combination | `tests/Paneport.Core.Tests/Input/` |
 | Import page, declaration, change of the program, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |
 | The frame ring with concurrent writes and reads, and with a writer held up while the ring is lapped, under `asan-ubsan` and `tsan` | `tests/native/test_frames.c` |

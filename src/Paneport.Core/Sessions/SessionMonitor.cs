@@ -37,6 +37,12 @@ public sealed class SessionMonitor : IDisposable
     /// </summary>
     public static readonly TimeSpan LastLinesWait = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// How long a game runs without a present, with the app active, before the player and the record are
+    /// told so.
+    /// </summary>
+    public static readonly TimeSpan PictureWait = TimeSpan.FromSeconds(30);
+
     // The memory is read, and the measurement's rates are worked out again, every so many ticks.
     private const int MemoryEveryTicks = 2;
     private const int MeasurementEveryTicks = 4;
@@ -76,6 +82,14 @@ public sealed class SessionMonitor : IDisposable
     private bool _hostEnded;
     private RecordEnd? _recordEnd;
     private SessionRecorder? _recorder;
+
+    // The wait for a first picture: whether the presents before the session could be told from its own, how
+    // long the game has run with the app active, and since when it does so now.
+    private bool _presentsKnown;
+    private bool _lastReadFailed;
+    private bool _missingPictureNoted;
+    private TimeSpan _ranActive;
+    private long? _runningSince;
     private ITimer? _timer;
     private ITimer? _lastLinesTimer;
 
@@ -178,6 +192,12 @@ public sealed class SessionMonitor : IDisposable
     /// <summary>Gets how often the app left the front during the running or the last measurement.</summary>
     public int MeasurementInterruptions { get; private set; }
 
+    /// <summary>
+    /// Gets whether the game of a session on the Direct path has run for <see cref="PictureWait"/> without
+    /// a present. It turns false again at the first one.
+    /// </summary>
+    public bool IsPictureMissing { get; private set; }
+
     /// <summary>Gets the latest memory reading, or null.</summary>
     public MemoryStatus? Memory => _memory.Status;
 
@@ -241,6 +261,15 @@ public sealed class SessionMonitor : IDisposable
             _clockOffset = null;
         }
 
+        if (presence != AppPresence.Active)
+        {
+            StopCountingTheRun();
+        }
+        else if (IsRunning && _controller.Phase == GameLaunchPhase.Running && !_controller.IsDockPath)
+        {
+            _runningSince = _time.GetTimestamp();
+        }
+
         double? awaySeconds = null;
         if (!IsAway)
         {
@@ -283,6 +312,7 @@ public sealed class SessionMonitor : IDisposable
 
         _ticks++;
         ReadFrames();
+        CheckPicture();
         Recent = GameFrameRates.Compute(_recent);
         if (_ticks % MemoryEveryTicks == 0)
         {
@@ -331,11 +361,20 @@ public sealed class SessionMonitor : IDisposable
             case GameLaunchPhase.Checking:
                 _playAt = _time.GetTimestamp();
                 break;
-            case GameLaunchPhase.Running when IsRunning && !_programNoted:
-                NoteProgram();
-                break;
             case GameLaunchPhase.Starting when !IsRunning && _controller.Config is { } config:
                 Begin(config);
+                break;
+            case GameLaunchPhase.Running when IsRunning:
+                if (!_programNoted)
+                {
+                    NoteProgram();
+                }
+
+                if (!IsAway && !_controller.IsDockPath)
+                {
+                    _runningSince = _time.GetTimestamp();
+                }
+
                 break;
             case GameLaunchPhase.Ended or GameLaunchPhase.Failed or GameLaunchPhase.NeedsJit when IsRunning:
                 End(_controller.Message);
@@ -382,9 +421,16 @@ public sealed class SessionMonitor : IDisposable
 
         // Only the presents from here on are the session's.
         _next = 0;
+        _presentsKnown = false;
+        _lastReadFailed = false;
+        _missingPictureNoted = false;
+        _ranActive = TimeSpan.Zero;
+        _runningSince = null;
+        IsPictureMissing = false;
         try
         {
             _next = _frames.Read(ulong.MaxValue, []).Total;
+            _presentsKnown = true;
         }
         catch (NativeHostException exception)
         {
@@ -423,7 +469,8 @@ public sealed class SessionMonitor : IDisposable
         // still wait for it here. The record takes them in until the host reports the session's end.
         _sessionInput = SessionInput();
         _recorder?.Flush();
-        _recordEnd = new RecordEnd(Seconds(), reason, _controller.ExitCode);
+        _recordEnd = new RecordEnd(Seconds(), reason, _controller.ExitCode, _controller.QuitEnding);
+        IsPictureMissing = false;
         IsRunning = false;
         if (_hostEnded)
         {
@@ -456,7 +503,13 @@ public sealed class SessionMonitor : IDisposable
             _recorder?.Input(input);
         }
 
-        _recorder?.End(end.Seconds, end.Reason, end.ExitCode);
+        // The last lines can bring the cause after the session's end, so it is asked for here.
+        if (_controller.Cause is { } cause)
+        {
+            _recorder?.Cause(end.Seconds, cause);
+        }
+
+        _recorder?.End(end.Seconds, end.Reason, end.ExitCode, end.Quit);
         _recorder = null;
     }
 
@@ -488,6 +541,7 @@ public sealed class SessionMonitor : IDisposable
         List<(ulong Begins, List<double> Intervals)> runs = [];
         List<double>? run = null;
         ulong? first = null;
+        _lastReadFailed = false;
         try
         {
             while (true)
@@ -542,6 +596,7 @@ public sealed class SessionMonitor : IDisposable
         }
         catch (NativeHostException exception)
         {
+            _lastReadFailed = true;
             NoteFrameFailure(exception);
         }
 
@@ -620,6 +675,37 @@ public sealed class SessionMonitor : IDisposable
             shown > TimeSpan.Zero ? shown : TimeSpan.Zero,
             now.ControllerStates - start.ControllerStates,
             now.ControllerStates > start.ControllerStates ? now.Controller : null);
+    }
+
+    private void StopCountingTheRun()
+    {
+        if (_runningSince is { } since)
+        {
+            _ranActive += _time.GetElapsedTime(since);
+            _runningSince = null;
+        }
+    }
+
+    // Once a session: a game that ran long enough without a present. A reading that failed says nothing
+    // about presents.
+    private void CheckPicture()
+    {
+        if (_pictureNoted)
+        {
+            IsPictureMissing = false;
+            return;
+        }
+
+        if (_missingPictureNoted || _lastReadFailed || !_presentsKnown
+            || _controller.Phase != GameLaunchPhase.Running || _runningSince is not { } since
+            || _ranActive + _time.GetElapsedTime(since) < PictureWait)
+        {
+            return;
+        }
+
+        _missingPictureNoted = true;
+        IsPictureMissing = true;
+        _recorder?.Picture(Seconds());
     }
 
     private void NoteFrameFailure(NativeHostException exception)
@@ -711,5 +797,5 @@ public sealed class SessionMonitor : IDisposable
     }
 
     // How a session ended, while its record waits for the last lines.
-    private readonly record struct RecordEnd(double Seconds, string Reason, long? ExitCode);
+    private readonly record struct RecordEnd(double Seconds, string Reason, long? ExitCode, GameQuit? Quit);
 }

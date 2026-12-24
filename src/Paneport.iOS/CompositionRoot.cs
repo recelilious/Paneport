@@ -362,6 +362,7 @@ internal static partial class CompositionRoot
         GameSessionController? controller = null;
         SessionMonitor? monitor = null;
         var gameScreen = new DeviceGameScreen(screen, () => new GameOverlayViewModel(controller!, monitor!, input, keyboard), gameInput, log);
+        var frames = new DeviceFrameSource();
         controller = new GameSessionController(
             parts.Compat,
             parts.Importer,
@@ -377,11 +378,13 @@ internal static partial class CompositionRoot
             log,
             parts.Steam,
             parts.ValveCache,
-            parts.Dock);
+            parts.Dock,
+            frames: frames,
+            closer: input);
         var records = new SessionRecordStore(Path.Combine(caches, "sessions"), log);
         monitor = new SessionMonitor(
             controller,
-            new DeviceFrameSource(),
+            frames,
             parts.Memory,
             parts.Host,
             parts.Device,

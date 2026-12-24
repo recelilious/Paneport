@@ -38,6 +38,10 @@ public sealed class DockLaunchTests : IDisposable
     private readonly FakeDock _dock;
     private readonly GameSessionController _controller;
 
+    // What the Direct path uses at its end and its Quit, which the Dock path leaves alone.
+    private readonly FakeCloseRequest _closer = new();
+    private readonly FakeFrameSource _frames = new();
+
     public DockLaunchTests()
     {
         _dock = new FakeDock(_folder.Path, _dispatcher, _workspace.Log);
@@ -220,7 +224,9 @@ public sealed class DockLaunchTests : IDisposable
         _controller.Quit();
         _dispatcher.RunPending();
 
-        // The UI thread does not wait for the Dock host, which signs off.
+        // The UI thread does not wait for the Dock host, which signs off. No key goes to the game.
+        Assert.Equal(0, _closer.Asked);
+        Assert.Null(_controller.QuitEnding);
         Assert.Equal(["Show", "Start", "Launch", "BeginStop"], _session.Calls);
         Assert.Equal(GameLaunchPhase.Stopping, _controller.Phase);
         Assert.Equal("The game was quit.", _controller.Message);
@@ -690,6 +696,7 @@ public sealed class DockLaunchTests : IDisposable
         Assert.True(_session.Config!.CapturesOutput);
 
         // A Direct game still ends with its own program.
+        _frames.Present(16);
         Exit(Host, 0);
         _dispatcher.RunPending();
         Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
@@ -773,7 +780,9 @@ public sealed class DockLaunchTests : IDisposable
         _workspace.Log,
         _steam,
         _valveCache,
-        dock);
+        dock,
+        frames: _frames,
+        closer: _closer);
 
     // What the Steam side of the launch answers.
     private void Prepare(

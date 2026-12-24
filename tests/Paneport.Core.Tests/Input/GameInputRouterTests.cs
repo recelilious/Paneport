@@ -80,6 +80,58 @@ public sealed class GameInputRouterTests
         Assert.False(_router.IsOnScreenGamepadVisible);
     }
 
+    // session-flow.md section 3, Quit: Alt and F4, in one batch, with nothing left held.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AskingTheGameToCloseSendsAltF4InOneBatchAfterARelease(bool typing)
+    {
+        _router.IsActive = true;
+        _router.Key(4, true);
+        _router.MouseButton(MouseButton.Left, true);
+        _router.IsTyping = typing;
+        if (typing)
+        {
+            _router.TypeKey(new UsKey(5, false), true);
+        }
+        else
+        {
+            _router.Key(4, true);
+        }
+
+        _sink.Take();
+        _sink.BatchSizes.Clear();
+
+        Assert.True(_router.TryAskToClose());
+
+        var sent = _sink.Take();
+        InputEvent[] keys =
+        [
+            InputEvent.Key(0xE2, true), InputEvent.Key(0x3D, true),
+            InputEvent.Key(0x3D, false), InputEvent.Key(0xE2, false),
+        ];
+        Assert.Equal(keys, sent[^4..]);
+        Assert.Equal(4, _sink.BatchSizes[^1]);
+        Assert.Contains(InputEvent.Key(typing ? 5 : 4, false), sent[..^4]);
+
+        // Nothing stays held.
+        _router.ReleaseAll();
+        Assert.Empty(_sink.Take());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGameThatGetsNoInputIsNotAsked(bool blocked)
+    {
+        _router.IsActive = blocked;
+        _router.IsBlocked = blocked;
+        _sink.Take();
+
+        Assert.False(_router.TryAskToClose());
+        Assert.Empty(_sink.Take());
+    }
+
     [Fact]
     public void ShowingAGameConnectsThePresentControllersWithoutTheirHeldButtons()
     {

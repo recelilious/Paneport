@@ -11,11 +11,15 @@ namespace Paneport.Core.Input;
 /// input back while the menu is open and lets go of everything that is held when it does. Used from
 /// the main thread only; the delayed action that the constructor takes must run on that thread too.
 /// </summary>
-public sealed class GameInputRouter : IGameInput, IInputUse
+public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 {
     private const int MaxBatch = 256;
     private const double CountsPerNotch = 120;
     private const double PositionMax = 65535;
+
+    // The usages of Left Alt and F4 on the HID page 7.
+    private const int LeftAltUsage = 0xE2;
+    private const int F4Usage = 0x3D;
 
     private readonly IInputSink _sink;
     private readonly Func<TimeSpan, Action, IDisposable> _runLater;
@@ -334,6 +338,27 @@ public sealed class GameInputRouter : IGameInput, IInputUse
         }
 
         Finish();
+    }
+
+    /// <summary>
+    /// Lets go of what is held, then presses Alt and F4 and releases them, in one batch, also while the
+    /// phone's keyboard types. No key stays held.
+    /// </summary>
+    /// <returns>False, with nothing sent, when no input passes to the game.</returns>
+    public bool TryAskToClose()
+    {
+        if (!Passing)
+        {
+            return false;
+        }
+
+        ReleaseAll();
+        SetKey(LeftAltUsage, true);
+        SetKey(F4Usage, true);
+        SetKey(F4Usage, false);
+        SetKey(LeftAltUsage, false);
+        Finish();
+        return true;
     }
 
     /// <summary>Takes a motion of the mouse. What is less than one count is kept for the next call.</summary>

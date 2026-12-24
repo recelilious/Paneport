@@ -270,6 +270,8 @@ for page in scrolled covers empty search nothing-found; do
 done
 # The picture of the walk is the shelf to which it comes back.
 picture walk light zh
+# Today's Settings page, which Avalonia draws, and whether its font has every Chinese letter.
+picture avalonia-settings light zh
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
 picture shelf light zh -large-text
 

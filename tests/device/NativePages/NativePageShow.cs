@@ -35,7 +35,7 @@ internal static class NativePageShow
         File.Delete(SignalFile);
     }
 
-    // The frame that the launch asked for, or null when it asked for none.
+    // The frame that the launch asked for, or null when the shell shows as usual.
     public static UIViewController? Create()
     {
         var arguments = NSProcessInfo.ProcessInfo.Arguments;
@@ -48,9 +48,16 @@ internal static class NativePageShow
         try
         {
             var name = option + 1 < arguments.Length ? arguments[option + 1] : string.Empty;
-            if (name is not ("shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk"))
+            if (name is not ("shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk"
+                or "avalonia-settings"))
             {
                 throw new ArgumentException($"There is no page called \"{name}\".");
+            }
+
+            if (name == "avalonia-settings")
+            {
+                _ = ShowTodaysSettingsAsync();
+                return null;
             }
 
             var running = s_services ?? throw new InvalidOperationException("The app did not start.");
@@ -111,17 +118,7 @@ internal static class NativePageShow
                 await new NativePageWalk(frame, controller, steam, Append).RunAsync();
             }
 
-            await Task.Delay(1500);
-            var language = NSBundle.MainBundle.PreferredLocalizations[0];
-            var dark = controller.TraitCollection.UserInterfaceStyle == UIUserInterfaceStyle.Dark;
-            var version = UIDevice.CurrentDevice.SystemVersion;
-            var culture = CultureInfo.CurrentUICulture.Name;
-            if (UiLanguage.IsChinese != language.StartsWith("zh", StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException($"iOS chose {language}, and the texts are in {culture}.");
-            }
-
-            Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}");
+            await SayReadyAsync(name, controller.TraitCollection, string.Empty);
         }
         catch (Exception exception)
         {
@@ -129,7 +126,37 @@ internal static class NativePageShow
         }
     }
 
-    private static async Task UntilAsync(Func<bool> met, string what)
+    // The one page here that is not native, in the shell's own place.
+    private static async Task ShowTodaysSettingsAsync()
+    {
+        try
+        {
+            var letters = await TodaysSettings.OpenAsync();
+            var scene = UIApplication.SharedApplication.ConnectedScenes.OfType<UIWindowScene>().First();
+            await SayReadyAsync("avalonia-settings", scene.TraitCollection, $" {letters}");
+        }
+        catch (Exception exception)
+        {
+            Failed(exception);
+        }
+    }
+
+    private static async Task SayReadyAsync(string name, UITraitCollection traits, string more)
+    {
+        await Task.Delay(1500);
+        var language = NSBundle.MainBundle.PreferredLocalizations[0];
+        var dark = traits.UserInterfaceStyle == UIUserInterfaceStyle.Dark;
+        var version = UIDevice.CurrentDevice.SystemVersion;
+        var culture = CultureInfo.CurrentUICulture.Name;
+        if (UiLanguage.IsChinese != language.StartsWith("zh", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"iOS chose {language}, and the texts are in {culture}.");
+        }
+
+        Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}{more}");
+    }
+
+    public static async Task UntilAsync(Func<bool> met, string what)
     {
         for (var attempt = 0; attempt < 300; attempt++)
         {

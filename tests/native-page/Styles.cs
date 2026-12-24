@@ -39,9 +39,11 @@ internal static class Styles
         return new NSAttributedString(title, new UIStringAttributes { Font = font });
     }
 
+    // Filled, not glass: glass takes the light or dark look of its own colour, so a black or white
+    // one drew its title too faint to read.
     public static UIButton ProminentButton(string title, string symbol)
     {
-        var configuration = UIButtonConfiguration.ProminentGlassButtonConfiguration;
+        var configuration = UIButtonConfiguration.FilledButtonConfiguration;
         configuration.Title = title;
         configuration.Image = UIImage.GetSystemImage(symbol);
         configuration.ImagePadding = 6;

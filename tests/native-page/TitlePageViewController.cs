@@ -42,7 +42,15 @@ internal sealed class TitlePageViewController : UIViewController
                     : UICollectionLayoutListFooterMode.None,
                 ShowsSeparators = section != 0,
             };
-            return NSCollectionLayoutSection.GetSection(configuration, environment);
+            var part = NSCollectionLayoutSection.GetSection(configuration, environment);
+            if (section == 0)
+            {
+                // The list leaves room for a header above its first section, which this one does not have.
+                var insets = part.ContentInsets;
+                part.ContentInsets = new NSDirectionalEdgeInsets(8, insets.Leading, insets.Bottom, insets.Trailing);
+            }
+
+            return part;
         });
         var list = new UICollectionView(View!.Bounds, layout)
         {

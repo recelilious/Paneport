@@ -132,6 +132,8 @@ internal sealed class TitleSource : UICollectionViewDataSource
         var configuration = UIButtonConfiguration.PlainButtonConfiguration;
         configuration.Title = titles[selected];
         configuration.BaseForegroundColor = UIColor.SecondaryLabel;
+        // No inset at the end, so that the arrows stand under the other rows' marks.
+        configuration.ContentInsets = new NSDirectionalEdgeInsets(8, 8, 8, 0);
         var button = UIButton.GetButton(configuration, null);
         button.Menu = UIMenu.Create(actions);
         button.ShowsMenuAsPrimaryAction = true;
@@ -152,8 +154,13 @@ internal sealed class TitleSource : UICollectionViewDataSource
         };
         mark.SizeToFit();
         var height = mark.Frame.Height + 6;
-        mark.Frame = new CoreGraphics.CGRect(0, 0, mark.Frame.Width + 16, height);
+        var width = mark.Frame.Width + 16;
+        mark.Frame = new CoreGraphics.CGRect(0, (44 - height) / 2, width, height);
         mark.Layer.CornerRadius = height / 2;
-        return new UICellAccessoryCustomView(mark, UICellAccessoryPlacement.Trailing) { MaintainsFixedSize = true };
+
+        // As tall as the button beside it, so that both have the same middle.
+        var place = new UIView(new CoreGraphics.CGRect(0, 0, width, 44));
+        place.AddSubview(mark);
+        return new UICellAccessoryCustomView(place, UICellAccessoryPlacement.Trailing) { MaintainsFixedSize = true };
     }
 }

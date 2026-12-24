@@ -23,7 +23,7 @@
 "note.fog" = "Played last night";
 "note.copper" = "Played on Sunday";
 "note.dough" = "Update, 210 MB";
-"note.well" = "Added from a file · Not played yet";
+"note.well" = "From a file · Not played yet";
 "note.garden" = "Downloading";
 "action.start" = "Start";
 "action.update" = "Update";

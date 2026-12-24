@@ -81,6 +81,7 @@ internal sealed class ShelfSource : UICollectionViewDataSource
                 Text = "62%",
                 Font = Styles.Font(UIFontTextStyle.Subheadline),
                 TextColor = UIColor.SecondaryLabel,
+                TextAlignment = UITextAlignment.Right,
                 AdjustsFontForContentSizeCategory = true,
             };
             return Styles.Trailing(percent, 0);

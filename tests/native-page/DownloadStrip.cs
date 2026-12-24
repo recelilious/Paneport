@@ -10,6 +10,9 @@ internal sealed class DownloadStrip : UIView
 {
     public DownloadStrip(SampleProgram program)
     {
+        // The system gives the strip a fixed height, which two lines of the largest texts do not fit in.
+        MaximumContentSizeCategory = UIContentSizeCategory.ExtraExtraLarge;
+
         var cover = new UIImageView(PlainCover.Draw(program, 32, 32))
         {
             TranslatesAutoresizingMaskIntoConstraints = false,

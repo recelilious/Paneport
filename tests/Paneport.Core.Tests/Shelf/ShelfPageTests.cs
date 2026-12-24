@@ -6,6 +6,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 using Paneport.Core.Tests.SteamLibraryPages;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.Tests.Fakes;
@@ -104,6 +105,23 @@ public sealed class ShelfPageTests
         Assert.Null(fixture.Shelf.Empty);
         Assert.Equal(["Alpha"], fixture.OnDevice);
         Assert.Equal(ShelfSource.All, fixture.Fakes.Settings.Saved!.ShelfSource);
+    }
+
+    [Fact]
+    public async Task WithSteamAloneChosenAnEmptyShelfSaysWhatIsWrongWithSteam()
+    {
+        var fixture = new ShelfFixture();
+        fixture.Added.Add(ShelfFixture.Program("orchard", "Orchard"));
+        fixture.Fakes.Settings.Saved = AppSettings.Default with { ShelfSource = ShelfSource.Steam };
+        await fixture.ShowAsync();
+        Assert.Equal(("Nothing from this source", ""), (fixture.Shelf.Empty!.Title, fixture.Shelf.Empty.Detail));
+        Assert.Equal(["Sign in to Steam", "Show everything"], fixture.Shelf.Empty.Buttons.Select(button => button.Text));
+
+        fixture.Fakes.Steam.Status = new SteamSessionStatus(SteamSessionState.Offline, SignInSaved: true, SteamTransport.None, Problem: null);
+        fixture.Publish([]);
+
+        Assert.Equal(("Nothing from this source", LibraryTexts.CannotReachSteam), (fixture.Shelf.Empty.Title, fixture.Shelf.Empty.Detail));
+        Assert.Equal("Show everything", Assert.Single(fixture.Shelf.Empty.Buttons).Text);
     }
 
     [Theory]

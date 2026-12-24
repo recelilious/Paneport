@@ -26,7 +26,8 @@ public interface ISettingsStore
     /// <summary>
     /// Reads the saved settings, applies a change and saves the result, with no other load or save in
     /// between, so that a page writes only its own settings. It fails, and changes nothing, when the
-    /// saved settings cannot be read.
+    /// file cannot be read. A file whose content is not valid counts as the defaults, as it does at a
+    /// load, and is replaced.
     /// </summary>
     /// <param name="change">Gives the settings to save from the saved ones. It runs on any thread.</param>
     /// <param name="cancellationToken">Cancels the update before it replaces the saved settings.</param>

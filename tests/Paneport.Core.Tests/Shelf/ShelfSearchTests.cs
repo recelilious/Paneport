@@ -67,6 +67,8 @@ public sealed class ShelfSearchTests
     [InlineData("millers old", "Old Miller\u2019s Granary\u00AE VI")]
     [InlineData("half light", "Half-Light 2")]
     [InlineData("halflight", "Half-Light 2")]
+    [InlineData("half-light", "Half-Light 2")]
+    [InlineData("tides-harbor", "GLASS TIDES\u2122 Harbor: Return")]
     [InlineData("fjallrav", "Fj\u00E4llr\u00E4v")]
     [InlineData("\uFF12", "Half-Light 2")]
     [InlineData("\u6D77\u6F6E", "\u73BB\u7483\u6D77\u6F6E")]

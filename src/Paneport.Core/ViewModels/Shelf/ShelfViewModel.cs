@@ -90,8 +90,8 @@ public sealed partial class ShelfViewModel : PageViewModel
     [ObservableProperty]
     public partial string Refusal { get; private set; } = string.Empty;
 
-    /// <summary>Gets the alert's heading.</summary>
-    public string RefusalTitle { get; } = ShelfTexts.NotDownloadedTitle;
+    /// <summary>Gets the alert's heading, which belongs to the latest <see cref="Refusal"/>.</summary>
+    public string RefusalTitle => _catalog.RefusalTitle;
 
     /// <summary>Gets the alert's button, which runs <see cref="DismissRefusalCommand"/>.</summary>
     public string RefusalButton { get; } = ShelfTexts.Ok;
@@ -259,11 +259,25 @@ public sealed partial class ShelfViewModel : PageViewModel
 
     private ShelfEmptyState EmptyNow()
     {
-        if (_sourceHidesAll)
+        if (!_sourceHidesAll)
         {
-            return new(ShelfTexts.NothingFromSource, string.Empty, [new(ShelfTexts.ShowEverything, ShowEverythingCommand)]);
+            return NothingHere();
         }
 
+        ShelfMenuItem everything = new(ShelfTexts.ShowEverything, ShowEverythingCommand);
+        if (_catalog.Preferences.Source != ShelfSource.Steam || _services.SteamLibrary is null)
+        {
+            return new(ShelfTexts.NothingFromSource, string.Empty, [everything]);
+        }
+
+        // With Steam alone chosen, the reason is the one that a shelf without any title would give.
+        return NeedsSignIn
+            ? new(ShelfTexts.NothingFromSource, string.Empty, [new(LibraryTexts.SignInToSteam, SignInCommand), everything])
+            : NothingHere() with { Title = ShelfTexts.NothingFromSource, Buttons = [everything] };
+    }
+
+    private ShelfEmptyState NothingHere()
+    {
         List<ShelfMenuItem> add = _services.Games is null ? [] : [new(ShelfTexts.AddFromFile, AddFromFileCommand)];
         if (_services.SteamLibrary is not { } steam)
         {

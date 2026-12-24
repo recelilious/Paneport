@@ -5,6 +5,7 @@ using System.Globalization;
 using CoreGraphics;
 using Foundation;
 using Paneport.Core;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
 using UIKit;
@@ -109,6 +110,11 @@ internal static class NativePageShow
             var dark = controller.TraitCollection.UserInterfaceStyle == UIUserInterfaceStyle.Dark;
             var version = UIDevice.CurrentDevice.SystemVersion;
             var culture = CultureInfo.CurrentUICulture.Name;
+            if (UiLanguage.IsChinese != language.StartsWith("zh", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"iOS chose {language} for the app, and the texts are in {culture}.");
+            }
+
             Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}");
         }
         catch (Exception exception)

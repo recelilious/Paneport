@@ -25,11 +25,13 @@ say() {
     printf 'native-pictures: %s\n' "$*"
 }
 
+# What fail says also comes through from a call whose output is thrown away.
+exec 3>&2
 fail() {
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
-        printf '::error title=Pictures of the native pages::%s\n' "$*"
+        printf '::error title=Pictures of the native pages::%s\n' "$*" >&3
     fi
-    printf 'native-pictures: %s\n' "$*" >&2
+    printf 'native-pictures: %s\n' "$*" >&3
     exit 1
 }
 
@@ -66,7 +68,7 @@ device=
 
 # bounded <seconds> <command...>: macOS has no timeout, and an alarm survives exec.
 bounded() {
-    perl -e 'alarm shift; exec @ARGV' "$@"
+    perl -e 'alarm shift; exec @ARGV' "$@" 3>&-
 }
 
 clean_up() {

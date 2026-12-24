@@ -30,9 +30,12 @@ internal sealed class ShelfSearchController : UIViewController
 
         // The results stand on the page itself, so nothing is dimmed while the field is used.
         _search.ObscuresBackgroundDuringPresentation = false;
-        _search.ScopeBarActivation = UISearchControllerScopeBarActivation.OnSearchActivation;
+
+        // The scope always shows, because the shelf can choose it, and it stays when the search is cancelled.
+        _search.ScopeBarActivation = UISearchControllerScopeBarActivation.Manual;
         _search.SearchBar.Placeholder = model.Prompt;
         _search.SearchBar.ScopeButtonTitles = [.. model.ScopeNames];
+        _search.SearchBar.ShowsScopeBar = true;
         _search.SearchBar.Delegate = _field;
         NavigationItem.SearchController = _search;
         NavigationItem.HidesSearchBarWhenScrolling = false;

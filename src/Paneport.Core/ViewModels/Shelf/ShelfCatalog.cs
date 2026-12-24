@@ -58,8 +58,10 @@ internal sealed class ShelfCatalog
 
     public ShelfPreferences Preferences { get; private set; } = ShelfPreferences.Of(AppSettings.Default);
 
-    // Why the latest request was refused, or an empty text.
+    // Why the latest request was refused, or an empty text, and the heading for it.
     public string Refusal { get; private set; } = string.Empty;
+
+    public string RefusalTitle { get; private set; } = string.Empty;
 
     // The listener hears of every change; its argument says whether the order or the filters have to be applied again.
     public void Attach(Action<bool> listener)
@@ -172,7 +174,7 @@ internal sealed class ShelfCatalog
         _ = SaveAsync();
     }
 
-    public void DismissRefusal() => Refuse(string.Empty);
+    public void DismissRefusal() => Refuse(string.Empty, string.Empty);
 
     public DateOnly DayOf(DateTimeOffset instant) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, _time.LocalTimeZone).DateTime);
@@ -244,18 +246,19 @@ internal sealed class ShelfCatalog
             return;
         }
 
+        var title = row.Action == ShelfAction.Update ? ShelfTexts.NotUpdatedTitle : ShelfTexts.NotDownloadedTitle;
         try
         {
             var answer = await request(steam.Library, appId);
             if (!answer.IsAccepted)
             {
-                Refuse(SteamTitleTexts.Refusal(answer));
+                Refuse(title, SteamTitleTexts.Refusal(answer));
             }
         }
         catch (Exception exception)
         {
             _services.Log.Write(LogLevel.Warning, nameof(ShelfCatalog), $"A request failed with {exception.GetType().Name}.");
-            Refuse(SteamTitleTexts.DidNotWork);
+            Refuse(title, SteamTitleTexts.DidNotWork);
         }
     }
 
@@ -278,8 +281,9 @@ internal sealed class ShelfCatalog
         }
     }
 
-    private void Refuse(string sentence)
+    private void Refuse(string title, string sentence)
     {
+        RefusalTitle = title;
         Refusal = sentence;
         _listeners?.Invoke(false);
     }

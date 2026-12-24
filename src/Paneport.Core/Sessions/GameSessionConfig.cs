@@ -31,7 +31,7 @@ namespace Paneport.Core.Sessions;
 /// <param name="Program">The program, relative to the install folder.</param>
 /// <param name="Arguments">The program's arguments.</param>
 /// <param name="JitPoolMiB">The size to ask the JIT pool for, when JIT is not ready yet.</param>
-/// <param name="MemoryEstimateMiB">The expected memory of the game, for the launch check.</param>
+/// <param name="MemoryEstimateMiB">The expected memory of the whole session, for the launch check.</param>
 /// <param name="BlockedExecutables">
 /// The programs that the session refuses to start, relative to the install folder.
 /// </param>

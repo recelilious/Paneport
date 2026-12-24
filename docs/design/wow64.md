@@ -121,12 +121,16 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
 | No room for a window | `x86_no_window` |
 | Direct3D 11 through DXMT's i386 modules, with the layer's pixels read back | `x86_d3d11_triangle` |
+| What a 2D game draws, compared pixel by pixel, and what one of its draws costs | `x86_d3d11_draws`, `x86_d3d11_load`, `x86_d3d11_load_tso_off` |
+| Saves and the registry over two sessions, and the region | `x86_saves_device`, `x86_region_japanese` |
+| A game that is asked to close with Alt+F4 | `x86_closing` |
+| A game that cannot run: a DLL or a function is missing, address 0 is read, or the .NET Framework is needed | `x86_missing_dll`, `x86_missing_function`, `x86_null_read`, `x86_dotnet_entry` |
 | A 32-bit program that starts 32-bit programs, in every mode since S8.1.4 | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
 | A program that changes code which its 32-bit child has already run, in single and in pool mode. In multi mode the server cannot write to a page whose write permission the watch of the child's translator took | `x86_child_code`, and `child_code` for 64-bit programs |
 | The lines of the host's log about the program's address and its window | `main_image_line`, `x86_main_image_line` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
-The device test flavor carries thirteen of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
+The device test flavor carries fifteen of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
 
 **32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
 

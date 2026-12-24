@@ -120,7 +120,7 @@ static inline bool pp_scene_finish(HANDLE file, OVERLAPPED *operation, BOOL star
 // Writes or reads one whole message on a pipe that was opened for overlapped operations.
 static inline bool pp_scene_transfer(HANDLE pipe, struct pp_scene_message *message, bool writes,
                                      HANDLE stop) {
-    const HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (event == NULL) {
         return false;
     }
@@ -187,9 +187,9 @@ struct pp_scene_counts {
 
 static LRESULT CALLBACK pp_scene_procedure(HWND window, UINT message, WPARAM wparam,
                                            LPARAM lparam) {
+    const LONG_PTR data = GetWindowLongPtrW(window, GWLP_USERDATA);
     // NOLINTNEXTLINE(performance-no-int-to-ptr): the window keeps the pointer as a number.
-    struct pp_scene_counts *counts =
-        (struct pp_scene_counts *)GetWindowLongPtrW(window, GWLP_USERDATA);
+    struct pp_scene_counts *counts = (struct pp_scene_counts *)data;
     if (counts != NULL) {
         if (message == WM_PAINT) {
             // The background of the class is all that there is to draw.
@@ -320,13 +320,13 @@ static inline DWORD pp_scene_start_copy(struct pp_test_run *run, const wchar_t *
     wchar_t command[PP_SCENE_COMMAND_MAX];
     *process = NULL;
     if (!pp_test_check(run,
-                       pp_scene_self(self) && pp_scene_beside(copy, self, name) &&
-                           CopyFileW(self, copy, FALSE) != FALSE,
+                       (pp_scene_self(self) && pp_scene_beside(copy, self, name) &&
+                        CopyFileW(self, copy, FALSE) != FALSE) != 0,
                        "the program is copied")) {
         return ERROR_GEN_FAILURE;
     }
     const int length = _snwprintf(command, PP_SCENE_COMMAND_MAX, L"\"%ls\" %ls", copy, arguments);
-    if (!pp_test_check(run, length > 0 && (size_t)length < PP_SCENE_COMMAND_MAX,
+    if (!pp_test_check(run, (length > 0 && (size_t)length < PP_SCENE_COMMAND_MAX) != 0,
                        "the command line fits")) {
         return ERROR_GEN_FAILURE;
     }

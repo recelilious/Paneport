@@ -1,0 +1,127 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Logging;
+using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
+using UIKit;
+
+namespace Paneport.IOS.Pages;
+
+// The pages of one tab. The stack says what was pushed and taken away; UIKit says where the player went back.
+internal sealed class PageNavigation : UINavigationController
+{
+    private readonly PageStack _stack;
+    private readonly ILog _log;
+    private readonly Action<UIViewController>? _firstPage;
+    private readonly Dictionary<PageViewModel, UIViewController> _controllers = [];
+    private readonly ShownPages _shown = new();
+    private bool _following;
+
+    // firstPage may add to the controller of the tab's first page, which the test flavor does.
+    public PageNavigation(PageStack stack, ILog log, Action<UIViewController>? firstPage)
+    {
+        _stack = stack;
+        _log = log;
+        _firstPage = firstPage;
+        NavigationBar.PrefersLargeTitles = true;
+        Delegate = _shown;
+        Follow();
+    }
+
+    public override void ViewWillAppear(bool animated)
+    {
+        base.ViewWillAppear(animated);
+        if (!_following)
+        {
+            _following = true;
+            _stack.Pushed += OnPushed;
+            _stack.WentBack += OnWentBack;
+        }
+
+        // Pages may have come and gone while the tab was away.
+        Follow();
+    }
+
+    public override void ViewDidDisappear(bool animated)
+    {
+        base.ViewDidDisappear(animated);
+        if (_following)
+        {
+            _following = false;
+            _stack.Pushed -= OnPushed;
+            _stack.WentBack -= OnWentBack;
+        }
+    }
+
+    // UIKit has shown a controller, also after a swipe back or a tap on the back button.
+    public void NoteShown(UIViewController controller)
+    {
+        // A page that is already covered again says nothing.
+        if (!Equals(controller, TopViewController))
+        {
+            return;
+        }
+
+        foreach (var (page, made) in _controllers)
+        {
+            if (Equals(made, controller))
+            {
+                _stack.NoteWentBackTo(page);
+                break;
+            }
+        }
+
+        Prune();
+    }
+
+    private void OnPushed(object? sender, PageViewModel page) =>
+        PushViewController(ControllerFor(page), ViewIfLoaded?.Window is not null);
+
+    private void OnWentBack(object? sender, PageViewModel page)
+    {
+        var controller = ControllerFor(page);
+        if (ViewControllers?.Contains(controller) == true)
+        {
+            PopToViewController(controller, ViewIfLoaded?.Window is not null);
+        }
+        else
+        {
+            Follow();
+        }
+    }
+
+    private void Follow()
+    {
+        UIViewController[] wanted = [.. _stack.Pages.Select(ControllerFor)];
+        if (ViewControllers?.SequenceEqual(wanted) != true)
+        {
+            SetViewControllers(wanted, false);
+        }
+
+        Prune();
+    }
+
+    private UIViewController ControllerFor(PageViewModel page)
+    {
+        if (!_controllers.TryGetValue(page, out var controller))
+        {
+            _controllers[page] = controller = PageControllers.For(page, _log);
+            if (ReferenceEquals(page, _stack.Pages[0]))
+            {
+                _firstPage?.Invoke(controller);
+            }
+        }
+
+        return controller;
+    }
+
+    private void Prune()
+    {
+        var pages = _stack.Pages;
+        foreach (var page in _controllers.Keys.Where(page => !pages.Contains(page)).ToList())
+        {
+            _controllers.Remove(page);
+        }
+    }
+}

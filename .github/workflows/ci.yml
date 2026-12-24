@@ -47,7 +47,7 @@ jobs:
           -p:TreatWarningsAsErrors=false -p:MSBuildTreatWarningsAsErrors=false
 
   pictures:
-    if: contains(github.event.head_commit.message, '[pictures]')
+    if: contains(github.event.head_commit.message, '[pictures]') || contains(github.event.head_commit.message, '[trial]')
     needs: types
     runs-on: xcode-27
     timeout-minutes: 60
@@ -93,7 +93,29 @@ jobs:
             -p:PaneportSimulator=true -p:PaneportCommit="$HEAD_SHA" -p:PaneportBuildNumber="$RUN_NUMBER" \
             -p:PaneportRunUrl="$RUN_URL"
 
+      # A trial that is no picture: the script without its pictures but these two, and with what UIKit says.
+      - name: Run the trial and the walk
+        if: contains(github.event.head_commit.message, '[trial]')
+        timeout-minutes: 20
+        shell: bash
+        env:
+          SIMCTL_CHILD_OS_ACTIVITY_DT_MODE: enable
+        run: |
+          mkdir -p "$RUNNER_TEMP/pictures"
+          awk '
+            /^for look in light dark; do$/ { print "picture trial light zh"; print "picture walk light zh"; skip = 1 }
+            /^printf .*name pixels bytes$/ { skip = 0 }
+            !skip
+          ' eng/mac/take-native-pictures.sh |
+            sed -e 's/tail -n 40 "$work\/errors.txt"/(grep -iE "attempt|present|hierarchy|transition" "$work\/errors.txt" | cut -c1-400 | tail -n 60) || true/' \
+              > eng/mac/trial.sh
+          chmod +x eng/mac/trial.sh
+          eng/mac/trial.sh --budget 900 \
+            tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
+            "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
+
       - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
+        if: contains(github.event.head_commit.message, '[pictures]')
         timeout-minutes: 35
         shell: bash
         # The output also goes beside the pictures: GitHub loses the log of a job whose Mac hangs.

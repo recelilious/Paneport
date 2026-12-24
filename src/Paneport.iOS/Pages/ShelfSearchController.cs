@@ -22,7 +22,7 @@ internal sealed class ShelfSearchController : UIViewController
     {
         _model = model;
         _follower = new ModelFollower(Draw);
-        _refusal = new RefusalAlert(this);
+        _refusal = new RefusalAlert(this, model);
         _field = new ShelfSearchField(model);
 
         NavigationItem.Title = model.Header;
@@ -63,7 +63,7 @@ internal sealed class ShelfSearchController : UIViewController
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
-        ShowRefusal();
+        _refusal.Show();
     }
 
     public override void ViewDidDisappear(bool animated)
@@ -96,7 +96,7 @@ internal sealed class ShelfSearchController : UIViewController
         }
 
         DrawMissing();
-        ShowRefusal();
+        _refusal.Show();
     }
 
     private void DrawMissing()
@@ -116,7 +116,4 @@ internal sealed class ShelfSearchController : UIViewController
             : typed ? MissingContent.NoResult(noResult)
             : MissingContent.Of(noResult);
     }
-
-    private void ShowRefusal() =>
-        _refusal.Show(_model.Refusal, _model.RefusalTitle, _model.RefusalButton, _model.DismissRefusalCommand);
 }

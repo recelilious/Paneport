@@ -24,7 +24,7 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
         await OpenTheDownloadsAsync();
         await ChangeTheViewAsync();
         await ChangeTheLibraryAsync();
-        await RefuseAsync(frame.Shelf.DismissRefusalCommand.Execute, "The alert over the shelf");
+        await RefuseAsync(frame.Shelf, "over the shelf");
         await SearchAsync();
         await LeaveAndReturnAsync();
     }
@@ -95,7 +95,7 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
         await UntilAsync(() => ResultsDiffer(any: true), "The results of a scope");
         Type(search.SearchBar, string.Empty);
         await UntilAsync(() => ResultsDiffer(any: true), "The whole scope");
-        await RefuseAsync(frame.Search.DismissRefusalCommand.Execute, "The alert over the search");
+        await RefuseAsync(frame.Search, "over the search");
 
         // A result opens while the field is in use, and the results are still there on the way back.
         TapRow(0, 0);
@@ -116,15 +116,17 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
     }
 
     // The alert shows, and shows again after the player closed it.
-    private async Task RefuseAsync(Action<object?> dismiss, string what)
+    private async Task RefuseAsync(IRefusalSource page, string where)
     {
         steam.Answer = InstallAnswer.Refused("Made up.");
-        for (var time = 0; time < 2; time++)
+        foreach (var time in (string[])["first", "second"])
         {
             TapButton(ShelfAction.Download);
-            await UntilAsync(() => Alert() is null ? "no alert shows" : null, what);
+            await UntilAsync(
+                () => Alert() is null ? $"{Presenting.Topmost(Page()!).GetType().Name} is on top" : null,
+                $"The {time} alert {where}");
             await Alert()!.DismissViewControllerAsync(true);
-            dismiss(null);
+            page.DismissRefusalCommand.Execute(null);
         }
 
         steam.Answer = InstallAnswer.Accepted;
@@ -307,6 +309,7 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
 
             if (difference is null)
             {
+                Console.WriteLine($"Seen: {what}.");
                 return;
             }
 

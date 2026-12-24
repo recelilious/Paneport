@@ -48,7 +48,7 @@ internal static class NativePageShow
         try
         {
             var name = option + 1 < arguments.Length ? arguments[option + 1] : string.Empty;
-            if (name is not ("shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk"))
+            if (name is not ("shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk" or "trial"))
             {
                 throw new ArgumentException($"There is no page called \"{name}\".");
             }
@@ -104,6 +104,11 @@ internal static class NativePageShow
                 list.LayoutIfNeeded();
                 var offset = list.ContentOffset;
                 list.SetContentOffset(new CGPoint(offset.X, offset.Y + Scrolled), false);
+            }
+
+            if (name == "trial")
+            {
+                await new AlertTrial(frame, controller, Append).RunAsync();
             }
 
             if (name == "walk")

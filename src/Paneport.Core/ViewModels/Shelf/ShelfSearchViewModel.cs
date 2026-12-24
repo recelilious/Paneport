@@ -11,7 +11,7 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// The search: the shelf's rows in one list by name (<c>docs/design/native-pages.md</c> section 5). It
 /// leaves the shelf's choice of the source alone and follows its switch for tools.
 /// </summary>
-public sealed partial class ShelfSearchViewModel : PageViewModel
+public sealed partial class ShelfSearchViewModel : PageViewModel, IRefusalSource
 {
     private readonly ShelfCatalog _catalog;
     private readonly Action<bool> _listener;
@@ -49,14 +49,14 @@ public sealed partial class ShelfSearchViewModel : PageViewModel
     [ObservableProperty]
     public partial string NoResultText { get; private set; } = string.Empty;
 
-    /// <summary>Gets why the latest request was refused, for an alert, or an empty text.</summary>
+    /// <inheritdoc/>
     [ObservableProperty]
     public partial string Refusal { get; private set; } = string.Empty;
 
-    /// <summary>Gets the alert's heading, which belongs to the latest <see cref="Refusal"/>.</summary>
+    /// <inheritdoc/>
     public string RefusalTitle => _catalog.RefusalTitle;
 
-    /// <summary>Gets the alert's button, which runs <see cref="DismissRefusalCommand"/>.</summary>
+    /// <inheritdoc/>
     public string RefusalButton { get; } = ShelfTexts.Ok;
 
     /// <inheritdoc/>

@@ -630,14 +630,15 @@ lookup_speed_self_test() {
     # Expects the verdict $1 (pass or fail) on the first line of the text $2, and each further
     # argument somewhere in it.
     expect_verdict() {
-        local want=$1 got=0 text=$2
+        local want=$1 text=$2 first part
         shift 2
-        printf '%s\n' "$text" | head -n 1 | grep -q "^$(printf '%s' "$want" | tr 'a-z' 'A-Z') lookup_cache_speed: " || got=1
-        if [ "$got" -ne 0 ]; then
-            printf 'self-test: expected %s, got: %s\n' "$want" "$(printf '%s' "$text" | head -n 1)" >&2
-            status=1
-        fi
-        local part
+        # Without a pipe into head: that one ends after the line, and under pipefail the writer of
+        # the lines after it then fails now and then.
+        first=${text%%$'\n'*}
+        case "$first" in
+            "$(printf '%s' "$want" | tr 'a-z' 'A-Z') lookup_cache_speed: "*) ;;
+            *) printf 'self-test: expected %s, got: %s\n' "$want" "$first" >&2; status=1 ;;
+        esac
         for part in "$@"; do
             case "$text" in
                 *"$part"*) ;;

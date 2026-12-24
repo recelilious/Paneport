@@ -270,7 +270,7 @@ public static class TitleTexts
     public static string Perfect => UiLanguage.Pick("Perfect", "运行良好");
 
     /// <summary>A game that can be played.</summary>
-    public static string Playable => UiLanguage.Pick("Playable", "能玩，偶尔会卡");
+    public static string Playable => UiLanguage.Pick("Playable", "能玩，有些小问题");
 
     /// <summary>A game that runs.</summary>
     public static string Runs => UiLanguage.Pick("Runs", "能进游戏，问题较多");

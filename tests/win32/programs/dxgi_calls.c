@@ -7,10 +7,11 @@
 // outputs. The program makes both walks, and checks at each step that it got the object it asked
 // for:
 //
-//   device      the device's adapter, the adapter's factory, and an adapter from that factory
+//   device      the device's adapter, the adapter's factory, and the same adapter from that factory
 //   factory     the adapters up to the end of the list, and the factory that each names
 //   outputs     the displays of the adapters up to the end of the list, and the adapter of each
-//   objects     interfaces that an object has and has not, and data that a program leaves with it
+//   objects     an adapter found again by its number, interfaces that an object has and has not,
+//               and data that a program leaves with it
 //   window      the window that DXGI is told to leave alone, as nearly every engine does
 //
 // Nearly all of these calls take three arguments. The native code that takes them from an x86-64
@@ -25,7 +26,7 @@
 #include <windows.h>
 
 #include <d3d11.h>
-#include <dxgi.h>
+#include <dxgi1_4.h>
 
 #include "test_output.h"
 
@@ -98,12 +99,25 @@ static ID3D11Device *create_device(void) {
     return SUCCEEDED(result) ? device : NULL;
 }
 
+// Whether the factory's list holds the adapter.
+static bool lists_adapter(IDXGIFactory *factory, IDXGIAdapter *wanted) {
+    bool found = false;
+    for (UINT index = 0U; index < LIST_MAX && !found; index++) {
+        IDXGIAdapter *adapter = NULL;
+        if (FAILED(IDXGIFactory_EnumAdapters(factory, index, &adapter)) || adapter == NULL) {
+            break;
+        }
+        found = same_adapter(adapter, wanted);
+        RELEASE(adapter);
+    }
+    return found;
+}
+
 static void check_device(struct pp_test_run *run) {
     ID3D11Device *device = create_device();
     IDXGIDevice *dxgi_device = NULL;
     IDXGIAdapter *adapter = NULL;
     IDXGIFactory *factory = NULL;
-    IDXGIAdapter *first = NULL;
 
     report(run, device != NULL, "a device of feature level 11_0");
     if (device != NULL) {
@@ -117,12 +131,9 @@ static void check_device(struct pp_test_run *run) {
         (void)IDXGIAdapter_GetParent(adapter, &IID_IDXGIFactory, (void **)&factory);
     }
     report(run, factory != NULL, "the adapter names its factory");
-    if (factory != NULL) {
-        (void)IDXGIFactory_EnumAdapters(factory, 0U, &first);
-    }
-    report(run, first != NULL, "that factory has a first adapter");
+    report(run, (factory != NULL && lists_adapter(factory, adapter)) != 0,
+           "that factory lists the adapter");
 
-    RELEASE(first);
     RELEASE(factory);
     RELEASE(adapter);
     RELEASE(dxgi_device);
@@ -193,6 +204,24 @@ static void check_factory(struct pp_test_run *run, IDXGIFactory1 *factory) {
 
 // ---- What an object answers and keeps --------------------------------------------------------
 
+// The adapter that the factory gives for the number of another one, as an engine asks for the
+// adapter that a headset or a second API named.
+static void check_number(struct pp_test_run *run, IDXGIFactory1 *factory, IDXGIAdapter *adapter) {
+    IDXGIFactory4 *newer = NULL;
+    IDXGIAdapter *found = NULL;
+    DXGI_ADAPTER_DESC description;
+    memset(&description, 0, sizeof(description));
+    (void)IDXGIFactory1_QueryInterface(factory, &IID_IDXGIFactory4, (void **)&newer);
+    if (newer != NULL && SUCCEEDED(IDXGIAdapter_GetDesc(adapter, &description))) {
+        (void)IDXGIFactory4_EnumAdapterByLuid(newer, description.AdapterLuid, &IID_IDXGIAdapter,
+                                              (void **)&found);
+    }
+    report(run, (found != NULL && same_adapter(found, adapter)) != 0,
+           "the factory finds the adapter by its number");
+    RELEASE(found);
+    RELEASE(newer);
+}
+
 static void check_objects(struct pp_test_run *run, IDXGIFactory1 *factory) {
     // The name of this program's data, made for it.
     static const GUID data_id = {
@@ -212,6 +241,7 @@ static void check_objects(struct pp_test_run *run, IDXGIFactory1 *factory) {
     if (adapter == NULL) {
         return;
     }
+    check_number(run, factory, adapter);
     (void)IDXGIAdapter_QueryInterface(adapter, &IID_IDXGIAdapter1, (void **)&newer);
     report(run, (newer != NULL && same_object(newer, adapter)) != 0,
            "the adapter has its newer interface");

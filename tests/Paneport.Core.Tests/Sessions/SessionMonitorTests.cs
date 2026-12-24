@@ -1004,6 +1004,38 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Equal([new HeatCaps(60, 30, 24, 24)], _frames.HeatCaps);
     }
 
+    // S8.4.6: a title's own preset, the player's choice, goes before the app's; without one the app's
+    // applies, and Custom takes the app's two points.
+    [Theory]
+    [InlineData(HeatPreset.Saving, 60, 40, 30, 24)]
+    [InlineData(HeatPreset.Custom, 60, 30, 24, 24)]
+    [InlineData(null, 0, 80, 60, 40)]
+    public async Task ATitlesOwnPresetGoesBeforeTheApps(
+        HeatPreset? own, int nominal, int fair, int serious, int critical)
+    {
+        _session.RefreshRate = 120;
+        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Performance, CustomHeatPoints = new HeatPoints(60, 24) };
+
+        await RunAsync(new GraphicsSettings { FrameRateCap = 30, HeatPreset = own });
+
+        Assert.Equal([new HeatCaps(nominal, fair, serious, critical)], _frames.HeatCaps);
+    }
+
+    [Fact]
+    public async Task AMeasurementRunsUnderBalancedWhateverTheTitleChose()
+    {
+        _session.RefreshRate = 120;
+        await RunAsync(new GraphicsSettings { FrameRateCap = 30, HeatPreset = HeatPreset.Saving });
+
+        _monitor.StartMeasurement();
+        _monitor.StopMeasurement();
+        End(0);
+
+        var saving = new HeatCaps(60, 40, 30, 24);
+        Assert.Equal([saving, new HeatCaps(80, 60, 40, 30), saving], _frames.HeatCaps);
+        Assert.Contains("\"heatPreset\":\"saving\"", await ReadExportAsync());
+    }
+
     // A gate measurement runs under Balanced, whatever the preset is, however it ends.
     [Theory]
     [InlineData("stop")]

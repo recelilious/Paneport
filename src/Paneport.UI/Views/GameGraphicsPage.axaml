@@ -47,6 +47,29 @@ SPDX-License-Identifier: MIT
         </ListBox>
       </StackPanel>
 
+      <StackPanel Spacing="6">
+        <TextBlock Classes="section" Text="Frame rate and heat" />
+        <TextBlock Classes="secondary" TextWrapping="Wrap"
+                   Text="Which frame rate cap applies in each thermal state of the phone while this game runs. With a frame rate limit above, the game keeps that limit." />
+        <ListBox x:Name="HeatPresetChoice" MaxWidth="420" HorizontalAlignment="Left" IsEnabled="{Binding CanChange}"
+                 ItemsSource="{Binding HeatPresets}" SelectedItem="{Binding SelectedHeatPreset}">
+          <!-- Five items, none of them virtualized, for the reason that the Settings page gives. -->
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:HeatPresetChoice">
+              <StackPanel>
+                <TextBlock Classes="name" Text="{Binding Name}" />
+                <TextBlock Classes="secondary" Text="{Binding Description}" TextWrapping="Wrap" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </StackPanel>
+
       <WrapPanel>
         <Button x:Name="Reset" Classes="touch" Content="Use the recommended settings" Command="{Binding ResetCommand}" />
       </WrapPanel>

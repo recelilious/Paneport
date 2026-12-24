@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Heat;
 using Paneport.Core.Library;
 using Paneport.Core.Storage;
 using Paneport.Core.Tests.Library;
@@ -199,6 +200,33 @@ public sealed class GameGraphicsViewModelTests : IDisposable
         await page.Saved;
 
         Assert.Null((await _workspace.Compat.LoadAsync(id, Token)).Device.Entry);
+    }
+
+    // S8.4.6: the title's heat preset is stored only when the player chose one.
+    [Fact]
+    public async Task AHeatPresetIsStoredOnlyWhileItIsNotTheApps()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        var page = await OpenAsync(id, 120);
+        Assert.Equal(
+            ["Use the app's setting", "Power saving", "Balanced", "Performance", "Custom"],
+            page.HeatPresets.Select(choice => choice.Name));
+        Assert.Null(page.SelectedHeatPreset!.Preset);
+        Assert.False(page.IsChanged);
+
+        page.SelectedHeatPreset = page.HeatPresets[1];
+        await page.Saved;
+        Assert.Equal(
+            new GraphicsSettings { HeatPreset = HeatPreset.Saving },
+            (await _workspace.Compat.LoadAsync(id, Token)).Device.Entry!.Graphics);
+        Assert.Equal(HeatPreset.Saving, (await OpenAsync(id, 120)).SelectedHeatPreset!.Preset);
+        Assert.True(page.IsChanged);
+
+        page.SelectedHeatPreset = page.HeatPresets[0];
+        await page.Saved;
+
+        Assert.Null((await _workspace.Compat.LoadAsync(id, Token)).Device.Entry!.Graphics);
+        Assert.False(page.IsChanged);
     }
 
     private async Task<GameGraphicsViewModel> OpenAsync(TitleId id, double refreshRate)

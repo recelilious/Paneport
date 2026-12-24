@@ -93,9 +93,11 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
         search.SearchBar.SelectedScopeButtonIndex = (int)ShelfScope.NotDownloaded;
         search.SearchBar.Delegate!.SelectedScopeButtonIndexChanged(search.SearchBar, (int)ShelfScope.NotDownloaded);
         await UntilAsync(() => ResultsDiffer(any: true), "The results of a scope");
+        Type(search.SearchBar, string.Empty);
+        await UntilAsync(() => ResultsDiffer(any: true), "The whole scope");
         await RefuseAsync(frame.Search.DismissRefusalCommand.Execute, "The alert over the search");
 
-        // A result opens while the field is in use, and is still there on the way back.
+        // A result opens while the field is in use, and the results are still there on the way back.
         TapRow(0, 0);
         await UntilAsync(() => PagesDiffer(2), "The page of a result");
         Navigation().PopViewController(true);
@@ -120,9 +122,8 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
         for (var time = 0; time < 2; time++)
         {
             TapButton(ShelfAction.Download);
-            await UntilAsync(
-                () => Presenting.Topmost(controller) is UIAlertController ? null : "no alert shows", what);
-            await Presenting.Topmost(controller).DismissViewControllerAsync(true);
+            await UntilAsync(() => Alert() is null ? "no alert shows" : null, what);
+            await Alert()!.DismissViewControllerAsync(true);
             dismiss(null);
         }
 
@@ -211,6 +212,8 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
     private UIViewController? Page() =>
         Navigation().TopViewController is { } page && page.ViewIfLoaded?.Window is not null ? page : null;
 
+    private UIAlertController? Alert() => Page() is { } page ? Presenting.Topmost(page) as UIAlertController : null;
+
     private ShelfList List() =>
         NativePageShow.ListIn(Page()?.View ?? throw new InvalidOperationException("No page shows."))
         ?? throw new InvalidOperationException("The page has no list.");
@@ -293,7 +296,15 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
         string? difference = null;
         for (var attempt = 0; attempt < 100; attempt++)
         {
-            difference = differs();
+            try
+            {
+                difference = differs();
+            }
+            catch (InvalidOperationException exception)
+            {
+                difference = exception.Message;
+            }
+
             if (difference is null)
             {
                 return;

@@ -30,6 +30,38 @@ public sealed class GameInputRouterTests
     }
 
     [Fact]
+    public void TheUseSaysWhatReachedTheGameAndHowLongTheOnScreenGamepadShowed()
+    {
+        var pad = new object();
+        _router.IsActive = true;
+        _time.Advance(TimeSpan.FromSeconds(10));
+
+        // The overlay leaves the on-screen gamepad out while the phone's keyboard types.
+        _router.IsTyping = true;
+        _time.Advance(TimeSpan.FromSeconds(100));
+        _router.IsTyping = false;
+        _time.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(TimeSpan.FromSeconds(15), _router.ReadUse().OnScreen);
+
+        // A controller that nothing was done with is not one that was used.
+        _router.Connected(pad);
+        _router.Update(pad, PadState.Neutral);
+        _time.Advance(TimeSpan.FromSeconds(100));
+        Assert.Null(_router.ReadUse().Controller);
+        Assert.Equal(TimeSpan.FromSeconds(15), _router.ReadUse().OnScreen);
+
+        _router.Update(pad, s_pressedA);
+        Assert.Equal("unknown", _router.ReadUse().Controller);
+        _router.Connected(pad, "Xbox One");
+        _router.Update(pad, s_stickRight);
+
+        var use = _router.ReadUse();
+        Assert.Equal("Xbox One", use.Controller);
+        Assert.Equal(2, use.ControllerStates);
+        Assert.Equal(_sink.Events.Count, use.Events[InputEventKind.Gamepad]);
+    }
+
+    [Fact]
     public void NothingIsSubmittedWhileNoGameShows()
     {
         var pad = new object();

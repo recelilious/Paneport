@@ -215,7 +215,7 @@ internal static partial class CompositionRoot
             : new NoDockSteamHandoff();
         var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -316,7 +316,8 @@ internal static partial class CompositionRoot
         AppLifecycle Lifecycle,
         ISteamLaunchSource? Steam,
         IValveClientCacheCleaner ValveCache,
-        DockServices Dock);
+        DockServices Dock,
+        CrashRecordStore CrashRecords);
 
     // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
     // build without it, or whose pin table is empty, starts no title on this path.
@@ -389,7 +390,8 @@ internal static partial class CompositionRoot
             records,
             dispatcher,
             TimeProvider.System,
-            log);
+            log,
+            input: input);
 
         // A trip out of the app spoils no frame time and shows in the record (session-flow.md section 8).
         parts.Lifecycle.Deactivated += (_, _) => monitor.NotePresence(AppPresence.Inactive);
@@ -407,6 +409,17 @@ internal static partial class CompositionRoot
             Picker = new DeviceFolderPicker(screen),
             Share = new DeviceFileShare(screen),
             CreateRedactor = CreateRedactor,
+
+            // What an export holds besides the session's record (session-flow.md section 8).
+            Export = new ExportContext
+            {
+                Build = parts.Build,
+                Device = parts.Device,
+                CrashRecords = parts.CrashRecords,
+                Jit = parts.Jit,
+                Log = log as IFlushableLog,
+                LogFiles = [.. FileLog.FileNames.Select(name => Path.Combine(caches, LogsFolderName, name))],
+            },
         };
     }
 

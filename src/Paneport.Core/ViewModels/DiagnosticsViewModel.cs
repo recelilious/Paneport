@@ -349,7 +349,7 @@ public sealed partial class DiagnosticsViewModel : PageViewModel
 
     // The host's record. A summary of null is the one that the record's own kind has; the paired
     // record has none, because the line above it says what it is.
-    private static CrashRecordPart HostPart(string? introduction, CrashRecordReading reading, string? summary)
+    internal static CrashRecordPart HostPart(string? introduction, CrashRecordReading reading, string? summary)
     {
         if (reading is not { Status: CrashRecordStatus.Valid, Record: { } record })
         {
@@ -387,7 +387,7 @@ public sealed partial class DiagnosticsViewModel : PageViewModel
         return new(introduction, summary, rows);
     }
 
-    private static CrashRecordPart ManagedPart(string? introduction, ManagedExceptionReading reading, string summary)
+    internal static CrashRecordPart ManagedPart(string? introduction, ManagedExceptionReading reading, string summary)
     {
         if (reading is not { Status: CrashRecordStatus.Valid, Record: { } record })
         {

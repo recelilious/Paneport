@@ -12,6 +12,7 @@ using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
+using Paneport.Core.Tests.Input;
 using Paneport.Core.Tests.Library;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -36,6 +37,7 @@ public sealed class SessionMonitorTests : IDisposable
     private readonly SessionMonitor _monitor;
     private readonly SessionRecordStore _records;
     private readonly string _recordFolder;
+    private readonly GameInputRouter _router;
 
     public SessionMonitorTests()
     {
@@ -56,6 +58,7 @@ public sealed class SessionMonitorTests : IDisposable
             _workspace.Log);
         _recordFolder = Path.Combine(_workspace.Root, "sessions");
         _records = new SessionRecordStore(_recordFolder, _workspace.Log);
+        _router = new GameInputRouter(new RecordingInputSink(), _time, new ManualScheduler(_time).Schedule);
         _monitor = new SessionMonitor(
             _controller,
             _frames,
@@ -68,7 +71,8 @@ public sealed class SessionMonitorTests : IDisposable
             _dispatcher,
             _time,
             _workspace.Log,
-            Timeout.InfiniteTimeSpan);
+            Timeout.InfiniteTimeSpan,
+            _router);
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -577,7 +581,8 @@ public sealed class SessionMonitorTests : IDisposable
         _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
 
         var lines = (await ReadExportAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.Contains("wine: Unhandled page fault", lines[^2], StringComparison.Ordinal);
+        Assert.Contains("wine: Unhandled page fault", lines[^3], StringComparison.Ordinal);
+        Assert.Contains("\"type\":\"input\"", lines[^2], StringComparison.Ordinal);
         Assert.Contains("\"type\":\"end\"", lines[^1], StringComparison.Ordinal);
         var report = await ReadReportAsync();
         Assert.Equal(0xC0000005, report.ExitCode);
@@ -676,6 +681,231 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Equal(SessionRecordStore.Kept, records.Count);
         Assert.EndsWith("-local-orchard.jsonl", records[0], StringComparison.Ordinal);
     }
+
+    // The fake's present times begin at 1 s of the host's clock, whatever the session's clock says.
+    [Fact]
+    public async Task AFramesLineSaysWhenItsFirstTimeBegins()
+    {
+        await RunAsync();
+
+        // Read right after the present: at 10.5 s, with the newest present at 1.12 s and the first at 1.02 s.
+        _time.Advance(TimeSpan.FromSeconds(10));
+        _frames.PresentMany(6, 20);
+        Tick();
+
+        // Read late: the smaller difference of before still holds, so the line begins at the present 1.12 s.
+        _time.Advance(TimeSpan.FromSeconds(3));
+        _frames.PresentMany(2, 20);
+        Tick();
+        End(0);
+
+        var times = await FrameTimesAsync();
+        Assert.Equal([10.4, 10.5], times);
+    }
+
+    [Fact]
+    public async Task ALaterPromptReadCorrectsTheTimesAndNoLineGoesBack()
+    {
+        await RunAsync();
+        _time.Advance(TimeSpan.FromSeconds(10));
+        _frames.PresentMany(3, 100);
+        _time.Advance(TimeSpan.FromSeconds(5));
+
+        // 15.5 s at a read of presents from 1.1 to 1.3 s.
+        Tick();
+
+        // The newest present is 2.3 s, read at 16 s, which puts the line's beginning, 1.3 s, at 15 s: earlier
+        // than the line before says.
+        _frames.PresentMany(10, 100);
+        Tick();
+        _frames.PresentMany(5, 100);
+        Tick();
+        End(0);
+
+        var times = await FrameTimesAsync();
+        Assert.Equal([15.3, 15.3, 16], times);
+    }
+
+    [Fact]
+    public async Task AChangeOfPresenceStartsTheClocksDifferenceAnew()
+    {
+        await RunAsync();
+        _frames.PresentMany(3, 20);
+        Tick();
+
+        // The host's clock stands still while the phone sleeps; the session's goes on.
+        Trip(TimeSpan.FromSeconds(100), AppPresence.Background);
+        _frames.PresentMany(11, 20);
+        Tick();
+        End(0);
+
+        // 101 s at the read, less the ten times of 20 ms.
+        Assert.Equal(100.8, (await FrameTimesAsync())[^1], 3);
+    }
+
+    [Fact]
+    public async Task EachLineOfASplitBatchSaysItsOwnTime()
+    {
+        await RunAsync();
+        _time.Advance(TimeSpan.FromSeconds(20));
+        _frames.PresentMany(1301, 10);
+        Tick();
+        End(0);
+
+        var times = await FrameTimesAsync();
+        Assert.Equal([7.5, 13.5, 19.5], times);
+    }
+
+    [Fact]
+    public async Task ATimeIsNeverBelowZeroAlsoWhenTheHostsClockJumps()
+    {
+        await RunAsync();
+        _frames.PresentMany(3, 2000);
+        Tick();
+        _frames.Present(500_000);
+        Tick();
+        End(0);
+
+        var times = await FrameTimesAsync();
+        Assert.Equal(0, times[0]);
+        Assert.All(times.Zip(times.Skip(1)), pair => Assert.True(pair.Second >= pair.First && pair.First >= 0));
+    }
+
+    [Fact]
+    public async Task TheRecordSaysWhenTheProgramRanAndWhenThePictureCame()
+    {
+        // The launch takes 3 s from Play to the session's start and 4 s more until the program runs.
+        var held = false;
+        _session.DuringHold = _ =>
+        {
+            if (!held)
+            {
+                held = true;
+                _time.Advance(TimeSpan.FromSeconds(3));
+            }
+
+            return Task.CompletedTask;
+        };
+        _session.DuringLaunch = () => _time.Advance(TimeSpan.FromSeconds(4));
+        await RunAsync();
+        _time.Advance(TimeSpan.FromSeconds(2));
+        _frames.PresentMany(3, 50);
+
+        // Read at 6.5 s; the first present was 100 ms before the newest.
+        Tick();
+        _frames.PresentMany(3, 50);
+        Tick();
+        End(0);
+
+        Assert.Equal(
+            [
+                """{"type":"started","s":4,"what":"program","sincePlayMs":7000}""",
+                """{"type":"started","s":6.4,"what":"picture","sincePlayMs":9400}""",
+            ],
+            await LinesOfAsync("started"));
+        var table = (await ReadReportAsync()).MetricsTable();
+        Assert.Contains("| Play to the program running | 7.0 s |", table, StringComparison.Ordinal);
+        Assert.Contains("| Play to the first picture | 9.4 s |", table, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ASecondLaunchAfterARefusedStartCountsFromItsOwnPlayAndNoPictureMayCome()
+    {
+        _session.StartFailure = "InvalidArgument";
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        await _controller.LaunchAsync(id, Token);
+        _time.Advance(TimeSpan.FromSeconds(60));
+        _dispatcher.RunPending();
+
+        _session.StartFailure = null;
+        _session.DuringLaunch = () => _time.Advance(TimeSpan.FromSeconds(1));
+        await _controller.LaunchAsync(id, Token);
+        Tick();
+        End(0);
+
+        var records = _records.List();
+        Assert.DoesNotContain("\"started\"", await File.ReadAllTextAsync(records[1], Token), StringComparison.Ordinal);
+        Assert.Equal(
+            ["""{"type":"started","s":1,"what":"program","sincePlayMs":1000}"""],
+            (await File.ReadAllLinesAsync(records[0], Token)).Where(line => line.Contains("\"started\"", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task TheFirstLineSaysWhatTheShaderCacheHeld()
+    {
+        _session.DuringHold = _ =>
+        {
+            var caches = Path.Combine(_workspace.Root, "shader-caches");
+            foreach (var folder in Directory.Exists(caches) ? Directory.GetDirectories(caches) : [])
+            {
+                Directory.CreateDirectory(Path.Combine(folder, "deeper"));
+                File.WriteAllBytes(Path.Combine(folder, "one"), new byte[10]);
+                File.WriteAllBytes(Path.Combine(folder, "deeper", "two"), new byte[32]);
+            }
+
+            return Task.CompletedTask;
+        };
+        await RunAsync();
+        End(0);
+
+        Assert.Contains("\"shaderCache\":{\"files\":2,\"bytes\":42}", await ReadExportAsync(), StringComparison.Ordinal);
+        Assert.Contains(
+            "| Shader cache before the session | warm: 2 files, 42 bytes |", (await ReadReportAsync()).MetricsTable(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheLineBeforeTheEndSaysWhatReachedTheGame()
+    {
+        // What went to the game before the session is not the session's.
+        _router.IsActive = true;
+        _router.Key(4, true);
+        _router.Key(4, false);
+        _session.DuringLaunch = () => _time.Advance(TimeSpan.FromSeconds(30));
+        await RunAsync();
+
+        // The on-screen gamepad counts from the program's start, and not while the app is away.
+        _time.Advance(TimeSpan.FromSeconds(60));
+        Trip(TimeSpan.FromSeconds(500), AppPresence.Background);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        var pad = new object();
+        _router.Connected(pad, "DualSense");
+        _time.Advance(TimeSpan.FromSeconds(45));
+        _router.Update(pad, new PadState(PadButtons.A));
+        _router.Key(5, true);
+        _router.MouseMove(3, 0);
+        _router.MouseButton(MouseButton.Left, true);
+        _router.MouseWheel(0, 1);
+        End(0);
+
+        var lines = (await ReadExportAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.StartsWith("{\"type\":\"end\"", lines[^1], StringComparison.Ordinal);
+        Assert.Equal(
+            """
+            {"type":"input","controller":"DualSense","events":{"gamepad":1,"key":1,"mouseMove":1,"mousePosition":0,"mouseButton":1,"mouseWheel":1,"touch":0},"onScreenSeconds":90}
+            """,
+            lines[^2].TrimEnd());
+        var table = (await ReadReportAsync()).MetricsTable();
+        Assert.Contains("| Controller | DualSense |", table, StringComparison.Ordinal);
+        Assert.Contains("| On-screen gamepad | 1.5 minutes |", table, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ASessionWithoutAControllerNamesNone()
+    {
+        await RunAsync();
+        End(0);
+
+        Assert.DoesNotContain("\"controller\"", Assert.Single(await LinesOfAsync("input")), StringComparison.Ordinal);
+        Assert.Contains("| Controller | none used |", (await ReadReportAsync()).MetricsTable(), StringComparison.Ordinal);
+    }
+
+    private async Task<string[]> LinesOfAsync(string type) =>
+        [.. (await ReadExportAsync()).ReplaceLineEndings("\n").Split('\n')
+            .Where(line => line.StartsWith($"{{\"type\":\"{type}\"", StringComparison.Ordinal))];
+
+    private async Task<double[]> FrameTimesAsync() =>
+        [.. (await LinesOfAsync("frames")).Select(line => System.Text.Json.Nodes.JsonNode.Parse(line)!["s"]!.GetValue<double>())];
 
     private static MemoryBudget Budget(ulong footprintMiB) => new(
         limitBytes: 6144 * FakeRuntimeHost.BytesPerMegabyte,

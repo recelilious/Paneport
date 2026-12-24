@@ -5,7 +5,8 @@
 // Prints what an evidence record and a test report take from a session export
 // (docs/design/session-flow.md section 9): the metrics table of the record, where the long frames
 // were, what the runtime printed to descriptor 2, a `reports` entry for the title file (C-0008
-// section 4) and a summary of the session's log.
+// section 4), a summary of the session's log and what the export holds besides the session. An export
+// without a session prints the last part only.
 //
 //   dotnet run tools/SessionMetrics.cs -- <export.jsonl> [--rating <rating>] [--evidence <path>]
 //
@@ -64,6 +65,15 @@ catch (InvalidDataException exception)
 }
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
+
+// An export without a session has only what the app knew.
+if (!report.HasSession)
+{
+    Console.WriteLine("## Besides the session\n");
+    Console.Write(report.Besides());
+    return 0;
+}
+
 Console.WriteLine("## Metrics\n");
 Console.Write(report.MetricsTable());
 Console.WriteLine("\n## Long frames\n");
@@ -74,4 +84,6 @@ Console.WriteLine("\n## Report entry\n");
 Console.WriteLine(report.ReportEntry(rating, evidence));
 Console.WriteLine("\n## Log summary\n");
 Console.Write(report.LogSummary());
+Console.WriteLine("\n## Besides the session\n");
+Console.Write(report.Besides());
 return 0;

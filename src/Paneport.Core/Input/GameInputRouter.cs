@@ -11,7 +11,7 @@ namespace Paneport.Core.Input;
 /// input back while the menu is open and lets go of everything that is held when it does. Used from
 /// the main thread only; the delayed action that the constructor takes must run on that thread too.
 /// </summary>
-public sealed class GameInputRouter : IGameInput
+public sealed class GameInputRouter : IGameInput, IInputUse
 {
     private const int MaxBatch = 256;
     private const double CountsPerNotch = 120;
@@ -29,6 +29,13 @@ public sealed class GameInputRouter : IGameInput
     private readonly HashSet<int> _heldKeys = [];
     private readonly HashSet<Buttons> _heldButtons = [];
     private readonly List<InputEvent> _pending = [];
+    private readonly TimeProvider _time;
+    private readonly Dictionary<object, string> _categories = [];
+    private readonly Dictionary<InputEventKind, long> _taken = [];
+    private long? _onScreenSince;
+    private TimeSpan _onScreenTime;
+    private long _controllerStates;
+    private string? _controller;
     private PadState _onScreen;
     private bool _isActive;
     private bool _isBlocked;
@@ -54,6 +61,7 @@ public sealed class GameInputRouter : IGameInput
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(runLater);
         _sink = sink;
+        _time = time;
         _runLater = runLater;
         for (var slot = 0; slot < _chords.Length; slot++)
         {
@@ -159,6 +167,7 @@ public sealed class GameInputRouter : IGameInput
             }
 
             _isTyping = value;
+            TrackOnScreen();
             if (value)
             {
                 ReleaseAll();
@@ -202,13 +211,19 @@ public sealed class GameInputRouter : IGameInput
 
     /// <summary>Takes a controller. A controller that already has a slot keeps it; a fifth one is ignored.</summary>
     /// <param name="key">An object that stands for the controller.</param>
-    public void Connected(object key)
+    /// <param name="category">The kind of controller, such as <c>DualSense</c>, which is not its name; null keeps what is known.</param>
+    public void Connected(object key, string? category = null)
     {
         var before = Snapshot();
         var slot = _slots.Connect(key);
         if (slot < 0)
         {
             return;
+        }
+
+        if (category is not null)
+        {
+            _categories[key] = category;
         }
 
         _controllers[slot] ??= PadState.Neutral;
@@ -228,6 +243,12 @@ public sealed class GameInputRouter : IGameInput
         }
 
         _controllers[slot] = state;
+        if (Passing && state != PadState.Neutral)
+        {
+            _controllerStates++;
+            _controller = _categories.GetValueOrDefault(key, "unknown");
+        }
+
         FeedChord(_chords[slot], state.Buttons);
         UpdateSlot(slot);
         Finish();
@@ -245,6 +266,7 @@ public sealed class GameInputRouter : IGameInput
         }
 
         _controllers[slot] = null;
+        _categories.Remove(key);
         ResetChord(_chords[slot]);
         Apply(before);
         Finish();
@@ -424,6 +446,13 @@ public sealed class GameInputRouter : IGameInput
         Released?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <inheritdoc/>
+    public InputUse ReadUse() => new(
+        new Dictionary<InputEventKind, long>(_taken),
+        _onScreenTime + (_onScreenSince is { } since ? _time.GetElapsedTime(since) : TimeSpan.Zero),
+        _controllerStates,
+        _controller);
+
     /// <summary>Releases every key that the game holds, for a keyboard that went away.</summary>
     public void ReleaseKeys()
     {
@@ -460,10 +489,25 @@ public sealed class GameInputRouter : IGameInput
             ResetChord(_onScreenChord);
         }
 
+        TrackOnScreen();
         UpdateAll();
         if (before != Snapshot())
         {
             _screenChangedPending = true;
+        }
+    }
+
+    // The overlay leaves the on-screen gamepad out while the phone's keyboard is open.
+    private void TrackOnScreen()
+    {
+        if (IsOnScreenGamepadVisible && !_isTyping)
+        {
+            _onScreenSince ??= _time.GetTimestamp();
+        }
+        else if (_onScreenSince is { } since)
+        {
+            _onScreenTime += _time.GetElapsedTime(since);
+            _onScreenSince = null;
         }
     }
 
@@ -617,6 +661,10 @@ public sealed class GameInputRouter : IGameInput
             {
                 var count = Math.Min(MaxBatch, _pending.Count - start);
                 _sink.Submit(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_pending).Slice(start, count));
+                for (var index = start; index < start + count; index++)
+                {
+                    _taken[_pending[index].Kind] = _taken.GetValueOrDefault(_pending[index].Kind) + 1;
+                }
             }
         }
         finally

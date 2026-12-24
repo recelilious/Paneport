@@ -31,6 +31,7 @@ namespace Paneport.Core.Sessions;
 /// <param name="TouchMode">How touches on the game become mouse input.</param>
 /// <param name="ScanCost">What the scan of a Steam title's install folder cost, or null for another title.</param>
 /// <param name="LastDownload">When a Steam title was downloaded, or null when no download of it ended in this run of the app.</param>
+/// <param name="ShaderCache">The title's shader cache folder as it was before the session, or null when it cannot be read.</param>
 public sealed record SessionHeader(
     DateTimeOffset StartedUtc,
     string TitleId,
@@ -49,7 +50,8 @@ public sealed record SessionHeader(
     GameGraphics Graphics,
     TouchMouseMode TouchMode,
     SteamScanCost? ScanCost,
-    DownloadTimes? LastDownload);
+    DownloadTimes? LastDownload,
+    ShaderCacheSize? ShaderCache = null);
 
 /// <summary>
 /// Writes the record of one session (docs/design/session-flow.md section 8): one JSON object per
@@ -99,24 +101,77 @@ public sealed class SessionRecorder : IDisposable
     public string Path { get; }
 
     /// <summary>Adds the times between presents.</summary>
+    /// <param name="seconds">
+    /// The seconds since the session started at which the first of the times begins: the present before the
+    /// first interval.
+    /// </param>
     /// <param name="milliseconds">The times, in their order.</param>
-    public void Frames(IReadOnlyList<double> milliseconds)
+    /// <returns>The seconds of the last line that was made, or <paramref name="seconds"/> without one.</returns>
+    public double Frames(double seconds, IReadOnlyList<double> milliseconds)
     {
         ArgumentNullException.ThrowIfNull(milliseconds);
+        var begins = seconds;
+        var next = seconds;
         for (var start = 0; start < milliseconds.Count; start += MaxFramesPerLine)
         {
             var from = start;
+            var to = Math.Min(from + MaxFramesPerLine, milliseconds.Count);
+            begins = next;
             Line("frames", writer =>
             {
+                WriteSeconds(writer, begins);
                 writer.WriteStartArray("ms");
-                for (var index = from; index < Math.Min(from + MaxFramesPerLine, milliseconds.Count); index++)
+                for (var index = from; index < to; index++)
                 {
                     writer.WriteNumberValue(Math.Round(milliseconds[index], 3));
                 }
 
                 writer.WriteEndArray();
             });
+            for (var index = from; index < to; index++)
+            {
+                next += milliseconds[index] / 1000;
+            }
         }
+
+        return begins;
+    }
+
+    /// <summary>Notes that the launched program runs, or that the session's first picture was presented.</summary>
+    /// <param name="seconds">The seconds since the session started.</param>
+    /// <param name="what"><c>program</c> or <c>picture</c>.</param>
+    /// <param name="sincePlay">The time since the player tapped Play, or null when it is not known.</param>
+    public void Started(double seconds, string what, TimeSpan? sincePlay) => Line("started", writer =>
+    {
+        WriteSeconds(writer, seconds);
+        writer.WriteString("what", what);
+        if (sincePlay is { } time)
+        {
+            writer.WriteNumber("sincePlayMs", (long)Math.Round(time.TotalMilliseconds));
+        }
+    });
+
+    /// <summary>Adds what reached the game during the session, which goes right before the end.</summary>
+    /// <param name="input">The session's own counts; its controller is null when none was used.</param>
+    public void Input(InputUse input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        Line("input", writer =>
+        {
+            if (input.Controller is { } controller)
+            {
+                writer.WriteString("controller", controller);
+            }
+
+            writer.WriteStartObject("events");
+            foreach (var kind in Enum.GetValues<InputEventKind>())
+            {
+                writer.WriteNumber(NameOf(kind), input.Events.GetValueOrDefault(kind));
+            }
+
+            writer.WriteEndObject();
+            writer.WriteNumber("onScreenSeconds", Math.Round(input.OnScreen.TotalSeconds, 3));
+        });
     }
 
     /// <summary>Adds a reading of the memory and the thermal state.</summary>
@@ -309,6 +364,14 @@ public sealed class SessionRecorder : IDisposable
         if (header.JitPoolMiB is { } pool)
         {
             writer.WriteNumber("jitPoolMiB", pool);
+        }
+
+        if (header.ShaderCache is { } cache)
+        {
+            writer.WriteStartObject("shaderCache");
+            writer.WriteNumber("files", cache.Files);
+            writer.WriteNumber("bytes", cache.Bytes);
+            writer.WriteEndObject();
         }
 
         WriteOptional(writer, "locale", header.Locale);

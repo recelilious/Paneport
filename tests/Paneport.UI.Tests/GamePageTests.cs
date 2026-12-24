@@ -511,6 +511,61 @@ public sealed class GamePageTests
         Assert.Empty(warnings.Entries);
     }
 
+    [AvaloniaFact]
+    public async Task BeforeAnySessionTheButtonExportsWhatTheAppKnows()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        using var harness = ShellHarness.Show(game.Fakes);
+        var page = (LibraryViewModel)harness.Shell.CurrentPage;
+        await WaitAsync(harness, () => Find<Button>(harness.Page<LibraryPage>(), "ExportSession").IsVisible);
+
+        Press(Find<Button>(harness.Page<LibraryPage>(), "ExportSession"));
+        await page.ExportSessionCommand.ExecutionTask!;
+        harness.Settle();
+
+        Assert.Equal(
+            "No session has been recorded yet. The export holds the app's log. Read it before you send it anywhere.",
+            Find<TextBlock>(harness.Page<LibraryPage>(), "ExportStatus").Text);
+        var export = Assert.Single(game.Share.Shared);
+        Assert.StartsWith("paneport-app-", Path.GetFileName(export), StringComparison.Ordinal);
+        Assert.StartsWith(
+            "{\"type\":\"export\"", await File.ReadAllTextAsync(export, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task AfterASessionTheButtonExportsItsRecordWithWhatTheAppKnows()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        await game.PlayableAsync();
+        using var harness = ShellHarness.Show(game.Fakes);
+        var title = await OpenTitleAsync(harness);
+        Press(Find<Button>(title, "Launch"));
+        await WaitAsync(harness, () => game.Controller.Phase == GameLaunchPhase.Running);
+        game.Fakes.Host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+        game.Dispatcher.RunPending();
+        harness.Settle();
+
+        using var next = ShellHarness.Show(game.Fakes);
+        var page = (LibraryViewModel)next.Shell.CurrentPage;
+        await WaitAsync(next, () => Find<Button>(next.Page<LibraryPage>(), "ExportSession").IsVisible);
+        Press(Find<Button>(next.Page<LibraryPage>(), "ExportSession"));
+        await page.ExportSessionCommand.ExecutionTask!;
+        next.Settle();
+
+        Assert.Equal(
+            "The export of the last session is ready. Read it before you send it anywhere.",
+            Find<TextBlock>(next.Page<LibraryPage>(), "ExportStatus").Text);
+        var export = Assert.Single(game.Share.Shared);
+        Assert.StartsWith("paneport-session-", Path.GetFileName(export), StringComparison.Ordinal);
+        var text = await File.ReadAllTextAsync(export, TestContext.Current.CancellationToken);
+        Assert.StartsWith("{\"type\":\"session\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"session\":true}", text, StringComparison.Ordinal);
+        Assert.Empty(warnings.Entries);
+    }
+
     private static async Task<TitleDetailsPage> OpenTitleAsync(ShellHarness harness)
     {
         // The library reads the device layer off the UI thread.

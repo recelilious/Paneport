@@ -50,6 +50,8 @@ internal sealed class SessionReport
     private static readonly string[] s_thermalOrder = ["nominal", "fair", "serious", "critical"];
 
     private const int ShownDeviceLines = 20;
+    private const int ShownLogLines = 20;
+    private const string NotRecorded = "not recorded";
 
     private readonly Dictionary<string, JsonNode?> _header;
     private readonly SessionTimeline _timeline = new();
@@ -65,8 +67,25 @@ internal sealed class SessionReport
     private int _trips;
     private int _backgroundTrips;
 
+    // What a build writes beside the lines of docs/design/session-flow.md section 8 that older ones had.
+    private long? _programMs;
+    private long? _pictureMs;
+    private JsonObject? _input;
+    private JsonObject? _export;
+    private JsonObject? _crash;
+    private JsonObject? _managed;
+    private JsonObject? _jit;
+    private readonly List<JsonObject> _earlier = [];
+    private readonly Queue<string> _appLog = new();
+    private readonly List<string> _unreadLogs = [];
+    private int _appLines;
+    private long _appLeftOut;
+
     private SessionReport(JsonObject header) =>
         _header = header.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+
+    // False for an export that was made before any session: it holds only what the app knew.
+    public bool HasSession { get; private init; } = true;
 
     public List<ThermalChange> Thermal { get; } = [];
 
@@ -134,14 +153,21 @@ internal sealed class SessionReport
             var type = Text(entry, "type");
             if (report is null)
             {
-                if (type != "session" || Number(entry, "format") != 1)
+                if (type == "export" && Flag(entry, "session") == false)
                 {
-                    throw new InvalidDataException("The file is not a session export of format 1.");
+                    report = new SessionReport(new JsonObject()) { HasSession = false };
                 }
+                else
+                {
+                    if (type != "session" || Number(entry, "format") != 1)
+                    {
+                        throw new InvalidDataException("The file is not a session export of format 1.");
+                    }
 
-                report = new SessionReport(entry);
-                report.GameMode = Flag(entry, "gameMode");
-                continue;
+                    report = new SessionReport(entry);
+                    report.GameMode = Flag(entry, "gameMode");
+                    continue;
+                }
             }
 
             if (Number(entry, "s") is { } seconds)
@@ -206,6 +232,41 @@ internal sealed class SessionReport
                     report.EndReason = Text(entry, "reason");
                     report.ExitCode = Number(entry, "exitCode") is { } code ? (long)code : null;
                     break;
+                case "started" when Number(entry, "sincePlayMs") is { } since:
+                    if (Text(entry, "what") == "program")
+                    {
+                        report._programMs = (long)since;
+                    }
+                    else if (Text(entry, "what") == "picture")
+                    {
+                        report._pictureMs = (long)since;
+                    }
+
+                    break;
+                case "input":
+                    report._input = entry;
+                    break;
+                case "export":
+                    report._export = entry;
+                    break;
+                case "earlierSession":
+                    report._earlier.Add(entry);
+                    break;
+                case "crash":
+                    report._crash = entry;
+                    break;
+                case "managedException":
+                    report._managed = entry;
+                    break;
+                case "jit":
+                    report._jit = entry;
+                    break;
+                case "appLog":
+                    report.AddAppLog(entry);
+                    break;
+                case "appLogEnd":
+                    report._appLeftOut += (long)(Number(entry, "leftOut") ?? 0);
+                    break;
                 default:
                     break;
             }
@@ -243,6 +304,14 @@ internal sealed class SessionReport
             : string.Join(", ", Thermal.Select(change => Invariant($"{change.State} from {Clock(change.Seconds)}"))));
         row("Session length", Clock(Seconds));
         row("Trips out of the app", DescribeTrips());
+        row("Play to the program running", SincePlay(_programMs));
+        row("Play to the first picture", SincePlay(_pictureMs));
+        row("Shader cache before the session", DescribeShaderCache());
+        row("Controller", _input is null ? NotRecorded : Text(_input, "controller") ?? "none used");
+        row("Input events", DescribeEvents());
+        row("On-screen gamepad", _input is not null && Number(_input, "onScreenSeconds") is { } shown
+            ? Invariant($"{shown / 60:0.0} minutes")
+            : NotRecorded);
         row("Build", Invariant($"{Header("paneportVersion")}, commit {Header("commit")}, {Header("configuration")}"));
         row("Device model identifier", Header("device"));
         row("iOS version and build", Invariant($"{Header("iosVersion")} ({Header("iosBuild")})"));
@@ -372,6 +441,175 @@ internal sealed class SessionReport
                 $"{Clock((finished - started).TotalSeconds)}, from {Text(download, "startedUtc")} to {Text(download, "finishedUtc")}"));
         }
     }
+
+    // The body of the section "Besides the session": what an export holds after the session's lines.
+    public string Besides()
+    {
+        if (_export is null)
+        {
+            return "Not recorded: the export is of an older build.\n";
+        }
+
+        var text = new StringBuilder();
+        text.Append(Invariant($"Exported: {Value(_export, "exportedUtc")}"));
+        if (_export["paneportVersion"] is not null)
+        {
+            text.Append(Invariant(
+                $" by Paneport {Value(_export, "paneportVersion")}, commit {Value(_export, "commit")}, {Value(_export, "configuration")}"));
+        }
+
+        if (_export["device"] is not null)
+        {
+            text.Append(Invariant($", on {Value(_export, "device")} with iOS {Value(_export, "iosVersion")} ({Value(_export, "iosBuild")})"));
+        }
+
+        text.Append('\n');
+        text.Append('\n').Append("Earlier sessions:\n");
+        if (_earlier.Count == 0)
+        {
+            text.Append("  none\n");
+        }
+
+        foreach (var session in _earlier)
+        {
+            text.Append("  ").Append(DescribeEarlier(session)).Append('\n');
+        }
+
+        AppendRecord(text, "Crash record", _crash);
+        AppendRecord(text, "Managed exception", _managed);
+        text.Append("\nJIT: ").Append(DescribeJit()).Append('\n');
+        text.Append(Invariant($"\nApp log: {_appLines} lines"));
+        text.Append(_appLeftOut > 0 ? Invariant($", and {_appLeftOut} older ones left out\n") : "\n");
+        foreach (var unread in _unreadLogs)
+        {
+            text.Append("  ").Append(unread).Append('\n');
+        }
+
+        if (_appLog.Count > 0)
+        {
+            text.Append("The last lines of this run:\n");
+            foreach (var line in _appLog)
+            {
+                text.Append("  ").Append(line).Append('\n');
+            }
+        }
+
+        return text.ToString();
+    }
+
+    private void AddAppLog(JsonObject entry)
+    {
+        var run = (long)(Number(entry, "run") ?? 0);
+        if (Text(entry, "problem") is { } problem)
+        {
+            _unreadLogs.Add(Invariant($"run {run}: {problem}"));
+            return;
+        }
+
+        _appLines++;
+        if (run == 0)
+        {
+            _appLog.Enqueue(Text(entry, "text") ?? string.Empty);
+            if (_appLog.Count > ShownLogLines)
+            {
+                _appLog.Dequeue();
+            }
+        }
+    }
+
+    private static string SincePlay(long? milliseconds) =>
+        milliseconds is { } value ? Invariant($"{value / 1000.0:0.0} s") : NotRecorded;
+
+    // The count stops at 10,000 files, so the app's figures are then a lower bound.
+    private string DescribeShaderCache()
+    {
+        if (_header.GetValueOrDefault("shaderCache") is not JsonObject cache || Number(cache, "files") is not { } files)
+        {
+            return NotRecorded;
+        }
+
+        return files == 0
+            ? "cold: no files"
+            : Invariant($"warm: {(files >= 10000 ? "at least " : string.Empty)}{files} files, {Number(cache, "bytes")} bytes");
+    }
+
+    private string DescribeEvents() => _input?["events"] is JsonObject events
+        ? string.Join(", ", events.Select(pair => Invariant($"{pair.Key} {pair.Value?.ToJsonString()}")))
+        : NotRecorded;
+
+    private static string DescribeEarlier(JsonObject session)
+    {
+        if (Text(session, "problem") is { } problem)
+        {
+            return problem;
+        }
+
+        var text = new StringBuilder(Text(session, "startedUtc") ?? "start unknown");
+        if (Number(session, "seconds") is { } seconds)
+        {
+            text.Append(Invariant($", {Clock(seconds)}"));
+        }
+
+        if (Flag(session, "ended") == false)
+        {
+            return text.Append(", the record ends without an end").ToString();
+        }
+
+        text.Append(Invariant($", {Text(session, "reason") ?? "no reason"}"));
+        if (Number(session, "exitCode") is { } code)
+        {
+            text.Append(Invariant($" (exit code {code})"));
+        }
+
+        return text.ToString();
+    }
+
+    // The rows of a record, whose values can have lines of their own, such as the frames.
+    private static void AppendRecord(StringBuilder text, string title, JsonObject? record)
+    {
+        text.Append('\n').Append(title).Append(':');
+        if (record is null)
+        {
+            text.Append(" none\n");
+            return;
+        }
+
+        text.Append('\n');
+        foreach (var name in new[] { "summary", "problem", "commit", "version", "pairsWithCrash" })
+        {
+            if (record[name] is { } value)
+            {
+                text.Append(Invariant($"  {name}: {value}\n"));
+            }
+        }
+
+        if (record["rows"] is JsonObject rows)
+        {
+            foreach (var (name, value) in rows)
+            {
+                text.Append("  ").Append(name).Append(": ")
+                    .Append(value?.ToString().Replace("\n", "\n    ", StringComparison.Ordinal)).Append('\n');
+            }
+        }
+    }
+
+    private string DescribeJit()
+    {
+        if (_jit is null)
+        {
+            return NotRecorded;
+        }
+
+        if (Text(_jit, "state") is not { } state)
+        {
+            return Text(_jit, "problem") ?? NotRecorded;
+        }
+
+        var reason = Text(_jit, "reason") is { } failure ? Invariant($", failure {failure}") : string.Empty;
+        return Invariant($"{state}{reason}, pool {Number(_jit, "poolMiB")} MiB of {Number(_jit, "requestedMiB")} MiB asked for");
+    }
+
+    private static string Value(JsonObject entry, string name) => entry[name]?.ToString() ?? "unknown";
 
     // The first line says where the app was as the session began, which is no trip unless it was away.
     private void AddPresence(JsonObject entry)

@@ -5,6 +5,7 @@ using System.ComponentModel;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Display;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 
@@ -54,6 +55,7 @@ public sealed class SessionMonitor : IDisposable
     private readonly TimeProvider _time;
     private readonly ILog _log;
     private readonly TimeSpan _period;
+    private readonly IInputUse? _input;
 
     private readonly ulong[] _times = new ulong[ReadLength];
     private readonly Queue<double> _recent = new();
@@ -77,6 +79,25 @@ public sealed class SessionMonitor : IDisposable
     private ITimer? _timer;
     private ITimer? _lastLinesTimer;
 
+    // The smallest difference yet between the session's clock and the present times' clock, in seconds, since
+    // the last change of where the app is; null before a present. And the latest frames line's time.
+    private double? _clockOffset;
+    private double _framesAt;
+
+    // When the player tapped Play, and what the record has been told of the start since.
+    private long? _playAt;
+    private TimeSpan? _playToSession;
+    private bool _programNoted;
+    private bool _pictureNoted;
+
+    // The input at the session's start and at its end. The on-screen gamepad counts from the program's start,
+    // from which the overlay shows it, and without the time away from the app.
+    private InputUse? _inputAtStart;
+    private InputUse? _sessionInput;
+    private TimeSpan _onScreenFrom;
+    private TimeSpan _onScreenAtLeft;
+    private TimeSpan _onScreenUnseen;
+
     /// <summary>Creates the monitor, which follows the controller from now on.</summary>
     /// <param name="controller">The launch flow.</param>
     /// <param name="frames">The times of the presents.</param>
@@ -93,6 +114,7 @@ public sealed class SessionMonitor : IDisposable
     /// How often it reads; <see cref="TickPeriod"/> when null. A test that calls <see cref="Tick"/>
     /// itself passes <see cref="Timeout.InfiniteTimeSpan"/>.
     /// </param>
+    /// <param name="input">What reaches the game, for the record; null where nothing does.</param>
     public SessionMonitor(
         GameSessionController controller,
         IFrameSource frames,
@@ -105,7 +127,8 @@ public sealed class SessionMonitor : IDisposable
         IUiDispatcher dispatcher,
         TimeProvider time,
         ILog log,
-        TimeSpan? period = null)
+        TimeSpan? period = null,
+        IInputUse? input = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         ArgumentNullException.ThrowIfNull(frames);
@@ -130,6 +153,7 @@ public sealed class SessionMonitor : IDisposable
         _time = time;
         _log = log;
         _period = period ?? TickPeriod;
+        _input = input;
         _controller.PropertyChanged += OnControllerChanged;
     }
 
@@ -212,12 +236,16 @@ public sealed class SessionMonitor : IDisposable
             // The presents up to now belong to what went before, and no frame reaches over the change.
             ReadFrames();
             _last = null;
+
+            // One of the two clocks can stand still while the phone sleeps.
+            _clockOffset = null;
         }
 
         double? awaySeconds = null;
         if (!IsAway)
         {
             NoteLeft();
+            _onScreenAtLeft = OnScreen();
             if (IsMeasuring)
             {
                 MeasurementInterruptions++;
@@ -230,6 +258,7 @@ public sealed class SessionMonitor : IDisposable
             awaySeconds = Math.Max(
                 _time.GetElapsedTime(_leftAt).TotalSeconds, (_time.GetUtcNow() - _leftUtc).TotalSeconds);
             _measurementStartedAt += _time.GetTimestamp() - MeasurementPausedAt();
+            _onScreenUnseen += OnScreen() - _onScreenAtLeft;
         }
 
         _presence = presence;
@@ -299,6 +328,12 @@ public sealed class SessionMonitor : IDisposable
 
         switch (_controller.Phase)
         {
+            case GameLaunchPhase.Checking:
+                _playAt = _time.GetTimestamp();
+                break;
+            case GameLaunchPhase.Running when IsRunning && !_programNoted:
+                NoteProgram();
+                break;
             case GameLaunchPhase.Starting when !IsRunning && _controller.Config is { } config:
                 Begin(config);
                 break;
@@ -330,6 +365,15 @@ public sealed class SessionMonitor : IDisposable
         MeasurementElapsed = TimeSpan.Zero;
         MeasurementInterruptions = 0;
         _startedAt = _time.GetTimestamp();
+        _playToSession = _playAt is { } play ? _time.GetElapsedTime(play, _startedAt) : null;
+        _clockOffset = null;
+        _framesAt = 0;
+        _programNoted = false;
+        _pictureNoted = false;
+        _inputAtStart = _input?.ReadUse();
+        _sessionInput = null;
+        _onScreenUnseen = TimeSpan.Zero;
+        _onScreenAtLeft = _inputAtStart?.OnScreen ?? TimeSpan.Zero;
         if (IsAway)
         {
             // The time away before the session is not the session's.
@@ -377,6 +421,7 @@ public sealed class SessionMonitor : IDisposable
 
         // The start and the stop of a session hold the UI thread, so the lines that say why it failed
         // still wait for it here. The record takes them in until the host reports the session's end.
+        _sessionInput = SessionInput();
         _recorder?.Flush();
         _recordEnd = new RecordEnd(Seconds(), reason, _controller.ExitCode);
         IsRunning = false;
@@ -406,6 +451,11 @@ public sealed class SessionMonitor : IDisposable
         _lastLinesTimer = null;
         _host.LinesReceived -= OnLines;
         _host.EventReceived -= OnHostEvent;
+        if (_sessionInput is { } input)
+        {
+            _recorder?.Input(input);
+        }
+
         _recorder?.End(end.Seconds, end.Reason, end.ExitCode);
         _recorder = null;
     }
@@ -434,7 +484,10 @@ public sealed class SessionMonitor : IDisposable
 
     private void ReadFrames()
     {
-        List<double> intervals = [];
+        // Intervals that follow one another, each run with the present that begins it.
+        List<(ulong Begins, List<double> Intervals)> runs = [];
+        List<double>? run = null;
+        ulong? first = null;
         try
         {
             while (true)
@@ -445,11 +498,18 @@ public sealed class SessionMonitor : IDisposable
                     // Presents were overwritten before they were read: the time across the gap is
                     // not the time of one frame.
                     _last = null;
+                    run = null;
                 }
 
                 if (read.Count > 0)
                 {
                     _presentedAt = _time.GetTimestamp();
+
+                    // A read never comes before the present it reads, so the smallest difference is right
+                    // to within a frame.
+                    var offset = Seconds() - (_times[read.Count - 1] / 1e9);
+                    _clockOffset = Math.Min(_clockOffset ?? offset, offset);
+                    first ??= _times[0];
                 }
 
                 for (var index = 0; index < read.Count; index++)
@@ -457,7 +517,17 @@ public sealed class SessionMonitor : IDisposable
                     var time = _times[index];
                     if (_last is { } last && time > last)
                     {
-                        intervals.Add((time - last) / 1e6);
+                        if (run is null)
+                        {
+                            run = [];
+                            runs.Add((last, run));
+                        }
+
+                        run.Add((time - last) / 1e6);
+                    }
+                    else
+                    {
+                        run = null;
                     }
 
                     _last = time;
@@ -475,7 +545,13 @@ public sealed class SessionMonitor : IDisposable
             NoteFrameFailure(exception);
         }
 
-        foreach (var milliseconds in intervals)
+        // The session's first present, whether or not it ends a frame.
+        if (!_pictureNoted && first is { } picture && _clockOffset is { } to)
+        {
+            NotePicture(Math.Max(0, (picture / 1e9) + to));
+        }
+
+        foreach (var milliseconds in runs.SelectMany(one => one.Intervals))
         {
             var seconds = milliseconds / 1000;
             _recent.Enqueue(seconds);
@@ -499,10 +575,51 @@ public sealed class SessionMonitor : IDisposable
             _recentSeconds -= _recent.Dequeue();
         }
 
-        if (intervals.Count > 0)
+        foreach (var (begins, intervals) in runs)
         {
-            _recorder?.Frames(intervals);
+            // No line goes back before the one that stands before it.
+            var seconds = Math.Max((begins / 1e9) + (_clockOffset ?? 0), _framesAt);
+            _framesAt = _recorder?.Frames(seconds, intervals) ?? seconds;
         }
+    }
+
+    private void NoteProgram()
+    {
+        _programNoted = true;
+
+        // The overlay shows the on-screen gamepad from here on.
+        _onScreenFrom = OnScreen();
+        _onScreenAtLeft = _onScreenFrom;
+        _onScreenUnseen = TimeSpan.Zero;
+
+        var seconds = Seconds();
+        _recorder?.Started(seconds, "program", _playToSession + TimeSpan.FromSeconds(seconds));
+        _recorder?.Flush();
+    }
+
+    private void NotePicture(double seconds)
+    {
+        _pictureNoted = true;
+        _recorder?.Started(seconds, "picture", _playToSession + TimeSpan.FromSeconds(seconds));
+    }
+
+    private TimeSpan OnScreen() => _input?.ReadUse().OnScreen ?? TimeSpan.Zero;
+
+    // What reached the game since the session's start.
+    private InputUse? SessionInput()
+    {
+        if (_input?.ReadUse() is not { } now || _inputAtStart is not { } start)
+        {
+            return null;
+        }
+
+        var unseen = _onScreenUnseen + (IsAway ? now.OnScreen - _onScreenAtLeft : TimeSpan.Zero);
+        var shown = _programNoted ? now.OnScreen - _onScreenFrom - unseen : TimeSpan.Zero;
+        return new InputUse(
+            now.Events.ToDictionary(pair => pair.Key, pair => pair.Value - start.Events.GetValueOrDefault(pair.Key)),
+            shown > TimeSpan.Zero ? shown : TimeSpan.Zero,
+            now.ControllerStates - start.ControllerStates,
+            now.ControllerStates > start.ControllerStates ? now.Controller : null);
     }
 
     private void NoteFrameFailure(NativeHostException exception)
@@ -589,7 +706,8 @@ public sealed class SessionMonitor : IDisposable
             config.Graphics,
             config.TouchMode,
             config.ScanCost,
-            config.LastDownload);
+            config.LastDownload,
+            ShaderCacheSize.Of(config.ShaderCacheFolder));
     }
 
     // How a session ended, while its record waits for the last lines.

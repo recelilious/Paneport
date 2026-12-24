@@ -52,26 +52,34 @@ public sealed class GameServices
     /// <summary>Gets what makes the redactor of an export, with the values only the head knows.</summary>
     public required Func<PersonalDataRedactor> CreateRedactor { get; init; }
 
-    /// <summary>Exports the latest session's record and offers it to the user.</summary>
+    /// <summary>Gets what an export holds besides a session's record; nothing but the earlier records when the head gives none.</summary>
+    public ExportContext Export { get; init; } = new();
+
+    /// <summary>
+    /// Exports the latest session's record, with what the app knows besides it, and offers the file to the
+    /// user. Without a record the file holds what the app knows.
+    /// </summary>
     /// <param name="cancellationToken">Cancels the export.</param>
     /// <returns>A sentence for the user about what happened.</returns>
     public async Task<string> ShareLatestRecordAsync(CancellationToken cancellationToken)
     {
-        if (Records.List() is not [var latest, ..])
-        {
-            return "No session has been recorded yet.";
-        }
-
+        var latest = Records.List() is [var first, ..] ? first : null;
         try
         {
-            var export = await Records.ExportAsync(latest, CreateRedactor(), cancellationToken);
+            // The redactor is made before the first wait: the head asks UIKit for the device's name.
+            var redactor = CreateRedactor();
+            var now = Export.Time.GetUtcNow();
+            var added = await Export.LinesAsync(Records, latest, now, redactor, cancellationToken);
+            var export = await Records.ExportAsync(latest, now, redactor, added, cancellationToken);
             if (Share is null)
             {
                 return "The export was written, but this build cannot share it.";
             }
 
             await Share.ShareAsync(export);
-            return "The export of the last session is ready. Read it before you send it anywhere.";
+            return latest is null
+                ? "No session has been recorded yet. The export holds the app's log. Read it before you send it anywhere."
+                : "The export of the last session is ready. Read it before you send it anywhere.";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

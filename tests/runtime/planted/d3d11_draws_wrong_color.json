@@ -1,0 +1,1 @@
+{"program": "d3d11_draws.exe", "arguments": ["--wrong-color", "textures"], "timeout_seconds": 300, "exit_code": 1, "expected": "d3d11_draws_wrong_color.txt"}

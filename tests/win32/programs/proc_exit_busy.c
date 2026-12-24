@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// proc_exit_busy.exe, the program of the cases exit_busy and exit_suspended and of their x86_
-// twins (S7.0.4, docs/design/pseudo-processes.md section 10): processes that end themselves
-// while their threads keep the translator busy.
+// proc_exit_busy.exe, the program of the cases exit_busy, exit_ending and exit_suspended and of
+// their x86_ twins (S7.0.4, docs/design/pseudo-processes.md section 10): processes that end
+// themselves while their threads keep the translator busy.
 //
 //   proc_exit_busy.exe work
+//   proc_exit_busy.exe ending
 //   proc_exit_busy.exe suspended
 //
 // ExitProcess ends the other threads wherever they are, and the last one then runs what the DLLs do
@@ -15,6 +16,9 @@
 // There are ten children, one after another. In each, two threads start threads, two run code that
 // is new each time, and two allocate, protect and free memory. The child calls ExitProcess in the
 // midst of that, and a callback at its end does the same work once more.
+//
+// With ending, twelve threads only start threads, so that some are always in their last steps,
+// which a translator does under locks of its own too.
 //
 // With suspended, one more thread suspends the main thread, reads its registers and resumes it,
 // again and again. If it ends between the first and the last, nobody resumes the main thread. That
@@ -27,16 +31,16 @@
 #include <windows.h>
 
 #include "child_process.h"
+#include "new_code.h"
 #include "test_output.h"
 
 #define PROGRAM "proc_exit_busy"
 
 #define BUSY_CODE 24U
 #define CHILDREN 10U
-#define THREADS_OF_A_KIND 2U
+#define THREADS 6U
+#define ENDING_THREADS 12U
 #define BLOCK_BYTES ((SIZE_T)64U * 1024U)
-#define FUNCTIONS 16U
-#define FUNCTION_BYTES 16U
 
 struct report {
     volatile LONG rounds;     // of all threads
@@ -49,8 +53,7 @@ _Static_assert(sizeof(struct report) <= PP_CHILD_PAGE_BYTES, "the report fits th
 // ---- the child ----
 
 static struct report *g_report;
-static volatile LONG g_stop; // Nothing sets it: the end of the process ends the threads.
-static volatile LONG g_value;
+static volatile LONG g_stop;        // Nothing sets it: the end of the process ends the threads.
 static volatile LONG g_suspensions; // of the main thread, each with a look at its registers
 
 static bool change_memory(void) {
@@ -58,27 +61,6 @@ static bool change_memory(void) {
     void *memory = VirtualAlloc(NULL, BLOCK_BYTES, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     return (memory != NULL && VirtualProtect(memory, BLOCK_BYTES, PAGE_READONLY, &old) != FALSE &&
             VirtualFree(memory, 0U, MEM_RELEASE) != FALSE) != 0;
-}
-
-// Each function returns a value that no function had before, so each is new to the translator.
-static bool run_new_code(void) {
-    unsigned char *code =
-        VirtualAlloc(NULL, BLOCK_BYTES, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
-    if (code == NULL) {
-        return false;
-    }
-    bool good = true;
-    for (size_t index = 0U; index < FUNCTIONS && good; index++) {
-        unsigned char *start = code + (index * FUNCTION_BYTES);
-        const LONG value = InterlockedIncrement(&g_value);
-        start[0] = 0xB8U; // mov eax, value
-        memcpy(start + 1, &value, sizeof(value));
-        start[1U + sizeof(value)] = 0xC3U; // ret
-        LONG (*function)(void) = NULL;
-        memcpy((void *)&function, (const void *)&start, sizeof(function));
-        good = function() == value;
-    }
-    return (VirtualFree(code, 0U, MEM_RELEASE) != FALSE && good) != 0;
 }
 
 static DWORD WINAPI return_at_once(LPVOID parameter) {
@@ -94,7 +76,49 @@ static bool start_thread(void) {
 
 typedef bool (*work_function)(void);
 
-static const work_function k_kinds[] = {start_thread, run_new_code, change_memory};
+static const work_function k_kinds[] = {start_thread, pp_run_new_code, change_memory};
+static const work_function k_only_threads[] = {start_thread};
+
+// What the argument of the program names.
+struct way {
+    const char *argument;
+    const char *role; // of the child
+    const char *line;
+    const work_function *work; // what its threads do, each one of them
+    size_t kinds;
+    size_t threads;
+    bool suspended;
+};
+
+static const struct way k_ways[] = {
+    {
+        "work",
+        "busy-child",
+        "children ended themselves with busy threads",
+        k_kinds,
+        ARRAYSIZE(k_kinds),
+        THREADS,
+        false,
+    },
+    {
+        "ending",
+        "ending-child",
+        "children ended themselves while their threads ended",
+        k_only_threads,
+        ARRAYSIZE(k_only_threads),
+        ENDING_THREADS,
+        false,
+    },
+    {
+        "suspended",
+        "suspended-child",
+        "children ended themselves while a thread suspended them",
+        k_kinds,
+        ARRAYSIZE(k_kinds),
+        THREADS,
+        true,
+    },
+};
 
 static DWORD WINAPI work_without_pause(LPVOID parameter) {
     const work_function *work = (const work_function *)parameter;
@@ -133,31 +157,31 @@ static bool start_suspender(void) {
 
 static void NTAPI work_at_the_end(PVOID parameter) {
     struct report *report = parameter;
-    if (change_memory() && run_new_code() && change_memory()) {
+    if (change_memory() && pp_run_new_code() && change_memory()) {
         (void)InterlockedExchange(&report->end_worked, 1);
     }
 }
 
-static int child_busy(const struct pp_child_self *self, bool suspended) {
+static int child_busy(const struct pp_child_self *self, const struct way *way) {
     g_report = self->page;
     const DWORD slot = FlsAlloc(work_at_the_end);
     if (slot == FLS_OUT_OF_INDEXES || FlsSetValue(slot, g_report) == FALSE) {
         return PP_CHILD_EXIT_SETUP;
     }
-    for (size_t index = 0U; index < ARRAYSIZE(k_kinds) * THREADS_OF_A_KIND; index++) {
+    for (size_t index = 0U; index < way->threads; index++) {
         HANDLE thread = CreateThread(NULL, 0U, work_without_pause,
-                                     (LPVOID)&k_kinds[index % ARRAYSIZE(k_kinds)], 0U, NULL);
+                                     (LPVOID)&way->work[index % way->kinds], 0U, NULL);
         if (thread == NULL) {
             return PP_CHILD_EXIT_SETUP;
         }
         (void)CloseHandle(thread);
     }
-    if ((suspended && !start_suspender()) || !pp_child_self_ready(self)) {
+    if ((way->suspended && !start_suspender()) || !pp_child_self_ready(self)) {
         return PP_CHILD_EXIT_SETUP;
     }
     LONG end_at = 0;
     while (end_at == 0 || InterlockedCompareExchange(&g_report->rounds, 0, 0) < end_at ||
-           (suspended && InterlockedCompareExchange(&g_suspensions, 0, 0) == 0)) {
+           (way->suspended && InterlockedCompareExchange(&g_suspensions, 0, 0) == 0)) {
         if (pp_child_self_over(self)) {
             return PP_CHILD_EXIT_ORPHAN;
         }
@@ -168,18 +192,6 @@ static int child_busy(const struct pp_child_self *self, bool suspended) {
 }
 
 // ---- the parent ----
-
-// What the argument of the program names.
-struct way {
-    const char *argument;
-    const char *role; // of the child
-    const char *line;
-};
-
-static const struct way k_ways[] = {
-    {"work", "busy-child", "children ended themselves with busy threads"},
-    {"suspended", "suspended-child", "children ended themselves while a thread suspended them"},
-};
 
 static bool run_child(struct pp_test_run *run, const struct way *way, unsigned number) {
     struct pp_child child;
@@ -204,7 +216,7 @@ int main(int argc, char **argv) {
             if (!pp_child_self_open(&self, PROGRAM, argc, argv)) {
                 return PP_CHILD_EXIT_SETUP;
             }
-            return child_busy(&self, index == 1U);
+            return child_busy(&self, &k_ways[index]);
         }
         if (strcmp(argv[1], k_ways[index].argument) == 0) {
             way = &k_ways[index];
@@ -213,7 +225,7 @@ int main(int argc, char **argv) {
 
     struct pp_test_run run = {PROGRAM, 0U, false};
     const bool known = (argc == 2 && way != NULL) != 0;
-    if (pp_test_check(&run, known, "the argument is work or suspended") && known) {
+    if (pp_test_check(&run, known, "the argument is work, ending or suspended") && known) {
         unsigned number = 1U;
         while (number <= CHILDREN && run_child(&run, way, number)) {
             number++;

@@ -1001,7 +1001,34 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Equal([saving, balanced, saving], _frames.HeatCaps);
     }
 
-    // An older host has no such call. The session runs, and the log says so once.
+    // The screen is asked for 80 Hz while the cap is 80, in a session of the active app only.
+    [Fact]
+    public async Task TheScreenIsAskedFor80HertzWhileTheCapIs80()
+    {
+        _frames.Limit = new FrameLimit(80, 80);
+        await RunAsync();
+        Assert.False(_monitor.Asks80Hertz);
+        Tick();
+        Tick();
+        Assert.True(_monitor.Asks80Hertz);
+
+        _monitor.NotePresence(AppPresence.Inactive);
+        Assert.False(_monitor.Asks80Hertz);
+        _monitor.NotePresence(AppPresence.Active);
+        Assert.True(_monitor.Asks80Hertz);
+
+        _frames.Limit = new FrameLimit(60, 60);
+        Tick();
+        Tick();
+        Assert.False(_monitor.Asks80Hertz);
+
+        _frames.Limit = new FrameLimit(80, 80);
+        Tick();
+        Tick();
+        End(0);
+        Assert.False(_monitor.Asks80Hertz);
+    }
+
     [Fact]
     public async Task AHostWithoutHeatCapsIsAskedOnceInASession()
     {

@@ -154,16 +154,26 @@ internal sealed class DeviceGameScreen : IGameScreen
     private readonly Func<RootViewController?> _root;
     private readonly GameDisplay _display;
     private readonly Func<GameOverlayViewModel> _overlay;
+    private readonly Func<SessionMonitor> _monitor;
+    private readonly ILog _log;
     private readonly DeviceGameInput _input;
     private readonly LandscapeHold _landscape;
     private GameGraphics _graphics = GameGraphics.Default;
     private RootViewController? _shownOn;
     private GameOverlayViewModel? _viewModel;
     private GameOverlayView? _overlayView;
+    private GameRateLink? _rateLink;
 
-    public DeviceGameScreen(Func<RootViewController?> root, Func<GameOverlayViewModel> overlay, DeviceGameInput input, ILog log)
+    public DeviceGameScreen(
+        Func<RootViewController?> root,
+        Func<GameOverlayViewModel> overlay,
+        Func<SessionMonitor> monitor,
+        DeviceGameInput input,
+        ILog log)
     {
         _root = root;
+        _monitor = monitor;
+        _log = log;
         _display = new GameDisplay(root, log);
         _overlay = overlay;
         _input = input;
@@ -205,6 +215,7 @@ internal sealed class DeviceGameScreen : IGameScreen
 
         // The game has its picture and its display; now it may have input.
         _input.Start(root, mode);
+        _rateLink = new GameRateLink(_monitor(), _log);
     }
 
     // The input ends first, so that nothing that is held stays held, then the display, and then the hold in
@@ -212,6 +223,8 @@ internal sealed class DeviceGameScreen : IGameScreen
     public void Hide()
     {
         _input.Stop();
+        _rateLink?.Dispose();
+        _rateLink = null;
         if (_shownOn is { } root)
         {
             _shownOn = null;

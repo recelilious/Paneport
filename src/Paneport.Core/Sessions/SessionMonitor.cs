@@ -227,6 +227,12 @@ public sealed class SessionMonitor : IDisposable
     /// <summary>Gets the frame rate limit that is in force, read as often as the memory.</summary>
     public FrameLimit Limit { get; private set; }
 
+    /// <summary>
+    /// Gets whether the screen is to be asked for 80 Hz: a session runs, the app is active and the cap
+    /// in force is 80 frames per second, which 120 Hz does not pace evenly.
+    /// </summary>
+    public bool Asks80Hertz => IsRunning && !IsAway && Limit.FramesPerSecond == 80;
+
     private bool IsAway => _presence != AppPresence.Active;
 
     /// <summary>Starts a ten-minute measurement; one that runs starts over.</summary>

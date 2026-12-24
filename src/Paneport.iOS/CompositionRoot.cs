@@ -361,7 +361,8 @@ internal static partial class CompositionRoot
         var keyboard = new GameKeyboard(input, new GameKeyboardPanel(screen, log), DeviceGameInput.RunLater);
         GameSessionController? controller = null;
         SessionMonitor? monitor = null;
-        var gameScreen = new DeviceGameScreen(screen, () => new GameOverlayViewModel(controller!, monitor!, input, keyboard), gameInput, log);
+        var gameScreen = new DeviceGameScreen(
+            screen, () => new GameOverlayViewModel(controller!, monitor!, input, keyboard), () => monitor!, gameInput, log);
         var frames = new DeviceFrameSource();
         controller = new GameSessionController(
             parts.Compat,

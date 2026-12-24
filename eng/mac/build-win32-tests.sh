@@ -513,6 +513,22 @@ for source in "${libraries[@]}" "${programs[@]}"; do
             fi
         fi
     fi
+    # What a shared check imports, every program imports, and loads into each of its processes.
+    # proc_pool.exe has nothing but the shared checks, and its case pool_images depends on how many
+    # processes' modules fit in the JIT pool.
+    if [ "$name" = proc_pool ]; then
+        if ! imports=$("$readobj" --coff-imports "$out/$image" | tr -d '\r' \
+            | awk '$1 == "Name:" { print tolower($2) }' | sort -u) || [ -z "$imports" ]; then
+            problem "llvm-readobj failed to read the imports of $image."
+            continue
+        fi
+        others=$(grep -v -x -e 'ntdll\.dll' -e 'kernel32\.dll' -e 'api-ms-win-crt-[a-z0-9-]*\.dll' \
+            <<< "$imports" | tr '\n' ' ' || true)
+        if [ -n "$others" ]; then
+            problem "$image imports ${others}through the shared checks, as every program then does."
+            program_ok=false
+        fi
+    fi
     if ! hash=$(hash_of "$out/$image"); then
         problem "the SHA-256 value of $image could not be computed."
         program_ok=false

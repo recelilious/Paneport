@@ -9,8 +9,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-#include <evntprov.h>
-
 #define PP_SPEED_PASSES 5U
 #define PP_SPEED_OPERATIONS 2000000U
 #define PP_SPEED_THREADS 4U
@@ -48,6 +46,10 @@ struct speed_state {
 };
 
 typedef void (*speed_body)(struct speed_state *state);
+
+// EventWriteString of advapi32.dll.
+typedef ULONG(WINAPI *write_string_function)(ULONGLONG provider, UCHAR level, ULONGLONG keyword,
+                                             PCWSTR text);
 
 // Links the nodes into one ring that visits them out of order: 97 has no factor in common with
 // their number, so that every node is reached.
@@ -357,14 +359,25 @@ static LONGLONG time_sleeps(void) {
     return read_ticks() - start;
 }
 
+// Finds the function at run time and imports nothing. Every test program links this file, so an
+// import would load advapi32.dll and what it needs into each of them, and their native code would
+// take the room in the JIT pool that pool_images counts on.
+static write_string_function find_write_string(void) {
+    HMODULE library = LoadLibraryW(L"advapi32.dll");
+    if (library == NULL) {
+        return NULL;
+    }
+    return (write_string_function)(void (*)(void))GetProcAddress(library, "EventWriteString");
+}
+
 // A provider handle of 0 is one that Windows refuses or ignores, and Wine prints one line for each
 // call that it does not implement, in its class fixme, which the app keeps. So this row is the
 // price of such a line, and that of the call alone where the class is off. What the call returns is
 // not judged: the two systems answer differently, and the figure does not depend on it.
-static LONGLONG time_logged_calls(void) {
+static LONGLONG time_logged_calls(write_string_function write_string) {
     LONGLONG start = read_ticks();
     for (unsigned call = 0; call < PP_SPEED_LOGGED_CALLS; call++) {
-        (void)EventWriteString(0, 0, 0, L"paneport");
+        (void)write_string(0, 0, 0, L"paneport");
     }
     return read_ticks() - start;
 }
@@ -391,8 +404,12 @@ static void report_server(struct pp_test_run *run, const char *area, struct spee
         report_server_line(run, area, "semaphore released and taken",
                            time_semaphore(state, semaphore), PP_SPEED_CALLS);
         report_server_line(run, area, "Sleep(1)", time_sleeps(), PP_SPEED_SLEEPS);
-        report_server_line(run, area, "a call that Wine only logs", time_logged_calls(),
-                           PP_SPEED_LOGGED_CALLS);
+        write_string_function write_string = find_write_string();
+        pp_test_check(run, write_string != NULL, "advapi32.dll has EventWriteString");
+        if (write_string != NULL) {
+            report_server_line(run, area, "a call that Wine only logs",
+                               time_logged_calls(write_string), PP_SPEED_LOGGED_CALLS);
+        }
     }
     bool ended = pp_test_check(run, state->refused == 0, "every call ends as it must");
     pp_test_line(run, "%s: every call ends as it must: %s", area, pp_test_verdict(ended));

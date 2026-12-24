@@ -1110,7 +1110,9 @@ public sealed class SessionMonitorTests : IDisposable
         Present(30, 33);
 
         Assert.Equal(30, await _ownRates.LoadAsync(id, Token));
-        Assert.Equal(new HeatCaps(80, 60, 40, 30), _frames.HeatCaps[^1]);
+
+        // Below 60, so no cap below 60 applies until the session has had its trial.
+        Assert.Equal(new HeatCaps(80, 60, 60, 30), _frames.HeatCaps[^1]);
         End(0);
 
         var table = (await ReadReportAsync()).MetricsTable();

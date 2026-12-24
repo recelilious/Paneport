@@ -12,13 +12,15 @@ namespace Paneport.Core.Heat;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A title without a limit of its own and without a known rate is given a trial: before a cap below 60
-/// would apply, the caps are lifted for three windows of frames, 30 s of play, once in a session, so
-/// that a game that holds 60 by itself can be told from one that our cap holds there. The trial waits
-/// until the game has presented for 30 s, so that loading does not use it up, and until it has ended no
-/// cap below 60 applies. At critical there is no trial: the preset's cap applies, and the trial stays
-/// for later. None runs while a gate measurement does, and there the preset is Balanced and no cap is
-/// held at 60.
+/// A title without a limit of its own whose rate is unknown, or known below 60, is given a trial: before
+/// a cap below 60 would apply, the caps are lifted for three windows of frames, 30 s of play, once in a
+/// session, so that a game that holds 60 by itself can be told from one that our cap holds there, also
+/// one that was first recognised in a menu at 30. The trial waits until the game has presented for 30 s,
+/// so that loading does not use it up, and until it has ended no cap below 60 applies. Only the frames
+/// that the host paced with no cap below 60 count in it: the host keeps the cap of a hot phone for a
+/// minute after it has cooled. At critical there is no trial: the preset's cap applies, and the trial
+/// stays for later. None runs while a gate measurement does, and there the preset is Balanced and no cap
+/// is held at 60.
 /// </para>
 /// <para>Not thread-safe.</para>
 /// </remarks>
@@ -71,22 +73,18 @@ public sealed class HeatSession
             return curve;
         }
 
-        if (OwnRate > 0)
+        var raised = OwnRate > 0 ? curve.AtLeast(OwnRate, refreshRate) : curve;
+        if (OwnRate >= TrialFloor || measuring || Trial == HeatTrial.Done)
         {
-            return curve.AtLeast(OwnRate, refreshRate);
-        }
-
-        if (measuring || Trial == HeatTrial.Done)
-        {
-            return curve;
+            return raised;
         }
 
         if (Trial == HeatTrial.Running)
         {
-            return new HeatCaps(0, 0, 0, curve.Critical);
+            return new HeatCaps(0, 0, 0, raised.Critical);
         }
 
-        return curve.AtLeast(TrialFloor, refreshRate) with { Critical = curve.Critical };
+        return raised.AtLeast(TrialFloor, refreshRate) with { Critical = raised.Critical };
     }
 
     /// <summary>
@@ -110,10 +108,19 @@ public sealed class HeatSession
     {
         ArgumentNullException.ThrowIfNull(frameSeconds);
         var before = OwnRate;
+
+        // The trial's windows count only while the host has no cap below 60, which it keeps for a minute
+        // after a critical phone has cooled.
+        var held = Trial == HeatTrial.Running && capInForce > 0 && capInForce < TrialFloor;
+        if (held)
+        {
+            RestartTrialWindows();
+        }
+
         foreach (var seconds in frameSeconds)
         {
             _presented += seconds;
-            if (!_hasOwnLimit)
+            if (!_hasOwnLimit && !held)
             {
                 _recognizer.Add(seconds, capInForce, refreshRate);
             }
@@ -134,7 +141,7 @@ public sealed class HeatSession
     {
         if (Trial == HeatTrial.Running)
         {
-            if (OwnRate > 0 || _recognizer.Windows - _windowsBeforeTrial >= OwnRateRecognizer.SteadyWindows)
+            if (OwnRate >= TrialFloor || _recognizer.Windows - _windowsBeforeTrial >= OwnRateRecognizer.SteadyWindows)
             {
                 Trial = HeatTrial.Done;
             }
@@ -146,15 +153,20 @@ public sealed class HeatSession
             return;
         }
 
-        if (Trial == HeatTrial.Waiting && !_hasOwnLimit && OwnRate == 0 && !measuring
+        if (Trial == HeatTrial.Waiting && !_hasOwnLimit && OwnRate < TrialFloor && !measuring
             && _presented >= PlayBeforeTrialSeconds
             && state is { } now && now != ThermalState.Critical
             && Curve(refreshRate, measuring: false).For(now) is > 0 and < TrialFloor)
         {
             Trial = HeatTrial.Running;
-            _recognizer.Restart();
-            _windowsBeforeTrial = _recognizer.Windows;
+            RestartTrialWindows();
         }
+    }
+
+    private void RestartTrialWindows()
+    {
+        _recognizer.Restart();
+        _windowsBeforeTrial = _recognizer.Windows;
     }
 
     private HeatCaps Curve(double refreshRate, bool measuring) =>

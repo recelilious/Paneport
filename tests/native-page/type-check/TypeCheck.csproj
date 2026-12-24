@@ -1,0 +1,32 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+  Compiles the app's sources against the iOS reference assembly, so that a Linux job finds compile
+  errors before a Mac is used. It builds nothing that runs.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!--
+    CA1416: the project is not an iOS one, so every call into UIKit would be reported. CS8981:
+    the alias nfloat below is all lower case, which the iOS SDK silences for its own copy.
+    -->
+    <NoWarn>$(NoWarn);CA1416;CS8981</NoWarn>
+    <PaneportPackages>$(NuGetPackageRoot)</PaneportPackages>
+    <PaneportPackages Condition="'$(PaneportPackages)' == ''">$(HOME)/.nuget/packages/</PaneportPackages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../*.cs" />
+    <!-- The iOS SDK's implicit usings bring this alias; a plain library has to name it. -->
+    <Using Include="System.Runtime.InteropServices.NFloat" Alias="nfloat" />
+    <PackageDownload Include="Microsoft.iOS.Ref.net10.0_27.1" Version="[27.1.10018]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="$(PaneportPackages)microsoft.ios.ref.net10.0_27.1/27.1.10018/ref/**/Microsoft.iOS.dll" />
+  </ItemGroup>
+</Project>

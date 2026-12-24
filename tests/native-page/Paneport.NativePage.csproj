@@ -1,0 +1,36 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+  A throwaway experiment, never merged: a few pages made with UIKit from C#, photographed in the
+  iOS simulator by take-pictures.sh.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">iossimulator-arm64</RuntimeIdentifier>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <UseMonoRuntime>true</UseMonoRuntime>
+    <RootNamespace>Paneport.NativePage</RootNamespace>
+    <ApplicationId>io.github.recelilious.paneport.nativepage</ApplicationId>
+    <ApplicationTitle>Paneport</ApplicationTitle>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <DefaultItemExcludes>$(DefaultItemExcludes);type-check/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!-- As AppHead.props: the device build is compiled ahead of time, and nothing is signed. -->
+  <PropertyGroup>
+    <UseInterpreter>false</UseInterpreter>
+    <EnableCodeSigning Condition="'$(EnableCodeSigning)' == ''">false</EnableCodeSigning>
+    <EnableDefaultCodesignEntitlements Condition="'$(EnableCodeSigning)' != 'true'">false</EnableDefaultCodesignEntitlements>
+    <CodesignEntitlements Condition="'$(EnableCodeSigning)' != 'true'"></CodesignEntitlements>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'iossimulator-arm64'">
+    <UseInterpreter>true</UseInterpreter>
+    <EnableAssemblyILStripping>false</EnableAssemblyILStripping>
+  </PropertyGroup>
+</Project>

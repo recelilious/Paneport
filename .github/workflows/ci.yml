@@ -1569,11 +1569,11 @@ jobs:
 
       # C-0003 section 3 (1.12, item 1): beside them, the source releases that eng/toolchain.json pins
       # as llvm-15 and freetype, unchanged, the complete source of the LLVM libraries in DXMT's
-      # winemetal.so and of the FreeType library in the Wine fork's dwrite.so. The script downloads
-      # each over https into build/sources/, checks its SHA-256 against the pin, and checks that
-      # eng/release/bundle-components.json names it as a component's "release", so that the notices
-      # say where it is. The self-test runs on files of its own, and covers a missing archive and one
-      # whose SHA-256 differs.
+      # winemetal.so and of the FreeType library in the Wine fork's dwrite.so and win32u.so. The
+      # script downloads each over https into build/sources/, checks its SHA-256 against the pin, and
+      # checks that eng/release/bundle-components.json names it as a component's "release", so that
+      # the notices say where it is. The self-test runs on files of its own, and covers a missing
+      # archive and one whose SHA-256 differs.
       - name: Self-test the staging of the source releases (eng/mac/stage-source-releases.sh)
         if: ${{ !cancelled() }}
         run: eng/mac/stage-source-releases.sh --self-test

@@ -2,4 +2,5 @@
 = unix_abort: an abort under a lock failed its own call only
 = unix_abort: a failed assertion failed its own call only
 = unix_abort: a failed assertion under a lock failed its own call only
+= unix_abort: a child that did the same left this process whole
 = result: pass

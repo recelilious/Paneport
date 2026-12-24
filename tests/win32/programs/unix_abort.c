@@ -15,7 +15,8 @@
 //   in_call    Makes calls that end in an abort and in a failed assertion, each with a lock held
 //              and without one. Each must return the code of Wine's assertion. After it the lock
 //              must be free, and the thread that made the call must handle faults. So must a thread
-//              that was there before, which another thread must also be able to stop.
+//              that was there before, which another thread must also be able to stop. Then a child
+//              process makes the same calls, after which all of that must still hold here.
 //   c_library  Makes a call that ends in the abort of the C library itself. The app must end there,
 //              so this role prints nothing unless the call comes back.
 
@@ -25,6 +26,7 @@
 
 #include <windows.h>
 
+#include "child_process.h"
 #include "end_cases.h"
 #include "test_output.h"
 #include "thread_places.h"
@@ -39,6 +41,11 @@
 #define ANSWER_MS 10000U
 
 #define PAGE_BYTES 4096U
+
+// The exit code of a child whose calls all failed alone. Another one has the row of the call that
+// did not added to CHILD_BAD.
+#define CHILD_GOOD 44
+#define CHILD_BAD 50
 
 #define COUNT_OF(table) (sizeof(table) / sizeof(table)[0])
 
@@ -185,17 +192,47 @@ static bool fails_its_call_only(struct pp_test_run *run, const struct way *way) 
     return everything_goes_on(run);
 }
 
+// A child that makes the same calls. It prints nothing.
+static int child_gives_up(const struct pp_child_self *self) {
+    (void)self;
+    if (AddVectoredExceptionHandler(1U, count_guard) == NULL) {
+        return PP_CHILD_EXIT_SETUP;
+    }
+    for (size_t row = 0U; row < COUNT_OF(k_ways); row++) {
+        if ((ULONG)give_up(k_ways[row].flags) != ASSERTION_STATUS || !handles_faults()) {
+            return CHILD_BAD + (int)row;
+        }
+    }
+    return CHILD_GOOD;
+}
+
+static bool goes_on_beside_a_child(struct pp_test_run *run) {
+    struct pp_child child;
+    if (!pp_child_start_row(run, &child, "gives-up", 0U)) {
+        return false;
+    }
+    const bool good = (pp_child_ends_with(run, &child, CHILD_GOOD) && everything_goes_on(run)) != 0;
+    pp_child_release(&child);
+    return good;
+}
+
+static bool all_ways_fail_alone(struct pp_test_run *run) {
+    for (size_t row = 0U; row < COUNT_OF(k_ways); row++) {
+        if (!fails_its_call_only(run, &k_ways[row])) {
+            return false;
+        }
+        pp_test_line(run, PROGRAM ": %s failed its own call only", k_ways[row].what);
+    }
+    return true;
+}
+
 static void run_in_call(struct pp_test_run *run, unsigned count) {
     (void)count;
     if (pp_test_check(run, AddVectoredExceptionHandler(1U, count_guard) != NULL,
                       "the handler of guard pages is there") &&
-        pp_test_check(run, open_other(), "the other thread starts") && everything_goes_on(run)) {
-        for (size_t row = 0U; row < COUNT_OF(k_ways); row++) {
-            if (!fails_its_call_only(run, &k_ways[row])) {
-                break;
-            }
-            pp_test_line(run, PROGRAM ": %s failed its own call only", k_ways[row].what);
-        }
+        pp_test_check(run, open_other(), "the other thread starts") && everything_goes_on(run) &&
+        all_ways_fail_alone(run) && goes_on_beside_a_child(run)) {
+        pp_test_line(run, PROGRAM ": a child that did the same left this process whole");
     }
     close_other();
 }
@@ -212,10 +249,15 @@ static void run_c_library(struct pp_test_run *run, unsigned count) {
 // ---- main ----
 
 int main(int argc, char **argv) {
+    static const struct pp_child_role k_children[] = {
+        {"gives-up", child_gives_up},
+    };
     static const struct pp_parent_role k_parents[] = {
         {"in_call", run_in_call, 0U},
         {"c_library", run_c_library, 0U},
     };
-    const struct pp_roles roles = {PROGRAM, NULL, 0U, k_parents, COUNT_OF(k_parents)};
+    const struct pp_roles roles = {
+        PROGRAM, k_children, COUNT_OF(k_children), k_parents, COUNT_OF(k_parents),
+    };
     return pp_run_role(&roles, argc, argv);
 }

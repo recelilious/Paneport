@@ -1541,7 +1541,8 @@ fi
 # the Unix libraries of the phone (runtime-ios.md section 2), and adapters (L6), whose answers come
 # from one of those libraries. tls and tls_host_roots (L8) use the phone's TLS (docs/design/tls.md).
 # d3d11_calls and d3d11_calls_d3d12_first (L8) ask for Direct3D 11 and 12 with the
-# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4). small_window and
+# Unix libraries of the phone (docs/design/graphics-dxmt.md section 4), and dxgi_calls (L6) walks
+# from a device to its adapter, its display and its factory. small_window and
 # small_window_upscaled (L8) show a Direct3D 11 window that is smaller than the monitor
 # (docs/design/display-driver.md section 8). The x86_ cases below (M7.3, S7.0.4) are the same
 # programs built for 32-bit x86, whose pointers those libraries convert.
@@ -1569,7 +1570,7 @@ runs_from_app() {
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
             small_window | small_window_upscaled | \
             smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
-            d3d11_calls | d3d11_calls_d3d12_first | \
+            d3d11_calls | d3d11_calls_d3d12_first | dxgi_calls | \
             modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
             sections_large_device | game_imports_device | \
             text_directwrite | video_open | x86_video_open | \

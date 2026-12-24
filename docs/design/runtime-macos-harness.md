@@ -232,7 +232,7 @@ L5 runs `d3d11_clear` and `d3d11_triangle` from the same tree in both modes, S6.
 
 **TLS (L8).** The cases `tls` and `tls_host_roots` run from this tree too, so `winhttp` and Schannel use the Unix libraries that the phone has ([tls.md](tls.md) section 6). They ask no outside host. `x86_tls` and `x86_tls_host_roots` do the same with the i686 build, through the 32-bit entries of `secur32.so` and `crypt32.so` (M7.3).
 
-**Legal calls of Direct3D 11 (L8).** The cases `d3d11_calls` and `d3d11_calls_d3d12_first` run from this tree as well. They need no display. The second one asks for a Direct3D 12 device with the Unix libraries that the phone has ([graphics-dxmt.md](graphics-dxmt.md) section 4).
+**Legal calls of Direct3D 11 (L8).** The cases `d3d11_calls` and `d3d11_calls_d3d12_first` run from this tree as well. They need no display. The second one asks for a Direct3D 12 device with the Unix libraries that the phone has ([graphics-dxmt.md](graphics-dxmt.md) section 4). `dxgi_calls` (L6) walks from a device to its adapter, its display and its factory.
 
 **A 32-bit program as a game uses the runtime (S7.0.4).** `x86_smoke`, `x86_d3d11_triangle_resize`, `x86_d3d11_calls`, `x86_d3d11_calls_d3d12_first` and `x86_text_directwrite` run the i686 builds from this tree, with the arguments and checks of the cases without `x86_`. Only the line that names the build differs, and in `x86_smoke` the answer of `GlobalMemoryStatus`, which tells a 32-bit program that is not large address aware of at most 2 GiB. `x86_input`, `x86_input_xinput1_3`, `x86_input_xinput9_1_0`, `x86_audio_wasapi`, `x86_audio_xaudio2` and `x86_thread_churn` do the same for cases that run from the macOS build's tree, and share their expected output.
 

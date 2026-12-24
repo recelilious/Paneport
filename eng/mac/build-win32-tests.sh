@@ -311,8 +311,9 @@ for source in "${programs[@]}" "${libraries[@]}"; do
     # and adapters.exe imports iphlpapi.dll. sockets.exe imports Winsock. tls.exe imports Schannel's
     # interface, crypt32, winhttp and Winsock. text.exe loads DirectWrite itself, and uuid holds the ID
     # of IUnknown, which it answers for. proc_launcher.exe and proc_launcher_game.exe import Winsock,
-    # and the game Direct3D 11. The other programs link none of them. The array may be empty,
-    # which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
+    # and the game Direct3D 11. video_open.exe imports Media Foundation and COM. game_imports.exe
+    # imports the modules of a real game. The other programs link none of them. The array may be
+    # empty, which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
     program_libraries=()
     case "$name" in
         proc_d3d11) program_libraries=(-ld3d11 -ldxguid) ;;

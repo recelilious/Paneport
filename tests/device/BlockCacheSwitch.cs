@@ -35,7 +35,7 @@ internal sealed class BlockCacheSwitch
 
     public DeveloperToolViewModel CreatePage(ILog log) => new(
         "Block cache",
-        "FEX can keep the code that it translated in files, so that a program starts faster the next time. Turn it on before the console's session starts, and again after each launch of the app: it is off at every launch. To measure it, delete the files, then run compile.exe in two launches with the cache on and compare the times of its first pass. Not yet verified on device.",
+        "FEX can keep the code that it translated in files, so that a program starts faster the next time. Turn it on before the console's session starts, and again after each launch of the app: it is off at every launch. To measure it, delete the files, then run compile.exe in two launches with the cache on and compare the times of its first pass. compile.exe ends without waiting until FEX has written its blocks, so the second launch may find only a part of them. Not yet verified on device.",
         [
             new DeveloperAction("Turn on", _ => Task.FromResult(Set(true))),
             new DeveloperAction("Turn off", _ => Task.FromResult(Set(false))),

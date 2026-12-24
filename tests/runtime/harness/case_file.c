@@ -1760,6 +1760,17 @@ static bool check_end(reader_t *reader, const pp_case_t *result, const seen_t *s
     return true;
 }
 
+// Checks that a case which keeps its prefix has a later run to keep it for. Returns whether it is
+// fine.
+static bool check_keep_prefix(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (result->keep_prefix && (result->runs < 2U || seen->device_like)) {
+        fail_at(reader, "\"keep_prefix\" needs \"runs\" of 2 or more, and no \"device_like\", "
+                        "which keeps the prefix by itself");
+        return false;
+    }
+    return true;
+}
+
 // Checks the members that need another one, or do not go with another one. Returns whether
 // they are fine.
 static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
@@ -1810,12 +1821,7 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
         fail_at(reader, "\"frame_rate_cap\" needs \"display\"");
         return false;
     }
-    if (result->keep_prefix && (result->runs < 2U || seen->device_like)) {
-        fail_at(reader, "\"keep_prefix\" needs \"runs\" of 2 or more, and no \"device_like\", "
-                        "which keeps the prefix by itself");
-        return false;
-    }
-    return true;
+    return check_keep_prefix(reader, result, seen);
 }
 
 // Checks "modes" against what rules a mode out: multi mode has no session API, and the other modes

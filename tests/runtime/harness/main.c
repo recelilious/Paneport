@@ -671,7 +671,7 @@ static bool is_pool_mode(const options_t *options) { return strcmp(options->mode
 // A case that "modes" does not place in this mode, a session case in multi mode, which has no
 // session API, or a case of pool mode in another mode: its line says so, and so does its log.
 static int skip(const options_t *options, const char *name, const pp_case_t *test) {
-    char summary[256];
+    char summary[320];
     if (!pp_case_runs_in_mode(test, options->mode)) {
         (void)snprintf(summary, sizeof summary, "SKIP %s: the case runs in %s mode only\n", name,
                        pp_case_modes_text(test->modes));

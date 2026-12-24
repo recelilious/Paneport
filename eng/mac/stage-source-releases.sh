@@ -3,12 +3,13 @@
 # SPDX-License-Identifier: MIT
 # Puts the source releases of other projects that LGPL libraries of the app have linked into them
 # into <folder>, unchanged, as eng/toolchain.json pins them: LLVM's, llvm-15, whose libraries DXMT's
-# winemetal.so links, and FreeType's, freetype, which the Wine fork's dwrite.so links. They come
-# beside the apps in the ios job's artifact of LGPL sources and beside a release's assets (C-0003
-# section 3). It downloads each archive over https, checks its SHA-256 against the pin, and checks
-# that eng/release/bundle-components.json names the same file as a component's "release", so that
-# the notices say where the archive is. --check makes no download: it only checks that the archives
-# are in <folder> with the pinned SHA-256s, as the last step before the upload does.
+# winemetal.so links, and FreeType's, freetype, which the Wine fork's dwrite.so and win32u.so
+# link. They come beside the apps in the ios job's artifact of LGPL sources and beside a release's
+# assets (C-0003 section 3). It downloads each archive over https, checks its SHA-256 against the
+# pin, and checks that eng/release/bundle-components.json names the same file as a component's
+# "release", so that the notices say where the archive is. --check makes no download: it only checks
+# that the archives are in <folder> with the pinned SHA-256s, as the last step before the upload
+# does.
 #
 #   eng/mac/stage-source-releases.sh <folder>           from the repository root
 #   eng/mac/stage-source-releases.sh --check <folder>   from the repository root, without the network

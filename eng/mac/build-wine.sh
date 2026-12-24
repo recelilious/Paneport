@@ -118,8 +118,8 @@ rm -rf "$work" "$install" "$stage"
 mkdir -p "$work"
 cd "$work"
 
-# FreeType, which dwrite.so and sfnt2fon link statically, with its symbols hidden, so that the
-# library that dwrite.so carries is nobody else's (docs/design/fonts.md).
+# FreeType, which dwrite.so, win32u.so and sfnt2fon link statically, with its symbols hidden, so
+# that the copy that each library carries is nobody else's (docs/design/fonts.md).
 freetype="$build_dir/freetype"
 "$repo/eng/mac/build-freetype.sh" --platform macos || fail "FreeType could not be built."
 
@@ -204,17 +204,24 @@ for font in "$source"/fonts/*.sfd; do
     [ -n "$notice" ] && grep -F -q -x "  $notice" "$repo/eng/release/texts/Wine-fonts.txt" \
         || fail "eng/release/texts/Wine-fonts.txt lacks the copyright line of $(basename "$font")."
 done
-# The fonts of Wine, which the app carries, and FreeType inside dwrite.so, which exports none of it.
+# The fonts of Wine, which the app carries, and FreeType inside dwrite.so and win32u.so, each with
+# a copy of its own, which it neither exports nor imports.
 for font in tahoma.ttf tahomabd.ttf; do
     [ -f "$install/share/wine/fonts/$font" ] || fail "the install has no share/wine/fonts/$font."
 done
-dwrite=$(nm -g "$install/lib/wine/aarch64-unix/dwrite.so") || fail "nm cannot read dwrite.so."
-if grep -q '_FT_' <<< "$dwrite"; then
-    fail "dwrite.so exports or imports FreeType's symbols instead of holding them."
-fi
+# Wine builds either library without FreeType when configure does not find it, so each must hold
+# FreeType's code, which nm shows as a local symbol until the library is stripped.
+for name in dwrite.so win32u.so; do
+    global=$(nm -g "$install/lib/wine/aarch64-unix/$name") || fail "nm cannot read $name."
+    if grep -q '_FT_' <<< "$global"; then
+        fail "$name exports or imports FreeType's symbols instead of holding them."
+    fi
+    symbols=$(nm "$install/lib/wine/aarch64-unix/$name") || fail "nm cannot read $name."
+    grep -q ' t _FT_Init_FreeType$' <<< "$symbols" || fail "$name does not hold FreeType."
+done
 grep -q '^#define HAVE_STATIC_FREETYPE 1' "$work/include/config.h" \
     || fail "the fork's configure did not take the static FreeType."
-say "dwrite.so holds FreeType, and the install has $(find "$install/share/wine/fonts" -type f | wc -l | tr -d ' ') fonts"
+say "dwrite.so and win32u.so hold FreeType, and the install has $(find "$install/share/wine/fonts" -type f | wc -l | tr -d ' ') fonts"
 
 # S4.3.2: single-process mode loads the wineserver as a library from Wine's bin folder, and
 # finds its entry points by name.

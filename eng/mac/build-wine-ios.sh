@@ -104,7 +104,7 @@ say "$(bison --version | head -n 1); $(flex --version)"
 rm -rf "$work" "$out"
 mkdir -p "$work" "$out"
 
-# FreeType, which dwrite.so links statically (docs/design/fonts.md).
+# FreeType, which dwrite.so and win32u.so link statically (docs/design/fonts.md).
 freetype="$build_dir/freetype"
 "$repo/eng/mac/build-freetype.sh" --platform ios || fail "FreeType could not be built."
 cd "$work"
@@ -198,11 +198,17 @@ for target_path in $targets; do
 done
 [ "$problems" -eq 0 ] || fail "a library is not as the app needs it; see above."
 
-# FreeType's code is inside dwrite.so, which neither exports nor imports a symbol of it.
-dwrite=$(nm -g "$out/dwrite.so") || fail "nm cannot read dwrite.so."
-if grep -q '_FT_' <<< "$dwrite"; then
-    fail "dwrite.so exports or imports FreeType's symbols instead of holding them."
-fi
+# FreeType's code is inside dwrite.so and win32u.so, each with a copy of its own, which it neither
+# exports nor imports. Wine builds either library without it when configure does not find it, so
+# each must hold it, which nm shows as a local symbol until the library is stripped.
+for name in dwrite.so win32u.so; do
+    global=$(nm -g "$out/$name") || fail "nm cannot read $name."
+    if grep -q '_FT_' <<< "$global"; then
+        fail "$name exports or imports FreeType's symbols instead of holding them."
+    fi
+    symbols=$(nm "$out/$name") || fail "nm cannot read $name."
+    grep -q ' t _FT_Init_FreeType$' <<< "$symbols" || fail "$name does not hold FreeType."
+done
 grep -q '^#define HAVE_STATIC_FREETYPE 1' "$work/include/config.h" \
     || fail "the fork's configure did not take the static FreeType."
 

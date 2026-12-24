@@ -267,6 +267,44 @@ internal sealed class DeviceFrameSource : IFrameSource
     });
 }
 
+internal sealed class DeviceThreadTimeSource : IThreadTimeSource
+{
+    // The thread group is in interface 1.24 (paneport/threads.h).
+    private static readonly HostAbiVersion s_addedIn = new(1, 24);
+
+    public IReadOnlyList<ThreadTime> Read() => HostExports.Call(s_addedIn, () =>
+    {
+        try
+        {
+            var read = NativeHost.ReadThreadTimes();
+            var threads = new ThreadTime[read.Count];
+            for (var index = 0; index < threads.Length; index++)
+            {
+                var thread = read[index];
+                threads[index] = new ThreadTime(GroupOf(thread.Group), thread.Thread, thread.CpuNs);
+            }
+
+            return threads;
+        }
+        catch (HostException exception)
+        {
+            throw new NativeHostException(exception.Status.ToString(), exception.Message, exception);
+        }
+    });
+
+    private static ThreadTimeGroup GroupOf(HostThreadGroup group) => group switch
+    {
+        HostThreadGroup.Wineserver => ThreadTimeGroup.Wineserver,
+        HostThreadGroup.DxmtEncode => ThreadTimeGroup.DxmtEncode,
+        HostThreadGroup.DxmtFinish => ThreadTimeGroup.DxmtFinish,
+        HostThreadGroup.GuestHighest => ThreadTimeGroup.GuestHighest,
+        HostThreadGroup.Guest => ThreadTimeGroup.Guest,
+        HostThreadGroup.Main => ThreadTimeGroup.Main,
+        HostThreadGroup.Host => ThreadTimeGroup.Host,
+        _ => ThreadTimeGroup.Other,
+    };
+}
+
 // Decision D9: a button ends the app, and the user opens it again. iOS has no call for this, so the
 // process ends itself; what the app keeps is on disk by then, since each log line and each tick of a
 // session record is written as it comes.

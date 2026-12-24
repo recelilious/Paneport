@@ -42,9 +42,9 @@ public sealed partial class RelaunchViewModel : ObservableObject
     [ObservableProperty]
     public partial string? Notice { get; set; }
 
-    /// <summary>Gets what the user does now.</summary>
+    /// <summary>Gets what the user does before the next game, which has nothing to do with how this one ended.</summary>
     public string Instruction { get; } =
-        "Paneport runs one game each time it is open. Close it, then open it again to play. The last session can be exported from the Library.";
+        "Close Paneport and open it again. It needs this after every game, also when nothing went wrong. The last session can then be exported from the Library.";
 
     [RelayCommand]
     private void ClosePaneport()

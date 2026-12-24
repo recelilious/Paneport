@@ -164,7 +164,29 @@ public sealed class HostStartupTests
         sender.Start();
         sender.Join();
 
-        Assert.Contains(new LogLine(LogLevel.Warning, "NativeHost", "the event queue overflowed once"), log.Lines);
+        Assert.Contains(new LogLine(LogLevel.Warning, "Host", "the event queue overflowed once"), log.Lines);
+    }
+
+    // The log outlives the session, and another game's export takes lines from it.
+    [Theory]
+    [InlineData(HostLineSource.GuestOutput, "Example Quest 1.0")]
+    [InlineData(HostLineSource.GuestErrors, "Example Quest 1.0")]
+    [InlineData(HostLineSource.Runtime, "stderr: Example Quest 1.0")]
+    public void AProgramsLineReachesTheLogOnlyWhenItIsAskedFor(HostLineSource source, string text)
+    {
+        var entry = new HostLogEntry(LogLevel.Warning, 99, text, source);
+        foreach (var asked in new[] { false, true })
+        {
+            var host = new FakeNativeHost();
+            var log = new RecordingLog();
+            HostStartup.Start(host, CrashFolder, new FakeUiDispatcher(), log, logCaptured: asked);
+
+            host.LogHandler!(entry);
+            host.LogHandler!(new HostLogEntry(LogLevel.Warning, 99, "main image: mapped", HostLineSource.Runtime));
+
+            LogLine[] expected = [new(LogLevel.Warning, "Program", text), new(LogLevel.Warning, "Host", "main image: mapped")];
+            Assert.Equal(asked ? expected : expected[1..], log.Lines.Where(line => line.Level == LogLevel.Warning));
+        }
     }
 
     [Fact]

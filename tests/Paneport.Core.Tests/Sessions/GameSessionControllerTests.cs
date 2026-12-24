@@ -491,7 +491,7 @@ public sealed class GameSessionControllerTests : IDisposable
         _dispatcher.RunPending();
 
         Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
-        Assert.Equal("The game stopped with exit code 0xC0000005.", _controller.Message);
+        Assert.Equal("The game crashed (exit code 0xC0000005).", _controller.Message);
     }
 
     // C-0005 section 2: a launcher that starts the game and ends does not end the session. The game does.

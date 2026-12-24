@@ -68,6 +68,44 @@ public sealed class FileLogTests
     }
 
     [Fact]
+    public void FiveRunsLeaveThisRunsFileAndThreeEarlierOnes()
+    {
+        using var folder = new TemporaryFolder();
+        for (var run = 1; run <= 5; run++)
+        {
+            using var log = new FileLog(folder.Path, new FakeTimeProvider());
+            log.Write(LogLevel.Information, "Run", $"run {run}");
+        }
+
+        Assert.Equal(
+            ["paneport.log", "paneport.previous.2.log", "paneport.previous.3.log", "paneport.previous.log"],
+            Directory.GetFiles(folder.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["run 5", "run 4", "run 3", "run 2"],
+            FileLog.FileNames.Select(name => Assert.Single(File.ReadAllLines(Path.Combine(folder.Path, name))).Split(": ")[1]));
+    }
+
+    // A folder in the place of an earlier run's file makes its move fail.
+    [Fact]
+    public void AMoveThatFailsDoesNotKeepTheLogFromOpening()
+    {
+        using var folder = new TemporaryFolder();
+        Directory.CreateDirectory(Path.Combine(folder.Path, FileLog.FileNames[2]));
+        File.WriteAllText(Path.Combine(folder.Path, FileLog.PreviousFileName), "earlier\n");
+        File.WriteAllText(Path.Combine(folder.Path, FileLog.FileName), "last\n");
+
+        using (var log = new FileLog(folder.Path, new FakeTimeProvider()))
+        {
+            log.Write(LogLevel.Information, "Run", "this run");
+        }
+
+        Assert.Equal(["last"], File.ReadAllLines(Path.Combine(folder.Path, FileLog.PreviousFileName)));
+        var lines = File.ReadAllLines(Path.Combine(folder.Path, FileLog.FileName));
+        Assert.Contains("FileLog: Keeping an earlier run's log failed with ", lines[0], StringComparison.Ordinal);
+        Assert.EndsWith("Run: this run", lines[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ARunsFileStopsAtItsLimitWithOneLastLine()
     {
         using var folder = new TemporaryFolder();

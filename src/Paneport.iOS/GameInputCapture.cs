@@ -303,11 +303,15 @@ internal sealed class GameInputCapture
             return;
         }
 
-        var pad = new Pad(controller, gamepad);
+        // The kind of controller, such as "DualSense", for the session's record; never its name. It is read
+        // on its own, so that a controller whose category cannot be read still plays.
+        string? category = null;
+        Guard("Reading a controller's category", () => category = controller.ProductCategory);
+        var pad = new Pad(controller, gamepad, category);
         pad.Handler = (_, _) => OnPadChanged(pad);
         _pads.Add(pad);
         gamepad.ValueChangedHandler = pad.Handler;
-        _router.Connected(pad);
+        _router.Connected(pad, pad.Category);
         _router.Update(pad, PadMapping.ToState(Read(gamepad)));
 
         // Last and guarded, so that a controller whose gestures cannot change still plays.
@@ -338,7 +342,7 @@ internal sealed class GameInputCapture
     {
         foreach (var pad in _pads)
         {
-            _router.Connected(pad);
+            _router.Connected(pad, pad.Category);
             _router.Update(pad, PadMapping.ToState(Read(pad.Gamepad)));
         }
     }
@@ -569,9 +573,11 @@ internal sealed class GameInputCapture
         }
     }
 
-    private sealed class Pad(GCController controller, GCExtendedGamepad gamepad)
+    private sealed class Pad(GCController controller, GCExtendedGamepad gamepad, string? category)
     {
         public GCController Controller { get; } = controller;
+
+        public string? Category { get; } = category;
 
         public GCExtendedGamepad Gamepad { get; } = gamepad;
 

@@ -113,7 +113,7 @@ public sealed partial class LibraryViewModel : PageViewModel
     [ObservableProperty]
     public partial string ExportStatus { get; private set; } = string.Empty;
 
-    /// <summary>Gets whether a session was recorded that can be exported.</summary>
+    /// <summary>Gets whether the page offers an export, which a build with games does also before a session.</summary>
     [ObservableProperty]
     public partial bool CanExport { get; private set; }
 
@@ -175,7 +175,7 @@ public sealed partial class LibraryViewModel : PageViewModel
             LogLevel.Information,
             nameof(LibraryViewModel),
             string.Create(CultureInfo.InvariantCulture, $"Listed {Titles.Count} titles."));
-        CanExport = _games?.Records.List().Count > 0;
+        CanExport = _games is not null;
 
         // The look counts as the word on that session also when the crash record tells of its end.
         var unfinished = _games is null ? null : await _games.Records.TakeUnfinishedAsync(cancellationToken);

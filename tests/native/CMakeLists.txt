@@ -353,6 +353,14 @@ paneport_native_test(test_thread_qos CASES
     apply_logs_each_role_once apply_says_a_refused_line_again
     an_importance_stands_for_its_class a_policy_takes_the_class_away a_thread_can_change_its_class)
 
+# The processor times of the process's threads (paneport/threads.h): the group of each thread and
+# the walk over planted threads, and the reading of the process's own with the ports that it gives
+# back.
+paneport_native_test(test_thread_times CASES
+    names_and_priorities_pick_the_group planted_list_skips_an_ended_thread
+    failed_listing_is_reported entries_follow_struct_size invalid_arguments
+    real_threads_are_read no_port_is_left)
+
 # The main-thread rule of the shipped builds, on the host that src/native/CMakeLists.txt builds
 # without the test exports and without PANEPORT_TEST_BUILD.
 paneport_native_test(test_main_thread LIBRARY paneport_host_shipped CASES

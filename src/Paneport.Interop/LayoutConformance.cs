@@ -142,6 +142,12 @@ public static class LayoutConformance
             .Member("right_trigger", (ref NativeInputEvent value) => ref value.RightTrigger)
             .Member("reserved", (ref NativeInputEvent value) => ref value.Reserved)
             .Build(),
+        new StructLayoutBuilder<NativeThreadTime>("pp_thread_time_t")
+            .Member("struct_size", (ref NativeThreadTime value) => ref value.StructSize)
+            .Member("group", (ref NativeThreadTime value) => ref value.Group)
+            .Member("thread", (ref NativeThreadTime value) => ref value.Thread)
+            .Member("cpu_ns", (ref NativeThreadTime value) => ref value.CpuNs)
+            .Build(),
         new StructLayoutBuilder<NativeLayoutMember>("pp_test_layout_member_t")
             .Member("struct_size", (ref NativeLayoutMember value) => ref value.StructSize)
             .Member("name", (ref NativeLayoutMember value) => ref value.Name)

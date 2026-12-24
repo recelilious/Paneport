@@ -20,8 +20,11 @@
 //   relaunch N, relaunch visitor
 //       The first program sets up its state and waits for N visitors, which come one after
 //       another. Each visitor finds nothing of an earlier one, sets up a state of its own, waits
-//       until the first program has checked its own, and ends as the leaving side does. Case
-//       process_launches, with N = 70.
+//       until the first program has checked its own, and ends as the leaving side does. Before
+//       it answers a visitor, the first program waits until nothing is left of the earlier ones.
+//       The harness starts a visitor as soon as the last one has ended, when the runtime may
+//       still have that one's memory, and this plan is about what a new process finds and not
+//       about how fast the runtime cleans up. Case process_launches, with N = 70.
 //
 // The first side exits with 3, the second side and each visitor with 5, so that the exit codes
 // cannot be mixed up unseen; a failed check gives 1. The runtime's single-process mode keeps every
@@ -45,6 +48,9 @@
 #include <windows.h>
 #include <winternl.h>
 
+// For the harness's call alone: the program does not link thread_places.c, which needs user32.
+#include "thread_places.h"
+
 #define PP_IDENTITY_FIRST_EXIT_CODE 3
 #define PP_IDENTITY_SECOND_EXIT_CODE 5
 
@@ -54,6 +60,11 @@
 #define PP_IDENTITY_WAIT_MS 60000U
 #define PP_IDENTITY_THREAD_WAIT_MS 3600000U
 #define PP_IDENTITY_POLL_MS 10U
+
+// How long the first program waits until nothing is left of the visitors that have ended. The
+// visitor that is there waits longer for its answer, so the first program can still say what is
+// left.
+#define PP_IDENTITY_CLEANUP_MS 30000U
 
 #define PP_IDENTITY_MAX_VISITORS 200U
 #define PP_IDENTITY_FILES 32U
@@ -932,6 +943,42 @@ static void run_pair(struct pp_test_run *run, bool first, const struct side *lea
     }
 }
 
+// Asks the runtime how many processes have ended without being gone: it still has their memory, or
+// a thread of theirs. Returns false when the runtime does not have the harness's call.
+static bool count_left(ULONG *left) {
+    struct pp_harness_call call;
+    memset(&call, 0, sizeof call);
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): only the fork knows the class.
+    if (NtSetInformationProcess(GetCurrentProcess(), PP_HARNESS_CLASS, &call, sizeof call) < 0) {
+        return false;
+    }
+    *left = call.processes;
+    return true;
+}
+
+// Waits until nothing is left of the visitors that have ended, of which there are count. Where each
+// process has an address space of its own, there is nothing to wait for.
+static bool wait_for_cleanup(const struct meeting *meeting, unsigned count) {
+    struct pp_test_run *run = meeting->run;
+    const ULONGLONG deadline = GetTickCount64() + PP_IDENTITY_CLEANUP_MS;
+    ULONG left = 0U;
+    if (!meeting->one_address_space) {
+        return true;
+    }
+    while (pp_test_check(run, count_left(&left), "this Wine has the call for the harness")) {
+        if (left == 0U) {
+            return true;
+        }
+        if (GetTickCount64() >= deadline) {
+            pp_test_line(run, "identity: %lu of the %u processes that ended are still there", left,
+                         count);
+            return pp_test_check(run, false, "nothing is left of the earlier processes in time");
+        }
+        Sleep(PP_IDENTITY_POLL_MS);
+    }
+    return false;
+}
+
 // The first program of the relaunch plan, which checks its state while each visitor is there.
 static void run_host(struct pp_test_run *run, unsigned visitors) {
     struct meeting meeting;
@@ -949,7 +996,8 @@ static void run_host(struct pp_test_run *run, unsigned visitors) {
                            wait_for_count(&meeting, &meeting.table->visitors, (LONG)count + 1,
                                           PP_IDENTITY_WAIT_MS),
                            "the next process comes in time") ||
-            !compare_cards(&meeting) || !check_state(&meeting, &own)) {
+            !compare_cards(&meeting) || !check_state(&meeting, &own) ||
+            !wait_for_cleanup(&meeting, count)) {
             break;
         }
         count++;

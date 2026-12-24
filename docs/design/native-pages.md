@@ -36,7 +36,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 - **Tabs.** Library (书架), Downloads (下载), Files (文件), Settings (设置) and the separate search tab. A tab whose page is not built yet shows a page that says so, in the test flavor only. The main app never shows such a tab.
 - **One stack for each tab.** `PageStack` holds the pages of a tab and is the `INavigator` that its pages get. UIKit owns the animation and the swipe back, and tells the stack what went away.
 - **Who follows what.** Only the page that is on the screen follows its sources: the top page of the selected tab. A page that is covered, or whose tab is left, stops, and starts again when it returns. The first page of a tab loads when the tab is first shown.
-- **The download strip** sits above the tab bar on the library tab, as the tab bar's bottom accessory. It shows one download: the one that runs, or else the first that waits, or else the first that is paused, or else the first that failed. It holds the cover, the name, one line and the percentage. The line is the time left, "Checking the files", "Queued", "Paused" or "Download failed". A tap opens the Downloads tab. Without a download there is no strip.
+- **The download strip** sits above the tab bar on the library tab, as the tab bar's bottom accessory. It shows one download: the one that runs, or else the first that waits, or else the first that is paused, or else the first that failed. It holds the cover, the name, one line and the percentage. The line is the time left, or "Downloading" or "Updating" while there is none, "Checking the files", "Queued", "Paused", "Download failed" or "Update failed". A tap opens the Downloads tab. Without a download there is no strip.
 - **The time left** is the bytes that are missing over the present speed. It is shown in whole minutes, rounded up, and in hours and minutes from one hour on. Below one minute it says so, and without a speed there is no time.
 
 ## 4. The shelf
@@ -72,11 +72,13 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 
 **The head of the page.** A large title, and under it one line on the preparation that a game needs (C-0006): "Ready to play" (已准备好，可以直接玩), "The first start takes a few seconds to prepare" (第一次开始时会准备几秒), or, after a failure that only a new launch cures, "Close and reopen Paneport to play" (要重新打开 Paneport 才能玩). A head without this state shows no line.
 
-- **＋** holds "Get from Steam" (从 Steam 下载), which opens the search with the scope of titles that are not downloaded, and "Add a program from a file" (从文件添加程序).
+- **＋** holds "Get from Steam" (从 Steam 下载), which opens the search with the scope of titles that are not downloaded, or the sign-in for a player who is not signed in, and "Add a program from a file" (从文件添加程序).
 - **⋯** holds the view, list or covers; the source, all, Steam or from a file; and "Show tools and soundtracks too", which is off at first.
 - The view, the source and that switch are kept in the app's settings.
 
-**Trouble with Steam.** The shelf works without a connection, so trouble stands below the second group, or below the first when there is no second one: "Paneport cannot reach Steam. The list may be out of date." Pulling the page down reads the library again, or connects again.
+**Trouble with Steam.** The shelf works without a connection, so trouble stands below the second group, or below the first when there is no second one: "Paneport cannot reach Steam. The list may be out of date." The same place says when Steam gave no information for some apps. Pulling the page down reads the library again, or connects again.
+
+**Added programs that cannot be read** hide no Steam game. The place for trouble says so, or the empty shelf does, and pulling down reads them again.
 
 **The empty shelf** uses iOS's own page for missing content: "Nothing here yet", one sentence, and the button "Sign in to Steam", with "Add a program from a file" below it. While the first list is read, the same page says that Paneport is reading it. A shelf that is empty only because of the chosen source says that, with a button that shows everything.
 
@@ -86,7 +88,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 
 - The field is at the bottom, where the search tab puts it, with the scopes All (全部), On this iPhone (手机里) and Not downloaded (还没下载).
 - The results are the shelf's rows, in one list, by name. Without a text it lists everything in the scope.
-- Capital and small letters are the same. A title that Steam gives no name is found by its number.
+- Every word of the text has to be in the name, in any order. Capitals, accents, punctuation and marks such as ™ make no difference: "glass tides harbor" finds "GLASS TIDES™ Harbor", and "half light" finds "Half-Light". A title that Steam gives no name is found by its number.
 - Without a result iOS's own page for an empty search is shown, with the text that was looked for.
 - The search leaves the choice of the source on the shelf alone, and follows the switch for tools and soundtracks.
 
@@ -105,7 +107,7 @@ The trial of 2026-12-24 taught five things about these controls:
 4. The percentage at the end of a row ends where the buttons end.
 5. The first section of a page without a header needs a smaller inset at the top.
 
-**Covers.** A title without a cover gets a plain one: the first character of its name in a pale tone on a dark one. The pair of colours comes from a fixed list, chosen by the title's identity, so that it never changes. Covers from Steam are a stage of their own, because loading and keeping them needs rules first (section 10).
+**Covers.** A title without a cover gets a plain one: the first letter or digit of its name in a pale tone on a dark one. The pair of colours comes from a fixed list, chosen by the title's identity, so that it never changes. Covers from Steam are a stage of their own, because loading and keeping them needs rules first (section 10).
 
 ## 7. What the app remembers
 
@@ -117,7 +119,7 @@ The trial of 2026-12-24 taught five things about these controls:
 - The file is written in one step, as the settings are. A file that cannot be read counts as empty.
 - The times never go into a log, a record or an export.
 
-The shelf's view, its source and the switch for tools are app settings, in `settings.json`. The pages of all tabs live side by side, so a page writes only its own fields over the saved settings, and never a whole copy that it holds.
+The shelf's view, its source and the switch for tools are app settings, in `settings.json`. The pages of all tabs live side by side, so a page writes only its own fields over the saved settings, and never a whole copy that it holds. Where the saved settings cannot be read, nothing is written.
 
 ## 8. Checks
 

@@ -22,4 +22,14 @@ public interface ISettingsStore
     /// <param name="cancellationToken">Cancels the save.</param>
     /// <returns>A task that completes when the settings are saved.</returns>
     Task SaveAsync(AppSettings settings, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads the saved settings, applies a change and saves the result, with no other load or save in
+    /// between, so that a page writes only its own settings. It fails, and changes nothing, when the
+    /// saved settings cannot be read.
+    /// </summary>
+    /// <param name="change">Gives the settings to save from the saved ones. It runs on any thread.</param>
+    /// <param name="cancellationToken">Cancels the update before it replaces the saved settings.</param>
+    /// <returns>A task that completes when the settings are saved.</returns>
+    Task UpdateAsync(Func<AppSettings, AppSettings> change, CancellationToken cancellationToken);
 }

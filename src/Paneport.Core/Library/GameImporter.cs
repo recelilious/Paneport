@@ -48,6 +48,7 @@ public sealed class GameImporter : IDisposable
     private readonly ILog _log;
     private readonly ICopyHold? _copyHold;
     private readonly IOwnRateStore? _ownRates;
+    private readonly ILastUsedStore? _lastUsed;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Creates the importer.</summary>
@@ -58,6 +59,7 @@ public sealed class GameImporter : IDisposable
     /// <param name="log">The log. No path or file name is written to it.</param>
     /// <param name="copyHold">Keeps the device at work while files are copied; null where it needs no such thing.</param>
     /// <param name="ownRates">Where the games' own rates are kept, which a removal forgets; null where none are.</param>
+    /// <param name="lastUsed">Where the times of use are kept, which an import and a removal write; null where none are.</param>
     public GameImporter(
         string containerRoot,
         StorageBootstrap storage,
@@ -65,7 +67,8 @@ public sealed class GameImporter : IDisposable
         Func<string, long?> freeBytes,
         ILog log,
         ICopyHold? copyHold = null,
-        IOwnRateStore? ownRates = null)
+        IOwnRateStore? ownRates = null,
+        ILastUsedStore? lastUsed = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(containerRoot);
         ArgumentNullException.ThrowIfNull(storage);
@@ -80,6 +83,7 @@ public sealed class GameImporter : IDisposable
         _log = log;
         _copyHold = copyHold;
         _ownRates = ownRates;
+        _lastUsed = lastUsed;
     }
 
     /// <summary>Gets the folder that the user fills through the Files app.</summary>
@@ -166,11 +170,20 @@ public sealed class GameImporter : IDisposable
         }
 
         return RunAsync(
-            () => ImportCoreAsync(candidate, program, name.Trim(), progress, cancellationToken),
+            async () =>
+            {
+                var id = await ImportCoreAsync(candidate, program, name.Trim(), progress, cancellationToken).ConfigureAwait(false);
+                if (_lastUsed is not null)
+                {
+                    await _lastUsed.ArrivedAsync(id).ConfigureAwait(false);
+                }
+
+                return id;
+            },
             cancellationToken);
     }
 
-    /// <summary>Removes a title: its files, its device entry and the frame rate that it was found to hold.</summary>
+    /// <summary>Removes a title: its files, its device entry, the frame rate that it was found to hold and its times of use.</summary>
     /// <param name="id">A local title's identity.</param>
     /// <param name="cancellationToken">Cancels the removal before it starts.</param>
     /// <returns>A task that completes once the title is gone.</returns>
@@ -193,6 +206,11 @@ public sealed class GameImporter : IDisposable
                 if (_ownRates is not null)
                 {
                     await _ownRates.RemoveAsync(id, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (_lastUsed is not null)
+                {
+                    await _lastUsed.ForgetAsync([id]).ConfigureAwait(false);
                 }
 
                 _log.Write(LogLevel.Information, LogSource, "Removed an imported title.");

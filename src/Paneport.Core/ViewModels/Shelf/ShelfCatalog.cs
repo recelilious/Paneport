@@ -1,0 +1,362 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Collections.ObjectModel;
+using Paneport.Core.Hosting;
+using Paneport.Core.Library;
+using Paneport.Core.Logging;
+using Paneport.Core.Settings;
+using Paneport.Core.Steam;
+
+namespace Paneport.Core.ViewModels.Shelf;
+
+// The rows that the shelf and the search share. It follows the library, the times of use and the clock
+// while at least one of the two pages is shown, and does what a row asks. Everything runs on the UI thread.
+internal sealed class ShelfCatalog
+{
+    private static readonly TimeSpan s_clockPeriod = TimeSpan.FromMinutes(1);
+
+    private readonly AppServices _services;
+    private readonly TimeProvider _time;
+    private readonly Func<PageViewModel> _jitSetup;
+    private readonly Action _showDownloads;
+    private readonly SteamFollower _follower;
+    // Steam rows go by app ID, so that reading the library makes no identity for a title that it knows.
+    private readonly Dictionary<TitleId, ShelfRowViewModel> _localRows = [];
+    private readonly Dictionary<uint, ShelfRowViewModel> _steamRows = [];
+    private IReadOnlyList<Title> _local = [];
+    private Action<bool>? _listeners;
+    private ITimer? _clock;
+    private long _pass;
+    private long _loads;
+
+    public ShelfCatalog(
+        AppServices services,
+        IUiDispatcher dispatcher,
+        TimeProvider time,
+        Func<INavigator> navigator,
+        Action showDownloads,
+        Func<PageViewModel> jitSetup)
+    {
+        _services = services;
+        _time = time;
+        Navigator = navigator;
+        _showDownloads = showDownloads;
+        _jitSetup = jitSetup;
+        _follower = new SteamFollower(dispatcher, () => Refresh(arranged: false));
+    }
+
+    // The stack of the tab that the user is on, which pages are pushed to.
+    public Func<INavigator> Navigator { get; }
+
+    public IEnumerable<ShelfRowViewModel> Rows => _localRows.Values.Concat(_steamRows.Values);
+
+    public bool IsLoaded { get; private set; }
+
+    // Whether the added programs could not be read the last time. The rows keep what an earlier reading listed.
+    public bool MissesPrograms { get; private set; }
+
+    public ShelfPreferences Preferences { get; private set; } = ShelfPreferences.Of(AppSettings.Default);
+
+    // Why the latest request was refused, or an empty text.
+    public string Refusal { get; private set; } = string.Empty;
+
+    // The listener hears of every change; its argument says whether the order or the filters have to be applied again.
+    public void Attach(Action<bool> listener)
+    {
+        var first = _listeners is null;
+        _listeners += listener;
+        if (first)
+        {
+            _follower.Activate();
+            if (_services.SteamLibrary is { } steam)
+            {
+                steam.Library.Changed += _follower.Handler;
+                _services.Steam.StatusChanged += _follower.Handler;
+            }
+
+            if (_services.LastUsed is { } lastUsed)
+            {
+                lastUsed.Changed += _follower.Handler;
+            }
+
+            var follower = _follower;
+            _clock = _time.CreateTimer(_ => follower.Handler(this, EventArgs.Empty), null, s_clockPeriod, s_clockPeriod);
+        }
+
+        Refresh(arranged: true);
+
+        // A program may have been added or removed while neither page was shown.
+        if (first && IsLoaded)
+        {
+            _ = LoadAsync(CancellationToken.None);
+        }
+    }
+
+    public void Detach(Action<bool> listener)
+    {
+        _listeners -= listener;
+        if (_listeners is not null)
+        {
+            return;
+        }
+
+        _follower.Deactivate();
+        if (_services.SteamLibrary is { } steam)
+        {
+            steam.Library.Changed -= _follower.Handler;
+            _services.Steam.StatusChanged -= _follower.Handler;
+        }
+
+        if (_services.LastUsed is { } lastUsed)
+        {
+            lastUsed.Changed -= _follower.Handler;
+        }
+
+        _clock?.Dispose();
+        _clock = null;
+    }
+
+    public async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        var load = ++_loads;
+        var settings = IsLoaded ? null : await _services.Settings.LoadAsync(cancellationToken);
+        if (_services.LastUsed is { } lastUsed)
+        {
+            await lastUsed.LoadAsync(cancellationToken);
+        }
+
+        IReadOnlyList<Title>? titles = null;
+        try
+        {
+            titles = await _services.Library.GetTitlesAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The games of Steam show without the added programs, and the shelf says what is missing.
+            _services.Log.Write(LogLevel.Warning, nameof(ShelfCatalog), $"Listing the added programs failed with {exception.GetType().Name}.");
+        }
+
+        // A later reading has the newer answer.
+        if (load != _loads)
+        {
+            return;
+        }
+
+        if (settings is not null && !IsLoaded)
+        {
+            Preferences = ShelfPreferences.Of(settings);
+        }
+
+        MissesPrograms = titles is null;
+        if (titles is not null)
+        {
+            // The Steam titles come from the Steam library, which is newer than any list.
+            _local = [.. titles.Where(title => title.Id.Source == TitleSource.Local)];
+        }
+
+        IsLoaded = true;
+        Refresh(arranged: true);
+    }
+
+    // A choice before the settings were read would be overwritten by them, or would overwrite them.
+    public void Choose(ShelfPreferences preferences)
+    {
+        if (!IsLoaded || preferences == Preferences)
+        {
+            return;
+        }
+
+        Preferences = preferences;
+        Refresh(arranged: true);
+        _ = SaveAsync();
+    }
+
+    public void DismissRefusal() => Refuse(string.Empty);
+
+    public DateOnly DayOf(DateTimeOffset instant) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, _time.LocalTimeZone).DateTime);
+
+    public Task OpenAsync(ShelfRowViewModel row, CancellationToken cancellationToken)
+    {
+        var navigator = Navigator();
+        var log = _services.Log;
+        PageViewModel? page = row.Local is { } local
+            ? new TitleDetailsViewModel(new TitleViewModel(local), log, _services.Games, navigator, _jitSetup)
+            : _services.SteamLibrary is { } steam && row.Id.SteamAppId is { } appId
+                ? new SteamTitleDetailsViewModel(appId, row.Name, steam, log, navigator, _jitSetup)
+                : null;
+        return page is null ? Task.CompletedTask : navigator.PushAsync(page, cancellationToken);
+    }
+
+    public async Task RunAsync(ShelfRowViewModel row, CancellationToken cancellationToken)
+    {
+        switch (row.Action)
+        {
+            case ShelfAction.Start:
+                // Until the game starts from the row (stage S8.5.5), the title's page starts it.
+                await OpenAsync(row, cancellationToken);
+                break;
+            case ShelfAction.ShowDownload:
+                _showDownloads();
+                break;
+            case ShelfAction.Update or ShelfAction.Download:
+                await RequestAsync(row, static (library, appId) => library.InstallAsync(appId, CancellationToken.None));
+                break;
+            case ShelfAction.Resume or ShelfAction.Retry:
+                await RequestAsync(row, static (library, appId) => library.ResumeAsync(appId, CancellationToken.None));
+                break;
+        }
+    }
+
+    // Reads the library again, or connects again, and lists the added programs afresh.
+    public Task PullAsync() => Task.WhenAll(ReadSteamAsync(), LoadAsync(CancellationToken.None));
+
+    private async Task ReadSteamAsync()
+    {
+        if (_services.SteamLibrary is not { } steam)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_services.Steam.Status.State == SteamSessionState.Offline)
+            {
+                _ = await _services.Steam.ResumeAsync(CancellationToken.None);
+            }
+            else if (_services.Steam.SignInState == SteamSignInState.SignedIn)
+            {
+                await steam.Library.SyncAsync(CancellationToken.None);
+            }
+        }
+        catch (Exception exception)
+        {
+            // The library and the service report a failure in their state; anything else is logged by type.
+            _services.Log.Write(LogLevel.Warning, nameof(ShelfCatalog), $"Refreshing failed with {exception.GetType().Name}.");
+        }
+    }
+
+    private async Task RequestAsync(ShelfRowViewModel row, Func<ISteamLibrary, uint, Task<InstallAnswer>> request)
+    {
+        if (_services.SteamLibrary is not { } steam || row.Id.SteamAppId is not { } appId)
+        {
+            return;
+        }
+
+        try
+        {
+            var answer = await request(steam.Library, appId);
+            if (!answer.IsAccepted)
+            {
+                Refuse(SteamTitleTexts.Refusal(answer));
+            }
+        }
+        catch (Exception exception)
+        {
+            _services.Log.Write(LogLevel.Warning, nameof(ShelfCatalog), $"A request failed with {exception.GetType().Name}.");
+            Refuse(SteamTitleTexts.DidNotWork);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await _services.Settings.UpdateAsync(
+                saved =>
+                {
+                    // Read when the save runs, so that saves in any order leave the latest choice.
+                    var now = Preferences;
+                    return saved with { ShelfView = now.View, ShelfSource = now.Source, ShelfShowsTools = now.ShowsTools };
+                },
+                CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _services.Log.Write(LogLevel.Warning, nameof(ShelfCatalog), $"Saving the shelf's choices failed with {exception.GetType().Name}.");
+        }
+    }
+
+    private void Refuse(string sentence)
+    {
+        Refusal = sentence;
+        _listeners?.Invoke(false);
+    }
+
+    private void Refresh(bool arranged)
+    {
+        if (IsLoaded)
+        {
+            arranged |= ReadRows();
+        }
+
+        _listeners?.Invoke(arranged);
+    }
+
+    // Brings the rows in line with the titles. A title whose facts did not change costs a lookup only.
+    private bool ReadRows()
+    {
+        var pass = ++_pass;
+        var moved = false;
+        var today = DayOf(_time.GetUtcNow());
+        var uses = _services.LastUsed?.Snapshot ?? ReadOnlyDictionary<TitleId, LastUse>.Empty;
+        var listed = 0;
+        foreach (var title in _local)
+        {
+            if (!_localRows.TryGetValue(title.Id, out var row))
+            {
+                _localRows[title.Id] = row = new ShelfRowViewModel(this, title.Id);
+            }
+
+            listed += row.Mark(pass);
+            moved |= row.Show(title, uses.GetValueOrDefault(row.Id), today);
+        }
+
+        moved |= Prune(_localRows, pass, listed);
+        if (_services.SteamLibrary is not { } steam)
+        {
+            return moved;
+        }
+
+        var state = steam.Library.State;
+        var downloads = new Dictionary<uint, (SteamDownload Download, int Place)>(state.Downloads.Count);
+        for (var place = 0; place < state.Downloads.Count; place++)
+        {
+            downloads[state.Downloads[place].AppId] = (state.Downloads[place], place);
+        }
+
+        listed = 0;
+        foreach (var title in state.Titles)
+        {
+            if (!_steamRows.TryGetValue(title.AppId, out var row))
+            {
+                _steamRows[title.AppId] = row = new ShelfRowViewModel(this, title.Id);
+            }
+
+            listed += row.Mark(pass);
+            var found = downloads.TryGetValue(title.AppId, out var entry);
+            moved |= row.Show(
+                title, found ? entry.Download : null, found ? entry.Place : int.MaxValue, uses.GetValueOrDefault(row.Id), today);
+        }
+
+        return Prune(_steamRows, pass, listed) || moved;
+    }
+
+    // Takes away the rows of titles that the latest reading did not list; true when there were any.
+    private static bool Prune<TKey>(Dictionary<TKey, ShelfRowViewModel> rows, long pass, int listed)
+        where TKey : notnull
+    {
+        if (listed == rows.Count)
+        {
+            return false;
+        }
+
+        foreach (var (key, _) in rows.Where(entry => entry.Value.Pass != pass).ToList())
+        {
+            rows.Remove(key);
+        }
+
+        return true;
+    }
+}

@@ -13,6 +13,11 @@ internal sealed class FakeTimeProvider : TimeProvider
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
+    // The computer's own zone until a test sets another.
+    public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Local;
+
+    public override TimeZoneInfo LocalTimeZone => Zone;
+
     // The timers that are set: created or changed with a due time, not yet fired for good and not
     // disposed.
     public int ActiveTimers

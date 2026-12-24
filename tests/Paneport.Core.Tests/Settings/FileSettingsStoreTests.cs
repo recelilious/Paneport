@@ -45,7 +45,7 @@ public sealed class FileSettingsStoreTests
 
         await store.SaveAsync(German, TestContext.Current.CancellationToken);
 
-        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\",\n  \"heatPreset\": \"balanced\",\n  \"heatNormalRate\": 80,\n  \"heatHighRate\": 40\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\",\n  \"heatPreset\": \"balanced\",\n  \"heatNormalRate\": 80,\n  \"heatHighRate\": 40,\n  \"shelfView\": \"list\",\n  \"shelfSource\": \"all\",\n  \"shelfShowsTools\": false\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
     }
 
     [Theory]
@@ -128,6 +128,72 @@ public sealed class FileSettingsStoreTests
 
         Assert.Equal(German, await store.LoadAsync(TestContext.Current.CancellationToken));
         Assert.Empty(log.Lines);
+    }
+
+    [Theory]
+    [InlineData(ShelfView.List, ShelfSource.All, false, "list", "all")]
+    [InlineData(ShelfView.Covers, ShelfSource.Steam, true, "covers", "steam")]
+    [InlineData(ShelfView.Covers, ShelfSource.Files, true, "covers", "files")]
+    public async Task TheShelfsChoicesRoundTripAsNames(ShelfView view, ShelfSource source, bool tools, string viewName, string sourceName)
+    {
+        var files = new FakeFileSystem();
+        using var store = new FileSettingsStore(Folder, files, new RecordingLog());
+        var settings = German with { ShelfView = view, ShelfSource = source, ShelfShowsTools = tools };
+
+        await store.SaveAsync(settings, TestContext.Current.CancellationToken);
+
+        var text = Encoding.UTF8.GetString(files.Content(FilePath)!);
+        Assert.Contains($"\"shelfView\": \"{viewName}\"", text);
+        Assert.Contains($"\"shelfSource\": \"{sourceName}\"", text);
+        Assert.Equal(settings, await store.LoadAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(", \"shelfView\": \"a newer view\", \"shelfSource\": 3, \"shelfShowsTools\": \"true\"")]
+    [InlineData(", \"shelfView\": null, \"shelfSource\": {\"a\": [1]}, \"shelfShowsTools\": 1")]
+    public async Task AMissingOrUnknownShelfChoiceGivesTheDefaultAndKeepsTheFile(string members)
+    {
+        var files = new FakeFileSystem();
+        files.SetContent(FilePath, Encoding.UTF8.GetBytes("{\"version\": 1, \"locale\": \"de-DE\"" + members + "}"));
+        var log = new RecordingLog();
+        using var store = new FileSettingsStore(Folder, files, log);
+
+        Assert.Equal(German, await store.LoadAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(log.Lines);
+    }
+
+    [Fact]
+    public async Task AnUpdateChangesWhatIsSavedWithNothingInBetween()
+    {
+        var files = new FakeFileSystem();
+        using var store = new FileSettingsStore(Folder, files, new RecordingLog());
+        await store.SaveAsync(German, TestContext.Current.CancellationToken);
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        files.HoldWrites = hold;
+
+        var first = store.UpdateAsync(saved => saved with { ShelfView = ShelfView.Covers }, TestContext.Current.CancellationToken);
+        var second = store.UpdateAsync(saved => saved with { Locale = "ja-JP" }, TestContext.Current.CancellationToken);
+        hold.SetResult();
+        await first;
+        await second;
+
+        Assert.Equal(Japanese with { ShelfView = ShelfView.Covers }, await store.LoadAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AnUpdateThatCannotReadTheFileFailsAndKeepsIt()
+    {
+        var files = new FakeFileSystem();
+        using var store = new FileSettingsStore(Folder, files, new RecordingLog());
+        await store.SaveAsync(German, TestContext.Current.CancellationToken);
+        files.FailReads = true;
+
+        await Assert.ThrowsAsync<IOException>(
+            () => store.UpdateAsync(saved => saved with { ShelfView = ShelfView.Covers }, TestContext.Current.CancellationToken));
+
+        files.FailReads = false;
+        Assert.Equal(German, await store.LoadAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]

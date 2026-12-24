@@ -367,7 +367,16 @@ public sealed partial class SettingsViewModel : PageViewModel
         var settings = _settings;
         try
         {
-            await _store.SaveAsync(settings, cancellationToken);
+            // Only the page's own settings: it may hold an older copy of the others, such as the shelf's.
+            await _store.UpdateAsync(
+                saved => saved with
+                {
+                    Locale = settings.Locale,
+                    TouchMouseMode = settings.TouchMouseMode,
+                    HeatPreset = settings.HeatPreset,
+                    CustomHeatPoints = settings.CustomHeatPoints,
+                },
+                cancellationToken);
             SaveError = null;
             Log.Write(LogLevel.Information, nameof(SettingsViewModel), $"Saved the settings, locale {settings.Locale}, touch mode {settings.TouchMouseMode}, heat preset {HeatPresetNames.NameOf(settings.HeatPreset)}.");
         }

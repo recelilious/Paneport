@@ -34,4 +34,16 @@ internal sealed class SettingsDocument
     [JsonPropertyName("heatHighRate")]
     [JsonConverter(typeof(LenientInt32Converter))]
     public int? HeatHighRate { get; set; }
+
+    [JsonPropertyName("shelfView")]
+    [JsonConverter(typeof(LenientStringConverter))]
+    public string? ShelfView { get; set; }
+
+    [JsonPropertyName("shelfSource")]
+    [JsonConverter(typeof(LenientStringConverter))]
+    public string? ShelfSource { get; set; }
+
+    [JsonPropertyName("shelfShowsTools")]
+    [JsonConverter(typeof(LenientBooleanConverter))]
+    public bool? ShelfShowsTools { get; set; }
 }

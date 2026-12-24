@@ -24,4 +24,18 @@ internal sealed class InMemorySettingsStore : ISettingsStore
         Volatile.Write(ref _settings, settings);
         return Task.CompletedTask;
     }
+
+    public Task UpdateAsync(Func<AppSettings, AppSettings> change, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        cancellationToken.ThrowIfCancellationRequested();
+        AppSettings before;
+        do
+        {
+            before = Volatile.Read(ref _settings);
+        }
+        while (!ReferenceEquals(Interlocked.CompareExchange(ref _settings, change(before), before), before));
+
+        return Task.CompletedTask;
+    }
 }

@@ -1,0 +1,363 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
+using Paneport.Core.Settings;
+using Paneport.Core.Steam;
+
+namespace Paneport.Core.ViewModels.Shelf;
+
+/// <summary>
+/// The native shelf: the titles of Steam and the added programs in two groups
+/// (<c>docs/design/native-pages.md</c> section 4). The page holds no rule; it shows these members.
+/// </summary>
+public sealed partial class ShelfViewModel : PageViewModel
+{
+    private readonly ShelfCatalog _catalog;
+    private readonly AppServices _services;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly Action _showSearch;
+    private readonly Func<PageViewModel> _jitSetup;
+    private readonly Action<bool> _listener;
+    private ShelfPreferences? _menuFor;
+    private bool _sourceHidesAll;
+
+    internal ShelfViewModel(
+        ShelfCatalog catalog, AppServices services, IUiDispatcher dispatcher, Action showSearch, Func<PageViewModel> jitSetup)
+        : base(services.Log)
+    {
+        _catalog = catalog;
+        _services = services;
+        _dispatcher = dispatcher;
+        _showSearch = showSearch;
+        _jitSetup = jitSetup;
+        _listener = OnCatalog;
+        var add = new List<ShelfMenuItem>();
+        if (services.SteamLibrary is not null)
+        {
+            add.Add(new(ShelfTexts.GetFromSteam, GetFromSteamCommand));
+        }
+
+        if (services.Games is not null)
+        {
+            add.Add(new(ShelfTexts.AddFromFile, AddFromFileCommand));
+        }
+
+        AddItems = add;
+        ShowMenu();
+    }
+
+    /// <inheritdoc/>
+    public override string Header => LibraryTexts.Header;
+
+    /// <summary>Gets the line under the heading on the preparation that a game needs, or an empty text for no line.</summary>
+    [ObservableProperty]
+    public partial string Subtitle { get; private set; } = string.Empty;
+
+    /// <summary>Gets the groups that hold rows. It is replaced only when the rows or their order change.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<ShelfGroup> Groups { get; private set; } = [];
+
+    /// <summary>Gets whether the titles show as a list or as covers.</summary>
+    [ObservableProperty]
+    public partial ShelfView View { get; private set; }
+
+    /// <summary>Gets the line on trouble with Steam, which stands after the last group, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string TroubleText { get; private set; } = string.Empty;
+
+    /// <summary>Gets what stands in the place of an empty shelf; null while there are rows, and until the page has loaded.</summary>
+    [ObservableProperty]
+    public partial ShelfEmptyState? Empty { get; private set; }
+
+    /// <summary>Gets what a screen reader says for the add button.</summary>
+    public string AddLabel { get; } = ShelfTexts.Add;
+
+    /// <summary>Gets the entries of the add button's menu; the button does not show without one.</summary>
+    public IReadOnlyList<ShelfMenuItem> AddItems { get; }
+
+    /// <summary>Gets what a screen reader says for the menu of the view and the source.</summary>
+    public string MenuLabel { get; } = ShelfTexts.ViewAndSource;
+
+    /// <summary>Gets the sections of that menu: the view, the source and the switch for tools.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<IReadOnlyList<ShelfMenuItem>> Menu { get; private set; } = [];
+
+    /// <summary>Gets why the latest request was refused, for an alert, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string Refusal { get; private set; } = string.Empty;
+
+    /// <summary>Gets the alert's heading.</summary>
+    public string RefusalTitle { get; } = ShelfTexts.NotDownloadedTitle;
+
+    /// <summary>Gets the alert's button, which runs <see cref="DismissRefusalCommand"/>.</summary>
+    public string RefusalButton { get; } = ShelfTexts.Ok;
+
+    /// <inheritdoc/>
+    protected override Task OnLoadAsync(CancellationToken cancellationToken) => _catalog.LoadAsync(cancellationToken);
+
+    /// <inheritdoc/>
+    protected override void OnShown()
+    {
+        _services.Jit.Changed += OnJitChanged;
+        ShowSubtitle();
+        _catalog.Attach(_listener);
+    }
+
+    /// <inheritdoc/>
+    protected override void OnHidden()
+    {
+        _services.Jit.Changed -= OnJitChanged;
+        _catalog.Detach(_listener);
+    }
+
+    // No sign-in is kept, so nothing connects by itself. A player whose connection is on its way or lost still has
+    // the list that was kept.
+    private bool NeedsSignIn =>
+        _services.Steam.SignInState != SteamSignInState.SignedIn
+        && _services.Steam.Status is { State: not SteamSessionState.Offline } status
+        && (status.SignInSaved != true || status.State == SteamSessionState.SigningOut);
+
+    private void OnJitChanged(object? sender, EventArgs e) => ShowSubtitle();
+
+    private void ShowSubtitle() => Subtitle = _services.Jit.Status?.State switch
+    {
+        null => string.Empty,
+        JitState.Ready => ShelfTexts.ReadyToPlay,
+        JitState.Failed => ShelfTexts.ReopenToPlay,
+        _ => ShelfTexts.FirstStartPrepares,
+    };
+
+    private void OnCatalog(bool arranged)
+    {
+        Refusal = _catalog.Refusal;
+        if (!_catalog.IsLoaded)
+        {
+            return;
+        }
+
+        if (arranged)
+        {
+            View = _catalog.Preferences.View;
+            Arrange();
+            if (_menuFor != _catalog.Preferences)
+            {
+                ShowMenu();
+            }
+        }
+
+        ShowTrouble();
+        ShowEmpty();
+    }
+
+    private void Arrange()
+    {
+        var preferences = _catalog.Preferences;
+        List<ShelfRowViewModel> onDevice = [];
+        List<ShelfRowViewModel> others = [];
+        var any = false;
+        foreach (var row in _catalog.Rows)
+        {
+            if (row.IsOther && !preferences.ShowsTools)
+            {
+                continue;
+            }
+
+            any = true;
+            var chosen = preferences.Source switch
+            {
+                ShelfSource.Steam => row.Id.Source == Library.TitleSource.Steam,
+                ShelfSource.Files => row.Id.Source == Library.TitleSource.Local,
+                _ => true,
+            };
+            if (chosen)
+            {
+                (row.OnDevice ? onDevice : others).Add(row);
+            }
+        }
+
+        _sourceHidesAll = any && onDevice.Count == 0 && others.Count == 0;
+
+        // What was used last comes first, and what was never used follows by name.
+        onDevice.Sort(static (left, right) =>
+            Nullable.Compare(right.LastUsed, left.LastUsed) is var byUse and not 0 ? byUse : ByName(left, right));
+
+        // The downloads come first, in the order in which they run.
+        others.Sort(static (left, right) =>
+            left.Place.CompareTo(right.Place) is var byPlace and not 0 ? byPlace : ByName(left, right));
+
+        var groups = new List<ShelfGroup>(2);
+        if (onDevice.Count > 0)
+        {
+            groups.Add(new(ShelfTexts.GroupOnDevice, onDevice));
+        }
+
+        if (others.Count > 0)
+        {
+            groups.Add(new(ShelfTexts.GroupNotDownloaded, others));
+        }
+
+        if (groups.Count != Groups.Count
+            || groups.Where((group, index) => group.Title != Groups[index].Title || !group.Rows.SequenceEqual(Groups[index].Rows)).Any())
+        {
+            Groups = groups;
+        }
+    }
+
+    internal static int ByName(ShelfRowViewModel left, ShelfRowViewModel right) =>
+        string.Compare(left.Name, right.Name, StringComparison.OrdinalIgnoreCase) is var byName and not 0
+            ? byName
+            : string.CompareOrdinal(left.IdText, right.IdText);
+
+    private void ShowTrouble()
+    {
+        var text = string.Empty;
+        if (_services.SteamLibrary is { } steam)
+        {
+            if (_services.Steam.Status.State == SteamSessionState.Offline)
+            {
+                text = LibraryTexts.CannotReachSteam;
+            }
+            else if (_services.Steam.SignInState == SteamSignInState.SignedIn)
+            {
+                var library = steam.Library.State;
+                text = library.SyncProblem is { Length: > 0 } problem
+                    ? UiLanguage.Sentences(problem, LibraryTexts.ListMayBeOld)
+                    : library.SyncGap ?? string.Empty;
+            }
+        }
+
+        // An empty shelf says it on its own page.
+        TroubleText = Groups.Count == 0
+            ? string.Empty
+            : UiLanguage.Sentences(text, _catalog.MissesPrograms ? ShelfTexts.ProgramsNotListed : string.Empty);
+    }
+
+    private void ShowEmpty()
+    {
+        if (Groups.Count > 0)
+        {
+            Empty = null;
+            return;
+        }
+
+        var state = EmptyNow();
+        if (_catalog.MissesPrograms)
+        {
+            state = state with { Detail = ShelfTexts.ProgramsNotListed };
+        }
+
+        if (Empty is null || state.Title != Empty.Title || state.Detail != Empty.Detail
+            || !state.Buttons.Select(button => button.Text).SequenceEqual(Empty.Buttons.Select(button => button.Text)))
+        {
+            Empty = state;
+        }
+    }
+
+    private ShelfEmptyState EmptyNow()
+    {
+        if (_sourceHidesAll)
+        {
+            return new(ShelfTexts.NothingFromSource, string.Empty, [new(ShelfTexts.ShowEverything, ShowEverythingCommand)]);
+        }
+
+        List<ShelfMenuItem> add = _services.Games is null ? [] : [new(ShelfTexts.AddFromFile, AddFromFileCommand)];
+        if (_services.SteamLibrary is not { } steam)
+        {
+            return new(ShelfTexts.NothingHere, string.Empty, add);
+        }
+
+        var status = _services.Steam.Status;
+        if (_services.Steam.SignInState != SteamSignInState.SignedIn)
+        {
+            return NeedsSignIn
+                ? new(ShelfTexts.NothingHere, ShelfTexts.NothingHereSignIn, [new(LibraryTexts.SignInToSteam, SignInCommand), .. add])
+                : new(
+                    ShelfTexts.NothingHere,
+                    status.State == SteamSessionState.Offline ? LibraryTexts.CannotReachSteam : LibraryTexts.ConnectingToSteam,
+                    add);
+        }
+
+        var library = steam.Library.State;
+        var detail = library switch
+        {
+            { IsSyncing: true } => LibraryTexts.ReadingFromSteam,
+            { SyncProblem: { Length: > 0 } problem } => UiLanguage.Sentences(problem, LibraryTexts.ListMayBeOld),
+            _ when status.State == SteamSessionState.Offline => LibraryTexts.CannotReachSteam,
+            { SyncedAt: null } => LibraryTexts.ReadingFromSteam,
+            { SyncGap: { Length: > 0 } gap } => gap,
+            _ => LibraryTexts.NoGamesListed,
+        };
+        return new(ShelfTexts.NothingHere, detail, add);
+    }
+
+    private void ShowMenu()
+    {
+        var now = _catalog.Preferences;
+        _menuFor = now;
+        ShelfMenuItem view(string text, ShelfView view) =>
+            new(text, new RelayCommand(() => _catalog.Choose(_catalog.Preferences with { View = view })), now.View == view);
+        ShelfMenuItem source(string text, ShelfSource source) =>
+            new(text, new RelayCommand(() => _catalog.Choose(_catalog.Preferences with { Source = source })), now.Source == source);
+        Menu =
+        [
+            [view(ShelfTexts.ViewList, ShelfView.List), view(ShelfTexts.ViewCovers, ShelfView.Covers)],
+            [
+                source(ShelfTexts.AllSources, ShelfSource.All),
+                source(ShelfTexts.SteamOnly, ShelfSource.Steam),
+                source(ShelfTexts.FilesOnly, ShelfSource.Files),
+            ],
+            [
+                new(
+                    ShelfTexts.ShowTools,
+                    new RelayCommand(() => _catalog.Choose(_catalog.Preferences with { ShowsTools = !_catalog.Preferences.ShowsTools })),
+                    now.ShowsTools),
+            ],
+        ];
+    }
+
+    // The search lists what the account owns, so a player who is not signed in signs in first.
+    [RelayCommand]
+    private Task GetFromSteamAsync(CancellationToken cancellationToken)
+    {
+        if (NeedsSignIn)
+        {
+            return SignInAsync(cancellationToken);
+        }
+
+        _showSearch();
+        return Task.CompletedTask;
+    }
+
+    [RelayCommand]
+    private Task AddFromFileAsync(CancellationToken cancellationToken)
+    {
+        if (_services.Games is not { } games)
+        {
+            return Task.CompletedTask;
+        }
+
+        var navigator = _catalog.Navigator();
+        return navigator.PushAsync(new ImportViewModel(games, navigator, Log, _jitSetup), cancellationToken);
+    }
+
+    // Pulling the page down.
+    [RelayCommand]
+    private Task RefreshAsync() => _catalog.PullAsync();
+
+    [RelayCommand]
+    private Task SignInAsync(CancellationToken cancellationToken)
+    {
+        var navigator = _catalog.Navigator();
+        return navigator.PushAsync(new SignInViewModel(_services.Steam, _dispatcher, navigator, Log), cancellationToken);
+    }
+
+    [RelayCommand]
+    private void ShowEverything() => _catalog.Choose(_catalog.Preferences with { Source = ShelfSource.All });
+
+    [RelayCommand]
+    private void DismissRefusal() => _catalog.DismissRefusal();
+}

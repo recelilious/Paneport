@@ -60,28 +60,11 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!_files.FileExists(_path))
-            {
-                return AppSettings.Default;
-            }
-
-            byte[] bytes;
-            try
-            {
-                bytes = await _files.ReadAllBytesAsync(_path, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                _log.Write(LogLevel.Warning, LogSource, $"Reading the settings file failed with {exception.GetType().Name}; the defaults apply.");
-                return AppSettings.Default;
-            }
-
-            if (Parse(bytes) is { } settings)
-            {
-                return settings;
-            }
-
-            _log.Write(LogLevel.Warning, LogSource, "The settings file could not be read; the defaults apply.");
+            return await ReadAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Reading the settings file failed with {exception.GetType().Name}; the defaults apply.");
             return AppSettings.Default;
         }
         finally
@@ -96,33 +79,32 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
     public async Task SaveAsync(AppSettings settings, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var document = new SettingsDocument
-        {
-            Version = SettingsDocument.CurrentVersion,
-            Locale = settings.Locale,
-            TouchMouseMode = TouchModeName(settings.TouchMouseMode),
-            HeatPreset = HeatPresetNames.NameOf(settings.HeatPreset),
-            HeatNormalRate = settings.CustomHeatPoints.Normal,
-            HeatHighRate = settings.CustomHeatPoints.High,
-        };
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(document, SettingsJsonContext.Default.SettingsDocument);
-
+        var bytes = Serialize(settings);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            try
-            {
-                await _files.WriteAllBytesAsync(_temporaryPath, bytes, cancellationToken).ConfigureAwait(false);
+            await WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 
-                // The last point at which a newer change can still stop this save.
-                cancellationToken.ThrowIfCancellationRequested();
-                _files.ReplaceFile(_temporaryPath, _path);
-            }
-            catch
-            {
-                RemoveTemporaryFile();
-                throw;
-            }
+    /// <inheritdoc />
+    /// <exception cref="OperationCanceledException">The update was cancelled before the file was replaced.</exception>
+    /// <exception cref="IOException">
+    /// The file could not be read or written, and stays as it is. The message can hold a local path.
+    /// </exception>
+    public async Task UpdateAsync(Func<AppSettings, AppSettings> change, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // A failed read ends the update: the defaults must not take the place of settings that are there.
+            var saved = await ReadAsync(cancellationToken).ConfigureAwait(false);
+            await WriteAsync(Serialize(change(saved)), cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -132,6 +114,62 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
 
     /// <inheritdoc />
     public void Dispose() => _gate.Dispose();
+
+    // The saved settings, or the defaults where there is no file or its content is not valid. Under the gate.
+    private async Task<AppSettings> ReadAsync(CancellationToken cancellationToken)
+    {
+        if (!_files.FileExists(_path))
+        {
+            return AppSettings.Default;
+        }
+
+        var bytes = await _files.ReadAllBytesAsync(_path, cancellationToken).ConfigureAwait(false);
+        if (Parse(bytes) is { } settings)
+        {
+            return settings;
+        }
+
+        _log.Write(LogLevel.Warning, LogSource, "The settings file could not be read; the defaults apply.");
+        return AppSettings.Default;
+    }
+
+    // Replaces the file in one step. Under the gate.
+    private async Task WriteAsync(byte[] bytes, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _files.WriteAllBytesAsync(_temporaryPath, bytes, cancellationToken).ConfigureAwait(false);
+
+            // The last point at which a newer change can still stop this save.
+            cancellationToken.ThrowIfCancellationRequested();
+            _files.ReplaceFile(_temporaryPath, _path);
+        }
+        catch
+        {
+            RemoveTemporaryFile();
+            throw;
+        }
+    }
+
+    private static byte[] Serialize(AppSettings settings) => JsonSerializer.SerializeToUtf8Bytes(
+        new SettingsDocument
+        {
+            Version = SettingsDocument.CurrentVersion,
+            Locale = settings.Locale,
+            TouchMouseMode = TouchModeName(settings.TouchMouseMode),
+            HeatPreset = HeatPresetNames.NameOf(settings.HeatPreset),
+            HeatNormalRate = settings.CustomHeatPoints.Normal,
+            HeatHighRate = settings.CustomHeatPoints.High,
+            ShelfView = settings.ShelfView == ShelfView.Covers ? "covers" : "list",
+            ShelfSource = settings.ShelfSource switch
+            {
+                ShelfSource.Steam => "steam",
+                ShelfSource.Files => "files",
+                _ => "all",
+            },
+            ShelfShowsTools = settings.ShelfShowsTools,
+        },
+        SettingsJsonContext.Default.SettingsDocument);
 
     // The settings in a file's bytes, or null when they are not a settings file of a known version
     // with valid values.
@@ -158,6 +196,14 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
             TouchMouseMode = ParseTouchMode(document.TouchMouseMode),
             HeatPreset = HeatPresetNames.Find(document.HeatPreset) ?? AppSettings.Default.HeatPreset,
             CustomHeatPoints = ParseHeatPoints(document.HeatNormalRate, document.HeatHighRate),
+            ShelfView = document.ShelfView == "covers" ? ShelfView.Covers : ShelfView.List,
+            ShelfSource = document.ShelfSource switch
+            {
+                "steam" => ShelfSource.Steam,
+                "files" => ShelfSource.Files,
+                _ => ShelfSource.All,
+            },
+            ShelfShowsTools = document.ShelfShowsTools ?? false,
         };
     }
 

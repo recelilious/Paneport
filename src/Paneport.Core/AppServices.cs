@@ -91,6 +91,12 @@ public sealed class AppServices
     public GameServices? Games { get; init; }
 
     /// <summary>
+    /// Gets when each title was last used, by which the native shelf orders them, or null in a head or
+    /// a test that keeps none.
+    /// </summary>
+    public ILastUsedStore? LastUsed { get; init; }
+
+    /// <summary>
     /// Gets what the pages need to show the Steam library, or null in a head or a test that has none.
     /// </summary>
     public SteamLibraryServices? SteamLibrary { get; init; }

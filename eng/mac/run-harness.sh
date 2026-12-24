@@ -548,7 +548,7 @@ judge_lookup_speed() {
     fi
     local note=
     if [ -n "$cached_create" ] && [ -n "$uncached_create" ] && [ "$((cached_create * 2))" -gt "$((uncached_create * 3))" ]; then
-        note="; the creates are more than half as slow again with the cache, which no one judges yet"
+        note="; the creates are more than half as slow again with the cache, as a busy runner can make either run"
     fi
     printf 'create_us of the cached run %s, of the uncached run %s%s\n' \
         "$(figure_text "$cached_create")" \
@@ -718,7 +718,7 @@ lookup_speed_self_test() {
     planted_log "$cached" 1400 100
     planted_log "$uncached" 600 2500
     out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
-    expect_verdict pass "$out" "create_us of the cached run 1400 us, of the uncached run 600 us" "no one judges yet"
+    expect_verdict pass "$out" "create_us of the cached run 1400 us, of the uncached run 600 us" "as a busy runner can make either run"
     [ "$rc" -eq 0 ] || { echo "self-test: slower creates returned $rc." >&2; status=1; }
     # Missing creates are a note as well.
     printf 'file_lookup: timing files=1 lookups=1 cold_us=1 warm_us=100 exact_us=1\n' > "$cached"

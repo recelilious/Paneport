@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using Paneport.Core.Library;
-
 using Paneport.Core.Heat;
+using Paneport.Core.Library;
 
 namespace Paneport.Core.Compat;
 

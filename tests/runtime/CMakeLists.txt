@@ -105,7 +105,8 @@ if(PANEPORT_TESTS)
         children_member children_refused blocked_programs_member helper_programs_member
         launch_as_member launch_refused_member
         session_end_members session_end_members_refused dock_host
-        companions_member companions_refused second_process_member second_process_refused
+        companions_member companions_architecture_member companions_refused
+        second_process_member second_process_refused
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
     paneport_harness_test(test_dxmt_log CASES
@@ -118,7 +119,8 @@ if(PANEPORT_TESTS)
     paneport_harness_test(test_expected CASES
         literal_and_pattern_lines carriage_returns pattern_matches_whole_line
         literal_is_not_a_pattern first_difference_named missing_lines extra_lines
-        control_characters_quoted bad_expected_files crossed_parentheses_refused unhandled_reported unhandled_reported_again
+        control_characters_quoted bad_expected_files crossed_parentheses_refused unhandled_reported
+        missing_function_reported_once unhandled_reported_again
         lock_check_reported info_lines_ignored errors_contain graphics_error_reported)
     paneport_harness_test(test_child CASES
         output_and_exit_code input_is_empty directory_is_used timeout_ends_the_group

@@ -15,9 +15,10 @@
 #
 # Each picture is a launch of its own with --native-page <page>, with which the app shows that page
 # over invented titles and writes to Library/Caches/Paneport/native-page.txt when it is on the screen,
-# or what failed (tests/device/NativePages). A page that does not open twice fails the script. The
-# simulated iPhone is deleted at the end, also the one that it was given. It never downloads a runtime.
-# Bash 3.2 (C-0010 section 1).
+# or what failed (tests/device/NativePages). The page "walk" works the pages first, as a player would,
+# and fails when a step shows something else than it should. A page that does not open twice fails the
+# script. The simulated iPhone is deleted at the end, also the one that it was given. It never downloads
+# a runtime. Bash 3.2 (C-0010 section 1).
 
 set -euo pipefail
 
@@ -267,7 +268,7 @@ for page in scrolled covers empty search nothing-found; do
     picture "$page" light zh
     picture "$page" dark en
 done
-# The walk works the pages as a player would. Its picture is the shelf to which it comes back.
+# The picture of the walk is the shelf to which it comes back.
 picture walk light zh
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
 picture shelf light zh -large-text

@@ -48,7 +48,7 @@ internal static class NativePageShow
         try
         {
             var name = option + 1 < arguments.Length ? arguments[option + 1] : string.Empty;
-            if (name is not ("shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk" or "trial"))
+            if (name is not ("shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk"))
             {
                 throw new ArgumentException($"There is no page called \"{name}\".");
             }
@@ -106,14 +106,9 @@ internal static class NativePageShow
                 list.SetContentOffset(new CGPoint(offset.X, offset.Y + Scrolled), false);
             }
 
-            if (name == "trial")
-            {
-                await new AlertTrial(frame, controller, Append).RunAsync();
-            }
-
             if (name == "walk")
             {
-                await new NativePageWalk(frame, controller, steam).RunAsync();
+                await new NativePageWalk(frame, controller, steam, Append).RunAsync();
             }
 
             await Task.Delay(1500);
@@ -152,10 +147,11 @@ internal static class NativePageShow
     public static ShelfList? ListIn(UIView view) =>
         view as ShelfList ?? view.Subviews.Select(ListIn).FirstOrDefault(found => found is not null);
 
+    // The script waits for the first line, and then prints them all.
     private static void Failed(Exception exception)
     {
-        Console.WriteLine(exception.ToString());
-        Append($"failed {exception.GetType().Name}: {exception.Message.ReplaceLineEndings(" ")}");
+        var message = exception.Message.ReplaceLineEndings(" ");
+        Append($"failed {exception.GetType().Name}: {message}\n{exception.StackTrace}");
     }
 
     private static void Append(string line)

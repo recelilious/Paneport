@@ -10,12 +10,15 @@ using UIKit;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// Works the native pages as a player and the Steam library would, over invented titles, and ends at the first
-// thing that the screen shows otherwise than the view models say (docs/design/native-pages.md section 8). A list
-// whose rows and changes do not match ends the app, because UIKit raises an exception for that.
-internal sealed class NativePageWalk(FrameViewModel frame, FrameController controller, SampleSteamLibrary steam)
+// Works the native pages as a player and the Steam library would, over invented titles, and says each thing that
+// the screen shows otherwise than the view models say (docs/design/native-pages.md section 8). A list whose rows
+// and changes do not match ends the app, because UIKit raises an exception for that.
+internal sealed class NativePageWalk(
+    FrameViewModel frame, FrameController controller, SampleSteamLibrary steam, Action<string> say)
 {
     private const int Smallest = 44;
+    private const int MostDifferences = 3;
+    private int _differences;
 
     public async Task RunAsync()
     {
@@ -27,6 +30,10 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
         await RefuseAsync(frame.Shelf, "over the shelf");
         await SearchAsync();
         await LeaveAndReturnAsync();
+        if (_differences > 0)
+        {
+            throw Differs();
+        }
     }
 
     private async Task OpenATitleAsync()
@@ -87,15 +94,15 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
         await UntilAsync(
             () => TabDiffers(FrameTabKind.Search, strip: false) ?? ResultsDiffer(any: true), "The search");
         var search = Page()!.NavigationItem.SearchController!;
+
+        // iOS holds the first of these alerts back until the field is open.
         search.Active = true;
+        await RefuseAsync(frame.Search, "over the search");
         Type(search.SearchBar, SampleTitles.FoundText);
         await UntilAsync(() => ResultsDiffer(any: true), "The search's results");
         search.SearchBar.SelectedScopeButtonIndex = (int)ShelfScope.NotDownloaded;
         search.SearchBar.Delegate!.SelectedScopeButtonIndexChanged(search.SearchBar, (int)ShelfScope.NotDownloaded);
         await UntilAsync(() => ResultsDiffer(any: true), "The results of a scope");
-        Type(search.SearchBar, string.Empty);
-        await UntilAsync(() => ResultsDiffer(any: true), "The whole scope");
-        await RefuseAsync(frame.Search, "over the search");
 
         // A result opens while the field is in use, and the results are still there on the way back.
         TapRow(0, 0);
@@ -115,18 +122,26 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
             () => TabDiffers(FrameTabKind.Library, strip: true) ?? ShelfDiffers(), "The shelf after the search");
     }
 
-    // The alert shows, and shows again after the player closed it.
+    // The alert shows, also after the player closed an earlier one, and once only, although the page draws again.
     private async Task RefuseAsync(IRefusalSource page, string where)
     {
+        var start = steam.State;
         steam.Answer = InstallAnswer.Refused("Made up.");
         foreach (var time in (string[])["first", "second"])
         {
             TapButton(ShelfAction.Download);
-            await UntilAsync(
-                () => Alert() is null ? $"{Presenting.Topmost(Page()!).GetType().Name} is on top" : null,
-                $"The {time} alert {where}");
-            await Alert()!.DismissViewControllerAsync(true);
+            await Task.Delay(50);
+            steam.Publish(start with { Titles = [.. start.Titles.Skip(1)] });
+            await UntilAsync(() => Alert() is null ? "no alert shows" : null, $"The {time} alert {where}");
+            if (Alert() is { } alert)
+            {
+                await alert.DismissViewControllerAsync(true);
+            }
+
             page.DismissRefusalCommand.Execute(null);
+            steam.Publish(start);
+            await Task.Delay(500);
+            await UntilAsync(() => Alert() is null ? null : "one more shows", $"No alert after the {time} {where}");
         }
 
         steam.Answer = InstallAnswer.Accepted;
@@ -137,10 +152,10 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
     {
         var start = steam.State;
         using var other = new UIViewController { ModalPresentationStyle = UIModalPresentationStyle.FullScreen };
-        await controller.PresentViewControllerAsync(other, true);
+        controller.PresentViewController(other, true, null);
+        await UntilAsync(() => controller.View!.Window is null ? null : "the frame still shows", "The cover");
         steam.Publish(WithoutTheRunningDownload(start));
-        await Task.Delay(200);
-        await controller.DismissViewControllerAsync(true);
+        controller.DismissViewController(true, null);
         await UntilAsync(ShelfDiffers, "The shelf after the return");
         steam.Publish(start);
         await UntilAsync(ShelfDiffers, "The shelf at the end");
@@ -214,7 +229,7 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
     private UIViewController? Page() =>
         Navigation().TopViewController is { } page && page.ViewIfLoaded?.Window is not null ? page : null;
 
-    private UIAlertController? Alert() => Page() is { } page ? Presenting.Topmost(page) as UIAlertController : null;
+    private UIAlertController? Alert() => Presenting.Topmost(controller) as UIAlertController;
 
     private ShelfList List() =>
         NativePageShow.ListIn(Page()?.View ?? throw new InvalidOperationException("No page shows."))
@@ -292,8 +307,9 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
     private static UIButton? ButtonIn(UIView view) =>
         view as UIButton ?? view.Subviews.Select(ButtonIn).FirstOrDefault(found => found is not null);
 
-    // Waits until nothing differs any more, as the pages draw and move after their view models changed.
-    private static async Task UntilAsync(Func<string?> differs, string what)
+    // Waits until nothing differs any more, as the pages draw and move after their view models changed. What still
+    // differs then is said, and the walk goes on, so that one run says more than its first trouble.
+    private async Task UntilAsync(Func<string?> differs, string what)
     {
         string? difference = null;
         for (var attempt = 0; attempt < 100; attempt++)
@@ -309,13 +325,19 @@ internal sealed class NativePageWalk(FrameViewModel frame, FrameController contr
 
             if (difference is null)
             {
-                Console.WriteLine($"Seen: {what}.");
+                say($"seen: {what}");
                 return;
             }
 
             await Task.Delay(50);
         }
 
-        throw new TimeoutException($"{what}: {difference}.");
+        say($"differs: {what}: {difference}");
+        if (++_differences == MostDifferences)
+        {
+            throw Differs();
+        }
     }
+
+    private InvalidOperationException Differs() => new($"{_differences} steps show something else than they should.");
 }

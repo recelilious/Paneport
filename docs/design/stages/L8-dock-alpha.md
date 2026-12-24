@@ -32,7 +32,7 @@ Back to the [development plan](../development-plan.md).
 | S8.3.2 | Rule checks | Small | Done | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-27 |
 | S8.3.3 | Rating computation | Small | Done | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-27 |
 | S8.3.4 | Failing fixtures | Small | Done | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-27 |
-| S8.3.5 | First entries | Small | Done: no title has been tested on the device yet, so there is no entry; M6.6 and S7.0.3 add the first ones | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-24 |
+| S8.3.5 | First entries | Small | Done: no title had been tested on the device, so the stage added no entry; M6.6 and S7.0.3 add the first ones | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-24 |
 | M8.4 | AAA performance and launcher-service titles | Medium | In progress | `feat/m8-4-graphics` | 2026-12-22 |
 | S8.4.1 | MetalFX spatial upscaling and render scale | Small | Done | `feat/m8-4-graphics` | 2026-12-22 |
 | S8.4.2 | Frame rate cap | Small | Done | `feat/m8-4-graphics` | 2026-12-22 |

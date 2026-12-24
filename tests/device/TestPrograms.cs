@@ -62,6 +62,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("controls.exe", [], "Two dialogs with the controls that every Windows has. They end before they show anything.", true),
         ("tls.exe", [], "HTTPS with itself: a TLS server and clients through Schannel and winhttp over the loopback interface, and a certificate that nobody trusts, which must be refused.", false),
         ("d3d11_calls.exe", [], "Direct3D 11 calls that few games make: copies between compressed and plain textures, a command list in another one, and calls that must be refused without ending the program. It draws nothing.", false),
+        ("dxgi_calls.exe", [], "How a game finds its graphics card, its display and the object that makes its swap chain. It draws nothing.", false),
         ("d3d11_calls.exe", ["d3d12-first"], "A program that asks for Direct3D 12 first: the answer must be no, and Direct3D 11 must work after it.", false),
         ("modules.exe", ["unity"], "Loads each module that a Unity player imports or loads later, with a line for each.", false),
         ("modules.exe", ["unreal"], "The same for the modules that a large C++ engine asks for.", false),

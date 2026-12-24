@@ -9,6 +9,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <evntprov.h>
+
 #define PP_SPEED_PASSES 5U
 #define PP_SPEED_OPERATIONS 2000000U
 #define PP_SPEED_THREADS 4U
@@ -20,6 +22,9 @@
 #define PP_SPEED_ROUND_TRIPS 2000U
 #define PP_SPEED_CALLS 5000U
 #define PP_SPEED_SLEEPS 50U
+
+// The calls that Wine answers with a line of its debug log and nothing else.
+#define PP_SPEED_LOGGED_CALLS 2000U
 
 // The members are volatile, so that the compiler keeps each access and its order, and leaves the
 // loops scalar.
@@ -352,6 +357,18 @@ static LONGLONG time_sleeps(void) {
     return read_ticks() - start;
 }
 
+// A provider handle of 0 is one that Windows refuses or ignores, and Wine prints one line for each
+// call that it does not implement, in its class fixme, which the app keeps. So this row is the
+// price of such a line, and that of the call alone where the class is off. What the call returns is
+// not judged: the two systems answer differently, and the figure does not depend on it.
+static LONGLONG time_logged_calls(void) {
+    LONGLONG start = read_ticks();
+    for (unsigned call = 0; call < PP_SPEED_LOGGED_CALLS; call++) {
+        (void)EventWriteString(0, 0, 0, L"paneport");
+    }
+    return read_ticks() - start;
+}
+
 static void report_server_line(struct pp_test_run *run, const char *area, const char *name,
                                LONGLONG ticks, unsigned operations) {
     pp_test_line(run, "%s: %s: %.2f us", area, name, nanoseconds(ticks, operations) / 1000.0);
@@ -374,6 +391,8 @@ static void report_server(struct pp_test_run *run, const char *area, struct spee
         report_server_line(run, area, "semaphore released and taken",
                            time_semaphore(state, semaphore), PP_SPEED_CALLS);
         report_server_line(run, area, "Sleep(1)", time_sleeps(), PP_SPEED_SLEEPS);
+        report_server_line(run, area, "a call that Wine only logs", time_logged_calls(),
+                           PP_SPEED_LOGGED_CALLS);
     }
     bool ended = pp_test_check(run, state->refused == 0, "every call ends as it must");
     pp_test_line(run, "%s: every call ends as it must: %s", area, pp_test_verdict(ended));

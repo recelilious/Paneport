@@ -1,0 +1,5 @@
+= input: ready
+= input: asked to close
+= input: the save is written
+= input: the registry value is written
+= result: pass

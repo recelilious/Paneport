@@ -49,45 +49,41 @@ public sealed class TitleViewModel : ObservableObject
     /// <summary>Gets where the title comes from, such as <c>Steam app 480</c>.</summary>
     public string SourceText => Title.Id.Source switch
     {
-        TitleSource.Steam => string.Create(CultureInfo.InvariantCulture, $"Steam app {Title.Id.SteamAppId}"),
-        TitleSource.Local => "Brought in without Steam",
+        TitleSource.Steam => TitleTexts.SteamApp(Title.Id.SteamAppId.GetValueOrDefault()),
+        TitleSource.Local => TitleTexts.BroughtIn,
         _ => throw new UnreachableException(),
     };
 
     /// <summary>Gets the install state, such as <c>Installed</c>, <c>Downloading, 42%</c> or <c>Paused, 40%</c>.</summary>
     public string InstallStateText => Title.InstallState.Status switch
     {
-        InstallStatus.NotInstalled => "Not installed",
-        InstallStatus.Queued => "Queued",
-        InstallStatus.Downloading => string.Create(
-            CultureInfo.InvariantCulture,
-            $"Downloading, {LibraryText.Percent(Title.InstallState.DownloadProgress.GetValueOrDefault())}%"),
-        InstallStatus.Paused => string.Create(
-            CultureInfo.InvariantCulture,
-            $"Paused, {LibraryText.Percent(Title.InstallState.DownloadProgress.GetValueOrDefault())}%"),
-        InstallStatus.Failed => "Download failed",
-        InstallStatus.Installed => "Installed",
-        InstallStatus.UpdatePending => "Update pending",
+        InstallStatus.NotInstalled => TitleTexts.NotInstalled,
+        InstallStatus.Queued => TitleTexts.Queued,
+        InstallStatus.Downloading => TitleTexts.Downloading(LibraryText.Percent(Title.InstallState.DownloadProgress.GetValueOrDefault())),
+        InstallStatus.Paused => TitleTexts.Paused(LibraryText.Percent(Title.InstallState.DownloadProgress.GetValueOrDefault())),
+        InstallStatus.Failed => TitleTexts.DownloadFailed,
+        InstallStatus.Installed => TitleTexts.Installed,
+        InstallStatus.UpdatePending => TitleTexts.UpdatePending,
         _ => throw new UnreachableException(),
     };
 
     /// <summary>Gets the launch path: <c>Direct</c>, <c>Dock</c> or <c>Not classified yet</c>.</summary>
     public string LaunchPathText => Title.LaunchPath switch
     {
-        _ when Title.Refused => "Cannot start",
-        LaunchPath.Unclassified => "Not classified yet",
-        LaunchPath.Direct => "Direct",
-        LaunchPath.Dock => "Dock",
+        _ when Title.Refused => TitleTexts.CannotStart,
+        LaunchPath.Unclassified => TitleTexts.Unclassified,
+        LaunchPath.Direct => TitleTexts.Direct,
+        LaunchPath.Dock => TitleTexts.Dock,
         _ => throw new UnreachableException(),
     };
 
     /// <summary>Gets one sentence on what the launch path means.</summary>
     public string LaunchPathDescription => Title.LaunchPath switch
     {
-        _ when Title.Refused => "Paneport does not start this title. The reason is shown below.",
-        LaunchPath.Unclassified => "Paneport classifies the title before its first launch.",
-        LaunchPath.Direct => "The game's program starts directly in the Wine session.",
-        LaunchPath.Dock => "The Dock host starts first and launches the game through the Steam client.",
+        _ when Title.Refused => TitleTexts.RefusedDescription,
+        LaunchPath.Unclassified => TitleTexts.UnclassifiedDescription,
+        LaunchPath.Direct => TitleTexts.DirectDescription,
+        LaunchPath.Dock => TitleTexts.DockDescription,
         _ => throw new UnreachableException(),
     };
 

@@ -191,7 +191,7 @@ The interface additions raise the minor ABI version to 10: `pp_memory_get_status
 | The app's footprint | From the reading |
 | The JIT pool that the launch will request | The title's `jitPoolMiB` or 512 MiB, within C-0006 section 4; 0 when the pool is mapped and so in the footprint |
 | The session's own start-up cost | 512 MiB, **not yet measured** |
-| The title's session | The title's `memoryEstimateMiB`, which covers every program of the session: the game, its helpers and, on the Dock path, the Dock host (C-0008 section 2). For a Dock title the launch still adds 512 MiB for the Dock host to the estimate (`DockLaunchRequest.MemoryAllowanceMiB`), which an estimate measured this way already holds |
+| The title's session | The title's `memoryEstimateMiB`, which covers every program of the session: the game, its helpers and, on the Dock path, the Dock host (C-0008 section 2). |
 | Safety margin | 384 MiB, a choice without a basis yet (section 11) |
 
 - The message of a refusal is for the player (S8.4.4): what the game needs and what iOS allows, in GB, and what they can do. When the game would fit at the Game Mode level, that is to turn Game Mode on; when the limit is far below the expected one, it is to look at Diagnostics; otherwise it says that closing other apps does not help. The need is rounded up and the limit down, so that the two never read as the same number. The log gets every part of the sum.

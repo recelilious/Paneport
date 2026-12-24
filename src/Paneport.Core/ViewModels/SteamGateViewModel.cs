@@ -156,7 +156,7 @@ public sealed partial class SteamGateViewModel : PageViewModel
     public partial bool AllowsSignIn { get; private set; } = true;
 
     /// <summary>Gets why no sign-in can start now, for the time when <see cref="AllowsSignIn"/> is false.</summary>
-    public string SignInOffText { get; } = EndedSignInAttempt.HeldBack;
+    public string SignInOffText { get; } = UiLanguage.InEnglish(() => EndedSignInAttempt.HeldBack);
 
     /// <summary>Gets or sets a value indicating whether to enter a code instead of approving in the Steam mobile app.</summary>
     [ObservableProperty]
@@ -439,7 +439,7 @@ public sealed partial class SteamGateViewModel : PageViewModel
         }
         catch (SteamStepException exception)
         {
-            StepProblem = $"{step}: {exception.Message}";
+            StepProblem = $"{step}: {exception.EnglishMessage}";
             Log.Write(LogLevel.Warning, LogSource, $"{step} could not run.");
         }
         catch (OperationCanceledException)
@@ -538,7 +538,7 @@ public sealed partial class SteamGateViewModel : PageViewModel
         SessionText = SteamGateTexts.Session(status.State);
         TokenStoredText = SteamGateTexts.Saved(status.SignInSaved);
         TransportText = SteamGateTexts.Transport(status.Transport);
-        SessionProblem = status.Problem;
+        SessionProblem = status.EnglishProblem;
     }
 
     private void Record(string how, SignInResult result)
@@ -546,7 +546,7 @@ public sealed partial class SteamGateViewModel : PageViewModel
         _signIns[how] = result;
         SignInTimesText = result.Outcome == SignInOutcome.LoggedOn
             ? $"Logged on with {how}: {SteamGateTexts.Times(result)}."
-            : $"Logging on with {how} failed: {result.Problem}";
+            : $"Logging on with {how} failed: {result.EnglishProblem}";
         Log.Write(LogLevel.Information, LogSource, $"Sign-in with {how}: {result.Outcome}, {SteamGateTexts.Times(result)}.");
     }
 

@@ -43,8 +43,7 @@ public sealed partial class RelaunchViewModel : ObservableObject
     public partial string? Notice { get; set; }
 
     /// <summary>Gets what the user does before the next game, which has nothing to do with how this one ended.</summary>
-    public string Instruction { get; } =
-        "Close Paneport and open it again. It needs this after every game, also when nothing went wrong. The last session can then be exported from the Library.";
+    public string Instruction { get; } = AboutTexts.Relaunch;
 
     [RelayCommand]
     private void ClosePaneport()

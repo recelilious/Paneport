@@ -262,7 +262,7 @@ internal sealed class SignInFlow : ISignInAttempt, ICodeSource, IDisposable
             var result = await _session.LogOnAsync(signIn, token).ConfigureAwait(false);
             if (result != SteamResult.OK)
             {
-                return End(started, SignInStage.Failed, SteamResults.DescribeLogOnFailure(result));
+                return End(started, SignInStage.Failed, () => SteamResults.DescribeLogOnFailure(result));
             }
 
             // A cancellation, such as a sign-out, can land just after the logon. The save waits for
@@ -273,7 +273,7 @@ internal sealed class SignInFlow : ISignInAttempt, ICodeSource, IDisposable
             // it ends.
             await _tokens.SaveAsync(signIn, token).ConfigureAwait(false);
             _session.SetSignInSaved(true);
-            return End(started, SignInStage.LoggedOn, problem: null);
+            return End(started, SignInStage.LoggedOn, problemText: null);
         }
         catch (OperationCanceledException) when (_cancel.IsCancellationRequested)
         {
@@ -283,20 +283,20 @@ internal sealed class SignInFlow : ISignInAttempt, ICodeSource, IDisposable
                 _session.AbandonLogOn(loggingOnWith);
             }
 
-            return End(started, SignInStage.Cancelled, problem: null);
+            return End(started, SignInStage.Cancelled, problemText: null);
         }
         catch (SteamAuthException exception)
         {
-            return End(started, SignInStage.Failed, Explain(exception.Result));
+            return End(started, SignInStage.Failed, () => Explain(exception.Result));
         }
         catch (SteamStepException exception)
         {
-            return End(started, SignInStage.Failed, exception.Message);
+            return End(started, SignInStage.Failed, () => exception.Message, () => exception.EnglishMessage);
         }
         catch (Exception exception)
         {
             _log.Write(LogLevel.Error, LogSource, $"The sign-in failed with {exception.GetType().Name}.");
-            return End(started, SignInStage.Failed, $"The sign-in failed ({exception.GetType().Name}).");
+            return End(started, SignInStage.Failed, () => SignInTexts.FailedWithType(exception.GetType().Name));
         }
         finally
         {
@@ -393,9 +393,14 @@ internal sealed class SignInFlow : ISignInAttempt, ICodeSource, IDisposable
         }
     }
 
-    private SignInResult End(long started, SignInStage stage, string? problem)
+    private SignInResult End(long started, SignInStage stage, Func<string>? problemText, Func<string>? logText = null)
     {
         StopUserWait();
+        var problem = problemText?.Invoke();
+
+        // The log and the developer pages stay English.
+        var englishProblem = problemText is null ? null : UiLanguage.InEnglish(problemText);
+        var english = problemText is null ? null : UiLanguage.InEnglish(logText ?? problemText);
         var outcome = stage switch
         {
             SignInStage.LoggedOn => SignInOutcome.LoggedOn,
@@ -408,12 +413,12 @@ internal sealed class SignInFlow : ISignInAttempt, ICodeSource, IDisposable
             waited = _waitedForUser;
         }
 
-        var result = new SignInResult(outcome, _time.GetElapsedTime(started), waited, problem);
+        var result = new SignInResult(outcome, _time.GetElapsedTime(started), waited, problem) { EnglishProblem = englishProblem };
         _log.Write(
             outcome == SignInOutcome.Failed ? LogLevel.Warning : LogLevel.Information,
             LogSource,
-            problem is null ? $"The sign-in ended: {outcome}." : $"The sign-in ended: {outcome}. {problem}");
-        SetProgress(new SignInProgress(stage, Problem: problem));
+            english is null ? $"The sign-in ended: {outcome}." : $"The sign-in ended: {outcome}. {english}");
+        SetProgress(new SignInProgress(stage, Problem: problem) { EnglishProblem = englishProblem });
         return result;
     }
 
@@ -491,17 +496,12 @@ internal sealed class SignInFlow : ISignInAttempt, ICodeSource, IDisposable
     // What the page says about a sign-in that Steam refused. None of it names a secret.
     private static string Explain(SteamResult result) => result switch
     {
-        SteamResult.InvalidPassword => "The account name or the password is wrong.",
-        SteamResult.RateLimitExceeded or SteamResult.AccountLoginDeniedThrottle =>
-            "Steam refused the sign-in after too many attempts. Wait a while, then try again.",
-        SteamResult.Expired or SteamResult.FileNotFound =>
-            "The sign-in took too long and expired. Start it again.",
-        SteamResult.TwoFactorCodeMismatch or SteamResult.InvalidLoginAuthCode =>
-            "Steam refused the code.",
-        SteamResult.NoConnection =>
-            "The connection to Steam ended during the sign-in. Start it again.",
-        SteamResult.Fail =>
-            "Steam could not complete the sign-in. Start it again.",
-        _ => $"Steam refused the sign-in: {SteamResults.Describe(result)}.",
+        SteamResult.InvalidPassword => SignInTexts.WrongPassword,
+        SteamResult.RateLimitExceeded or SteamResult.AccountLoginDeniedThrottle => SignInTexts.TooManyAttempts,
+        SteamResult.Expired or SteamResult.FileNotFound => SignInTexts.Expired,
+        SteamResult.TwoFactorCodeMismatch or SteamResult.InvalidLoginAuthCode => SignInTexts.CodeRefused,
+        SteamResult.NoConnection => SignInTexts.ConnectionEnded,
+        SteamResult.Fail => SignInTexts.CouldNotComplete,
+        _ => SignInTexts.Refused(SteamResults.Describe(result)),
     };
 }

@@ -58,7 +58,7 @@ public abstract partial class PageViewModel : ObservableObject
         }
         catch (Exception exception)
         {
-            LoadError = "This page could not load its data.";
+            LoadError = CommonTexts.PageNotLoaded;
             Log.Write(LogLevel.Error, GetType().Name, $"Loading failed with {exception.GetType().Name}.");
         }
         finally

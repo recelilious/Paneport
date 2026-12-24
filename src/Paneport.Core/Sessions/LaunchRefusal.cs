@@ -37,36 +37,36 @@ public static class LaunchRefusal
         var drm = settings.Drm;
         if (settings.Launch == LaunchDecision.Unclassified)
         {
-            reasons.Add("Paneport has not classified this game's files.");
+            reasons.Add(LaunchTexts.NotClassifiedFiles);
         }
 
         if (drm?.SteamApi == true)
         {
-            reasons.Add("steamApi is true: the game's files hold or import the Steam API, or this could not be ruled out.");
+            reasons.Add(LaunchTexts.SteamApiTrue);
         }
 
         if (drm?.SteamStub == true)
         {
-            reasons.Add("steamStub is true: the main program carries a wrapper, or this could not be ruled out.");
+            reasons.Add(LaunchTexts.SteamStubTrue);
         }
 
         if (drm?.Ceg == CegStatus.Yes)
         {
-            reasons.Add("ceg is yes: the game uses Steam's copy protection.");
+            reasons.Add(LaunchTexts.CegYes);
         }
         else if (settings.Launch != LaunchDecision.Unclassified && drm?.Ceg != CegStatus.No)
         {
-            reasons.Add("ceg is unknown: files cannot show Steam's copy protection (CEG).");
+            reasons.Add(LaunchTexts.CegUnknown);
         }
 
         if (settings.Executable is null)
         {
-            reasons.Add("No program is chosen for this game.");
+            reasons.Add(LaunchTexts.NoProgram);
         }
 
         if (settings.ReviewedClassification == ReviewedClassificationUse.UnreviewedBuild)
         {
-            reasons.Add("The reviewed record is for another build of this game, so its classification does not count.");
+            reasons.Add(LaunchTexts.RecordOfOtherBuild);
         }
 
         return reasons;

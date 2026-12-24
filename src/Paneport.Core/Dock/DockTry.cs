@@ -64,7 +64,7 @@ public sealed partial class DockTry : ObservableObject
             candidate.Table, parts.PackageSource, parts.PackageFiles, parts.ContainerRoot, parts.Log);
         _download = new DockClientDownload(candidate.Table, _packages, parts.Dispatcher, parts.Time, parts.Log);
         _download.Changed += (_, _) => ShowDownload();
-        Status = parts.Session.Unavailable ?? string.Empty;
+        Status = UiLanguage.InEnglish(() => parts.Session.Unavailable ?? string.Empty);
         PackagesText = DockTryTexts.DescribePackages(candidate.Build);
         StartLabel = Label();
         parts.LaunchSession.Changed += (_, _) => ShowWhetherTheSessionIsFree();
@@ -185,7 +185,7 @@ public sealed partial class DockTry : ObservableObject
         cancellationToken.ThrowIfCancellationRequested();
         if (record.Packages.Count != build.Packages.Count || !record.Packages.All(package => package.IsAccepted))
         {
-            return record.Packages is [.., { IsAccepted: false } refused] ? refused.Reason : _download.Note;
+            return record.Packages is [.., { IsAccepted: false } refused] ? refused.Reason : _download.EnglishNote;
         }
 
         return record.Round == DockTryRound.First
@@ -350,7 +350,7 @@ public sealed partial class DockTry : ObservableObject
         {
             // The program may still run, so its files stay; the next launch of the app cleans the prefix, and
             // deletes that of the second round.
-            return result + Environment.NewLine + DockTexts.CloseNow;
+            return result + Environment.NewLine + UiLanguage.InEnglish(() => DockTexts.CloseNow);
         }
 
         await LookAndCleanAsync(client, prefixFolder, record);
@@ -517,7 +517,7 @@ public sealed partial class DockTry : ObservableObject
         }
         else if (Status == DockTryTexts.SessionTaken)
         {
-            Status = _parts.Session.Unavailable ?? string.Empty;
+            Status = UiLanguage.InEnglish(() => _parts.Session.Unavailable ?? string.Empty);
         }
 
         OnPropertyChanged(nameof(CanStart));

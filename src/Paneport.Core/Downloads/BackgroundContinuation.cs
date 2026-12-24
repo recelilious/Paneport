@@ -286,7 +286,7 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
         var current = running.Find(static v => v.Status == EntryStatus.Active) ?? running.FirstOrDefault();
         _title = current?.Name ?? _title;
         _subtitle = running.Count > 1
-            ? string.Create(CultureInfo.InvariantCulture, $"{percent}%, {running.Count - 1} more waiting")
+            ? DownloadTexts.MoreWaiting(percent, running.Count - 1)
             : string.Create(CultureInfo.InvariantCulture, $"{percent}%");
         _completed = written;
         _all = total;

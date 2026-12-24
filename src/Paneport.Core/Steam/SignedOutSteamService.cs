@@ -10,7 +10,7 @@ namespace Paneport.Core.Steam;
 public sealed class SignedOutSteamService : ISteamService
 {
     /// <summary>The problem that every sign-in reports.</summary>
-    public const string NotAvailable = "Steam sign-in is not available in this build.";
+    public static string NotAvailable => SignInTexts.NotAvailable;
 
     /// <inheritdoc />
     event EventHandler? ISteamService.StatusChanged
@@ -71,11 +71,11 @@ public sealed class SignedOutSteamService : ISteamService
     /// <param name="confirmation">Not used.</param>
     /// <returns>The failed attempt.</returns>
     public ISignInAttempt StartPasswordSignIn(string accountName, string password, SignInConfirmation confirmation) =>
-        new EndedSignInAttempt(NotAvailable);
+        new EndedSignInAttempt(() => NotAvailable);
 
     /// <summary>Returns an attempt that has failed already.</summary>
     /// <returns>The failed attempt.</returns>
-    public ISignInAttempt StartQrSignIn() => new EndedSignInAttempt(NotAvailable);
+    public ISignInAttempt StartQrSignIn() => new EndedSignInAttempt(() => NotAvailable);
 
     /// <summary>Does nothing: nothing is signed in.</summary>
     /// <param name="cancellationToken">Not used.</param>

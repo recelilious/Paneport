@@ -119,7 +119,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     public partial string MeasurementButtonText { get; private set; } = string.Empty;
 
     /// <summary>Gets the label of the HUD's button.</summary>
-    public string HudButtonText => IsHudShown ? "Hide the performance HUD" : "Show the performance HUD";
+    public string HudButtonText => IsHudShown ? OverlayTexts.HideHud : OverlayTexts.ShowHud;
 
     /// <summary>
     /// Gets whether the on-screen gamepad is drawn: the input says it is visible, the game runs, and the
@@ -133,13 +133,13 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     /// <summary>Gets the label of the gamepad's button.</summary>
     public string GamepadButtonText =>
-        _input.ShowsOnScreenGamepad ? "Hide the on-screen gamepad" : "Show the on-screen gamepad";
+        _input.ShowsOnScreenGamepad ? OverlayTexts.HideGamepad : OverlayTexts.ShowGamepad;
 
     /// <summary>Gets whether there is a phone's keyboard to type with.</summary>
     public bool HasKeyboard => _keyboard is not null;
 
     /// <summary>Gets the label of the keyboard's button.</summary>
-    public string KeyboardButtonText => _keyboard is { IsOpen: true } ? "Hide the keyboard" : "Show the keyboard";
+    public string KeyboardButtonText => _keyboard is { IsOpen: true } ? OverlayTexts.HideKeyboard : OverlayTexts.ShowKeyboard;
 
     /// <inheritdoc/>
     public void Dispose()
@@ -310,24 +310,22 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         }
         else if (_monitor.Memory is { Pressure: MemoryPressure.Critical })
         {
-            NoticeText = "Memory is nearly full. Save your game now: iOS may close Paneport.";
+            NoticeText = OverlayTexts.MemoryNearlyFull;
         }
         else if (_criticalNoticeLeft > 0)
         {
             _criticalNoticeLeft--;
-            NoticeText = "The phone is very hot. Take a break, or lower the game's resolution.";
+            NoticeText = OverlayTexts.PhoneVeryHot;
         }
         else if (_heatNoticeLeft > 0)
         {
             _heatNoticeLeft--;
-            NoticeText = string.Create(
-                CultureInfo.InvariantCulture,
-                $"The phone is hot. The game is limited to {limit} frames per second until it cools down.");
+            NoticeText = OverlayTexts.PhoneHot(limit);
         }
         else if (_pictureNoticeLeft > 0)
         {
             _pictureNoticeLeft--;
-            NoticeText = "Paneport has not seen a picture from the game yet. Some games take longer to start.";
+            NoticeText = OverlayTexts.NoPictureYet;
         }
         else
         {
@@ -368,56 +366,52 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     private void ShowReadings()
     {
         MeasurementButtonText = _monitor.IsMeasuring
-            ? $"Stop the measurement ({Clock(_monitor.MeasurementElapsed)} of {Clock(SessionMonitor.MeasurementSpan)})"
-            : "Start the 10-minute measurement";
+            ? OverlayTexts.StopMeasurement(Clock(_monitor.MeasurementElapsed), Clock(SessionMonitor.MeasurementSpan))
+            : OverlayTexts.StartMeasurement;
         if (!IsHudShown)
         {
             HudText = string.Empty;
             return;
         }
 
-        var lines = new List<string> { "Now: " + Rates(_monitor.Recent) };
+        var lines = new List<string> { OverlayTexts.Now(Rates(_monitor.Recent)) };
         if (_monitor.Measurement is { } measured)
         {
-            var length = _monitor.IsMeasuring ? "so far " : "over ";
-            lines.Add($"Measured {length}{Clock(_monitor.MeasurementElapsed)}: {Rates(measured)}");
+            var time = Clock(_monitor.MeasurementElapsed);
+            lines.Add(_monitor.IsMeasuring
+                ? OverlayTexts.MeasuredSoFar(time, Rates(measured))
+                : OverlayTexts.MeasuredOver(time, Rates(measured)));
             if (_monitor.MeasurementInterruptions is > 0 and var trips)
             {
-                lines.Add(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Interrupted {(trips == 1 ? "once" : $"{trips} times")}: the time out of Paneport does not count"));
+                lines.Add(OverlayTexts.Interrupted(trips));
             }
         }
 
         if (_monitor.Limit is { FramesPerSecond: > 0 } limit)
         {
-            var why = !limit.IsHeatCap ? string.Empty
-                : limit.IsOwnRate ? ", the game's own rate"
-                : limit.IsHot ? ", because the phone is hot"
-                : ", by the heat preset";
-            lines.Add(string.Create(CultureInfo.InvariantCulture, $"Limit: {limit.FramesPerSecond} fps{why}"));
+            var rate = limit.FramesPerSecond;
+            lines.Add(!limit.IsHeatCap ? OverlayTexts.Limit(rate)
+                : limit.IsOwnRate ? OverlayTexts.LimitOwnRate(rate)
+                : limit.IsHot ? OverlayTexts.LimitHot(rate)
+                : OverlayTexts.LimitPreset(rate));
         }
 
         if (_monitor.Memory is { } memory)
         {
-            lines.Add(string.Create(
-                CultureInfo.InvariantCulture,
-                $"Memory: {Megabytes(memory.Budget.FootprintBytes)} of {Megabytes(memory.Budget.LimitBytes)} MB"));
-            lines.Add($"Game Mode: {(memory.Budget.GameModeLevelReached ? "on" : "off")}; thermal: {memory.Thermal.ToString().ToLowerInvariant()}");
+            lines.Add(OverlayTexts.Memory(Megabytes(memory.Budget.FootprintBytes), Megabytes(memory.Budget.LimitBytes)));
+            lines.Add(OverlayTexts.GameModeAndHeat(memory.Budget.GameModeLevelReached, memory.Thermal));
         }
         else
         {
-            lines.Add("Memory: not read");
+            lines.Add(OverlayTexts.MemoryNotRead);
         }
 
         HudText = string.Join('\n', lines);
     }
 
     private static string Rates(GameFrameRates rates) => rates.Frames == 0
-        ? "no frames reported"
-        : string.Create(
-            CultureInfo.InvariantCulture,
-            $"{rates.MedianFramesPerSecond:0.0} fps, 1% low {rates.LowOnePercentFramesPerSecond:0.0}");
+        ? OverlayTexts.NoFrames
+        : OverlayTexts.Rates(rates.MedianFramesPerSecond, rates.LowOnePercentFramesPerSecond.GetValueOrDefault());
 
     private static string Clock(TimeSpan time) => time.ToString(@"m\:ss", CultureInfo.InvariantCulture);
 

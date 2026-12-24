@@ -18,8 +18,8 @@ public sealed partial class InputCheckPadViewModel : ObservableObject
     {
         Slot = slot;
         Title = string.IsNullOrWhiteSpace(name)
-            ? string.Create(CultureInfo.InvariantCulture, $"Controller {slot + 1}")
-            : string.Create(CultureInfo.InvariantCulture, $"Controller {slot + 1}: {name}");
+            ? InputCheckTexts.ControllerNumber(slot + 1)
+            : InputCheckTexts.ControllerNamed(slot + 1, name);
         State = state;
     }
 
@@ -35,11 +35,14 @@ public sealed partial class InputCheckPadViewModel : ObservableObject
     public partial PadState State { get; internal set; }
 
     /// <summary>Gets the state in words, so that the drawing is not the only place that tells it.</summary>
-    public string StateText => string.Create(
-        CultureInfo.InvariantCulture,
-        $"Buttons: {InputNames.OfPadButtons((uint)State.Buttons)}. "
-        + $"Left stick: {Axis(State.LeftX)}, {Axis(State.LeftY)}. Right stick: {Axis(State.RightX)}, {Axis(State.RightY)}. "
-        + $"Triggers: {Trigger(State.LeftTrigger)}, {Trigger(State.RightTrigger)}.");
+    public string StateText => InputCheckTexts.PadState(
+        State.Buttons == 0 ? InputCheckTexts.NothingHeld : InputNames.OfPadButtons((uint)State.Buttons),
+        Axis(State.LeftX),
+        Axis(State.LeftY),
+        Axis(State.RightX),
+        Axis(State.RightY),
+        Trigger(State.LeftTrigger),
+        Trigger(State.RightTrigger));
 
     private static string Axis(short value) => Percent((double)value / short.MaxValue);
 

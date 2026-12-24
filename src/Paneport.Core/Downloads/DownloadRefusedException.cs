@@ -43,11 +43,11 @@ public sealed class DownloadRefusedException : Exception
 
     private static string TextOf(DownloadRefusal reason) => reason switch
     {
-        DownloadRefusal.UnsafePath => "The content names a file in a way that is not allowed.",
-        DownloadRefusal.PathConflict => "The content uses one name for both a file and a folder.",
-        DownloadRefusal.BadChunkLayout => "The content describes the parts of a file in a way that cannot be right.",
-        DownloadRefusal.ChunkTooLarge => "The content has a part that is larger than allowed.",
-        DownloadRefusal.PathTooLong => "The content has a file name that is too long for this device.",
-        _ => "The content is larger than this device can handle.",
+        DownloadRefusal.UnsafePath => DownloadTexts.UnsafePath,
+        DownloadRefusal.PathConflict => DownloadTexts.PathConflict,
+        DownloadRefusal.BadChunkLayout => DownloadTexts.BadChunkLayout,
+        DownloadRefusal.ChunkTooLarge => DownloadTexts.ChunkTooLarge,
+        DownloadRefusal.PathTooLong => DownloadTexts.PathTooLong,
+        _ => DownloadTexts.TooLarge,
     };
 }

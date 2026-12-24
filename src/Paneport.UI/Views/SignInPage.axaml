@@ -5,6 +5,7 @@ SPDX-License-Identifier: MIT
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:t="using:Paneport.Core.Texts"
              xmlns:controls="using:Paneport.UI.Controls"
              x:Class="Paneport.UI.Views.SignInPage"
              x:DataType="vm:SignInViewModel">
@@ -20,12 +21,12 @@ SPDX-License-Identifier: MIT
         -->
         <TextBox x:Name="AccountName"
                  MinHeight="44"
-                 PlaceholderText="Account name"
+                 PlaceholderText="{x:Static t:SignInTexts.AccountName}"
                  TextInputOptions.ShowSuggestions="False"
                  Text="{Binding AccountName}" />
         <TextBox x:Name="Password"
                  MinHeight="44"
-                 PlaceholderText="Password"
+                 PlaceholderText="{x:Static t:SignInTexts.Password}"
                  PasswordChar="*"
                  TextInputOptions.ContentType="Password"
                  TextInputOptions.IsSensitive="True"
@@ -36,8 +37,8 @@ SPDX-License-Identifier: MIT
                    IsVisible="{Binding !AllowsSignIn}" />
         <TextBlock x:Name="PasswordNote" Classes="secondary" Text="{Binding PasswordText}" TextWrapping="Wrap" />
         <WrapPanel Margin="0,4,0,0">
-          <Button x:Name="SignIn" Classes="touch" Content="Sign in" Command="{Binding SignInCommand}" />
-          <Button x:Name="UseQrCode" Classes="touch" Content="Use a QR code instead" Command="{Binding UseQrCodeCommand}" />
+          <Button x:Name="SignIn" Classes="touch" Content="{x:Static t:SignInTexts.SignIn}" Command="{Binding SignInCommand}" />
+          <Button x:Name="UseQrCode" Classes="touch" Content="{x:Static t:SignInTexts.UseQrCode}" Command="{Binding UseQrCodeCommand}" />
         </WrapPanel>
       </StackPanel>
 
@@ -47,36 +48,36 @@ SPDX-License-Identifier: MIT
       </StackPanel>
 
       <StackPanel x:Name="Approval" Spacing="8" IsVisible="{Binding IsWaitingForApproval}">
-        <TextBlock Classes="name" Text="Approve the sign-in in the Steam app" TextWrapping="Wrap" />
+        <TextBlock Classes="name" Text="{x:Static t:SignInTexts.ApproveInApp}" TextWrapping="Wrap" />
         <TextBlock x:Name="ApprovalText" Text="{Binding ApprovalText}" TextWrapping="Wrap" />
         <WrapPanel Margin="0,4,0,0">
-          <Button x:Name="UseCodeInstead" Classes="touch" Content="Enter a code instead" Command="{Binding UseCodeInsteadCommand}" />
+          <Button x:Name="UseCodeInstead" Classes="touch" Content="{x:Static t:SignInTexts.EnterCodeInstead}" Command="{Binding UseCodeInsteadCommand}" />
         </WrapPanel>
       </StackPanel>
 
       <StackPanel x:Name="CodeEntry" Spacing="8" IsVisible="{Binding IsWaitingForCode}">
-        <TextBlock Classes="name" Text="Enter your Steam Guard code" TextWrapping="Wrap" />
+        <TextBlock Classes="name" Text="{x:Static t:SignInTexts.EnterCode}" TextWrapping="Wrap" />
         <TextBlock x:Name="CodeText" Text="{Binding CodeText}" TextWrapping="Wrap" />
         <TextBlock x:Name="CodeProblem" Classes="error" Margin="0" Text="{Binding CodeProblemText}" TextWrapping="Wrap"
                    IsVisible="{Binding CodeProblemText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         <TextBox x:Name="Code"
                  MinHeight="44"
-                 PlaceholderText="Code"
+                 PlaceholderText="{x:Static t:SignInTexts.Code}"
                  TextInputOptions.ShowSuggestions="False"
                  Text="{Binding Code}" />
         <WrapPanel Margin="0,4,0,0">
-          <Button x:Name="SubmitCode" Classes="touch" Content="Send the code" Command="{Binding SubmitCodeCommand}" />
+          <Button x:Name="SubmitCode" Classes="touch" Content="{x:Static t:SignInTexts.SendCode}" Command="{Binding SubmitCodeCommand}" />
         </WrapPanel>
       </StackPanel>
 
       <StackPanel x:Name="Qr" Spacing="8" IsVisible="{Binding IsShowingQrCode}">
-        <TextBlock Classes="name" Text="Scan with another device" TextWrapping="Wrap" />
+        <TextBlock Classes="name" Text="{x:Static t:SignInTexts.ScanWithAnotherDevice}" TextWrapping="Wrap" />
         <TextBlock x:Name="QrNote" Text="{Binding QrNote}" TextWrapping="Wrap" />
         <controls:QrCodeView x:Name="QrCode" HorizontalAlignment="Left" Text="{Binding QrChallenge}" />
       </StackPanel>
 
       <WrapPanel IsVisible="{Binding IsBusy}">
-        <Button x:Name="Cancel" Classes="touch" Content="Cancel" Command="{Binding CancelCommand}" />
+        <Button x:Name="Cancel" Classes="touch" Content="{x:Static t:CommonTexts.Cancel}" Command="{Binding CancelCommand}" />
       </WrapPanel>
     </StackPanel>
   </ScrollViewer>

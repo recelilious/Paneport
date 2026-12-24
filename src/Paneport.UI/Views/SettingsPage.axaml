@@ -5,15 +5,16 @@ SPDX-License-Identifier: MIT
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:t="using:Paneport.Core.Texts"
              xmlns:settings="using:Paneport.Core.Settings"
              x:Class="Paneport.UI.Views.SettingsPage"
              x:DataType="vm:SettingsViewModel">
   <ScrollViewer>
     <StackPanel Margin="16" MaxWidth="560" HorizontalAlignment="Left" Spacing="24">
       <StackPanel Spacing="6">
-        <TextBlock Classes="section" Text="Locale" />
+        <TextBlock Classes="section" Text="{x:Static t:SettingsTexts.LocaleHeading}" />
         <TextBlock Classes="secondary"
-                   Text="The language and region that Windows programs see in a game session."
+                   Text="{x:Static t:SettingsTexts.LocaleExplained}"
                    TextWrapping="Wrap" />
         <!-- Disabled until the saved value arrives, which would overwrite an earlier choice. -->
         <ComboBox x:Name="LocaleChoice"
@@ -39,9 +40,9 @@ SPDX-License-Identifier: MIT
       </StackPanel>
 
       <StackPanel Spacing="6">
-        <TextBlock Classes="section" Text="Touches on the game" />
+        <TextBlock Classes="section" Text="{x:Static t:SettingsTexts.TouchHeading}" />
         <TextBlock Classes="secondary"
-                   Text="What a finger on the game does where no on-screen control is. It acts as the mouse."
+                   Text="{x:Static t:SettingsTexts.TouchExplained}"
                    TextWrapping="Wrap" />
         <!--
         Disabled until the saved value arrives, as the locale is. The three modes are a list of
@@ -66,31 +67,31 @@ SPDX-License-Identifier: MIT
       </StackPanel>
 
       <StackPanel x:Name="Input" Spacing="6" IsVisible="{Binding OffersInputCheck}">
-        <TextBlock Classes="section" Text="Controllers, keyboard and mouse" />
+        <TextBlock Classes="section" Text="{x:Static t:SettingsTexts.InputHeading}" />
         <TextBlock Classes="secondary"
-                   Text="See what a game gets from them, without starting one."
+                   Text="{x:Static t:SettingsTexts.InputExplained}"
                    TextWrapping="Wrap" />
         <Button x:Name="OpenInputCheck"
                 HorizontalAlignment="Left"
-                Content="Input check"
+                Content="{x:Static t:InputCheckTexts.Header}"
                 Command="{Binding OpenInputCheckCommand}" />
       </StackPanel>
 
       <StackPanel Spacing="6">
-        <TextBlock Classes="section" Text="Steam account" />
+        <TextBlock Classes="section" Text="{x:Static t:SettingsTexts.SteamHeading}" />
         <TextBlock x:Name="SteamAccount" Text="{Binding SteamAccountText}" />
         <StackPanel x:Name="SteamActions" Spacing="6" IsVisible="{Binding HasSteamLibrary}">
           <WrapPanel IsVisible="{Binding !IsSignedIn}">
-            <Button x:Name="SignInToSteam" Classes="touch" Content="Sign in to Steam" Command="{Binding SignInToSteamCommand}" />
+            <Button x:Name="SignInToSteam" Classes="touch" Content="{x:Static t:LibraryTexts.SignInToSteam}" Command="{Binding SignInToSteamCommand}" />
           </WrapPanel>
           <WrapPanel IsVisible="{Binding OffersSignOut}">
-            <Button x:Name="SignOutOfSteam" Classes="touch" Content="Sign out of Steam" Command="{Binding AskSignOutCommand}" />
+            <Button x:Name="SignOutOfSteam" Classes="touch" Content="{x:Static t:SettingsTexts.SignOutOfSteam}" Command="{Binding AskSignOutCommand}" />
           </WrapPanel>
           <StackPanel x:Name="SignOutConfirmation" Spacing="8" IsVisible="{Binding ConfirmsSignOut}">
             <TextBlock Text="{Binding SignOutQuestion}" TextWrapping="Wrap" />
             <WrapPanel>
-              <Button x:Name="ConfirmSignOut" Classes="touch" Content="Sign out" Command="{Binding SignOutCommand}" />
-              <Button x:Name="StaySignedIn" Classes="touch" Content="Stay signed in" Command="{Binding StaySignedInCommand}" />
+              <Button x:Name="ConfirmSignOut" Classes="touch" Content="{x:Static t:SettingsTexts.SignOut}" Command="{Binding SignOutCommand}" />
+              <Button x:Name="StaySignedIn" Classes="touch" Content="{x:Static t:SettingsTexts.StaySignedIn}" Command="{Binding StaySignedInCommand}" />
             </WrapPanel>
           </StackPanel>
           <TextBlock x:Name="SignOutProblem" Classes="error" Margin="0" Text="{Binding SignOutProblem}" TextWrapping="Wrap"
@@ -99,18 +100,18 @@ SPDX-License-Identifier: MIT
       </StackPanel>
 
       <StackPanel Spacing="6">
-        <TextBlock Classes="section" Text="JIT" />
+        <TextBlock Classes="section" Text="{x:Static t:SettingsTexts.JitHeading}" />
         <TextBlock x:Name="JitState" Text="{Binding JitStateText}" TextWrapping="Wrap" />
         <Button x:Name="OpenJitSetup"
                 HorizontalAlignment="Left"
-                Content="JIT setup"
+                Content="{x:Static t:SettingsTexts.OpenJitSetup}"
                 Command="{Binding OpenJitSetupCommand}" />
       </StackPanel>
 
       <StackPanel Spacing="6">
-        <TextBlock Classes="section" Text="Frame rate and heat" />
+        <TextBlock Classes="section" Text="{x:Static t:SettingsTexts.HeatHeading}" />
         <TextBlock Classes="secondary"
-                   Text="Which frame rate cap applies in each thermal state of the phone. A game with a limit of its own keeps that limit."
+                   Text="{x:Static t:SettingsTexts.HeatExplained}"
                    TextWrapping="Wrap" />
         <!-- Disabled until the saved value arrives, and a list for the reason that the touch modes are. -->
         <ListBox x:Name="HeatPresetChoice"
@@ -139,13 +140,13 @@ SPDX-License-Identifier: MIT
           </ListBox.ItemTemplate>
         </ListBox>
         <StackPanel x:Name="CustomHeat" Spacing="6" IsVisible="{Binding IsCustomHeat}">
-          <TextBlock x:Name="CustomNormalText" Text="{Binding CustomNormalRate, StringFormat='When cool: {0} fps'}" />
+          <TextBlock x:Name="CustomNormalText" Text="{Binding CustomNormalText}" />
           <Slider x:Name="CustomNormalChoice"
                   Minimum="24" Maximum="120" TickFrequency="1" IsSnapToTickEnabled="True"
                   MaxWidth="420"
                   IsEnabled="{Binding !IsLoading}"
                   Value="{Binding CustomNormalRate}" />
-          <TextBlock x:Name="CustomHighText" Text="{Binding CustomHighRate, StringFormat='When hot: {0} fps'}" />
+          <TextBlock x:Name="CustomHighText" Text="{Binding CustomHighText}" />
           <Slider x:Name="CustomHighChoice"
                   Minimum="24" Maximum="120" TickFrequency="1" IsSnapToTickEnabled="True"
                   MaxWidth="420"
@@ -165,8 +166,8 @@ SPDX-License-Identifier: MIT
         <TextBlock x:Name="SavesExportText" Classes="secondary" Text="{Binding ExportText}" TextWrapping="Wrap"
                    IsVisible="{Binding OffersExport}" />
         <WrapPanel IsVisible="{Binding OffersExport}">
-          <Button x:Name="ExportSaves" Classes="touch" Content="Export saves" Command="{Binding ExportCommand}" />
-          <Button x:Name="CancelExport" Classes="touch" Content="Cancel" Command="{Binding ExportCancelCommand}"
+          <Button x:Name="ExportSaves" Classes="touch" Content="{x:Static t:SaveTexts.Export}" Command="{Binding ExportCommand}" />
+          <Button x:Name="CancelExport" Classes="touch" Content="{x:Static t:CommonTexts.Cancel}" Command="{Binding ExportCancelCommand}"
                   IsVisible="{Binding IsBusy}" />
         </WrapPanel>
         <ProgressBar x:Name="SavesProgress" Minimum="0" Maximum="1" Value="{Binding Progress}"
@@ -177,13 +178,13 @@ SPDX-License-Identifier: MIT
 
       <!-- S9.0.2: the version, the licenses, and the LGPL notice with the source of this version. -->
       <StackPanel x:Name="About" Spacing="6" DataContext="{Binding About}" x:DataType="vm:AboutSection">
-        <TextBlock Classes="section" Text="About" />
-        <TextBlock x:Name="AppVersion" Text="{Binding VersionText, StringFormat='Version {0}'}" />
+        <TextBlock Classes="section" Text="{x:Static t:AboutTexts.Heading}" />
+        <TextBlock x:Name="AppVersion" Text="{Binding VersionLine}" />
         <TextBlock x:Name="OwnLicense" Text="{Binding LicenseText}" TextWrapping="Wrap" />
         <WrapPanel>
-          <Button x:Name="OpenOwnLicense" Classes="touch" Content="Paneport license"
+          <Button x:Name="OpenOwnLicense" Classes="touch" Content="{x:Static t:AboutTexts.PaneportLicense}"
                   Command="{Binding OpenOwnLicenseCommand}" />
-          <Button x:Name="OpenLicenses" Classes="touch" Content="Open-source licenses"
+          <Button x:Name="OpenLicenses" Classes="touch" Content="{x:Static t:LicenseTexts.Header}"
                   Command="{Binding OpenLicensesCommand}" />
         </WrapPanel>
         <!-- The notice of LGPL-2.1 section 6, under a heading of its own so that it stands out. -->
@@ -194,7 +195,7 @@ SPDX-License-Identifier: MIT
             <TextBlock x:Name="SourceText" Text="{Binding SourceText}" TextWrapping="Wrap" />
             <SelectableTextBlock x:Name="SourceLink" Text="{Binding SourceLink}" TextWrapping="Wrap" />
             <WrapPanel>
-              <Button x:Name="OpenSource" Classes="touch" Content="Open the source"
+              <Button x:Name="OpenSource" Classes="touch" Content="{x:Static t:AboutTexts.OpenSource}"
                       Command="{Binding OpenSourceCommand}" IsVisible="{Binding CanOpenSource}" />
             </WrapPanel>
           </StackPanel>

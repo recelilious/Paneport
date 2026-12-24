@@ -11,5 +11,5 @@ namespace Paneport.Steam.Ports;
 internal sealed record AppInfoBatch(IReadOnlyDictionary<uint, KeyValueNode> Infos, IReadOnlySet<uint> NotFetched)
 {
     // What a page shows when a step needs the information of one app that could not be fetched.
-    internal const string NotFetchedMessage = "Steam's information about this title could not be fetched. Try again later.";
+    internal static string NotFetchedMessage => SteamTexts.NotFetched;
 }

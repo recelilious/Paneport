@@ -15,12 +15,12 @@ namespace Paneport.Core.Settings;
 public sealed record HeatPresetOption(HeatPreset Preset, string Name, string Description)
 {
     /// <summary>Gets the presets that the Settings page offers, in the order of the setting.</summary>
-    public static IReadOnlyList<HeatPresetOption> Supported { get; } =
+    public static IReadOnlyList<HeatPresetOption> Supported =>
     [
-        new(HeatPreset.Saving, "Power saving", "60 fps when cool, 30 when hot"),
-        new(HeatPreset.Balanced, "Balanced", "80 fps when cool, 40 when hot"),
-        new(HeatPreset.Performance, "Performance", "120 fps when cool, 60 when hot"),
-        new(HeatPreset.Custom, "Custom", "Your own two numbers"),
+        new(HeatPreset.Saving, SettingsTexts.HeatSaving, SettingsTexts.HeatSavingExplained),
+        new(HeatPreset.Balanced, SettingsTexts.HeatBalanced, SettingsTexts.HeatBalancedExplained),
+        new(HeatPreset.Performance, SettingsTexts.HeatPerformance, SettingsTexts.HeatPerformanceExplained),
+        new(HeatPreset.Custom, SettingsTexts.HeatCustom, SettingsTexts.HeatCustomExplained),
     ];
 
     /// <summary>Finds the option of a preset.</summary>
@@ -28,7 +28,8 @@ public sealed record HeatPresetOption(HeatPreset Preset, string Name, string Des
     /// <returns>The option, or Balanced when the preset is not one of the four.</returns>
     public static HeatPresetOption Find(HeatPreset preset)
     {
-        foreach (var option in Supported)
+        var options = Supported;
+        foreach (var option in options)
         {
             if (option.Preset == preset)
             {
@@ -36,6 +37,6 @@ public sealed record HeatPresetOption(HeatPreset Preset, string Name, string Des
             }
         }
 
-        return Supported[1];
+        return options[1];
     }
 }

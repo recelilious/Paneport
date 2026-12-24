@@ -24,6 +24,18 @@ public sealed record SignInProgress(
     int QrRevision = 0,
     string? Problem = null)
 {
+    private readonly string? _englishProblem;
+
+    /// <summary>
+    /// Gets <see cref="Problem"/> in English, for the developer pages and the log, which stay English. It is
+    /// <see cref="Problem"/> itself when no English form was given.
+    /// </summary>
+    public string? EnglishProblem
+    {
+        get => _englishProblem ?? Problem;
+        init => _englishProblem = value == Problem ? null : value;
+    }
+
     /// <summary>Gets a value indicating whether the attempt has ended.</summary>
     public bool HasEnded => Stage is SignInStage.LoggedOn or SignInStage.Failed or SignInStage.Cancelled;
 

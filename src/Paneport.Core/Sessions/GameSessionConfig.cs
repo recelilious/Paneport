@@ -31,7 +31,7 @@ namespace Paneport.Core.Sessions;
 /// <param name="Program">The program, relative to the install folder.</param>
 /// <param name="Arguments">The program's arguments.</param>
 /// <param name="JitPoolMiB">The size to ask the JIT pool for, when JIT is not ready yet.</param>
-/// <param name="MemoryEstimateMiB">The expected memory of the game, for the launch check.</param>
+/// <param name="MemoryEstimateMiB">The expected memory of the whole session, for the launch check.</param>
 /// <param name="BlockedExecutables">
 /// The programs that the session refuses to start, relative to the install folder.
 /// </param>
@@ -183,17 +183,17 @@ public sealed record GameSessionConfig(
 
         if (settings.Executable is not { Path: { } program } executable)
         {
-            return (null, "No program is chosen for this game.");
+            return (null, LaunchTexts.NoProgram);
         }
 
         if (settings.Architecture is not { } architecture)
         {
-            return (null, "The program's architecture is not one that Paneport runs.");
+            return (null, LaunchTexts.ArchitectureNotRun);
         }
 
         if (!TryFindWorkingFolder(executable.WorkingDirectory, program, installFolder, out var workingFolder))
         {
-            return (null, "This game's settings name a folder to start in that is not among its files.");
+            return (null, LaunchTexts.StartFolderMissing);
         }
 
         var environment = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -209,7 +209,7 @@ public sealed record GameSessionConfig(
         {
             if (TranslatorOptions.Find(key) is not { } option || !option.Accepts(value))
             {
-                return (null, "This game's settings hold a translator option that this version of Paneport does not know.");
+                return (null, LaunchTexts.UnknownTranslatorOption);
             }
 
             environment[option.Variable] = value;

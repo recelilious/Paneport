@@ -103,7 +103,7 @@ internal sealed class ShellHarness : IDisposable
     // Opens a section through the navigation bar, as a user would.
     public void OpenSection(ShellSection section)
     {
-        Click(NavigationButtons().Single(button => Equals(button.Content, section.ToString())));
+        Click(NavigationButtons().Single(button => button.DataContext is NavigationEntry entry && entry.Section == section));
     }
 
     // Runs what the Steam pages' fake dispatcher queued, as the UI thread would, then settles.

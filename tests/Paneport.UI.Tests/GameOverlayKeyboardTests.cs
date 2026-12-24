@@ -211,14 +211,14 @@ public sealed class GameOverlayKeyboardTests
         private static NoTimer NeverLater(TimeSpan delay, Action action) => new();
     }
 
-    private sealed class NoSink : IInputSink
+    internal sealed class NoSink : IInputSink
     {
         public void Submit(ReadOnlySpan<InputEvent> events)
         {
         }
     }
 
-    private sealed class NoTimer : IDisposable
+    internal sealed class NoTimer : IDisposable
     {
         public void Dispose()
         {

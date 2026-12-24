@@ -39,7 +39,18 @@ Back to the [development plan](../development-plan.md).
 | S8.4.3 | Per-title translator tuning | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.4 | Thermal governor and memory-limit use | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.5 | Launcher-service session under the helper policy | Small | In progress | `feat/m8-4-launcher-session` | 2026-12-23 |
-| S8.4.6 | Automatic frame-rate control | Small | In progress | `feat/m8-4-heat-curve` | 2026-12-25 |
+| S8.4.6 | Automatic frame-rate control | Small | In progress | `feat/m8-4-heat-curve` | 2026-12-24 |
+| M8.5 | Native interface | Medium | In progress | `feat/m8-5-texts` | 2026-12-24 |
+| S8.5.1 | Texts in two languages | Small | Done | `feat/m8-5-texts` | 2026-12-24 |
+| S8.5.2 | Frame and shelf | Small | Planned | | |
+| S8.5.3 | A program's page, and adding one | Small | Planned | | |
+| S8.5.4 | Downloads, settings and the developer mode | Small | Planned | | |
+| S8.5.5 | Starting and ending a program | Small | Planned | | |
+| S8.5.6 | Defaults for all programs | Small | Planned | | |
+| S8.5.7 | Frame rate by temperature | Small | Planned | | |
+| S8.5.8 | Game menu and on-screen controls | Small | Planned | | |
+| S8.5.9 | File manager | Small | Planned | | |
+| S8.5.10 | Controls beside the picture | Small | Planned | | |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
 
@@ -788,10 +799,91 @@ Back to the [development plan](../development-plan.md).
   - **The trial before it.** An earlier state passed every case on a Mac ([#267](https://github.com/recelilious/Paneport/pull/267)): 394 in single mode, 235 in pool mode, 3 with the small address map and 25 in multi mode. It had Wine at `ee63c8c`, without the `abort` repair and the choice of Tahoma for a missing font, and the FEX and DXMT of main. Its iOS build did not run, because clang-tidy had findings in the two programs of GDI text, which are repaired here.
   - **The first run on the Macs,** [51538330225](https://github.com/recelilious/Paneport/actions/runs/51538330225) of `b4feef68`: both apps are built and packaged for the iPhone, and every case passed but `abort_in_call`: 401 of 402 in single mode, 242 of 243 in pool mode, 3 with the small address map and 25 in multi mode. The program of that case had passed. Its case file looked for `ntdll` as the name of the image in the line of an `abort`, and the harness's runtime is `wine_ntdll`.
   - **Not verified.** The join has not run on the iPhone.
-- **2026-12-25 (UTC), branch `feat/m8-4-heat-curve`, based on `main` at `462b2e8b`: S8.4.6, automatic frame-rate control, asked for and confirmed by recelilious on 2026-12-24.** Claude Sonnet 5.6 wrote the changes.
+- **2026-12-24 (UTC), branch `feat/m8-4-heat-curve`, based on `main` at `462b2e8b`: S8.4.6, automatic frame-rate control, asked for and confirmed by recelilious on 2026-12-24.** Claude Sonnet 5.6 wrote the changes.
   - **What was there.** The governor of S8.4.4 capped a hot phone at 40 and a very hot one at 30 frames per second, the same for every player and title.
   - **Decisions.** A preset says which frame rate cap applies in each thermal state ([memory.md](../memory.md) section 4): Power saving, Balanced, which is the default, Performance, and Custom with two points of the player's. A title's own "Frame rate limit" goes first. A cap never slows a game below the rate that it holds by itself, which the app recognises and keeps. A title can have a preset of its own, which C-0008 1.3, accepted by recelilious, lets the device layer hold.
   - **Done.** Host ABI 1.25 (`pp_frames_set_heat_caps`); the presets, the settings page, the screen's 80 Hz mode while the cap is 80, and a 60 Hz screen's caps of 30 or none; the own rate with its trial, its file and its line in the session record and report; the notice at critical; the preset in a title's graphics settings; `heatPreset` in the title schema, refused in `compat/`; the wording of `memoryEstimateMiB` for C-0008 1.3.
   - **Verification.** The tests of `Paneport.Core.Tests` and `Paneport.UI.Tests` and the self-test of the compatibility check pass on Windows. `test_thermal_limit` and `test_frames` passed under ASan and UBSan in WSL, and `governor.c` and `display.c` were only checked for syntax there. `Paneport.Interop.Tests` builds and did not run, and `test_governor` did not run, which both need a Mac. The iOS head was not compiled, because this computer has no iOS workload.
   - **Not verified on a device.** Nothing of this ran on the iPhone: whether the screen takes 80 Hz, whether a game that holds its own rate presents evenly enough to be recognised, also at 80 Hz, how the caps feel, and what they do to the heat.
-  - **Left.** The run on the Macs and on the phone. The row in the tables above is Done when they have passed. The allowance for the Dock host that a Dock launch adds to `memoryEstimateMiB` counts it a second time under C-0008 1.3 ([memory.md](../memory.md) section 6); what to do with it is open.
+  - **Left.** The run on the Macs and on the phone. The row in the tables above is Done when they have passed. A Dock launch no longer adds 512 MiB for the Dock host to `memoryEstimateMiB`, which covers it since C-0008 1.3 (branch `fix/dock-memory-estimate`, [dock-host.md](../dock-host.md) section 4.1).
+
+## M8.5 Native interface
+
+| Field | Value |
+|---|---|
+| Level | Medium |
+| Parent | L8 |
+| Depends on | M6.5, M7.2; S8.5.7 also needs the frame rate control of M8.4 |
+| Size | XL |
+| Branch | One for each Small stage, `feat/m8-5-<summary>` |
+| Decisions needed | None for S8.5.1. S8.5.2, S8.5.6 and S8.5.9 each wait for a contract change that recelilious approves (plan section 8). |
+| Design documents | [app-shell.md](../app-shell.md) section 5.1 for the texts. The design of the pages, which recelilious approved on 2026-12-23, comes into `docs/design/` with S8.5.2. |
+
+**Goal.** Give the player an interface made of Apple's own controls, in English and Simplified Chinese: a quiet shelf of games and programs, one page for each of them that is the same for all, downloads, settings and a file manager. Nothing that exists today is lost. The tools for testing move into a developer mode, which stays hidden until the player opens it.
+
+**Scope.**
+
+- In: the app's texts in two languages; the player's pages in UIKit from C#, on the view models of Paneport.Core; settings that the player makes once for all programs and can change for one; the menu in a game; the on-screen controls, over the picture and beside it; the file manager; a developer mode that holds today's diagnostics, console, gates and probes, which stay in Avalonia.
+- Out: a game's own settings and saves, which Paneport cannot know; the full Steam client with its Big Picture mode, because no session runs `steam.exe` (C-0007 section 6); other languages; the iPad.
+
+**Read first.**
+
+- C-0001 section 4, C-0004 sections 1 to 4, C-0010 section 1 and C-0011 section 1, with the changes for native pages once they are accepted.
+- C-0008 sections 1 and 2 (where a title's settings come from and which layer wins).
+- [app-shell.md](../app-shell.md) (the view models, the navigation and the texts), [ios-app-head.md](../ios-app-head.md) (the app on the iPhone) and [game-view-and-overlay.md](../game-view-and-overlay.md) (the picture and what lies over it).
+
+**Deliverables.**
+
+- `src/Paneport.Core/Texts/`: the table of texts, and the view models and services that take their sentences from it.
+- `src/Paneport.iOS/`: the native pages, on the view models that the Avalonia pages use.
+- `src/Paneport.Core/`: the player's defaults, and the rules of the file manager.
+- `docs/design/`: the design of the native pages.
+- `eng/mac/walk-pages.sh` and `tests/device/`: a picture of each native page from the simulator walk.
+
+**Small stages.**
+
+| ID | Module | Location | Waits for | Independent check |
+|---|---|---|---|---|
+| S8.5.1 | Texts in two languages | `src/Paneport.Core`, `src/Paneport.UI`, `src/Paneport.Steam` | | Unit tests: every text exists in both languages, with the same arguments. A headless test opens the player's pages in Chinese and finds no English sentence. Log lines stay English. |
+| S8.5.2 | Frame and shelf: the tab bar, the shelf as a list, the search and the strip that shows a download | `src/Paneport.iOS` | S8.5.1; the contract change for native pages | View model tests. The simulator walk keeps a picture of each page, light and dark, in both languages. |
+| S8.5.3 | A program's page with the settings that exist today, and adding a program | `src/Paneport.iOS` | S8.5.2 | As S8.5.2 |
+| S8.5.4 | Downloads, settings and the developer mode | `src/Paneport.iOS`, `src/Paneport.UI` | S8.5.2 | As S8.5.2, and the Avalonia pages open inside the native frame |
+| S8.5.5 | Starting and ending a program: the preparation, failures in plain words, what comes after a game, and the first start of the app | `src/Paneport.iOS` | S8.5.3, S8.5.4 | As S8.5.2, and a run on the iPhone |
+| S8.5.6 | Defaults for all programs, and what a program sets for itself | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.3; the contract change for the defaults | Unit tests of the order of the layers |
+| S8.5.7 | Frame rate by temperature | `src/Paneport.iOS` | S8.5.6; the control of M8.4 | View model tests, and M8.4's own measurements |
+| S8.5.8 | Game menu and on-screen controls | `src/Paneport.iOS` | S8.5.5; a trial of Apple's Touch Controller | A run on the iPhone |
+| S8.5.9 | File manager | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.2; the contract change for the file manager | Unit tests of every rule, in a folder of the test's own |
+| S8.5.10 | Controls beside the picture | `src/Paneport.iOS`, `src/native/host` | S8.5.8; a 16:9 picture that does not fill the screen | A run on the iPhone |
+
+**Order.** Until S8.5.5 is done, the main app keeps today's pages, and only the device test flavor opens the native ones, so no test of a game on the iPhone waits for this stage. recelilious looks at pictures of the pages after S8.5.2, S8.5.3, S8.5.4 and S8.5.5, each before the next one starts, and at the iPhone after S8.5.5, S8.5.8 and S8.5.10. S8.5.3 and S8.5.4 can run at the same time, and so can S8.5.6 and S8.5.9.
+
+**Verification.** The `dotnet` job runs the unit tests and the headless tests. From S8.5.2 on, the `ios` job walks the native pages in the simulator and keeps their pictures, which hold sample data only. What only a phone shows is marked "not yet verified on device" (C-0012 section 1 item 9) until recelilious has run it there.
+
+**Done when.** The ten Small stages are merged, the main app opens with the native pages, the developer mode holds every tool that today's app has, and the change meets the definition of done in C-0012 section 1.
+
+**Risks and fallbacks.**
+
+- The headless tests do not reach native pages, and Windows cannot show them. The rules therefore stay in the view models, which keep their tests, and the simulator walk keeps pictures.
+- .NET's bindings may lack a control of iOS 26, or the control may look different from the design. A small trial, on a branch that is never merged, shows this before S8.5.2.
+- Apple's Touch Controller may not allow what the design needs. The present on-screen controls then stay.
+
+**Hands over to.** L9, whose first release shows this interface.
+
+**Session log.**
+
+- **2026-12-24 (UTC), branch `feat/m8-5-texts`, based on `main` at `462b2e8b`: the stage, and S8.5.1, texts in two languages.** Claude Opus 5.6 made the design and the documents, Claude Sonnet 5.6 the code and the tests.
+  - **Plan edit** (plan section 6.3). The stage is new. recelilious let the interface be built beside the work on games on 2026-12-24: "可以和整个页面UI的重新设计部署并行做" ("It can run in parallel with the redesign and rollout of the whole interface"). L8's acceptance does not wait for it, because the phase 4 gate asks whether protected games start and play, and today's pages can start them.
+  - **Done.** A table of about 510 texts in `src/Paneport.Core/Texts/`, each in English and Simplified Chinese ([app-shell.md](../app-shell.md) section 5.1). The view models, the services, the Steam code and nine pages take their sentences from it, and the English ones are the same as before. `Info.plist` names both languages, `eng/mac/check-app.sh` expects them, and the app's first log line names the culture that it runs in.
+  - **Where the language comes from.** On the iPhone .NET takes it from the first of the phone's preferred languages. A small app on the branch `test/native-page`, which is never merged, ran with `zh-Hans` in a Chinese simulator and with `en` in an English one (run 51603097372, iOS 27.0).
+  - **Review.** One independent review found nothing high and one medium point, which is fixed: the Steam gate page, which stays English, showed the services' problems in Chinese. Its three low points are fixed too: an English reason in the middle of a Chinese sentence, words that differed from page to page, and one stiff sentence.
+  - **Verification.** On Windows: 4958 tests of `Paneport.Core.Tests`, 369 of `Paneport.Steam.Tests` and 409 of `Paneport.UI.Tests`, none failed, 9 skipped. The new tests read every text of the table in both languages with the same arguments, open the pages in Chinese and find no English sentence, and find no Chinese in the log. A script found every English sentence of `main` again, but for the first log line.
+  - **Left.** The Settings page, a game's graphics page and the overlay. M8.4 changes the same files, so their texts follow when it is merged, and the row in the table above is Done after that.
+  - **Left for later.** A screen reader hears the buttons of a scroll bar in English, because their names come from Avalonia's theme. A phone whose first language is neither English nor Chinese, with Chinese second, gets English texts and Chinese system controls; S8.5.2 can take the language that iOS chose for the app.
+  - **Not yet verified on device.** Windows cannot compile the code of the iPhone app, and no phone has shown the Chinese texts yet.
+- **2026-12-24 (UTC), branch `feat/m8-5-texts`, with `feat/m8-4-heat-curve` at `8f61444f` merged in: S8.5.1, the last three pages.** Claude Opus 5.6 wrote the Chinese texts and the documents, Claude Sonnet 5.6 the code and the tests.
+  - **Done.** The Settings page, a game's graphics page and the overlay take their sentences from the table too, the heat presets and the notices of M8.4 among them. Every page of the player now has both languages, and the table holds about 625 texts. The Chinese names of the four presets are recelilious's own. The options on the Settings page are made anew on each access, because a kept list would keep the language of its first use.
+  - **The Chinese font.** The app carries none, so the source of Avalonia 12.1.4, the version in use, was read for what happens on the iPhone. It looks for a font for each character and checks that the font has it. Its issue 21556, common Chinese characters drawn as boxes on iOS, is fixed since 12.1.0.
+  - **Review.** One independent review of this part found nothing high and one medium point, which is fixed: the headless test in Chinese did not reach ten of the notices and readings, and a single word left in English passed it. Now it opens each of them, and a shown text that is the English version of one in the table fails it; four English texts, put back one after the other, were each found. The four low points, all on the wording, are fixed too.
+  - **Verification.** On Windows: 5079 tests of `Paneport.Core.Tests`, 369 of `Paneport.Steam.Tests` and 414 of `Paneport.UI.Tests`, none failed, 9 skipped. A script found every English sentence of the merged branch again, but for the lines of the readings, which are whole sentences now instead of parts.
+  - **Wording.** recelilious settled the five choices that the design left open on 2026-12-24: the names of the ratings, of the two ways to start, of the preparation before a game, of a failed download, and of the button for a program without copy protection. One text changed for it: a playable title now has "some minor issues" in Chinese, as C-0008 section 3 defines the rating, where it said that it stutters at times.
+  - **Not yet verified on device.** As above: no phone has shown the Chinese texts yet. If its fonts fail, the app can be set to English in the iPhone's Settings.

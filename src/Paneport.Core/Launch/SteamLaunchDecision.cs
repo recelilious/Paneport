@@ -67,23 +67,23 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
 
     /// <summary>The line for the user that says one reason.</summary>
     /// <param name="reason">The reason.</param>
-    /// <returns>One English sentence.</returns>
+    /// <returns>One sentence, in the language of the texts.</returns>
     public static string TextOf(SteamLaunchReason reason) => reason switch
     {
-        SteamLaunchReason.NotInstalled => "Not installed, or a download of it is not finished.",
-        SteamLaunchReason.UpdatePending => "An update is pending, so the game does not start.",
-        SteamLaunchReason.FilesUnreadable => "The game's folder could not be read.",
-        SteamLaunchReason.NotClassified => "Paneport has not classified this game's files yet.",
-        SteamLaunchReason.DeviceEntryRejected => "This game's settings on this device come from another version of Paneport and cannot be read, so its classification is not kept.",
-        SteamLaunchReason.SteamApiFound => "The Steam API is in the game's files, or a check of them could not rule it out.",
-        SteamLaunchReason.SteamApiNotRuledOut => "The Steam API could not be ruled out: a file could not be read, a link was not followed, or a program's imports could not be followed.",
-        SteamLaunchReason.SteamStubFound => "The main program carries a SteamStub wrapper, or a check of it could not rule one out.",
-        SteamLaunchReason.SteamStubNotRuledOut => "A SteamStub wrapper on the main program could not be ruled out.",
-        SteamLaunchReason.NoMainProgram => "No program is chosen for this game.",
-        SteamLaunchReason.CegYes => "The game uses Steam's Custom Executable Generation (CEG).",
-        SteamLaunchReason.CegUnknown => "No reviewed record says that the game has no CEG, which files cannot show.",
-        SteamLaunchReason.OtherProgram => "The device starts another program than the reviewed one, so the reviewed values do not count.",
-        SteamLaunchReason.NeedsDockPath => "The game needs Steam's own software to run.",
+        SteamLaunchReason.NotInstalled => LaunchTexts.NotInstalled,
+        SteamLaunchReason.UpdatePending => LaunchTexts.UpdatePending,
+        SteamLaunchReason.FilesUnreadable => LaunchTexts.FilesUnreadable,
+        SteamLaunchReason.NotClassified => LaunchTexts.NotClassifiedFilesYet,
+        SteamLaunchReason.DeviceEntryRejected => LaunchTexts.DeviceEntryRejected,
+        SteamLaunchReason.SteamApiFound => LaunchTexts.SteamApiFound,
+        SteamLaunchReason.SteamApiNotRuledOut => LaunchTexts.SteamApiNotRuledOut,
+        SteamLaunchReason.SteamStubFound => LaunchTexts.SteamStubFound,
+        SteamLaunchReason.SteamStubNotRuledOut => LaunchTexts.SteamStubNotRuledOut,
+        SteamLaunchReason.NoMainProgram => LaunchTexts.NoProgram,
+        SteamLaunchReason.CegYes => LaunchTexts.UsesCeg,
+        SteamLaunchReason.CegUnknown => LaunchTexts.CegNotRecorded,
+        SteamLaunchReason.OtherProgram => LaunchTexts.OtherProgram,
+        SteamLaunchReason.NeedsDockPath => LaunchTexts.NeedsSteamSoftware,
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "The reason is not defined."),
     };
 

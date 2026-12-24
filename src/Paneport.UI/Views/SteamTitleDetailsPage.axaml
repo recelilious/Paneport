@@ -5,6 +5,7 @@ SPDX-License-Identifier: MIT
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:t="using:Paneport.Core.Texts"
              xmlns:c="using:Paneport.UI.Controls"
              x:Class="Paneport.UI.Views.SteamTitleDetailsPage"
              x:DataType="vm:SteamTitleDetailsViewModel">
@@ -17,19 +18,19 @@ SPDX-License-Identifier: MIT
 
       <StackPanel Spacing="16" IsVisible="{Binding IsKnown}">
         <Grid Classes="facts" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
-          <TextBlock Grid.Row="0" Classes="label" Text="Source" />
+          <TextBlock Grid.Row="0" Classes="label" Text="{x:Static t:TitleTexts.Source}" />
           <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SourceText}" />
 
-          <TextBlock Grid.Row="1" Classes="label" Text="Install state" />
+          <TextBlock Grid.Row="1" Classes="label" Text="{x:Static t:TitleTexts.InstallState}" />
           <TextBlock x:Name="State" Grid.Row="1" Grid.Column="1" Text="{Binding StateText}" TextWrapping="Wrap" />
 
-          <TextBlock Grid.Row="2" Classes="label" Text="Size" />
+          <TextBlock Grid.Row="2" Classes="label" Text="{x:Static t:TitleTexts.Size}" />
           <TextBlock x:Name="Size" Grid.Row="2" Grid.Column="1" Text="{Binding SizeText}" />
 
-          <TextBlock Grid.Row="3" Classes="label" Text="Launch path" IsVisible="{Binding ShowsLaunchPath}" />
+          <TextBlock Grid.Row="3" Classes="label" Text="{x:Static t:TitleTexts.LaunchPath}" IsVisible="{Binding ShowsLaunchPath}" />
           <TextBlock x:Name="LaunchPath" Grid.Row="3" Grid.Column="1" Text="{Binding LaunchPathText}" IsVisible="{Binding ShowsLaunchPath}" />
 
-          <TextBlock Grid.Row="4" Classes="label" Text="Rating" IsVisible="{Binding HasRating}" />
+          <TextBlock Grid.Row="4" Classes="label" Text="{x:Static t:TitleTexts.Rating}" IsVisible="{Binding HasRating}" />
           <StackPanel Grid.Row="4" Grid.Column="1" Spacing="2" IsVisible="{Binding HasRating}">
             <TextBlock x:Name="Rating" Text="{Binding RatingText}" />
             <TextBlock x:Name="RatingNote" Classes="secondary" Text="{Binding RatingNote}" TextWrapping="Wrap"
@@ -86,17 +87,17 @@ SPDX-License-Identifier: MIT
           <WrapPanel x:Name="LaunchActions">
             <!-- Play and Check again stay in place, disabled, while a launch or a scan runs, so that the
                  second tap of a double tap never meets the Remove button below them. -->
-            <Button x:Name="Play" Classes="touch" Content="Play" Command="{Binding LaunchCommand}" IsVisible="{Binding ShowsPlay}" />
+            <Button x:Name="Play" Classes="touch" Content="{x:Static t:TitleTexts.Play}" Command="{Binding LaunchCommand}" IsVisible="{Binding ShowsPlay}" />
             <!-- Stays in place, disabled, while the download runs, for the same reason. -->
             <Button x:Name="DockDownload" Classes="touch" Content="{Binding DockDownloadText}" Command="{Binding DownloadDockCommand}"
                     IsVisible="{Binding ShowsDockDownload}" />
-            <Button x:Name="DockCancel" Classes="touch" Content="Cancel" Command="{Binding CancelDockDownloadCommand}"
+            <Button x:Name="DockCancel" Classes="touch" Content="{x:Static t:CommonTexts.Cancel}" Command="{Binding CancelDockDownloadCommand}"
                     IsVisible="{Binding IsDownloadingDock}" />
-            <Button x:Name="CheckAgain" Classes="touch" Content="Check again" Command="{Binding CheckAgainCommand}"
+            <Button x:Name="CheckAgain" Classes="touch" Content="{x:Static t:TitleTexts.CheckAgain}" Command="{Binding CheckAgainCommand}"
                     IsVisible="{Binding ShowsCheckAgain}" />
-            <Button x:Name="JitSetup" Classes="touch" Content="Set up JIT" Command="{Binding OpenJitSetupCommand}"
+            <Button x:Name="JitSetup" Classes="touch" Content="{x:Static t:TitleTexts.SetUpJit}" Command="{Binding OpenJitSetupCommand}"
                     IsVisible="{Binding NeedsJit}" />
-            <Button x:Name="Graphics" Classes="touch" Content="Graphics settings" Command="{Binding OpenGraphicsCommand}"
+            <Button x:Name="Graphics" Classes="touch" Content="{x:Static t:TitleTexts.GraphicsSettings}" Command="{Binding OpenGraphicsCommand}"
                     IsVisible="{Binding ShowsPlay}" />
           </WrapPanel>
         </StackPanel>
@@ -104,27 +105,27 @@ SPDX-License-Identifier: MIT
         <!-- The buttons keep their places while a question below them shows, so that the second tap of a
              double tap meets the button that asked again, never another one or the question's answer. -->
         <WrapPanel x:Name="Actions">
-          <Button x:Name="Install" Classes="touch" Content="Install" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}" />
-          <Button x:Name="Update" Classes="touch" Content="Update" Command="{Binding InstallCommand}" IsVisible="{Binding CanUpdate}" />
-          <Button x:Name="Resume" Classes="touch" Content="Resume" Command="{Binding ResumeCommand}" IsVisible="{Binding CanResume}" />
-          <Button x:Name="Pause" Classes="touch" Content="Pause" Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" />
-          <Button x:Name="CancelDownload" Classes="touch" Content="Cancel download" Command="{Binding AskCancelCommand}"
+          <Button x:Name="Install" Classes="touch" Content="{x:Static t:TitleTexts.Install}" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}" />
+          <Button x:Name="Update" Classes="touch" Content="{x:Static t:TitleTexts.Update}" Command="{Binding InstallCommand}" IsVisible="{Binding CanUpdate}" />
+          <Button x:Name="Resume" Classes="touch" Content="{x:Static t:CommonTexts.Resume}" Command="{Binding ResumeCommand}" IsVisible="{Binding CanResume}" />
+          <Button x:Name="Pause" Classes="touch" Content="{x:Static t:CommonTexts.Pause}" Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" />
+          <Button x:Name="CancelDownload" Classes="touch" Content="{x:Static t:CommonTexts.CancelDownload}" Command="{Binding AskCancelCommand}"
                   IsVisible="{Binding CanCancel}" />
-          <Button x:Name="Remove" Classes="touch" Content="Remove" Command="{Binding AskRemovalCommand}" IsVisible="{Binding CanRemove}" />
+          <Button x:Name="Remove" Classes="touch" Content="{x:Static t:TitleTexts.Remove}" Command="{Binding AskRemovalCommand}" IsVisible="{Binding CanRemove}" />
         </WrapPanel>
 
         <StackPanel x:Name="CancelConfirmation" Spacing="8" IsVisible="{Binding ConfirmsCancel}" c:ShowInView.WhenShown="True">
           <TextBlock Text="{Binding CancelQuestion}" TextWrapping="Wrap" />
           <WrapPanel>
-            <Button x:Name="ConfirmCancel" Classes="touch" Content="Cancel download" Command="{Binding CancelCommand}" />
-            <Button x:Name="KeepDownload" Classes="touch" Content="Keep it" Command="{Binding KeepDownloadCommand}" />
+            <Button x:Name="ConfirmCancel" Classes="touch" Content="{x:Static t:CommonTexts.CancelDownload}" Command="{Binding CancelCommand}" />
+            <Button x:Name="KeepDownload" Classes="touch" Content="{x:Static t:CommonTexts.KeepIt}" Command="{Binding KeepDownloadCommand}" />
           </WrapPanel>
         </StackPanel>
         <StackPanel x:Name="RemovalConfirmation" Spacing="8" IsVisible="{Binding ConfirmsRemoval}" c:ShowInView.WhenShown="True">
           <TextBlock Text="{Binding RemovalQuestion}" TextWrapping="Wrap" />
           <WrapPanel>
-            <Button x:Name="ConfirmRemoval" Classes="touch" Content="Remove it" Command="{Binding RemoveCommand}" />
-            <Button x:Name="KeepTitle" Classes="touch" Content="Keep it" Command="{Binding KeepTitleCommand}" />
+            <Button x:Name="ConfirmRemoval" Classes="touch" Content="{x:Static t:CommonTexts.RemoveIt}" Command="{Binding RemoveCommand}" />
+            <Button x:Name="KeepTitle" Classes="touch" Content="{x:Static t:CommonTexts.KeepIt}" Command="{Binding KeepTitleCommand}" />
           </WrapPanel>
         </StackPanel>
       </StackPanel>

@@ -26,12 +26,6 @@ public static class DockLaunchRequest
     /// <summary>The Windows path of the folder that holds the title's folder, on the library drive (section 4.2).</summary>
     public const string TitlesFolder = @"L:\steamapps\common\";
 
-    /// <summary>
-    /// What the memory check adds to the title's estimate for the Dock host with Valve's library. A
-    /// guess until the first device run measures it.
-    /// </summary>
-    public const int MemoryAllowanceMiB = 512;
-
     /// <summary>Makes the configuration, or says why there is none.</summary>
     /// <param name="title">The title as the compatibility database merges it.</param>
     /// <param name="install">The title's installation.</param>
@@ -62,7 +56,7 @@ public static class DockLaunchRequest
 
         if (!Directory.Exists(install.InstallFolder))
         {
-            return (null, "The game's folder is missing.");
+            return (null, LaunchTexts.FolderMissing);
         }
 
         if (!File.Exists(Path.Combine(hostFolder, Program)))
@@ -70,13 +64,13 @@ public static class DockLaunchRequest
             return (null, DockTexts.Fault);
         }
 
-        // Without an estimate the check has nothing to add to, and starts the title as it does any other.
+        // The title's memory estimate stays as it is: it covers every program of the session, this one too
+        // (C-0008 section 2).
         var (config, problem) = GameSessionConfig.Create(
             settings with
             {
                 Executable = new ExecutableSpec { Path = Program, Arguments = ArgumentsFor(install.AppId, settings.Drm?.Ceg) },
                 Architecture = TitleArchitecture.X64,
-                MemoryEstimateMiB = settings.MemoryEstimateMiB + MemoryAllowanceMiB,
             },
             hostFolder,
             locale,
@@ -90,7 +84,7 @@ public static class DockLaunchRequest
 
         if (config.Environment.Any(pair => DirectLaunchRequest.IsSteamVariable(pair.Key)))
         {
-            return (null, "This game's settings name a Steam variable, which Paneport never sets.");
+            return (null, LaunchTexts.SteamVariable);
         }
 
         return (config with

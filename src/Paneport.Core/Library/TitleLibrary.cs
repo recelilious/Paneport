@@ -67,7 +67,7 @@ public sealed class TitleLibrary : ILibraryService
 
         return new Title(
             steamTitle.Id,
-            string.IsNullOrWhiteSpace(steamTitle.Name) ? $"App {steamTitle.AppId}" : steamTitle.Name,
+            string.IsNullOrWhiteSpace(steamTitle.Name) ? LibraryTexts.UnnamedApp(steamTitle.AppId) : steamTitle.Name,
             steamTitle.Install,
             path);
     }

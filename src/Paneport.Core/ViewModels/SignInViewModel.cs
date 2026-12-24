@@ -28,14 +28,13 @@ namespace Paneport.Core.ViewModels;
 public sealed partial class SignInViewModel : PageViewModel
 {
     /// <summary>The sentence that tells where the password goes.</summary>
-    public const string PasswordNote = "Your password goes only to Steam. Paneport does not keep it.";
+    public static string PasswordNote => SignInTexts.PasswordNote;
 
     /// <summary>What the page says while it waits for the approval in the Steam mobile app.</summary>
-    public const string ApprovalNote = "Open the Steam app on this phone and approve the sign-in there. Paneport goes on by itself.";
+    public static string ApprovalNote => SignInTexts.ApprovalNote;
 
     /// <summary>What the page says next to the QR code.</summary>
-    public const string QrNoteText =
-        "Open the Steam app on another device and scan this code with it. Use this only when you have a second device. The Steam app on this phone cannot scan it.";
+    public static string QrNoteText => SignInTexts.QrNote;
 
     private readonly ISteamService _steam;
     private readonly IUiDispatcher _dispatcher;
@@ -68,7 +67,7 @@ public sealed partial class SignInViewModel : PageViewModel
     public string QrNote { get; } = QrNoteText;
 
     /// <inheritdoc/>
-    public override string Header => "Sign in to Steam";
+    public override string Header => SignInTexts.Header;
 
     /// <summary>Gets or sets the account name.</summary>
     [ObservableProperty]
@@ -171,7 +170,7 @@ public sealed partial class SignInViewModel : PageViewModel
         var password = Password;
         if (accountName.Length == 0 || password.Length == 0)
         {
-            ErrorText = "Enter your account name and your password.";
+            ErrorText = SignInTexts.EnterNameAndPassword;
             return;
         }
 
@@ -310,27 +309,28 @@ public sealed partial class SignInViewModel : PageViewModel
         QrChallenge = IsShowingQrCode ? progress.QrChallenge : null;
         WorkingText = progress.Stage switch
         {
-            SignInStage.Connecting => "Connecting to Steam",
-            SignInStage.Starting => "Asking Steam to sign you in",
-            SignInStage.LoggingOn => "Signing you in",
+            SignInStage.Connecting => SignInTexts.Connecting,
+            SignInStage.Starting => SignInTexts.Asking,
+            SignInStage.LoggingOn => SignInTexts.SigningYouIn,
             _ => string.Empty,
         };
         CodeText = IsWaitingForCode
             ? progress.CodeKind == SteamCodeKind.Email
-                ? "Enter the code that Steam sent to the e-mail address of your account. If the code is wrong, you can enter it again."
-                : "Enter the code from the Steam Guard authenticator in the Steam app. If the code is wrong, you can enter it again."
+                ? SignInTexts.EmailCode
+                : SignInTexts.AuthenticatorCode
             : string.Empty;
-        CodeProblemText = IsWaitingForCode && progress.CodeWasWrong ? "Steam did not accept that code. Enter it again." : string.Empty;
+        CodeProblemText = IsWaitingForCode && progress.CodeWasWrong ? SignInTexts.CodeNotAccepted : string.Empty;
     }
 
     private static string Failure(string? problem)
     {
         if (string.IsNullOrWhiteSpace(problem))
         {
-            return "Steam did not sign you in. Check the account name and the password, then try again.";
+            return SignInTexts.NotSignedInCheckPassword;
         }
 
         var text = problem.Trim();
-        return "Steam did not sign you in. " + (text.EndsWith('.') ? text : text + ".");
+        var ended = text.EndsWith('.') || text.EndsWith('。') ? text : text + UiLanguage.Pick(".", "。");
+        return UiLanguage.Sentences(SignInTexts.NotSignedIn, ended);
     }
 }

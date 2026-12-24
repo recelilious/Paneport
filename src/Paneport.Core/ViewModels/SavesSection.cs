@@ -31,17 +31,13 @@ public sealed partial class SavesSection : ObservableObject
     }
 
     /// <summary>Gets the section's heading.</summary>
-    public string Heading { get; } = "Game saves";
+    public string Heading { get; } = SaveTexts.Heading;
 
     /// <summary>Gets the notice that the save files are not backed up.</summary>
-    public string NoticeText { get; } =
-        "The save files of your games are kept inside Paneport and are not backed up. "
-        + "If you delete Paneport or lose this device, they are lost.";
+    public string NoticeText { get; } = SaveTexts.Notice;
 
     /// <summary>Gets what the export does and where its folders are.</summary>
-    public string ExportText { get; } =
-        "Export copies them to the Saves folder of Paneport in the Files app. "
-        + "A copy there can go into your device backup, or you can move it elsewhere.";
+    public string ExportText { get; } = SaveTexts.ExportExplained;
 
     /// <summary>Gets whether the section offers the export, which needs an exporter.</summary>
     public bool OffersExport => _exporter is not null;
@@ -71,7 +67,7 @@ public sealed partial class SavesSection : ObservableObject
 
         IsBusy = true;
         Progress = 0;
-        Message = "Copying the saves.";
+        Message = SaveTexts.Copying;
         try
         {
             // The progress arrives on the thread that made it, the UI thread.
@@ -84,7 +80,7 @@ public sealed partial class SavesSection : ObservableObject
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             Progress = 0;
-            Message = "The export was cancelled. Nothing was added to the Saves folder.";
+            Message = SaveTexts.Cancelled;
         }
         catch (SaveExportException exception)
         {
@@ -96,7 +92,7 @@ public sealed partial class SavesSection : ObservableObject
             // Only the exception type is shown and logged; its message can hold a local path.
             Progress = 0;
             _log.Write(LogLevel.Warning, nameof(SavesSection), $"The export failed with {exception.GetType().Name}.");
-            Message = $"The saves could not be exported ({exception.GetType().Name}).";
+            Message = SaveTexts.NotExportedWithType(exception.GetType().Name);
         }
         catch (Exception exception)
         {
@@ -105,7 +101,7 @@ public sealed partial class SavesSection : ObservableObject
             // section did not ask for comes here too. Only the type is logged, and the message is generic.
             Progress = 0;
             _log.Write(LogLevel.Warning, nameof(SavesSection), $"The export failed with {exception.GetType().Name}.");
-            Message = "The saves could not be exported.";
+            Message = SaveTexts.NotExported;
         }
         finally
         {
@@ -117,19 +113,16 @@ public sealed partial class SavesSection : ObservableObject
     {
         if (result.Exports.Count == 0)
         {
-            return "There are no game saves to export yet.";
+            return SaveTexts.NothingToExport;
         }
 
-        var text = $"Exported {Count(result.Exports.Count, "folder")}: {Count(result.Files, "file")}, {LibraryText.Size(result.Bytes)}. "
-            + "Open the Files app and look in Paneport, in the Saves folder.";
+        var text = UiLanguage.Sentences(
+            SaveTexts.Exported(result.Exports.Count, result.Files, LibraryText.Size(result.Bytes)), SaveTexts.OpenFiles);
         if (result.SkippedLinks > 0)
         {
-            text += $" {Count(result.SkippedLinks, "link")} {(result.SkippedLinks == 1 ? "was" : "were")} not copied.";
+            text = UiLanguage.Sentences(text, SaveTexts.LinksNotCopied(result.SkippedLinks));
         }
 
         return text;
     }
-
-    private static string Count(int number, string noun) =>
-        string.Create(CultureInfo.InvariantCulture, $"{number} {noun}{(number == 1 ? string.Empty : "s")}");
 }

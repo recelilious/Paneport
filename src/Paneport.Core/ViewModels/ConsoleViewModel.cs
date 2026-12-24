@@ -145,7 +145,8 @@ public sealed partial class ConsoleViewModel : PageViewModel
     public IReadOnlyList<GuestProgram> Programs => _session.Programs;
 
     /// <summary>Gets why nothing can run in this build, or null when programs can run.</summary>
-    public string? UnavailableText => _session.Unavailable;
+    public string? UnavailableText =>
+        _session.Unavailable is null ? null : UiLanguage.InEnglish(() => _session.Unavailable ?? string.Empty);
 
     /// <summary>Gets what the programs and the runtime wrote, one line each, and what the console itself said.</summary>
     [ObservableProperty]

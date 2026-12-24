@@ -61,6 +61,18 @@ SPDX-License-Identifier: MIT
   <true/>
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <true/>
+  <!--
+  The languages that the app's texts have. iOS shows its own controls, such as the share sheet and
+  the buttons of an alert, in one of these languages and offers them in the app's settings. The
+  app's own texts follow the first language of the phone and do not need this.
+  -->
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>zh-Hans</string>
+  </array>
   <key>BGTaskSchedulerPermittedIdentifiers</key>
   <array>
     <string>io.github.recelilious.paneport.*</string>

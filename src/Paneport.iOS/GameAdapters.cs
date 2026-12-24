@@ -10,6 +10,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
 using Paneport.Core.Storage;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Interop;
 using Paneport.UI.Views;
@@ -39,17 +40,16 @@ internal sealed class DeviceGameSession : IGameSession
 
     private readonly string _runtimeFolder;
     private readonly GameAudioSession _audio;
+    private readonly bool _hasRuntime;
 
     public DeviceGameSession(string bundleFolder, GameAudioSession audio)
     {
         _audio = audio;
         _runtimeFolder = Path.Combine(bundleFolder, "wine");
-        Unavailable = Directory.Exists(Path.Combine(_runtimeFolder, "aarch64-windows"))
-            ? null
-            : "This build has no Windows runtime, so no game can run in it.";
+        _hasRuntime = Directory.Exists(Path.Combine(_runtimeFolder, "aarch64-windows"));
     }
 
-    public string? Unavailable { get; }
+    public string? Unavailable => _hasRuntime ? null : LaunchTexts.NoWindowsRuntime;
 
     // The audio session is active before the Windows session starts, whose programs open the
     // audio (docs/design/audio.md section 5).

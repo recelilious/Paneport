@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Paneport.Core.Input;
+using Paneport.Core.Texts;
 
 namespace Paneport.UI.Input;
 
@@ -36,8 +37,29 @@ internal sealed class PadElementView : Control
         IsHitTestVisible = true;
 
         // It draws its label itself, so a screen reader has no text to find.
-        AutomationProperties.SetName(this, element.Name);
+        AutomationProperties.SetName(this, SpokenName(element));
     }
+
+    // The layout names its controls in English; the two languages of the standard ones are in the table.
+    private static string SpokenName(PadElement element) => element.Id switch
+    {
+        "left-stick" => InputCheckTexts.PadLeftStick,
+        "dpad" => InputCheckTexts.PadDirectionalPad,
+        "right-stick" => InputCheckTexts.PadRightStick,
+        "a" => InputCheckTexts.PadButtonA,
+        "b" => InputCheckTexts.PadButtonB,
+        "x" => InputCheckTexts.PadButtonX,
+        "y" => InputCheckTexts.PadButtonY,
+        "lt" => InputCheckTexts.PadLeftTrigger,
+        "lb" => InputCheckTexts.PadLeftBumper,
+        "rb" => InputCheckTexts.PadRightBumper,
+        "rt" => InputCheckTexts.PadRightTrigger,
+        "view" => InputCheckTexts.PadViewButton,
+        "menu" => InputCheckTexts.PadMenuButton,
+        "l3" => InputCheckTexts.PadLeftStickButton,
+        "r3" => InputCheckTexts.PadRightStickButton,
+        _ => element.Name,
+    };
 
     /// <summary>Gets the control that the view shows.</summary>
     public PadElement Element { get; }

@@ -5,6 +5,7 @@ SPDX-License-Identifier: MIT
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:t="using:Paneport.Core.Texts"
              x:Class="Paneport.UI.Views.LibraryPage"
              x:DataType="vm:LibraryViewModel">
   <ScrollViewer>
@@ -20,18 +21,18 @@ SPDX-License-Identifier: MIT
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock x:Name="SteamLine" Text="{Binding SteamLine}" TextWrapping="Wrap" VerticalAlignment="Center" />
           <Button x:Name="SignIn" Grid.Column="1" Classes="touch" Margin="12,0,0,0" VerticalAlignment="Center"
-                  Content="Sign in to Steam" Command="{Binding SignInCommand}" IsVisible="{Binding CanSignIn}" />
+                  Content="{x:Static t:LibraryTexts.SignInToSteam}" Command="{Binding SignInCommand}" IsVisible="{Binding CanSignIn}" />
           <Button x:Name="Refresh" Grid.Column="1" Classes="touch" Margin="12,0,0,0" VerticalAlignment="Center"
-                  Content="Refresh" Command="{Binding RefreshCommand}" IsVisible="{Binding CanRefresh}" />
+                  Content="{x:Static t:LibraryTexts.Refresh}" Command="{Binding RefreshCommand}" IsVisible="{Binding CanRefresh}" />
           <Button x:Name="Retry" Grid.Column="1" Classes="touch" Margin="12,0,0,0" VerticalAlignment="Center"
-                  Content="Try again" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
+                  Content="{x:Static t:CommonTexts.TryAgain}" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
         </Grid>
         <Button x:Name="OpenDownloads" Classes="touch wide"
                 Content="{Binding DownloadsLine}" Command="{Binding OpenDownloadsCommand}"
                 IsVisible="{Binding HasDownloads}" />
         <TextBox x:Name="Search"
                  MinHeight="44"
-                 PlaceholderText="Search your library"
+                 PlaceholderText="{x:Static t:LibraryTexts.SearchPlaceholder}"
                  TextInputOptions.ShowSuggestions="False"
                  Text="{Binding SearchText}" />
         <ItemsControl x:Name="Filters" ItemsSource="{Binding Filters}">
@@ -55,8 +56,8 @@ SPDX-License-Identifier: MIT
       </StackPanel>
 
       <WrapPanel>
-        <Button x:Name="AddGame" Classes="touch" Content="Add a game" Command="{Binding AddGameCommand}" IsVisible="{Binding CanAddGames}" />
-        <Button x:Name="ExportSession" Classes="touch" Content="Export the last session" Command="{Binding ExportSessionCommand}"
+        <Button x:Name="AddGame" Classes="touch" Content="{x:Static t:LibraryTexts.AddGame}" Command="{Binding AddGameCommand}" IsVisible="{Binding CanAddGames}" />
+        <Button x:Name="ExportSession" Classes="touch" Content="{x:Static t:LibraryTexts.ExportLastSession}" Command="{Binding ExportSessionCommand}"
                 IsVisible="{Binding CanExport}" />
       </WrapPanel>
       <TextBlock x:Name="ExportStatus" Text="{Binding ExportStatus}" TextWrapping="Wrap"

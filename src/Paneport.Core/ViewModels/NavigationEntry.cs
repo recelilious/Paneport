@@ -21,8 +21,16 @@ public sealed partial class NavigationEntry : ObservableObject
     /// <summary>Gets the section that the entry opens.</summary>
     public ShellSection Section { get; }
 
-    /// <summary>Gets the entry's name, the section's name as <see cref="ShellSection"/> writes it.</summary>
-    public string Name => Section.ToString();
+    /// <summary>
+    /// Gets the entry's name. The sections of the developer mode keep the name that <see cref="ShellSection"/>
+    /// writes, in every language.
+    /// </summary>
+    public string Name => Section switch
+    {
+        ShellSection.Library => LibraryTexts.NavigationLibrary,
+        ShellSection.Settings => LibraryTexts.NavigationSettings,
+        _ => Section.ToString(),
+    };
 
     /// <summary>Gets a value indicating whether the navigation bar marks this entry.</summary>
     [ObservableProperty]

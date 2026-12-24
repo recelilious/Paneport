@@ -46,7 +46,7 @@ public static class HostStartup
             // The library or its export is missing, as when the framework did not resolve.
             log.Write(LogLevel.Error, LogSource, $"Reading the host's interface version failed with {exception.GetType().Name}.");
             return HostStartResult.Failure(
-                "Paneport cannot start: the native host could not be loaded. Install the app again.");
+                StartTexts.HostNotLoaded);
         }
 
         var expected = host.BindingsVersion;
@@ -54,8 +54,7 @@ public static class HostStartup
         {
             log.Write(LogLevel.Error, LogSource, $"The host implements interface version {version}; the app needs {expected.Major}.x.");
             return HostStartResult.Failure(
-                $"Paneport cannot start: the native host implements interface version {version}, "
-                    + $"but this build of the app needs version {expected.Major}.x. Install a matching build.");
+                StartTexts.HostVersionMismatch(version.ToString(), expected.Major));
         }
 
         try
@@ -69,7 +68,7 @@ public static class HostStartup
                 ? $"{status}: {hostException.Message}"
                 : exception.GetType().Name;
             log.Write(LogLevel.Error, LogSource, $"The host did not start ({detail}).");
-            return HostStartResult.Failure("Paneport cannot start: the native host did not start.");
+            return HostStartResult.Failure(StartTexts.HostNotStarted);
         }
 
         var runtimeHost = new NativeRuntimeHost(host, version, dispatcher, log, logCaptured);
@@ -80,7 +79,7 @@ public static class HostStartup
         catch (Exception exception)
         {
             log.Write(LogLevel.Error, LogSource, $"Setting the host's handlers failed with {exception.GetType().Name}.");
-            return HostStartResult.Failure("Paneport cannot start: the native host did not accept its handlers.");
+            return HostStartResult.Failure(StartTexts.HostRefusedHandlers);
         }
 
         log.Write(LogLevel.Information, LogSource, $"The host started: interface version {version}, import {host.ImportName}.");

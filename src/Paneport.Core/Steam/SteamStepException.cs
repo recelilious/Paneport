@@ -9,6 +9,21 @@ namespace Paneport.Core.Steam;
 /// </summary>
 public sealed class SteamStepException : Exception
 {
+    private readonly string? _english;
+
+    /// <summary>Gets the message in English, for a log line, which stays English.</summary>
+    public string EnglishMessage => _english ?? Message;
+
+    /// <summary>Creates the exception with a message from the table of texts, which it keeps in English too.</summary>
+    /// <param name="message">Makes what went wrong, naming no secret.</param>
+    /// <param name="innerException">The failure, whose message is never shown, or null.</param>
+    /// <returns>The exception.</returns>
+    public static SteamStepException Of(Func<string> message, Exception? innerException = null)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        return new SteamStepException(message(), UiLanguage.InEnglish(message), innerException);
+    }
+
     /// <summary>Creates the exception with a generic message.</summary>
     public SteamStepException()
         : base("The Steam step could not run.")
@@ -21,6 +36,9 @@ public sealed class SteamStepException : Exception
         : base(message)
     {
     }
+
+    private SteamStepException(string message, string english, Exception? innerException)
+        : base(message, innerException) => _english = english;
 
     /// <summary>Creates the exception with the failure that caused it.</summary>
     /// <param name="message">What went wrong, naming no secret.</param>

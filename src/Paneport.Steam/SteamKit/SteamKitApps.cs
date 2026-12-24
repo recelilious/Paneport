@@ -43,7 +43,7 @@ internal sealed class SteamKitApps(SteamClient client, AppInfoDownload download)
         var batch = await GetAppInfosAsync([new ProductRequest(appId, accessToken)], cancellationToken).ConfigureAwait(false);
         if (batch.NotFetched.Contains(appId))
         {
-            throw new SteamStepException(AppInfoBatch.NotFetchedMessage);
+            throw SteamStepException.Of(() => AppInfoBatch.NotFetchedMessage);
         }
 
         return batch.Infos.TryGetValue(appId, out var info) ? info : null;
@@ -142,7 +142,7 @@ internal sealed class SteamKitApps(SteamClient client, AppInfoDownload download)
             cancellationToken).ConfigureAwait(false);
         if (!set.Complete)
         {
-            throw new SteamStepException(Connected() ? SteamKitJobs.NoAnswer : SteamKitJobs.ConnectionEnded);
+            throw SteamStepException.Of(() => Connected() ? SteamKitJobs.NoAnswer : SteamKitJobs.ConnectionEnded);
         }
 
         return set.Results ?? [];

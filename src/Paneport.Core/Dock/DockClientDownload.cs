@@ -60,6 +60,9 @@ public sealed class DockClientDownload
     /// <summary>Gets why the last download ended without the packages, or an empty text.</summary>
     public string Note { get; private set; } = string.Empty;
 
+    // Note in English, for the record of a try on the developer's page.
+    internal string EnglishNote { get; private set; } = string.Empty;
+
     /// <summary>
     /// Gets what the last download found for each package, in the build's order, up to the first that was
     /// refused; none when it did not get that far.
@@ -78,10 +81,12 @@ public sealed class DockClientDownload
         using var stop = new CancellationTokenSource();
         _stop = stop;
         Note = string.Empty;
+        EnglishNote = string.Empty;
         ReceivedBytes = 0;
         TotalBytes = 0;
         Results = [];
-        var note = string.Empty;
+        Func<string> note = () => string.Empty;
+        var cancelled = false;
         try
         {
             TotalBytes = _packages.FindMissing(build.Id).Sum(package => package.Size);
@@ -91,24 +96,33 @@ public sealed class DockClientDownload
             progress.Throttle = throttle;
             var token = stop.Token;
             Results = await Task.Run(() => _packages.DownloadBuildAsync(build.Id, progress, token), CancellationToken.None);
-            note = Results is [.., { Refusal: { } refusal }] ? DockTexts.Describe(refusal) : string.Empty;
+            if (Results is [.., { Refusal: { } refusal }])
+            {
+                note = () => DockTexts.Describe(refusal);
+            }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             // Whoever cancelled it said why, or nothing.
-            note = Note;
+            cancelled = true;
         }
         catch (Exception exception)
         {
             _log.Write(LogLevel.Error, nameof(DockClientDownload), $"Downloading the client packages failed with {exception.GetType().Name}.");
-            note = DockTexts.DownloadFailed;
+            note = () => DockTexts.DownloadFailed;
         }
         finally
         {
             _stop = null;
         }
 
-        Note = note;
+        // A cancel has set both already.
+        if (!cancelled)
+        {
+            EnglishNote = UiLanguage.InEnglish(note);
+            Note = note();
+        }
+
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -119,6 +133,9 @@ public sealed class DockClientDownload
         if (_stop is { } stop)
         {
             Note = note;
+            EnglishNote = note == DockTexts.DownloadStoppedForGame
+                ? UiLanguage.InEnglish(() => DockTexts.DownloadStoppedForGame)
+                : note;
             stop.Cancel();
         }
     }

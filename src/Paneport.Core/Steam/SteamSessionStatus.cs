@@ -18,6 +18,18 @@ public sealed record SteamSessionStatus(
     SteamTransport Transport,
     string? Problem)
 {
+    private readonly string? _englishProblem;
+
+    /// <summary>
+    /// Gets <see cref="Problem"/> in English, for the developer pages and the log, which stay English. It is
+    /// <see cref="Problem"/> itself when no English form was given.
+    /// </summary>
+    public string? EnglishProblem
+    {
+        get => _englishProblem ?? Problem;
+        init => _englishProblem = value == Problem ? null : value;
+    }
+
     /// <summary>Gets the status of a session that has not started.</summary>
     public static SteamSessionStatus Initial { get; } =
         new(SteamSessionState.SignedOut, SignInSaved: null, SteamTransport.None, Problem: null);

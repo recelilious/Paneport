@@ -5,18 +5,25 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Paneport.Core.About;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
+using Paneport.Core.Display;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
+using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
+using Paneport.Core.Settings;
 using Paneport.Core.Steam;
+using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
 using Paneport.UI.Views;
@@ -36,13 +43,22 @@ public sealed class PageRenders
     private const uint Id = SteamSamples.FirstId;
     private const double Scale = 2;
 
+    // What looks at each page and state in place of saving pictures of it, or null (ChinesePagesTests).
+    private readonly Action<string, Visual>? _inspect;
+
+    public PageRenders()
+    {
+    }
+
+    internal PageRenders(Action<string, Visual> inspect) => _inspect = inspect;
+
     // The safe areas of an iPhone held upright and on its side.
     private static readonly Thickness s_portraitSafeArea = new(0, 59, 0, 34);
     private static readonly Thickness s_landscapeSafeArea = new(59, 0, 59, 21);
 
-    public static bool IsEnabled => Folder is not null;
+    public static bool IsEnabled => NamedFolder is not null;
 
-    private static string? Folder
+    private static string? NamedFolder
     {
         get
         {
@@ -50,6 +66,9 @@ public sealed class PageRenders
             return string.IsNullOrWhiteSpace(folder) ? null : folder;
         }
     }
+
+    // A run that only looks at the pages needs no folder.
+    private string? Folder => _inspect is null ? NamedFolder : string.Empty;
 
     [AvaloniaFact]
     public async Task RendersThePagesToPngFilesWhenAFolderIsNamed()
@@ -59,7 +78,7 @@ public sealed class PageRenders
             return;
         }
 
-        Directory.CreateDirectory(folder);
+        CreateFolder(folder);
 
         var lantern = SteamSamples.Owned(Id, "Lantern Test App", size: 8_100_000_000);
         var harbor = SteamSamples.Installed(Id + 1, "Harbor Test App", 5_300_000_000);
@@ -104,7 +123,7 @@ public sealed class PageRenders
         await Render(folder, "05-library-sync-failed", landscape: false, (fakes, _) =>
         {
             SteamPageKit.SignIn(fakes);
-            fakes.SteamLibrary.Publish(SteamSamples.State(mixed) with { SyncProblem = "Steam did not answer." });
+            fakes.SteamLibrary.Publish(SteamSamples.State(mixed) with { SyncProblem = LibraryTexts.NotListed });
         });
         await Render(folder, "05a-library-offline", landscape: false, (fakes, _) =>
         {
@@ -141,11 +160,11 @@ public sealed class PageRenders
         await Render(folder, "10-title-not-installed", landscape: false, (fakes, harness) => Title(fakes, harness, lantern));
         await Render(folder, "11-title-no-space", landscape: false, async (fakes, harness) =>
         {
-            fakes.SteamLibrary.InstallAnswer = InstallAnswer.Refused("There is not enough space.") with { SpaceNeeded = 10_247_483_648, SpaceFree = 9_100_000_000 };
+            fakes.SteamLibrary.InstallAnswer = InstallAnswer.Refused(DownloadTexts.NoSpace) with { SpaceNeeded = 10_247_483_648, SpaceFree = 9_100_000_000 };
             await Title(fakes, harness, lantern);
             harness.Click(SteamPageKit.Button(harness.Page<SteamTitleDetailsPage>(), "Install"));
         });
-        await Render(folder, "12-title-cannot-install", landscape: false, (fakes, harness) => Title(fakes, harness, lantern with { InstallProblem = "This game has no files for Windows that Paneport can install." }));
+        await Render(folder, "12-title-cannot-install", landscape: false, (fakes, harness) => Title(fakes, harness, lantern with { InstallProblem = LibraryTexts.NoDepot }));
         await Render(folder, "13-title-downloading", landscape: false, (fakes, harness) => Title(fakes, harness, mixed[0], downloading));
         await Render(folder, "14-title-paused", landscape: false, (fakes, harness) => Title(fakes, harness, orchard, Dl(orchard, InstallStatus.Paused, 0.4)));
         await Render(folder, "15-title-cancel-question", landscape: false, async (fakes, harness) =>
@@ -153,7 +172,7 @@ public sealed class PageRenders
             await Title(fakes, harness, orchard, Dl(orchard, InstallStatus.Paused, 0.4));
             harness.Click(SteamPageKit.Button(harness.Page<SteamTitleDetailsPage>(), "CancelDownload"));
         });
-        await Render(folder, "16-title-failed", landscape: false, (fakes, harness) => Title(fakes, harness, beacon, Dl(beacon, InstallStatus.Failed, 0.1) with { Note = "Steam's servers sent damaged data." }));
+        await Render(folder, "16-title-failed", landscape: false, (fakes, harness) => Title(fakes, harness, beacon, Dl(beacon, InstallStatus.Failed, 0.1) with { Note = DownloadTexts.DamagedData }));
         await Render(folder, "17-title-installed", landscape: false, (fakes, harness) => Title(fakes, harness, harbor));
         await Render(folder, "18-title-update-pending", landscape: false, (fakes, harness) => Title(fakes, harness, mango));
         await Render(folder, "19-title-removal-question", landscape: false, async (fakes, harness) =>
@@ -252,18 +271,18 @@ public sealed class PageRenders
             Dl(compass, InstallStatus.Queued, 0) with { IsUpdate = true },
             Dl(meadow, InstallStatus.Queued, 0),
             Dl(orchard, InstallStatus.Paused, 0.4),
-            Dl(beacon, InstallStatus.Failed, 0.1) with { Note = "Steam's servers sent damaged data." },
+            Dl(beacon, InstallStatus.Failed, 0.1) with { Note = DownloadTexts.DamagedData },
         };
         await Render(folder, "20-downloads", landscape: false, (fakes, harness) => Downloads(fakes, harness, SteamSamples.State([], queue)));
         await Render(folder, "21-downloads-finishing", landscape: false, (fakes, harness) =>
             Downloads(fakes, harness, SteamSamples.State([], Dl(lantern, InstallStatus.Downloading, 1) with { IsFinishing = true })));
         await Render(folder, "22-downloads-held-by-a-game", landscape: false, (fakes, harness) =>
-            Downloads(fakes, harness, SteamSamples.State([], queue[3], queue[1]) with { HoldReason = "Downloads wait while a game is running.", RunsInBackground = false }));
+            Downloads(fakes, harness, SteamSamples.State([], queue[3], queue[1]) with { HoldReason = DownloadTexts.WaitingForGame, RunsInBackground = false }));
         await Render(folder, "23-downloads-empty", landscape: false, (fakes, harness) => Downloads(fakes, harness, SteamSamples.State([])));
         await Render(folder, "24-downloads-cancel-question", landscape: false, async (fakes, harness) =>
         {
             await Downloads(fakes, harness, SteamSamples.State([], queue[3]));
-            harness.Click(harness.Page<DownloadsPage>().GetVisualDescendantsOf<Button>().First(button => Equals(button.Content, "Cancel") && button.IsEffectivelyVisible));
+            harness.Click(harness.Page<DownloadsPage>().GetVisualDescendantsOf<Button>().First(button => Equals(button.Content, CommonTexts.Cancel) && button.IsEffectivelyVisible));
         });
         await Render(folder, "25-downloads", landscape: true, (fakes, harness) => Downloads(fakes, harness, SteamSamples.State([], queue)));
 
@@ -293,7 +312,7 @@ public sealed class PageRenders
         await Render(folder, "31-sign-in-error", landscape: false, async (fakes, harness) =>
         {
             await SignIn(fakes, harness, signingIn: true);
-            fakes.Steam.LastAttempt!.End(new SignInResult(SignInOutcome.Failed, TimeSpan.FromSeconds(2), TimeSpan.Zero, "The password was not accepted"));
+            fakes.Steam.LastAttempt!.End(new SignInResult(SignInOutcome.Failed, TimeSpan.FromSeconds(2), TimeSpan.Zero, SignInTexts.WrongPassword));
             SpinWait.SpinUntil(() => { harness.Flush(); return SteamPageKit.IsShown(harness.Page<SignInPage>(), "Form"); }, TimeSpan.FromSeconds(10));
         });
 
@@ -316,7 +335,7 @@ public sealed class PageRenders
             return Task.CompletedTask;
         });
 
-        Assert.NotEmpty(Directory.EnumerateFiles(folder, "*.png"));
+        AssertSaved(folder, "*.png");
     }
 
     // The About section and the open-source licenses screen of S9.0.1 and S9.0.2, over the sample
@@ -329,7 +348,7 @@ public sealed class PageRenders
             return;
         }
 
-        Directory.CreateDirectory(folder);
+        CreateFolder(folder);
         await Render(folder, "40-settings-about", landscape: false, static (fakes, harness) =>
         {
             harness.OpenSection(ShellSection.Settings);
@@ -371,7 +390,7 @@ public sealed class PageRenders
         await Render(folder, "44-licenses-placeholder", landscape: false, static (fakes, harness) =>
             FromSettings(harness, new LicensesViewModel(null, harness.Shell, fakes.Log)));
 
-        Assert.NotEmpty(Directory.EnumerateFiles(folder, "4*.png"));
+        AssertSaved(folder, "4*.png");
     }
 
     // The Input check page (input.md section 11): its row in Settings, no controller, and two of them
@@ -384,7 +403,7 @@ public sealed class PageRenders
             return;
         }
 
-        Directory.CreateDirectory(folder);
+        CreateFolder(folder);
         await Render(folder, "50-settings-input-check", landscape: false, static (fakes, harness) =>
         {
             harness.OpenSection(ShellSection.Settings);
@@ -395,7 +414,262 @@ public sealed class PageRenders
         await Render(folder, "52-input-check", landscape: false, static (fakes, harness) => InputCheck(fakes, harness, connected: true));
         await Render(folder, "52-input-check", landscape: true, static (fakes, harness) => InputCheck(fakes, harness, connected: true));
 
-        Assert.NotEmpty(Directory.EnumerateFiles(folder, "5*.png"));
+        AssertSaved(folder, "5*.png");
+    }
+
+    // The Settings page further down, the graphics page of a game and the overlay over a running one
+    // (S8.5.1). It has a run of its own, as the pages above have.
+    [AvaloniaFact]
+    public async Task RendersTheSettingsGraphicsAndOverlayToPngFilesWhenAFolderIsNamed()
+    {
+        if (Folder is not { } folder)
+        {
+            return;
+        }
+
+        CreateFolder(folder);
+        await Render(folder, "32a-settings-custom-heat", landscape: false, static (fakes, harness) =>
+        {
+            harness.OpenSection(ShellSection.Settings);
+            harness.Page<SettingsPage>().FindControl<ListBox>("HeatPresetChoice")!.SelectedItem = HeatPresetOption.Find(HeatPreset.Custom);
+            harness.Settle();
+            SteamPageKit.Named<StackPanel>(harness.Page<SettingsPage>(), "CustomHeat").BringIntoView();
+            harness.Settle();
+        });
+        await Render(folder, "32b-settings-saves", landscape: false, static (fakes, harness) =>
+        {
+            fakes.SaveExporter = new FakeSaveExporter();
+            harness.OpenSection(ShellSection.Settings);
+            SteamPageKit.Named<StackPanel>(harness.Page<SettingsPage>(), "Saves").BringIntoView();
+            harness.Settle();
+        });
+
+        using var compat = new SteamCompatFiles();
+        foreach (var (name, end) in new[] { ("60-graphics", false), ("61-graphics-end", true) })
+        {
+            await Render(folder, name, landscape: false, async (fakes, harness) =>
+            {
+                await SteamPageKit.PushAsync(
+                    harness, new GameGraphicsViewModel(TitleId.Steam(Id), "Lantern Test App", compat.Database, 120, fakes.Log));
+                if (end)
+                {
+                    harness.Page<GameGraphicsPage>().GetVisualDescendantsOf<ScrollViewer>().First().ScrollToEnd();
+                    harness.Settle();
+                }
+            });
+        }
+
+        await RenderOverlay(folder, "70-overlay-menu", static (game, overlay, keyboard) => overlay.OpenMenuCommand.Execute(null));
+        await RenderOverlay(folder, "71-overlay-hud-limit-by-heat", static (game, overlay, keyboard) =>
+        {
+            Heat(game, ThermalState.Serious);
+            game.Frames.Limit = new FrameLimit(30, 30);
+            overlay.ToggleMeasurementCommand.Execute(null);
+            overlay.ToggleHudCommand.Execute(null);
+            Play(game);
+        });
+        await RenderOverlay(folder, "72-overlay-menu-while-measuring", static (game, overlay, keyboard) =>
+        {
+            overlay.ToggleMeasurementCommand.Execute(null);
+            overlay.ToggleHudCommand.Execute(null);
+            overlay.ToggleGamepadCommand.Execute(null);
+            keyboard.Open();
+            Play(game);
+            overlay.OpenMenuCommand.Execute(null);
+        });
+        await RenderOverlay(folder, "73-overlay-hud-measured", static (game, overlay, keyboard) =>
+        {
+            game.Frames.Limit = new FrameLimit(60, 0);
+            overlay.ToggleMeasurementCommand.Execute(null);
+            Play(game);
+            overlay.ToggleMeasurementCommand.Execute(null);
+            overlay.ToggleHudCommand.Execute(null);
+        });
+        await RenderOverlay(folder, "74-overlay-very-hot", static (game, overlay, keyboard) =>
+        {
+            Heat(game, ThermalState.Critical);
+            Play(game);
+        });
+        await RenderOverlay(folder, "75-overlay-memory-nearly-full", static (game, overlay, keyboard) =>
+        {
+            game.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.PressureChanged, (long)MemoryPressure.Critical, 0, 0));
+            Play(game);
+        });
+        await RenderOverlay(folder, "76-overlay-no-picture-yet", static (game, overlay, keyboard) =>
+        {
+            game.Fakes.Time.Advance(SessionMonitor.PictureWait);
+            game.Monitor.Tick();
+            game.Monitor.Tick();
+        });
+        await RenderOverlay(folder, "77-overlay-keyboard-refused", static (game, overlay, keyboard) =>
+        {
+            keyboard.Open();
+            keyboard.Insert("中");
+        });
+
+        await RenderOverlay(folder, "78-overlay-hud-interrupted-without-frames", static (game, overlay, keyboard) =>
+        {
+            overlay.ToggleMeasurementCommand.Execute(null);
+            game.Monitor.NotePresence(AppPresence.Inactive);
+            game.Monitor.NotePresence(AppPresence.Active);
+            overlay.ToggleHudCommand.Execute(null);
+        });
+        await RenderOverlay(
+            folder,
+            "79-overlay-hud-own-rate",
+            static (game, overlay, keyboard) =>
+            {
+                overlay.ToggleHudCommand.Execute(null);
+
+                // The game presents at 60 for 62 s: the trial finds it, and the cap of 40 is raised to 60.
+                for (var tick = 0; tick < 124; tick++)
+                {
+                    game.Frames.PresentMany(30, 1000.0 / 60);
+                    game.Monitor.Tick();
+                }
+
+                game.Frames.Limit = new FrameLimit(60, 60);
+                game.Monitor.Tick();
+                game.Monitor.Tick();
+            },
+            static game =>
+            {
+                game.Session.RefreshRate = 120;
+                Heat(game, ThermalState.Serious);
+            });
+        await RenderOverlay(
+            folder,
+            "7a-overlay-hud-preset-limit",
+            static (game, overlay, keyboard) =>
+            {
+                overlay.ToggleHudCommand.Execute(null);
+                Heat(game, ThermalState.Fair);
+                game.Frames.Limit = new FrameLimit(60, 60);
+                game.Monitor.Tick();
+                game.Monitor.Tick();
+            },
+            static game => game.Session.RefreshRate = 120);
+        await RenderOverlay(
+            folder,
+            "7b-overlay-hud-memory-not-read",
+            static (game, overlay, keyboard) => overlay.ToggleHudCommand.Execute(null),
+            static game => game.Fakes.Host.FailReads = true);
+
+        // The messages of the Settings page and of the graphics page.
+        await Render(folder, "32c-settings-not-saved", landscape: false, static (fakes, harness) =>
+        {
+            fakes.Settings.SaveFailure = new IOException("A full disk.");
+            harness.OpenSection(ShellSection.Settings);
+            harness.Page<SettingsPage>().FindControl<ListBox>("TouchModeChoice")!.SelectedItem = TouchModeOption.Find(TouchMouseMode.Off);
+            harness.Settle();
+        });
+        await Render(folder, "33a-settings-sign-out-failed", landscape: false, static (fakes, harness) =>
+        {
+            fakes.SteamLibrary.Failure = new InvalidOperationException("A keychain that refuses.");
+            harness.OpenSection(ShellSection.Settings);
+            harness.Click(SteamPageKit.Button(harness.Page<SettingsPage>(), "SignOutOfSteam"));
+            harness.Click(SteamPageKit.Button(harness.Page<SettingsPage>(), "ConfirmSignOut"));
+        }, signedIn: true);
+        await RenderGames(folder, "62-graphics-not-saved", landscape: false, static async (games, fakes, harness) =>
+        {
+            var (id, record) = await ImportedAsync(games);
+
+            // A limit that the screen's rate cannot be divided by, and a folder where the store writes its
+            // temporary file, so that the next save fails.
+            await games.Workspace.Compat.Device.UpdateAsync(
+                id, entry => entry! with { Graphics = new GraphicsSettings { FrameRateCap = 50 } }, CancellationToken.None);
+            var page = new GameGraphicsViewModel(id, "Orchard Test App", games.Workspace.Compat, 120, fakes.Log);
+            await SteamPageKit.PushAsync(harness, page);
+            Directory.CreateDirectory(record + ".tmp");
+            page.Upscales = !page.Upscales;
+            await page.Saved;
+            harness.Settle();
+        });
+        await RenderGames(folder, "63-graphics-record-unreadable", landscape: false, static async (games, fakes, harness) =>
+        {
+            var (id, record) = await ImportedAsync(games);
+            await File.WriteAllTextAsync(record, "not a record");
+            await SteamPageKit.PushAsync(harness, new GameGraphicsViewModel(id, "Orchard Test App", games.Workspace.Compat, 120, fakes.Log));
+        });
+
+        AssertSaved(folder, "7*.png");
+    }
+
+    // An imported program, and the file that keeps its record on the device.
+    private static async Task<(TitleId Id, string Record)> ImportedAsync(GameFixture games)
+    {
+        var id = await games.PlayableAsync();
+        var folder = games.Workspace.Storage.PathOf(StorageLayout.Compat);
+        return (id, Directory.GetFiles(folder, "local-*.json", SearchOption.AllDirectories).Single());
+    }
+
+    private static void Heat(GameFixture game, ThermalState state)
+    {
+        game.Fakes.Host.Thermal = state;
+        game.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.ThermalStateChanged, (long)state, 0, 0));
+    }
+
+    // Some seconds of a game that draws a frame every 33 ms.
+    private static void Play(GameFixture game)
+    {
+        for (var tick = 0; tick < 8; tick++)
+        {
+            for (var frame = 0; frame < 15; frame++)
+            {
+                game.Frames.Present(33);
+            }
+
+            game.Fakes.Time.Advance(TimeSpan.FromMilliseconds(500));
+            game.Monitor.Tick();
+        }
+    }
+
+    // The overlay over a running game, held sideways, on a plain background in the game's place.
+    private async Task RenderOverlay(string folder, string name, Action<GameFixture, GameOverlayViewModel, GameKeyboard> arrange, Action<GameFixture>? before = null)
+    {
+        using var game = new GameFixture();
+        before?.Invoke(game);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        var router = new GameInputRouter(new GameOverlayKeyboardTests.NoSink(), game.Fakes.Time, static (_, _) => new GameOverlayKeyboardTests.NoTimer())
+        {
+            IsActive = true,
+        };
+        var keyboard = new GameKeyboard(router, new FakeKeyboardPanel(), static (_, _) => new GameOverlayKeyboardTests.NoTimer());
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, router, keyboard);
+        var view = new GameOverlayView { DataContext = overlay };
+        var window = new Window
+        {
+            Width = SteamPageKit.PhoneHeight,
+            Height = SteamPageKit.PhoneWidth,
+            Content = new Panel { Children = { new Border { Background = Brushes.DarkSlateGray }, view } },
+        };
+        window.Show();
+        arrange(game, overlay, keyboard);
+        settle();
+
+        if (_inspect is not null)
+        {
+            _inspect(name, window);
+        }
+        else
+        {
+            foreach (var (theme, label) in new[] { (ThemeVariant.Light, "light"), (ThemeVariant.Dark, "dark") })
+            {
+                window.RequestedThemeVariant = theme;
+                settle();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Save(window, window.Width, window.Height, Path.Combine(folder, $"{name}-{label}.png"));
+            }
+        }
+
+        window.Close();
+
+        void settle()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+        }
     }
 
     private static async Task InputCheck(FakeServices fakes, ShellHarness harness, bool connected)
@@ -494,7 +768,7 @@ public sealed class PageRenders
         }
     }
 
-    private static Task Render(string folder, string name, bool landscape, Action<FakeServices, ShellHarness> arrange, bool signedIn = false) =>
+    private Task Render(string folder, string name, bool landscape, Action<FakeServices, ShellHarness> arrange, bool signedIn = false) =>
         Render(
             folder,
             name,
@@ -507,11 +781,11 @@ public sealed class PageRenders
             signedIn);
 
     // Shows the shell with a state that the arrangement makes, and saves it in both themes.
-    private static Task Render(string folder, string name, bool landscape, Func<FakeServices, ShellHarness, Task> arrange, bool signedIn = false, AppVersion? version = null) =>
+    private Task Render(string folder, string name, bool landscape, Func<FakeServices, ShellHarness, Task> arrange, bool signedIn = false, AppVersion? version = null) =>
         RenderGames(folder, name, landscape, (_, fakes, harness) => arrange(fakes, harness), signedIn, version);
 
     // The same with the game services at hand, whose launch flow has a Steam side.
-    private static async Task RenderGames(string folder, string name, bool landscape, Func<GameFixture, FakeServices, ShellHarness, Task> arrange, bool signedIn = false, AppVersion? version = null)
+    private async Task RenderGames(string folder, string name, bool landscape, Func<GameFixture, FakeServices, ShellHarness, Task> arrange, bool signedIn = false, AppVersion? version = null)
     {
         // The game services of a head, so that the Library offers "Add a game".
         using var games = new GameFixture(steamSource: true);
@@ -538,6 +812,12 @@ public sealed class PageRenders
         await arrange(games, fakes, harness);
         harness.Flush();
 
+        if (_inspect is not null)
+        {
+            _inspect(name, harness.Window);
+            return;
+        }
+
         foreach (var (theme, label) in new[] { (ThemeVariant.Light, "light"), (ThemeVariant.Dark, "dark") })
         {
             harness.Window.RequestedThemeVariant = theme;
@@ -545,6 +825,22 @@ public sealed class PageRenders
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             var suffix = landscape ? "-landscape" : string.Empty;
             Save(harness.Window, width, height, Path.Combine(folder, $"{name}{suffix}-{label}.png"));
+        }
+    }
+
+    private void CreateFolder(string folder)
+    {
+        if (_inspect is null)
+        {
+            Directory.CreateDirectory(folder);
+        }
+    }
+
+    private void AssertSaved(string folder, string pattern)
+    {
+        if (_inspect is null)
+        {
+            Assert.NotEmpty(Directory.EnumerateFiles(folder, pattern));
         }
     }
 

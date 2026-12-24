@@ -267,6 +267,8 @@ for page in scrolled covers empty search nothing-found; do
     picture "$page" light zh
     picture "$page" dark en
 done
+# The walk works the pages as a player would. Its picture is the shelf to which it comes back.
+picture walk light zh
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
 picture shelf light zh -large-text
 

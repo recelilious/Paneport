@@ -1,0 +1,306 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Foundation;
+using Paneport.Core.Library;
+using Paneport.Core.Settings;
+using Paneport.Core.ViewModels.Shelf;
+using Paneport.IOS.Pages;
+using UIKit;
+
+namespace Paneport.DeviceTest.NativePages;
+
+// Works the native pages as a player and the Steam library would, over invented titles, and ends at the first
+// thing that the screen shows otherwise than the view models say (docs/design/native-pages.md section 8). A list
+// whose rows and changes do not match ends the app, because UIKit raises an exception for that.
+internal sealed class NativePageWalk(FrameViewModel frame, FrameController controller, SampleSteamLibrary steam)
+{
+    private const int Smallest = 44;
+
+    public async Task RunAsync()
+    {
+        await UntilAsync(ShelfDiffers, "The shelf");
+        await OpenATitleAsync();
+        await OpenTheDownloadsAsync();
+        await ChangeTheViewAsync();
+        await ChangeTheLibraryAsync();
+        await RefuseAsync(frame.Shelf.DismissRefusalCommand.Execute, "The alert over the shelf");
+        await SearchAsync();
+        await LeaveAndReturnAsync();
+    }
+
+    private async Task OpenATitleAsync()
+    {
+        TapRow(0, 0);
+        await UntilAsync(() => PagesDiffer(2), "The title's page");
+        Navigation().PopViewController(true);
+        await UntilAsync(() => PagesDiffer(1) ?? ShelfDiffers(), "The shelf after the way back");
+    }
+
+    // The percentage of a download leads to the downloads, where the strip does not show.
+    private async Task OpenTheDownloadsAsync()
+    {
+        TapButton(ShelfAction.ShowDownload);
+        await UntilAsync(() => TabDiffers(FrameTabKind.Downloads, strip: false), "The downloads");
+        TapTab(FrameTabKind.Library);
+        await UntilAsync(
+            () => TabDiffers(FrameTabKind.Library, strip: true) ?? ShelfDiffers(), "The shelf after the downloads");
+    }
+
+    private async Task ChangeTheViewAsync()
+    {
+        frame.Shelf.Menu[0][(int)ShelfView.Covers].Command.Execute(null);
+        await UntilAsync(ShelfDiffers, "The covers");
+        ScrollTo(frame.Shelf.Groups.Count - 1, 0);
+        frame.Shelf.Menu[0][(int)ShelfView.List].Command.Execute(null);
+        await UntilAsync(ShelfDiffers, "The list after the covers");
+    }
+
+    // A download runs and ends, titles come and go, and a whole group goes and comes back.
+    private async Task ChangeTheLibraryAsync()
+    {
+        var start = steam.State;
+        var (running, waiting) = (start.Downloads[0], start.Downloads.Skip(1).ToList());
+        for (var percent = 63; percent < 100; percent++)
+        {
+            var written = running.TotalBytes!.Value * percent / 100;
+            steam.Publish(start with { Downloads = [running with { WrittenBytes = written }, .. waiting] });
+        }
+
+        await UntilAsync(ShelfDiffers, "The shelf after the progress");
+        steam.Publish(WithoutTheRunningDownload(start));
+        await UntilAsync(ShelfDiffers, "The shelf after a download");
+        steam.Publish(start with
+        {
+            Titles = [.. start.Titles.Where(title => title.IsInstalled)],
+            Downloads = [],
+            SyncGap = "Made up.",
+        });
+        await UntilAsync(() => GroupsDiffer(1) ?? ShelfDiffers(), "The shelf without a group");
+        steam.Publish(start);
+        await UntilAsync(() => GroupsDiffer(2) ?? ShelfDiffers(), "The shelf with both groups");
+    }
+
+    private async Task SearchAsync()
+    {
+        TapTab(FrameTabKind.Search);
+        await UntilAsync(
+            () => TabDiffers(FrameTabKind.Search, strip: false) ?? ResultsDiffer(any: true), "The search");
+        var search = Page()!.NavigationItem.SearchController!;
+        search.Active = true;
+        Type(search.SearchBar, SampleTitles.FoundText);
+        await UntilAsync(() => ResultsDiffer(any: true), "The search's results");
+        search.SearchBar.SelectedScopeButtonIndex = (int)ShelfScope.NotDownloaded;
+        search.SearchBar.Delegate!.SelectedScopeButtonIndexChanged(search.SearchBar, (int)ShelfScope.NotDownloaded);
+        await UntilAsync(() => ResultsDiffer(any: true), "The results of a scope");
+        await RefuseAsync(frame.Search.DismissRefusalCommand.Execute, "The alert over the search");
+
+        // A result opens while the field is in use, and is still there on the way back.
+        TapRow(0, 0);
+        await UntilAsync(() => PagesDiffer(2), "The page of a result");
+        Navigation().PopViewController(true);
+        await UntilAsync(() => PagesDiffer(1) ?? ResultsDiffer(any: true), "The results after the way back");
+        Type(search.SearchBar, SampleTitles.MissingText);
+        await UntilAsync(() => ResultsDiffer(any: false), "The search without a result");
+        search.Active = false;
+        search.SearchBar.Delegate!.CancelButtonClicked(search.SearchBar);
+        await UntilAsync(
+            () => frame.Search.Text.Length > 0 ? "the text is left over" : ResultsDiffer(any: true),
+            "The search after Cancel");
+        frame.Search.Scope = ShelfScope.All;
+        TapTab(FrameTabKind.Library);
+        await UntilAsync(
+            () => TabDiffers(FrameTabKind.Library, strip: true) ?? ShelfDiffers(), "The shelf after the search");
+    }
+
+    // The alert shows, and shows again after the player closed it.
+    private async Task RefuseAsync(Action<object?> dismiss, string what)
+    {
+        steam.Answer = InstallAnswer.Refused("Made up.");
+        for (var time = 0; time < 2; time++)
+        {
+            TapButton(ShelfAction.Download);
+            await UntilAsync(
+                () => Presenting.Topmost(controller) is UIAlertController ? null : "no alert shows", what);
+            await Presenting.Topmost(controller).DismissViewControllerAsync(true);
+            dismiss(null);
+        }
+
+        steam.Answer = InstallAnswer.Accepted;
+    }
+
+    // Something else fills the screen, as a game does, and the library goes on meanwhile.
+    private async Task LeaveAndReturnAsync()
+    {
+        var start = steam.State;
+        using var other = new UIViewController { ModalPresentationStyle = UIModalPresentationStyle.FullScreen };
+        await controller.PresentViewControllerAsync(other, true);
+        steam.Publish(WithoutTheRunningDownload(start));
+        await Task.Delay(200);
+        await controller.DismissViewControllerAsync(true);
+        await UntilAsync(ShelfDiffers, "The shelf after the return");
+        steam.Publish(start);
+        await UntilAsync(ShelfDiffers, "The shelf at the end");
+    }
+
+    private static SteamLibraryState WithoutTheRunningDownload(SteamLibraryState state)
+    {
+        var done = state.Downloads[0].AppId;
+        return state with
+        {
+            Titles =
+            [
+                .. state.Titles.Skip(1).Select(title => title.AppId != done
+                    ? title
+                    : title with { Install = InstallState.Installed, IsInstalled = true }),
+            ],
+            Downloads = [.. state.Downloads.Skip(1)],
+        };
+    }
+
+    private void TapRow(int group, int row)
+    {
+        var list = ScrollTo(group, row);
+        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(row, group));
+    }
+
+    // The first button of a kind, which is brought onto the screen first.
+    private void TapButton(ShelfAction action)
+    {
+        var groups = frame.SelectedTab == FrameTabKind.Search ? Results() : frame.Shelf.Groups;
+        var (group, row) = groups
+            .SelectMany((group, index) => group.Rows.Select((row, place) => (Group: index, Place: place, row.Action)))
+            .Where(found => found.Action == action)
+            .Select(found => (found.Group, found.Place))
+            .First();
+        var cell = ScrollTo(group, row).CellForItem(NSIndexPath.FromRowSection(row, group))
+            ?? throw new InvalidOperationException($"The row with {action} has no cell.");
+        var button = ButtonIn(cell) ?? throw new InvalidOperationException($"The row with {action} has no button.");
+        button.SendActionForControlEvents(UIControlEvent.TouchUpInside);
+    }
+
+    // As a tap does it: UIKit selects the tab, and then says so.
+    private void TapTab(FrameTabKind kind)
+    {
+        var previous = controller.SelectedTab;
+        var tab = controller.Tabs[(int)kind];
+        controller.SelectedTab = tab;
+        controller.Delegate!.DidSelectTab(controller, tab, previous);
+    }
+
+    private static void Type(UISearchBar bar, string text)
+    {
+        bar.Text = text;
+        bar.Delegate!.TextChanged(bar, text);
+    }
+
+    private ShelfList ScrollTo(int group, int row)
+    {
+        var list = List();
+        list.ScrollToItem(
+            NSIndexPath.FromRowSection(row, group), UICollectionViewScrollPosition.CenteredVertically, false);
+        list.LayoutIfNeeded();
+        return list;
+    }
+
+    private UINavigationController Navigation() =>
+        controller.SelectedTab?.ViewController as UINavigationController
+        ?? throw new InvalidOperationException("The tab has no pages.");
+
+    // The page on the screen, or null while it comes.
+    private UIViewController? Page() =>
+        Navigation().TopViewController is { } page && page.ViewIfLoaded?.Window is not null ? page : null;
+
+    private ShelfList List() =>
+        NativePageShow.ListIn(Page()?.View ?? throw new InvalidOperationException("No page shows."))
+        ?? throw new InvalidOperationException("The page has no list.");
+
+    private IReadOnlyList<ShelfGroup> Results() =>
+        frame.Search.Results.Count > 0 ? [new ShelfGroup(string.Empty, frame.Search.Results)] : [];
+
+    private string? TabDiffers(FrameTabKind kind, bool strip) =>
+        frame.SelectedTab != kind ? $"the frame is at {frame.SelectedTab}"
+        : !controller.Tabs[(int)kind].Equals(controller.SelectedTab) ? "the tab bar shows another tab"
+        : Page() is null ? "its page is not there"
+        : controller.BottomAccessory is null == strip ? "the strip is not as it should be"
+        : null;
+
+    private string? PagesDiffer(int count) =>
+        frame.SelectedPages.Pages.Count != count ? $"there are {frame.SelectedPages.Pages.Count} pages"
+        : Navigation().ViewControllers?.Length != count ? $"UIKit has {Navigation().ViewControllers?.Length} pages"
+        : Page() is null ? "the page is not there"
+        : null;
+
+    private string? GroupsDiffer(int count) =>
+        frame.Shelf.Groups.Count == count ? null : $"there are {frame.Shelf.Groups.Count} groups";
+
+    private string? ShelfDiffers() =>
+        Page() is not ShelfController ? "another page shows"
+        : ListDiffers(frame.Shelf.Groups, frame.Shelf.View == ShelfView.Covers);
+
+    private string? ResultsDiffer(bool any) =>
+        Page() is not ShelfSearchController page ? "another page shows"
+        : frame.Search.Results.Count > 0 != any ? $"there are {frame.Search.Results.Count} results"
+        : page.ContentUnavailableConfiguration is null != any ? "the sentence for no result is not as it should be"
+        : ListDiffers(Results(), covers: false);
+
+    private string? ListDiffers(IReadOnlyList<ShelfGroup> groups, bool covers)
+    {
+        var list = List();
+        if (list.NumberOfSections() != groups.Count)
+        {
+            return $"{list.NumberOfSections()} groups show and not {groups.Count}";
+        }
+
+        for (var group = 0; group < groups.Count; group++)
+        {
+            if (list.NumberOfItemsInSection(group) != groups[group].Rows.Count)
+            {
+                return $"group {group} has {list.NumberOfItemsInSection(group)} rows and not {groups[group].Rows.Count}";
+            }
+        }
+
+        foreach (var path in list.IndexPathsForVisibleItems)
+        {
+            var row = groups[(int)path.Section].Rows[(int)path.Row];
+            if (list.CellForItem(path) is not IShelfCell shown || !ReferenceEquals(shown.Binding.Row, row))
+            {
+                return $"the cell of {row.Name} shows another row";
+            }
+
+            if (shown is ShelfCoverCell != covers)
+            {
+                return $"the cell of {row.Name} belongs to the other view";
+            }
+
+            if (shown is ShelfListCell cell && ButtonIn(cell) is { } button
+                && (button.Bounds.Width < Smallest || button.Bounds.Height < Smallest))
+            {
+                return $"the button of {row.Name} is {button.Bounds.Width} by {button.Bounds.Height}";
+            }
+        }
+
+        return null;
+    }
+
+    private static UIButton? ButtonIn(UIView view) =>
+        view as UIButton ?? view.Subviews.Select(ButtonIn).FirstOrDefault(found => found is not null);
+
+    // Waits until nothing differs any more, as the pages draw and move after their view models changed.
+    private static async Task UntilAsync(Func<string?> differs, string what)
+    {
+        string? difference = null;
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            difference = differs();
+            if (difference is null)
+            {
+                return;
+            }
+
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException($"{what}: {difference}.");
+    }
+}

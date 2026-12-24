@@ -48,17 +48,17 @@ internal static class NativePageShow
         try
         {
             var name = option + 1 < arguments.Length ? arguments[option + 1] : string.Empty;
-            if (name is not ("shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found"))
+            if (name is not ("shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk"))
             {
                 throw new ArgumentException($"There is no page called \"{name}\".");
             }
 
             var running = s_services ?? throw new InvalidOperationException("The app did not start.");
             var dispatcher = new MainQueueDispatcher();
-            var frame = new FrameViewModel(
-                SampleServices.For(running, name, dispatcher), dispatcher, TimeProvider.System);
+            var services = SampleServices.For(running, name, dispatcher);
+            var frame = new FrameViewModel(services, dispatcher, TimeProvider.System);
             var controller = new FrameController(frame, running.Log);
-            _ = ShowAsync(name, frame, controller);
+            _ = ShowAsync(name, frame, controller, (SampleSteamLibrary)services.SteamLibrary!.Library);
             return controller;
         }
         catch (Exception exception)
@@ -74,7 +74,8 @@ internal static class NativePageShow
             "Paneport"),
         FileName);
 
-    private static async Task ShowAsync(string name, FrameViewModel frame, FrameController controller)
+    private static async Task ShowAsync(
+        string name, FrameViewModel frame, FrameController controller, SampleSteamLibrary steam)
     {
         try
         {
@@ -103,6 +104,11 @@ internal static class NativePageShow
                 list.LayoutIfNeeded();
                 var offset = list.ContentOffset;
                 list.SetContentOffset(new CGPoint(offset.X, offset.Y + Scrolled), false);
+            }
+
+            if (name == "walk")
+            {
+                await new NativePageWalk(frame, controller, steam).RunAsync();
             }
 
             await Task.Delay(1500);
@@ -138,7 +144,7 @@ internal static class NativePageShow
         throw new TimeoutException($"{what} did not come.");
     }
 
-    private static ShelfList? ListIn(UIView view) =>
+    public static ShelfList? ListIn(UIView view) =>
         view as ShelfList ?? view.Subviews.Select(ListIn).FirstOrDefault(found => found is not null);
 
     private static void Failed(Exception exception)

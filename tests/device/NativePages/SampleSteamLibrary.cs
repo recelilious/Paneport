@@ -1,39 +1,38 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using Paneport.Core.Library;
+using Paneport.Core.Steam;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// A Steam library that never changes: every request is taken and nothing happens.
+// A Steam library that changes only when it is told to: every request gets the same answer, and nothing happens.
 internal sealed class SampleSteamLibrary(SteamLibraryState state) : ISteamLibrary
 {
-    public event EventHandler? Changed
-    {
-        add
-        {
-        }
+    public event EventHandler? Changed;
 
-        remove
-        {
-        }
-    }
+    public SteamLibraryState State { get; private set; } = state;
 
-    public SteamLibraryState State { get; } = state;
+    public InstallAnswer Answer { get; set; } = InstallAnswer.Accepted;
 
     public bool KeptRunning => false;
+
+    public void Publish(SteamLibraryState state)
+    {
+        State = state;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task SyncAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task<InstallAnswer> InstallAsync(uint appId, CancellationToken cancellationToken) =>
-        Task.FromResult(InstallAnswer.Accepted);
+        Task.FromResult(Answer);
 
     public Task PauseAsync(uint appId) => Task.CompletedTask;
 
     public Task<InstallAnswer> ResumeAsync(uint appId, CancellationToken cancellationToken) =>
-        Task.FromResult(InstallAnswer.Accepted);
+        Task.FromResult(Answer);
 
     public Task MoveToFrontAsync(uint appId) => Task.CompletedTask;
 

@@ -74,6 +74,9 @@ jobs:
       - name: Restore the device test flavor from its lock file
         run: dotnet restore tests/device/Paneport.DeviceTest.csproj --locked-mode
 
+      - name: Fetch the Wine fork's entry header (eng/fetch-wine-header.sh)
+        run: eng/fetch-wine-header.sh
+
       - name: Build the host for the iOS simulator
         working-directory: src/native
         run: |

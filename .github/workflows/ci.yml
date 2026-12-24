@@ -612,10 +612,14 @@ jobs:
       # S4.2.5 and S4.4.6: every case passes, each in a fresh harness process with a fresh
       # copy of the shippable template prefix above, so console.exe runs in a session started from a
       # copy of it. The runner writes a summary.
+      # Up to two cases run at once, here, in pool mode and in multi mode below, because the runner
+      # has three cores. Those that need the machine for themselves run alone after the others, and
+      # the script first proves on planted cases that it keeps them apart
+      # (docs/design/runtime-macos-harness.md section 6).
       - name: Run the harness's cases from a copy of the template prefix (eng/mac/run-harness.sh --mode single)
         id: cases
         if: ${{ !cancelled() && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && (steps.dxmt-cache.outputs.cache-hit == 'true' || steps.dxmt.outcome == 'success') && steps.win32.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
-        run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template
+        run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template --jobs 2
 
       # S4.0.3: the hashes of the programs that the cases ran, which the ios job compares with those
       # that it bundles into the device test flavor. The harness ran the files of build/win32/x86_64
@@ -664,7 +668,7 @@ jobs:
       - name: Run the harness's cases with the JIT code pool (eng/mac/run-harness.sh --mode pool)
         id: pool
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
-        run: eng/mac/run-harness.sh --mode pool --no-build --template build/prefix-template
+        run: eng/mac/run-harness.sh --mode pool --no-build --template build/prefix-template --jobs 2
 
       - name: Keep the logs of the cases of pool mode
         if: ${{ always() && steps.pool.outcome != 'skipped' }}
@@ -788,7 +792,7 @@ jobs:
         id: multi
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
         timeout-minutes: 20
-        run: eng/mac/run-harness.sh --mode multi --cases-of-mode --no-build
+        run: eng/mac/run-harness.sh --mode multi --cases-of-mode --no-build --jobs 2
 
       - name: Keep the logs of the cases of multi mode
         if: ${{ always() && steps.multi.outcome != 'skipped' }}
@@ -819,6 +823,11 @@ jobs:
     # fails when the two differ.
     runs-on: xcode-27
     timeout-minutes: 45
+    # As in the ios job: only a pull request cancels its own earlier run, and each push has a
+    # group of its own commit.
+    concurrency:
+      group: native-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       # The image has System Integrity Protection disabled. With this setting,
       # test_thread_control.destroyed_request_fails_as_ended and
@@ -1011,17 +1020,27 @@ jobs:
       - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
         run: eng/mac/select-xcode.sh
 
-      # The runtime job's keys, to restore its builds of Wine and FEX, and the key of the Unix
-      # side of Wine for iOS, which this job builds (eng/mac/cache-keys.sh).
+      # The runtime job's keys, to restore its build tools and its builds of Wine and FEX, and the
+      # key of the Unix side of Wine for iOS, which this job builds (eng/mac/cache-keys.sh).
       - name: Compute the cache keys (eng/mac/cache-keys.sh)
         id: keys
         run: |
           set -o pipefail
           eng/mac/cache-keys.sh | tee -a "$GITHUB_OUTPUT"
 
+      # The build tools that the runtime job saved under this key, so that the bootstrap below
+      # downloads none of them and does not build GNU Bison again. As there, only an exact key
+      # restores anything. This job saves nothing: without an entry the bootstrap installs them.
+      - name: Restore the build tools of the forks from the cache (the runtime job's)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/paneport-tools
+          key: ${{ steps.keys.outputs.tools }}
+
       # It checks the SDK and Xcode against their pins, installs the iOS workload from the
       # pinned workload set, and CMake and the build tools of the forks from their pinned
-      # downloads, and checks them too. llvm-mingw stays off the PATH, in LLVM_MINGW.
+      # downloads where the cache did not bring them, and checks them too. llvm-mingw stays off
+      # the PATH, in LLVM_MINGW.
       - name: Check the toolchain and install the iOS workload, CMake and the fork tools (eng/mac/bootstrap.sh --ios --forks)
         run: eng/mac/bootstrap.sh --ios --forks
 

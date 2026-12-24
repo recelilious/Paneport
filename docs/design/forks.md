@@ -194,13 +194,13 @@ The jobs that do not build the forks never fetch them: `actions/checkout` fetche
 
 | Cache | Key | Holds | Used by |
 |---|---|---|---|
-| Build tools of the Mac | The pins in `eng/toolchain.json` of the tools that the bootstrap installs, and `eng/mac/bootstrap.sh` | `$PANEPORT_TOOLS_DIR`, which the bootstrap then finds installed | `runtime` from M4.2 |
+| Build tools of the Mac | The pins in `eng/toolchain.json` of the tools that the bootstrap installs, and `eng/mac/bootstrap.sh` | `$PANEPORT_TOOLS_DIR`, which the bootstrap then finds installed | `runtime` from M4.2; `ios` restores it and saves nothing |
 | One fork's build | The fork's submodule commit; the pins in `eng/toolchain.json` of the macOS image and of the tools that build the forks: Xcode, llvm-mingw, CMake, Ninja, Python, GNU Bison and flex; that fork's build script under `eng/mac/`; `eng/mac/bootstrap.sh`; and `eng/mac/select-xcode.sh` (C-0011 1.3) | The fork's build output | `runtime` from M4.2, then `ios` when it packages the runtime (M4.4) |
 
 - A key changes whenever anything that shapes the output changes: a new fork commit, a new pin of a tool that builds it, or a new script. Every build option therefore lives in the keyed scripts, and the job's steps only fetch a fork and call its script, with no option or environment of their own. A pin that no fork build uses, such as gitleaks', is left out, so that moving it rebuilds nothing. A run whose key is new builds from scratch; nothing is restored by a partial match, so a stale build is never used.
 - Each build is saved right after it is built, with `actions/cache/save`, so that a failing test, a timeout or a cancelled run keeps it (plan decision D14).
 - A cache that a pull request saves is visible only to that pull request; every branch can restore the caches of `main`. So a pull request that changes a fork builds it once in the pull request and once more on `main` after the merge, and the others restore `main`'s builds.
-- Caching needs `actions/cache`, a GitHub Action that C-0003 does not register yet. It is registered, pinned and added with the first stage that caches: M4.2, which owns the `runtime` job and its build caching (S4.2.6); C-0003 1.6 registers it. The `ios` job still downloads the tools on every run.
+- Caching needs `actions/cache`, a GitHub Action that C-0003 does not register yet. It is registered, pinned and added with the first stage that caches: M4.2, which owns the `runtime` job and its build caching (S4.2.6); C-0003 1.6 registers it. The `ios` job restores the build tools that the `runtime` job saved, and saves none.
 - GitHub keeps 10 GB of caches per repository and evicts the least recently used, and entries unused for 7 days. On 2026-11-17 the repository's caches held 11 GB, mostly NuGet caches of the `dotnet` job saved for every branch and pull request, so from S4.2.6 on NuGet caches are saved only on `main` and restored everywhere (D14).
 
 ## 9. The mingw-w64 runtime review

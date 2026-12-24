@@ -329,6 +329,7 @@ for source in "${programs[@]}" "${libraries[@]}"; do
         tls) program_libraries=(-lsecur32 -lcrypt32 -lwinhttp -lws2_32) ;;
         smoke) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -lole32) ;;
         text) program_libraries=(-luuid) ;;
+        video_open) program_libraries=(-lmf -lmfplat -lmfreadwrite -lole32) ;;
         game_imports)
             program_libraries=(-lwininet -ld3d11 -ldbghelp -lwinmm -lws2_32 -lgdiplus -lcomctl32
                 -lversion -lrpcrt4 -lmf -lmfplat -lcomdlg32 -ladvapi32 -lshell32 -lole32 -ldwmapi

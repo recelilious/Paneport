@@ -96,7 +96,7 @@ pe_check="$repo/eng/mac/check-pe-modules.sh"
 pe_check_sha256=22cb98cb633109352e152e002c94fd3aa3530550431ed0e8497cfc69e9da1598
 thunk_check="$repo/eng/mac/check-entry-thunks.sh"
 # The same line for the check that only DXMT needs, the one C++ module that x86-64 programs call.
-thunk_check_sha256=6df78e7d433966f164aa2ecf4ad006efc055637d3fdb4969cacf593843bf2a33
+thunk_check_sha256=579d534419d94b34ab9d9233f7df65ad1d1b10fac6b62c6d5d6fbf288b8111cc
 
 if [ "$platform" = macos ]; then
     [ -n "${LLVM_MINGW:-}" ] || fail "LLVM_MINGW is not set. Run eng/mac/bootstrap.sh --forks and the \
@@ -374,7 +374,7 @@ check_modules i386-windows "$work_i386" IMAGE_FILE_MACHINE_I386 4096 i386- "$rev
 "$thunk_check" --self-test || fail "eng/mac/check-entry-thunks.sh failed its self-test; see above."
 # shellcheck disable=SC2016 # The dollar signs belong to the names of the thunks.
 "$thunk_check" --allow '$ientry_thunk$cdecl$m16$i8i8i8i8' --allow '$ientry_thunk$cdecl$v$i8m16' \
-    "$out/aarch64-windows" "$work/src" \
+    "$out/aarch64-windows" "$work/src" "$work/libs" \
     || fail "a thunk of DXMT does not fit every function of its name; see above. When it moves the \
 arguments, mark the class that the functions return with [[clang::trivial_abi]]."
 say "ready: $out"

@@ -19,17 +19,24 @@
 #
 # The checks:
 #
-#   1. No entry thunk whose name says that it returns an integer or a pointer passes the address
-#      for a result, that is, copies x0 to x8 before it calls the function. This finds a wrong
-#      thunk also where the compiler met both kinds of function in one file and kept one thunk.
+#   1. No thunk whose name says that it returns an integer or a pointer passes the address for a
+#      result, that is, copies x0 to x8 before the call in an entry thunk, or x8 to x0 in an exit
+#      thunk. This finds a wrong thunk also where the compiler met both kinds of function in one
+#      file and kept one thunk.
 #   2. No two object files hold one name with different code, whichever the linker would take.
 #      --allow leaves out one name, for functions that no x86-64 program calls.
-#   3. Every module has an entry thunk, or its names are gone and nothing was checked.
+#   3. Every module has an entry thunk, and the object files together have a thunk, or their
+#      names are gone and nothing was checked.
+#
+# An object file that was compiled with -marm64x is ARM64 code outside and holds a whole ARM64EC
+# object file in its section .obj.arm64ec, which llvm-objdump does not disassemble. The script
+# takes that one out with llvm-objcopy, into the folder entry-thunks of the build folder, and
+# reads it in place of the outer one.
 #
 # A folder stands for the modules (.dll) and object files (.obj and .o) anywhere in it. Every
 # finding is printed, and the script exits with 1 when there is one. --self-test compiles planted
-# functions with the pinned llvm-mingw, in the folder entry-thunks of the build folder, and passes
-# only if each check finds its fault and the marked class passes. The tools are those of
+# functions with the pinned llvm-mingw and -marm64x, as DXMT is built, in the same folder, and
+# passes only if each check finds its fault and the marked class passes. The tools are those of
 # LLVM_MINGW, from eng/mac/bootstrap.sh --forks. Bash 3.2 (C-0010 section 1).
 
 set -euo pipefail
@@ -47,14 +54,28 @@ fail() {
 [ -n "${LLVM_MINGW:-}" ] || fail "LLVM_MINGW is not set. Run eng/mac/bootstrap.sh --forks and the \
 export lines it prints."
 objdump="$LLVM_MINGW/bin/llvm-objdump"
-[ -x "$objdump" ] || fail "LLVM_MINGW does not name an llvm-mingw folder: $objdump is missing."
+objcopy="$LLVM_MINGW/bin/llvm-objcopy"
+[ -x "$objdump" ] && [ -x "$objcopy" ] \
+    || fail "LLVM_MINGW does not name an llvm-mingw folder: $objdump or $objcopy is missing."
+scratch="${PANEPORT_BUILD_DIR:-$repo/build}/entry-thunks"
+mkdir -p "$scratch"
+scratch=$(cd "$scratch" && pwd)
 
 # Prints one line for each thunk of the file $1: its name, the file, whether it passes the address
 # for a result, and its code without the addresses of the instructions, each after a tab. In an
 # object file a thunk lies in a section of its own, and llvm-objdump prints its name beside that of
 # the section with --show-all-symbols only.
 read_thunks() {
-    "$objdump" -d -r --show-all-symbols --no-show-raw-insn "$1" | LC_ALL=C awk -v file="${1##*/}" '
+    local code=$1 sections
+    sections=$("$objdump" -h "$1") || return 1
+    case $sections in
+        *' .obj.arm64ec '*)
+            code="$scratch/inner.obj"
+            "$objcopy" --dump-section ".obj.arm64ec=$code" "$1" "$scratch/outer.obj" || return 1
+            ;;
+    esac
+    "$objdump" -d -r --show-all-symbols --no-show-raw-insn "$code" \
+        | LC_ALL=C awk -v file="${1##*/}" '
         function finish() {
             if (name != "") printf "%s\t%s\t%s\t%s\n", name, file, result ? "result" : "-", code
             name = ""
@@ -82,7 +103,7 @@ read_thunks() {
             gsub(/[ \t]+/, " ", text)
             code = code text ";"
             if (text ~ /^blr /) called = 1
-            if (!called && text ~ /^mov x8, x0$/) result = 1
+            if (!called && text ~ (name ~ /^\$ientry/ ? "^mov x8, x0$" : "^mov x0, x8$")) result = 1
         }
         END { finish() }'
 }
@@ -113,7 +134,7 @@ check_files() {
         lines=$(read_thunks "$file") || fail "llvm-objdump failed on $file."
         count=$((count + 1))
         findings+=$(LC_ALL=C awk -F '\t' '
-            index($1, "$ientry_thunk$cdecl$i8$") == 1 && $3 == "result" {
+            $1 ~ /^\$i(entry|exit)_thunk\$cdecl\$i8\$/ && $3 == "result" {
                 printf "%s: %s moves the arguments up by one\n", $2, $1
             }' <<< "$lines")$'\n'
         case $file in
@@ -135,6 +156,8 @@ check_files() {
             told[$1, $4] = 1
             printf "%s has other code in %s than in %s\n", $1, $2, first[$1]
         }' <(printf '%s\n' "$allowed") <(printf '%s' "$objects"))
+    [ -n "$objects" ] || [ "$modules" -eq "$count" ] \
+        || findings+=$'\n'"no thunk has a name in the object files, so nothing was checked in them"
     findings=$(LC_ALL=C sed '/^$/d' <<< "$findings")
     [ -z "$findings" ] || while IFS= read -r file; do say "$file" >&2; done <<< "$findings"
     say "$count files, $modules of them modules, with $(cut -f 1 <<< "$objects" | LC_ALL=C sort -u \
@@ -143,16 +166,15 @@ check_files() {
 }
 
 self_test() {
-    local folder compiler native output
+    local folder=$scratch compiler native output
     compiler="$LLVM_MINGW/bin/arm64ec-w64-mingw32-clang++"
     native="$LLVM_MINGW/bin/aarch64-w64-mingw32-clang++"
     [ -x "$compiler" ] && [ -x "$native" ] \
         || fail "LLVM_MINGW does not name an llvm-mingw folder: $compiler or $native is missing."
-    folder="${PANEPORT_BUILD_DIR:-$repo/build}/entry-thunks"
-    mkdir -p "$folder"
     # A function that returns an object with a destructor beside a plain one of the same three
-    # arguments, as in a COM library, and the two kinds of an object of two pointers. ATTRIBUTE
-    # marks the class or is empty, and PART chooses what a file holds.
+    # arguments, as in a COM library, the two kinds of an object of two pointers, and a call of
+    # another module's function that returns an object with a destructor. ATTRIBUTE marks the
+    # class or is empty, and PART chooses what a file holds.
     cat > "$folder/planted.cpp" << 'SOURCE'
 struct ATTRIBUTE Owner {
     void *object;
@@ -174,13 +196,16 @@ int plain(int *first, int *second, int *third) { return *first + *second + *thir
 Range range(void *first, void *second) { return {second, first}; }
 #elif PART == 3
 OwnedRange owned_range(void *first, void *second) { return OwnedRange(second, first); }
+#elif PART == 4
+Owner (*outside)(void *first, void *second, void *third);
+void *call_outside(void *first) { return outside(first, first, first).object; }
 #endif
 SOURCE
     plant() {
-        "$1" -O2 -c "-DATTRIBUTE=$2" "-DPART=$3" -o "$folder/$4" "$folder/planted.cpp" \
+        "$1" ${5:+"$5"} -O2 -c "-DATTRIBUTE=$2" "-DPART=$3" -o "$folder/$4" "$folder/planted.cpp" \
             || fail "the self-test could not compile."
     }
-    # Runs the check on the files after $2 and $3, the allowed name, and wants the finding $2.
+    # Runs the check on the files after $1, the finding that it wants, and $2, the allowed name.
     must_find() {
         local wanted=$1 allowed=$2
         shift 2
@@ -199,20 +224,29 @@ apart, this part has nothing left to find."
             fail "self-test: the check failed on $*, which are right."
         }
     }
-    plant "$compiler" '' 1 wrong.o
-    plant "$compiler" '[[clang::trivial_abi]]' 1 right.o
-    plant "$compiler" '' 2 range.o
-    plant "$compiler" '' 3 owned.o
+    plant "$compiler" '' 1 wrong.o -marm64x
+    plant "$compiler" '' 1 wrong_plain.o
+    plant "$compiler" '' 4 wrong_call.o -marm64x
+    plant "$compiler" '[[clang::trivial_abi]]' 1 right.o -marm64x
+    plant "$compiler" '[[clang::trivial_abi]]' 4 right_call.o -marm64x
+    plant "$compiler" '' 2 range.o -marm64x
+    plant "$compiler" '' 3 owned.o -marm64x
     plant "$native" '' 2 nameless.dll
+    plant "$native" '' 2 nameless.o
     # shellcheck disable=SC2016 # The dollar signs belong to the names of the thunks.
     {
         must_find 'wrong.o: $ientry_thunk$cdecl$i8$i8i8i8 moves the arguments up by one' '' wrong.o
+        must_find 'wrong_plain.o: $ientry_thunk$cdecl$i8$i8i8i8 moves the arguments up by one' '' \
+            wrong_plain.o
+        must_find 'wrong_call.o: $iexit_thunk$cdecl$i8$i8i8i8 moves the arguments up by one' '' \
+            wrong_call.o
         must_find '$ientry_thunk$cdecl$m16$i8i8 has other code in range.o than in owned.o' '' \
             range.o owned.o
         must_pass '$ientry_thunk$cdecl$m16$i8i8' range.o owned.o
     }
     must_find 'nameless.dll: no entry thunk has a name' '' nameless.dll right.o
-    must_pass '' right.o range.o
+    must_find 'no thunk has a name in the object files' '' nameless.o
+    must_pass '' right.o right_call.o range.o nameless.o
     say "self-test: each planted fault was named, and the right files passed"
 }
 

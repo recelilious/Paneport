@@ -31,4 +31,11 @@ public readonly record struct HostLogEntry(
     /// </summary>
     public bool IsCaptured =>
         Source == HostLineSource.Runtime && Text.StartsWith(CapturedPrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Gets whether a program can have made the line: what a Windows program printed, and every captured
+    /// line. Such a line can hold anything, a game's name included.
+    /// </summary>
+    public bool IsFromProgram =>
+        Source is HostLineSource.GuestOutput or HostLineSource.GuestErrors || IsCaptured;
 }

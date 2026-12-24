@@ -182,6 +182,35 @@ public sealed class GamePageTests
         Assert.Empty(warnings.Entries);
     }
 
+    // recelilious read the hint as the reason of the end (2026-12-24), so the two stand apart.
+    [AvaloniaFact]
+    public async Task ThePromptSaysWhatHappenedFirstAndSetsTheHintApart()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        _ = await game.PlayableAsync();
+        using var harness = ShellHarness.Show(game.Fakes);
+        var page = await OpenTitleAsync(harness);
+        Press(Find<Button>(page, "Launch"));
+        await WaitAsync(harness, () => game.Controller.Phase == GameLaunchPhase.Running);
+        game.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0xC0000005, 7, 0));
+        game.Dispatcher.RunPending();
+        harness.Settle();
+
+        var prompt = Find<Control>(harness.View, "Relaunch");
+        string[] texts = [.. prompt.GetVisualDescendants().OfType<TextBlock>()
+            .Where(text => text.IsEffectivelyVisible && text.FindAncestorOfType<Button>() is null)
+            .Select(text => text.Text ?? string.Empty)];
+        Assert.Equal(
+            [
+                "The game crashed (exit code 0xC0000005).",
+                "To play again",
+                "Close Paneport and open it again. It needs this after every game, also when nothing went wrong. The last session can then be exported from the Library.",
+            ],
+            texts);
+        Assert.Empty(warnings.Entries);
+    }
+
     // C-0005 section 2, processes left behind: with the session's end, or after the app has stopped it.
     [AvaloniaTheory]
     [InlineData(false)]
@@ -415,6 +444,35 @@ public sealed class GamePageTests
         Assert.Empty(warnings.Entries);
     }
 
+    // session-flow.md section 3, Quit: the menu closes before the game is asked, so that the keys pass, and
+    // while the game is asked the menu can be opened to end it at once.
+    [AvaloniaFact]
+    public async Task ASecondQuitFromTheMenuEndsAGameThatWasAskedToClose()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        var closer = new FakeCloseRequest();
+        using var game = new GameFixture(closer: closer);
+        closer.Passes = () => !game.Input.IsBlocked;
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        using var overlay = new OverlayWindow(game);
+
+        overlay.Click(Find<Button>(overlay.View, "MenuButton"));
+        overlay.Click(Find<Button>(overlay.View, "Quit"));
+        Assert.Equal(1, closer.Asked);
+        Assert.False(Find<Control>(overlay.View, "MenuScreen").IsVisible);
+        Assert.Equal(GameLaunchPhase.Running, game.Controller.Phase);
+        Assert.DoesNotContain("Terminate(7)", game.Session.Calls);
+
+        overlay.Click(Find<Button>(overlay.View, "MenuButton"));
+        Assert.True(Find<Button>(overlay.View, "Quit").IsEffectivelyVisible);
+        overlay.Click(Find<Button>(overlay.View, "Quit"));
+        game.Dispatcher.RunPending();
+
+        Assert.Equal(["Show", "Start", "Launch", "Terminate(7)", "Stop", "Hide"], game.Session.Calls);
+        Assert.Equal(GameQuit.Again, game.Controller.QuitEnding);
+        Assert.Empty(warnings.Entries);
+    }
+
     // The record of a session of an earlier run that stops while the app was in front. Gives its folder.
     private static async Task<string> WriteCutOffSessionAsync(GameFixture game)
     {
@@ -508,6 +566,61 @@ public sealed class GamePageTests
         Assert.Contains("""
             "graphics":{"renderScale":0.8,"metalFx":"off"},"touchMode":"trackpad"
             """, text, StringComparison.Ordinal);
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task BeforeAnySessionTheButtonExportsWhatTheAppKnows()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        using var harness = ShellHarness.Show(game.Fakes);
+        var page = (LibraryViewModel)harness.Shell.CurrentPage;
+        await WaitAsync(harness, () => Find<Button>(harness.Page<LibraryPage>(), "ExportSession").IsVisible);
+
+        Press(Find<Button>(harness.Page<LibraryPage>(), "ExportSession"));
+        await page.ExportSessionCommand.ExecutionTask!;
+        harness.Settle();
+
+        Assert.Equal(
+            "No session has been recorded yet. The export holds the app's log. Read it before you send it anywhere.",
+            Find<TextBlock>(harness.Page<LibraryPage>(), "ExportStatus").Text);
+        var export = Assert.Single(game.Share.Shared);
+        Assert.StartsWith("paneport-app-", Path.GetFileName(export), StringComparison.Ordinal);
+        Assert.StartsWith(
+            "{\"type\":\"export\"", await File.ReadAllTextAsync(export, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task AfterASessionTheButtonExportsItsRecordWithWhatTheAppKnows()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        await game.PlayableAsync();
+        using var harness = ShellHarness.Show(game.Fakes);
+        var title = await OpenTitleAsync(harness);
+        Press(Find<Button>(title, "Launch"));
+        await WaitAsync(harness, () => game.Controller.Phase == GameLaunchPhase.Running);
+        game.Fakes.Host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+        game.Dispatcher.RunPending();
+        harness.Settle();
+
+        using var next = ShellHarness.Show(game.Fakes);
+        var page = (LibraryViewModel)next.Shell.CurrentPage;
+        await WaitAsync(next, () => Find<Button>(next.Page<LibraryPage>(), "ExportSession").IsVisible);
+        Press(Find<Button>(next.Page<LibraryPage>(), "ExportSession"));
+        await page.ExportSessionCommand.ExecutionTask!;
+        next.Settle();
+
+        Assert.Equal(
+            "The export of the last session is ready. Read it before you send it anywhere.",
+            Find<TextBlock>(next.Page<LibraryPage>(), "ExportStatus").Text);
+        var export = Assert.Single(game.Share.Shared);
+        Assert.StartsWith("paneport-session-", Path.GetFileName(export), StringComparison.Ordinal);
+        var text = await File.ReadAllTextAsync(export, TestContext.Current.CancellationToken);
+        Assert.StartsWith("{\"type\":\"session\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"session\":true}", text, StringComparison.Ordinal);
         Assert.Empty(warnings.Entries);
     }
 

@@ -32,6 +32,7 @@
 #include "paneport/memory.h"
 #include "paneport/session.h"
 #include "paneport/testing.h"
+#include "paneport/threads.h"
 #include "paneport/wine_bridge.h"
 #include "region_scan.h"
 #include "signals/signals.h"
@@ -207,6 +208,13 @@ static const pp_test_layout_member_t k_memory_sample_members[] = {
     PP_MEMBER(pp_memory_sample_t, footprint_bytes),
 };
 
+static const pp_test_layout_member_t k_thread_time_members[] = {
+    PP_MEMBER(pp_thread_time_t, struct_size),
+    PP_MEMBER(pp_thread_time_t, group),
+    PP_MEMBER(pp_thread_time_t, thread),
+    PP_MEMBER(pp_thread_time_t, cpu_ns),
+};
+
 static const pp_test_layout_member_t k_tier_canary_members[] = {
     PP_MEMBER(pp_test_memory_tier_canary_t, struct_size),
     PP_MEMBER(pp_test_memory_tier_canary_t, commits),
@@ -252,6 +260,7 @@ static const pp_test_layout_struct_t k_layout_table[] = {
     PP_STRUCT(pp_process_state_t, k_process_state_members),
     PP_STRUCT(pp_display_size_t, k_display_size_members),
     PP_STRUCT(pp_input_event_t, k_input_event_members),
+    PP_STRUCT(pp_thread_time_t, k_thread_time_members),
     PP_STRUCT(pp_test_layout_member_t, k_layout_member_members),
     PP_STRUCT(pp_test_layout_struct_t, k_layout_struct_members),
     PP_STRUCT(pp_test_signal_harness_config_t, k_harness_config_members),

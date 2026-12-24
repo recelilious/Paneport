@@ -23,12 +23,17 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     // How many readings of the monitor the notice of a limit by heat stays: about ten seconds.
     private const int HeatNoticeReadings = 20;
 
+    // The same for the notice that no picture has come yet.
+    private const int PictureNoticeReadings = 20;
+
     private readonly GameSessionController _controller;
     private readonly SessionMonitor _monitor;
     private readonly IGameInput _input;
     private readonly GameKeyboard? _keyboard;
     private int _heatLimit;
     private int _heatNoticeLeft;
+    private bool _pictureMissing;
+    private int _pictureNoticeLeft;
 
     /// <summary>Creates the overlay of one session screen.</summary>
     /// <param name="controller">The launch flow.</param>
@@ -93,7 +98,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Gets what the player should know about the device while they play, or an empty text: that the
     /// memory is nearly full, for as long as it is, or that the heat limits the frame rate, for some
-    /// seconds after a limit began (docs/design/memory.md section 7).
+    /// seconds after a limit began (docs/design/memory.md section 7), or that no picture has come from the
+    /// game yet, for some seconds after <see cref="SessionMonitor.PictureWait"/>.
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTopPanelShown))]
@@ -272,6 +278,12 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
             _heatLimit = limit;
         }
 
+        if (_monitor.IsPictureMissing != _pictureMissing)
+        {
+            _pictureMissing = _monitor.IsPictureMissing;
+            _pictureNoticeLeft = _pictureMissing ? PictureNoticeReadings : 0;
+        }
+
         if (!_monitor.IsRunning)
         {
             NoticeText = string.Empty;
@@ -286,6 +298,11 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
             NoticeText = string.Create(
                 CultureInfo.InvariantCulture,
                 $"The phone is hot. The game is limited to {limit} frames per second until it cools down.");
+        }
+        else if (_pictureNoticeLeft > 0)
+        {
+            _pictureNoticeLeft--;
+            NoticeText = "Paneport has not seen a picture from the game yet. Some games take longer to start.";
         }
         else
         {

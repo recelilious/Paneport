@@ -18,7 +18,8 @@ internal sealed class GameFixture : IDisposable
     // A steamSource gives the launch flow the Steam side that Steam titles start through; without it a
     // Steam title is refused as the build of a head with no Steam library would.
     // With dock, the flow also has the Dock path of docs/design/dock-host.md section 4.
-    public GameFixture(bool steamSource = false, bool dock = false)
+    // With closer, Quit asks the game to close first.
+    public GameFixture(bool steamSource = false, bool dock = false, FakeCloseRequest? closer = null)
     {
         Fakes = new FakeServices();
         Dock = dock ? new FakeDock(Workspace.Root, Dispatcher, Fakes.Log) : null;
@@ -37,7 +38,8 @@ internal sealed class GameFixture : IDisposable
             TimeProvider.System,
             Fakes.Log,
             steamSource ? Steam : null,
-            dock: Dock?.Services);
+            dock: Dock?.Services,
+            closer: closer);
         var records = new SessionRecordStore(Path.Combine(Workspace.Root, "sessions"), Fakes.Log);
         Monitor = new SessionMonitor(
             Controller,

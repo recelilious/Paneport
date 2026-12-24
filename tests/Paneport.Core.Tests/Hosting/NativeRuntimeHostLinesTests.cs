@@ -9,7 +9,7 @@ using Xunit;
 namespace Paneport.Core.Tests.Hosting;
 
 // The adapter hands the host's lines and events to the UI thread through one queue: in order with
-// each other, in batches, and with each line also in the log.
+// each other, in batches, and with each line of its own and of the runtime also in the log.
 public sealed class NativeRuntimeHostLinesTests
 {
     private readonly FakeNativeHost _native = new();
@@ -87,7 +87,7 @@ public sealed class NativeRuntimeHostLinesTests
     }
 
     [Fact]
-    public void EachLineStillGoesToTheLog()
+    public void ALineOfTheRuntimeGoesToTheLogToo()
     {
         _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "to the log", HostLineSource.Runtime));
 
@@ -96,10 +96,10 @@ public sealed class NativeRuntimeHostLinesTests
         Assert.Equal("to the log", line.Message);
     }
 
-    // What a session prints to descriptor 2 can hold paths and names, so it goes to the session's
-    // record, which its export redacts, and to no other file.
+    // What a session prints to descriptor 2 and what a program prints can hold paths and names, so both go
+    // to the session's record, which its export redacts, and to no other file.
     [Fact]
-    public void ALineOfDescriptor2GoesToTheUiThreadAndNotToTheLog()
+    public void AProgramsLineGoesToTheUiThreadAndNotToTheLog()
     {
         _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "stderr: 0024:err:module:loader_init failed", HostLineSource.Runtime));
         _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "stderr: a program's own words", HostLineSource.GuestErrors, 3));
@@ -108,7 +108,7 @@ public sealed class NativeRuntimeHostLinesTests
         Assert.Equal(
             ["line:Runtime:stderr: 0024:err:module:loader_init failed", "line:GuestErrors:stderr: a program's own words"],
             _seen);
-        Assert.Equal("stderr: a program's own words", Assert.Single(_log.Lines).Message);
+        Assert.Empty(_log.Lines);
     }
 
     [Fact]

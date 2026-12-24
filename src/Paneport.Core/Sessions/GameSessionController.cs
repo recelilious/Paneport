@@ -75,6 +75,15 @@ public sealed partial class GameSessionController : ObservableObject
     /// </summary>
     public static readonly TimeSpan QuitBound = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How long Quit on the Direct path waits for a game that it asked to close, before it ends the game.
+    /// </summary>
+    public static readonly TimeSpan CloseBound = TimeSpan.FromSeconds(5);
+
+    private const string QuitMessage = "The game was quit.";
+    private const string AskingMessage = "Asking the game to close.";
+    private const string NoPictureMessage = "The game ended. Paneport did not see a picture from it.";
+
     private const string LogSource = nameof(GameSessionController);
     private const string JitNotReady = nameof(JitNotReady);
     private const string SessionExists = nameof(SessionExists);
@@ -100,6 +109,8 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly ISteamLaunchSource? _steam;
     private readonly IValveClientCacheCleaner _valveCache;
     private readonly LaunchSession _launchSession;
+    private readonly IFrameSource? _frames;
+    private readonly IGameCloseRequest? _closer;
     private DockRun? _dockRun;
     private GameProcessTracker _processes;
     private string? _sessionPrefixFolder;
@@ -111,6 +122,22 @@ public sealed partial class GameSessionController : ObservableObject
     // The message of a Quit on the Dock path that waits for the end of the session, and its bound.
     private string? _quitMessage;
     private ITimer? _quitTimer;
+
+    // The wait of a Quit on the Direct path for the game to close.
+    private ITimer? _closeTimer;
+
+    // How many presents there were when the session started, or null when that is not known.
+    private ulong? _presentsAtStart;
+
+    // What says why a session on the Direct path ended: its captured lines, and for a program that failed to
+    // start the code that the host's message gave. Null on the Dock path and after a Quit.
+    private EndReasonCollector? _reasons;
+    private bool _startFailed;
+    private long? _startExitCode;
+
+    // What Notice holds: a cause that was found only after the end, and a process that was left behind.
+    private string? _lateCause;
+    private bool _leftBehind;
 
     // Whether the launch flow itself started a session, which it then has to stop. SessionUsed is also
     // true when something else of the app used the launch's one session.
@@ -144,6 +171,13 @@ public sealed partial class GameSessionController : ObservableObject
     /// Who has this launch's one session, shared with everything else that can start one; null where only
     /// games do.
     /// </param>
+    /// <param name="frames">
+    /// The times of the presents, which say whether a game that ended with 0 showed a picture; null where
+    /// there are none to read.
+    /// </param>
+    /// <param name="closer">
+    /// Asks a game to close before Quit ends it on the Direct path; null where nothing can ask.
+    /// </param>
     public GameSessionController(
         CompatDatabase compat,
         GameImporter importer,
@@ -160,7 +194,9 @@ public sealed partial class GameSessionController : ObservableObject
         ISteamLaunchSource? steam = null,
         IValveClientCacheCleaner? valveCache = null,
         DockServices? dock = null,
-        LaunchSession? launchSession = null)
+        LaunchSession? launchSession = null,
+        IFrameSource? frames = null,
+        IGameCloseRequest? closer = null)
     {
         ArgumentNullException.ThrowIfNull(compat);
         ArgumentNullException.ThrowIfNull(importer);
@@ -191,6 +227,8 @@ public sealed partial class GameSessionController : ObservableObject
         _valveCache = valveCache ?? new NoValveClientCacheCleaner();
         Dock = dock;
         _launchSession = launchSession ?? new LaunchSession();
+        _frames = frames;
+        _closer = closer;
         SessionUsed = _launchSession.IsUsed;
         _launchSession.Changed += (_, _) =>
         {
@@ -198,6 +236,7 @@ public sealed partial class GameSessionController : ObservableObject
             OnPropertyChanged(nameof(CanLaunch));
         };
         _host.EventReceived += OnHostEvent;
+        _host.LinesReceived += OnLines;
     }
 
     /// <summary>Occurs once the session started and the program runs.</summary>
@@ -241,6 +280,18 @@ public sealed partial class GameSessionController : ObservableObject
     /// or, when that is 0 and it started others, the one of the title's program that ended last.
     /// </summary>
     public long? ExitCode { get; private set; }
+
+    /// <summary>
+    /// Gets why the game of this session ended, or null when no cause is known. It can become known after
+    /// <see cref="Phase"/> became <see cref="GameLaunchPhase.Ended"/>; <see cref="Notice"/> then says it.
+    /// </summary>
+    public EndReason? Cause { get; private set; }
+
+    /// <summary>Gets how a game that the player quit on the Direct path ended, or null without such a quit.</summary>
+    public GameQuit? QuitEnding { get; private set; }
+
+    // Whether the session that runs takes the Dock path.
+    internal bool IsDockPath => _dockRun is not null;
 
     /// <summary>
     /// Gets what became of the cleanup of the session's prefix. It is set before the phase becomes
@@ -324,9 +375,12 @@ public sealed partial class GameSessionController : ObservableObject
     }
 
     /// <summary>
-    /// Quits the running game, as the menu asks: terminates the launched program if it still runs, then
-    /// stops the session, which ends every program that it started. On the Dock path the stop alone ends
-    /// every process, because the launched one is the Dock host, and the title would lose its client first.
+    /// Quits the running game, as the menu asks. On the Direct path it first asks the game to close and
+    /// waits <see cref="CloseBound"/> for the session's programs to end. When the time is over, on a second
+    /// call meanwhile, or when the game cannot be asked, it terminates the launched program if it still
+    /// runs, then stops the session, which ends every program that it started. On the Dock path the stop
+    /// alone ends every process, because the launched one is the Dock host, and the title would lose its
+    /// client first.
     /// </summary>
     public void Quit()
     {
@@ -341,6 +395,36 @@ public sealed partial class GameSessionController : ObservableObject
             return;
         }
 
+        if (_closeTimer is not null)
+        {
+            EndQuit(GameQuit.Again, process);
+            return;
+        }
+
+        if (_closer is null || !_closer.TryAskToClose())
+        {
+            EndQuit(GameQuit.Direct, process);
+            return;
+        }
+
+        _closeTimer = _time.CreateTimer(
+            _ => _dispatcher.Post(EndUnclosedGame), null, CloseBound, Timeout.InfiniteTimeSpan);
+        Set(GameLaunchPhase.Running, AskingMessage);
+    }
+
+    // The bound of a Quit is over. The session may have ended meanwhile.
+    private void EndUnclosedGame()
+    {
+        if (_closeTimer is not null && Phase == GameLaunchPhase.Running && _process is { } process)
+        {
+            EndQuit(GameQuit.Timeout, process);
+        }
+    }
+
+    private void EndQuit(GameQuit ending, ulong process)
+    {
+        StopWaitingForClose();
+        NoteQuit(ending);
         if (_processes.ProgramExitCode is null)
         {
             try
@@ -353,7 +437,20 @@ public sealed partial class GameSessionController : ObservableObject
             }
         }
 
-        BeginStop("The game was quit.");
+        BeginStop(QuitMessage);
+    }
+
+    // An end that the player asked for has no cause to look for.
+    private void NoteQuit(GameQuit ending)
+    {
+        QuitEnding = ending;
+        _reasons = null;
+    }
+
+    private void StopWaitingForClose()
+    {
+        _closeTimer?.Dispose();
+        _closeTimer = null;
     }
 
     // The Dock host gets its time to sign off, and the UI thread does not wait for it: the host only begins to
@@ -747,6 +844,12 @@ public sealed partial class GameSessionController : ObservableObject
         Config = config;
         ExitCode = null;
         Cleanup = default;
+        Cause = null;
+        QuitEnding = null;
+        _reasons = _dockRun is null ? new EndReasonCollector() : null;
+        _startFailed = false;
+        _startExitCode = null;
+        _presentsAtStart = _dockRun is null ? ReadPresents() : null;
         _sessionPrefixFolder = prefixFolder;
         Set(GameLaunchPhase.Starting, "Starting the Windows session.");
         await _screen.ShowAsync(config.Graphics);
@@ -793,9 +896,20 @@ public sealed partial class GameSessionController : ObservableObject
         catch (NativeHostException exception)
         {
             _log.Write(LogLevel.Warning, LogSource, $"Launching the program failed ({exception.Status}).");
-            await EndAfterFailureAsync(_dockRun is null
-                ? $"The game's program could not start ({exception.Status})."
-                : DockTexts.Fault);
+            if (_dockRun is not null)
+            {
+                await EndAfterFailureAsync(DockTexts.Fault);
+                return;
+            }
+
+            _startFailed = true;
+            _startExitCode = EndReasonCollector.ExitCodeIn(exception.Message);
+            await EndAfterFailureAsync((_processes.ProgramExitCode ?? _startExitCode) is { } code
+                ? $"The game's program could not start (exit code {ExitCodeText(code)})."
+                : $"The game's program could not start ({exception.Status}).");
+
+            // The session may have ended while the program started.
+            TellLateCause();
             return;
         }
 
@@ -835,7 +949,8 @@ public sealed partial class GameSessionController : ObservableObject
                 LogLevel.Warning,
                 LogSource,
                 string.Create(CultureInfo.InvariantCulture, $"Processes that the session left behind: {hostEvent.LeftBehind}."));
-            Notice = LeftBehindNotice;
+            _leftBehind = true;
+            ShowNotice();
         }
 
         if (_dockRun is { } run)
@@ -845,6 +960,11 @@ public sealed partial class GameSessionController : ObservableObject
         }
 
         _processes.Observe(hostEvent);
+        if (hostEvent.Kind == SessionEvents.SessionEnded)
+        {
+            TellLateCause();
+        }
+
         switch (hostEvent.Kind)
         {
             case SessionEvents.ProcessExited when Phase == GameLaunchPhase.Running:
@@ -860,7 +980,7 @@ public sealed partial class GameSessionController : ObservableObject
 
                 BeginStop(hostEvent.Code != 0
                     ? string.Create(CultureInfo.InvariantCulture, $"The Windows session ended with status {hostEvent.Code}.")
-                    : ExitCode is { } code ? ExitMessage(code)
+                    : ExitCode is { } code ? EndMessage(code)
                     : "The Windows session ended.");
                 break;
             default:
@@ -876,8 +996,69 @@ public sealed partial class GameSessionController : ObservableObject
         if (_processes is { HasChildren: false, ProgramExitCode: { } code })
         {
             ExitCode = code;
-            BeginStop(ExitMessage(code));
+            BeginStop(EndMessage(code));
         }
+    }
+
+    // How an end with an exit code is told. A code of 0 after no present at all is told as such, since the
+    // player saw no game; a program that draws with GDI alone reports no present either.
+    private string EndMessage(long code) =>
+        code == 0 && _presentsAtStart is { } start && ReadPresents() is { } now && now <= start
+            ? NoPictureMessage
+            : ExitMessage(code);
+
+    // How many presents there were so far, or null when that cannot be read.
+    private ulong? ReadPresents()
+    {
+        try
+        {
+            return _frames?.Read(ulong.MaxValue, []).Total;
+        }
+        catch (NativeHostException exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Reading the present times failed ({exception.Status}).");
+            return null;
+        }
+    }
+
+    // The cause of the end with what the player can do, once: null while none is known, and after it was told.
+    private string? TakeCause()
+    {
+        if (Cause is not null)
+        {
+            return null;
+        }
+
+        var code = _startFailed ? _processes.ProgramExitCode ?? _startExitCode : ExitCode;
+        Cause = _reasons?.Find(code, _startFailed);
+        return Cause?.Describe();
+    }
+
+    // What happened comes first. For a crash the message says that, and the cause says what to do.
+    private string WithCause(string message) => TakeCause() switch
+    {
+        null => message,
+        { } cause => Cause is { Cause: EndCause.Crash } ? $"{message} {cause}" : $"{cause} {message}",
+    };
+
+    // A cause that the last lines or events bring after the end goes into the notice.
+    private void TellLateCause()
+    {
+        if (Phase == GameLaunchPhase.Ended && TakeCause() is { } cause)
+        {
+            _lateCause = cause;
+            ShowNotice();
+        }
+    }
+
+    private void ShowNotice() => Notice = string.Join(
+        Environment.NewLine,
+        new[] { _lateCause, _leftBehind ? LeftBehindNotice : null }.OfType<string>());
+
+    private void OnLines(object? sender, IReadOnlyList<HostLogEntry> entries)
+    {
+        _reasons?.Add(entries);
+        TellLateCause();
     }
 
     // A Dock launch ends with its session, not with the launched program, which is the Dock host. The end
@@ -929,6 +1110,16 @@ public sealed partial class GameSessionController : ObservableObject
         {
             return;
         }
+
+        // The game ended by itself while a Quit waited for it.
+        if (_closeTimer is not null)
+        {
+            StopWaitingForClose();
+            NoteQuit(GameQuit.Closed);
+            message = QuitMessage;
+        }
+
+        message = WithCause(message);
 
         Set(GameLaunchPhase.Stopping, message);
         _dispatcher.PostBackground(() => FinishStop(message));
@@ -983,6 +1174,8 @@ public sealed partial class GameSessionController : ObservableObject
 
         _process = null;
         HideScreen();
+        message = WithCause(message);
+
         Set(GameLaunchPhase.Ended, message);
         Finished?.Invoke(this, EventArgs.Empty);
     }
@@ -1026,10 +1219,19 @@ public sealed partial class GameSessionController : ObservableObject
     internal static string ExitMessage(long code) => code switch
     {
         0 => "The game ended.",
-        > 255 or < 0 => string.Create(
-            CultureInfo.InvariantCulture, $"The game stopped with exit code 0x{unchecked((uint)code):X8}."),
-        _ => string.Create(CultureInfo.InvariantCulture, $"The game ended with exit code {code}."),
+        _ when IsCrash(unchecked((uint)code)) => $"The game crashed (exit code {ExitCodeText(code)}).",
+        > 255 or < 0 => $"The game stopped with exit code {ExitCodeText(code)}.",
+        _ => $"The game ended with exit code {ExitCodeText(code)}.",
     };
+
+    // An exception that nothing handled ends a program with the exception's code. The codes left out are
+    // those of the loader, for a program that never ran, and of a program that was told to end.
+    private static bool IsCrash(uint code) =>
+        code is >= 0xC0000000 and not (0xC0000018 or 0xC000007B or 0xC0000135 or 0xC0000139 or 0xC000013A or 0xC0000142 or uint.MaxValue);
+
+    private static string ExitCodeText(long code) => code is > 255 or < 0
+        ? string.Create(CultureInfo.InvariantCulture, $"0x{unchecked((uint)code):X8}")
+        : code.ToString(CultureInfo.InvariantCulture);
 
     private void Set(GameLaunchPhase phase, string message)
     {

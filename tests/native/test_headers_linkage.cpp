@@ -21,6 +21,7 @@ extern "C" int paneport_header_linkage(void) {
                         pp_audio_set_active(0U) == PP_E_NOT_INITIALIZED &&
                         pp_input_submit(nullptr, 0U, nullptr) == PP_E_NOT_INITIALIZED &&
                         pp_steam_set_token(nullptr, 0U) == PP_E_NOT_INITIALIZED &&
+                        pp_threads_read_times(nullptr, 0U, nullptr) == PP_E_INVALID_ARGUMENT &&
                         pp_process_get_state(0U, nullptr) == PP_E_INVALID_ARGUMENT &&
                         pp_test_get_layout_table(&table, &count) == PP_OK && count > 0U;
     return linked ? 0 : 1;

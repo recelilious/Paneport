@@ -21,6 +21,9 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
 
     public string? LaunchFailure { get; set; }
 
+    // The host's message of a failed launch, such as the one that names the program's exit code.
+    public string? LaunchFailureMessage { get; set; }
+
     public string? BeginStopFailure { get; set; }
 
     public string? StopFailure { get; set; }
@@ -30,7 +33,7 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
 
     public ulong Process { get; set; } = 7;
 
-    // Runs inside LaunchAsync before it returns, such as to raise the process's exit first.
+    // Runs inside LaunchAsync before it returns or fails, such as to raise the process's exit first.
     public Action? DuringLaunch { get; set; }
 
     public GameSessionConfig? Config { get; private set; }
@@ -68,8 +71,8 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
     public Task<ulong> LaunchAsync(GameSessionConfig config)
     {
         _calls.Add("Launch");
-        Fail(LaunchFailure);
         DuringLaunch?.Invoke();
+        Fail(LaunchFailure, LaunchFailureMessage);
         return Task.FromResult(Process);
     }
 
@@ -110,11 +113,11 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
 
     public void EndApp() => _calls.Add("EndApp");
 
-    private static void Fail(string? status)
+    private static void Fail(string? status, string? message = null)
     {
         if (status is not null)
         {
-            throw new NativeHostException(status, "The test fails the call.", null);
+            throw new NativeHostException(status, message ?? "The test fails the call.", null);
         }
     }
 }

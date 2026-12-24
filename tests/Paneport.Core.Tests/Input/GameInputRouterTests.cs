@@ -30,6 +30,38 @@ public sealed class GameInputRouterTests
     }
 
     [Fact]
+    public void TheUseSaysWhatReachedTheGameAndHowLongTheOnScreenGamepadShowed()
+    {
+        var pad = new object();
+        _router.IsActive = true;
+        _time.Advance(TimeSpan.FromSeconds(10));
+
+        // The overlay leaves the on-screen gamepad out while the phone's keyboard types.
+        _router.IsTyping = true;
+        _time.Advance(TimeSpan.FromSeconds(100));
+        _router.IsTyping = false;
+        _time.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(TimeSpan.FromSeconds(15), _router.ReadUse().OnScreen);
+
+        // A controller that nothing was done with is not one that was used.
+        _router.Connected(pad);
+        _router.Update(pad, PadState.Neutral);
+        _time.Advance(TimeSpan.FromSeconds(100));
+        Assert.Null(_router.ReadUse().Controller);
+        Assert.Equal(TimeSpan.FromSeconds(15), _router.ReadUse().OnScreen);
+
+        _router.Update(pad, s_pressedA);
+        Assert.Equal("unknown", _router.ReadUse().Controller);
+        _router.Connected(pad, "Xbox One");
+        _router.Update(pad, s_stickRight);
+
+        var use = _router.ReadUse();
+        Assert.Equal("Xbox One", use.Controller);
+        Assert.Equal(2, use.ControllerStates);
+        Assert.Equal(_sink.Events.Count, use.Events[InputEventKind.Gamepad]);
+    }
+
+    [Fact]
     public void NothingIsSubmittedWhileNoGameShows()
     {
         var pad = new object();
@@ -46,6 +78,58 @@ public sealed class GameInputRouterTests
         Assert.False(_router.IsActive);
         Assert.False(_router.HasOnScreenGamepad);
         Assert.False(_router.IsOnScreenGamepadVisible);
+    }
+
+    // session-flow.md section 3, Quit: Alt and F4, in one batch, with nothing left held.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AskingTheGameToCloseSendsAltF4InOneBatchAfterARelease(bool typing)
+    {
+        _router.IsActive = true;
+        _router.Key(4, true);
+        _router.MouseButton(MouseButton.Left, true);
+        _router.IsTyping = typing;
+        if (typing)
+        {
+            _router.TypeKey(new UsKey(5, false), true);
+        }
+        else
+        {
+            _router.Key(4, true);
+        }
+
+        _sink.Take();
+        _sink.BatchSizes.Clear();
+
+        Assert.True(_router.TryAskToClose());
+
+        var sent = _sink.Take();
+        InputEvent[] keys =
+        [
+            InputEvent.Key(0xE2, true), InputEvent.Key(0x3D, true),
+            InputEvent.Key(0x3D, false), InputEvent.Key(0xE2, false),
+        ];
+        Assert.Equal(keys, sent[^4..]);
+        Assert.Equal(4, _sink.BatchSizes[^1]);
+        Assert.Contains(InputEvent.Key(typing ? 5 : 4, false), sent[..^4]);
+
+        // Nothing stays held.
+        _router.ReleaseAll();
+        Assert.Empty(_sink.Take());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGameThatGetsNoInputIsNotAsked(bool blocked)
+    {
+        _router.IsActive = blocked;
+        _router.IsBlocked = blocked;
+        _sink.Take();
+
+        Assert.False(_router.TryAskToClose());
+        Assert.Empty(_sink.Take());
     }
 
     [Fact]

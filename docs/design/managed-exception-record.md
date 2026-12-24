@@ -42,7 +42,7 @@ Out of scope:
 - The sweep's other findings: timer ticks that stop silently when they throw, the head's unguarded UIKit overrides, and the signal gate's worker threads.
 - Changing `MarshalManagedExceptionMode` (C-0009 section 3).
 - A record in the desktop head.
-- Exporting the record, which comes with the export of the log (C-0004 section 4).
+- Exporting the record, which came later: the export of a session holds its facts ([session-flow.md](session-flow.md) section 8).
 - CoreCLR (M10.1).
 
 ## 2. How an unhandled exception ends the app today
@@ -443,7 +443,7 @@ CI verifies the rest:
 ## 13. Notes for later stages
 
 - **L2.** When the app's end cuts a signal gate run short, the tester relaunches the app and copies what Diagnostics shows into the gate's evidence record before tapping Dismiss. When the managed record was written, that tells a native crash from an unhandled managed exception. An abort without one reads "ended with an abort", and a kill by the system leaves no record at all.
-- **The stage that exports the log** exports the record with it. The record holds nothing that the scrubbing of C-0004 section 4 removes.
+- **The export.** The export of a session holds the record's facts in a `managedException` line ([session-flow.md](session-flow.md) section 8), through the scrubbing of C-0004 section 4.
 - **M10.1.** CoreCLR has no `UnwindNativeCode` mode, and its unhandled-exception path does not run through Mono's SIGABRT handler, so the entry points and the host's record are checked again on CoreCLR.
 
 ## 14. Sources

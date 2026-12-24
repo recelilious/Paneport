@@ -67,6 +67,8 @@ struct way {
     HRESULT result;
     unsigned pictures;
     unsigned sounds;
+    // Whether the result that a callback got has another status than the call that ends the way.
+    bool status_differs;
 };
 
 static WCHAR s_clip_path[MAX_PATH];
@@ -177,6 +179,8 @@ static HRESULT resolve(struct way *way, IMFSourceResolver *resolver) {
     IUnknown *source = NULL;
     way->call = "IMFSourceResolver::EndCreateObjectFromURL";
     result = IMFSourceResolver_EndCreateObjectFromURL(resolver, callback.result, &type, &source);
+    // Windows gives the error in both, and a game may ask for the status alone.
+    way->status_differs = IMFAsyncResult_GetStatus(callback.result) != result;
     (void)IMFAsyncResult_Release(callback.result);
     if (source != NULL) {
         (void)IUnknown_Release(source);
@@ -282,6 +286,9 @@ static void try_way(struct pp_test_run *run, struct way *way) {
                      way->name, way->pictures, way->sounds);
     } else {
         pp_test_line(run, "video_open: %s: opens the clip", way->name);
+    }
+    if (way->status_differs) {
+        (void)pp_test_check(run, false, "the callback's result has the status of the last call");
     }
     pp_test_line(run, "video_open: %s: took %u ms", way->name, took);
     (void)CloseHandle(thread);

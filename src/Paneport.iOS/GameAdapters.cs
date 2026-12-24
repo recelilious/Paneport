@@ -149,7 +149,7 @@ internal sealed class DeviceGameSession : IGameSession
 // The screen of a running game: the overlay with the menu, the HUD and the on-screen controls over the
 // game view, whose layer goes to the host for the session (GameDisplay), and the input that the game
 // gets while it shows (DeviceGameInput).
-internal sealed class DeviceGameScreen : IGameScreen
+internal sealed class DeviceGameScreen : IGameScreen, IDisposable
 {
     private readonly Func<RootViewController?> _root;
     private readonly GameDisplay _display;
@@ -237,6 +237,9 @@ internal sealed class DeviceGameScreen : IGameScreen
         _overlayView = null;
         _landscape.Release();
     }
+
+    // The screen lasts as long as the app; disposing it ends a game that it shows, with its rate link.
+    public void Dispose() => Hide();
 
     // The overlay keeps its controls out of the safe area, which a rotation changes.
     private void OnSafeAreaChanged(object? sender, EventArgs e)

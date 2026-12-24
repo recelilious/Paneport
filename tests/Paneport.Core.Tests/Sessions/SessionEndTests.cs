@@ -82,6 +82,36 @@ public sealed class SessionEndTests : IDisposable
     }
 
     [Fact]
+    public async Task ACrashSaysWhatHappenedBeforeWhatToDo()
+    {
+        await RunAsync();
+        Lines("wine: Unhandled page fault on read access to 0000000000000000 at address 0000000000001000 (thread 0024), starting debugger...");
+
+        await EndAsync(0xC0000005);
+
+        Assert.Equal(
+            "The game crashed (exit code 0xC0000005). You can close Paneport, open it again and try once more. If it happens again, the export of the last session helps to report it.",
+            _controller.Message);
+    }
+
+    [Theory]
+    [InlineData(0, "The game ended.")]
+    [InlineData(3, "The game ended with exit code 3.")]
+    [InlineData(-1, "The game stopped with exit code 0xFFFFFFFF.")]
+    [InlineData(0x40010004, "The game stopped with exit code 0x40010004.")]
+    [InlineData(0xC0000005, "The game crashed (exit code 0xC0000005).")]
+    [InlineData(-1073741819, "The game crashed (exit code 0xC0000005).")]
+    [InlineData(0xE06D7363, "The game crashed (exit code 0xE06D7363).")]
+    [InlineData(0xC0000018, "The game stopped with exit code 0xC0000018.")]
+    [InlineData(0xC000007B, "The game stopped with exit code 0xC000007B.")]
+    [InlineData(0xC0000135, "The game stopped with exit code 0xC0000135.")]
+    [InlineData(0xC0000139, "The game stopped with exit code 0xC0000139.")]
+    [InlineData(0xC000013A, "The game stopped with exit code 0xC000013A.")]
+    [InlineData(0xC0000142, "The game stopped with exit code 0xC0000142.")]
+    public void OnlyTheCodeOfAnUnhandledExceptionIsCalledACrash(long code, string message) =>
+        Assert.Equal(message, GameSessionController.ExitMessage(code));
+
+    [Fact]
     public async Task ASessionThatEndedWithZeroNamesNoCause()
     {
         await RunAsync();

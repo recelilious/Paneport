@@ -1034,6 +1034,13 @@ public sealed partial class GameSessionController : ObservableObject
         return Cause?.Describe();
     }
 
+    // What happened comes first. For a crash the message says that, and the cause says what to do.
+    private string WithCause(string message) => TakeCause() switch
+    {
+        null => message,
+        { } cause => Cause is { Cause: EndCause.Crash } ? $"{message} {cause}" : $"{cause} {message}",
+    };
+
     // A cause that the last lines or events bring after the end goes into the notice.
     private void TellLateCause()
     {
@@ -1112,10 +1119,7 @@ public sealed partial class GameSessionController : ObservableObject
             message = QuitMessage;
         }
 
-        if (TakeCause() is { } cause)
-        {
-            message = $"{cause} {message}";
-        }
+        message = WithCause(message);
 
         Set(GameLaunchPhase.Stopping, message);
         _dispatcher.PostBackground(() => FinishStop(message));
@@ -1170,10 +1174,7 @@ public sealed partial class GameSessionController : ObservableObject
 
         _process = null;
         HideScreen();
-        if (TakeCause() is { } cause)
-        {
-            message = $"{cause} {message}";
-        }
+        message = WithCause(message);
 
         Set(GameLaunchPhase.Ended, message);
         Finished?.Invoke(this, EventArgs.Empty);
@@ -1218,9 +1219,15 @@ public sealed partial class GameSessionController : ObservableObject
     internal static string ExitMessage(long code) => code switch
     {
         0 => "The game ended.",
+        _ when IsCrash(unchecked((uint)code)) => $"The game crashed (exit code {ExitCodeText(code)}).",
         > 255 or < 0 => $"The game stopped with exit code {ExitCodeText(code)}.",
         _ => $"The game ended with exit code {ExitCodeText(code)}.",
     };
+
+    // An exception that nothing handled ends a program with the exception's code. The codes left out are
+    // those of the loader, for a program that never ran, and of a program that was told to end.
+    private static bool IsCrash(uint code) =>
+        code is >= 0xC0000000 and not (0xC0000018 or 0xC000007B or 0xC0000135 or 0xC0000139 or 0xC000013A or 0xC0000142 or uint.MaxValue);
 
     private static string ExitCodeText(long code) => code is > 255 or < 0
         ? string.Create(CultureInfo.InvariantCulture, $"0x{unchecked((uint)code):X8}")

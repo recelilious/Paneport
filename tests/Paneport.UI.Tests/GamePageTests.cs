@@ -182,6 +182,35 @@ public sealed class GamePageTests
         Assert.Empty(warnings.Entries);
     }
 
+    // recelilious read the hint as the reason of the end (2026-12-24), so the two stand apart.
+    [AvaloniaFact]
+    public async Task ThePromptSaysWhatHappenedFirstAndSetsTheHintApart()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        _ = await game.PlayableAsync();
+        using var harness = ShellHarness.Show(game.Fakes);
+        var page = await OpenTitleAsync(harness);
+        Press(Find<Button>(page, "Launch"));
+        await WaitAsync(harness, () => game.Controller.Phase == GameLaunchPhase.Running);
+        game.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0xC0000005, 7, 0));
+        game.Dispatcher.RunPending();
+        harness.Settle();
+
+        var prompt = Find<Control>(harness.View, "Relaunch");
+        string[] texts = [.. prompt.GetVisualDescendants().OfType<TextBlock>()
+            .Where(text => text.IsEffectivelyVisible && text.FindAncestorOfType<Button>() is null)
+            .Select(text => text.Text ?? string.Empty)];
+        Assert.Equal(
+            [
+                "The game crashed (exit code 0xC0000005).",
+                "To play again",
+                "Close Paneport and open it again. It needs this after every game, also when nothing went wrong. The last session can then be exported from the Library.",
+            ],
+            texts);
+        Assert.Empty(warnings.Entries);
+    }
+
     // C-0005 section 2, processes left behind: with the session's end, or after the app has stopped it.
     [AvaloniaTheory]
     [InlineData(false)]

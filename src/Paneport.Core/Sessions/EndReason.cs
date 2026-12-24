@@ -25,7 +25,7 @@ public sealed record EndReason(EndCause Cause, string? Name, long? ExitCode)
         EndCause.MissingFunction =>
             $"The game asked for a part of Windows that Paneport does not have: {Name}. No setting adds it. The export of the last session helps to report it.",
         EndCause.Crash =>
-            "The game crashed. You can close Paneport, open it again and try once more. If it happens again, the export of the last session helps to report it.",
+            "You can close Paneport, open it again and try once more. If it happens again, the export of the last session helps to report it.",
         _ => throw new InvalidOperationException("The cause has no text."),
     };
 }

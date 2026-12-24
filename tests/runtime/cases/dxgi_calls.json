@@ -1,0 +1,1 @@
+{"program": "dxgi_calls.exe", "modes": ["single", "pool"], "display": {"width": 874, "height": 402, "scale": 3, "refresh_rate": 120}, "ends_itself": true, "timeout_seconds": 120, "exit_code": 0, "expected": "dxgi_calls.txt"}

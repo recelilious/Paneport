@@ -1441,9 +1441,8 @@ static void touch_line(const box_t *box, bool down, int x, int y, char *line, si
     }
 }
 
-// Compares the lines of a step's touches with those that the rule gives. A mouse move after a touch
-// goes on from its place. A step that starts with one has its place from the step before, and is
-// left out.
+// Compares the lines of a step's touches with those that the rule gives. A step that starts with a
+// mouse move has its place from the step before, and is left out.
 static void check_touches(const pp_input_step_t *step, int width, int height, const box_t *box) {
     size_t at = 0U;
     int x = -1;
@@ -1452,9 +1451,6 @@ static void check_touches(const pp_input_step_t *step, int width, int height, co
         const pp_input_event_t *sent = &step->events[event];
         if (sent->kind == PP_INPUT_MOUSE_POSITION) {
             client_pixel(width, height, box, sent, &x, &y);
-        } else if (sent->kind == PP_INPUT_MOUSE_MOVE && x >= 0) {
-            x += sent->x;
-            y += sent->y;
         }
         if (sent->kind != PP_INPUT_MOUSE_BUTTON || sent->code != PP_MOUSE_LEFT || x < 0) {
             continue;

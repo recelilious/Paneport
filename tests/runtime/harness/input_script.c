@@ -1520,20 +1520,19 @@ static const pp_input_step_t k_window[] = {
     TOUCH_STEP("between the two", 7841, 62492, &k_small_with_far_box, LEFT_LINES("100", "359")),
     {
         // The mouse drags 60 pixels down, below the window and beside the box, and lets go there.
+        // The press is a step of its own: Wine picks the window of a release when it comes, and
+        // only a program that has seen the press holds the mouse by then.
+        .name = "a mouse button held in the window",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {POSITION(7841, 53131), BUTTON_DOWN(PP_MOUSE_LEFT)},
+        .lines = {"input: button left down x=100 y=340"},
+        .picture = &k_small_with_far_box,
+    },
+    {
         .name = "a mouse let go between the two",
         .kind = PP_INPUT_STEP_DEVICE,
-        .events =
-            {
-                POSITION(7841, 53131),
-                BUTTON_DOWN(PP_MOUSE_LEFT),
-                MOVE(0, 60),
-                BUTTON_UP(PP_MOUSE_LEFT),
-            },
-        .lines =
-            {
-                "input: button left down x=100 y=340",
-                "input: button left up x=100 y=400",
-            },
+        .events = {MOVE(0, 60), BUTTON_UP(PP_MOUSE_LEFT)},
+        .lines = {"input: button left up x=100 y=400"},
         .picture = &k_small_with_far_box,
     },
     // The click starts where the button came up, and goes to the window, which is nearer.

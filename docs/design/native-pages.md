@@ -27,15 +27,15 @@ recelilious decided these points between 2026-12-22 and 2026-12-24, approved a m
 | Rules | `src/Paneport.Core/ViewModels/`, `src/Paneport.Core/Library/` | Everything that Windows can test: the tabs and their stacks of pages, the shelf's groups, order, lines and buttons, the search, the strip, and when each title was last used |
 | Texts | `src/Paneport.Core/Texts/ShelfTexts.cs` | The sentences of these pages, in both languages |
 | Pages | `src/Paneport.iOS/Pages/` | UIKit controllers and views in C#, which show the view models and run their commands (C-0004 section 2) |
-| Samples and the walk | `tests/device/`, `eng/mac/walk-pages.sh` | Invented titles for the pictures, the entry of the developer menu, and the walk |
+| Samples and the walk | `tests/device/NativePages/`, `eng/mac/walk-pages.sh`, `eng/mac/take-native-pictures.sh` | Invented titles for the pictures, the entry of the developer menu, and the walk |
 
-Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor opens the native ones from its developer menu, over the services of the running app, so no test of a game waits for this work.
+Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor opens the native ones from its developer menu, over the services of the running app, so no test of a game waits for this work. There each tab's first page has a Close button, which the flavor adds.
 
 ## 3. The frame
 
 - **Tabs.** Library (书架), Downloads (下载), Files (文件), Settings (设置) and the separate search tab. A tab whose page is not built yet shows a page that says so, in the test flavor only. The main app never shows such a tab.
 - **One stack for each tab.** `PageStack` holds the pages of a tab and is the `INavigator` that its pages get. UIKit owns the animation and the swipe back, and tells the stack what went away.
-- **Who follows what.** Only the page that is on the screen follows its sources: the top page of the selected tab. A page that is covered, or whose tab is left, stops, and starts again when it returns. The first page of a tab loads when the tab is first shown.
+- **Who follows what.** Only the page that is on the screen follows its sources: the top page of the selected tab. A page that is covered, or whose tab is left, stops, and starts again when it returns. The first page of a tab loads when the tab is first shown. A controller follows its view model only while it is on the screen, and draws once for all the changes of one turn of the main loop.
 - **The download strip** sits above the tab bar on the library tab, as the tab bar's bottom accessory. It shows one download: the one that runs, or else the first that waits, or else the first that is paused, or else the first that failed. It holds the cover, the name, one line and the percentage. The line is the time left, or "Downloading" or "Updating" while there is none, "Checking the files", "Queued", "Paused", "Download failed" or "Update failed". A tap opens the Downloads tab. Without a download there is no strip.
 - **The time left** is the bytes that are missing over the present speed. It is shown in whole minutes, rounded up, and in hours and minutes from one hour on. Below one minute it says so, and without a speed there is no time.
 
@@ -69,6 +69,8 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 - The row never says that a title cannot start. Its page says it, with the reason, and so does the start itself.
 - Start runs the start of the title. Until stage S8.5.5 it opens the title's page.
 - Download, Update, Resume and Try again ask the library at once. When it refuses, its sentence is shown in an alert, and the row stays as it is.
+
+**Covers.** The view of covers has the same groups and headers as the list, as a grid of tiles without a card: the cover (3:4), the name and the line, one line each, in as many columns as fit at 104 pt or more, and in fewer with the accessibility text sizes. A download shows a thin bar at the foot of its cover. A tap opens the title's page, and a context menu offers the row's action where there is one; for a percentage its entry is what a screen reader says for it.
 
 **The head of the page.** A large title, and under it one line on the preparation that a game needs (C-0006): "Ready to play" (已准备好，可以直接玩), "The first start takes a few seconds to prepare" (第一次开始时会准备几秒), or, after a failure that only a new launch cures, "Close and reopen Paneport to play" (要重新打开 Paneport 才能玩). A head without this state shows no line.
 
@@ -124,7 +126,9 @@ The shelf's view, its source and the switch for tools are app settings, in `sett
 ## 8. Checks
 
 - **Unit tests** cover every rule of sections 3 to 5 and 7 on Windows, with the fakes of `tests/Shared` and a clock that the test moves.
-- **The walk.** After the pages of the shell, the walk launches the test flavor again for the native pages, once for each look and language. The app shows one page after the other over invented titles, says when a page is ready, and goes on when the script has taken its picture (C-0011 sections 1 and 4). The pictures are the shelf, the shelf scrolled down, the empty shelf, the search with and without a result, and the shelf with a very large text size.
+- **The pictures** (C-0011 sections 1 and 4). After a walk that passed, `eng/mac/take-native-pictures.sh` takes a picture of each page in the simulated iPhone that the walk left up for it, so that no second one has to boot. Each picture is a launch of its own. With `--native-page <page>` the test flavor shows that page over invented titles in place of the shell. Once the page is on the screen, it writes the page, the language and the look to `native-page.txt` in its caches folder, or what failed. The script takes the picture only when that line names what it asked for, and a page that fails twice fails the job.
+  - Which pictures: the shelf, light and dark, in both languages. The shelf scrolled down, as covers and empty, and the search with and without a result, each in light with Chinese texts and in dark with English ones. The shelf with a very large text size.
+  - The `ios` job keeps them for 14 days as the artifact `native-page-pictures-<commit>-<attempt>`.
 - **On the iPhone** nothing of this has been seen yet. iOS 26 is seen only there, because the runner's simulators have iOS 27.
 
 ## 9. Where today's functions go

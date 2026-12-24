@@ -13,6 +13,7 @@ using Paneport.Core.Sessions;
 using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 using Paneport.DeviceTest;
+using Paneport.DeviceTest.NativePages;
 using Paneport.Steam;
 using UIKit;
 
@@ -42,6 +43,8 @@ internal static partial class CompositionRoot
             DeveloperViews.Register(application);
             PageWalk.StartIfAsked(application, context.CachesFolder, signalGateRecords, log);
         }
+
+        NativePageShow.Remember(services, context.CachesFolder);
 
         var keychain = new KeychainItemStore();
 
@@ -177,6 +180,20 @@ internal static partial class CompositionRoot
                         "Console",
                         "Runs a Windows test program in the launch's one session, shows its output or its picture, and exports the run's diagnostics, for L4 and L5.",
                         () => console),
+                    new DeveloperEntry(
+                        "Native pages",
+                        "Opens the new pages of the app, over the data of this run.",
+                        () => new DeveloperToolViewModel(
+                            "Native pages",
+                            "Opens the new pages of the app, over the data of this run. Each tab's first page has a Close button.",
+                            [
+                                new DeveloperAction("Open", _ =>
+                                {
+                                    NativePagesScreen.Open(services);
+                                    return Task.FromResult("Opened.");
+                                }),
+                            ],
+                            log)),
                     new DeveloperEntry(
                         "Interface conformance",
                         "Compares every struct of the host interface between the host and Paneport.Interop (C-0005 section 5).",

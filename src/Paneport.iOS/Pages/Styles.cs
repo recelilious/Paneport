@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Foundation;
+using UIKit;
+
+namespace Paneport.IOS.Pages;
+
+// The few things that more than one page builds the same way.
+internal static class Styles
+{
+    public static bool HasLargestTexts =>
+        UIApplication.SharedApplication.GetPreferredContentSizeCategory().IsAccessibilityCategory();
+
+    public static UIFont Font(UIFontTextStyle style) => UIFont.GetPreferredFontForTextStyle(style)!;
+
+    public static UIFont Bold(UIFontTextStyle style)
+    {
+        var descriptor = Font(style).FontDescriptor.CreateWithTraits(UIFontDescriptorSymbolicTraits.Bold);
+        return UIFont.FromDescriptor(descriptor, 0)!;
+    }
+
+    // Semibold has no text style of its own for this size, so the system's metrics scale it.
+    public static UIFont Semibold(UIFontTextStyle style, nfloat size) =>
+        UIFontMetrics.GetMetrics(style.GetConstant()!)
+            .GetScaledFont(UIFont.SystemFontOfSize(size, UIFontWeight.Semibold)!);
+
+    public static UILabel Label(UIFont font, UIColor color) => new()
+    {
+        Font = font,
+        TextColor = color,
+        AdjustsFontForContentSizeCategory = true,
+        TranslatesAutoresizingMaskIntoConstraints = false,
+    };
+
+    public static NSAttributedString ButtonTitle(string title, UIFont font) =>
+        new(title, new UIStringAttributes { Font = font });
+}

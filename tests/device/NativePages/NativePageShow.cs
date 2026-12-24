@@ -1,0 +1,149 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Globalization;
+using CoreGraphics;
+using Foundation;
+using Paneport.Core;
+using Paneport.Core.ViewModels.Shelf;
+using Paneport.IOS.Pages;
+using UIKit;
+
+namespace Paneport.DeviceTest.NativePages;
+
+// The pictures of the native pages: a launch with --native-page <name> shows that page over invented titles
+// instead of the shell, and says in Library/Caches/Paneport/native-page.txt when it is ready to be taken
+// (docs/design/native-pages.md section 8). No launch from the home screen can pass the argument.
+internal static class NativePageShow
+{
+    private const string Argument = "--native-page";
+    private const string FileName = "native-page.txt";
+
+    // How far the scrolled picture is moved, which brings a header under the bar.
+    private const int Scrolled = 220;
+
+    private static AppServices? s_services;
+    private static string? s_folder;
+
+    // Called at launch, which also removes what an earlier launch said.
+    public static void Remember(AppServices services, string cachesFolder)
+    {
+        s_services = services;
+        s_folder = cachesFolder;
+        Directory.CreateDirectory(cachesFolder);
+        File.Delete(SignalFile);
+    }
+
+    // The frame that the launch asked for, or null when it asked for none.
+    public static UIViewController? Create()
+    {
+        var arguments = NSProcessInfo.ProcessInfo.Arguments;
+        var option = Array.IndexOf(arguments, Argument);
+        if (option < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var name = option + 1 < arguments.Length ? arguments[option + 1] : string.Empty;
+            if (name is not ("shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found"))
+            {
+                throw new ArgumentException($"There is no page called \"{name}\".");
+            }
+
+            var running = s_services ?? throw new InvalidOperationException("The app did not start.");
+            var dispatcher = new MainQueueDispatcher();
+            var frame = new FrameViewModel(
+                SampleServices.For(running, name, dispatcher), dispatcher, TimeProvider.System);
+            var controller = new FrameController(frame, running.Log);
+            _ = ShowAsync(name, frame, controller);
+            return controller;
+        }
+        catch (Exception exception)
+        {
+            Failed(exception);
+            return new UIViewController();
+        }
+    }
+
+    private static string SignalFile => Path.Combine(
+        s_folder ?? Path.Combine(
+            NSSearchPath.GetDirectories(NSSearchPathDirectory.CachesDirectory, NSSearchPathDomain.User)[0],
+            "Paneport"),
+        FileName);
+
+    private static async Task ShowAsync(string name, FrameViewModel frame, FrameController controller)
+    {
+        try
+        {
+            await UntilAsync(() => controller.ViewIfLoaded?.Window is not null, "The window");
+            if (name is "search" or "nothing-found")
+            {
+                await frame.SelectAsync(FrameTabKind.Search);
+                frame.Search.Text = name == "search" ? SampleTitles.FoundText : SampleTitles.MissingText;
+            }
+
+            await UntilAsync(
+                () => name switch
+                {
+                    "search" => frame.Search.Results.Count > 0,
+                    "nothing-found" => frame.Search.NoResultText.Length > 0,
+                    "empty" => frame.Shelf.Empty is not null,
+                    _ => frame.Shelf.Groups.Count > 0,
+                },
+                "The page's state");
+
+            // The controllers draw a turn of the main loop after their view models changed.
+            await Task.Delay(200);
+            if (name == "scrolled")
+            {
+                var list = ListIn(controller.View!) ?? throw new InvalidOperationException("No list shows.");
+                list.LayoutIfNeeded();
+                var offset = list.ContentOffset;
+                list.SetContentOffset(new CGPoint(offset.X, offset.Y + Scrolled), false);
+            }
+
+            await Task.Delay(1500);
+            var language = NSBundle.MainBundle.PreferredLocalizations[0];
+            var dark = controller.TraitCollection.UserInterfaceStyle == UIUserInterfaceStyle.Dark;
+            var version = UIDevice.CurrentDevice.SystemVersion;
+            var culture = CultureInfo.CurrentUICulture.Name;
+            Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}");
+        }
+        catch (Exception exception)
+        {
+            Failed(exception);
+        }
+    }
+
+    private static async Task UntilAsync(Func<bool> met, string what)
+    {
+        for (var attempt = 0; attempt < 300; attempt++)
+        {
+            if (met())
+            {
+                return;
+            }
+
+            await Task.Delay(100);
+        }
+
+        throw new TimeoutException($"{what} did not come.");
+    }
+
+    private static ShelfList? ListIn(UIView view) =>
+        view as ShelfList ?? view.Subviews.Select(ListIn).FirstOrDefault(found => found is not null);
+
+    private static void Failed(Exception exception)
+    {
+        Console.WriteLine(exception.ToString());
+        Append($"failed {exception.GetType().Name}: {exception.Message.ReplaceLineEndings(" ")}");
+    }
+
+    private static void Append(string line)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(SignalFile)!);
+        File.AppendAllText(SignalFile, line + "\n");
+    }
+}

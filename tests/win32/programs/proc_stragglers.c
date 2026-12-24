@@ -339,7 +339,7 @@ static bool self_exit(struct pp_test_run *run, size_t row) {
         return false;
     }
     const bool ended = pp_child_ends_with(run, &child, EXIT_CODE);
-    if (!ended) {
+    if (!ended && pp_child_runs(&child)) {
         print_where_it_stands(run, child.page);
     }
     const bool good = (ended && check_way_out(run, way, child.page)) != 0;

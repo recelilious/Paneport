@@ -259,7 +259,7 @@ jobs:
       # one, and its commit is on a paneport/* branch or tag of that fork (docs/design/forks.md
       # section 4.1). GitHub serves a commit of any fork of a fork under the fork's URL, so a pointer
       # that CI can fetch may still name a commit that no branch of the fork holds. A review aid: the
-      # runtime and ios jobs still build what the pointer names, and the release checks the stricter
+      # builds and ios jobs still build what the pointer names, and the release checks the stricter
       # rule of paneport/integration. The forks are read over the network, so a run that fails
       # with exit code 1, which a broken rule gives as well as a fault of the network, is tried again
       # after 30 and after another 60 seconds; a broken rule fails all three tries. An unreachable
@@ -359,7 +359,7 @@ jobs:
       # is missing: the template prefix is made from Wine, FEX and DXMT, DXMT is built against Wine
       # and LLVM 15 for macOS, and LLVM 15 for iOS is built with a tool of the macOS build. So the
       # entries that decide are looked up first. No step here needs the template prefix itself,
-      # whose key follows the Wine fork's commit, the template's version in
+      # whose key follows the keys of the Wine, FEX and DXMT builds, the template's version in
       # eng/template-version.txt and the script (eng/mac/cache-keys.sh).
       - name: Look up the template prefix in the cache
         id: template-cache
@@ -528,12 +528,11 @@ jobs:
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: eng/mac/build-win32-tests.sh x86_64
 
-      # S7.3.1: the same programs for i686, but shared_data.exe, whose checks are for 64-bit
-      # programs, and seh.exe and console.exe, which run a check that clang cannot compile for
-      # i686-w64-mingw32 (its __try blocks stop the backend); the script says why for each. The two
-      # loader programs, built for both targets, are linked with the options that M7.3 needs:
-      # without dynamicbase, and loader_report_fixed.exe without base relocations. The x86_ cases
-      # of the harness run them (S7.3.3).
+      # S7.3.1: the same programs for i686, but those that cannot have an i686 build, such as
+      # seh.exe; the script names each with its reason. The two loader programs, built for both
+      # targets, are linked with the options that M7.3 needs: without dynamicbase, and
+      # loader_report_fixed.exe without base relocations. The x86_ cases of the harness run the
+      # i686 programs (S7.3.3).
       - name: Build the i686 Win32 test programs (eng/mac/build-win32-tests.sh)
         id: win32-i686
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
@@ -755,12 +754,11 @@ jobs:
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/win32/x86_64
 
-      # S7.3.1: the same programs for i686, but shared_data.exe, whose checks are for 64-bit
-      # programs, and seh.exe and console.exe, which run a check that clang cannot compile for
-      # i686-w64-mingw32 (its __try blocks stop the backend); the script says why for each. The two
-      # loader programs, built for both targets, are linked with the options that M7.3 needs:
-      # without dynamicbase, and loader_report_fixed.exe without base relocations. The x86_ cases
-      # of the harness run them (S7.3.3).
+      # S7.3.1: the same programs for i686, but those that cannot have an i686 build, such as
+      # seh.exe; the script names each with its reason. The two loader programs, built for both
+      # targets, are linked with the options that M7.3 needs: without dynamicbase, and
+      # loader_report_fixed.exe without base relocations. The x86_ cases of the harness run the
+      # i686 programs (S7.3.3).
       - name: Build the i686 Win32 test programs (eng/mac/build-win32-tests.sh)
         id: win32-i686
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
@@ -1383,9 +1381,9 @@ jobs:
             build/native/ios-device-test/paneport_host.framework
 
       # The forks' first targets (docs/design/forks.md section 7), which use the build tools that
-      # the bootstrap installed. Only this job fetches the forks: each at the commit this
-      # repository records, at depth 1, and of their own submodules only those these targets
-      # need. Every step prints the versions it uses.
+      # the bootstrap installed. Each fork is fetched at the commit this repository records, at
+      # depth 1, and of their own submodules only those these targets need. Every step prints the
+      # versions it uses.
       - name: Fetch the forks, and the submodules of theirs that the first targets need
         if: ${{ !cancelled() }}
         run: |

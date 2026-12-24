@@ -43,8 +43,10 @@ env:
   DOTNET_NOLOGO: "1"
 
 # The steps that build, sign, package and check the main app are those of the ios job in ci.yml,
-# with the release's version and build number. A change to how the ios job builds the main app is
-# made here too, in the same change (docs/design/release-engineering.md section 9.1).
+# with the release's version and build number, and those of the builds job that make what the ios
+# job takes from it: the builds of the forks, the template prefix and the Dock host. A change to how
+# either job makes a part of the main app is made here too, in the same change
+# (docs/design/release-engineering.md section 9.1).
 jobs:
   release:
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs fails

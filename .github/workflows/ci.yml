@@ -2111,6 +2111,32 @@ jobs:
       # before this one take about 50 at most (a cold build), and 50 plus 76 is 126. A walk that uses
       # the whole step has failed anyway.
       - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
+        id: walk
         if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
         timeout-minutes: 76
-        run: eng/mac/walk-pages.sh --budget 1620 tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app
+        run: |
+          eng/mac/walk-pages.sh --budget 1620 --keep-device "$RUNNER_TEMP/walk-device.txt" \
+            tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app
+
+      # The walk's second part (docs/design/native-pages.md section 8): a picture of each of the player's
+      # pages, in the simulated iPhone that the walk left, which the script deletes. A page that does not
+      # open fails the job. It runs only after a walk that passed, and one that passes ends within 62
+      # minutes, even at its second attempt (1987 and 100 s for the first, 1620 s for the second). So with
+      # the 50 minutes of the steps before the walk, the job's limit of 130 minutes holds.
+      - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
+        id: native-pictures
+        if: ${{ !cancelled() && steps.walk.outcome == 'success' }}
+        timeout-minutes: 13
+        run: |
+          eng/mac/take-native-pictures.sh --device "$RUNNER_TEMP/walk-device.txt" --budget 600 \
+            tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app build/native-page-pictures
+
+      # Invented titles only (tests/device/NativePages), so the pictures show nobody's library.
+      - name: Upload the pictures of the native pages
+        if: ${{ !cancelled() && steps.native-pictures.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-page-pictures-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          path: build/native-page-pictures/
+          if-no-files-found: ignore
+          retention-days: 14

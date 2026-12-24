@@ -5,7 +5,8 @@
 # Walks the pages of the device test flavor in the iOS simulator (C-0011 section 4,
 # docs/design/ios-app-head.md section 10):
 #
-#   eng/mac/walk-pages.sh [--limit <seconds>] [--budget <seconds>] [--attempts <1|2>] <app>
+#   eng/mac/walk-pages.sh [--limit <seconds>] [--budget <seconds>] [--attempts <1|2>]
+#                         [--keep-device <file>] <app>
 #
 #   <app>       the simulator build of tests/device, Paneport.DeviceTest.app
 #   --limit     how long the walk may take from its launch to its final line, 420 seconds by default
@@ -13,6 +14,9 @@
 #   --attempts  2 by default: an attempt that ends with the verdict that the simulator or the runner
 #               stopped answering (status 75) is followed by one more, on a fresh simulator service;
 #               1 turns that off
+#   --keep-device
+#               after a walk that passed, leaves the simulated iPhone up with the app on it and writes
+#               its identifier to the file, for eng/mac/take-native-pictures.sh, which deletes it
 #
 # Its status is 0 when every page opened, 75 when the simulator or the runner stopped answering (in
 # the last attempt), and 1 for everything else: a page that failed, a planted page that did not fail
@@ -233,10 +237,11 @@ fail_wedged() {
     exit "$wedged_status"
 }
 
-usage="usage: eng/mac/walk-pages.sh [--limit <seconds>] [--budget <seconds>] [--attempts <1|2>] <app>"
+usage="usage: eng/mac/walk-pages.sh [--limit <seconds>] [--budget <seconds>] [--attempts <1|2>] [--keep-device <file>] <app>"
 limit=420
 budget=1620
 attempts=2
+keep_device=
 # What clean_up and the report need after the budget, in seconds. A call gets no more than what is
 # left of the budget less this.
 reserve=330
@@ -256,6 +261,11 @@ while [ $# -gt 0 ]; do
         --attempts)
             [ $# -ge 2 ] || fail "$usage"
             attempts=$2
+            shift 2
+            ;;
+        --keep-device)
+            [ $# -ge 2 ] || fail "$usage"
+            keep_device=$2
             shift 2
             ;;
         -*) fail "unknown option $1; $usage" ;;
@@ -564,7 +574,7 @@ restart=end_simulator
 attempt_script=$0
 start_attempt() {
     PANEPORT_WALK_ATTEMPT=$1 PANEPORT_WALK_STATE=$work "$BASH" "$attempt_script" \
-        --limit "$limit" --budget "$budget" --attempts "$attempts" "$app" &
+        --limit "$limit" --budget "$budget" --attempts "$attempts" ${keep_device:+--keep-device "$keep_device"} "$app" &
     attempt_pid=$!
     wait "$attempt_pid"
 }
@@ -2228,6 +2238,12 @@ if [ "$outcome" = passed ] && ! grep -q '^page-walk: ok Developer > ' "$lines"; 
 fi
 if [ "$outcome" = passed ]; then
     say "every page opened, in $((SECONDS - started)) s."
+    if [ -n "$keep_device" ]; then
+        printf '%s\n' "$device" > "$keep_device"
+        say "the simulated iPhone stays up for the pictures."
+        # clean_up deletes what device names.
+        device=
+    fi
     exit 0
 fi
 

@@ -281,7 +281,8 @@ hash_of() {
 # print them again.
 failed_log=""
 failed_name=""
-for source in "${programs[@]}" "${libraries[@]}"; do
+# The libraries come first, because missing_dll.exe is linked against one of them.
+for source in "${libraries[@]}" "${programs[@]}"; do
     name=$(basename "$source" .c)
     # A library is linked from its own object alone, without the checks and their output, and is
     # otherwise held to what a program is held to. --kill-at leaves the i686 calling convention's
@@ -303,17 +304,21 @@ for source in "${programs[@]}" "${libraries[@]}"; do
     # Of the end programs of S8.1.7, proc_d3d11.exe imports Direct3D 11 and the interface IDs of
     # dxguid, and proc_audio.exe imports COM for the enumerator of the audio endpoints. Of the rest:
     #
-    # Only d3d11_triangle.exe and smoke.exe import Direct3D 11, DXGI and the shader compiler;
-    # dxguid holds the interface IDs they ask for. d3d11_calls.exe imports Direct3D 11 alone, and
-    # small_window.exe Direct3D 11 and DXGI. tone.exe and smoke.exe import COM, with which
-    # they create the enumerator of the audio endpoints; tone.exe loads XAudio2 itself, and
-    # smoke.exe loads XInput. crypto.exe imports crypt32.dll, whose load is part of what it checks,
-    # and adapters.exe imports iphlpapi.dll. sockets.exe imports Winsock. tls.exe imports Schannel's
-    # interface, crypt32, winhttp and Winsock. text.exe loads DirectWrite itself, and uuid holds the ID
-    # of IUnknown, which it answers for. proc_launcher.exe and proc_launcher_game.exe import Winsock,
-    # and the game Direct3D 11. video_open.exe imports Media Foundation and COM. game_imports.exe
-    # imports the modules of a real game. The other programs link none of them. The array may be
-    # empty, which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
+    # d3d11_triangle.exe, d3d11_load.exe and smoke.exe import Direct3D 11, DXGI and the shader
+    # compiler; dxguid holds the interface IDs they ask for. d3d11_draws.exe, which has no window,
+    # leaves DXGI out. d3d11_calls.exe imports Direct3D 11 alone, and small_window.exe Direct3D 11
+    # and DXGI. saves.exe imports COM, whose memory the known folders' paths come in, and uuid holds
+    # the IDs of those folders. missing_dll.exe imports paneport_absent.dll, by the import library
+    # that the link of that library wrote, and nothing brings the DLL along when it runs.
+    # tone.exe and smoke.exe import COM, with which they create the enumerator of the audio
+    # endpoints; tone.exe loads XAudio2 itself, and smoke.exe loads XInput. crypto.exe imports
+    # crypt32.dll, whose load is part of what it checks, and adapters.exe imports iphlpapi.dll.
+    # sockets.exe imports Winsock. tls.exe imports Schannel's interface, crypt32, winhttp and
+    # Winsock. text.exe loads DirectWrite itself, and uuid holds the ID of IUnknown, which it
+    # answers for. proc_launcher.exe and proc_launcher_game.exe import Winsock, and the game
+    # Direct3D 11. video_open.exe imports Media Foundation and COM. game_imports.exe imports the
+    # modules of a real game. The other programs link none of them. The array may be empty, which
+    # Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
     program_libraries=()
     case "$name" in
         proc_d3d11) program_libraries=(-ld3d11 -ldxguid) ;;
@@ -323,6 +328,10 @@ for source in "${programs[@]}" "${libraries[@]}"; do
         d3d11_triangle) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
         sockets) program_libraries=(-lws2_32) ;;
         d3d11_calls) program_libraries=(-ld3d11 -ldxguid) ;;
+        d3d11_draws) program_libraries=(-ld3d11 -ld3dcompiler_47 -ldxguid) ;;
+        d3d11_load) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
+        missing_dll) program_libraries=("$out/libpaneport_absent.a") ;;
+        saves) program_libraries=(-lole32 -luuid) ;;
         small_window) program_libraries=(-ld3d11 -ldxgi -ldxguid) ;;
         tone) program_libraries=(-lole32) ;;
         crypto) program_libraries=(-lcrypt32) ;;
@@ -352,6 +361,9 @@ for source in "${programs[@]}" "${libraries[@]}"; do
     wanted_alignment=16384
     case "$name" in
         xinput1_3) program_ldflags=(-shared -Wl,--kill-at) ;;
+        paneport_absent)
+            program_ldflags=(-shared "-Wl,--out-implib=$out/libpaneport_absent.a")
+            ;;
         sections | sections_large | game_imports) wanted_alignment=4096 ;;
         loader_report)
             kind=relocatable

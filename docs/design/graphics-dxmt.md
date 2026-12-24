@@ -120,7 +120,7 @@ The i386 modules link the toolchain's own start-up objects and keep their sectio
 
 ## 8. Open points
 
-- The runtime's behavior on iOS: no device has run DXMT yet (not yet verified on device).
+- The runtime's behavior on iOS beyond L5's triangle and a first game ([records](../evidence/README.md)), such as other games and feature levels (not yet verified on device).
 - Wine logs `map_fixed_area out of memory for 0x7b490000-0x7bff0000` in the Direct3D cases, and the program goes on. Which module asks for that range is not examined.
 - `winemetal.so` is about 27 MB, most of it LLVM.
 - Metal takes the memory of a 32-bit program only when one region of the host's address map covers it. A block of the program's heap is one region as long as its pages have one protection. The first run of `x86_d3d11_triangle` drew the right pixels, so it holds for the buffers of that picture. A game's larger buffers have not been seen; the log says `Metal refused` for one that fails.

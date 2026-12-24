@@ -27,7 +27,7 @@ This document describes how a game gets into the app, how it starts, what the ap
 | Games whose programs start others: how such a game ends, its exit code, the helper policy, the notice of a process left behind | S8.1.4, S8.1.6 | Built (sections 3, 3.3 and 4); a game with a launcher is a device check |
 | Thread classes of service | S6.6.4 | Built in the host and in the Wine fork, which follows the threads' Windows priorities ([native-host.md](native-host.md) section 13); the harness checks the log lines of both; not measured on a device |
 
-**Nothing here is verified on a device yet.** The iOS code of section 11 is compiled only by CI. The device check is steps 5 to 18 of L6's acceptance.
+**A first game has gone through this flow on an iPhone** ([L6 record](../evidence/2026-12-24-l6-2d-game.md)): import, start, performance HUD, measurement, "Quit game" and export. The rest of steps 5 to 18 of L6's acceptance is not yet verified on device, and the iOS code of section 11 is compiled only by CI.
 
 The code is in `src/Paneport.Core/` (`Classification/`, `Library/`, `Sessions/`, `Input/`, `Display/` and `ViewModels/`), the pages in `src/Paneport.UI/Views/`, the iOS side in `src/Paneport.iOS/`, and the frame ring in `src/native/host/frames.c`.
 
@@ -366,7 +366,7 @@ What this can miss: after lost presents, the frames of the `frames` lines up to 
 
 ## 12. Open items
 
-- The input of M6.1 behind `IGameInput` and `MenuChord`, and the audio of M6.2, are connected in the app's composition root and in `GameAdapters.cs` (section 11). Neither has run with a game on a device.
+- The input of M6.1 behind `IGameInput` and `MenuChord`, and the audio of M6.2, are connected in the app's composition root and in `GameAdapters.cs` (section 11). With a game on a device, only the on-screen gamepad, a Bluetooth keyboard and the sound have run ([L6 record](../evidence/2026-12-24-l6-2d-game.md)).
 - The capture of descriptor 2 in the app that ships (section 8), on a device: what a game that fails leaves in its export, and what Wine's `err` and `fixme` lines cost while a game runs.
 - MetalFX on a device: how the upscaled picture looks beside the layer's own stretch, and the GPU time that it costs.
 - The frame rate cap on a device: that the host's pacing and `DXMT_CONFIG` pace the presents of a game as they should, and whether the screen's `MaximumFramesPerSecond`, which the check divides, still names the rate that the display runs at in every power state, such as Low Power Mode. The display link asks for 80 to 120 Hz and takes what Low Power Mode, heat and accessibility settings leave it ([game-view-and-overlay.md](game-view-and-overlay.md) section 4), so a cap that divides the screen's best rate may not divide the rate that the link gets. The check reads the rate once, when the game starts.

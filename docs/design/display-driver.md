@@ -8,7 +8,7 @@ Back to the [design index](README.md).
 
 This document describes stage M5.1 (see the [L5 brief](stages/L5-one-triangle.md)): `wineios.drv`, the display driver of the Wine fork's single-process mode, the host's display API that hands it the game view's layer, and the harness's layer host. Input (M6.1), HDR, several monitors and DXMT (M5.2) are out of its scope.
 
-Nothing here has run on a device. What only a device can show is **not yet verified on device**. The [L5 brief](stages/L5-one-triangle.md)'s session log says which CI run first built the driver and passed the cases.
+The driver has shown L5's triangle and a first game on an iPhone, with trips to the background ([records](../evidence/README.md)). What else only a device can show is marked as **not yet verified on device**. The [L5 brief](stages/L5-one-triangle.md)'s session log says which CI run first built the driver and passed the cases.
 
 ## 1. Parts
 
@@ -58,7 +58,7 @@ An image of the windows is presented under the mutex, and a swapchain's present 
 | `GameView.SizeChanged` is followed | The app calls `pp_display_resize` |
 | The layer is returned on `RootViewController.Replaced` | The app calls `pp_display_detach` and then `ReturnLayer` |
 
-The app's side is `GameDisplay` in Paneport.iOS, which the game screen and the console of the device test flavor both use (L5). It is not yet verified on device. A graphics layer that presents into the layer itself (M5.2) must follow the same rules (section 6).
+The app's side is `GameDisplay` in Paneport.iOS, which the game screen and the console of the device test flavor both use (L5). Both have run on an iPhone. A graphics layer that presents into the layer itself (M5.2) must follow the same rules (section 6).
 
 **What the program is told** (L5, 2026-12-21; decided by recelilious on 2026-12-20, written from the code and run nowhere, so it is **not verified on device**). When the layer is detached, the driver tells the program that it lost the focus, as Windows does when another application comes to the front; when the layer is attached again, it tells it that it has the focus again. The rule: **act only on a change of `attached`, and only on windows that exist.** The snapshot carries no reason (`paneport/wine_bridge.h`), so a detach for the Control Center, the app switcher, Home or `RootViewController.Replaced` counts the same, and so does the attach after it.
 

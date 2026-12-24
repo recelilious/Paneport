@@ -24,15 +24,18 @@ internal sealed class GuestSession : IGuestSession
     private readonly string _programFolder;
     private readonly string _prefixFolder;
     private readonly string _shaderCacheFolder;
+    private readonly BlockCacheSwitch _blockCache;
     private readonly GameAudioSession _audio;
 
     public GuestSession(
         string bundleFolder,
         string prefixFolder,
         string shaderCacheFolder,
+        BlockCacheSwitch blockCache,
         Task<PrefixInstallResult> prefixInstall,
         GameAudioSession audio)
     {
+        _blockCache = blockCache;
         _audio = audio;
         _runtimeFolder = Path.Combine(bundleFolder, "wine");
         _programFolder = Path.Combine(bundleFolder, "test-programs");
@@ -70,6 +73,7 @@ internal sealed class GuestSession : IGuestSession
                 {
                     PrefixFolder = _prefixFolder,
                     RuntimeFolder = _runtimeFolder,
+                    Environment = _blockCache.SessionVariables,
                     ShaderCacheFolder = _shaderCacheFolder,
                 });
                 return true;

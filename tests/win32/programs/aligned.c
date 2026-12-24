@@ -8,7 +8,9 @@
 // that a small block left is in the way of the search and holds no aligned address, so no block may
 // come from it. Every block must be aligned and lie apart from all others, and what was written to
 // it must stay. The program does this from the top of the address space down and from the bottom
-// up. One thread is enough: the order of the calls alone decides where the blocks go.
+// up. At last it asks from the top down for blocks in free memory with a lower limit inside it: one
+// that fits above the limit, and one that would fit only with memory below the limit, which must be
+// refused. One thread is enough: the order of the calls alone decides where the blocks go.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -29,6 +31,10 @@
 #define PP_ALIGNED_LARGE_COUNT 4U
 #define PP_ALIGNED_SMALL_COUNT 32U
 #define PP_ALIGNED_BLOCK_COUNT ((3U * PP_ALIGNED_LARGE_COUNT) + PP_ALIGNED_SMALL_COUNT)
+
+// The free memory for the lower limit, and how much of it lies above the limit.
+#define PP_ALIGNED_HOLE_SIZE ((size_t)64U * 1024U * 1024U)
+#define PP_ALIGNED_ROOM ((size_t)32U * 1024U * 1024U)
 
 // How many bytes at each end of a block hold its number.
 #define PP_ALIGNED_MARK_SIZE 4096U
@@ -92,14 +98,20 @@ static bool lies_apart(const struct aligned_state *state, const uint8_t *base, s
     return true;
 }
 
+// Asks for a block that meets the requirements, or returns NULL.
+static uint8_t *allocate(const struct aligned_state *state, struct aligned_requirements *wanted,
+                         size_t size, DWORD direction) {
+    struct aligned_parameter parameter = {PP_ALIGNED_ADDRESS_REQUIREMENTS, {0U}};
+    parameter.value.pointer = wanted;
+    return state->virtual_alloc2(NULL, NULL, size, MEM_RESERVE | MEM_COMMIT | direction,
+                                 PAGE_READWRITE, &parameter, 1U);
+}
+
 // Takes a block, checks its address and writes its number to both ends. An alignment of 0 asks for
 // none.
 static bool take(struct aligned_state *state, size_t size, size_t alignment, DWORD direction) {
     struct aligned_requirements requirements = {NULL, NULL, alignment};
-    struct aligned_parameter parameter = {PP_ALIGNED_ADDRESS_REQUIREMENTS, {0U}};
-    parameter.value.pointer = &requirements;
-    uint8_t *base = state->virtual_alloc2(NULL, NULL, size, MEM_RESERVE | MEM_COMMIT | direction,
-                                          PAGE_READWRITE, &parameter, 1U);
+    uint8_t *base = allocate(state, &requirements, size, direction);
     if (base == NULL) {
         (void)pp_test_check(state->run, false, "aligned: a block is allocated");
         return false;
@@ -183,6 +195,39 @@ static bool run_direction(struct aligned_state *state, DWORD direction) {
     return passed;
 }
 
+// Asks from the top down for blocks between a lower limit inside free memory and the end of that
+// memory: one that fits, and one that is 64 KiB larger than the room above the limit.
+static bool run_limit(const struct aligned_state *state) {
+    uint8_t *hole =
+        VirtualAlloc(NULL, PP_ALIGNED_HOLE_SIZE, MEM_RESERVE | MEM_TOP_DOWN, PAGE_NOACCESS);
+    if (hole == NULL) {
+        (void)pp_test_check(state->run, false, "aligned: free memory is found");
+        return false;
+    }
+    (void)VirtualFree(hole, 0U, MEM_RELEASE);
+    uint8_t *end = hole + PP_ALIGNED_HOLE_SIZE;
+    uint8_t *limit = end - PP_ALIGNED_ROOM;
+    struct aligned_requirements requirements = {limit, end - 1, 0U};
+    uint8_t *inside = allocate(state, &requirements, PP_ALIGNED_ROOM / 2U, MEM_TOP_DOWN);
+    bool passed = true;
+    if ((uintptr_t)inside < (uintptr_t)limit || (uintptr_t)inside >= (uintptr_t)end) {
+        passed = false;
+        (void)pp_test_check(state->run, false, "aligned: a block lies between its limits");
+    }
+    if (inside != NULL) {
+        (void)VirtualFree(inside, 0U, MEM_RELEASE);
+    }
+    const size_t too_large = PP_ALIGNED_ROOM + PP_ALIGNED_SMALL_SIZE;
+    uint8_t *outside = allocate(state, &requirements, too_large, MEM_TOP_DOWN);
+    if (outside == NULL) {
+        return passed;
+    }
+    (void)pp_test_check(state->run, false,
+                        "aligned: a block without room above its lower limit is refused");
+    (void)VirtualFree(outside, 0U, MEM_RELEASE);
+    return false;
+}
+
 int main(int argc, char **argv) {
     struct pp_test_run run = {"aligned", 0U, false};
     const int exit_code = pp_test_exit_code_argument(&run, argc, argv);
@@ -199,6 +244,9 @@ int main(int argc, char **argv) {
         const bool from_bottom = run_direction(&upwards, 0U);
         pp_test_line(&run, "aligned: blocks beside gaps, from the bottom up: %s",
                      pp_test_verdict(from_bottom));
+        const bool above_limit = run_limit(&upwards);
+        pp_test_line(&run, "aligned: a lower limit in free memory, from the top down: %s",
+                     pp_test_verdict(above_limit));
     }
     return pp_test_finish(&run, exit_code);
 }

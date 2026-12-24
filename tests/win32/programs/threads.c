@@ -10,6 +10,7 @@
 
 #include <string.h>
 
+#include "block_cache_files.h"
 #include "priority_check.h"
 #include "test_output.h"
 #include "threads_check.h"
@@ -26,8 +27,14 @@ int main(int argc, char **argv) {
         pp_priority_report(&run, "threads");
         return pp_test_finish(&run, 0);
     }
+    static struct pp_kept_cache cache;
+    const char *const kept = pp_kept_cache_argument(&argc, argv);
     int exit_code = pp_test_exit_code_argument(&run, argc, argv);
     pp_test_line(&run, "threads: an %s build", PP_TEST_ARCHITECTURE);
+    const bool watched = pp_kept_cache_begin(&run, kept, &cache);
     pp_threads_report(&run, "threads", true);
+    if (watched) {
+        pp_kept_cache_end(&run, &cache);
+    }
     return pp_test_finish(&run, exit_code);
 }

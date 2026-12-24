@@ -1,0 +1,1 @@
+{"program": "missing_dll.exe", "architecture": "x86", "modes": ["single", "pool"], "timeout_seconds": 120, "exit_code": "0xC0000135", "error_contains": ["Library paneport_absent.dll (which is needed by L\"C:\\\\paneport-tests\\\\missing_dll.exe\") not found"], "expected": "missing_dll.txt"}

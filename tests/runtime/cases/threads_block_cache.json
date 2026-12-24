@@ -1,0 +1,1 @@
+{"program": "threads.exe", "arguments": ["--kept", "C:\\paneport-block-cache"], "environment": {"FEX_DISKCACHE": "1", "FEX_DISKCACHEPATH": "C:/paneport-block-cache/"}, "modes": ["pool"], "runs": 2, "keep_prefix": true, "timeout_seconds": 300, "exit_code": 0, "expected": "threads.txt"}

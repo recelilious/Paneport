@@ -1,0 +1,2 @@
+= lock_wake: every thread that waited for a lock was woken
+= result: pass

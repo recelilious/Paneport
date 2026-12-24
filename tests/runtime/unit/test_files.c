@@ -97,6 +97,9 @@ static void check_program_case(const char *path, const pp_case_t *test, bool pla
         return;
     }
     check_output(path, test->expected, planted);
+    if (test->expected_later != NULL) {
+        check_output(path, test->expected_later, planted);
+    }
     if (test->has_second_process) {
         const pp_case_second_t *second = &test->second_process;
         check_source(path, second->program == NULL ? test->program : second->program);
@@ -146,16 +149,46 @@ static void cases_are_valid(void) {
     PP_CHECK_EQUAL(kinds, every_kind);
     // The planted cases run a program, whose wrong line, wrong exit code and wrong colors the
     // runtime job looks for in their lines, or a second process with a wrong exit code.
-    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 7);
+    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 8);
     PP_CHECK_EQUAL(kinds, 1U << (unsigned)PP_CASE_PROGRAM);
 }
 
-// Every program ends with its result line but two builds of the Dock host: the one that ships
-// prints nothing at all, and the device test build ends its report with the exit code. In the case
-// whose child outlives the program, the child's one line follows the result. A title that the
-// harness stops gets no further than the line of its "stop_at"; the Dock host does. The planted
-// program that ends the app prints nothing before that.
+// The outputs of the programs that fail in the middle on purpose hold the line that says which way
+// they fail, and no more; missing_dll.exe fails before it runs and prints nothing. Returns whether
+// name is one of them.
+static bool check_failed_start(const char *name, const pp_expected_t *expected) {
+    static const struct {
+        const char *name;
+        const char *line;
+    } k_failures[] = {
+        {"missing_dll.txt", NULL},
+        {"missing_function.txt", "failures: missing-function"},
+        {"null_read.txt", "failures: null-read"},
+        {"dotnet_entry.txt", "failures: dotnet"},
+    };
+    for (size_t index = 0U; index < sizeof k_failures / sizeof k_failures[0]; index++) {
+        if (strcmp(name, k_failures[index].name) != 0) {
+            continue;
+        }
+        const size_t count = k_failures[index].line == NULL ? 0U : 1U;
+        PP_CHECK_EQUAL(expected->count, count);
+        if (count != 0U && expected->count == count) {
+            PP_CHECK_TEXT(expected->lines[0].text, k_failures[index].line);
+        }
+        return true;
+    }
+    return false;
+}
+
+// Every program ends with its result line but those of check_failed_start and two builds of the
+// Dock host: the one that ships prints nothing at all, and the device test build ends its report
+// with the exit code. In the case whose child outlives the program, the child's one line follows
+// the result. A title that the harness stops gets no further than the line of its "stop_at"; the
+// Dock host does. The planted program that ends the app prints nothing before that.
 static void check_last_line(const char *name, const pp_expected_t *expected) {
+    if (check_failed_start(name, expected)) {
+        return;
+    }
     if (strcmp(name, "dockhost_silent.txt") == 0 || strcmp(name, "abort_of_c_library.txt") == 0) {
         PP_CHECK_EQUAL(expected->count, 0);
         return;

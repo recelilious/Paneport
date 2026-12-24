@@ -81,9 +81,14 @@ void pp_expected_compare_ignoring(const pp_expected_t *expected, const char *out
                                   const char *ignored, pp_comparison_t *result);
 
 // Returns the first line of Wine's error output that reports an unhandled exception, such as
-// "wine: Unhandled page fault on write access to ...", copied into line, or false when there
-// is none.
+// "wine: Unhandled page fault on write access to ..." or, for a call of a function that Wine
+// lacks, "wine: Unimplemented function <dll>.<name> called at address ...", copied into line, or
+// false when there is none.
 bool pp_wine_reported_unhandled(const char *errors, size_t length, char *line, size_t line_size);
+
+// The same for the second such line, for a case that wants one (unhandled_exception).
+bool pp_wine_reported_unhandled_again(const char *errors, size_t length, char *line,
+                                      size_t line_size);
 
 // The same for the lock check of the Wine fork (PP_LOCK_CHECK_VARIABLE): a line with "lock check: "
 // names a thread and the system call at whose start or end the thread still held a lock.

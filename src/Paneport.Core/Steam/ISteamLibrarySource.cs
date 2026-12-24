@@ -10,8 +10,8 @@ namespace Paneport.Core.Steam;
 public interface ISteamLibrarySource
 {
     /// <summary>
-    /// Raised on any thread when Steam sent the account's licenses, after each logon and when they
-    /// change.
+    /// Raised on any thread when the account's licenses changed during a logon. The list that Steam
+    /// sends after each logon raises nothing, because a read waits for it.
     /// </summary>
     event EventHandler? LicensesChanged;
 

@@ -1,0 +1,1 @@
+{"program": "saves.exe", "arguments": ["region"], "environment": {"LANG": "zh_CN.UTF-8", "LC_ALL": "zh_CN.UTF-8", "TZ": "Asia/Shanghai"}, "modes": ["single", "pool"], "timeout_seconds": 120, "exit_code": 0, "expected": "region_chinese.txt"}

@@ -31,7 +31,7 @@ The current verdict of each gate of C-0012 section 3, with its latest record: **
 | 0 | Signal dispatcher | Pass | [2026-12-05-l2-signal-dispatcher.md](2026-12-05-l2-signal-dispatcher.md) |
 | 0 | SteamKit2 on the device | Waived | [2026-12-06-l2-steamkit2-waiver.md](2026-12-06-l2-steamkit2-waiver.md) |
 | 1 | One triangle | Pass | [2026-12-20-l5-one-triangle.md](2026-12-20-l5-one-triangle.md) |
-| 2 | A 2D game | Not run | [2026-12-22-l6-2d-game.md](2026-12-22-l6-2d-game.md) (template) |
+| 2 | A 2D game | Fail | [2026-12-24-l6-2d-game.md](2026-12-24-l6-2d-game.md) |
 | 3 | Steam download | Not run | [2026-12-22-l7-steam.md](2026-12-22-l7-steam.md) (template) |
 | 4 | Alpha with Dock | Not run | [2026-12-22-l8-dock-alpha.md](2026-12-22-l8-dock-alpha.md) (template) |
 | Before 2027-05-11 | Runtime migration | Not run | [2026-12-22-l10-coreclr.md](2026-12-22-l10-coreclr.md) (template) |
@@ -52,7 +52,8 @@ Every record has a row here. The commit that fills in a record gives its row the
 | [2026-12-09-l4-pool-diagnostics.md](2026-12-09-l4-pool-diagnostics.md) | L4 First Windows program on the iPhone (the diagnostic sitting for the JIT pool layout) | None | Pass for the diagnostic, no acceptance of L4: the layout suite answered, and layout D2 follows; the sample program's first run failed with `c0000017` |
 | [2026-12-18-l4-first-program.md](2026-12-18-l4-first-program.md) | L4 First Windows program on the iPhone | None | Pass by its steps, with six deviations that the record states: the sample program failed four times before the fix of #156, and the steps ran on five packages between 2026-12-17 and 2026-12-20; recelilious accepted L4 on 2026-12-21 |
 | [2026-12-20-l5-one-triangle.md](2026-12-20-l5-one-triangle.md) | L5 One triangle | One triangle | Pass by the gate's criteria, with six deviations that the record states: the triangle failed on three packages before it passed, and recelilious gave words and no picture; recelilious accepted this record and its deviations on 2026-12-21, so the gate counts; L5's own acceptance is still to come |
-| [2026-12-22-l6-2d-game.md](2026-12-22-l6-2d-game.md) | L6 2D game | A 2D game | Template; the gate has not run |
+| [2026-12-22-l6-2d-game.md](2026-12-22-l6-2d-game.md) | L6 2D game | A 2D game | Template for the next measurement |
+| [2026-12-24-l6-2d-game.md](2026-12-24-l6-2d-game.md) | L6 2D game | A 2D game | Fail: the median was 59.8 fps, and the 1% low 29.4 fps instead of 45, because the phone got hot after 5:44 and Paneport then limits every game to 30 fps. Before that the 1% low was 57.6 fps. The gate is measured again |
 | [2026-12-22-l7-steam.md](2026-12-22-l7-steam.md) | L7 Steam library and downloads | Steam download | Template; the gate has not run |
 | [2026-12-22-l8-dock-alpha.md](2026-12-22-l8-dock-alpha.md) | L8 Dock alpha | Alpha with Dock | Template; the gate has not run |
 | [2026-12-22-l10-coreclr.md](2026-12-22-l10-coreclr.md) | L10 Runtime migration to CoreCLR | Runtime migration; Signal dispatcher on CoreCLR | Template; the gate has not run |

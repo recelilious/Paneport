@@ -68,6 +68,16 @@ Two gaps are the same for 64-bit programs, come from the sources that the forks 
 
 **Threads that another thread suspends.** FEX guards its list of threads and its records of code with one lock. A thread holds it from before to after each system call that allocates, frees, protects or unmaps memory, while it handles lost watches, and while it prepares itself at its start. A garbage collector suspends threads and then allocates memory itself, and `TerminateThread` suspends its thread first. When the thread stopped with the lock, the other one waited for it for good. Since the fork's `d8e0c45`, a thread of a 32-bit program counts as being in a callback (`InSyscallCallback`) while it holds the lock or waits for it. Wine then only sets its doorbell, and it stops at its next block, without the lock. For 64-bit programs ntdll marks the calls itself, but Wine heeds the mark only when the thread has a doorbell, which it got at the end of its start. Since `5dc8715` it has one from the beginning. The cases `x86_suspend_alloc` and `suspend_alloc` hang without these two changes.
 
+One path keeps the fault. For `P5R.exe` alone, a read of a file into memory that is writable and runnable at once holds the lock from before the read to after it (`BTCpu64NotifyReadFile`), and ntdll marks only the two calls around the read. A thread that is suspended during such a read stops with the lock.
+
+**Threads that are suspended in their last steps.** A thread that ends frees what FEX kept for it, and takes two more locks for that: those of the pool of the translator's buffers and of the overcommit tracker. Any thread that translates new code needs the first one. Up to the fork's `5fa84df` a thread of a 32-bit program had no mark any more at that point, so it stopped with the lock. A thread of a 64-bit program had its doorbell in the memory that it had just freed. Wine wrote to it, faulted in its signal handler and ended the thread there. Since `282197f` a thread has a mark or a doorbell on its stack for its last steps, and keeps FEX's outer lock until all is freed. A suspension that comes then ends with the thread. The cases `x86_thread_ends` and `thread_ends` hang without this. The WoW64 module also reads the notes of other processes before it looks at the doorbell, not after: a suspension that came during that work was held back, and the thread then went into a system call that can wait for good.
+
+**Two waits with one alert.** Each thread has one alert, which ends its wait in ntdll. In a 32-bit program two ntdlls wait with it: the 32-bit one for the program, and the 64-bit one for FEX's own locks. The 32-bit ntdll puts the thread on a list and then makes the system call that waits. If FEX waits for a lock in between, to find or translate the next block, it can take the alert that was meant for the program. The thread is off the list by then, so nobody wakes it again. A critical section goes on after its limit of 5 seconds, and an SRW lock or a condition variable without a limit never does. Since the fork's `d7212ab` a thread notes that it waited for FEX, and alerts itself before its next system call. At worst a wait of the program then ends early, which every user of these waits must expect. 64-bit programs need none of this: their ntdll is ARM64EC code, so FEX does not run in the middle of its waits. The case `x86_lock_wake` fails without this.
+
+**The cache of translated blocks** ([runtime-ios.md](runtime-ios.md) section 4.7), which no session of the released app turns on, adds one system call under a lock of FEX. A thread that needs a block reads it from the cache's file while it holds `CodeInvalidationMutex`, which threads that compile share. It does not hold the lock on FEX's list of threads (`ThreadCreationMutex`). A suspension cannot stop it there. In a 64-bit program the dispatcher marks the whole call of the compiler as a callback (`InSyscallCallback`), so ntdll sends no notice of the read either, and a thread of a 32-bit program counts as running translated code (`InSimulation`) until its next system call. Under the same lock a hit changes the protection of the program's pages and takes room in the code buffer, as the compiler does without the cache. The cache maps no file, because that needs FEX's Unix library, which the app does not have.
+
+New blocks are written by a thread of the cache's own. It holds no outer lock of FEX, and none of the cache's locks while it reads or writes, only the locks on the two files. FEX has no state for this thread, so the notices of its own system calls return at once and take no lock. It has no doorbell either. A program that suspends every thread that it finds in its process therefore stops this one at once, perhaps with the lock of the cache's index or of its queue, and a thread that compiles then waits until the writer is resumed. A garbage collector suspends only the threads that it knows.
+
 **Threads that are suspended while another process changes their memory.** `VirtualAllocEx`, `VirtualProtectEx` and `VirtualFreeEx` leave two notes, one from before the change and one from after it. The first took FEX's lock and the second gave it back, as in the program's own calls. But any thread may read either note, and only one may come, because the other process can end in between, or because the list is full. The lock, or the mark of the 32-bit module, then stayed with a thread that had long gone on, and the program hung when that thread was suspended. Since `c778457` the first note takes no lock, and the second takes it for its own work only.
 
 Nothing is lost by that. In a call of the program itself, the lock keeps other threads from handling a write to code between the change and its record. Another process does not wait until its notes are read, so its change can be long done when the first one is, and the lock never covered it. The gap between the change and the reading of the notes is the one described above. The cases `remote_suspend` and `x86_remote_suspend` check this.
@@ -109,6 +119,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | The modules that Unity, large C++ and GameMaker games import, and `crypt32`'s Unix library, from the app's shape of the runtime | `x86_crypto`, `x86_modules_unity`, `x86_modules_unreal`, `x86_modules_gamemaker` |
 | The network adapters and TLS, whose Unix libraries convert the program's pointers | `x86_adapters`, `x86_tls`, `x86_tls_host_roots` |
 | Aligned memory beside small gaps, from both ends of the window | `x86_aligned` |
+| FEX's cache of translated blocks, each compared with a new translation | `x86_block_cache_validation` |
 | Sections of 4 KiB, as games have them, so that code, constants and data share a page of 16 KiB | `x86_sections` |
 | A program with megabytes of code, and 80 threads of one, each with a heap of FEX's | `x86_compile`, `x86_compile_threads` |
 | The display driver: the monitor, its modes, a window, its messages and its image | `x86_window` |
@@ -123,6 +134,8 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Values in x87 and MMX registers over a fault that a handler repairs | `x86_x87_fault`, not with `X87ReducedPrecision` |
 | The carry and the direction flag over such a fault | `x86_flags_fault` |
 | Suspending and ending threads that allocate memory, and suspending threads during their start | `x86_suspend_alloc`, and `suspend_alloc` for 64-bit programs |
+| Suspending threads in their last steps, while others translate new code | `x86_thread_ends`, and `thread_ends` for 64-bit programs |
+| Waking a thread that waits for an SRW lock, a critical section or a condition variable, while FEX waits for its own locks | `x86_lock_wake` |
 | Suspending threads after and during another process's changes to the program's memory, in single and in pool mode | `x86_remote_suspend`, and `remote_suspend` for 64-bit programs |
 | DirectWrite, whose Unix library has 32-bit entries of its own | `x86_text_directwrite` |
 | Text drawn with GDI, also by processes of which one ends while another draws | `x86_text_gdi`, `x86_text_gdi_pair` |
@@ -130,12 +143,16 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
 | No room for a window | `x86_no_window` |
 | Direct3D 11 through DXMT's i386 modules, with the layer's pixels read back | `x86_d3d11_triangle` |
+| What a 2D game draws, compared pixel by pixel, and what one of its draws costs | `x86_d3d11_draws`, `x86_d3d11_load`, `x86_d3d11_load_tso_off` |
+| Saves and the registry over two sessions, and the region | `x86_saves_device`, `x86_region_japanese` |
+| A game that is asked to close with Alt+F4 | `x86_closing` |
+| A game that cannot run: a DLL or a function is missing, address 0 is read, or the .NET Framework is needed | `x86_missing_dll`, `x86_missing_function`, `x86_null_read`, `x86_dotnet_entry` |
 | A 32-bit program that starts 32-bit programs, in every mode since S8.1.4 | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
 | A program that changes code which its 32-bit child has already run, in single and in pool mode. In multi mode the server cannot write to a page whose write permission the watch of the child's translator took | `x86_child_code`, and `child_code` for 64-bit programs |
 | The lines of the host's log about the program's address and its window | `main_image_line`, `x86_main_image_line` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
-The device test flavor carries thirteen of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
+The device test flavor carries fifteen of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
 
 **32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
 

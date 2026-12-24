@@ -118,7 +118,7 @@ SPDX-License-Identifier: MIT
 
   <!--
   The compatibility database's bundled snapshot (C-0009 section 4, docs/design/compat-db.md) ships
-  as compat/titles; the README keeps the folder there while the repository has no title file.
+  as compat/titles; the README keeps the folder there even without a title file.
   -->
   <ItemGroup>
     <BundleResource Include="$(MSBuildThisFileDirectory)../../compat/titles/*.json;$(MSBuildThisFileDirectory)../../compat/titles/README.md"

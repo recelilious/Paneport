@@ -1,0 +1,6 @@
+= region: code page 1252, OEM code page 850
+= region: locale de-DE, language 0x0407
+~ region: time zone "[^"]*", bias -?[0-9]+ minutes
+~ region: bias of the C library: -?[0-9]+ minutes
+= region: a file named in the code page: pass
+= result: pass

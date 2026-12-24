@@ -79,10 +79,10 @@ public sealed class DockLaunchRequestTests : IDisposable
     public void ATitleWithoutAKnownProgramStartsToo() => Assert.NotNull(Create(Title(entry => entry)).Config);
 
     [Theory]
-    [InlineData(3000, 3000 + DockLaunchRequest.MemoryAllowanceMiB)]
-    [InlineData(null, null)]
-    public void TheMemoryEstimateGetsTheAllowanceOfTheDockHost(int? estimate, int? expected) => Assert.Equal(
-        expected, Create(Title(entry => entry with { MemoryEstimateMiB = estimate })).Config!.MemoryEstimateMiB);
+    [InlineData(3000)]
+    [InlineData(null)]
+    public void TheMemoryEstimateHoldsTheDockHostAlready(int? estimate) => Assert.Equal(
+        estimate, Create(Title(entry => entry with { MemoryEstimateMiB = estimate })).Config!.MemoryEstimateMiB);
 
     [Fact]
     public void AMissingGameFolderOrDockHostIsRefused()

@@ -113,11 +113,19 @@ bool pp_run_result_write(const pp_run_result_t *result, const char *path);
 // it is malformed or it has no trap_count line, and leaves the result cleared.
 bool pp_run_result_read(const char *path, pp_run_result_t *result, char *error, size_t error_size);
 
+// Writes what a run cost as "processor time 3.21 s (2.90 s user, 0.31 s system) in 10.50 s, 600
+// presents, 5.35 ms for each": the processor time, the wall time over which it was used, and the
+// presents of that time with the processor time for each. Without a present the line ends after
+// the wall time.
+void pp_processor_time_summary(double user_seconds, double system_seconds, double wall_seconds,
+                               uint64_t presents, char *text, size_t size);
+
 // Compares the program's whole Windows exit code, which single mode has from the process-exited
-// event, with the code that a case expects, from 0 to 255; multi mode has only the low 8 bits
-// that the loader's exit status carries. Returns true when they are equal; otherwise writes why
-// into reason, as "exited with 3, not 4", with a code above 255 also in hexadecimal, as an
-// NTSTATUS reads: "exited with 3221225781, not 0 (Windows exit code 0xc0000135)".
+// event, with the code that a case expects; multi mode has only the low 8 bits that the loader's
+// exit status carries, and no case that runs there expects more. Returns true when they are equal;
+// otherwise writes why into reason, as "exited with 3, not 4", with a code above 255 also in
+// hexadecimal, as an NTSTATUS reads: "exited with 3221225781, not 0 (Windows exit code
+// 0xc0000135)".
 bool pp_run_result_exit_code_matches(uint32_t exit_code, uint32_t expected, char *reason,
                                      size_t reason_size);
 

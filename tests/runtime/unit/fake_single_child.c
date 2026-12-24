@@ -13,6 +13,11 @@
 // "unchecked" the fork ignored the variable and says nothing. A program that the session refuses
 // prints no line, but with "line" as its second argument.
 //
+// The second arguments of the table k_ways put lines into the error output as the graphics layer
+// and Wine write them, some with a lock left held or a refused call beside them. With "later_line"
+// a run prints another line when the prefix holds what an earlier run of the program left, which
+// the parent keeps for the runs of a device-like case alone.
+//
 // The second arguments of the table k_starts stand for a start that the system spoiled by taking
 // the base of a program without relocations (run_result.h, base_taken), and the fake counts the
 // starts of such a case in its log folder, in PP_FAKE_STARTS_FILE. A start that the table names as
@@ -81,6 +86,33 @@ static const start_t k_starts[] = {
     {"base_taken_and_a_crash", 1, LONG_MAX, true, PP_FAKE_CRASH_RECORD},
     {"base_taken_and_a_lock", 1, LONG_MAX, true, PP_FAKE_LOCK_REPORT},
     {"base_taken_and_killed", 1, LONG_MAX, true, PP_FAKE_KILLED},
+};
+
+// The line that the fake prints for "later_line" once an earlier run left PP_FAKE_SAVE_FILE.
+#define PP_FAKE_LATER_LINE "fake: what a later run prints\n"
+#define PP_FAKE_SAVE_FILE "drive_c/fake.save"
+
+#define PP_FAKE_UNHANDLED_LINE                                                                     \
+    "wine: Unhandled page fault on read access to 0000000000000000 at address 0000000140001000 "   \
+    "(thread 0024), starting debugger...\n"
+#define PP_FAKE_UNIMPLEMENTED_LINE                                                                 \
+    "wine: Unimplemented function kernel32.dll.Missing called at address 00006FFFFF9E7DD0 "        \
+    "(thread 0024), starting debugger...\n"
+
+// A second argument that adds to the error output, and the fault that it leaves beside it.
+typedef struct way_t {
+    const char *argument;
+    const char *errors;
+    fault_t fault;
+} way_t;
+
+static const way_t k_ways[] = {
+    {"graphics_error", "err:   the fake graphics error\n", PP_FAKE_NO_FAULT},
+    {"unhandled", PP_FAKE_UNHANDLED_LINE, PP_FAKE_NO_FAULT},
+    {"unimplemented", PP_FAKE_UNIMPLEMENTED_LINE, PP_FAKE_NO_FAULT},
+    {"unhandled_twice", PP_FAKE_UNHANDLED_LINE PP_FAKE_UNHANDLED_LINE, PP_FAKE_NO_FAULT},
+    {"unhandled_and_a_lock", PP_FAKE_UNHANDLED_LINE, PP_FAKE_LOCK_REPORT},
+    {"unhandled_and_a_call", PP_FAKE_UNHANDLED_LINE, PP_FAKE_REFUSED_CALL},
 };
 
 extern char **environ;
@@ -195,18 +227,49 @@ static void add_fault(const pp_single_child_t *paths, fault_t fault, pp_run_resu
     }
 }
 
+// The entry of k_ways that the case's second argument names, or NULL.
+static const way_t *find_way(const pp_case_t *test) {
+    for (size_t index = 0U; index < sizeof k_ways / sizeof k_ways[0]; index++) {
+        if (has_second_argument(test, k_ways[index].argument)) {
+            return &k_ways[index];
+        }
+    }
+    return NULL;
+}
+
+// The line of a program that keeps something in its prefix for its next run.
+static const char *saved_line(const pp_single_child_t *paths, pp_run_result_t *result) {
+    char path[PATH_MAX];
+    const int length = snprintf(path, sizeof path, "%s/%s", paths->prefix, PP_FAKE_SAVE_FILE);
+    if (length <= 0 || (size_t)length >= sizeof path) {
+        pp_run_result_add_failure(result, "the fake child's save has too long a path");
+        return PP_FAKE_CHILD_LINE;
+    }
+    if (access(path, F_OK) == 0) {
+        return PP_FAKE_LATER_LINE;
+    }
+    FILE *file = fopen(path, "wb");
+    if (file == NULL || fclose(file) != 0) {
+        pp_run_result_add_failure(result, "the fake child cannot write its save");
+    }
+    return PP_FAKE_CHILD_LINE;
+}
+
 // Does what the real child does for a program, as far as the parent can see it. Returns the fault
 // of the start.
 static fault_t run_program(const pp_single_child_t *paths, const pp_case_t *test,
                            pp_run_result_t *result) {
     const start_t *start = find_start(test);
+    const way_t *way = find_way(test);
+    const bool later = has_second_argument(test, "later_line");
     if ((test->argument_count != 1U && !has_second_argument(test, "lock") &&
-         !has_second_argument(test, "unchecked") && !has_second_argument(test, "line") &&
-         start == NULL) ||
+         !has_second_argument(test, "unchecked") && !has_second_argument(test, "line") && !later &&
+         way == NULL && start == NULL) ||
         !read_exit_code(test->arguments[0], &result->exit_code)) {
         pp_run_result_add_failure(result,
                                   "the fake child needs the exit code as its argument, alone or "
-                                  "with \"lock\", \"unchecked\", \"line\" or a name of k_starts");
+                                  "with \"lock\", \"unchecked\", \"line\", \"later_line\" or a "
+                                  "name of k_starts or k_ways");
         return PP_FAKE_NO_FAULT;
     }
     result->has_exit_code = true;
@@ -226,8 +289,13 @@ static fault_t run_program(const pp_single_child_t *paths, const pp_case_t *test
             result->exit_code = 0U;
         }
     }
+    if (way != NULL) {
+        write_text(STDERR_FILENO, way->errors, result);
+        fault = way->fault;
+        add_fault(paths, fault, result);
+    }
     if (prints) {
-        write_text(STDOUT_FILENO, PP_FAKE_CHILD_LINE, result);
+        write_text(STDOUT_FILENO, later ? saved_line(paths, result) : PP_FAKE_CHILD_LINE, result);
     }
     return fault;
 }

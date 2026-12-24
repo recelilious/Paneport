@@ -37,7 +37,8 @@ internal static class CompositionRoot
     private static readonly TimeSpan s_shutdownWait = TimeSpan.FromSeconds(5);
 
     // Without a chosen folder the head shows the sample titles and has no Steam library. With one, the real
-    // Steam library works below that folder (app-shell.md); the sign-in stays in memory either way.
+    // Steam library works below that folder (app-shell.md), and no sample title stands among the
+    // account's own; the sign-in stays in memory either way.
     public static Window CreateMainWindow(DesktopFolderChoice folders)
     {
         ArgumentNullException.ThrowIfNull(folders);
@@ -76,7 +77,7 @@ internal static class CompositionRoot
         var jit = new JitFlow(host, new DesktopUrlOpener(), VerifiedIosBuilds.Empty, null, Environment.ProcessId, TimeProvider.System, log);
         var services = new AppServices(
             host: host,
-            library: new SampleLibrary(),
+            library: library is null ? new SampleLibrary() : new EmptyLibraryService(),
             steam: steam.Service,
             settings: settings,
             tokens: tokens,

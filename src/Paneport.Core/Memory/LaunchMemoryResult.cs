@@ -66,7 +66,7 @@ public sealed record LaunchMemoryResult(
         var start = Verdict == LaunchMemoryVerdict.Fits ? "This game fits in memory" : "This game does not fit in memory";
         return $"{start}. It needs about {Megabytes(needs.TotalBytes)}: {Megabytes(needs.FootprintBytes)} that Paneport "
             + $"uses now, {pool}{Megabytes(needs.SessionStartBytes)} to start the Windows session, "
-            + $"{Megabytes(needs.EstimateBytes)} for the game and a margin of {Megabytes(needs.MarginBytes)}. "
+            + $"{Megabytes(needs.EstimateBytes)} for the title's programs and a margin of {Megabytes(needs.MarginBytes)}. "
             + $"The memory limit is {Megabytes(LimitBytes)}.";
     }
 

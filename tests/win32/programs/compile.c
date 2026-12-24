@@ -17,16 +17,23 @@
 //   --second-cache
 //                 with --threads: FEX's second lookup cache must be on, which the addresses of a
 //                 thread show. Without it that cache must be off, as FEX has it by default.
+//   --kept FOLDER
+//                 alone: the program runs again and again in one prefix, and FEX keeps its blocks
+//                 in the folder (FEX_DISKCACHE=1, FEX_DISKCACHEPATH). The program notes the time
+//                 of each run's first pass, prints those of the runs so far, and ends once FEX
+//                 has written its blocks. A run after the first must find nearly all of them.
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include "block_cache_files.h"
 #include "test_output.h"
 
 #define PP_COMPILE_WORDS 256U
@@ -35,6 +42,7 @@
 #define PP_COMPILE_WAIT_MS 60000U
 #define PP_COMPILE_THREADS_MAX 512UL
 #define PP_COMPILE_COPIES_MAX 32UL
+#define PP_COMPILE_KEPT_RUNS_MAX 8U
 
 // The addresses that one thread may take. An idle one takes about 53 MiB: a stack of 1 MiB from
 // Windows, and from FEX a stack of its own, a stack of return addresses, a lookup cache of 16 MiB
@@ -82,6 +90,13 @@ struct compile_request {
     unsigned long copies;
     unsigned long threads;
     bool second_cache;
+    const char *kept; // the folder in which FEX keeps its blocks, or NULL
+};
+
+// What a run with --kept tells the next one.
+struct compile_notes {
+    uint32_t runs;
+    uint32_t first_pass[PP_COMPILE_KEPT_RUNS_MAX]; // in microseconds
 };
 
 static uint32_t rotate(uint32_t value, uint32_t distance) {
@@ -437,8 +452,9 @@ static void check_threads(struct pp_test_run *run, struct compile_threads *threa
     pp_test_line(run, "compile: %u threads started, waited and ended", ended);
 }
 
-static void run_passes(struct pp_test_run *run, const struct compile_modules *modules,
-                       struct compile_threads *threads) {
+// Runs both passes and returns the time of the first in microseconds.
+static unsigned long long run_passes(struct pp_test_run *run, const struct compile_modules *modules,
+                                     struct compile_threads *threads) {
     bool started = true;
     const uint64_t addresses = threads != NULL ? private_addresses() : 0U;
     const LONGLONG start = ticks_now();
@@ -449,7 +465,8 @@ static void run_passes(struct pp_test_run *run, const struct compile_modules *mo
     const LONGLONG starts = threads != NULL ? threads->ticks : 0;
     pp_test_line(run, "compile: code: %llu bytes",
                  (unsigned long long)code_section_size() * modules->count);
-    pp_test_line(run, "compile: first pass: %llu us", microseconds(middle - start - starts));
+    const unsigned long long first_pass = microseconds(middle - start - starts);
+    pp_test_line(run, "compile: first pass: %llu us", first_pass);
     pp_test_line(run, "compile: second pass: %llu us", microseconds(end - middle));
     pp_test_line(run, "compile: %u functions give %08x",
                  modules->count * (unsigned)PP_COMPILE_FUNCTIONS, (unsigned)first);
@@ -457,6 +474,51 @@ static void run_passes(struct pp_test_run *run, const struct compile_modules *mo
     if (threads != NULL) {
         check_threads(run, threads, started, addresses);
     }
+    return first_pass;
+}
+
+// Runs the passes with FEX's cache of blocks, and compares the first pass with those of the runs
+// before. The index of the cache has an entry for every block, so its growth tells whether FEX
+// compiled the functions or found them.
+static void run_kept(struct pp_test_run *run, const struct compile_modules *modules,
+                     const char *folder) {
+    struct compile_notes notes;
+    struct pp_block_cache cache;
+    if (!pp_test_check(run, pp_kept_notes_read(&notes, sizeof notes),
+                       "compile: the notes of the run before") ||
+        !pp_test_check(run, pp_block_cache_find(folder, &cache),
+                       "compile: FEX has its files in the folder")) {
+        return;
+    }
+    if (notes.runs >= PP_COMPILE_KEPT_RUNS_MAX) {
+        (void)pp_test_check(run, false, "compile: at most eight runs in one prefix");
+        return;
+    }
+    const uint64_t index_before = pp_block_cache_size(cache.index);
+    notes.first_pass[notes.runs] = (uint32_t)run_passes(run, modules, NULL);
+    notes.runs++;
+    (void)pp_test_check(run, pp_block_cache_settle(&cache),
+                        "compile: FEX writes its blocks within a minute");
+    const uint64_t index = pp_block_cache_size(cache.index);
+    const uint64_t grown = index - index_before;
+    if (notes.runs == 1U) {
+        (void)pp_test_check(run, grown / 64U >= PP_COMPILE_FUNCTIONS,
+                            "compile: the first run fills the cache");
+    } else {
+        (void)pp_test_check(run, grown < index / 8U,
+                            "compile: a later run finds its blocks in the cache");
+    }
+    char passes[PP_COMPILE_KEPT_RUNS_MAX * 12U] = "";
+    size_t length = 0;
+    for (uint32_t index_of_run = 0; index_of_run < notes.runs; index_of_run++) {
+        length += (size_t)snprintf(passes + length, sizeof passes - length, " %u",
+                                   (unsigned)notes.first_pass[index_of_run]);
+    }
+    pp_test_line(run, "compile: first pass of each run so far:%s us", passes);
+    pp_test_line(run, "compile: size of the cache: %llu bytes",
+                 (unsigned long long)(pp_block_cache_size(cache.data) + index));
+    (void)pp_test_check(run, pp_kept_notes_write(&notes, sizeof notes),
+                        "compile: the notes for the next run");
 }
 
 // A number from 1 to limit, or 0 for anything else.
@@ -475,6 +537,10 @@ static bool read_request(struct compile_request *request, int argc, char *const 
             continue;
         }
         const char *text = index + 1 < argc ? argv[index + 1] : "";
+        if (strcmp(argv[index], "--kept") == 0 && text[0] != '\0') {
+            request->kept = text;
+            continue;
+        }
         unsigned long *number = NULL;
         if (strcmp(argv[index], "--copies") == 0) {
             number = &request->copies;
@@ -491,16 +557,19 @@ static bool read_request(struct compile_request *request, int argc, char *const 
     if (request->second_cache && request->threads == 0UL) {
         understood = false;
     }
+    if (request->kept != NULL && (request->copies != 0UL || request->threads != 0UL)) {
+        understood = false;
+    }
     return understood;
 }
 
 int main(int argc, char **argv) {
     struct pp_test_run run = {"compile", 0U, false};
     pp_test_line(&run, "compile: an %s build", PP_TEST_ARCHITECTURE);
-    struct compile_request request = {0UL, 0UL, false};
+    struct compile_request request = {0UL, 0UL, false, NULL};
     if (!pp_test_check(&run, read_request(&request, argc, argv),
                        "compile: the arguments are --copies and --threads, each with a number, and "
-                       "with --threads also --second-cache")) {
+                       "with --threads also --second-cache, or --kept with a folder")) {
         return pp_test_finish(&run, 0);
     }
     static struct compile_modules modules;
@@ -511,8 +580,10 @@ int main(int argc, char **argv) {
         prepared = pp_test_check(&run, prepare_threads(&threads, (unsigned)request.threads),
                                  "compile: the threads' events");
     }
-    if (prepared) {
-        run_passes(&run, &modules, request.threads != 0UL ? &threads : NULL);
+    if (prepared && request.kept != NULL) {
+        run_kept(&run, &modules, request.kept);
+    } else if (prepared) {
+        (void)run_passes(&run, &modules, request.threads != 0UL ? &threads : NULL);
     }
     discard_threads(&threads);
     (void)pp_test_check(&run, unload_modules(&modules), "compile: the copies can be deleted");

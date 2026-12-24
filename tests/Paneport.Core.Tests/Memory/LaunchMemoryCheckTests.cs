@@ -41,7 +41,7 @@ public sealed class LaunchMemoryCheckTests
         Assert.False(result.Starts);
         Assert.Equal(
             "This game does not fit in memory. It needs about 6,808 MB: 400 MB that Paneport uses now, 512 MB for "
-                + "the JIT pool, 512 MB to start the Windows session, 5,000 MB for the game and a margin of 384 MB. "
+                + "the JIT pool, 512 MB to start the Windows session, 5,000 MB for the title's programs and a margin of 384 MB. "
                 + "The memory limit is 6,144 MB.",
             result.Describe());
     }

@@ -54,7 +54,7 @@ internal sealed class ShelfListContents(bool headers)
         {
             var content = UIListContentConfiguration.HeaderConfiguration;
             content.Text = Groups[section].Title;
-            view.ContentConfiguration = content;
+            view.ContentConfiguration = WithinTheTiles(content);
         }
 
         return view;
@@ -64,7 +64,21 @@ internal sealed class ShelfListContents(bool headers)
     {
         var content = UIListContentConfiguration.FooterConfiguration;
         content.Text = Trouble;
-        view.ContentConfiguration = content;
+        view.ContentConfiguration = WithinTheTiles(content);
+    }
+
+    // A header or a footer of the covers lies inside the insets of its section already, so it needs no margins of
+    // its own to stand level with the tiles.
+    private UIListContentConfiguration WithinTheTiles(UIListContentConfiguration content)
+    {
+        if (Covers)
+        {
+            var margins = content.DirectionalLayoutMargins;
+            content.AxesPreservingSuperviewLayoutMargins = UIAxis.Neither;
+            content.DirectionalLayoutMargins = new NSDirectionalEdgeInsets(margins.Top, 0, margins.Bottom, 0);
+        }
+
+        return content;
     }
 
     public NSCollectionLayoutSection CreateSection(nint index, INSCollectionLayoutEnvironment environment)
@@ -114,9 +128,6 @@ internal sealed class ShelfListContents(bool headers)
         var section = NSCollectionLayoutSection.Create(row);
         section.InterGroupSpacing = 16;
         section.ContentInsets = new NSDirectionalEdgeInsets(4, Margin, 20, Margin);
-
-        // The headers and the footer have margins of their own.
-        section.SupplementaryContentInsetsReference = UIContentInsetsReference.None;
         List<NSCollectionLayoutBoundarySupplementaryItem> supplements = [];
         if (headers)
         {

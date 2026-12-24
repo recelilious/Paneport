@@ -29,7 +29,6 @@ public sealed class SteamLicenseTests : IDisposable
     [InlineData(ELicenseFlags.Expired)]
     [InlineData(ELicenseFlags.CancelledByUser)]
     [InlineData(ELicenseFlags.CancelledByAdmin)]
-    [InlineData(ELicenseFlags.RegionRestrictionExpired)]
     [InlineData(ELicenseFlags.CancelledByFriendlyFraudLock)]
     [InlineData(ELicenseFlags.NotActivated)]
     [InlineData(ELicenseFlags.PendingRefund)]
@@ -56,6 +55,7 @@ public sealed class SteamLicenseTests : IDisposable
     [InlineData(ELicenseFlags.LowViolenceContent)]
     [InlineData(ELicenseFlags.ImportedFromSteam2)]
     [InlineData(ELicenseFlags.ForceRunRestriction)]
+    [InlineData(ELicenseFlags.RegionRestrictionExpired)]
     [InlineData(ELicenseFlags.ReleaseStateOverride)]
     [InlineData(ELicenseFlags.NonPermanent)]
     [InlineData(ELicenseFlags.PreferredOwner)]
@@ -64,6 +64,31 @@ public sealed class SteamLicenseTests : IDisposable
         Assert.Equal(SteamLicenseFlags.None, SteamKitLicenses.Map(flag));
         Assert.True(License(1, flags: SteamKitLicenses.Map(flag)).Counts(Me));
     }
+
+    [Fact]
+    public void TheSummaryOfAListSaysHowManyCountAndWhyTheOthersDoNot()
+    {
+        var text = SteamKitLicenses.Summarize(
+            [
+                (ELicenseFlags.None, 0),
+                (ELicenseFlags.None, Me),
+                (ELicenseFlags.Expired | ELicenseFlags.Renew, Me),
+                (ELicenseFlags.Expired, 0),
+                ((ELicenseFlags)0x10000, Me),
+                (ELicenseFlags.Borrowed, Me + 1),
+            ],
+            Me);
+
+        Assert.Equal(
+            "Of 6 licenses 3 count, 1 belong to another account, and 2 of the account's own are ruled out by a flag. Flags of its own: Renew 1, Expired 2, 0x10000 1.",
+            text);
+    }
+
+    [Fact]
+    public void TheSummaryOfAListWithoutFlagsSaysSo() =>
+        Assert.Equal(
+            "Of 1 licenses 1 count, 0 belong to another account, and 0 of the account's own are ruled out by a flag. Flags of its own: none.",
+            SteamKitLicenses.Summarize([(ELicenseFlags.None, Me)], Me));
 
     [Fact]
     public void ALicenseOfAnotherAccountDoesNotCount()

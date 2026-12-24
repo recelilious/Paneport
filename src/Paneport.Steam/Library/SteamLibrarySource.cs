@@ -140,12 +140,16 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
             .ToList();
         var apps = new HashSet<uint>();
         var depots = new HashSet<uint>();
+        var described = 0;
+        var withoutApps = 0;
         foreach (var batch in requests.Chunk(ISteamApps.MaxBatch))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var contents = await _apps.GetPackageContentsAsync(batch, cancellationToken).ConfigureAwait(false);
+            described += contents.Count;
             foreach (var content in contents)
             {
+                withoutApps += content.AppIds.Count == 0 ? 1 : 0;
                 apps.UnionWith(content.AppIds);
                 depots.UnionWith(content.DepotIds);
             }
@@ -154,11 +158,16 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
         _log.Write(
             LogLevel.Information,
             LogSource,
-            Invariant($"Read {requests.Count} packages of {list.Count} licenses: {apps.Count} apps, {depots.Count} depots."));
+            Invariant($"Read {requests.Count} packages of {list.Count} licenses: {apps.Count} apps, {depots.Count} depots. Steam described {described} of the packages, {withoutApps} of them without an app."));
         var owned = new OwnedSets(list, apps, depots);
-        lock (_lock)
+
+        // A read in which Steam left packages out is not kept, so that the next one asks for them again.
+        if (described == requests.Count)
         {
-            _owned = owned;
+            lock (_lock)
+            {
+                _owned = owned;
+            }
         }
 
         return owned;
@@ -172,6 +181,7 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
         CancellationToken cancellationToken)
     {
         var read = new List<LibraryAppInfo>();
+        var leftOut = new List<LibraryAppInfo>();
         var unreadable = 0;
         var notFetched = new List<uint>();
         foreach (var batch in appIds.Chunk(ISteamApps.MaxBatch))
@@ -192,12 +202,11 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
                     continue;
                 }
 
-                if (app.Depots.Any(depot => IsInstallable(depot, owned)))
-                {
-                    read.Add(app);
-                }
+                (app.Depots.Any(depot => IsInstallable(depot, owned)) ? read : leftOut).Add(app);
             }
         }
+
+        LogLeftOut(leftOut);
 
         // An app with a depot of another app whose information could not be fetched is left out as well:
         // without the manifest it would look like a title that has nothing to install.
@@ -210,6 +219,22 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
         var apps = read.Where(app => !incomplete.Contains(app.AppId)).Select(app => Build(app, owned, taken)).ToList();
         return (apps, unreadable + incomplete.Count, notFetched);
     }
+
+    // Why owned apps are not in the list, as numbers only: they have no Windows depot, or they have one
+    // and no package of the account holds it.
+    private void LogLeftOut(List<LibraryAppInfo> leftOut)
+    {
+        var withoutWindows = leftOut.Where(app => !app.Depots.Any(depot => depot.IsWindows)).ToList();
+        var notHeld = leftOut.Count - withoutWindows.Count;
+        var games = leftOut.Count(IsGame);
+        var gamesWithoutWindows = withoutWindows.Count(IsGame);
+        _log.Write(
+            LogLevel.Information,
+            LogSource,
+            Invariant($"Left out {leftOut.Count} owned apps: {withoutWindows.Count} without a Windows depot, {gamesWithoutWindows} of them games, and {notHeld} whose Windows depots no package holds, {games - gamesWithoutWindows} of them games."));
+    }
+
+    private static bool IsGame(LibraryAppInfo app) => app.Type == "game";
 
     // The information of a batch of apps, with their access tokens.
     private async Task<AppInfoBatch> ReadInfosAsync(IReadOnlyList<uint> appIds, CancellationToken cancellationToken)

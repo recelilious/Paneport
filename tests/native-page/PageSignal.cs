@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using CoreFoundation;
 using Foundation;
 using UIKit;
@@ -46,7 +47,9 @@ internal static class PageSignal
             var language = NSBundle.MainBundle.PreferredLocalizations[0];
             var dark = controller.TraitCollection.UserInterfaceStyle == UIUserInterfaceStyle.Dark;
             var version = UIDevice.CurrentDevice.SystemVersion;
-            Append($"ready {page} {language} {(dark ? "dark" : "light")} {version}");
+            // The culture that .NET takes from iOS, which chooses the texts of the app (S8.5.1).
+            var culture = CultureInfo.CurrentUICulture.Name;
+            Append($"ready {page} {language} {(dark ? "dark" : "light")} {version} culture={culture}");
         });
     }
 

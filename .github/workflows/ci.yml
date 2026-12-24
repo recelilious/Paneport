@@ -78,13 +78,24 @@ jobs:
 
       - name: Take the pictures (tests/native-page/take-pictures.sh)
         timeout-minutes: 25
-        run: >-
-          bash tests/native-page/take-pictures.sh
-          tests/native-page/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.NativePage.app
-          "$RUNNER_TEMP/pictures"
+        shell: bash
+        # The output also goes beside the pictures: GitHub loses the log of a job whose Mac hangs.
+        run: |
+          mkdir -p "$RUNNER_TEMP/pictures"
+          bash tests/native-page/take-pictures.sh \
+            tests/native-page/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.NativePage.app \
+            "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
+
+      # A simulator that a failed step left behind keeps the Mac busy.
+      - name: End the simulators
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        continue-on-error: true
+        run: xcrun simctl shutdown all
 
       - name: Upload the pictures
         if: ${{ !cancelled() }}
+        timeout-minutes: 10
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-page-pictures
@@ -97,6 +108,7 @@ jobs:
       # The build above wrote a lock file for the simulator alone, so this restore may change it.
       - name: Build the app for a device
         if: ${{ !cancelled() }}
+        timeout-minutes: 15
         run: |
           dotnet build tests/native-page/Paneport.NativePage.csproj -c Release -p:RuntimeIdentifier=ios-arm64 \
             -p:RestoreLockedMode=false -p:TreatWarningsAsErrors=false -p:MSBuildTreatWarningsAsErrors=false

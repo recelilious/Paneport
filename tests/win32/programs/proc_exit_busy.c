@@ -27,11 +27,12 @@
 //
 // The cases exit_busy_block_cache and x86_exit_busy_block_cache (L6) turn on FEX's cache of
 // translated blocks, whose own thread then writes each new block. That thread can end with one of
-// the cache's locks too. With --kept and the cache's folder, the parent checks that the cache was
-// in use.
+// the cache's locks too. With --kept and the cache's folder, each child runs code that no other
+// child ran, and ends itself only after the index of the cache has grown by it.
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <windows.h>
@@ -49,10 +50,15 @@
 #define ENDING_THREADS 12U
 #define BLOCK_BYTES ((SIZE_T)64U * 1024U)
 
+// How much the index of FEX's cache grows before a child ends: by 16 blocks with at least 100 bytes
+// each, as many as one round of new code has.
+#define INDEX_GROWTH 1600
+
 struct report {
-    volatile LONG rounds;     // of all threads
-    volatile LONG end_at;     // the round at which the child ends itself, set by the parent
-    volatile LONG end_worked; // the callback did its work
+    volatile LONG rounds;      // of all threads
+    volatile LONG end_at;      // the round at which the child ends itself, set by the parent
+    volatile LONG end_worked;  // the callback did its work
+    volatile LONG index_grown; // by how many bytes since the child began, if there is a cache
 };
 
 _Static_assert(sizeof(struct report) <= PP_CHILD_PAGE_BYTES, "the report fits the child's page");
@@ -169,7 +175,21 @@ static void NTAPI work_at_the_end(PVOID parameter) {
     }
 }
 
+// The growth of the index of FEX's cache in this child. The parent only waits meanwhile.
+static void report_growth(const struct pp_block_cache *cache, uint64_t index_at_start) {
+    const uint64_t index = pp_block_cache_size(cache->index);
+    if (index > index_at_start) {
+        (void)InterlockedExchange(&g_report->index_grown, (LONG)(index - index_at_start));
+    }
+}
+
 static int child_busy(const struct pp_child_self *self, const struct way *way) {
+    struct pp_block_cache cache;
+    const bool cached = self->option[0] != '\0';
+    if (cached && !pp_block_cache_find(self->option, &cache)) {
+        return PP_CHILD_EXIT_SETUP;
+    }
+    const uint64_t index_at_start = cached ? pp_block_cache_size(cache.index) : 0U;
     g_report = self->page;
     const DWORD slot = FlsAlloc(work_at_the_end);
     if (slot == FLS_OUT_OF_INDEXES || FlsSetValue(slot, g_report) == FALSE) {
@@ -192,6 +212,9 @@ static int child_busy(const struct pp_child_self *self, const struct way *way) {
         if (pp_child_self_over(self)) {
             return PP_CHILD_EXIT_ORPHAN;
         }
+        if (cached && end_at == 0) {
+            report_growth(&cache, index_at_start);
+        }
         Sleep(1U);
         end_at = InterlockedCompareExchange(&g_report->end_at, 0, 0);
     }
@@ -200,14 +223,22 @@ static int child_busy(const struct pp_child_self *self, const struct way *way) {
 
 // ---- the parent ----
 
-static bool run_child(struct pp_test_run *run, const struct way *way, unsigned number) {
+// The folder is that of FEX's cache, or NULL.
+static bool run_child(struct pp_test_run *run, const struct way *way, unsigned number,
+                      const char *folder) {
     struct pp_child child;
     bool good = false;
-    if (pp_child_start(run, &child, way->role, number, NULL) && pp_child_wait_ready(run, &child)) {
+    if (pp_child_start(run, &child, way->role, number, folder) &&
+        pp_child_wait_ready(run, &child)) {
         struct report *report = child.page;
+        bool stored = true;
+        if (folder != NULL) {
+            stored = pp_wait_for_count(child.process, &report->index_grown, INDEX_GROWTH);
+        }
+        good = pp_test_check(run, stored, "the child's new code goes into the cache");
         // Each child ends at another point of its threads' work.
         (void)InterlockedExchange(&report->end_at, 100 + (7 * (LONG)number));
-        good = (pp_child_ends_with(run, &child, BUSY_CODE) &&
+        good = (good && pp_child_ends_with(run, &child, BUSY_CODE) &&
                 pp_test_check(run, InterlockedCompareExchange(&report->end_worked, 0, 0) == 1,
                               "the child's callback does its work at the end")) != 0;
     }
@@ -223,6 +254,7 @@ int main(int argc, char **argv) {
             if (!pp_child_self_open(&self, PROGRAM, argc, argv)) {
                 return PP_CHILD_EXIT_SETUP;
             }
+            pp_new_code_of_process(strtoul(argv[3], NULL, 10));
             return child_busy(&self, &k_ways[index]);
         }
         if (strcmp(argv[1], k_ways[index].argument) == 0) {
@@ -235,9 +267,13 @@ int main(int argc, char **argv) {
     struct pp_test_run run = {PROGRAM, 0U, false};
     const bool watched = pp_kept_cache_begin(&run, kept, &cache);
     const bool known = (argc == 2 && way != NULL) != 0;
+    if (watched) {
+        (void)pp_test_check(&run, pp_block_cache_settle(&cache.files),
+                            "the parent's own code goes into the cache");
+    }
     if (pp_test_check(&run, known, "the argument is work, ending or suspended") && known) {
         unsigned number = 1U;
-        while (number <= CHILDREN && run_child(&run, way, number)) {
+        while (number <= CHILDREN && run_child(&run, way, number, watched ? kept : NULL)) {
             number++;
         }
         if (number > CHILDREN) {

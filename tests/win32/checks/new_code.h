@@ -10,8 +10,13 @@
 #include <stdbool.h>
 
 // Writes sixteen functions into memory of its own and calls each once. No function was there before
-// in this process, as each returns another value. Returns whether all returned theirs. Any number
-// of threads may call it at once.
+// in this process: each returns another value and has other instructions. Returns whether all
+// returned theirs. Any number of threads may call it at once.
 bool pp_run_new_code(void);
+
+// Makes the functions of this process others than those of a process with another number, from 0 to
+// 2047, which matters to a translator that keeps its work in files. Called before the first call
+// of the function above; without it the number is 0.
+void pp_new_code_of_process(unsigned number);
 
 #endif

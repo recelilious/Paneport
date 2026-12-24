@@ -124,7 +124,7 @@ You need:
 - no other long program ran shortly before, and step 8 above all did not;
 - the measurement starts only when the HUD says "thermal: nominal" or "thermal: fair", and no line of it says "because the phone is hot".
 
-If the limit comes during the measurement, play on to the end and record the run as it is. The limiter has no switch, and players get it too. What follows such a run is recelilious's decision.
+If the limit comes during the measurement, play on to the end and record the run as it is. The limiter has no switch, and players get it too. recelilious decided on 2026-12-24 how such a run counts: the limit stays on during the gate, and a measurement that misses the figures because the phone got hot counts as not passed. Then the cost of each frame is brought down, and the ten minutes are measured again.
 
 Steps:
 
@@ -1268,6 +1268,7 @@ Out:
   - **Changed, for the player.** The app says why a game ended when a line of the runtime and the exit code agree. Quit asks the game to close with Alt and F4 and ends it after five seconds; the way through the Dock is as before. After 30 seconds without a picture the app says so.
   - **Changed after the second try of Gunbrella.** The game crashed, and recelilious read the hint on opening the app again as the reason. The page now says first that the game crashed, and the hint stands below a line and a heading of its own ([session-flow.md](../session-flow.md) section 3.3).
   - **Corrected in the steps.** Steps 12 and 14 and the evidence template still said that a small window is stretched over the screen and that touches are right only in full screen. Since 2026-12-23 the picture keeps its shape and touches follow it. The template also said that "Quit game" ends the program at once.
+  - **Decided by recelilious on 2026-12-24.** The limit for a hot phone stays on during the gate, and a measurement that misses the figures because of heat counts as not passed. The brief had left this open ("Heat can fail the gate" above).
   - **Changed, the host.** `pp_threads_read_times` reads the processor time of each thread, in interface 1.24 ([native-host.md](../native-host.md) section 13).
   - **Found after the review**, from the lines that the Wine fork really prints: the app looked for the line about a taken base among the captured ones, where it never is, and the test had an invented line. So that cause would never have shown. Both are fixed.
   - **The review** found that the export could carry the output of another game (high), because the app's log held what a program prints and the export takes lines from the logs of four runs. An earlier session's reason could name a file of that game (medium). Both are fixed: the log takes no program's lines, the export withholds those of older builds, and the numbers of Steam apps are hidden. A low point is fixed too: a measurement that the session's end cuts off has no last interval without its time. Three low points stay. The count of input events also counts those that the host refused. The five seconds after Quit go on while the app is away. And a record without one readable line gives an export that the tool refuses.

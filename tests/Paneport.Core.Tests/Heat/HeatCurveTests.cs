@@ -61,7 +61,7 @@ public sealed class HeatCurveTests
 
     // A step at or above the screen's rate is no cap; without a rate only 120 is.
     [Theory]
-    [InlineData(60, 0, 0, 40, 0)]
+    [InlineData(60, 0, 0, 30, 0)]
     [InlineData(80, 0, 60, 40, 0)]
     [InlineData(0, 80, 60, 40, 0)]
     public void TheScreensRateDecidesWhatIsNoCap(double refreshRate, int balancedNominal, int balancedFair, int balancedSerious, int performanceNominal)
@@ -71,6 +71,22 @@ public sealed class HeatCurveTests
         Assert.Equal((balancedNominal, balancedFair, balancedSerious), (balanced.Nominal, balanced.Fair, balanced.Serious));
         Assert.Equal(performanceNominal, HeatCurve.CapsFor(HeatPreset.Performance, default, refreshRate).Nominal);
     }
+
+    // A screen of 60 Hz paces 30 alone of the steps below it: 40 and 24 are 30 there.
+    [Theory]
+    [InlineData(120, 120, 0)]
+    [InlineData(80, 80, 0)]
+    [InlineData(60, 60, 0)]
+    [InlineData(40, 40, 30)]
+    [InlineData(30, 30, 30)]
+    [InlineData(24, 24, 30)]
+    public void AScreenOf60HertzHasThirtyAlone(int normal, int high, int cap) =>
+        Assert.Equal(cap, HeatCurve.CapsFor(HeatPreset.Custom, new HeatPoints(normal, high), 60).Nominal);
+
+    // On another screen the steps are used as they are.
+    [Fact]
+    public void AnotherScreenKeepsTheSteps() =>
+        Assert.Equal(new HeatCaps(80, 60, 40, 30), HeatCurve.CapsFor(HeatPreset.Balanced, default, 90));
 
     [Theory]
     [InlineData(HeatPreset.Saving, "saving")]

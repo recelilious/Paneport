@@ -34,7 +34,8 @@ public static class HeatCurve
     /// <param name="refreshRate">The highest refresh rate of the screen in Hz, or 0 when it is not known.</param>
     /// <returns>
     /// The caps. A step at or above the screen's rate is no cap, 0; with an unknown rate only the step of
-    /// 120 is.
+    /// 120 is. A screen of 60 Hz paces only 30 evenly of the steps below it, so the steps of 40 and 24 are
+    /// 30 there.
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException">Custom's points are not valid.</exception>
     public static HeatCaps CapsFor(HeatPreset preset, HeatPoints custom, double refreshRate)
@@ -55,6 +56,11 @@ public static class HeatCurve
     private static int CapAt(HeatPoints points, int x, double refreshRate)
     {
         var step = Nearest(points, x);
+        if (Math.Round(refreshRate) == 60 && step < 60)
+        {
+            step = 30;
+        }
+
         var unlimited = GameGraphics.RateIsKnown(refreshRate) ? step >= refreshRate : step >= HeatPoints.Maximum;
         return unlimited ? 0 : step;
     }

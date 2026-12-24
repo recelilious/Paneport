@@ -99,7 +99,9 @@ void pp_code_shares_note(pp_code_shares_t *shares, const char *line) {
 }
 
 // Whether the process is the program that counts as the first one of its parent, a Dock host: the
-// first one that started, or the first one that ended when none started.
+// first one that started, or the first one that ended when none started. A Dock host that creates
+// two programs at once is judged wrongly when the first one fails after the second one got its
+// share: then no program has the large one. No case has a Dock host that does that.
 static bool is_first_of_dock_host(const pp_event_log_t *events, const pp_event_t *process) {
     pp_event_t parent;
     if (!pp_event_log_find(events, PP_EVENT_PROCESS_EXITED, process->parent, &parent) ||

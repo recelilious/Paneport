@@ -17,11 +17,11 @@
 //   queries    occlusion, an occlusion predicate, an event and timestamps
 //   lists      deferred contexts and command lists, two of them recorded on two threads
 //   refused    pipelines that are legal for Direct3D but that a Metal implementation may refuse
-//              to build. The result of such a draw is not judged; the normal draw after it and one
-//              in a later frame must be right and the process must live. Each step has a device of
-//              its own and a name that runs it alone: refused-input, refused-uint,
-//              refused-outputs, refused-no-pixel and refused-group. Not run unless named, because a
-//              refused pipeline may end the program
+//              to build. What such a draw leaves in its half of the target is not judged. A normal
+//              draw before it, one after it and one in a later frame must be right, and the process
+//              must live. Each step has a device of its own and a name that runs it alone:
+//              refused-input, refused-uint, refused-outputs, refused-no-pixel and refused-group.
+//              Not run unless named, because a refused pipeline may end the program
 //   predicate  draws that SetPredication skips. Not run unless named: DXMT does not implement it
 //
 // Wine's HLSL compiler knows neither AppendStructuredBuffer and ConsumeStructuredBuffer nor the
@@ -205,18 +205,23 @@ static struct cells empty_cells(void) {
     return cells;
 }
 
-// Two pixels of every cell of the target, near opposite corners.
-static void expect_cells(struct compute *compute, const char *part, const struct cells *cells) {
+// Two pixels of each of the first count cells of the target, near opposite corners.
+static void expect_first_cells(struct compute *compute, const char *part, const struct cells *cells,
+                               unsigned count) {
     static uint8_t pixels[(size_t)SIDE * SIDE * PP_QUADS_PIXEL_BYTES];
     if (!pp_quads_read(compute->run, &compute->gpu, compute->screen.texture, pixels)) {
         return;
     }
-    for (unsigned index = 0U; index < CELLS; index++) {
+    for (unsigned index = 0U; index < count; index++) {
         const unsigned left = (index % CELLS_ACROSS) * CELL;
         const unsigned top = (index / CELLS_ACROSS) * CELL;
         expect_pixel(compute, part, pixels, SIDE, left + 1U, top + 1U, cells->at[index]);
         expect_pixel(compute, part, pixels, SIDE, left + 6U, top + 6U, cells->at[index]);
     }
+}
+
+static void expect_cells(struct compute *compute, const char *part, const struct cells *cells) {
+    expect_first_cells(compute, part, cells, CELLS);
 }
 
 // ---- Resources ------------------------------------------------------------------------------
@@ -2303,12 +2308,19 @@ static const char largest_hlsl[] =
 
 #define LARGEST_THREADS 1024U
 
+// The draw of a step covers the lower half of the target. The cells above it are judged.
+#define JUDGED_CELLS (CELLS / 2U)
+
+static void draw_lower_half(struct compute *compute) {
+    quad(compute, 0.0F, (float)SIDE / 2.0F, (float)SIDE, (float)SIDE, 0.0F);
+}
+
 static void unwritten_input(struct compute *compute) {
     ID3D11PixelShader *shader =
         pp_quads_pixel_shader(compute->run, &compute->gpu, unwritten_hlsl, "ps_unwritten");
     if (shader != NULL) {
         ID3D11DeviceContext_PSSetShader(compute->gpu.context, shader, NULL, 0U);
-        quad(compute, 0.0F, 0.0F, 64.0F, 64.0F, 0.0F);
+        draw_lower_half(compute);
     }
     PP_QUADS_RELEASE(shader);
 }
@@ -2318,7 +2330,7 @@ static void integer_output(struct compute *compute) {
         pp_quads_pixel_shader(compute->run, &compute->gpu, integer_hlsl, "ps_integer");
     if (shader != NULL) {
         ID3D11DeviceContext_PSSetShader(compute->gpu.context, shader, NULL, 0U);
-        quad(compute, 0.0F, 0.0F, 64.0F, 64.0F, 0.0F);
+        draw_lower_half(compute);
     }
     PP_QUADS_RELEASE(shader);
 }
@@ -2329,14 +2341,14 @@ static void fewer_targets(struct compute *compute) {
                         &second)) {
         ID3D11RenderTargetView *const targets[2] = {compute->screen.target, second.target};
         ID3D11DeviceContext_OMSetRenderTargets(compute->gpu.context, 2U, targets, NULL);
-        quad(compute, 0.0F, 0.0F, 64.0F, 64.0F, 0.0F);
+        draw_lower_half(compute);
     }
     pp_quads_release_texture(&second);
 }
 
 static void no_pixel_shader(struct compute *compute) {
     ID3D11DeviceContext_PSSetShader(compute->gpu.context, NULL, NULL, 0U);
-    quad(compute, 0.0F, 0.0F, 64.0F, 64.0F, 0.0F);
+    draw_lower_half(compute);
 }
 
 static void largest_group(struct compute *compute) {
@@ -2360,13 +2372,31 @@ struct refusal {
 };
 
 static const struct refusal refusals[] = {
-    {"refused-input", "a pixel shader input that the vertex shader does not write",
-     unwritten_input},
-    {"refused-uint", "a uint output on a UNORM target", integer_output},
-    {"refused-outputs", "fewer outputs than bound targets", fewer_targets},
-    {"refused-no-pixel", "a vertex shader without a pixel shader on a color target",
-     no_pixel_shader},
-    {"refused-group", "a thread group of 1024 threads and 32 KiB", largest_group},
+    {
+        "refused-input",
+        "a pixel shader input that the vertex shader does not write",
+        unwritten_input,
+    },
+    {
+        "refused-uint",
+        "a uint output on a UNORM target",
+        integer_output,
+    },
+    {
+        "refused-outputs",
+        "fewer outputs than bound targets",
+        fewer_targets,
+    },
+    {
+        "refused-no-pixel",
+        "a vertex shader without a pixel shader on a color target",
+        no_pixel_shader,
+    },
+    {
+        "refused-group",
+        "a thread group of 1024 threads and 32 KiB",
+        largest_group,
+    },
 };
 
 #define REFUSALS (sizeof refusals / sizeof refusals[0])
@@ -2399,13 +2429,24 @@ static bool end_frame(struct compute *compute) {
     return ended;
 }
 
-// One step, on its own device: the pipeline, a normal draw after it and one in a later frame.
+// One step, on its own device: a frame with a normal draw before the pipeline and one after it,
+// and a normal draw in a later frame.
 static void try_refusal(struct compute *compute, unsigned index) {
     const struct refusal *refusal = &refusals[index];
     const struct pp_quads_color color = {(uint8_t)(40U + (40U * index)), 210U, 70U, 255U};
-    bind_quads(compute, compute->gpu.context, compute->constants);
+    ID3D11DeviceContext *context = compute->gpu.context;
+    const unsigned before = index;
+    const unsigned after = (2U * CELLS_ACROSS) + index;
+    bind_quads(compute, context, compute->constants);
+    clear_screen(compute);
+    draw_quad(compute, context, compute->constants, cell_rect(before), color, 0.0F);
     refusal->try_it(compute);
-    normal_draw(compute, refusal->name, index, color);
+    bind_quads(compute, context, compute->constants);
+    draw_quad(compute, context, compute->constants, cell_rect(after), color, 0.0F);
+    struct cells cells = empty_cells();
+    cells.at[before] = color;
+    cells.at[after] = color;
+    expect_first_cells(compute, refusal->name, &cells, JUDGED_CELLS);
     if (end_frame(compute)) {
         char part[128];
         (void)snprintf(part, sizeof part, "%s, a later frame", refusal->name);

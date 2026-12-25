@@ -5,13 +5,14 @@
 # Takes the pictures of the player's pages in the iOS simulator (C-0011 section 4,
 # docs/design/native-pages.md section 8):
 #
-#   eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] <app> <folder>
+#   eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>
 #
 #   <app>       the simulator build of tests/device, Paneport.DeviceTest.app
 #   <folder>    where the pictures go, one .png each
 #   --device    a file with the identifier of a simulated iPhone that is up and has the app, which
 #               eng/mac/walk-pages.sh --keep-device leaves; without it the script makes one of its own
 #   --budget    how long the script may take, 1200 seconds by default
+#   --pages     only the pictures of these pages, by their names with commas between them
 #
 # Each picture is a launch of its own with --native-page <page>, with which the app shows that page
 # over invented titles and writes to Library/Caches/Paneport/native-page.txt when it is on the screen,
@@ -37,9 +38,10 @@ fail() {
     exit 1
 }
 
-usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] <app> <folder>"
+usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1200
 device_file=
+pages=
 while [ $# -gt 0 ]; do
     case "$1" in
         --device)
@@ -50,6 +52,11 @@ while [ $# -gt 0 ]; do
         --budget)
             [ $# -ge 2 ] || fail "$usage"
             budget=$2
+            shift 2
+            ;;
+        --pages)
+            [ $# -ge 2 ] && [ -n "$2" ] || fail "$usage"
+            pages=$2
             shift 2
             ;;
         -*) fail "$usage" ;;
@@ -227,9 +234,13 @@ explain() {
 failures=0
 failed=
 
-# picture <page> <light|dark> <zh|en> [<suffix>], with a second try.
+# picture <page> <light|dark> <zh|en> [<suffix>], with a second try. A page that --pages leaves out has none.
 picture() {
     local file="$1-$2-$3${4:-}" try
+    case ",${pages:-$1}," in
+        *",$1,"*) ;;
+        *) return 0 ;;
+    esac
     for try in 1 2; do
         if open_page "$1" "$2" "$3" 60 && sleep 1 &&
             capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1; then

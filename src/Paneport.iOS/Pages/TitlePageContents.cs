@@ -1,0 +1,189 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using CoreFoundation;
+using Foundation;
+using Paneport.Core.ViewModels.Shelf;
+using UIKit;
+
+namespace Paneport.IOS.Pages;
+
+// What the title's page holds, and how UIKit gets its sections, cells and headers. UIKit keeps the functions
+// that it is given here, so they reach this object and never the page, which they would otherwise keep alive.
+// It is an NSObject so that it may own UIKit objects.
+internal sealed class TitlePageContents : NSObject
+{
+    public const string HeadSection = "head";
+    public const string SettingsSection = "settings";
+    public const string ResetSection = "reset";
+    public const string ProgramSection = "program";
+    public const string HeadItem = "head";
+    public const string ResetItem = "reset";
+    public const string ProgramItem = "choose";
+    public const string DeclareItem = "declare";
+    public const string SettingItem = "setting";
+
+    private const string HeadCell = "head";
+    private const string SettingsCell = "setting";
+    private const string ResetCell = "reset";
+    private const string DeclareCell = "declare";
+    private const string Header = "header";
+    private const string Footer = "footer";
+
+    private readonly TitlePageViewModel _model;
+    private readonly UISwitch _switch = new();
+    private readonly UICellAccessoryCustomView _switchAccessory;
+
+    public TitlePageContents(TitlePageViewModel model)
+    {
+        _model = model;
+        _switch.ValueChanged += OnSwitched;
+        _switch.SizeToFit();
+        _switchAccessory = new UICellAccessoryCustomView(_switch, UICellAccessoryPlacement.Trailing)
+        {
+            MaintainsFixedSize = true,
+        };
+    }
+
+    // The sections of the snapshot, in their order.
+    public IReadOnlyList<string> Sections { get; set; } = [];
+
+    public static void Register(UICollectionView list)
+    {
+        list.RegisterClassForCell(typeof(TitleHeadCell), HeadCell);
+        list.RegisterClassForCell(typeof(SettingCell), SettingsCell);
+        list.RegisterClassForCell(typeof(UICollectionViewListCell), ResetCell);
+        list.RegisterClassForCell(typeof(UICollectionViewListCell), DeclareCell);
+        list.RegisterClassForSupplementaryView(
+            typeof(UICollectionViewListCell), UICollectionElementKindSectionKey.Header, Header);
+        list.RegisterClassForSupplementaryView(
+            typeof(UICollectionViewListCell), UICollectionElementKindSectionKey.Footer, Footer);
+    }
+
+    public UICollectionViewCell CreateCell(UICollectionView collection, NSIndexPath indexPath, NSObject identifier)
+    {
+        var item = identifier.ToString() ?? string.Empty;
+        var reuse = item switch
+        {
+            HeadItem => HeadCell,
+            ResetItem => ResetCell,
+            DeclareItem => DeclareCell,
+            _ => SettingsCell,
+        };
+        var cell = (UICollectionViewCell)collection.DequeueReusableCell(reuse, indexPath);
+        if (cell is TitleHeadCell head)
+        {
+            head.Show(_model);
+        }
+        else if (cell is SettingCell setting)
+        {
+            // The rows of the settings are fixed, so their place says which one is meant.
+            setting.Show(item == ProgramItem ? _model.Program : _model.Settings!.Rows[(int)indexPath.Row]);
+        }
+        else if (cell is UICollectionViewListCell list)
+        {
+            var content = UIListContentConfiguration.CellConfiguration;
+            content.Text = item == ResetItem ? _model.Settings?.ResetText : _model.DeclarationText;
+            content.TextProperties.Color = UIColor.Label;
+            list.ContentConfiguration = content;
+            if (item == ResetItem)
+            {
+                list.AccessibilityTraits = UIAccessibilityTrait.Button;
+            }
+            else
+            {
+                list.Accessories = [_switchAccessory];
+                DrawSwitch();
+            }
+        }
+
+        return cell;
+    }
+
+    // After every draw the switch shows what is saved, so a refused declaration moves it back.
+    public void DrawSwitch()
+    {
+        _switch.SetState(_model.IsDeclared, _switch.Window is not null);
+        _switch.Enabled = _model.CanDeclare;
+        _switch.AccessibilityLabel = _model.DeclarationText;
+    }
+
+    public bool HasFooter(string section) => section switch
+    {
+        SettingsSection => _model.Settings?.Note.Length > 0,
+        ProgramSection => _model.OffersDeclaration,
+        _ => false,
+    };
+
+    public UICollectionReusableView CreateSupplement(UICollectionView collection, string kind, NSIndexPath indexPath)
+    {
+        using var key = new NSString(kind);
+        var isHeader = kind == UICollectionElementKindSectionKey.Header.ToString();
+        var view = (UICollectionViewListCell)collection.DequeueReusableSupplementaryView(
+            key, isHeader ? Header : Footer, indexPath);
+        var section = (int)indexPath.Section;
+        if (section < Sections.Count)
+        {
+            Draw(view, Sections[section], isHeader);
+        }
+
+        return view;
+    }
+
+    public void Draw(UICollectionViewListCell view, string section, bool isHeader)
+    {
+        var content = isHeader
+            ? UIListContentConfiguration.HeaderConfiguration
+            : UIListContentConfiguration.FooterConfiguration;
+        content.Text = (section, isHeader) switch
+        {
+            (SettingsSection, true) => _model.Settings?.Header,
+            (SettingsSection, false) => _model.Settings?.Note,
+            (ProgramSection, true) => _model.ProgramHeader,
+            (ProgramSection, false) => _model.DeclarationNote,
+            _ => null,
+        };
+        view.ContentConfiguration = content;
+    }
+
+    public NSCollectionLayoutSection CreateSection(nint index, INSCollectionLayoutEnvironment environment)
+    {
+        var section = index < Sections.Count ? Sections[(int)index] : HeadSection;
+        var list = new UICollectionLayoutListConfiguration(UICollectionLayoutListAppearance.InsetGrouped)
+        {
+            HeaderMode = section is SettingsSection or ProgramSection
+                ? UICollectionLayoutListHeaderMode.Supplementary
+                : UICollectionLayoutListHeaderMode.None,
+            FooterMode = HasFooter(section)
+                ? UICollectionLayoutListFooterMode.Supplementary
+                : UICollectionLayoutListFooterMode.None,
+            ShowsSeparators = section != HeadSection,
+            BackgroundColor = UIColor.SystemGroupedBackground,
+        };
+        var part = NSCollectionLayoutSection.GetSection(list, environment);
+        if (section == HeadSection)
+        {
+            // The list leaves room for a header above its first section, which this one does not have.
+            var insets = part.ContentInsets;
+            part.ContentInsets = new NSDirectionalEdgeInsets(8, insets.Leading, insets.Bottom, insets.Trailing);
+        }
+
+        return part;
+    }
+
+    private void OnSwitched(object? sender, EventArgs e)
+    {
+        var command = _model.DeclareCommand;
+        var on = _switch.On;
+        if (command.CanExecute(on))
+        {
+            command.Execute(on);
+        }
+
+        // The page draws again when a running command ends. One that is over at once may change nothing.
+        if (!command.IsRunning)
+        {
+            DispatchQueue.MainQueue.DispatchAsync(DrawSwitch);
+        }
+    }
+}

@@ -8,7 +8,8 @@ using UIKit;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// The developer menu's way to the native pages: full screen over the running app, over its own services.
+// The developer menu's way to the native pages: full screen over the running app, over its own services. A game
+// shows in the app's own view, so the pages go away when one starts.
 internal static class NativePagesScreen
 {
     public static void Open(AppServices services)
@@ -28,5 +29,14 @@ internal static class NativePagesScreen
             ModalPresentationStyle = UIModalPresentationStyle.FullScreen,
         };
         Presenting.Topmost(root).PresentViewController(frame, true, null);
+        if (services.Games?.Controller is { } controller)
+        {
+            controller.Started += OnStarted;
+            void OnStarted(object? sender, GameSessionConfig config)
+            {
+                controller.Started -= OnStarted;
+                root.DismissViewController(false, null);
+            }
+        }
     }
 }

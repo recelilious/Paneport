@@ -19,6 +19,7 @@ internal static class NativePageShow
 {
     private const string Argument = "--native-page";
     private const string FileName = "native-page.txt";
+    private const string SamplesFolderName = "native-pages";
 
     // How far the scrolled picture is moved, which brings a header under the bar.
     private const int Scrolled = 220;
@@ -48,8 +49,8 @@ internal static class NativePageShow
         try
         {
             var name = option + 1 < arguments.Length ? arguments[option + 1] : string.Empty;
-            if (name is not ("shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk"
-                or "avalonia-settings"))
+            if (!TitlePictures.Has(name) && name is not ("shelf" or "scrolled" or "covers" or "empty" or "search"
+                or "nothing-found" or "walk" or "avalonia-settings"))
             {
                 throw new ArgumentException($"There is no page called \"{name}\".");
             }
@@ -62,7 +63,8 @@ internal static class NativePageShow
 
             var running = s_services ?? throw new InvalidOperationException("The app did not start.");
             var dispatcher = new MainQueueDispatcher();
-            var services = SampleServices.For(running, name, dispatcher);
+            var samples = Path.Combine(Path.GetDirectoryName(SignalFile)!, SamplesFolderName);
+            var services = SampleServices.For(running, name, samples, dispatcher);
             var frame = new FrameViewModel(services, dispatcher, TimeProvider.System);
             var controller = new FrameController(frame, running.Log);
             _ = ShowAsync(name, frame, controller, (SampleSteamLibrary)services.SteamLibrary!.Library);
@@ -111,6 +113,11 @@ internal static class NativePageShow
                 list.LayoutIfNeeded();
                 var offset = list.ContentOffset;
                 list.SetContentOffset(new CGPoint(offset.X, offset.Y + Scrolled), false);
+            }
+
+            if (TitlePictures.Has(name))
+            {
+                await TitlePictures.OpenAsync(name, frame, controller);
             }
 
             if (name == "walk")

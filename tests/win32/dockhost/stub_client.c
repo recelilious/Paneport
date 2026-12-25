@@ -291,7 +291,7 @@ static const char *found(const wchar_t *name) {
     return "found";
 }
 
-// There is no second process before M8.1's S8.1.4 and S8.1.5, so the launch is only recorded.
+// The stub starts no program: the launch is only recorded.
 int pp_stub_launch(struct pp_stub *stub, uint32_t app) {
     say_app("launch app", app);
     struct pp_test_run run = {"stub", 0U, false};

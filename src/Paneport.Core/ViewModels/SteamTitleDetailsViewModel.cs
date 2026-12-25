@@ -355,6 +355,31 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <remarks>It is internal for tests, which await it instead of waiting for the read to end during a flush.</remarks>
     internal Task ShownRead { get; private set; } = Task.CompletedTask;
 
+    // What the native page of the title reads besides the public properties (stage S8.5.3). What can change
+    // while no other property does is observable, so that the page hears of it.
+    internal SteamTitle? HeldTitle => _title;
+
+    internal SteamDownload? HeldDownload => _download;
+
+    internal bool IsOnDevice { get; private set; }
+
+    [ObservableProperty]
+    internal partial CompatTitle? Entries { get; private set; }
+
+    // Whether the decision still waits for a check of the files or for what the Dock path lacks.
+    [ObservableProperty]
+    internal partial bool IsAwaitingCheck { get; private set; }
+
+    [ObservableProperty]
+    internal partial bool IsLaunchLive { get; private set; }
+
+    // Whether the page shows how its own launch went.
+    [ObservableProperty]
+    internal partial bool HasOutcome { get; private set; }
+
+    [ObservableProperty]
+    internal partial DockRefusal? DockRefused { get; private set; }
+
     /// <inheritdoc/>
     protected override Task OnLoadAsync(CancellationToken cancellationToken) => LoadCompatAsync(cancellationToken);
 
@@ -733,6 +758,10 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         LaunchReasons = string.Join(Environment.NewLine, lines);
         ShowsPlay = showsPlay;
         ShowsCheckAgain = showsCheckAgain;
+        Entries = _compat;
+        IsAwaitingCheck = _compat is not null
+            && (scanning || (Decision?.Verdict == SteamLaunchVerdict.Dock && dockReadiness is null));
+        DockRefused = scanning ? null : dockReadiness?.Refusal;
         CanCheckAgain = showsCheckAgain && !scanning;
         ShowDockDownload(scanning ? null : dockReadiness);
         ShowController(scanning, lines);
@@ -768,6 +797,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             CanLaunch = false;
             NeedsJit = false;
             LaunchStatus = string.Empty;
+            IsLaunchLive = false;
+            HasOutcome = false;
             Lock(busy: false);
             return;
         }
@@ -784,6 +815,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             or GameLaunchPhase.Launching or GameLaunchPhase.Running or GameLaunchPhase.Stopping;
         var outcome = ours && !live && controller.Phase != GameLaunchPhase.Idle
             && _launchVerdict is { } verdict && verdict == Decision?.Verdict;
+        IsLaunchLive = live;
+        HasOutcome = outcome;
         Lock(busy: live);
         CanLaunch = ShowsPlay && !scanning && controller.CanLaunch;
         NeedsJit = outcome && controller.Phase == GameLaunchPhase.NeedsJit && _navigator is not null && _jitSetup is not null;
@@ -964,6 +997,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         var finishing = _download is { IsFinishing: true };
         var updatePending = _title is { IsUpdatePending: true } || status == InstallStatus.UpdatePending;
 
+        IsOnDevice = installed;
         StateText = StateWords(status, _download, _title);
         SizeText = (_download?.TotalBytes ?? _title?.Size) is { } size ? LibraryText.Size(size) : TitleTexts.NotKnown;
         ShowProgress();

@@ -132,6 +132,16 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     /// <summary>Gets what the declaration says, in the words the user agrees to.</summary>
     public string DeclarationText { get; } = TitleTexts.Declaration;
 
+    // What the native page of the title reads besides the public properties (stage S8.5.3).
+    [ObservableProperty]
+    internal partial CompatTitle? Entries { get; private set; }
+
+    internal string? ProgramInForce => _program;
+
+    // Whether the launch flow could start something now, whatever this title's refusal says.
+    [ObservableProperty]
+    internal partial bool CouldStart { get; private set; }
+
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
@@ -373,11 +383,13 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             ? TitleTexts.RecordOfOtherBuild
             : string.Empty;
         ShowLaunch();
+        Entries = title;
     }
 
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
     {
-        if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.CanLaunch))
+        if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.Message)
+            or nameof(GameSessionController.CanLaunch))
         {
             ShowLaunch();
         }
@@ -401,6 +413,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         }
 
         NeedsJit = ours && controller.Phase == GameLaunchPhase.NeedsJit;
+        CouldStart = controller.CanLaunch;
         CanLaunch = controller.CanLaunch && Refusal.Length == 0;
         if (controller.Unavailable is { } unavailable)
         {

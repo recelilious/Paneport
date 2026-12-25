@@ -1,0 +1,33 @@
+= compute: an x86-64 build
+~ info: feature level 1[12]_[01]
+~ info: the driver records command lists itself: (yes|no)
+= compute: compute: drawing
+= compute: compute: structured buffers: dispatching
+= compute: compute: structured buffers: pass
+= compute: compute: raw buffers: dispatching
+= compute: compute: raw buffers: pass
+= compute: compute: append and consume: dispatching
+= compute: compute: append and consume: pass
+= compute: compute: the counter of an append buffer: dispatching
+= compute: compute: the counter of an append buffer: pass
+= compute: compute: groupshared memory: dispatching
+= compute: compute: groupshared memory: pass
+= compute: compute: typed views: dispatching
+= compute: compute: typed views: pass
+= compute: compute: writes into a 2D texture: dispatching
+= compute: compute: writes into a 2D texture: pass
+= compute: compute: writes into a 3D texture: dispatching
+= compute: compute: writes into a 3D texture: pass
+= compute: compute: clears of UAVs: dispatching
+= compute: compute: clears of UAVs: pass
+= compute: compute: indirect dispatches: dispatching
+= compute: compute: indirect dispatches: pass
+= compute: compute: pass
+= compute: instances: drawing
+= compute: instances: pass
+= compute: queries: drawing
+~ info: timestamps: [0-9]+ ticks a second, disjoint (yes|no)
+= compute: queries: pass
+= compute: lists: drawing
+= compute: lists: pass
+= result: pass

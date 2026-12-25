@@ -5,21 +5,22 @@
 # Takes the pictures of the player's pages in the iOS simulator (C-0011 section 4,
 # docs/design/native-pages.md section 8):
 #
-#   eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] <app> <folder>
+#   eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>
 #
 #   <app>       the simulator build of tests/device, Paneport.DeviceTest.app
 #   <folder>    where the pictures go, one .png each
 #   --device    a file with the identifier of a simulated iPhone that is up and has the app, which
 #               eng/mac/walk-pages.sh --keep-device leaves; without it the script makes one of its own
 #   --budget    how long the script may take, 1200 seconds by default
+#   --pages     only the pictures of these pages, by their names with commas between them
 #
-# Each picture is a launch of its own with --native-page <page>, with which the app shows that page
-# over invented titles and writes to Library/Caches/Paneport/native-page.txt when it is on the screen,
-# or what failed (tests/device/NativePages). The page "walk" works the pages first, as a player would,
-# and fails when a step shows something else than it should. The page "avalonia-settings" is today's
-# Settings page, in the shell. A page that does not open twice fails the script. The simulated iPhone is
-# deleted at the end, also the one that it was given. It never downloads a runtime. Bash 3.2 (C-0010
-# section 1).
+# A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
+# one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
+# (tests/device/NativePages). The script takes the picture and removes that file, and the app shows the next
+# page. The page "walk" works the pages first, as a player would, and fails when a step shows something else
+# than it should. The page "avalonia-settings" is today's Settings page, in the shell. A page that does not
+# open twice fails the script. The simulated iPhone is deleted at the end, also the one that it was given. It
+# never downloads a runtime. Bash 3.2 (C-0010 section 1).
 
 set -euo pipefail
 
@@ -37,9 +38,13 @@ fail() {
     exit 1
 }
 
-usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] <app> <folder>"
+# The pages by name.
+native_pages="shelf scrolled covers empty search nothing-found"
+
+usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1200
 device_file=
+pages=
 while [ $# -gt 0 ]; do
     case "$1" in
         --device)
@@ -52,6 +57,11 @@ while [ $# -gt 0 ]; do
             budget=$2
             shift 2
             ;;
+        --pages)
+            [ $# -ge 2 ] && [ -n "$2" ] || fail "$usage"
+            pages=$2
+            shift 2
+            ;;
         -*) fail "$usage" ;;
         *) break ;;
     esac
@@ -60,6 +70,12 @@ done
 case "$budget" in
     '' | *[!0-9]*) fail "$usage" ;;
 esac
+for page in ${pages//,/ }; do
+    case " $native_pages walk avalonia-settings " in
+        *" $page "*) ;;
+        *) fail "there is no page called $page." ;;
+    esac
+done
 app=$1
 pictures=$2
 [ -f "$app/Info.plist" ] || fail "$app is not an app bundle."
@@ -175,16 +191,14 @@ wait_for() {
     return 1
 }
 
-# open_page <page> <light|dark> <zh|en> <seconds>: launches the app afresh and waits until it says that
-# the page is on the screen in that look and that language.
-open_page() {
-    local page=$1 look=$2 limit=$4
+# launch <light|dark> <zh|en> <pages> <seconds>: starts the app afresh with these pages, commas between them.
+launch() {
     local language=en locale=en_US
-    if [ "$3" = zh ]; then
+    if [ "$2" = zh ]; then
         language=zh-Hans
         locale=zh_Hans_CN
     fi
-    capped 60 xcrun simctl ui "$device" appearance "$look" || true
+    capped 60 xcrun simctl ui "$device" appearance "$1" || true
     capped 60 xcrun simctl terminate "$device" "$bundle" > /dev/null 2>&1 || true
     # The last launch's line must not count.
     find_signal
@@ -192,9 +206,16 @@ open_page() {
     : > "$work/app.txt"
     : > "$work/errors.txt"
     : > "$work/launched"
-    capped "$limit" xcrun simctl launch --stdout="$work/app.txt" --stderr="$work/errors.txt" "$device" "$bundle" \
-        --native-page "$page" -AppleLanguages "($language)" -AppleLocale "$locale" > /dev/null &&
-        wait_for "ready $page $language $look " "$limit"
+    capped "$4" xcrun simctl launch --stdout="$work/app.txt" --stderr="$work/errors.txt" "$device" "$bundle" \
+        --native-page "$3" -AppleLanguages "($language)" -AppleLocale "$locale" > /dev/null
+}
+
+# shown <page> <light|dark> <zh|en> <seconds>: waits until the app says that the page is on the screen in
+# that look and that language.
+shown() {
+    local language=en
+    [ "$3" = en ] || language=zh-Hans
+    wait_for "ready $1 $language $2 " "$4"
 }
 
 # explain: what the app left behind when a page did not open. Of a crash report only the exception,
@@ -227,54 +248,74 @@ explain() {
 failures=0
 failed=
 
-# picture <page> <light|dark> <zh|en> [<suffix>], with a second try.
+# picture <page> <light|dark> <zh|en> <suffix>: takes the picture of the page that the app shows next.
 picture() {
-    local file="$1-$2-$3${4:-}" try
-    for try in 1 2; do
-        if open_page "$1" "$2" "$3" 60 && sleep 1 &&
-            capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1; then
-            say "$file: $(grep '^ready ' "$signal" | tail -n 1)"
-            return 0
-        fi
-        say "$file failed, try $try; what the app left:"
-        explain
+    local file="$1-$2-$3$4" seconds=60
+    [ "$1" != walk ] || seconds=240
+    shown "$1" "$2" "$3" "$seconds" && sleep 1 &&
+        capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 || return 1
+    say "$file: $(grep '^ready ' "$signal" | tail -n 1)"
+    rm -f "$signal"
+}
+
+# pictures <light|dark> <zh|en> <suffix> <page...>: the pictures of these pages, in one launch. A page that
+# does not come gets a second try, in a launch that begins with it. One that --pages leaves out has none.
+pictures() {
+    local look=$1 language=$2 suffix=$3 page tried=
+    shift 3
+    for page in "$@"; do
+        shift
+        case ",${pages:-$page}," in
+            *",$page,"*) set -- "$@" "$page" ;;
+        esac
     done
-    failures=$((failures + 1))
-    failed="$failed $file"
-    [ "$failures" -lt 3 ] || fail "three pictures failed, so the others are not tried:$failed."
+    while [ $# -gt 0 ]; do
+        if launch "$look" "$language" "$(IFS=, && printf '%s' "$*")" 60; then
+            while [ $# -gt 0 ] && picture "$1" "$look" "$language" "$suffix"; do
+                shift
+            done
+        fi
+        [ $# -gt 0 ] || return 0
+        say "$1-$look-$language$suffix failed; what the app left:"
+        explain
+        if [ "$tried" != "$1" ]; then
+            tried=$1
+            continue
+        fi
+        failures=$((failures + 1))
+        failed="$failed $1-$look-$language$suffix"
+        [ "$failures" -lt 3 ] || fail "three pictures failed, so the others are not tried:$failed."
+        shift
+    done
 }
 
 # --- The pictures ---------------------------------------------------------------------------------
 
 # A simulator is slow right after its first boot, so the first launch gets more time and no picture.
 # One that did not answer is started again, once.
-if ! open_page shelf light zh 180; then
+if ! { launch light zh shelf 180 && shown shelf light zh 180; }; then
     say "the first launch did not show its page; what the app left:"
     explain
     say "starting the simulator again."
     capped 120 xcrun simctl shutdown "$device" || true
     capped 600 xcrun simctl bootstatus "$device" -b > /dev/null
-    if ! open_page shelf light zh 180; then
+    if ! { launch light zh shelf 180 && shown shelf light zh 180; }; then
         explain
         fail "the app did not show its first page in a simulator that was started again."
     fi
 fi
 say "the first page is there after $SECONDS s."
 
-for look in light dark; do
-    picture shelf "$look" zh
-    picture shelf "$look" en
-done
-for page in scrolled covers empty search nothing-found; do
-    picture "$page" light zh
-    picture "$page" dark en
-done
+# shellcheck disable=SC2086 # The names are words.
+pictures light zh '' $native_pages
+# shellcheck disable=SC2086
+pictures dark en '' $native_pages
 # The picture of the walk is the shelf to which it comes back.
-picture walk light zh
+pictures light zh '' walk
 # Today's Settings page, which Avalonia draws. Its line says how many Chinese letters show as boxes.
-picture avalonia-settings light zh
+pictures light zh '' avalonia-settings
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
-picture shelf light zh -large-text
+pictures light zh -large-text shelf
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

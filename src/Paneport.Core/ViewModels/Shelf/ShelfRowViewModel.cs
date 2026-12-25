@@ -41,6 +41,10 @@ public sealed partial class ShelfRowViewModel : ObservableObject
     [ObservableProperty]
     public partial string Line { get; private set; } = string.Empty;
 
+    /// <summary>Gets the line under a cover, which has less room: <see cref="Line"/> without where the title is from.</summary>
+    [ObservableProperty]
+    public partial string ShortLine { get; private set; } = string.Empty;
+
     /// <summary>Gets what the button does.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasAction))]
@@ -182,7 +186,7 @@ public sealed partial class ShelfRowViewModel : ObservableObject
         Rename(title.Name);
 
         var gone = title.InstallState.Status == InstallStatus.NotInstalled;
-        Offer(ShelfTexts.AddedLine(gone ? ShelfTexts.FilesMissing : PlayedLine()), gone ? ShelfAction.None : ShelfAction.Start);
+        Offer(gone ? ShelfTexts.FilesMissing : PlayedLine(), gone ? ShelfAction.None : ShelfAction.Start);
         return moved;
     }
 
@@ -219,7 +223,8 @@ public sealed partial class ShelfRowViewModel : ObservableObject
 
     private void Offer(string line, ShelfAction action, int percent = 0)
     {
-        Line = line;
+        Line = Id.Source == TitleSource.Local ? ShelfTexts.AddedLine(line) : line;
+        ShortLine = line;
         Action = action;
         (ActionText, ActionLabel) = action switch
         {

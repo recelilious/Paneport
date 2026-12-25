@@ -74,7 +74,7 @@ internal sealed class FrameController : UITabBarController
     {
         if (tab.Kind == FrameTabKind.Search)
         {
-            // The system gives it its symbol and its place apart from the others.
+            // The system gives it its symbol and its place.
             return new UISearchTab(_ => pages) { Title = tab.Title };
         }
 

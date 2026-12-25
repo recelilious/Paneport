@@ -53,7 +53,10 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     /// <inheritdoc/>
     public override string Header => LibraryTexts.Header;
 
-    /// <summary>Gets the line under the heading on the preparation that a game needs, or an empty text for no line.</summary>
+    /// <summary>
+    /// Gets the line under the heading on the preparation that a game needs, or an empty text for no line. An
+    /// empty shelf has nothing to start, so it has no line.
+    /// </summary>
     [ObservableProperty]
     public partial string Subtitle { get; private set; } = string.Empty;
 
@@ -123,7 +126,9 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
 
     private void OnJitChanged(object? sender, EventArgs e) => ShowSubtitle();
 
-    private void ShowSubtitle() => Subtitle = _services.Jit.Status?.State switch
+    partial void OnGroupsChanged(IReadOnlyList<ShelfGroup> value) => ShowSubtitle();
+
+    private void ShowSubtitle() => Subtitle = Groups.Count == 0 ? string.Empty : _services.Jit.Status?.State switch
     {
         null => string.Empty,
         JitState.Ready => ShelfTexts.ReadyToPlay,

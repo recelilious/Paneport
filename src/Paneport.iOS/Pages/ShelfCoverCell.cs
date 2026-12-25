@@ -47,7 +47,7 @@ internal sealed class ShelfCoverCell : UICollectionViewCell, IShelfCell
         _name.Text = row.Name;
 
         // An empty line keeps its height, so that the tiles of a row of the grid stand level.
-        _line!.Text = row.Line.Length > 0 ? row.Line : " ";
+        _line!.Text = row.ShortLine.Length > 0 ? row.ShortLine : " ";
         _progress!.Hidden = row.Action != ShelfAction.ShowDownload;
         _progress.Progress = (float)row.Progress;
 

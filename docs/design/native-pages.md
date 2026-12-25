@@ -33,7 +33,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 
 ## 3. The frame
 
-- **Tabs.** Library (书架), Downloads (下载), Files (文件), Settings (设置) and the separate search tab. A tab whose page is not built yet shows a page that says so, in the test flavor only. The main app never shows such a tab.
+- **Tabs.** Library (书架), Downloads (下载), Files (文件), Settings (设置) and the search tab, whose place in the bar is iOS's choice. A tab whose page is not built yet shows a page that says so, in the test flavor only. The main app never shows such a tab.
 - **One stack for each tab.** `PageStack` holds the pages of a tab and is the `INavigator` that its pages get. UIKit owns the animation and the swipe back, and tells the stack what went away.
 - **Who follows what.** Only the page that is on the screen follows its sources: the top page of the selected tab. A page that is covered, or whose tab is left, stops, and starts again when it returns. The first page of a tab loads when the tab is first shown. A controller follows its view model only while it is on the screen, and draws once for all the changes of one turn of the main loop.
 - **The download strip** sits above the tab bar on the library tab, as the tab bar's bottom accessory. It shows one download: the one that runs, or else the first that waits, or else the first that is paused, or else the first that failed. It holds the cover, the name, one line and the percentage. The line is the time left, or "Downloading" or "Updating" while there is none, "Checking the files", "Queued", "Paused", "Download failed" or "Update failed". A tap opens the Downloads tab. Without a download there is no strip.
@@ -70,9 +70,9 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 - Start runs the start of the title. Until stage S8.5.5 it opens the title's page.
 - Download, Update, Resume and Try again ask the library at once. When it refuses, its sentence is shown in an alert, headed "Not downloaded" (没能下载) or "Not updated" (没能更新), and the row stays as it is.
 
-**Covers.** The view of covers has the same groups and headers as the list, as a grid of tiles without a card: the cover (3:4), the name and the line, one line each, in as many columns as fit at 104 pt or more, and in fewer with the accessibility text sizes. A download shows a thin bar at the foot of its cover. A tap opens the title's page, and a context menu offers the row's action where there is one; for a percentage its entry is what a screen reader says for it.
+**Covers.** The view of covers has the same groups and headers as the list, as a grid of tiles without a card: the cover (3:4), the name and the line, one line each and without "From a file", for which a tile has no room, in as many columns as fit at 104 pt or more, and in fewer with the accessibility text sizes. A download shows a thin bar at the foot of its cover. A tap opens the title's page, and a context menu offers the row's action where there is one; for a percentage its entry is what a screen reader says for it.
 
-**The head of the page.** A large title, and under it one line on the preparation that a game needs (C-0006): "Ready to play" (已准备好，可以直接玩), "The first start takes a few seconds to prepare" (第一次开始时会准备几秒), or, after a failure that only a new launch cures, "Close and reopen Paneport to play" (要重新打开 Paneport 才能玩). A head without this state shows no line.
+**The head of the page.** A large title, and under it one line on the preparation that a game needs (C-0006): "Ready to play" (已准备好，可以直接玩), "The first start takes a few seconds to prepare" (第一次开始时会准备几秒), or, after a failure that only a new launch cures, "Close and reopen Paneport to play" (要重新打开 Paneport 才能玩). A head without this state shows no line, and neither does an empty shelf, which has nothing to start.
 
 - **＋** holds "Get from Steam" (从 Steam 下载), which opens the search with the scope of titles that are not downloaded, or the sign-in for a player who is not signed in, and "Add a program from a file" (从文件添加程序).
 - **⋯** holds the view, list or covers; the source, all, Steam or from a file; and "Show tools and soundtracks too", which is off at first.
@@ -88,7 +88,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 
 ## 5. The search
 
-- The field is at the bottom, where the search tab puts it, with the scopes All (全部), On this iPhone (手机里) and Not downloaded (还没下载).
+- The field stands where iOS puts it: in iOS 27 under the title of the page, with the scopes All (全部), On this iPhone (手机里) and Not downloaded (还没下载) below it.
 - The results are the shelf's rows, in one list, by name. Without a text it lists everything in the scope.
 - Every word of the text has to be in the name, in any order. Capitals, accents, punctuation and marks such as ™ make no difference: "glass tides harbor" finds "GLASS TIDES™ Harbor", and "half light" and "half-light" find each other. A title that Steam gives no name is found by its number.
 - Without a result iOS's own page for an empty search is shown, with the text that was looked for.

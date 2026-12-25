@@ -25,6 +25,8 @@ public sealed class LikelyProgramTests
     [InlineData("Orchard", "setup.exe|unins000.exe", "setup.exe")]
     [InlineData("Orchard", "tools/setup.exe|unins000.exe", "unins000.exe")]
     [InlineData("果园", "x.exe|果园.exe", "果园.exe")]
+    [InlineData("Orchard", "c.exe|orchard.exe", "orchard.exe")]
+    [InlineData("O", "x.exe|orchard.exe|o.exe", "o.exe")]
     public void TheProgramIsNoHelperAndNamedLikeTheFolder(string folder, string programs, string? expected) =>
         Assert.Equal(expected, LikelyProgram.Of(programs.Split('|', StringSplitOptions.RemoveEmptyEntries), folder));
 }

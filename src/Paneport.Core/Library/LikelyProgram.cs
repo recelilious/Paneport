@@ -24,8 +24,11 @@ internal static class LikelyProgram
         bool namedLikeFolder(string program)
         {
             var name = NameOf(program);
-            return name.Length > 0 && folder.Length > 0
-                && (folder.Contains(name, StringComparison.Ordinal) || name.Contains(folder, StringComparison.Ordinal));
+
+            // One letter alone is in many a name.
+            return Math.Min(name.Length, folder.Length) > 1
+                ? folder.Contains(name, StringComparison.Ordinal) || name.Contains(folder, StringComparison.Ordinal)
+                : name.Length > 0 && name == folder;
         }
 
         // A word that the game's own name holds says nothing about a program that is named after the game.

@@ -26,6 +26,7 @@ internal sealed partial class NativePageWalk(
         await WorkOnATitleAsync();
         await FollowADownloadAsync();
         await AddAProgramAsync();
+        await RefuseAroundTheSheetAsync();
         await OpenTheDownloadsAsync();
         await ChangeTheViewAsync();
         await ChangeTheLibraryAsync();
@@ -117,16 +118,20 @@ internal sealed partial class NativePageWalk(
     }
 
     // The alert shows, also after the player closed an earlier one, and once only, although the page draws again.
-    private async Task RefuseAsync(IRefusalSource page, string where)
+    private async Task RefuseAsync(IRefusalSource page, string where, Action? meanwhile = null)
     {
         var start = steam.State;
         steam.Answer = InstallAnswer.Refused("Made up.");
         foreach (var time in (string[])["first", "second"])
         {
             TapButton(ShelfAction.Download);
+            meanwhile?.Invoke();
+            meanwhile = null;
             await Task.Delay(50);
             steam.Publish(start with { Titles = [.. start.Titles.Skip(1)] });
-            await UntilAsync(() => Alert() is null ? "no alert shows" : null, $"The {time} alert {where}");
+            await UntilAsync(
+                () => Alert() is { ViewIfLoaded.Window: not null } ? null : "no alert shows",
+                $"The {time} alert {where}");
             if (Alert() is { } alert)
             {
                 await alert.DismissViewControllerAsync(true);
@@ -223,6 +228,7 @@ internal sealed partial class NativePageWalk(
     private UIViewController? Page() =>
         Navigation().TopViewController is { } page && page.ViewIfLoaded?.Window is not null ? page : null;
 
+    // An alert that was asked for, whether it is on the screen yet or not.
     private UIAlertController? Alert() => Presenting.Topmost(controller) as UIAlertController;
 
     private ShelfList List() =>

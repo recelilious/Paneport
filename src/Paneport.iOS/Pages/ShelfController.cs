@@ -29,7 +29,7 @@ internal sealed class ShelfController : UIViewController
         _log = log;
         _follower = new ModelFollower(Draw);
         _refusal = new RefusalAlert(this, model);
-        _adding = new AddingSheet(model);
+        _adding = new AddingSheet(model, _refusal.Show);
 
         NavigationItem.Title = model.Header;
         NavigationItem.LargeTitle = model.Header;
@@ -78,8 +78,8 @@ internal sealed class ShelfController : UIViewController
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
-        _refusal.Show();
         _adding.Show(View?.Window?.RootViewController);
+        _refusal.Show();
     }
 
     public override void ViewDidDisappear(bool animated)
@@ -116,8 +116,10 @@ internal sealed class ShelfController : UIViewController
         }
 
         DrawMissing();
-        _refusal.Show();
+
+        // The sheet first: an alert that shows over a sheet goes away with it.
         _adding.Show(ViewIfLoaded?.Window?.RootViewController);
+        _refusal.Show();
     }
 
     // Never together with rows; while the first list is read and nothing is known, the page is blank. It lies

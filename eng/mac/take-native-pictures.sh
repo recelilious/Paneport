@@ -18,9 +18,8 @@
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
 # (tests/device/NativePages). The script takes the picture and removes that file, and the app shows the next
 # page. The page "walk" works the pages first, as a player would, and fails when a step shows something else
-# than it should. The page "avalonia-settings" is today's Settings page, in the shell. A page that does not
-# open twice fails the script. The simulated iPhone is deleted at the end, also the one that it was given. It
-# never downloads a runtime. Bash 3.2 (C-0010 section 1).
+# than it should. A page that does not open twice fails the script. The simulated iPhone is deleted at the end,
+# also the one that it was given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
 #
 # The status is 0 when every picture is there, 1 when a page failed, and 75 when the simulator or the Mac
 # stopped answering, which says nothing of a page. On GitHub's runner a second attempt follows that one.
@@ -88,7 +87,7 @@ case "$budget" in
     '' | *[!0-9]*) fail "$usage" ;;
 esac
 for page in ${pages//,/ }; do
-    case " $native_pages walk avalonia-settings " in
+    case " $native_pages walk " in
         *" $page "*) ;;
         *) fail "there is no page called $page." ;;
     esac
@@ -448,8 +447,6 @@ pictures light zh '' $native_pages
 pictures dark en '' $native_pages
 # The picture of the walk is the shelf to which it comes back.
 pictures light zh '' walk
-# Today's Settings page, which Avalonia draws. Its line says how many Chinese letters show as boxes.
-pictures light zh '' avalonia-settings
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
 pictures light zh -large-text shelf
 

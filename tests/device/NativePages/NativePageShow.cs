@@ -39,7 +39,7 @@ internal static class NativePageShow
         File.Delete(SignalFile);
     }
 
-    // The frame that the launch asked for, or null when the shell shows as usual.
+    // The frame that the launch asked for, or null when it asked for none.
     public static UIViewController? Create()
     {
         var arguments = NSProcessInfo.ProcessInfo.Arguments;
@@ -52,12 +52,6 @@ internal static class NativePageShow
         try
         {
             var names = (option + 1 < arguments.Length ? arguments[option + 1] : string.Empty).Split(',');
-            if (names is ["avalonia-settings"])
-            {
-                _ = ShowTodaysSettingsAsync();
-                return null;
-            }
-
             if (names.FirstOrDefault(name => !IsPage(name)) is { } unknown)
             {
                 throw new ArgumentException($"There is no page called \"{unknown}\".");
@@ -158,25 +152,10 @@ internal static class NativePageShow
             await new NativePageWalk(frame, controller, steam, Append).RunAsync();
         }
 
-        await SayReadyAsync(name, controller.TraitCollection, string.Empty);
+        await SayReadyAsync(name, controller.TraitCollection);
     }
 
-    // The one page here that is not native, in the shell's own place.
-    private static async Task ShowTodaysSettingsAsync()
-    {
-        try
-        {
-            var letters = await TodaysSettings.OpenAsync();
-            var scene = UIApplication.SharedApplication.ConnectedScenes.OfType<UIWindowScene>().First();
-            await SayReadyAsync("avalonia-settings", scene.TraitCollection, $" {letters}");
-        }
-        catch (Exception exception)
-        {
-            Failed(exception);
-        }
-    }
-
-    private static async Task SayReadyAsync(string name, UITraitCollection traits, string more)
+    private static async Task SayReadyAsync(string name, UITraitCollection traits)
     {
         await Task.Delay(1500);
         var language = NSBundle.MainBundle.PreferredLocalizations[0];
@@ -188,7 +167,7 @@ internal static class NativePageShow
             throw new InvalidOperationException($"iOS chose {language}, and the texts are in {culture}.");
         }
 
-        Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}{more}");
+        Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}");
     }
 
     public static async Task UntilAsync(Func<bool> met, string what, int seconds = 30)

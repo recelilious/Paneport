@@ -101,14 +101,14 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 - All texts use the system's text styles and grow with the size that the player chose in iOS: `headline` for a row's name, `subheadline` for its line. Whatever can be touched is at least 44 pt high.
 - Symbols are SF Symbols, whose license binds them to Apple's platforms, so no file of the repository holds one.
 
-Trials in the simulator on 2026-12-24 taught six things about these controls:
+Trials in the simulator on 2026-12-24 and 2026-12-25 taught six things about these controls:
 
 1. The main button of a page is a filled button. Prominent glass in black or white draws its title too faint to read, or not at all in the dark look.
 2. iOS fixes the height of the strip, so the text in it stops growing at `extraExtraLarge`.
 3. A mark beside a value needs a holder as high as the value's button, or it stands too high.
 4. The percentage at the end of a row ends where the buttons end.
 5. The first section of a page without a header needs a smaller inset at the top.
-6. iOS holds an alert back while the search field opens or closes, and shows it afterwards. So an alert that a page asked for counts as there until it was shown and is gone. While the search is open, the frame presents a page's alerts and the page does not know of them, so whoever looks for the topmost controller starts at the window's root.
+6. iOS holds an alert back while a sheet or the search field comes or goes, and shows it about a second later. So an alert that a page asked for counts as there until it was shown and is gone. An alert over a sheet goes away with the sheet. So the shelf closes its sheet before it asks for an alert, and asks again once the sheet is gone. While the search is open, the frame presents a page's alerts and the page does not know of them, so whoever looks for the topmost controller starts at the window's root.
 
 **Covers.** A title without a cover gets a plain one: the first letter or digit of its name in a pale tone on a dark one. The pair of colours comes from a fixed list, chosen by the title's identity, so that it never changes. Covers from Steam are a stage of their own, because loading and keeping them needs rules first (section 10).
 
@@ -136,7 +136,7 @@ The shelf's view, its source and the switch for tools are app settings, in `sett
     - The sheet that adds a program, before and after a folder was chosen.
   - The shelf, the first game's page and the sheet with a chosen folder also with a very large text size.
   - `--pages <names>` takes only the pictures of the named pages, for a change that touches no other. A name that no page has fails.
-  - **The walk of the native pages** is the page `walk`, a launch of its own. The test flavor (`NativePageWalk.cs`) taps rows, buttons and tabs through UIKit, changes the view, types into the search, lets downloads run and end, refuses requests, and covers the page and comes back. It also opens the pages of titles, chooses a limit and resets it, answers questions with no and with yes, follows a download on its page, adds a program through the sheet, declares it and removes it. After each step the list has to hold the rows that the view models hold, each in its own cell, with buttons of at least 44 pt, and a title's page and the sheet have to show the texts of their view models. A step that differs is named and fails the job. What only a finger can show stays with the iPhone: swipes, pulling down, and opening the menus.
+  - **The walk of the native pages** is the page `walk`, a launch of its own. The test flavor (`NativePageWalk.cs`) taps rows, buttons and tabs through UIKit, changes the view, types into the search, lets downloads run and end, refuses requests, and covers the page and comes back. It also opens the pages of titles, chooses a limit and resets it, answers questions with no and with yes, follows a download on its page, adds a program through the sheet, declares it and removes it, and has requests refused while the sheet comes and goes. After each step the list has to hold the rows that the view models hold, each in its own cell, with buttons of at least 44 pt, and a title's page and the sheet have to show the texts of their view models. A step that differs is named and fails the job. What only a finger can show stays with the iPhone: swipes, pulling down, and opening the menus.
   - The `ios` job keeps them for 14 days as the artifact `native-page-pictures-<commit>-<attempt>`.
 - **On the iPhone** nothing of this has been seen yet. iOS 26 is seen only there, because the runner's simulators have iOS 27.
 

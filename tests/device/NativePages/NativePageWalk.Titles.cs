@@ -60,6 +60,13 @@ internal sealed partial class NativePageWalk
 
         await TitlePictures.ChooseTheFolderAsync(frame);
         await UntilAsync(SheetDiffers, "The sheet once more");
+
+        // As two quick taps in iOS's picker do, which take away what lies under it and tell nobody.
+        var taken = Sheet();
+        await controller.DismissViewControllerAsync(true);
+        await UntilAsync(
+            () => ReferenceEquals(Sheet(), taken) ? "the old sheet shows" : SheetDiffers(),
+            "The sheet after something took it away");
         frame.Shelf.Adding!.ImportCommand.Execute(null);
         await UntilAsync(
             () => SheetIsLeft() ?? TitleDiffers() ?? (TitlePage().Header == SampleTitles.WaitingFolder

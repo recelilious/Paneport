@@ -13,7 +13,10 @@
 //               frame latency of the device for a chain without one
 //   presents    sync intervals, Present1, the test present, tearing, the present count and the
 //               frame statistics
-//   sizes       ResizeBuffers and its refusal while a buffer is held
+//   sizes       ResizeBuffers with other sizes, formats and counts of buffers
+//   strict      two things that ResizeBuffers holds to on Windows: it keeps new flags, and it is
+//               refused while the program holds a buffer or a view of one. Only when named: DXMT
+//               does neither (docs/design/graphics-dxmt.md section 7)
 //   target      ResizeTarget in a window. Only when named: Windows activates the window, which
 //               takes the focus
 //   device      the factories, adapters, device and context interfaces and features that an engine
@@ -958,9 +961,31 @@ static void row_sizes(struct chains *chains) {
 
     kind.buffers = 2U;
     kind.format = DXGI_FORMAT_R10G10B10A2_UNORM;
-    kind.flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
-    resize_to(chains, "other flags", &chain, none, kind.format, &kind, &kind, window_size);
+    resize_to(chains, "2 buffers again", &chain, none, kind.format, &kind, &kind, window_size);
+    close_chain(chains, &chain);
+}
 
+// ---- strict ---------------------------------------------------------------------------------
+
+static void row_strict(struct chains *chains) {
+    struct chain_kind kind = {
+        "chain of the refusals",
+        false,
+        DXGI_SWAP_EFFECT_FLIP_DISCARD,
+        2U,
+        DXGI_FORMAT_R8G8B8A8_UNORM,
+        DXGI_FORMAT_UNKNOWN,
+        0U,
+    };
+    struct chain chain;
+    if (!open_chain(chains, &kind, &chain)) {
+        return;
+    }
+    present_frames(chains, kind.name, &chain, FRAMES);
+    const struct client none = {0U, 0U};
+    const struct client window_size = {WIDTH, HEIGHT};
+    kind.flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+    resize_to(chains, "new flags", &chain, none, kind.format, &kind, &kind, window_size);
     resize_while_held(chains, &chain, &kind, window_size);
     close_chain(chains, &chain);
 }
@@ -1413,6 +1438,7 @@ static const struct row rows[] = {
     {"waitable", row_waitable, true},
     {"presents", row_presents, true},
     {"sizes", row_sizes, true},
+    {"strict", row_strict, false},
     {"target", row_target, false},
     {"device", row_device, true},
     {"fullscreen", row_fullscreen, false},

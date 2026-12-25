@@ -46,6 +46,11 @@ jobs:
           dotnet build eng/native-types/TypeCheck.csproj -c Release
           -p:TreatWarningsAsErrors=false -p:MSBuildTreatWarningsAsErrors=false
 
+      # As the ios job of a pull request does it for both projects: whitespace, style and analyzers.
+      - name: Check the formatting and the style as the ios job does
+        if: ${{ !cancelled() }}
+        run: dotnet format eng/native-types/TypeCheck.csproj --verify-no-changes --no-restore
+
   pictures:
     if: contains(github.event.head_commit.message, '[pictures]') || contains(github.event.head_commit.message, '[trial]')
     needs: types

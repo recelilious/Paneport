@@ -33,6 +33,14 @@ internal static class Styles
         TranslatesAutoresizingMaskIntoConstraints = false,
     };
 
+    // Just below required: it gives way in a stack that hides the view, and to a cell's height while that is an
+    // estimate.
+    public static NSLayoutConstraint Yielding(this NSLayoutConstraint constraint)
+    {
+        constraint.Priority = 999;
+        return constraint;
+    }
+
     public static NSAttributedString ButtonTitle(string title, UIFont font) =>
         new(title, new UIStringAttributes { Font = font });
 }

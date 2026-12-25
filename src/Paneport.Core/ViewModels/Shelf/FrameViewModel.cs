@@ -64,6 +64,7 @@ public sealed partial class FrameViewModel : ObservableObject
             new(FrameTabKind.Settings, settings),
             new(FrameTabKind.Search, new PageStack(Search, log)),
         ];
+        Tabs[(int)FrameTabKind.Library].Pages.TopChanged += (_, _) => OnPropertyChanged(nameof(ShowsStrip));
     }
 
     /// <summary>Gets the tabs, in the order of <see cref="FrameTabKind"/>.</summary>
@@ -71,7 +72,11 @@ public sealed partial class FrameViewModel : ObservableObject
 
     /// <summary>Gets the selected tab; UIKit follows it, and calls <see cref="SelectAsync"/> for the player's tap.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsStrip))]
     public partial FrameTabKind SelectedTab { get; private set; }
+
+    /// <summary>Gets whether the shelf itself is on the screen, the only page that the download strip is for.</summary>
+    public bool ShowsStrip => SelectedTab == FrameTabKind.Library && ReferenceEquals(SelectedPages.Top, Shelf);
 
     /// <summary>Gets the pages of the selected tab.</summary>
     public PageStack SelectedPages => Tabs[(int)SelectedTab].Pages;

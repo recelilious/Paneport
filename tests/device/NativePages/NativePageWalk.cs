@@ -13,17 +13,24 @@ namespace Paneport.DeviceTest.NativePages;
 // Works the native pages as a player and the Steam library would, over invented titles, and says each thing that
 // the screen shows otherwise than the view models say (docs/design/native-pages.md section 8). A list whose rows
 // and changes do not match ends the app, because UIKit raises an exception for that.
-internal sealed class NativePageWalk(
+internal sealed partial class NativePageWalk(
     FrameViewModel frame, FrameController controller, SampleSteamLibrary steam, Action<string> say)
 {
     private const int Smallest = 44;
     private const int MostDifferences = 3;
+
+    // How often a step looks, every 50 ms. An alert that iOS left out is asked for again after 3 s.
+    private const int Attempts = 100;
+    private const int AttemptsForAnAlert = 200;
     private int _differences;
 
     public async Task RunAsync()
     {
         await UntilAsync(ShelfDiffers, "The shelf");
-        await OpenATitleAsync();
+        await WorkOnATitleAsync();
+        await FollowADownloadAsync();
+        await AddAProgramAsync();
+        await RefuseAroundTheSheetAsync();
         await OpenTheDownloadsAsync();
         await ChangeTheViewAsync();
         await ChangeTheLibraryAsync();
@@ -34,14 +41,6 @@ internal sealed class NativePageWalk(
         {
             throw Differs();
         }
-    }
-
-    private async Task OpenATitleAsync()
-    {
-        TapRow(0, 0);
-        await UntilAsync(() => PagesDiffer(2), "The title's page");
-        Navigation().PopViewController(true);
-        await UntilAsync(() => PagesDiffer(1) ?? ShelfDiffers(), "The shelf after the way back");
     }
 
     // The percentage of a download leads to the downloads, where the strip does not show.
@@ -123,16 +122,21 @@ internal sealed class NativePageWalk(
     }
 
     // The alert shows, also after the player closed an earlier one, and once only, although the page draws again.
-    private async Task RefuseAsync(IRefusalSource page, string where)
+    private async Task RefuseAsync(IRefusalSource page, string where, Action? meanwhile = null)
     {
         var start = steam.State;
         steam.Answer = InstallAnswer.Refused("Made up.");
         foreach (var time in (string[])["first", "second"])
         {
             TapButton(ShelfAction.Download);
+            meanwhile?.Invoke();
+            meanwhile = null;
             await Task.Delay(50);
             steam.Publish(start with { Titles = [.. start.Titles.Skip(1)] });
-            await UntilAsync(() => Alert() is null ? "no alert shows" : null, $"The {time} alert {where}");
+            await UntilAsync(
+                () => Alert() is { ViewIfLoaded.Window: not null } ? null : "no alert shows",
+                $"The {time} alert {where}",
+                AttemptsForAnAlert);
             if (Alert() is { } alert)
             {
                 await alert.DismissViewControllerAsync(true);
@@ -229,6 +233,7 @@ internal sealed class NativePageWalk(
     private UIViewController? Page() =>
         Navigation().TopViewController is { } page && page.ViewIfLoaded?.Window is not null ? page : null;
 
+    // An alert that was asked for, whether it is on the screen yet or not.
     private UIAlertController? Alert() => Presenting.Topmost(controller) as UIAlertController;
 
     private ShelfList List() =>
@@ -242,8 +247,7 @@ internal sealed class NativePageWalk(
         frame.SelectedTab != kind ? $"the frame is at {frame.SelectedTab}"
         : !controller.Tabs[(int)kind].Equals(controller.SelectedTab) ? "the tab bar shows another tab"
         : Page() is null ? "its page is not there"
-        : controller.BottomAccessory is null == strip ? "the strip is not as it should be"
-        : null;
+        : StripDiffers(strip);
 
     private string? PagesDiffer(int count) =>
         frame.SelectedPages.Pages.Count != count ? $"there are {frame.SelectedPages.Pages.Count} pages"
@@ -309,10 +313,10 @@ internal sealed class NativePageWalk(
 
     // Waits until nothing differs any more, as the pages draw and move after their view models changed. What still
     // differs then is said, and the walk goes on, so that one run says more than its first trouble.
-    private async Task UntilAsync(Func<string?> differs, string what)
+    private async Task UntilAsync(Func<string?> differs, string what, int attempts = Attempts)
     {
         string? difference = null;
-        for (var attempt = 0; attempt < 100; attempt++)
+        for (var attempt = 0; attempt < attempts; attempt++)
         {
             try
             {

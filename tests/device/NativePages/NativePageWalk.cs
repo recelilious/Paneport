@@ -27,6 +27,7 @@ internal sealed partial class NativePageWalk(
     public async Task RunAsync()
     {
         await UntilAsync(ShelfDiffers, "The shelf");
+        await TryAlertsAsync();
         await WorkOnATitleAsync();
         await FollowADownloadAsync();
         await AddAProgramAsync();

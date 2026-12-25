@@ -116,12 +116,12 @@ jobs:
 
       - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
         if: contains(github.event.head_commit.message, '[pictures]')
-        timeout-minutes: 35
+        timeout-minutes: 25
         shell: bash
         # The output also goes beside the pictures: GitHub loses the log of a job whose Mac hangs.
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"
-          eng/mac/take-native-pictures.sh --budget 1800 \
+          eng/mac/take-native-pictures.sh --budget 1200 \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
 

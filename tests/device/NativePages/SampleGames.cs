@@ -114,7 +114,7 @@ internal static class SampleGames
     {
         var first = Path.Combine(importFolder, SampleTitles.WaitingFolder);
         AddProgram(first, "Harbor Editor.exe");
-        AddProgram(first, "Kite Harbor.exe");
+        AddProgram(first, $"{SampleTitles.WaitingFolder}.exe");
         AddProgram(first, "unins000.exe");
 
         // A file without contents takes no room on the disk, whatever its size.

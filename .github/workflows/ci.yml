@@ -1231,7 +1231,7 @@ jobs:
     # in 5 to 10 minutes, DXMT's in 1 min 30 s (run 47159853968, with LLVM's iOS libraries from
     # the cache that the builds job saves).
     # The job took 43 to 46 min on usual runners, 58 min 55 s on PR #97, over 60 on slow ones (2026-12-17).
-    timeout-minutes: 135
+    timeout-minutes: 175
     concurrency:
       group: ios-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -2112,7 +2112,7 @@ jobs:
       # simulator between them) + 1987 = 4074 s. The step's 76 minutes (4560 s) leave 486 s (8.1 min)
       # of margin above that, which must stay at least 8 minutes. A walk that passes takes about 8
       # minutes, and one that passes at its second attempt
-      # after a first that used its whole budget about 36. The job's own limit of 135 minutes holds:
+      # after a first that used its whole budget about 36. The job's own limit of 175 minutes holds:
       # the job took 43 to 59 minutes with a walk of under 11 minutes (2026-12-17), so the steps
       # before this one take about 50 at most (a cold build), and 50 plus 76 is 126. A walk that uses
       # the whole step has failed anyway.
@@ -2126,17 +2126,18 @@ jobs:
 
       # The walk's second part (docs/design/native-pages.md section 8): a picture of each of the player's
       # pages, and a walk through them, in the simulated iPhone that the first part left, which the script
-      # deletes. A page that does not open fails the job. It runs only after a first part that passed, and
-      # one that passes ends within 62 minutes, even at its second attempt (1987 and 100 s for the first,
-      # 1620 s for the second). With the 50 minutes of the steps before that, and the 18 of this one, the
-      # job's limit of 135 minutes holds. The pictures took 8 minutes on one runner and 12 on a slow one
-      # (runs 51635590755 and 51652383715, 2026-12-24).
+      # deletes. A page that does not open fails the job. When the simulator or the Mac stops answering, the
+      # script takes the pictures that are missing in a second attempt, in a simulated iPhone of its own. The
+      # worst end of both is 2 * (1000 + 100) + 80 = 2280 s, and the step's 47 minutes must stay 8 minutes above
+      # it, for the reason given at the walk. It runs only after a first part that passed, and one that passes
+      # ends within 62 minutes, even at its second attempt (1987 and 100 s for the first, 1620 s for the
+      # second). With the 50 minutes of the steps before that the job's limit of 175 minutes holds.
       - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
         id: native-pictures
         if: ${{ !cancelled() && steps.walk.outcome == 'success' }}
-        timeout-minutes: 18
+        timeout-minutes: 47
         run: |
-          eng/mac/take-native-pictures.sh --device "$RUNNER_TEMP/walk-device.txt" --budget 900 \
+          eng/mac/take-native-pictures.sh --device "$RUNNER_TEMP/walk-device.txt" --budget 1000 \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app build/native-page-pictures
 
       # Invented titles only (tests/device/NativePages), so the pictures show nobody's library.

@@ -101,10 +101,11 @@ internal sealed class PageNavigation : UINavigationController
     }
 
     // While an alert or a sheet comes or goes anywhere in the window, UIKit takes no change of the pages, and says so
-    // only in its log. So such a change is made again when nothing moves any more.
+    // only in its log. So such a change is made again when nothing moves any more. Only the page on top counts: a
+    // page below it may be gone already, when the player went back and opened another one at once.
     private void RetryIfLeftOut()
     {
-        if (_retries || Agrees())
+        if (_retries || Equals(TopViewController, ControllerFor(_stack.Top)))
         {
             return;
         }
@@ -131,13 +132,12 @@ internal sealed class PageNavigation : UINavigationController
         });
     }
 
-    private bool Agrees() => ViewControllers?.SequenceEqual(_stack.Pages.Select(ControllerFor)) == true;
-
     private void Follow(bool animated)
     {
-        if (!Agrees())
+        UIViewController[] wanted = [.. _stack.Pages.Select(ControllerFor)];
+        if (ViewControllers?.SequenceEqual(wanted) != true)
         {
-            SetViewControllers([.. _stack.Pages.Select(ControllerFor)], animated);
+            SetViewControllers(wanted, animated);
             RetryIfLeftOut();
         }
 

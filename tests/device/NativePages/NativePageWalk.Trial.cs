@@ -8,65 +8,105 @@ using UIKit;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// On the test branch alone: what iOS does with an alert that is asked for while something else comes or goes.
+// On the test branch alone: what iOS does with an alert or a sheet that is asked for while something else comes or
+// goes.
 internal sealed partial class NativePageWalk
 {
     private async Task TryAlertsAsync()
     {
-        foreach (var way in (string[])["a sheet comes", "a sheet goes", "a sheet goes right after", "a menu is open"])
+        foreach (var way in (string[])["a sheet comes", "a sheet goes", "a sheet goes right after"])
         {
             using var sheet = new UIViewController { ModalPresentationStyle = UIModalPresentationStyle.PageSheet };
-            using var button = new UIButton(new CGRect(100, 200, 100, 44));
-            if (way == "a menu is open")
+            controller.PresentViewController(sheet, true, null);
+            await Task.Delay(way == "a sheet comes" ? 50 : 1500);
+            if (way == "a sheet goes")
             {
-                button.Menu = UIMenu.Create([UIAction.Create("Made up", null, null, _ => { })]);
-                button.ShowsMenuAsPrimaryAction = true;
+                controller.DismissViewController(true, null);
+                await Task.Delay(50);
+            }
+
+            using var alert = UIAlertController.Create("Made up", "Made up.", UIAlertControllerStyle.Alert);
+            await AskAsync(way, alert, () =>
+            {
+                if (way == "a sheet goes right after")
+                {
+                    controller.DismissViewController(true, null);
+                }
+            });
+            await ClearAsync();
+        }
+
+        foreach (var (way, wait) in ((string, int)[])[("a menu is open", -1), ("a menu goes", 0), ("a menu goes", 100)])
+        {
+            foreach (var isSheet in (bool[])[false, true])
+            {
+                using var button = new UIButton(new CGRect(100, 200, 100, 44))
+                {
+                    Menu = UIMenu.Create([UIAction.Create("Made up", null, null, _ => { })]),
+                    ShowsMenuAsPrimaryAction = true,
+                };
                 controller.View!.AddSubview(button);
                 await Task.Delay(300);
                 button.PerformPrimaryAction();
                 await Task.Delay(1000);
-            }
-            else
-            {
-                controller.PresentViewController(sheet, true, null);
-                await Task.Delay(way == "a sheet comes" ? 50 : 1500);
-                if (way == "a sheet goes")
+                if (wait >= 0)
                 {
-                    controller.DismissViewController(true, null);
-                    await Task.Delay(50);
+                    button.ContextMenuInteraction?.DismissMenu();
+                    if (wait > 0)
+                    {
+                        await Task.Delay(wait);
+                    }
                 }
-            }
 
-            var top = Presenting.Topmost(controller);
-            var over = top == controller ? "the frame" : top == sheet ? "the sheet" : top.Class.Name;
-            using var alert = UIAlertController.Create("Made up", "Made up.", UIAlertControllerStyle.Alert);
-            var came = -1L;
-            var clock = Stopwatch.StartNew();
-            top.PresentViewController(alert, true, () => came = clock.ElapsedMilliseconds);
-            var taken = alert.PresentingViewController is not null ? "taken at once" : "not taken at once";
-            if (way == "a sheet goes right after")
-            {
-                controller.DismissViewController(true, null);
-            }
+                using var asked = isSheet
+                    ? new UIViewController { ModalPresentationStyle = UIModalPresentationStyle.PageSheet }
+                    : UIAlertController.Create("Made up", "Made up.", UIAlertControllerStyle.Alert);
+                var name = $"{(isSheet ? "sheet" : "alert")} while {way}{(wait > 0 ? $" since {wait} ms" : string.Empty)}";
+                await AskAsync(name, asked, () => { });
+                if (wait < 0)
+                {
+                    button.ContextMenuInteraction?.DismissMenu();
+                    await Task.Delay(1000);
+                    say($"trial: the menu went: it is {There(asked)}");
+                }
 
-            await Task.Delay(2500);
-            var there = alert.PresentingViewController is not null ? "there" : "not there";
-            var said = came < 0 ? "never said to be shown" : $"said to be shown after {came} ms";
-            say($"trial: {way}: asked of {over}, {taken}, {said}, {there} after 2.5 s");
-            if (way == "a menu is open")
-            {
-                button.ContextMenuInteraction?.DismissMenu();
-                await Task.Delay(1000);
-                there = alert.PresentingViewController is not null ? "there" : "not there";
-                say($"trial: the menu went: the alert is {there}");
+                await ClearAsync();
                 button.RemoveFromSuperview();
             }
-
-            for (var attempt = 0; attempt < 5 && controller.PresentedViewController is not null; attempt++)
-            {
-                controller.DismissViewController(false, null);
-                await Task.Delay(500);
-            }
         }
+    }
+
+    private async Task AskAsync(string way, UIViewController asked, Action rightAfter)
+    {
+        var chain = new List<string>();
+        for (UIViewController? at = controller; at is not null; at = at.PresentedViewController)
+        {
+            chain.Add($"{at.Class.Name}{(at.IsBeingPresented ? " coming" : at.IsBeingDismissed ? " going" : string.Empty)}");
+        }
+
+        var came = -1L;
+        var clock = Stopwatch.StartNew();
+        Presenting.Topmost(controller).PresentViewController(asked, true, () => came = clock.ElapsedMilliseconds);
+        var taken = asked.PresentingViewController is null ? "not taken at once" : "taken at once";
+        rightAfter();
+        await Task.Delay(2500);
+        var said = came < 0 ? "never said to be shown" : $"said to be shown after {came} ms";
+        say($"trial: {way}: over {string.Join(" > ", chain)}: {taken}, {said}, {There(asked)} after 2.5 s");
+    }
+
+    private static string There(UIViewController asked) =>
+        asked.PresentingViewController is null ? "not there"
+        : asked.ViewIfLoaded?.Window is null ? "there without a window"
+        : "there";
+
+    private async Task ClearAsync()
+    {
+        for (var attempt = 0; attempt < 5 && controller.PresentedViewController is not null; attempt++)
+        {
+            controller.DismissViewController(false, null);
+            await Task.Delay(500);
+        }
+
+        await Task.Delay(300);
     }
 }

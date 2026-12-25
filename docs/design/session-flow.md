@@ -42,7 +42,7 @@ The code is in `src/Paneport.Core/` (`Classification/`, `Library/`, `Sessions/`,
 - **Free space.** An import that copies needs the folder's size and 256 MiB more. The free space comes from `NSFileManager`; when iOS does not say, the import does not refuse.
 - **Links** are neither followed nor copied: what they point at is not part of the game.
 - **Backup.** The library folder is excluded from backup (C-0004 section 4). The mark is renewed after each import (`StorageBootstrap.MarkAgain`).
-- **The program and the name.** The page lists the folder's `.exe` files, shallow ones first. If one of them has the SHA-256 that a bundled `local-` entry lists in `exeSha256`, the page proposes that program and the entry's name, and the title takes the entry's slug, because the layers pair by slug ([compat-db.md](compat-db.md) section 4). Otherwise the user chooses, and the slug comes from the name: lowercase ASCII letters and digits joined by single hyphens, at most 64 characters, `game` when nothing is left, with `-2`, `-3` and so on until no folder, device entry or bundled entry has it.
+- **The program and the name.** The page lists the folder's `.exe` files, shallow ones first. If one of them has the SHA-256 that a bundled `local-` entry lists in `exeSha256`, the page proposes that program and the entry's name, and the title takes the entry's slug, because the layers pair by slug ([compat-db.md](compat-db.md) section 4). Otherwise it proposes a likely program by its name and place ([native-pages.md](native-pages.md) section 12), or none when there is no such program, the user can choose another one, and the slug comes from the name: lowercase ASCII letters and digits joined by single hyphens, at most 64 characters, `game` when nothing is left, with `-2`, `-3` and so on until no folder, device entry or bundled entry has it.
 - **The device entry** holds the name, the program, its SHA-256, the architecture of the program's header and the computed `drm`. It is saved before the move, so that a move that stops in between leaves the user's files where they were and a title that shows as not installed.
 - **Removal** deletes the files and then the device entry.
 
@@ -80,7 +80,7 @@ A folder can hold several programs, and the user can choose the wrong one at the
 | `Idle` | Nothing was asked yet | `Checking` |
 | `Checking` | The files of a local title are classified again, the title is loaded, the refusal rule is applied, the configuration is made (section 4), and the memory launch check of M6.3 runs with `memoryEstimateMiB` and `jitPoolMiB` | `Refused`, `NeedsJit`, `Preparing`, `Failed` |
 | `Refused` | The page shows why | `Checking` |
-| `NeedsJit` | The JIT state is not `ready`; the page offers the JIT setup (section 3.2) | `Checking` |
+| `NeedsJit` | The JIT state is not `ready`; the page offers the JIT setup (section 3.2) | `Checking`, and `Idle` once the state is `ready` |
 | `Preparing` | The app turns to landscape (section 4.1), the title's prefix is made or brought up to date, and its shader cache folder made | `Starting`, `Failed` |
 | `Starting` | The game screen is shown and its layer attached, then `pp_session_start` | `Launching`, `NeedsJit`, `Ended`, `Failed` |
 | `Launching` | `pp_process_launch`, on a worker thread, since it returns up to 120 s later | `Running`, `Stopping` |

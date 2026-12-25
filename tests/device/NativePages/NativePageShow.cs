@@ -20,6 +20,7 @@ internal static class NativePageShow
 {
     private const string Argument = "--native-page";
     private const string FileName = "native-page.txt";
+    private const string SamplesFolderName = "native-pages";
 
     // How far the scrolled picture is moved, which brings a header under the bar.
     private const int Scrolled = 220;
@@ -74,14 +75,15 @@ internal static class NativePageShow
             "Paneport"),
         FileName);
 
-    private static bool IsPage(string name) => name is "shelf" or "scrolled" or "covers" or "empty" or "search"
-        or "nothing-found" or "walk";
+    private static bool IsPage(string name) => TitlePictures.Has(name)
+        || name is "shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk";
 
     private static Shown Make(string name)
     {
         var running = s_services ?? throw new InvalidOperationException("The app did not start.");
         var dispatcher = new MainQueueDispatcher();
-        var services = SampleServices.For(running, name, dispatcher);
+        var samples = Path.Combine(Path.GetDirectoryName(SignalFile)!, SamplesFolderName);
+        var services = SampleServices.For(running, name, samples, dispatcher);
         var frame = new FrameViewModel(services, dispatcher, TimeProvider.System);
         return new Shown(
             name,
@@ -145,6 +147,11 @@ internal static class NativePageShow
             list.LayoutIfNeeded();
             var offset = list.ContentOffset;
             list.SetContentOffset(new CGPoint(offset.X, offset.Y + Scrolled), false);
+        }
+
+        if (TitlePictures.Has(name))
+        {
+            await TitlePictures.OpenAsync(name, frame, controller);
         }
 
         if (name == "walk")

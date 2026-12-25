@@ -81,26 +81,6 @@ public sealed partial class ImportViewModel : PageViewModel
     [NotifyCanExecuteChangedFor(nameof(ImportCommand))]
     public partial bool IsBusy { get; private set; }
 
-    /// <summary>Gets whether the files are copied or moved now.</summary>
-    [ObservableProperty]
-    public partial bool IsImporting { get; private set; }
-
-    /// <summary>Gets the program that was chosen beforehand, or null.</summary>
-    [ObservableProperty]
-    public partial string? LikelyProgram { get; private set; }
-
-    /// <summary>Gets the size of the chosen folder, or an empty text without one.</summary>
-    [ObservableProperty]
-    public partial string SizeText { get; private set; } = string.Empty;
-
-    /// <summary>Gets the free space of the device, or an empty text while it is not known.</summary>
-    [ObservableProperty]
-    public partial string FreeSpaceText { get; private set; } = string.Empty;
-
-    /// <summary>Gets whether the files are copied or moved, or an empty text without a folder.</summary>
-    [ObservableProperty]
-    public partial string WayText { get; private set; } = string.Empty;
-
     /// <summary>Gets how far the copy is, from 0 to 1.</summary>
     [ObservableProperty]
     public partial double Progress { get; private set; }
@@ -177,7 +157,6 @@ public sealed partial class ImportViewModel : PageViewModel
         }
 
         IsBusy = true;
-        IsImporting = true;
         Progress = 0;
         Message = candidate.Moves ? AddTexts.Moving : AddTexts.Copying;
         try
@@ -207,7 +186,6 @@ public sealed partial class ImportViewModel : PageViewModel
         }
         finally
         {
-            IsImporting = false;
             IsBusy = false;
         }
     }
@@ -234,9 +212,6 @@ public sealed partial class ImportViewModel : PageViewModel
         try
         {
             var candidate = await _games.Importer.InspectAsync(folder, cancellationToken);
-
-            // A folder that was read after the page was closed must not be kept.
-            cancellationToken.ThrowIfCancellationRequested();
             _candidate = candidate;
             Programs.Clear();
             foreach (var program in candidate.Programs)
@@ -245,22 +220,12 @@ public sealed partial class ImportViewModel : PageViewModel
             }
 
             Name = candidate.Match?.Name ?? candidate.SuggestedName;
-            LikelyProgram = candidate.Match?.Program
-                ?? (Programs.Count == 1 ? Programs[0] : Library.LikelyProgram.Of(candidate.Programs, candidate.SuggestedName));
-            SelectedProgram = LikelyProgram;
-            SizeText = LibraryText.Size(candidate.TotalBytes);
-            FreeSpaceText = candidate.FreeBytes is { } free ? LibraryText.Size(free) : string.Empty;
-            WayText = candidate.Moves ? AddTexts.FilesAreMoved : AddTexts.FilesAreCopied;
+            SelectedProgram = candidate.Match?.Program ?? (Programs.Count == 1 ? Programs[0] : null);
             CandidateText = Describe(candidate);
             HasCandidate = true;
             Message = candidate.LacksSpace
                 ? AddTexts.NotEnoughSpaceForGame
                 : string.Empty;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            Release();
-            Message = string.Empty;
         }
         catch (ImportException exception)
         {
@@ -299,10 +264,6 @@ public sealed partial class ImportViewModel : PageViewModel
         HasCandidate = false;
         CandidateText = string.Empty;
         SelectedProgram = null;
-        LikelyProgram = null;
-        SizeText = string.Empty;
-        FreeSpaceText = string.Empty;
-        WayText = string.Empty;
         Programs.Clear();
         ImportCommand.NotifyCanExecuteChanged();
     }

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Foundation;
 using Paneport.Core.Logging;
 using Paneport.Core.Settings;
 using Paneport.Core.ViewModels.Shelf;
@@ -18,7 +19,6 @@ internal sealed class ShelfController : UIViewController
     private readonly UIRefreshControl _refresh = new();
     private readonly UIBarButtonItem _more;
     private readonly RefusalAlert _refusal;
-    private readonly AddingSheet _adding;
     private IReadOnlyList<IReadOnlyList<ShelfMenuItem>>? _menu;
     private IReadOnlyList<ShelfGroup>? _groups;
     private object? _missing;
@@ -29,7 +29,6 @@ internal sealed class ShelfController : UIViewController
         _log = log;
         _follower = new ModelFollower(Draw);
         _refusal = new RefusalAlert(this, model);
-        _adding = new AddingSheet(model);
 
         NavigationItem.Title = model.Header;
         NavigationItem.LargeTitle = model.Header;
@@ -79,7 +78,6 @@ internal sealed class ShelfController : UIViewController
     {
         base.ViewDidAppear(animated);
         _refusal.Show();
-        _adding.Show(View?.Window?.RootViewController);
     }
 
     public override void ViewDidDisappear(bool animated)
@@ -87,12 +85,6 @@ internal sealed class ShelfController : UIViewController
         base.ViewDidDisappear(animated);
         _follower.Stop();
         _list.Disappear();
-
-        // A page that opens at the moment the sheet closes may cover the shelf before it has drawn.
-        if (_model.Adding is null)
-        {
-            _adding.Show(null);
-        }
     }
 
     private void Draw()
@@ -104,7 +96,7 @@ internal sealed class ShelfController : UIViewController
         if (!ReferenceEquals(_model.Menu, _menu))
         {
             _menu = _model.Menu;
-            _more.Menu = MenuActions.Sections(_menu);
+            _more.Menu = UIMenu.Create([.. _menu.Select(Section)]);
         }
 
         _list.SetCovers(_model.View == ShelfView.Covers);
@@ -117,7 +109,6 @@ internal sealed class ShelfController : UIViewController
 
         DrawMissing();
         _refusal.Show();
-        _adding.Show(ViewIfLoaded?.Window?.RootViewController);
     }
 
     // Never together with rows; while the first list is read and nothing is known, the page is blank. It lies
@@ -157,4 +148,9 @@ internal sealed class ShelfController : UIViewController
             _refresh.EndRefreshing();
         }
     }
+
+    // A section of the menu shows inside it, without a title.
+    private static UIMenu Section(IReadOnlyList<ShelfMenuItem> items) =>
+        UIMenu.Create(
+            string.Empty, null, (NSString?)null, UIMenuOptions.DisplayInline, [.. items.Select(MenuActions.For)]);
 }

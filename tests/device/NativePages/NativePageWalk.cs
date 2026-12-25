@@ -18,10 +18,6 @@ internal sealed partial class NativePageWalk(
 {
     private const int Smallest = 44;
     private const int MostDifferences = 3;
-
-    // How often a step looks, every 50 ms. An alert that iOS left out is asked for again after 3 s.
-    private const int Attempts = 100;
-    private const int AttemptsForAnAlert = 200;
     private int _differences;
 
     public async Task RunAsync()
@@ -135,8 +131,7 @@ internal sealed partial class NativePageWalk(
             steam.Publish(start with { Titles = [.. start.Titles.Skip(1)] });
             await UntilAsync(
                 () => Alert() is { ViewIfLoaded.Window: not null } ? null : "no alert shows",
-                $"The {time} alert {where}",
-                AttemptsForAnAlert);
+                $"The {time} alert {where}");
             if (Alert() is { } alert)
             {
                 await alert.DismissViewControllerAsync(true);
@@ -313,10 +308,10 @@ internal sealed partial class NativePageWalk(
 
     // Waits until nothing differs any more, as the pages draw and move after their view models changed. What still
     // differs then is said, and the walk goes on, so that one run says more than its first trouble.
-    private async Task UntilAsync(Func<string?> differs, string what, int attempts = Attempts)
+    private async Task UntilAsync(Func<string?> differs, string what)
     {
         string? difference = null;
-        for (var attempt = 0; attempt < attempts; attempt++)
+        for (var attempt = 0; attempt < 100; attempt++)
         {
             try
             {

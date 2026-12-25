@@ -117,7 +117,7 @@ internal sealed class ShelfController : UIViewController
 
         DrawMissing();
 
-        // The sheet first: an alert that is asked of a sheet goes away with it.
+        // The sheet first: an alert that shows over a sheet goes away with it.
         _adding.Show(ViewIfLoaded?.Window?.RootViewController);
         _refusal.Show();
     }

@@ -60,6 +60,8 @@ internal sealed partial class NativePageWalk
 
         await TitlePictures.ChooseTheFolderAsync(frame);
         await UntilAsync(SheetDiffers, "The sheet once more");
+
+        await TakeTheSheetAwayAsync();
         frame.Shelf.Adding!.ImportCommand.Execute(null);
         await UntilAsync(
             () => SheetIsLeft() ?? TitleDiffers() ?? (TitlePage().Header == SampleTitles.WaitingFolder
@@ -84,6 +86,18 @@ internal sealed partial class NativePageWalk
             () => PagesDiffer(1) ?? StripDiffers(true) ?? ShelfDiffers()
                 ?? (RowCount() == count ? null : $"there are {RowCount()} titles and not {count}"),
             "The shelf after the removal");
+    }
+
+    // As two quick taps in iOS's picker do: the picker and the sheet under it go, and nobody is told.
+    private async Task TakeTheSheetAwayAsync()
+    {
+        var taken = Sheet();
+        using var picker = new UIViewController { ModalPresentationStyle = UIModalPresentationStyle.PageSheet };
+        await taken!.PresentViewControllerAsync(picker, true);
+        await controller.DismissViewControllerAsync(true);
+        await UntilAsync(
+            () => ReferenceEquals(Sheet(), taken) ? "the old sheet shows" : SheetDiffers(),
+            "The sheet after something took it away");
     }
 
     // A request is refused while the sheet still comes, and in the moment in which it goes.

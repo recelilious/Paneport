@@ -1,0 +1,1 @@
+{"program": "d3d11_scenes.exe", "arguments": ["msaa"], "graphics_checks": true, "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "d3d11_scenes_msaa.txt"}

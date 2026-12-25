@@ -1,0 +1,5 @@
+= scenes: an x86-64 build
+~ info: feature level 1[12]_[01]
+= scenes: linear: drawing
+= scenes: linear: pass
+= result: pass

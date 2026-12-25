@@ -161,7 +161,15 @@ supervise() {
             read -r -t 5 -u 9 || true
         fi
     done
-    shout error "the simulator or the Mac stopped answering in both attempts, which says nothing of a page."
+    if [ -s "$state/failed" ]; then
+        shout error "these pictures failed, and both attempts ended early: $(tr '\n' ' ' < "$state/failed")"
+        exit 1
+    fi
+    if [ -s "$state/missing-1" ] && cmp -s "$state/missing-1" "$state/missing-2"; then
+        shout error "$(< "$state/missing-1") did not come in either attempt, so its page may be at fault."
+        exit 1
+    fi
+    shout error "both attempts ended without a verdict on the pages. The lines above say where."
     exit 75
 }
 
@@ -329,7 +337,8 @@ at_fault=
 explain() {
     local report
     at_fault=simulator
-    if [ -n "$signal" ] && grep -q '^failed ' "$signal" 2> /dev/null; then
+    # The app gives up on a script that does not come for two minutes. Then the Mac was stuck, and no page.
+    if [ -n "$signal" ] && grep '^failed ' "$signal" 2> /dev/null | grep -q -v 'The script did not come\.'; then
         at_fault=page
     fi
     {
@@ -411,7 +420,10 @@ pictures() {
             tried=$1
             continue
         fi
-        [ "$at_fault" = page ] || gone "$1-$look-$language$suffix did not come twice, and nothing says why."
+        if [ "$at_fault" != page ]; then
+            echo "$1-$look-$language$suffix" > "$state/missing-$attempt"
+            gone "$1-$look-$language$suffix did not come twice, and nothing says why."
+        fi
         echo "$1-$look-$language$suffix" >> "$state/failed"
         failed=$(< "$state/failed")
         # shellcheck disable=SC2086 # One line for all of them.
@@ -433,12 +445,12 @@ say "the first page is there after $SECONDS s."
 
 # shellcheck disable=SC2086 # The names are words.
 pictures light zh '' $shelf_pages $title_pages
+# Today's Settings page, which Avalonia draws. Its line says how many Chinese letters show as boxes.
+pictures light zh '' avalonia-settings
 # shellcheck disable=SC2086
 pictures dark en '' $shelf_pages $title_pages
 # The picture of the walk is the shelf to which it comes back.
 pictures light zh '' walk
-# Today's Settings page, which Avalonia draws. Its line says how many Chinese letters show as boxes.
-pictures light zh '' avalonia-settings
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
 pictures light zh -large-text shelf title add-program
 

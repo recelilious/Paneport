@@ -86,6 +86,16 @@ internal sealed partial class NativePageWalk
             "The shelf after the removal");
     }
 
+    // A request is refused while the sheet still comes, and in the moment in which it goes.
+    private async Task RefuseAroundTheSheetAsync()
+    {
+        await TitlePictures.OpenTheSheetAsync(frame);
+        await RefuseAsync(frame.Shelf, "over the sheet that comes");
+        await RefuseAsync(
+            frame.Shelf, "over the sheet that goes", () => frame.Shelf.CloseAddingCommand.Execute(null));
+        await UntilAsync(() => SheetIsLeft() ?? ShelfDiffers(), "The shelf after the refusals");
+    }
+
     // The last entry of the menu removes the title, and asks first.
     private Task AskToRemoveAsync(bool yes)
     {

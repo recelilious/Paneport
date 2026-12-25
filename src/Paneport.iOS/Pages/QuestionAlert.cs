@@ -57,7 +57,14 @@ internal sealed class QuestionAlert(UIViewController page, TitlePageViewModel mo
         _alert = alert;
         _asked = question;
         _shown = false;
-        Presenting.Topmost(root).PresentViewController(alert, true, () => _shown = true);
+        Presenting.Show(alert, root, () => _shown = true, () =>
+        {
+            if (ReferenceEquals(alert, _alert))
+            {
+                _alert = null;
+                Show();
+            }
+        });
     }
 
     private void Answer(ICommand command)

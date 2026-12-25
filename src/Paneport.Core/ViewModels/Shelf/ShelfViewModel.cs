@@ -1,12 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
-using Paneport.Core.Library;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 
@@ -83,10 +81,6 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
 
     /// <summary>Gets the entries of the add button's menu; the button does not show without one.</summary>
     public IReadOnlyList<ShelfMenuItem> AddItems { get; }
-
-    /// <summary>Gets the sheet that adds a program while it is open, or null.</summary>
-    [ObservableProperty]
-    public partial ImportViewModel? Adding { get; private set; }
 
     /// <summary>Gets what a screen reader says for the menu of the view and the source.</summary>
     public string MenuLabel { get; } = ShelfTexts.ViewAndSource;
@@ -180,8 +174,8 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
             any = true;
             var chosen = preferences.Source switch
             {
-                ShelfSource.Steam => row.Id.Source == TitleSource.Steam,
-                ShelfSource.Files => row.Id.Source == TitleSource.Local,
+                ShelfSource.Steam => row.Id.Source == Library.TitleSource.Steam,
+                ShelfSource.Files => row.Id.Source == Library.TitleSource.Local,
                 _ => true,
             };
             if (chosen)
@@ -360,51 +354,13 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     [RelayCommand]
     private Task AddFromFileAsync(CancellationToken cancellationToken)
     {
-        if (Adding is not null || _services.Games is not { } games)
+        if (_services.Games is not { } games)
         {
             return Task.CompletedTask;
         }
 
-        var adding = new ImportViewModel(games, _catalog.Navigator(), Log, _jitSetup);
-        adding.PropertyChanged += OnAddingChanged;
-        adding.NotifyShown();
-        var load = adding.LoadAsync(cancellationToken);
-        Adding = adding;
-        return load;
-    }
-
-    [RelayCommand]
-    private void CloseAdding()
-    {
-        // Nothing else would show that a copy goes on.
-        if (Adding is not { IsImporting: false } adding)
-        {
-            return;
-        }
-
-        adding.PropertyChanged -= OnAddingChanged;
-        adding.PickCommand.Cancel();
-        adding.ChooseCommand.Cancel();
-        adding.NotifyHidden();
-        Adding = null;
-    }
-
-    private void OnAddingChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(ImportViewModel.IsBusy)
-            && sender is ImportViewModel { IsBusy: false, Imported: { } id } adding)
-        {
-            CloseAdding();
-            _ = OpenAddedAsync(id, adding.Name.Trim());
-        }
-    }
-
-    private async Task OpenAddedAsync(TitleId id, string name)
-    {
-        await _catalog.LoadAsync(CancellationToken.None);
-        var title = _catalog.Rows.FirstOrDefault(row => row.Id == id)?.Local
-            ?? new Title(id, name, InstallState.Installed, LaunchPath.Unclassified);
-        await _catalog.OpenAsync(title, CancellationToken.None);
+        var navigator = _catalog.Navigator();
+        return navigator.PushAsync(new ImportViewModel(games, navigator, Log, _jitSetup), cancellationToken);
     }
 
     // Pulling the page down.

@@ -20,7 +20,6 @@ internal static class NativePageShow
 {
     private const string Argument = "--native-page";
     private const string FileName = "native-page.txt";
-    private const string SamplesFolderName = "native-pages";
 
     // How far the scrolled picture is moved, which brings a header under the bar.
     private const int Scrolled = 220;
@@ -40,7 +39,7 @@ internal static class NativePageShow
         File.Delete(SignalFile);
     }
 
-    // The frame that the launch asked for, or null when the shell shows as usual.
+    // The frame that the launch asked for, or null when it asked for none.
     public static UIViewController? Create()
     {
         var arguments = NSProcessInfo.ProcessInfo.Arguments;
@@ -53,12 +52,6 @@ internal static class NativePageShow
         try
         {
             var names = (option + 1 < arguments.Length ? arguments[option + 1] : string.Empty).Split(',');
-            if (names is ["avalonia-settings"])
-            {
-                _ = ShowTodaysSettingsAsync();
-                return null;
-            }
-
             if (names.FirstOrDefault(name => !IsPage(name)) is { } unknown)
             {
                 throw new ArgumentException($"There is no page called \"{unknown}\".");
@@ -81,15 +74,14 @@ internal static class NativePageShow
             "Paneport"),
         FileName);
 
-    private static bool IsPage(string name) => TitlePictures.Has(name)
-        || name is "shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk";
+    private static bool IsPage(string name) => name is "shelf" or "scrolled" or "covers" or "empty" or "search"
+        or "nothing-found" or "walk";
 
     private static Shown Make(string name)
     {
         var running = s_services ?? throw new InvalidOperationException("The app did not start.");
         var dispatcher = new MainQueueDispatcher();
-        var samples = Path.Combine(Path.GetDirectoryName(SignalFile)!, SamplesFolderName);
-        var services = SampleServices.For(running, name, samples, dispatcher);
+        var services = SampleServices.For(running, name, dispatcher);
         var frame = new FrameViewModel(services, dispatcher, TimeProvider.System);
         return new Shown(
             name,
@@ -155,35 +147,15 @@ internal static class NativePageShow
             list.SetContentOffset(new CGPoint(offset.X, offset.Y + Scrolled), false);
         }
 
-        if (TitlePictures.Has(name))
-        {
-            await TitlePictures.OpenAsync(name, frame, controller);
-        }
-
         if (name == "walk")
         {
             await new NativePageWalk(frame, controller, steam, Append).RunAsync();
         }
 
-        await SayReadyAsync(name, controller.TraitCollection, string.Empty);
+        await SayReadyAsync(name, controller.TraitCollection);
     }
 
-    // The one page here that is not native, in the shell's own place.
-    private static async Task ShowTodaysSettingsAsync()
-    {
-        try
-        {
-            var letters = await TodaysSettings.OpenAsync();
-            var scene = UIApplication.SharedApplication.ConnectedScenes.OfType<UIWindowScene>().First();
-            await SayReadyAsync("avalonia-settings", scene.TraitCollection, $" {letters}");
-        }
-        catch (Exception exception)
-        {
-            Failed(exception);
-        }
-    }
-
-    private static async Task SayReadyAsync(string name, UITraitCollection traits, string more)
+    private static async Task SayReadyAsync(string name, UITraitCollection traits)
     {
         await Task.Delay(1500);
         var language = NSBundle.MainBundle.PreferredLocalizations[0];
@@ -195,7 +167,7 @@ internal static class NativePageShow
             throw new InvalidOperationException($"iOS chose {language}, and the texts are in {culture}.");
         }
 
-        Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}{more}");
+        Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}");
     }
 
     public static async Task UntilAsync(Func<bool> met, string what, int seconds = 30)

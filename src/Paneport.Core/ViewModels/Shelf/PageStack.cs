@@ -39,9 +39,6 @@ public sealed class PageStack : INavigator
     /// <summary>Raised after the stack itself took pages away, with the page that is on top now; UIKit pops to it.</summary>
     public event EventHandler<PageViewModel>? WentBack;
 
-    /// <summary>Raised after a page was pushed or pages went away, when the stack is in its new state.</summary>
-    public event EventHandler? TopChanged;
-
     /// <summary>Gets the page on top.</summary>
     public PageViewModel Top => _entries[^1].Page;
 
@@ -66,7 +63,6 @@ public sealed class PageStack : INavigator
         }
 
         _log.Write(LogLevel.Information, nameof(PageStack), $"Opened {page.GetType().Name}.");
-        TopChanged?.Invoke(this, EventArgs.Empty);
         return LoadAsync(entry, cancellationToken);
     }
 
@@ -148,7 +144,6 @@ public sealed class PageStack : INavigator
         }
 
         _log.Write(LogLevel.Information, nameof(PageStack), $"Went back to {Top.GetType().Name}.");
-        TopChanged?.Invoke(this, EventArgs.Empty);
     }
 
     // A cancelled load is a normal end: the page is gone, or a newer navigation replaced it.

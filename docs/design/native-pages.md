@@ -2,11 +2,11 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-25T05:00Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-24T16:20Z |
 
 Back to the [design index](README.md).
 
-This document describes the pages that the player sees on the iPhone, made of Apple's own controls (stage M8.5, see the [L8 brief](stages/L8-dock-alpha.md)). Sections 3 to 8 are what stage S8.5.2 builds: the frame with its tabs, the shelf, the search and the download strip. Sections 11 and 12 are what S8.5.3 adds: the page of a title, and the sheet that adds a program. Section 9 says where every other function goes, and later stages describe their pages here when they build them. The texts in two languages are in [app-shell.md](app-shell.md) section 5.1, and the head around the pages is in [ios-app-head.md](ios-app-head.md).
+This document describes the pages that the player sees on the iPhone, made of Apple's own controls (stage M8.5, see the [L8 brief](stages/L8-dock-alpha.md)). Sections 3 to 8 are what stage S8.5.2 builds: the frame with its tabs, the shelf, the search and the download strip. Section 9 says where every other function goes, and later stages describe their pages here when they build them. The texts in two languages are in [app-shell.md](app-shell.md) section 5.1, and the head around the pages is in [ios-app-head.md](ios-app-head.md).
 
 ## 1. What is decided
 
@@ -24,8 +24,8 @@ recelilious decided these points between 2026-12-22 and 2026-12-24, approved a m
 
 | Part | Place | Holds |
 |---|---|---|
-| Rules | `src/Paneport.Core/ViewModels/`, `src/Paneport.Core/Library/` | Everything that Windows can test: the tabs and their stacks of pages, the shelf's groups, order, lines and buttons, the search, the strip, the page of a title with its button and its settings, the sheet that adds a program, and when each title was last used |
-| Texts | `src/Paneport.Core/Texts/ShelfTexts.cs`, `TitlePageTexts.cs` | The sentences of these pages, in both languages |
+| Rules | `src/Paneport.Core/ViewModels/`, `src/Paneport.Core/Library/` | Everything that Windows can test: the tabs and their stacks of pages, the shelf's groups, order, lines and buttons, the search, the strip, and when each title was last used |
+| Texts | `src/Paneport.Core/Texts/ShelfTexts.cs` | The sentences of these pages, in both languages |
 | Pages | `src/Paneport.iOS/Pages/` | UIKit controllers and views in C#, which show the view models and run their commands (C-0004 section 2) |
 | Samples and the walk | `tests/device/NativePages/`, `eng/mac/walk-pages.sh`, `eng/mac/take-native-pictures.sh` | Invented titles for the pictures, the entry of the developer menu, and the walk |
 
@@ -36,7 +36,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 - **Tabs.** Library (书架), Downloads (下载), Files (文件), Settings (设置) and the search tab, whose place in the bar is iOS's choice. A tab whose page is not built yet shows a page that says so, in the test flavor only. The main app never shows such a tab.
 - **One stack for each tab.** `PageStack` holds the pages of a tab and is the `INavigator` that its pages get. UIKit owns the animation and the swipe back, and tells the stack what went away.
 - **Who follows what.** Only the page that is on the screen follows its sources: the top page of the selected tab. A page that is covered, or whose tab is left, stops, and starts again when it returns. The first page of a tab loads when the tab is first shown. A controller follows its view model only while it is on the screen, and draws once for all the changes of one turn of the main loop.
-- **The download strip** sits above the tab bar while the shelf shows, as the tab bar's bottom accessory. Another tab, or a page over the shelf, hides it. It shows one download: the one that runs, or else the first that waits, or else the first that is paused, or else the first that failed. It holds the cover, the name, one line and the percentage. The line is the time left, or "Downloading" or "Updating" while there is none, "Checking the files", "Queued", "Paused", "Download failed" or "Update failed". A tap opens the Downloads tab. Without a download there is no strip.
+- **The download strip** sits above the tab bar on the library tab, as the tab bar's bottom accessory. It shows one download: the one that runs, or else the first that waits, or else the first that is paused, or else the first that failed. It holds the cover, the name, one line and the percentage. The line is the time left, or "Downloading" or "Updating" while there is none, "Checking the files", "Queued", "Paused", "Download failed" or "Update failed". A tap opens the Downloads tab. Without a download there is no strip.
 - **The time left** is the bytes that are missing over the present speed. It is shown in whole minutes, rounded up, and in hours and minutes from one hour on. Below one minute it says so, and without a speed there is no time.
 
 ## 4. The shelf
@@ -126,18 +126,12 @@ The shelf's view, its source and the switch for tools are app settings, in `sett
 
 ## 8. Checks
 
-- **Unit tests** cover every rule of sections 3 to 5, 7, 11 and 12 on Windows, with the fakes of `tests/Shared` and a clock that the test moves.
+- **Unit tests** cover every rule of sections 3 to 5 and 7 on Windows, with the fakes of `tests/Shared` and a clock that the test moves.
 - **The pictures** (C-0011 sections 1 and 4). After a walk that passed, `eng/mac/take-native-pictures.sh` takes a picture of each page in the simulated iPhone that the walk left up for it, so that no second one has to boot. With `--native-page <page>,<page>` the test flavor shows these pages over invented titles in place of the shell, one after the other. Once a page is on the screen, it writes the page, the language and the look to `native-page.txt` in its caches folder, or what failed. The script takes the picture only when that line names what it asked for. Then it removes the file, and the app shows the next page. A page that fails gets a second try in a new launch, and one that fails twice fails the job.
   - Many pictures share a launch, because a launch takes 15 to 60 s on the runner, and a page after another one a few seconds.
   - **A simulator that stops answering.** A simulated iPhone takes all of GitHub's Mac, which has three cores and 7 GB. In about one job of four it stops answering, or the whole Mac does, and that says nothing of a page. So on GitHub's runner the script does its work in a child process, whose time it keeps itself. When that ends without a verdict on the pages, the script ends the simulator, and a second child takes only the pictures that are missing, in a new simulated iPhone. A page that failed is final and gets no try in another simulated iPhone. When the second child ends without a verdict too, the job fails. Its last line then names the pages that had failed, or the page that stopped both.
-  - Which pictures, each in light with Chinese texts and in dark with English ones:
-    - The shelf as a list, scrolled down, as covers and empty, and the search with and without a result.
-    - The page of a game that can start, of one that is not downloaded, of one that downloads, and of an added program. The first one also with the menu of a setting open, and with the question before a removal.
-    - The sheet that adds a program, before and after a folder was chosen.
-  - The shelf, the first game's page and the sheet with a chosen folder also with a very large text size.
-  - `--pages <names>` takes only the pictures of the named pages, for a change that touches no other. A name that no page has fails.
-  - One picture shows a page of today, Settings, in light with Chinese texts. Avalonia draws it, and the app carries no font with Chinese letters, so each letter comes from one of iOS's fonts or shows as a box. The page's line in the log says how many Chinese letters it has, how many of them are boxes, and in which fonts they are. No number fails the job.
-  - **The walk of the native pages** is the page `walk`, a launch of its own. The test flavor (`NativePageWalk.cs`) taps rows, buttons and tabs through UIKit, changes the view, types into the search, lets downloads run and end, refuses requests, and covers the page and comes back. It also opens the pages of titles, chooses a limit and resets it, answers questions with no and with yes, follows a download on its page, adds a program through the sheet, declares it and removes it. After each step the list has to hold the rows that the view models hold, each in its own cell, with buttons of at least 44 pt, and a title's page and the sheet have to show the texts of their view models. A step that differs is named and fails the job. What only a finger can show stays with the iPhone: swipes, pulling down, and opening the menus.
+  - Which pictures: the shelf as a list, scrolled down, as covers and empty, and the search with and without a result, each in light with Chinese texts and in dark with English ones. The shelf with a very large text size.
+  - **The walk of the native pages** is the page `walk`, a launch of its own. The test flavor (`NativePageWalk.cs`) taps rows, buttons and tabs through UIKit, changes the view, types into the search, lets downloads run and end, refuses requests, and covers the page and comes back. After each step the list has to hold the rows that the view models hold, each in its own cell, with buttons of at least 44 pt. A step that differs is named and fails the job. What only a finger can show stays with the iPhone: swipes, pulling down, and opening the menus.
   - The `ios` job keeps them for 14 days as the artifact `native-page-pictures-<commit>-<attempt>`.
 - **On the iPhone** nothing of this has been seen yet. iOS 26 is seen only there, because the runner's simulators have iOS 27.
 
@@ -149,9 +143,9 @@ The shelf's view, its source and the switch for tools are app settings, in `sett
 | Refresh the library | By itself, and by pulling down | S8.5.2 |
 | Install, update, resume | The row's button, and the title's page | S8.5.2, S8.5.3 |
 | Pause, remove, add a program | The title's page, the sheet of ＋ | S8.5.3 |
-| "It has no Steam copy protection", and taking it back | Asked at the first start of an added program (C-0008 section 5), taken back on its page | S8.5.3 |
+| "It has no Steam copy protection", and taking it back | Asked at the first start of an added program (C-0008 section 5), taken back on its page | S8.5.3, S8.5.5 |
 | Why a title cannot start | One line under the main button | S8.5.3 |
-| Resolution, frame rate cap, frame rate when hot, sharper upscaling | The title's page | S8.5.3 |
+| Resolution, frame rate cap, sharper upscaling | The title's page | S8.5.3 |
 | Cancel a download, download it next, updates | Downloads | S8.5.4 |
 | Account, sign-out, saves, licenses, version | Settings. The licenses stay reachable without the developer mode | S8.5.4 |
 | Input check | Settings | S8.5.4 |
@@ -167,76 +161,10 @@ The shelf's view, its source and the switch for tools are app settings, in `sett
 
 - **Covers from Steam.** C-0007 section 4 lists what the app asks Steam for, and pictures are not in it. Before they are loaded, a contract change has to say from where, how they are kept, and that they are only shown on the player's device.
 - **The Files tab.** The native pages become the app's own with S8.5.5, before the file manager exists (S8.5.9). Until then the main app has no Files tab.
+- **A program that comes or goes while the shelf shows.** The shelf lists the added programs when it opens and when it is pulled down. An import or a removal that ends while it is on the screen has to make it list them again. That comes with the pages that import and remove (S8.5.3).
 - **English names.** The mock-up is Chinese. "Library" stays the English name of the shelf, as in the app today.
 
-## 11. The page of a title
-
-One page for every title, a Steam game or an added program. It offers what Paneport itself can set, and nothing of a game's own options or saves, because nobody can fit it to each game.
-
-**Where its rules come from.** `TitlePageViewModel` in `src/Paneport.Core/ViewModels/Shelf` says what the page shows. It holds one of the two view models of the Avalonia pages, `SteamTitleDetailsViewModel` or `TitleDetailsViewModel`, which keep the rules on downloading, checking, starting, declaring and removing, with their tests. `TitleSettingsViewModel` holds `GameGraphicsViewModel` in the same way. So no rule exists twice.
-
-| Part | Holds |
-|---|---|
-| Head | The cover, the name and one grey line: "From a file" (从文件添加), or "Steam" and, behind a middle dot, the size once it is known. Below it the rating, as a shape and words |
-| Main button | One filled button over the whole width, which says what a tap does now |
-| The line under it | Why the title cannot start, what the latest request answered, or how the last session ended. Without such a thing there is no line |
-| Settings | Resolution, frame rate limit, frame rate when hot and upscaling, one row each. Only for a title that is on the phone |
-| Program | Only for an added program: which file starts, when its folder holds more than one, and the player's word that it has no Steam copy protection |
-| ⋯ | What is needed rarely: pause or cancel a download, and remove the title. Without an entry there is no button |
-
-The rating shows only when a report counts for what this phone runs. "Untested" shows nothing, and neither does the rating of another build or another program. A green circle stands for "Perfect", an amber square for "Playable" and a red diamond for the three below, always with the words.
-
-**The main button.** The first row that fits counts:
-
-| State | Button | The line under it |
-|---|---|---|
-| No longer in the Steam library | None | Says so |
-| Downloads, updates, or waits for it | The percentage with a bar. A tap opens Downloads | "Downloading", "Updating" or "Queued" |
-| The files of a download are checked | "Checking the files", grey, with iOS's waiting sign | None |
-| Paused | Resume | "Paused, 40%" |
-| The download failed | Try again | What went wrong |
-| Not on the phone | Download, with the size. Grey when Steam's list does not offer it | None, or why it is grey |
-| Has an update | Update. Grey while a session of it runs | That it has to be updated first |
-| Starts now, or its files are being checked | Start, grey, with the waiting sign | What happens now |
-| The preparation is missing (C-0006) | Prepare to play (开始前的准备) | That it comes first. Once it is done, the button is Start again |
-| Needs Steam's own software, which is not there | Download, with the size, and then the percentage | What it is for |
-| Needs Steam's own software, and nobody is signed in | Sign in to Steam | Says so |
-| The check of its files came to nothing | Check again | Why |
-| Can start | Start | None, or how the last start ended |
-| Cannot start | Start, grey | Why |
-
-- The answer to the latest request, such as a download for which there is no space, takes the place of the line until the next request.
-- When the files of a Steam game were never checked, the page has them checked, once each time it is opened. "Check again" shows only after that.
-- After a session the line says how it ended and that Paneport has to be opened again, until S8.5.5 brings the page after a game.
-- **In plain words.** The page never names a marker or a field of the compatibility database. An added program that shows a Steam marker gets one sentence: it needs Steam or this could not be ruled out, and such a game starts only when it is downloaded from the player's Steam library. The technical reasons, the way a title starts and the notes of a report go to the developer mode (S8.5.4).
-- **The declaration** (C-0008 section 5). When it is the only thing that an added program lacks, Start is offered, and a tap asks with the whole text of the declaration. The yes saves it and starts the program, and a no changes nothing. A switch in the section "Program" shows it and takes it back.
-- Until S8.5.5 Start runs today's launch as it is. The page of the preparation comes then.
-
-**Settings.**
-
-- Each row shows the value that the next start uses, on a pop-up button. A value that the player set for this title carries the mark "Own" (单独), and one that comes from the title's reviewed entry carries "Recommended" (推荐).
-- The first entry of a row's menu takes the title's own value away, and names what this gives: "Use the default (100%)", or "Use the recommended one (75%)" where the reviewed entry has a value. The other entries are the values that the Avalonia page offers. The entry in force is ticked. Choosing the value that the default gives makes it the title's own all the same, so that it stays when the default changes one day.
-- A frame rate limit in force holds the frame rate however hot the phone gets. The row "Frame rate when hot" then says "Not used", cannot be opened, and the note under the rows says why.
-- The note under the rows says how many of them are the title's own, or that all follow the defaults. When a change could not be saved, it says that instead, and the row goes back.
-- "Use the defaults for all" (全部改回默认) stands below while at least one row has its own value.
-- A change is saved at once and counts from the next start. The defaults themselves can be changed only from S8.5.6 on; until then they are the app's own.
-
-**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
-
-**The strip.** The page covers the shelf, so the download strip is not shown above it. It belongs to the shelf alone (section 3).
-
-## 12. Adding a program
-
-"Add a program from a file" opens a sheet over the shelf. Its rules are those of `ImportViewModel`, which `ShelfViewModel` holds as long as the sheet is open.
-
-1. **The folder.** One row opens iOS's own picker for a folder. Folders that wait in the app's Import folder stand below it, and a tap chooses one.
-2. **The program.** The name, which can be changed. The programs in the folder, when there is more than one, with a tick at the chosen one. Its size, the space that is free, and whether the files are copied or moved. The likely program is chosen beforehand and marked "Probably this one" (多半是这个): the one of a reviewed record, or else one in the uppermost folder that is no helper, such as an uninstaller, a setup, a crash reporter or a redistributable, and among those one that is named like the folder. The player can change it here and later on the program's page.
-3. **The tick** in the bar adds it. While the files are copied, a bar shows how far it is, with "Cancel the copy" below it, and neither a swipe nor the cross closes the sheet, because nothing else would show that the copy goes on.
-4. At the end the sheet closes, the shelf reads its programs again, and the new program's page opens.
-
-What went wrong stands in the sheet, and the player can choose another folder.
-
-## 13. Sources
+## 11. Sources
 
 - Apple's documentation of UIKit: `UITabBarController`, `UITab`, `UISearchTab`, `UITabAccessory`, `UISearchController`, `UICollectionView` with list layouts, `UIContentUnavailableConfiguration`, `UIButton.Configuration`, `UIMenu`, `UIRefreshControl`, and the Human Interface Guidelines on tab bars, lists, searching, buttons and Liquid Glass.
 - The bindings of .NET for iOS (dotnet/macios, MIT), for the names of these types in C#.

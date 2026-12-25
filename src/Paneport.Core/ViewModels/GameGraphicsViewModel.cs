@@ -124,13 +124,6 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
     /// </summary>
     public Task Saved { get; private set; } = Task.CompletedTask;
 
-    // What the values were last read from, for the native page of the title. It is set after every other value.
-    [ObservableProperty]
-    internal partial CompatTitle? Shown { get; private set; }
-
-    // The screen's refresh rate in whole Hz, or 0 when it is not known.
-    internal int RefreshRate => _refreshRate;
-
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
@@ -142,7 +135,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
     {
         if (!_showing && value is not null)
         {
-            Change(graphics => graphics with { RenderScale = value.Value });
+            Save(graphics => graphics with { RenderScale = value.Value });
         }
     }
 
@@ -150,7 +143,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
     {
         if (!_showing)
         {
-            Change(graphics => graphics with { MetalFx = value ? MetalFxMode.Spatial : MetalFxMode.Off });
+            Save(graphics => graphics with { MetalFx = value ? MetalFxMode.Spatial : MetalFxMode.Off });
         }
     }
 
@@ -162,7 +155,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
             // refresh rate itself, which no game can pass.
             var limit = (int)value.Value;
             int? cap = limit > 0 ? limit : _reviewedCap is null || _refreshRate == 0 ? null : _refreshRate;
-            Change(graphics => graphics with { FrameRateCap = cap });
+            Save(graphics => graphics with { FrameRateCap = cap });
         }
     }
 
@@ -170,14 +163,14 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
     {
         if (!_showing && value is not null)
         {
-            Change(graphics => graphics with { HeatPreset = value.Preset });
+            Save(graphics => graphics with { HeatPreset = value.Preset });
         }
     }
 
     [RelayCommand(CanExecute = nameof(CanReset))]
     private async Task ResetAsync()
     {
-        Change(_ => new GraphicsSettings());
+        Save(_ => new GraphicsSettings());
         await Saved;
     }
 
@@ -213,7 +206,6 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
         IsChanged = title.Device.Entry?.Graphics is { } own && own != new GraphicsSettings();
         CanChange = writable;
         Problem = writable ? string.Empty : GraphicsTexts.RecordUnreadable;
-        Shown = title;
     }
 
     // The limits that divide the refresh rate, so that each frame stays for the same number of refreshes.
@@ -246,8 +238,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
                 ? GraphicsTexts.FrameRate(cap)
                 : GraphicsTexts.FrameRateNotUsed(cap));
 
-    // Saves a change of the title's own settings, where the title's record can be written.
-    internal void Change(Func<GraphicsSettings, GraphicsSettings> change)
+    private void Save(Func<GraphicsSettings, GraphicsSettings> change)
     {
         if (CanChange)
         {

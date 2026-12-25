@@ -57,7 +57,7 @@ internal sealed class FrameController : UITabBarController
             SelectedTab = selected;
         }
 
-        var wanted = _frame.ShowsStrip && _frame.Strip.HasDownload;
+        var wanted = _frame.SelectedTab == FrameTabKind.Library && _frame.Strip.HasDownload;
         if (wanted)
         {
             _strip.Render();

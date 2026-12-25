@@ -26,9 +26,6 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     // The main program that the title's record names.
     private string? _program;
 
-    // What the launch flow said last, as Status showed it.
-    private string _launchStatus = string.Empty;
-
     /// <summary>Creates the page.</summary>
     /// <param name="title">The title.</param>
     /// <param name="log">The log.</param>
@@ -134,16 +131,6 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
     /// <summary>Gets what the declaration says, in the words the user agrees to.</summary>
     public string DeclarationText { get; } = TitleTexts.Declaration;
-
-    // What the native page of the title reads besides the public properties (stage S8.5.3).
-    [ObservableProperty]
-    internal partial CompatTitle? Entries { get; private set; }
-
-    internal string? ProgramInForce => _program;
-
-    // Whether the launch flow could start something now, whatever this title's refusal says.
-    [ObservableProperty]
-    internal partial bool CouldStart { get; private set; }
 
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
@@ -386,13 +373,11 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             ? TitleTexts.RecordOfOtherBuild
             : string.Empty;
         ShowLaunch();
-        Entries = title;
     }
 
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
     {
-        if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.Message)
-            or nameof(GameSessionController.CanLaunch))
+        if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.CanLaunch))
         {
             ShowLaunch();
         }
@@ -416,21 +401,19 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         }
 
         NeedsJit = ours && controller.Phase == GameLaunchPhase.NeedsJit;
-        CouldStart = controller.CanLaunch;
         CanLaunch = controller.CanLaunch && Refusal.Length == 0;
-
-        // The reasons of a refusal that the page lists already are not said twice.
-        var message = ours && controller.Message != Refusal ? controller.Message : string.Empty;
-        var said = controller.Unavailable ?? (!controller.SessionUsed || IsLaunchLive ? message
-            : message.Length == 0 ? TitleTexts.SessionUsed
-            : message + Environment.NewLine + TitleTexts.SessionUsed);
-
-        // What the page itself said last stays until the launch flow says something.
-        if (said.Length > 0 || Status == _launchStatus)
+        if (controller.Unavailable is { } unavailable)
         {
-            Status = said;
+            Status = unavailable;
         }
-
-        _launchStatus = said;
+        else if (controller.SessionUsed)
+        {
+            Status = TitleTexts.SessionUsed;
+        }
+        else if (ours && controller.Message.Length > 0)
+        {
+            // The reasons of a refusal that the page lists already are not said twice.
+            Status = controller.Message == Refusal ? string.Empty : controller.Message;
+        }
     }
 }

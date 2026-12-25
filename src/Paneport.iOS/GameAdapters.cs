@@ -13,7 +13,6 @@ using Paneport.Core.Storage;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Interop;
-using Paneport.IOS.Pages;
 using Paneport.UI.Views;
 using UIKit;
 using UniformTypeIdentifiers;
@@ -374,13 +373,9 @@ internal sealed class DeviceFolderPicker : IFolderPicker
         picker.DidPickDocumentAtUrls += (_, chosen) =>
             picked.TrySetResult(chosen.Urls is [{ Path: { } } url, ..] ? new ScopedFolder(url) : null);
         picker.WasCancelled += (_, _) => picked.TrySetResult(null);
-        Above(root).PresentViewController(picker, true, null);
+        root.PresentViewController(picker, true, null);
         return picked.Task;
     }
-
-    // What lies over the app, such as a sheet or the native frame, would otherwise refuse the presentation.
-    internal static UIViewController Above(UIViewController root) =>
-        Presenting.Topmost(root.View?.Window?.RootViewController ?? root);
 
     private sealed class ScopedFolder : IPickedFolder
     {
@@ -444,7 +439,7 @@ internal sealed class DeviceFileShare : IFileShare
             popover.SourceView = view;
         }
 
-        DeviceFolderPicker.Above(root).PresentViewController(sheet, true, null);
+        root.PresentViewController(sheet, true, null);
         return closed.Task;
     }
 }

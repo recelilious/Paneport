@@ -99,13 +99,6 @@ internal sealed class SteamGameFixture : IDisposable
     // Makes the JIT status say that JIT is off, so that a launch waits for it.
     public void JitOff() => Fakes.Host.JitStatus = new JitStatus { State = JitState.NotDebugged };
 
-    // As the return from the setup finds it.
-    public void JitOn()
-    {
-        Fakes.Host.JitStatus = new JitStatus { State = JitState.Ready };
-        Fakes.Jit.Refresh();
-    }
-
     public void Dispose()
     {
         Monitor.Dispose();

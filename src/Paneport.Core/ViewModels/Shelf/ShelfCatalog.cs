@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.ObjectModel;
-using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
-using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 
@@ -19,7 +17,6 @@ internal sealed class ShelfCatalog
     private static readonly TimeSpan s_clockPeriod = TimeSpan.FromMinutes(1);
 
     private readonly AppServices _services;
-    private readonly IUiDispatcher _dispatcher;
     private readonly TimeProvider _time;
     private readonly Func<PageViewModel> _jitSetup;
     private readonly Action _showDownloads;
@@ -42,7 +39,6 @@ internal sealed class ShelfCatalog
         Func<PageViewModel> jitSetup)
     {
         _services = services;
-        _dispatcher = dispatcher;
         _time = time;
         Navigator = navigator;
         _showDownloads = showDownloads;
@@ -185,51 +181,14 @@ internal sealed class ShelfCatalog
 
     public Task OpenAsync(ShelfRowViewModel row, CancellationToken cancellationToken)
     {
-        if (row.Local is { } local)
-        {
-            return OpenAsync(local, cancellationToken);
-        }
-
-        if (_services.SteamLibrary is not { } steam || row.Id.SteamAppId is not { } appId)
-        {
-            return Task.CompletedTask;
-        }
-
         var navigator = Navigator();
         var log = _services.Log;
-        var model = new SteamTitleDetailsViewModel(appId, row.Name, steam, log, navigator, _jitSetup);
-        var side = new SteamTitleSide(
-            model,
-            steam,
-            _showDownloads,
-            token => navigator.PushAsync(new SignInViewModel(_services.Steam, _dispatcher, navigator, log), token));
-        return PushPageAsync(row.Id, row.Name, side, steam.Compat, steam.Games, navigator, cancellationToken);
-    }
-
-    // The page of an added program, which the sheet that adds one opens as well.
-    public Task OpenAsync(Title title, CancellationToken cancellationToken)
-    {
-        var navigator = Navigator();
-        var games = _services.Games;
-        var side = new AddedTitleSide(
-            new TitleDetailsViewModel(new TitleViewModel(title), _services.Log, games, navigator, _jitSetup));
-        return PushPageAsync(title.Id, title.Name, side, games?.Compat, games, navigator, cancellationToken);
-    }
-
-    private Task PushPageAsync(
-        TitleId id,
-        string name,
-        TitleSide side,
-        CompatDatabase? compat,
-        GameServices? games,
-        INavigator navigator,
-        CancellationToken cancellationToken)
-    {
-        var settings = compat is null
-            ? null
-            : new TitleSettingsViewModel(
-                id, name, compat, games?.Controller.ScreenRefreshRate ?? 0, _services.Settings, _services.Log);
-        return navigator.PushAsync(new TitlePageViewModel(id, name, side, settings, navigator, _services.Log), cancellationToken);
+        PageViewModel? page = row.Local is { } local
+            ? new TitleDetailsViewModel(new TitleViewModel(local), log, _services.Games, navigator, _jitSetup)
+            : _services.SteamLibrary is { } steam && row.Id.SteamAppId is { } appId
+                ? new SteamTitleDetailsViewModel(appId, row.Name, steam, log, navigator, _jitSetup)
+                : null;
+        return page is null ? Task.CompletedTask : navigator.PushAsync(page, cancellationToken);
     }
 
     public async Task RunAsync(ShelfRowViewModel row, CancellationToken cancellationToken)

@@ -18,9 +18,8 @@
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
 # (tests/device/NativePages). The script takes the picture and removes that file, and the app shows the next
 # page. The page "walk" works the pages first, as a player would, and fails when a step shows something else
-# than it should. The page "avalonia-settings" is today's Settings page, in the shell. A page that does not
-# open twice fails the script. The simulated iPhone is deleted at the end, also the one that it was given. It
-# never downloads a runtime. Bash 3.2 (C-0010 section 1).
+# than it should. A page that does not open twice fails the script. The simulated iPhone is deleted at the end,
+# also the one that it was given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
 #
 # The status is 0 when every picture is there, 1 when a page failed, and 75 when the simulator or the Mac
 # stopped answering, which says nothing of a page. On GitHub's runner a second attempt follows that one.
@@ -54,9 +53,8 @@ gone() {
     exit 75
 }
 
-# The pages by name. The one with an open menu comes last, because the app does not close it.
-shelf_pages="shelf scrolled covers empty search nothing-found"
-title_pages="title title-get title-busy title-added title-question add add-program title-menu"
+# The pages by name.
+native_pages="shelf scrolled covers empty search nothing-found"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1000
@@ -89,7 +87,7 @@ case "$budget" in
     '' | *[!0-9]*) fail "$usage" ;;
 esac
 for page in ${pages//,/ }; do
-    case " $shelf_pages $title_pages walk avalonia-settings " in
+    case " $native_pages walk " in
         *" $page "*) ;;
         *) fail "there is no page called $page." ;;
     esac
@@ -444,15 +442,13 @@ fi
 say "the first page is there after $SECONDS s."
 
 # shellcheck disable=SC2086 # The names are words.
-pictures light zh '' $shelf_pages $title_pages
-# Today's Settings page, which Avalonia draws. Its line says how many Chinese letters show as boxes.
-pictures light zh '' avalonia-settings
+pictures light zh '' $native_pages
 # shellcheck disable=SC2086
-pictures dark en '' $shelf_pages $title_pages
+pictures dark en '' $native_pages
 # The picture of the walk is the shelf to which it comes back.
 pictures light zh '' walk
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
-pictures light zh -large-text shelf title add-program
+pictures light zh -large-text shelf
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

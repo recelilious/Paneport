@@ -37,7 +37,10 @@ internal sealed class TitlePageContents : NSObject
     public TitlePageContents(TitlePageViewModel model)
     {
         _model = model;
-        _switch.ValueChanged += OnSwitched;
+
+        // UIKit keeps the handler as long as the switch, so it reaches the view model and never this object, which
+        // holds the switch.
+        _switch.ValueChanged += (sender, _) => OnSwitched((UISwitch)sender!, model);
         _switch.SizeToFit();
         _switchAccessory = new UICellAccessoryCustomView(_switch, UICellAccessoryPlacement.Trailing)
         {
@@ -101,12 +104,7 @@ internal sealed class TitlePageContents : NSObject
     }
 
     // After every draw the switch shows what is saved, so a refused declaration moves it back.
-    public void DrawSwitch()
-    {
-        _switch.SetState(_model.IsDeclared, _switch.Window is not null);
-        _switch.Enabled = _model.CanDeclare;
-        _switch.AccessibilityLabel = _model.DeclarationText;
-    }
+    public void DrawSwitch() => DrawSwitch(_switch, _model);
 
     public bool HasFooter(string section) => section switch
     {
@@ -171,10 +169,17 @@ internal sealed class TitlePageContents : NSObject
         return part;
     }
 
-    private void OnSwitched(object? sender, EventArgs e)
+    private static void DrawSwitch(UISwitch control, TitlePageViewModel model)
     {
-        var command = _model.DeclareCommand;
-        var on = _switch.On;
+        control.SetState(model.IsDeclared, control.Window is not null);
+        control.Enabled = model.CanDeclare;
+        control.AccessibilityLabel = model.DeclarationText;
+    }
+
+    private static void OnSwitched(UISwitch control, TitlePageViewModel model)
+    {
+        var command = model.DeclareCommand;
+        var on = control.On;
         if (command.CanExecute(on))
         {
             command.Execute(on);
@@ -183,7 +188,7 @@ internal sealed class TitlePageContents : NSObject
         // The page draws again when a running command ends. One that is over at once may change nothing.
         if (!command.IsRunning)
         {
-            DispatchQueue.MainQueue.DispatchAsync(DrawSwitch);
+            DispatchQueue.MainQueue.DispatchAsync(() => DrawSwitch(control, model));
         }
     }
 }

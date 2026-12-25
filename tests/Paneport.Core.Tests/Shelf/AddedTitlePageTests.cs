@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 using Paneport.Core.Tests.SteamLibraryPages;
@@ -71,7 +72,7 @@ public sealed class AddedTitlePageTests : IDisposable
     }
 
     [Fact]
-    public async Task APreparationThatIsMissingIsOfferedOnTheButton()
+    public async Task APreparationThatIsMissingIsOfferedOnTheButtonAndThenTheStart()
     {
         var id = await DeclaredAsync();
         _games.JitOff();
@@ -82,6 +83,27 @@ public sealed class AddedTitlePageTests : IDisposable
 
         await page.ActCommand.ExecuteAsync(null);
         Assert.IsType<ComingSoonViewModel>(Assert.Single(_navigator.Pushed));
+        page.NotifyHidden();
+        _games.JitOn();
+        page.NotifyShown();
+
+        Assert.Equal((TitleAction.Start, true, string.Empty), (page.Action, page.CanAct, page.Line));
+    }
+
+    [Fact]
+    public async Task WhileTheProgramRunsAndAfterItsEndTheLineSaysSo()
+    {
+        var page = await OpenAsync(await DeclaredAsync());
+
+        await page.ActCommand.ExecuteAsync(null);
+        Assert.Equal((true, _games.Controller.Message), (page.IsBusy, page.Line));
+
+        _games.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, 0, 0));
+        _games.Fakes.Host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+        _games.Dispatcher.RunPending();
+
+        Assert.False(page.CanAct);
+        Assert.Equal(LaunchTexts.GameEnded + Environment.NewLine + TitleTexts.SessionUsed, page.Line);
     }
 
     [Fact]

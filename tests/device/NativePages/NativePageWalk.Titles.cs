@@ -22,7 +22,7 @@ internal sealed partial class NativePageWalk
         limit.Menu.SelectMany(section => section).Last(value => !value.IsChecked).Command.Execute(null);
         await UntilAsync(
             () => limit.Value == before ? "the limit is the old one" : TitleDiffers(), "The page after a choice");
-        settings.ResetCommand.Execute(null);
+        TapTheReset();
         await UntilAsync(
             () => settings.CanReset ? "a value is still the title's own" : TitleDiffers(), "The page after the reset");
         await AskToRemoveAsync(yes: false);
@@ -47,7 +47,7 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => PagesDiffer(1) ?? StripDiffers(true) ?? ShelfDiffers(), "The shelf after the page");
     }
 
-    // The sheet closes with a swipe and adds a program, whose page then removes it.
+    // The sheet closes with a swipe and adds a program, whose page then takes the declaration and removes it.
     private async Task AddAProgramAsync()
     {
         var count = RowCount();
@@ -66,6 +66,19 @@ internal sealed partial class NativePageWalk
                 ? null
                 : "the page of another title shows"),
             "The page of the new program");
+        foreach (var yes in (bool[])[false, true])
+        {
+            var control = Switch();
+            control.SetState(true, false);
+            control.SendActionForControlEvents(UIControlEvent.ValueChanged);
+            await AnswerAsync(yes);
+            await UntilAsync(
+                () => TitlePage().IsDeclared != yes ? "the view model says otherwise"
+                    : Switch().On != yes ? "the switch shows otherwise"
+                    : TitleDiffers(),
+                $"The switch after the answer {(yes ? "yes" : "no")}");
+        }
+
         await AskToRemoveAsync(yes: true);
         await UntilAsync(
             () => PagesDiffer(1) ?? StripDiffers(true) ?? ShelfDiffers()
@@ -74,10 +87,15 @@ internal sealed partial class NativePageWalk
     }
 
     // The last entry of the menu removes the title, and asks first.
-    private async Task AskToRemoveAsync(bool yes)
+    private Task AskToRemoveAsync(bool yes)
+    {
+        TitlePage().Menu[^1][^1].Command.Execute(null);
+        return AnswerAsync(yes);
+    }
+
+    private async Task AnswerAsync(bool yes)
     {
         var page = TitlePage();
-        page.Menu[^1][^1].Command.Execute(null);
         await UntilAsync(
             () => Alert() is not { } alert ? "no question shows"
                 : alert.Title != page.Question?.Title ? "another question shows"
@@ -90,6 +108,35 @@ internal sealed partial class NativePageWalk
 
         await UntilAsync(() => Alert() is null ? null : "it still shows", "No question after the answer");
     }
+
+    // The row that takes the title's own values away stands alone under the settings.
+    private void TapTheReset()
+    {
+        const int Section = 2;
+        var list = ScrollTheTitleTo(Section, 0);
+        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(0, Section));
+    }
+
+    // The switch of the declaration is in the last row.
+    private UISwitch Switch()
+    {
+        var list = ListOf(Page()!.View!)!;
+        var last = list.NumberOfSections() - 1;
+        return SwitchIn(ScrollTheTitleTo(last, list.NumberOfItemsInSection(last) - 1))
+            ?? throw new InvalidOperationException("No switch shows.");
+    }
+
+    private UICollectionView ScrollTheTitleTo(nint section, nint row)
+    {
+        var list = ListOf(Page()!.View!)!;
+        list.ScrollToItem(
+            NSIndexPath.FromRowSection(row, section), UICollectionViewScrollPosition.CenteredVertically, false);
+        list.LayoutIfNeeded();
+        return list;
+    }
+
+    private static UISwitch? SwitchIn(UIView view) =>
+        view as UISwitch ?? view.Subviews.Select(SwitchIn).FirstOrDefault(found => found is not null);
 
     // As a swipe does it: UIKit takes the sheet away, and then says so.
     private async Task SwipeTheSheetAwayAsync()

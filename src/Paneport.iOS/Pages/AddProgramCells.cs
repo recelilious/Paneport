@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Runtime.CompilerServices;
 using ObjCRuntime;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
@@ -11,6 +12,8 @@ namespace Paneport.IOS.Pages;
 // The row with the field of the program's name.
 internal sealed class ProgramNameCell : UICollectionViewListCell
 {
+    // What the field's handler reaches, as in TitleHeadCell.
+    private readonly StrongBox<ImportViewModel?> _model = new();
     private readonly UILabel _label = Styles.Label(Styles.Font(UIFontTextStyle.Body), UIColor.Label);
     private readonly UITextField _field = new()
     {
@@ -21,7 +24,6 @@ internal sealed class ProgramNameCell : UICollectionViewListCell
     };
 
     private UIStackView? _all;
-    private ImportViewModel? _model;
 
     // UIKit makes the cells of a registered class.
     public ProgramNameCell(NativeHandle handle)
@@ -31,7 +33,7 @@ internal sealed class ProgramNameCell : UICollectionViewListCell
 
     public void Show(ImportViewModel model)
     {
-        _model = model;
+        _model.Value = model;
         if (_all is null)
         {
             Build();
@@ -57,11 +59,12 @@ internal sealed class ProgramNameCell : UICollectionViewListCell
         _label.SetContentHuggingPriority(751, UILayoutConstraintAxis.Horizontal);
         _label.SetContentCompressionResistancePriority(751, UILayoutConstraintAxis.Horizontal);
         _field.AccessibilityLabel = TitlePageTexts.Name;
-        _field.EditingChanged += (_, _) =>
+        var shown = _model;
+        _field.EditingChanged += (sender, _) =>
         {
-            if (_model is { } model)
+            if (shown.Value is { } model)
             {
-                model.Name = _field.Text ?? string.Empty;
+                model.Name = ((UITextField)sender!).Text ?? string.Empty;
             }
         };
         _field.ShouldReturn = static field =>
@@ -77,17 +80,13 @@ internal sealed class ProgramNameCell : UICollectionViewListCell
         };
         ContentView.AddSubview(_all);
         var margins = ContentView.LayoutMarginsGuide;
-
-        // Just below required, as the cell's height is an estimate until this has been measured.
-        var bottom = _all.BottomAnchor.ConstraintEqualTo(ContentView.BottomAnchor, -4);
-        bottom.Priority = 999;
         NSLayoutConstraint.ActivateConstraints(
         [
             _field.HeightAnchor.ConstraintGreaterThanOrEqualTo(44),
             _all.LeadingAnchor.ConstraintEqualTo(margins.LeadingAnchor),
             _all.TrailingAnchor.ConstraintEqualTo(margins.TrailingAnchor),
             _all.TopAnchor.ConstraintEqualTo(ContentView.TopAnchor, 4),
-            bottom,
+            _all.BottomAnchor.ConstraintEqualTo(ContentView.BottomAnchor, -4).Yielding(),
         ]);
     }
 }
@@ -123,16 +122,12 @@ internal sealed class CopyProgressCell : UICollectionViewListCell
         _built = true;
         ContentView.AddSubview(_bar);
         var margins = ContentView.LayoutMarginsGuide;
-
-        // Just below required, as the cell's height is an estimate until this has been measured.
-        var bottom = _bar.BottomAnchor.ConstraintEqualTo(ContentView.BottomAnchor, -20);
-        bottom.Priority = 999;
         NSLayoutConstraint.ActivateConstraints(
         [
             _bar.LeadingAnchor.ConstraintEqualTo(margins.LeadingAnchor),
             _bar.TrailingAnchor.ConstraintEqualTo(margins.TrailingAnchor),
             _bar.TopAnchor.ConstraintEqualTo(ContentView.TopAnchor, 20),
-            bottom,
+            _bar.BottomAnchor.ConstraintEqualTo(ContentView.BottomAnchor, -20).Yielding(),
         ]);
     }
 }

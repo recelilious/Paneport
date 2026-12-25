@@ -74,6 +74,7 @@ internal static class SampleGames
         Save(reviewed, CompatLayer.Bundled, new TitleEntry
         {
             Id = id,
+            Name = SampleTitles.First,
             Executable = new ExecutableSpec { Path = "Lantern.exe" },
             Architecture = TitleArchitecture.X64,
             Drm = new DrmClassification { Ceg = CegStatus.No },

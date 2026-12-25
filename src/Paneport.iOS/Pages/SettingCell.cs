@@ -15,6 +15,7 @@ internal sealed class SettingCell : FollowingCell
     private readonly UILabel _fixed = Styles.Label(Styles.Font(UIFontTextStyle.Body), UIColor.SecondaryLabel);
     private UIButton? _value;
     private UIStackView? _all;
+    private UIStackView? _end;
     private IReadOnlyList<IReadOnlyList<ShelfMenuItem>>? _menu;
     private SettingRowViewModel? _row;
 
@@ -37,7 +38,7 @@ internal sealed class SettingCell : FollowingCell
             return;
         }
 
-        if (_value is null || _all is null)
+        if (_value is null || _all is null || _end is null)
         {
             Build();
         }
@@ -45,6 +46,8 @@ internal sealed class SettingCell : FollowingCell
         var largest = Styles.HasLargestTexts;
         _all!.Axis = largest ? UILayoutConstraintAxis.Vertical : UILayoutConstraintAxis.Horizontal;
         _all.Alignment = largest ? UIStackViewAlignment.Leading : UIStackViewAlignment.Center;
+        _end!.Axis = _all.Axis;
+        _end.Alignment = _all.Alignment;
 
         _name.Text = row.Name;
         _mark.Text = row.MarkText;
@@ -95,31 +98,23 @@ internal sealed class SettingCell : FollowingCell
         _value.SetContentHuggingPriority(751, UILayoutConstraintAxis.Horizontal);
         _fixed.SetContentHuggingPriority(751, UILayoutConstraintAxis.Horizontal);
 
-        var end = new UIStackView([_mark, _value, _fixed])
-        {
-            Spacing = 8,
-            Alignment = UIStackViewAlignment.Center,
-        };
-        _all = new UIStackView([_name, end])
+        _end = new UIStackView([_mark, _value, _fixed]) { Spacing = 8 };
+        _all = new UIStackView([_name, _end])
         {
             Spacing = 8,
             TranslatesAutoresizingMaskIntoConstraints = false,
         };
         ContentView.AddSubview(_all);
         var margins = ContentView.LayoutMarginsGuide;
-
-        // Just below required, as the cell's height is an estimate until this has been measured.
-        var bottom = _all.BottomAnchor.ConstraintEqualTo(ContentView.BottomAnchor, -4);
-        bottom.Priority = 999;
         NSLayoutConstraint.ActivateConstraints(
         [
-            _value.WidthAnchor.ConstraintGreaterThanOrEqualTo(44),
-            _value.HeightAnchor.ConstraintGreaterThanOrEqualTo(44),
+            _value.WidthAnchor.ConstraintGreaterThanOrEqualTo(44).Yielding(),
+            _value.HeightAnchor.ConstraintGreaterThanOrEqualTo(44).Yielding(),
             _all.HeightAnchor.ConstraintGreaterThanOrEqualTo(44),
             _all.LeadingAnchor.ConstraintEqualTo(margins.LeadingAnchor),
             _all.TrailingAnchor.ConstraintEqualTo(margins.TrailingAnchor),
             _all.TopAnchor.ConstraintEqualTo(ContentView.TopAnchor, 4),
-            bottom,
+            _all.BottomAnchor.ConstraintEqualTo(ContentView.BottomAnchor, -4).Yielding(),
             SeparatorLayoutGuide.LeadingAnchor.ConstraintEqualTo(_name.LeadingAnchor),
         ]);
     }

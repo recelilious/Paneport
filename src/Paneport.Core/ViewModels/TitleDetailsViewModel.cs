@@ -26,6 +26,9 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     // The main program that the title's record names.
     private string? _program;
 
+    // What the launch flow said last, as Status showed it.
+    private string _launchStatus = string.Empty;
+
     /// <summary>Creates the page.</summary>
     /// <param name="title">The title.</param>
     /// <param name="log">The log.</param>
@@ -415,18 +418,19 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         NeedsJit = ours && controller.Phase == GameLaunchPhase.NeedsJit;
         CouldStart = controller.CanLaunch;
         CanLaunch = controller.CanLaunch && Refusal.Length == 0;
-        if (controller.Unavailable is { } unavailable)
+
+        // The reasons of a refusal that the page lists already are not said twice.
+        var message = ours && controller.Message != Refusal ? controller.Message : string.Empty;
+        var said = controller.Unavailable ?? (!controller.SessionUsed || IsLaunchLive ? message
+            : message.Length == 0 ? TitleTexts.SessionUsed
+            : message + Environment.NewLine + TitleTexts.SessionUsed);
+
+        // What the page itself said last stays until the launch flow says something.
+        if (said.Length > 0 || Status == _launchStatus)
         {
-            Status = unavailable;
+            Status = said;
         }
-        else if (controller.SessionUsed)
-        {
-            Status = TitleTexts.SessionUsed;
-        }
-        else if (ours && controller.Message.Length > 0)
-        {
-            // The reasons of a refusal that the page lists already are not said twice.
-            Status = controller.Message == Refusal ? string.Empty : controller.Message;
-        }
+
+        _launchStatus = said;
     }
 }

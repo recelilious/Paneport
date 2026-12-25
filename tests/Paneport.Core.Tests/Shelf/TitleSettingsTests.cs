@@ -100,6 +100,12 @@ public sealed class TitleSettingsTests : IDisposable
         await ChooseAsync(page, Assert.Single(page.Rows[Limit].Menu[1]));
 
         Assert.Null(await OwnAsync());
+
+        // Nothing stored would bring a recommended limit back, so there the entry is not offered.
+        await ReviewAsync(new() { FrameRateCap = 40 });
+        Assert.Equal(
+            [GraphicsTexts.FrameRateNotUsed(40)],
+            (await OpenAsync(0)).Rows[Limit].Menu[1].Select(item => item.Text));
     }
 
     // Only a limit that the session applies takes the heat preset out of use.

@@ -138,7 +138,8 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             offeredAs(own.FrameRateCap),
             offeredAs(recommended.FrameRateCap),
             0,
-            _graphics.FrameRates.Select(option => (int)option.Value),
+            _graphics.FrameRates.Select(option => (int)option.Value)
+                .Where(cap => cap > 0 || rate > 0 || recommended.FrameRateCap is null),
             cap => LimitOf(cap, rate),
             (graphics, value) => graphics with { FrameRateCap = value == 0 ? (rate == 0 ? null : rate) : value });
 

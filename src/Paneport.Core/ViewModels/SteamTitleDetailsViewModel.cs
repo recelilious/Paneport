@@ -512,6 +512,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
 
         // The flow's outcome shows only while the decision stays the one it was tapped under.
+        AnswerText = string.Empty;
         _launchVerdict = Decision?.Verdict;
         await games.Controller.LaunchAsync(TitleId.Steam(_appId), cancellationToken);
         ShowLaunch();

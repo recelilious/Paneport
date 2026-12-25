@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Runtime.CompilerServices;
 using ObjCRuntime;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
@@ -10,6 +11,9 @@ namespace Paneport.IOS.Pages;
 // The head of a title's page: the cover and the name, the main button, the bar and the line under it.
 internal sealed class TitleHeadCell : FollowingCell
 {
+    // UIKit keeps the button's handler as long as the button, so the handler reaches this and never the cell, which
+    // would then stay with it.
+    private readonly StrongBox<TitlePageViewModel?> _model = new();
     private readonly UIImageView _cover = new() { TranslatesAutoresizingMaskIntoConstraints = false };
     private readonly UILabel _name = Styles.Label(Styles.Bold(UIFontTextStyle.Title1), UIColor.Label);
     private readonly UILabel _source = Styles.Label(Styles.Font(UIFontTextStyle.Subheadline), UIColor.SecondaryLabel);
@@ -26,7 +30,6 @@ internal sealed class TitleHeadCell : FollowingCell
     private UIStackView? _rating;
     private UIButton? _button;
     private (TitleAction Action, string Text, bool Busy)? _drawn;
-    private TitlePageViewModel? _model;
 
     // UIKit makes the cells of a registered class.
     public TitleHeadCell(NativeHandle handle)
@@ -36,13 +39,13 @@ internal sealed class TitleHeadCell : FollowingCell
 
     public void Show(TitlePageViewModel model)
     {
-        _model = model;
+        _model.Value = model;
         Follow(model);
     }
 
     protected override void Render()
     {
-        if (_model is not { } model)
+        if (_model.Value is not { } model)
         {
             return;
         }
@@ -155,24 +158,21 @@ internal sealed class TitleHeadCell : FollowingCell
         _top = Stack(UILayoutConstraintAxis.Horizontal, 16, _cover, texts);
 
         _button = UIButton.GetButton(UIButtonConfiguration.FilledButtonConfiguration, null);
-        _button.TouchUpInside += (_, _) => _model?.ActCommand.Run();
+        var shown = _model;
+        _button.TouchUpInside += (_, _) => shown.Value?.ActCommand.Run();
         var all = Stack(UILayoutConstraintAxis.Vertical, 16, _top, _button, _progress, _line);
         ContentView.AddSubview(all);
-
-        // Just below required, as the cell's height is an estimate until this has been measured.
-        var bottom = all.BottomAnchor.ConstraintEqualTo(ContentView.BottomAnchor);
-        bottom.Priority = 999;
         NSLayoutConstraint.ActivateConstraints(
         [
             _cover.WidthAnchor.ConstraintEqualTo(120),
             _cover.HeightAnchor.ConstraintEqualTo(160),
             _shape.WidthAnchor.ConstraintEqualTo(10),
-            _shape.HeightAnchor.ConstraintEqualTo(10),
-            _button.HeightAnchor.ConstraintGreaterThanOrEqualTo(54),
+            _shape.HeightAnchor.ConstraintEqualTo(10).Yielding(),
+            _button.HeightAnchor.ConstraintGreaterThanOrEqualTo(54).Yielding(),
             all.LeadingAnchor.ConstraintEqualTo(ContentView.LeadingAnchor),
             all.TrailingAnchor.ConstraintEqualTo(ContentView.TrailingAnchor),
             all.TopAnchor.ConstraintEqualTo(ContentView.TopAnchor),
-            bottom,
+            all.BottomAnchor.ConstraintEqualTo(ContentView.BottomAnchor).Yielding(),
         ]);
     }
 

@@ -100,6 +100,28 @@ public sealed partial class SteamTitlePageTests : IDisposable
 
         _games.Prefixes.Gate.SetResult();
         await launch;
+        if (state == "jit")
+        {
+            _games.JitOn();
+            Assert.Equal((TitleAction.Start, true, string.Empty), (page.Action, page.CanAct, page.Line));
+        }
+    }
+
+    [Fact]
+    public async Task ALaunchTakesTheAnswerToAnEarlierRequestAway()
+    {
+        await _games.Files.DirectAsync(Id);
+        await _games.PrepareAsync(Id, new SteamLaunchDecision(SteamLaunchVerdict.UpdatePending, [SteamLaunchReason.UpdatePending]));
+        _fixture.Library.Publish(SteamSamples.State([Installed]));
+        _fixture.Library.RemoveFailure = new IOException("private");
+        var page = await OpenAsync();
+        page.Menu.Single().Single().Command.Execute(null);
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
+        Assert.Equal(TitleTexts.RemovalFailed, page.Line);
+
+        await page.ActCommand.ExecuteAsync(null);
+
+        Assert.Equal(TitleTexts.NotStarted + Environment.NewLine + LaunchTexts.UpdatePending, page.Line);
     }
 
     [Fact]

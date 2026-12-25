@@ -27,6 +27,7 @@ public sealed class ShelfPageTests
     public async Task TheLineUnderTheHeadingFollowsThePreparation(JitState state, string line)
     {
         var fixture = new ShelfFixture();
+        fixture.Added.Add(ShelfFixture.Program("orchard", "Orchard"));
         await fixture.ShowAsync();
 
         fixture.Fakes.Host.JitStatus = new JitStatus { State = state };
@@ -39,10 +40,26 @@ public sealed class ShelfPageTests
     public async Task APreparationThatCannotBeReadShowsNoLine()
     {
         var fixture = new ShelfFixture();
+        fixture.Added.Add(ShelfFixture.Program("orchard", "Orchard"));
         fixture.Fakes.Host.JitUnreadable = true;
 
         await fixture.ShowAsync();
 
+        Assert.Equal("", fixture.Shelf.Subtitle);
+    }
+
+    [Fact]
+    public async Task AnEmptyShelfHasNothingToStartAndShowsNoLine()
+    {
+        var fixture = new ShelfFixture();
+        fixture.Fakes.Host.JitStatus = new JitStatus { State = JitState.Ready };
+        await fixture.ShowAsync();
+        Assert.Equal("", fixture.Shelf.Subtitle);
+
+        fixture.Publish([SteamSamples.Owned(Id, "Alpha")]);
+        Assert.Equal("Ready to play", fixture.Shelf.Subtitle);
+
+        fixture.Publish([]);
         Assert.Equal("", fixture.Shelf.Subtitle);
     }
 

@@ -104,7 +104,7 @@ internal sealed class ShelfListContents(bool headers)
         {
             // A first section without a header would stand too far below the bar.
             var insets = section.ContentInsets;
-            section.ContentInsets = new NSDirectionalEdgeInsets(8, insets.Leading, insets.Bottom, insets.Trailing);
+            section.ContentInsets = new NSDirectionalEdgeInsets(16, insets.Leading, insets.Bottom, insets.Trailing);
         }
 
         return section;

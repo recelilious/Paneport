@@ -115,8 +115,10 @@ public sealed class ShelfRowTests
 
         var present = fixture.Row("Orchard");
         Assert.Equal(("From a file · Not played yet", ShelfAction.Start), (present.Line, present.Action));
+        Assert.Equal("Not played yet", present.ShortLine);
         var gone = fixture.Row("Meadow");
         Assert.Equal(("From a file · Its files are missing", ShelfAction.None), (gone.Line, gone.Action));
+        Assert.Equal("Its files are missing", gone.ShortLine);
         Assert.Equal(["Meadow", "Orchard"], fixture.OnDevice);
     }
 

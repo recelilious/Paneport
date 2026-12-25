@@ -15,7 +15,6 @@ internal static class PageControllers
     {
         ShelfViewModel shelf => new ShelfController(shelf, log),
         ShelfSearchViewModel search => new ShelfSearchController(search),
-        TitlePageViewModel title => new TitlePageController(title),
         _ => new PlainPageController(page),
     };
 }

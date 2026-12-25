@@ -53,9 +53,8 @@ gone() {
     exit 75
 }
 
-# The pages by name. The one with an open menu comes last, because the app does not close it.
-shelf_pages="shelf scrolled covers empty search nothing-found"
-title_pages="title title-get title-busy title-added title-question add add-program title-menu"
+# The pages by name.
+native_pages="shelf scrolled covers empty search nothing-found"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1000
@@ -88,7 +87,7 @@ case "$budget" in
     '' | *[!0-9]*) fail "$usage" ;;
 esac
 for page in ${pages//,/ }; do
-    case " $shelf_pages $title_pages walk " in
+    case " $native_pages walk " in
         *" $page "*) ;;
         *) fail "there is no page called $page." ;;
     esac
@@ -387,7 +386,6 @@ picture() {
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||
         gone "$file is on the screen, and the simulator gives no picture of it."
     echo "$file" >> "$state/taken"
-    [ "$1" != walk ] || cat "$signal"
     say "$file: $(grep '^ready ' "$signal" | tail -n 1)"
     rm -f "$signal"
 }
@@ -444,13 +442,13 @@ fi
 say "the first page is there after $SECONDS s."
 
 # shellcheck disable=SC2086 # The names are words.
-pictures light zh '' $shelf_pages $title_pages
+pictures light zh '' $native_pages
 # shellcheck disable=SC2086
-pictures dark en '' $shelf_pages $title_pages
+pictures dark en '' $native_pages
 # The picture of the walk is the shelf to which it comes back.
 pictures light zh '' walk
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
-pictures light zh -large-text shelf title add-program
+pictures light zh -large-text shelf
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

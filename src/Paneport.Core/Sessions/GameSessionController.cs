@@ -239,14 +239,6 @@ public sealed partial class GameSessionController : ObservableObject
             SessionUsed = _launchSession.IsUsed;
             OnPropertyChanged(nameof(CanLaunch));
         };
-        _jit.Changed += (_, _) =>
-        {
-            // A launch that waited for JIT can be asked for again.
-            if (Phase == GameLaunchPhase.NeedsJit && _jit.Status is { State: JitState.Ready })
-            {
-                Set(GameLaunchPhase.Idle, () => string.Empty);
-            }
-        };
         _host.EventReceived += OnHostEvent;
         _host.LinesReceived += OnLines;
     }

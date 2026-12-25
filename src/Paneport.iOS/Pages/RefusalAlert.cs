@@ -32,13 +32,6 @@ internal sealed class RefusalAlert(UIViewController page, IRefusalSource model)
         }));
         _alert = alert;
         _shown = false;
-        Presenting.Show(alert, root, () => _shown = true, () =>
-        {
-            if (ReferenceEquals(alert, _alert))
-            {
-                _alert = null;
-                Show();
-            }
-        });
+        Presenting.Topmost(root).PresentViewController(alert, true, () => _shown = true);
     }
 }

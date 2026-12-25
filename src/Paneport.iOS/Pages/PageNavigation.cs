@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using CoreFoundation;
 using Paneport.Core.Logging;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
@@ -12,16 +11,12 @@ namespace Paneport.IOS.Pages;
 // The pages of one tab. The stack says what was pushed and taken away; UIKit says where the player went back.
 internal sealed class PageNavigation : UINavigationController
 {
-    // How long to wait before a change that UIKit did not take is made again.
-    private const long RetryNanoseconds = 100_000_000;
-
     private readonly PageStack _stack;
     private readonly ILog _log;
     private readonly Action<UIViewController>? _firstPage;
     private readonly Dictionary<PageViewModel, UIViewController> _controllers = [];
     private readonly ShownPages _shown = new();
     private bool _following;
-    private bool _retries;
 
     // firstPage may add to the controller of the tab's first page, which the test flavor does.
     public PageNavigation(PageStack stack, ILog log, Action<UIViewController>? firstPage)
@@ -31,7 +26,7 @@ internal sealed class PageNavigation : UINavigationController
         _firstPage = firstPage;
         NavigationBar.PrefersLargeTitles = true;
         Delegate = _shown;
-        Follow(animated: false);
+        Follow();
     }
 
     public override void ViewWillAppear(bool animated)
@@ -45,7 +40,7 @@ internal sealed class PageNavigation : UINavigationController
         }
 
         // Pages may have come and gone while the tab was away.
-        Follow(animated: false);
+        Follow();
     }
 
     public override void ViewDidDisappear(bool animated)
@@ -80,11 +75,8 @@ internal sealed class PageNavigation : UINavigationController
         Prune();
     }
 
-    private void OnPushed(object? sender, PageViewModel page)
-    {
+    private void OnPushed(object? sender, PageViewModel page) =>
         PushViewController(ControllerFor(page), ViewIfLoaded?.Window is not null);
-        RetryIfLeftOut();
-    }
 
     private void OnWentBack(object? sender, PageViewModel page)
     {
@@ -92,53 +84,19 @@ internal sealed class PageNavigation : UINavigationController
         if (ViewControllers?.Contains(controller) == true)
         {
             PopToViewController(controller, ViewIfLoaded?.Window is not null);
-            RetryIfLeftOut();
         }
         else
         {
-            Follow(animated: false);
+            Follow();
         }
     }
 
-    // While an alert or a sheet comes or goes anywhere in the window, UIKit takes no change of the pages, and says so
-    // only in its log. So such a change is made again when nothing moves any more. Only the page on top counts: a
-    // page below it may be gone already, when the player went back and opened another one at once.
-    private void RetryIfLeftOut()
-    {
-        if (_retries || Equals(TopViewController, ControllerFor(_stack.Top)))
-        {
-            return;
-        }
-
-        _retries = true;
-        DispatchQueue.MainQueue.DispatchAfter(new DispatchTime(DispatchTime.Now, RetryNanoseconds), () =>
-        {
-            _retries = false;
-
-            // A tab that is away follows when it is back.
-            if (!_following)
-            {
-                return;
-            }
-
-            if (this.GetTransitionCoordinator() is null)
-            {
-                Follow(animated: true);
-            }
-            else
-            {
-                RetryIfLeftOut();
-            }
-        });
-    }
-
-    private void Follow(bool animated)
+    private void Follow()
     {
         UIViewController[] wanted = [.. _stack.Pages.Select(ControllerFor)];
         if (ViewControllers?.SequenceEqual(wanted) != true)
         {
-            SetViewControllers(wanted, animated);
-            RetryIfLeftOut();
+            SetViewControllers(wanted, false);
         }
 
         Prune();

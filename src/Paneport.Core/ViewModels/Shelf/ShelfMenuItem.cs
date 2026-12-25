@@ -9,7 +9,4 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// <param name="Text">What it says.</param>
 /// <param name="Command">What it does.</param>
 /// <param name="IsChecked">Whether a menu marks it as chosen.</param>
-/// <param name="Detail">A second, smaller line, or an empty text.</param>
-/// <param name="IsDestructive">Whether it deletes something, which a menu shows in red.</param>
-public sealed record ShelfMenuItem(
-    string Text, ICommand Command, bool IsChecked = false, string Detail = "", bool IsDestructive = false);
+public sealed record ShelfMenuItem(string Text, ICommand Command, bool IsChecked = false);

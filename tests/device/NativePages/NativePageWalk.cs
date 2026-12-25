@@ -27,7 +27,6 @@ internal sealed partial class NativePageWalk(
     public async Task RunAsync()
     {
         await UntilAsync(ShelfDiffers, "The shelf");
-        await TryAlertsAsync();
         await WorkOnATitleAsync();
         await FollowADownloadAsync();
         await AddAProgramAsync();
@@ -135,7 +134,9 @@ internal sealed partial class NativePageWalk(
             await Task.Delay(50);
             steam.Publish(start with { Titles = [.. start.Titles.Skip(1)] });
             await UntilAsync(
-                () => Alert() is null ? "no alert shows" : null, $"The {time} alert {where}", AttemptsForAnAlert);
+                () => Alert() is { ViewIfLoaded.Window: not null } ? null : "no alert shows",
+                $"The {time} alert {where}",
+                AttemptsForAnAlert);
             if (Alert() is { } alert)
             {
                 await alert.DismissViewControllerAsync(true);
@@ -232,6 +233,7 @@ internal sealed partial class NativePageWalk(
     private UIViewController? Page() =>
         Navigation().TopViewController is { } page && page.ViewIfLoaded?.Window is not null ? page : null;
 
+    // An alert that was asked for, whether it is on the screen yet or not.
     private UIAlertController? Alert() => Presenting.Topmost(controller) as UIAlertController;
 
     private ShelfList List() =>

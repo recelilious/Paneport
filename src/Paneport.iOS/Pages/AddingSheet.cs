@@ -8,7 +8,7 @@ using UIKit;
 namespace Paneport.IOS.Pages;
 
 // The sheet that adds a program. It is there while the shelf's view model says so.
-internal sealed class AddingSheet(ShelfViewModel shelf) : UIAdaptivePresentationControllerDelegate
+internal sealed class AddingSheet(ShelfViewModel shelf, Action gone) : UIAdaptivePresentationControllerDelegate
 {
     private UINavigationController? _sheet;
     private ImportViewModel? _adding;
@@ -24,7 +24,7 @@ internal sealed class AddingSheet(ShelfViewModel shelf) : UIAdaptivePresentation
             // taken the sheet away already.
             if (_sheet is { IsBeingDismissed: false, PresentingViewController: { } below })
             {
-                below.DismissViewController(true, null);
+                below.DismissViewController(true, gone);
             }
 
             _sheet = null;

@@ -107,7 +107,7 @@ internal sealed partial class NativePageWalk
     {
         var page = TitlePage();
         await UntilAsync(
-            () => Alert() is not { } alert ? "no question shows"
+            () => Alert() is not { ViewIfLoaded.Window: not null } alert ? "no question shows"
                 : alert.Title != page.Question?.Title ? "another question shows"
                 : null,
             $"The question whose answer is {(yes ? "yes" : "no")}");

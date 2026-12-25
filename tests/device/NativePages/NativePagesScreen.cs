@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core;
+using Paneport.Core.Sessions;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
 using UIKit;
@@ -31,10 +32,10 @@ internal static class NativePagesScreen
         Presenting.Topmost(root).PresentViewController(frame, true, null);
         if (services.Games?.Controller is { } controller)
         {
-            controller.Started += OnStarted;
-            void OnStarted(object? sender, GameSessionConfig config)
+            controller.Started += onStarted;
+            void onStarted(object? sender, GameSessionConfig config)
             {
-                controller.Started -= OnStarted;
+                controller.Started -= onStarted;
                 root.DismissViewController(false, null);
             }
         }

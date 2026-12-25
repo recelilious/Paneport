@@ -25,6 +25,7 @@ SPDX-License-Identifier: MIT
     <Compile Include="../../tests/device/**/*.cs"
              Exclude="../../tests/device/bin/**;../../tests/device/obj/**" LinkBase="Flavor" />
     <Compile Include="../../tools/Shared/OverlayBoard.cs" Link="OverlayGate/OverlayBoard.cs" />
+    <Compile Include="../../tools/Shared/SyntheticImage.cs" Link="NativePages/SyntheticImage.cs" />
     <!-- The iOS SDK's implicit usings bring this alias; a plain library has to name it. -->
     <Using Include="System.Runtime.InteropServices.NFloat" Alias="nfloat" />
     <!-- What the iOS SDK writes into the assembly, so that members newer or older than iOS 26.0 are found. -->

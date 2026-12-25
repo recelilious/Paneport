@@ -114,14 +114,26 @@ jobs:
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
 
+      - name: Start a simulated iPhone with fewer services
+        if: contains(github.event.head_commit.message, '[slim]')
+        timeout-minutes: 16
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/pictures"
+          eng/mac/slim.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
+            "$RUNNER_TEMP/device.txt" 2>&1 | tee "$RUNNER_TEMP/pictures/slim.txt"
+
       - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
         if: contains(github.event.head_commit.message, '[pictures]')
-        timeout-minutes: 25
+        timeout-minutes: 38
         shell: bash
         # The output also goes beside the pictures: GitHub loses the log of a job whose Mac hangs.
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"
-          eng/mac/take-native-pictures.sh --budget 1200 \
+          given=()
+          [ ! -s "$RUNNER_TEMP/device.txt" ] || given=(--device "$RUNNER_TEMP/device.txt")
+          eng/mac/take-native-pictures.sh "${given[@]}" --budget 750 \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
 

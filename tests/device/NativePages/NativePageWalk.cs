@@ -13,7 +13,7 @@ namespace Paneport.DeviceTest.NativePages;
 // Works the native pages as a player and the Steam library would, over invented titles, and says each thing that
 // the screen shows otherwise than the view models say (docs/design/native-pages.md section 8). A list whose rows
 // and changes do not match ends the app, because UIKit raises an exception for that.
-internal sealed class NativePageWalk(
+internal sealed partial class NativePageWalk(
     FrameViewModel frame, FrameController controller, SampleSteamLibrary steam, Action<string> say)
 {
     private const int Smallest = 44;
@@ -23,7 +23,9 @@ internal sealed class NativePageWalk(
     public async Task RunAsync()
     {
         await UntilAsync(ShelfDiffers, "The shelf");
-        await OpenATitleAsync();
+        await WorkOnATitleAsync();
+        await FollowADownloadAsync();
+        await AddAProgramAsync();
         await OpenTheDownloadsAsync();
         await ChangeTheViewAsync();
         await ChangeTheLibraryAsync();
@@ -34,14 +36,6 @@ internal sealed class NativePageWalk(
         {
             throw Differs();
         }
-    }
-
-    private async Task OpenATitleAsync()
-    {
-        TapRow(0, 0);
-        await UntilAsync(() => PagesDiffer(2), "The title's page");
-        Navigation().PopViewController(true);
-        await UntilAsync(() => PagesDiffer(1) ?? ShelfDiffers(), "The shelf after the way back");
     }
 
     // The percentage of a download leads to the downloads, where the strip does not show.
@@ -242,8 +236,7 @@ internal sealed class NativePageWalk(
         frame.SelectedTab != kind ? $"the frame is at {frame.SelectedTab}"
         : !controller.Tabs[(int)kind].Equals(controller.SelectedTab) ? "the tab bar shows another tab"
         : Page() is null ? "its page is not there"
-        : controller.BottomAccessory is null == strip ? "the strip is not as it should be"
-        : null;
+        : StripDiffers(strip);
 
     private string? PagesDiffer(int count) =>
         frame.SelectedPages.Pages.Count != count ? $"there are {frame.SelectedPages.Pages.Count} pages"

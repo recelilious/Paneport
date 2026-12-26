@@ -751,8 +751,8 @@ public sealed class GameSessionControllerTests : IDisposable
         await _controller.LaunchAsync(id, Token);
 
         Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
-        Assert.Contains("smaller code pool than this game needs", _controller.Message, StringComparison.Ordinal);
-        Assert.Contains("enable JIT from this game's page", _controller.Message, StringComparison.Ordinal);
+        Assert.Contains("less memory ready than this game needs", _controller.Message, StringComparison.Ordinal);
+        Assert.Contains("then start this game first", _controller.Message, StringComparison.Ordinal);
         Assert.Empty(_prefixes.Installed);
         Assert.Empty(_session.Calls);
         Assert.False(_controller.SessionUsed);
@@ -817,7 +817,7 @@ public sealed class GameSessionControllerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("JitNotReady", GameLaunchPhase.NeedsJit, "JIT is not ready", false)]
+    [InlineData("JitNotReady", GameLaunchPhase.NeedsJit, "Getting ready did not work", false)]
     [InlineData("SessionExists", GameLaunchPhase.Ended, "already run", true)]
     [InlineData("InvalidArgument", GameLaunchPhase.Failed, "InvalidArgument", false)]
     [InlineData("Unsupported", GameLaunchPhase.Failed, "Unsupported", false)]

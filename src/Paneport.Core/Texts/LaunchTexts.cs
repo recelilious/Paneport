@@ -245,13 +245,13 @@ public static class LaunchTexts
 
     /// <summary>The preparation was not done.</summary>
     public static string EnableJitFirst => UiLanguage.Pick(
-        "Enable JIT, then start the game again.",
+        "Finish getting ready, then start the game.",
         "先做完开始前的准备，再开始游戏。");
 
     /// <summary>The preparation gave too little memory for code.</summary>
     public static string PoolTooSmall => UiLanguage.Pick(
-        "JIT was enabled with a smaller code pool than this game needs. Close Paneport, open it again and enable JIT from this game's page.",
-        "这次准备时拿到的内存不够这个游戏用。关掉 Paneport 再打开，从这个游戏的页面重新做准备。");
+        "Paneport got less memory ready than this game needs. Close Paneport, open it again, then start this game first.",
+        "这次准备时拿到的内存不够这个游戏用。关掉 Paneport 再打开，然后先开始这个游戏。");
 
     /// <summary>While the Windows files are made.</summary>
     public static string PreparingWindowsFiles => UiLanguage.Pick("Preparing the Windows files.", "正在准备系统环境。");
@@ -271,7 +271,7 @@ public static class LaunchTexts
 
     /// <summary>The host found the preparation unfinished although it had looked done, which a relaunch cures.</summary>
     public static string JitNotReady => UiLanguage.Pick(
-        "JIT is not ready after all. Close Paneport, open it again, then start the game.",
+        "Getting ready did not work. Close Paneport, open it again, then start the game.",
         "准备没有成功。关掉 Paneport 再打开，重新开始游戏。");
 
     /// <summary>A session already ran.</summary>

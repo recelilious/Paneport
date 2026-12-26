@@ -4,36 +4,38 @@
 
 # Stops the services of iOS that no page of the app needs, in a simulated iPhone that is up:
 #
-#   xcrun simctl spawn <identifier> launchctl list > <list>
-#   eng/mac/quiet-simulator.sh <list> <stopped>
+#   eng/mac/quiet-simulator.sh <identifier> <file> &
 #
 # A new simulated iPhone starts some 260 services at once, which take all of GitHub's Mac, with its three cores
-# and 7 GB: its load goes to between 330 and 430, and a call of simctl can then hang for minutes.
+# and 7 GB: its load goes to between 330 and 540, and a call of simctl can then hang for minutes.
 #
-# The processes of a simulated iPhone are processes of the Mac, and the list says which one belongs to which
-# service. This script stops those of the needless services where they are (SIGSTOP), and adds their numbers to
-# the file <stopped>. iOS starts no service again that is stopped, as it would one that ended. A service that
-# starts later is stopped by a second call, so the callers call it after the boot and after the install. They end
-# the stopped processes before they shut the simulated iPhone down, because a stopped one does not end by itself.
+# The services are processes of the Mac, started by the launchd of the simulated iPhone, whose command line names
+# it. This script finds them there and stops the needless ones where they are (SIGSTOP). iOS does not start a
+# stopped one again, as it would one that ended. It looks every ten seconds, because some start later, for as long
+# as the script that started it lives, and adds the number of each process that it stopped to the file. A stopped
+# process does not end by itself, so its caller ends them before it shuts the simulated iPhone down.
 #
 # What goes on: everything that shows, installs or runs an app, types, plays a sound, reads a controller, notifies
-# or holds a key. If a page ever waits for one of the services below, take its name out here.
+# or holds a key. If a page ever waits for one of the programs below, take its name out here.
 #
-# It asks the simulator nothing, so it cannot hang on one that stopped answering. Bash 3.2 (C-0010 section 1).
+# It asks the simulator nothing: right after the boot, when it matters most, simctl does not answer for a minute
+# or more. Its calls of ps have a bound. Bash 3.2 (C-0010 section 1).
 
-set -euo pipefail
+set -uo pipefail
 
-if [ $# -ne 2 ] || [ ! -f "$1" ]; then
-    echo "usage: eng/mac/quiet-simulator.sh <what launchctl list says> <file for the numbers>" >&2
+if [ $# -ne 2 ]; then
+    echo "usage: eng/mac/quiet-simulator.sh <identifier> <file for the numbers of the processes>" >&2
     exit 2
 fi
+device=$1
+file=$2
 
-# The names without their com.apple, which all of them have, by what they serve.
+# The programs by name, by what they serve.
 needless() {
     cat << 'NAMES'
 # Siri, Apple Intelligence and what learns from the user.
-Archetype.textcontextd
-GenerativeFunctions.agentstored
+textcontextd
+agentstored
 assistant_cdmd
 assistant_service
 assistantd
@@ -63,9 +65,9 @@ siriknowledged
 sirittsd
 speechmaintenanced
 spotlightknowledged
-spotlightknowledged.updater
+updater
 suggestd
-synapse.contentlinkingd
+contentlinkingd
 textcomposerd
 textunderstandingd
 toolkitd
@@ -82,19 +84,18 @@ searchd
 searchtoold
 # Photos, music and other media.
 assetsd
-assetsd.nebulad
+nebulad
 avatarsd
 bookdatastored
 cloudphotod
-cloudphotod.sync
 mediaanalysisd
-mediaanalysisd.service
+mediaanalysisd-service
 medialibraryd
-mediastream.mstreamd
+mstreamd
 musicd
 photoanalysisd
-photos.ImageConversionService
-photos.VideoConversionService
+ImageConversionService
+VideoConversionService
 photosface
 shazamd
 shazameventsd
@@ -107,15 +108,13 @@ RemoteManagementAgent
 SecureBackupDaemon
 bird
 ckdiscretionaryd
-ckdiscretionaryd.sync
 cksharingmanagementd
 cloudd
-cloudd.sync
 companiond
-dataaccess.dataaccessd
-devicemanagementclient.mdmd
-devicemanagementclient.mdmuserd
-devicemanagementclient.teslad
+dataaccessd
+mdmd
+mdmuserd
+teslad
 exchangesyncd
 icloudmailagent
 icloudsubscriptionoptimizerd
@@ -125,24 +124,23 @@ nanoprefsyncd
 nanoregistryd
 nanoregistrylaunchd
 nanotimekitcompaniond
-protectedcloudstorage.protectedcloudkeysyncing
+protectedcloudkeysyncing
 rapportd
 remotemanagementd
 replicatord
-resourcegrabberd.companion
+companion
 revisiond
-security.cloudkeychainproxy3
+cloudkeychainproxy3
 securityuploadd
 storagedatad
 syncdefaultsd
-syncdefaultsd.sync
 wcd
 # Shops, games and payment.
 amsaccountsd
 amsengagementd
 amsondevicestoraged
-ap.adprivacyd
-ap.promotedcontentd
+adprivacyd
+promotedcontentd
 appstorecomponentsd
 appstored
 businessservicesd
@@ -154,12 +152,12 @@ itunesstored
 jetpackassetd
 merchantd
 passd
-webkit.adattributiond
+adattributiond
 # Health and fitness.
 activityawardsd
 activitysharingd
 fitcore
-fitcore.session
+session
 fitnesscoachingd
 healthappd
 healthcontentd
@@ -176,8 +174,8 @@ StatusKitAgent
 UsageTrackingAgent
 asktod
 calaccessd
-contacts.postersyncd
-email.maild
+postersyncd
+maild
 facetimemessagestored
 familycircled
 familynotificationd
@@ -194,23 +192,21 @@ remindd
 sociallayerd
 # Maps, the car, and finding devices.
 CarPlayApp
-Maps.geocorrectiond
-Maps.mapssyncd
-Maps.pushdaemon
+geocorrectiond
+mapssyncd
+pushdaemon
 apsd
-apsd.tcpdump.en0
-apsd.tcpdump.pdp_ip0
 carkitd
-findmy.findmylocated
+findmylocated
 geoanalyticsd
 geod
-maps.destinationd
+destinationd
 navd
 routined
 safetycheckd
 sosd
 # The rest: news, weather, reports, documents of identity, downloads of assets.
-Safari.passwordbreachd
+passwordbreachd
 SafariBookmarksSyncAgent
 appleaccounttransparencyd
 assetsubscriptiond
@@ -224,23 +220,46 @@ rtcreportingd
 safarifetcherd
 tipsd
 weatherd
-webkit.webpushd
+webpushd
 NAMES
 }
-names=$(needless)
-stopped=0
-while read -r pid _ label; do
-    case "$pid" in
-        '' | *[!0-9]*) continue ;;
-    esac
-    case $'\n'"$names"$'\n' in
-        *$'\n'"${label#com.apple.}"$'\n'*) ;;
-        *) continue ;;
-    esac
-    if kill -STOP "$pid" 2> /dev/null; then
-        echo "$pid" >> "$2"
-        stopped=$((stopped + 1))
+names=$'\n'$(needless)$'\n'
+
+# processes <columns>: macOS has no timeout, and an alarm survives exec.
+processes() {
+    perl -e 'alarm shift; exec @ARGV' 20 ps -axo "$1"
+}
+
+# Stops what is needless and still runs. Sets new to how many those were.
+all=0
+stop_the_needless() {
+    local launchd pid parent state program
+    new=0
+    launchd=$(processes pid=,args= |
+        awk -v device="$device" 'index($0, "launchd_sim") && index($0, device) { print $1; exit }')
+    [ -n "$launchd" ] || return 0
+    while read -r pid parent state program; do
+        [ "$parent" = "$launchd" ] || continue
+        case "$state" in
+            T*) continue ;;
+        esac
+        case "$names" in
+            *$'\n'"${program##*/}"$'\n'*) ;;
+            *) continue ;;
+        esac
+        if kill -STOP "$pid" 2> /dev/null; then
+            echo "$pid" >> "$file"
+            new=$((new + 1))
+        fi
+    done < <(processes pid=,ppid=,state=,comm=)
+    all=$((all + new))
+}
+
+while kill -0 "$PPID" 2> /dev/null; do
+    stop_the_needless
+    if [ "$new" -gt 0 ]; then
+        load=$(sysctl -n vm.loadavg 2> /dev/null)
+        echo "quiet-simulator: $new services that no page needs are stopped, $all in all. The load of the Mac: $load"
     fi
-done < "$1"
-echo "quiet-simulator: $stopped services that no page needs are stopped. The load of the Mac: $(
-    sysctl -n vm.loadavg 2> /dev/null || true)"
+    sleep 10
+done

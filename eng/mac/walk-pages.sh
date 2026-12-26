@@ -811,6 +811,7 @@ pause_check
 launch_pid=
 device=
 guard_pid=
+quiet_pid=
 # Set when the watchdog fired, so that clean_up takes short bounds.
 hurried=
 watchdog_fired() {
@@ -942,6 +943,7 @@ clean_up() {
     [ -z "$bounded_pid" ] || kill -KILL "$bounded_pid" 2> /dev/null || true
     bounded_pid=
     [ -z "$guard_pid" ] || kill "$guard_pid" 2> /dev/null || true
+    [ -z "$quiet_pid" ] || kill "$quiet_pid" 2> /dev/null || true
     if [ -n "$launch_pid" ] && kill -0 "$launch_pid" 2> /dev/null; then
         stop_process "$launch_pid" "$((bound / 4 + 1))" || true
     fi
@@ -1381,6 +1383,7 @@ recover_simulator() {
     recover_reason=
     clock
     say "$stamp UTC: the simulator stopped answering; shutting it down, booting it again and installing the app again (at most $recovery_worst s)."
+    end_the_stopped "${PANEPORT_WALK_STATE:-$work}"
     run_bounded "simctl shutdown (recovery)" 40 /dev/null /dev/null xcrun simctl shutdown "$device" || status=$?
     # Another status than 124 usually says that the device was not booted, which is no failure here.
     [ "$status" -ne 124 ] || end_device_processes
@@ -1400,20 +1403,7 @@ recover_simulator() {
         recover_reason="the app could not be installed again (status $status)"
         return 1
     fi
-    quiet_simulator
     say "the simulator was recovered in $((SECONDS - begun)) s."
-}
-
-# Stops the services of iOS that no page needs, which take all of a small Mac (quiet-simulator.sh). Never fails the
-# walk: without it the simulator is as slow as it used to be.
-quiet_simulator() {
-    local status=0
-    run_bounded "launchctl list" 60 "$work/services.txt" /dev/null xcrun simctl spawn "$device" launchctl list || status=$?
-    if [ "$status" -ne 0 ]; then
-        say "the simulator does not say which services run (status $status), so all of them go on."
-        return 0
-    fi
-    "$(dirname "$0")/quiet-simulator.sh" "$work/services.txt" "${PANEPORT_WALK_STATE:-$work}/stopped.txt" || true
 }
 
 # --- The device -------------------------------------------------------------------------------
@@ -1468,7 +1458,11 @@ if [ "$status" -ne 0 ]; then
     fail "The simulated iPhone did not boot (status $status)."
 fi
 say "the simulated iPhone booted in $((SECONDS - started)) s."
-quiet_simulator
+
+# Stops the services of iOS that no page needs, which take all of a small Mac, for as long as the walk runs. It has
+# bounds of its own and is never waited for.
+"$(dirname "$0")/quiet-simulator.sh" "$device" "${PANEPORT_WALK_STATE:-$work}/stopped.txt" 9>&- &
+quiet_pid=$!
 started=$SECONDS
 status=0
 # A good install takes 72 to 160 s. Only a bound that ends it (124) is taken for a wedged simulator,
@@ -1487,8 +1481,6 @@ if [ "$status" -eq 124 ]; then
 fi
 [ "$status" -eq 0 ] || fail "The app could not be installed (status $status)."
 say "the app was installed in $((SECONDS - started)) s."
-# Some services start only with the install.
-quiet_simulator
 
 # An app in a loop that never ends can take all the memory of the Mac, and then no limit ends the job. The guard
 # ends an app that takes this many megabytes, so its launch ends early and is reported as any other that does. No

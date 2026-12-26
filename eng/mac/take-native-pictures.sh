@@ -62,11 +62,11 @@ downloads_pages="downloads downloads-end downloads-question downloads-empty"
 settings_pages="settings settings-end settings-menu settings-question licenses license developer diagnostics"
 start_pages="first-start first-start-helpers first-start-ready sign-in sign-in-approval sign-in-code sign-in-qr"
 start_pages="$start_pages input-check help"
-play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers sheet-trial"
+play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers"
 upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
-landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape touch-trial-landscape"
+landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape width-trial-landscape"
 walks="play-walk first-start-walk walk"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
@@ -239,9 +239,11 @@ bounded() {
 most_megabytes=1500
 here=$(cd "$(dirname "$0")" && pwd)
 guard=
+quieter=
 
 clean_up() {
     [ -z "$guard" ] || kill "$guard" 2> /dev/null || true
+    [ -z "$quieter" ] || kill "$quieter" 2> /dev/null || true
     if [ -n "${PANEPORT_KEEP_DEVICE:-}" ] && [ -n "$device" ] && [ -s "$state/verdict" ]; then
         echo "$device" > "$PANEPORT_KEEP_DEVICE"
         device=
@@ -273,13 +275,12 @@ executable=$(capped 60 plutil -extract CFBundleExecutable raw -o - "$app/Info.pl
 
 # --- The simulated iPhone -----------------------------------------------------------------------
 
-# quiet: stops the services of iOS that no page needs, which take all of a small Mac (quiet-simulator.sh).
+# quiet: stops the services of iOS that no page needs, which take all of a small Mac, for as long as this script
+# runs (quiet-simulator.sh).
 quiet() {
-    if capped 60 xcrun simctl spawn "$device" launchctl list > "$work/services.txt" 2> /dev/null; then
-        "$here/quiet-simulator.sh" "$work/services.txt" "$state/stopped.txt" || true
-    else
-        say "the simulator does not say which services run, so all of them go on."
-    fi
+    [ -z "$quieter" ] || return 0
+    "$here/quiet-simulator.sh" "$device" "$state/stopped.txt" &
+    quieter=$!
 }
 
 # Makes a simulated iPhone, boots it and gives it the app, as eng/mac/walk-pages.sh does; why each
@@ -337,7 +338,6 @@ if [ -n "$device_file" ]; then
 else
     make_device
 fi
-# Some services start only with the install.
 quiet
 capped 60 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 \
     --cellularBars 4 --wifiBars 3 || say "the status bar keeps the simulator's own values."

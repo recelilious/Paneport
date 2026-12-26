@@ -13,7 +13,7 @@ internal sealed partial class NativePageWalk
     // Black on white has 21, and the thin strokes of a small picture have less.
     private const double LeastContrast = 10;
 
-    private static string? FaintTitle(UIView view) => ButtonsIn(view)
+    private static string? TitlesAreFaint(UIView view) => ButtonsIn(view)
         .Where(button => button is { Enabled: true, Configuration.BaseBackgroundColor: not null })
         .Select(button => (Title: button.Configuration?.Title, Contrast: ContrastOf(button)))
         .Where(found => found.Title?.Length > 0 && found.Contrast < LeastContrast)

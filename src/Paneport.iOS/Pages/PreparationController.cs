@@ -44,7 +44,7 @@ internal sealed class PreparationController : UIViewController
         // The heading stands on the page, and the bar is there only for the help, whose way back shows no text.
         NavigationItem.BackButtonTitle = model.Header;
         NavigationItem.BackButtonDisplayMode = UINavigationItemBackButtonDisplayMode.Minimal;
-        PreferredContentSize = new CGSize(WidthOfTheSheet, 0);
+        PreferredContentSize = new CGSize(WidthOfTheSheet, _height.Value);
     }
 
     public override void ViewDidLoad()
@@ -187,6 +187,9 @@ internal sealed class PreparationController : UIViewController
         }
 
         _height.Value = height;
+
+        // A width alone, without a height, did nothing.
+        PreferredContentSize = new CGSize(WidthOfTheSheet, height);
         return true;
     }
 

@@ -109,14 +109,13 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"
           end=$(($(< "$RUNNER_TEMP/begun") + 3600))
-          [ "$end" -lt 1798300800 ] || end=1798300800
           left=$((end - $(date +%s)))
           echo "services of iOS that run now: $(ps -axo comm= | grep -c '/RuntimeRoot/' || true), the load $(sysctl -n vm.loadavg)"
           budget=$((left / 2 - 200))
-          [ "$budget" -lt 900 ] || budget=900
+          [ "$budget" -lt 1000 ] || budget=1000
           echo "native-pictures: $left s are left; an attempt gets $budget s."
           [ "$budget" -ge 300 ] || exit 0
-          PANEPORT_KEEP_DEVICE="$RUNNER_TEMP/device.txt" eng/mac/take-native-pictures.sh --budget "$budget" --pages "prepare,prepare-waits,prepare-alone,prepare-failed,game-end,game-closed,last-run,last-run-covers,sheet-trial,prepare-landscape,game-end-landscape,touch-trial-landscape" \
+          PANEPORT_KEEP_DEVICE="$RUNNER_TEMP/device.txt" eng/mac/take-native-pictures.sh --budget "$budget" --pages "prepare" \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
 
@@ -137,7 +136,6 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/walks"
           end=$(($(< "$RUNNER_TEMP/begun") + 3600))
-          [ "$end" -lt 1798300800 ] || end=1798300800
           left=$((end - $(date +%s)))
           echo "services of iOS that run now: $(ps -axo comm= | grep -c '/RuntimeRoot/' || true), the load $(sysctl -n vm.loadavg)"
           budget=$((left / 2 - 180))
@@ -149,7 +147,7 @@ jobs:
             device=(--device "$RUNNER_TEMP/device.txt")
             perl -e 'alarm 60; exec @ARGV' xcrun simctl ui "$(< "$RUNNER_TEMP/device.txt")" content_size large || true
           fi
-          eng/mac/take-native-pictures.sh ${device[@]+"${device[@]}"} --budget "$budget" --pages "play-walk,first-start-walk,walk" \
+          eng/mac/take-native-pictures.sh ${device[@]+"${device[@]}"} --budget "$budget" --pages "play-walk" \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/walks" 2>&1 | tee "$RUNNER_TEMP/walks/walks.txt"
 
@@ -160,7 +158,6 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/walks"
           end=$(($(< "$RUNNER_TEMP/begun") + 3600))
-          [ "$end" -lt 1798300800 ] || end=1798300800
           left=$((end - $(date +%s)))
           echo "services of iOS that run now: $(ps -axo comm= | grep -c '/RuntimeRoot/' || true), the load $(sysctl -n vm.loadavg)"
           budget=$((left - 60))

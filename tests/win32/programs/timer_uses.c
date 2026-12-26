@@ -61,6 +61,16 @@ static HANDLE new_timer(bool manual, DWORD ms) {
     return timer;
 }
 
+// Milliseconds on an exact clock. GetTickCount64 is none under Wine: the server writes its value,
+// and does so late while nothing wakes it, which a timer that stays in the process does not.
+static LONGLONG now_ms(void) {
+    LARGE_INTEGER count;
+    LARGE_INTEGER frequency;
+    (void)QueryPerformanceCounter(&count);
+    (void)QueryPerformanceFrequency(&frequency);
+    return count.QuadPart / (frequency.QuadPart / 1000LL);
+}
+
 static bool expires(HANDLE timer) { return WaitForSingleObject(timer, LIMIT) == WAIT_OBJECT_0; }
 
 static bool stays_quiet(HANDLE timer, DWORD ms) {
@@ -99,10 +109,10 @@ static void end_waiter(struct waiter *waiter, HANDLE thread) {
 }
 
 static void check_auto(void) {
-    const ULONGLONG start = GetTickCount64();
+    const LONGLONG start = now_ms();
     HANDLE timer = new_timer(false, SHORT);
     must(expires(timer));
-    must(GetTickCount64() - start + EARLY >= SHORT);
+    must(now_ms() - start + EARLY >= SHORT);
     must(stays_quiet(timer, 0U));
     must(set_timer(timer, 1U));
     must(expires(timer));
@@ -121,7 +131,9 @@ static void check_manual(void) {
 static void check_limit(void) {
     HANDLE timer = new_timer(false, 4U * SHORT);
     must(stays_quiet(timer, 1U));
+    const LONGLONG start = now_ms();
     must(stays_quiet(timer, SHORT));
+    must(now_ms() - start >= SHORT);
     must(expires(timer));
     must(CloseHandle(timer) != FALSE);
 }
@@ -148,7 +160,11 @@ static void check_duplicate(DWORD delay) {
     HANDLE process = GetCurrentProcess();
     must(DuplicateHandle(process, timer, process, &other, 0U, FALSE, DUPLICATE_SAME_ACCESS) !=
          FALSE);
-    must(expires(other));
+    if (delay > SHORT) { // it has expired, and must be signaled at once
+        must(WaitForSingleObject(other, 0U) == WAIT_OBJECT_0);
+    } else {
+        must(expires(other));
+    }
     must(stays_quiet(timer, 0U));
     must(set_timer(timer, 1U));
     must(expires(other));
@@ -175,8 +191,9 @@ static void check_duplicate_manual(void) {
     must(CloseHandle(other) != FALSE);
 }
 
-// The two low bits of a handle are the program's to use, and name the same timer. The event takes
-// the place that the closed timer had, and must not be mistaken for it.
+// The two low bits of a handle are the program's to use, and name the same timer. The second timer
+// is set, and only its close goes through the marked handle. If the event gets that handle next, it
+// must have nothing of the timer.
 static void check_low_bits(void) {
     HANDLE timer = new_timer(false, 0U);
     HANDLE marked = (HANDLE)((ULONG_PTR)timer | 1U); // NOLINT(performance-no-int-to-ptr)
@@ -185,11 +202,12 @@ static void check_low_bits(void) {
     must(set_timer(timer, 1U));
     must(expires(marked));
     must(CloseHandle(marked) != FALSE);
-    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
-    must(CloseHandle(event) != FALSE);
     timer = new_timer(false, 1U);
-    must(expires(timer));
-    must(CloseHandle(timer) != FALSE);
+    marked = (HANDLE)((ULONG_PTR)timer | 1U); // NOLINT(performance-no-int-to-ptr)
+    must(CloseHandle(marked) != FALSE);
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    must(stays_quiet(event, SHORT));
+    must(CloseHandle(event) != FALSE);
 }
 
 static void check_cancel(void) {

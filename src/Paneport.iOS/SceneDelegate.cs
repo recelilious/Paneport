@@ -11,7 +11,7 @@ namespace Paneport.IOS;
 // that AppDelegate composed. Avalonia's own scene delegate is never used (ios-app-head.md
 // section 2).
 [Register("PaneportSceneDelegate")]
-internal sealed class SceneDelegate : UIResponder, IUIWindowSceneDelegate
+internal sealed partial class SceneDelegate : UIResponder, IUIWindowSceneDelegate
 {
     [Export("window")]
     public UIWindow? Window { get; set; }
@@ -24,9 +24,11 @@ internal sealed class SceneDelegate : UIResponder, IUIWindowSceneDelegate
             return;
         }
 
+        UIViewController? instead = null;
+        ShowInstead(ref instead);
         Window = new UIWindow(windowScene)
         {
-            RootViewController = new RootViewController(composition),
+            RootViewController = instead ?? new RootViewController(composition),
         };
         Window.MakeKeyAndVisible();
     }
@@ -53,4 +55,8 @@ internal sealed class SceneDelegate : UIResponder, IUIWindowSceneDelegate
     // lock again, which iOS grants only to a scene that is active.
     [Export("sceneDidBecomeActive:")]
     public void DidBecomeActive(UIScene scene) => AppDelegate.Composition?.Lifecycle.NotifyActivated();
+
+    // The device test flavor shows the native pages over invented titles when its launch asks for them. The main
+    // app has no such part.
+    static partial void ShowInstead(ref UIViewController? controller);
 }

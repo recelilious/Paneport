@@ -55,6 +55,9 @@ internal sealed class FakeServices
 
     public FakeSettingsStore Settings { get; } = new();
 
+    // Where the native shelf reads the times of use; none by default.
+    public ILastUsedStore? LastUsed { get; set; }
+
     public FakeTokenStore Tokens { get; } = new();
 
     public RecordingLog Log { get; } = new();
@@ -126,5 +129,5 @@ internal sealed class FakeServices
             : null);
 
     public AppServices ToAppServices() =>
-        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About, SaveExporter = SaveExporter, InputCheck = InputCheck };
+        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About, SaveExporter = SaveExporter, InputCheck = InputCheck, LastUsed = LastUsed };
 }

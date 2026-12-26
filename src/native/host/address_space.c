@@ -37,7 +37,8 @@ void pp_address_space_reserve_early(void) {
     if (atomic_flag_test_and_set(&s_reserve_called)) {
         return;
     }
-    for (uint64_t size = PP_ADDRESS_EXE_SIZE; size >= PP_ADDRESS_EXE_MIN_SIZE; size /= 2U) {
+    for (uint64_t size = PP_ADDRESS_EXE_SIZE; size >= PP_ADDRESS_EXE_MIN_SIZE;
+         size -= PP_ADDRESS_EXE_MIN_SIZE) {
         // A fixed mapping that replaces nothing: it fails when any page of the range is taken.
         // Its maximum protection is read and write: the fork replaces the range with the
         // mapping of its image, and native code never lives here (it goes to the pool), so the

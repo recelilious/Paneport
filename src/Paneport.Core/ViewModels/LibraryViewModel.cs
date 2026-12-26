@@ -573,6 +573,9 @@ public sealed partial class LibraryViewModel : PageViewModel
             || Filter != LibraryFilter.Installed
             || title.InstallState.Status is InstallStatus.Installed or InstallStatus.UpdatePending);
 
+    // Whether a Steam type is something else than a game, such as a tool or a soundtrack.
+    internal static bool IsOtherType(string type) => s_otherTypes.Contains(type);
+
     private bool MatchesSteam(SteamTitle title, string search)
     {
         if (search.Length > 0 && !DisplayName(title).Contains(search, StringComparison.OrdinalIgnoreCase))
@@ -582,7 +585,7 @@ public sealed partial class LibraryViewModel : PageViewModel
 
         return Filter switch
         {
-            LibraryFilter.Games => !s_otherTypes.Contains(title.Type),
+            LibraryFilter.Games => !IsOtherType(title.Type),
             LibraryFilter.Installed => title.IsInstalled || title.Install.Status is InstallStatus.Installed or InstallStatus.UpdatePending,
             _ => true,
         };

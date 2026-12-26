@@ -39,6 +39,15 @@ public sealed record AppSettings
     /// </summary>
     public HeatPreset HeatPreset { get; init; } = HeatPreset.Balanced;
 
+    /// <summary>Gets how the shelf shows its titles.</summary>
+    public ShelfView ShelfView { get; init; } = ShelfView.List;
+
+    /// <summary>Gets which titles the shelf shows, by where they come from.</summary>
+    public ShelfSource ShelfSource { get; init; } = ShelfSource.All;
+
+    /// <summary>Gets whether the shelf and the search list tools and soundtracks too.</summary>
+    public bool ShelfShowsTools { get; init; }
+
     /// <summary>Gets the two points of the preset Custom, which only that preset uses.</summary>
     /// <exception cref="ArgumentException">The points are not valid.</exception>
     public HeatPoints CustomHeatPoints

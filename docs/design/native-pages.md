@@ -1,0 +1,171 @@
+# Native Pages
+
+| Author | Timestamp (UTC) |
+|---|---|
+| Claude (Anthropic), for the Paneport project | 2026-12-24T16:20Z |
+
+Back to the [design index](README.md).
+
+This document describes the pages that the player sees on the iPhone, made of Apple's own controls (stage M8.5, see the [L8 brief](stages/L8-dock-alpha.md)). Sections 3 to 8 are what stage S8.5.2 builds: the frame with its tabs, the shelf, the search and the download strip. Section 9 says where every other function goes, and later stages describe their pages here when they build them. The texts in two languages are in [app-shell.md](app-shell.md) section 5.1, and the head around the pages is in [ios-app-head.md](ios-app-head.md).
+
+## 1. What is decided
+
+recelilious decided these points between 2026-12-22 and 2026-12-24, approved a mock-up of all pages on 2026-12-23, and found the look of the real controls right on 2026-12-24, in pictures from the iOS simulator.
+
+- A quiet shelf is the main page. It holds Steam games and added programs together, opens as a list, and shows covers instead when the player chooses so.
+- The pages use Apple's own controls and follow iOS (C-0001 section 4). Nothing is drawn by hand where iOS has a control.
+- Every title has the same page. It offers only what Paneport itself can set, and nothing of a game's own options or saves.
+- All settings have one set of defaults for the whole app, and a title can have its own.
+- No tool for testing is lost. They all move into a developer mode, which stays hidden until the player opens it.
+- The app gets a file manager, because Windows programs need one.
+- The picture fills the screen by default. A second display mode puts the controls beside a smaller picture.
+
+## 2. Parts
+
+| Part | Place | Holds |
+|---|---|---|
+| Rules | `src/Paneport.Core/ViewModels/`, `src/Paneport.Core/Library/` | Everything that Windows can test: the tabs and their stacks of pages, the shelf's groups, order, lines and buttons, the search, the strip, and when each title was last used |
+| Texts | `src/Paneport.Core/Texts/ShelfTexts.cs` | The sentences of these pages, in both languages |
+| Pages | `src/Paneport.iOS/Pages/` | UIKit controllers and views in C#, which show the view models and run their commands (C-0004 section 2) |
+| Samples and the walk | `tests/device/NativePages/`, `eng/mac/walk-pages.sh`, `eng/mac/take-native-pictures.sh` | Invented titles for the pictures, the entry of the developer menu, and the walk |
+
+Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor opens the native ones from its developer menu, over the services of the running app, so no test of a game waits for this work. There each tab's first page has a Close button, which the flavor adds.
+
+## 3. The frame
+
+- **Tabs.** Library (书架), Downloads (下载), Files (文件), Settings (设置) and the search tab, whose place in the bar is iOS's choice. A tab whose page is not built yet shows a page that says so, in the test flavor only. The main app never shows such a tab.
+- **One stack for each tab.** `PageStack` holds the pages of a tab and is the `INavigator` that its pages get. UIKit owns the animation and the swipe back, and tells the stack what went away. While an alert or a sheet comes or goes, UIKit takes no change of the pages, so `PageNavigation` makes such a change again afterwards.
+- **Who follows what.** Only the page that is on the screen follows its sources: the top page of the selected tab. A page that is covered, or whose tab is left, stops, and starts again when it returns. The first page of a tab loads when the tab is first shown. A controller follows its view model only while it is on the screen, and draws once for all the changes of one turn of the main loop.
+- **The download strip** sits above the tab bar on the library tab, as the tab bar's bottom accessory. It shows one download: the one that runs, or else the first that waits, or else the first that is paused, or else the first that failed. It holds the cover, the name, one line and the percentage. The line is the time left, or "Downloading" or "Updating" while there is none, "Checking the files", "Queued", "Paused", "Download failed" or "Update failed". A tap opens the Downloads tab. Without a download there is no strip.
+- **The time left** is the bytes that are missing over the present speed. It is shown in whole minutes, rounded up, and in hours and minutes from one hour on. Below one minute it says so, and without a speed there is no time.
+
+## 4. The shelf
+
+**Groups.** "On this iPhone" (手机里的) holds every title whose files are on the device, also while it is updated. "Not downloaded yet" (还没下载好的) holds the others, those that download now included. A group without a title is not shown.
+
+**Order.**
+
+- On this iPhone: what was used last comes first. A title counts as used when a session of it starts, and when it came onto the phone. Titles without either time follow by name.
+- Not downloaded yet: downloads first, in the order of the queue, then the others by name.
+
+**Rows.** Each row has the cover, the name, one grey line and at most one button. A tap on the row opens the title's page.
+
+| State | Line | At the end of the row |
+|---|---|---|
+| On the phone | When it was played last, or "Not played yet" | Start (开始) |
+| On the phone, update known | "Update available" | Update (更新) |
+| Update in progress | "Updating" | The percentage; a tap opens Downloads |
+| Not downloaded | The size, or nothing while it is not known | Download (下载) |
+| Downloading | "Downloading" | The percentage; a tap opens Downloads |
+| Files are being checked | "Checking the files" | Nothing |
+| Queued | "Queued" | The percentage once something is written; a tap opens Downloads |
+| Paused | "Paused, 40%" | Resume (继续) |
+| Failed | "Download failed" or "Update failed" | Try again (重试) |
+| Cannot be downloaded | The reason that the library gives | Nothing |
+| An added program whose folder is gone; it stays in the first group | "Its files are missing" (文件不见了) | Nothing |
+
+- An added program's line starts with "From a file" (从文件添加), then a middle dot and the rest.
+- **When it was played last** is said by the calendar of the phone: "Played today", "Played yesterday", "Played on Sunday" up to six days back, then the day and the month, with the year when it is another one.
+- The row never says that a title cannot start. Its page says it, with the reason, and so does the start itself.
+- Start runs the start of the title. Until stage S8.5.5 it opens the title's page.
+- Download, Update, Resume and Try again ask the library at once. When it refuses, its sentence is shown in an alert, headed "Not downloaded" (没能下载) or "Not updated" (没能更新), and the row stays as it is.
+
+**Covers.** The view of covers has the same groups and headers as the list, as a grid of tiles without a card: the cover (3:4), the name and the line, one line each and without "From a file", for which a tile has no room, in as many columns as fit at 104 pt or more, and in fewer with the accessibility text sizes. A download shows a thin bar at the foot of its cover. A tap opens the title's page, and a context menu offers the row's action where there is one; for a percentage its entry is what a screen reader says for it.
+
+**The head of the page.** A large title, and under it one line on the preparation that a game needs (C-0006): "Ready to play" (已准备好，可以直接玩), "The first start takes a few seconds to prepare" (第一次开始时会准备几秒), or, after a failure that only a new launch cures, "Close and reopen Paneport to play" (要重新打开 Paneport 才能玩). A head without this state shows no line, and neither does an empty shelf, which has nothing to start.
+
+- **＋** holds "Get from Steam" (从 Steam 下载), which opens the search with the scope of titles that are not downloaded, or the sign-in for a player who is not signed in, and "Add a program from a file" (从文件添加程序).
+- **⋯** holds the view, list or covers; the source, all, Steam or from a file; and "Show tools and soundtracks too", which is off at first.
+- The view, the source and that switch are kept in the app's settings.
+
+**Trouble with Steam.** The shelf works without a connection, so trouble stands below the second group, or below the first when there is no second one: "Paneport cannot reach Steam. The list may be out of date." The same place says when Steam gave no information for some apps. Pulling the page down reads the library again, or connects again.
+
+**Added programs that cannot be read** hide no Steam game. The place for trouble says so, or the empty shelf does, and pulling down reads them again.
+
+**The empty shelf** uses iOS's own page for missing content: "Nothing here yet", one sentence, and the button "Sign in to Steam", with "Add a program from a file" below it. While the first list is read, the same page says that Paneport is reading it. A shelf that is empty only because of the chosen source says that, with a button that shows everything. With Steam alone chosen it also says what is wrong with Steam, or offers the sign-in.
+
+**Changes in place.** The list can hold thousands of titles. A row keeps its object while its title stays in its group, progress changes one row and no more, and the controls animate what moves.
+
+## 5. The search
+
+- The field stands where iOS puts it: in iOS 27 under the title of the page, with the scopes All (全部), On this iPhone (手机里) and Not downloaded (还没下载) below it.
+- The results are the shelf's rows, in one list, by name. Without a text it lists everything in the scope.
+- Every word of the text has to be in the name, in any order. Capitals, accents, punctuation and marks such as ™ make no difference: "glass tides harbor" finds "GLASS TIDES™ Harbor", and "half light" and "half-light" find each other. A title that Steam gives no name is found by its number.
+- Without a result iOS's own page for an empty search is shown, with the text that was looked for.
+- The search leaves the choice of the source on the shelf alone, and follows the switch for tools and soundtracks.
+
+## 6. Look
+
+- The interface is black, white and grey. Colour comes from the covers. Glass is only on bars, buttons, menus and sheets, never on the list.
+- All colours are iOS's own, so that they follow the light and the dark look: `systemGroupedBackground` behind, `secondarySystemGroupedBackground` for groups, `label` and `secondaryLabel` for texts. Red is only for deleting and ending.
+- All texts use the system's text styles and grow with the size that the player chose in iOS: `headline` for a row's name, `subheadline` for its line. Whatever can be touched is at least 44 pt high.
+- Symbols are SF Symbols, whose license binds them to Apple's platforms, so no file of the repository holds one.
+
+Trials in the simulator on 2026-12-24 taught six things about these controls:
+
+1. The main button of a page is a filled button. Prominent glass in black or white draws its title too faint to read, or not at all in the dark look.
+2. iOS fixes the height of the strip, so the text in it stops growing at `extraExtraLarge`.
+3. A mark beside a value needs a holder as high as the value's button, or it stands too high.
+4. The percentage at the end of a row ends where the buttons end.
+5. The first section of a page without a header needs a smaller inset at the top.
+6. iOS holds an alert back while the search field opens or closes, and shows it afterwards. So an alert that a page asked for counts as there until it was shown and is gone. While the search is open, the frame presents a page's alerts and the page does not know of them, so whoever looks for the topmost controller starts at the window's root.
+
+**Covers.** A title without a cover gets a plain one: the first letter or digit of its name in a pale tone on a dark one. The pair of colours comes from a fixed list, chosen by the title's identity, so that it never changes. Covers from Steam are a stage of their own, because loading and keeping them needs rules first (section 10).
+
+## 7. What the app remembers
+
+`last-used.json` lies beside the app's settings, in the settings folder of C-0004 section 4, as the games' own rates do. For each title it holds its identity, when a session of it last started, and when it came onto the phone, and nothing else.
+
+- The start of a session writes the first time. The end of an install or of an import writes the second; an update writes none. A title that was on the phone before the file existed has neither until it is started.
+- `LastUsedRecorder` writes them for as long as the app runs, whichever page is shown. It counts a Steam title as arrived when the library showed it as not installed and now shows it as installed. The library begins empty and then reads the disk, so its first list is no arrival.
+- Removing an added program removes its entry. A Steam game that is removed keeps its entry, so that the line on its last play is still right when it comes back. Signing out of Steam, or a logon of another account, forgets the Steam games that are not on the phone, as the library forgets its list.
+- The file is written in one step, as the settings are. A file that cannot be read counts as empty.
+- The times never go into a log, a record or an export.
+
+The shelf's view, its source and the switch for tools are app settings, in `settings.json`. The pages of all tabs live side by side, so a page writes only its own fields over the saved settings, and never a whole copy that it holds. While the file cannot be read, nothing is written. A file whose content is not valid counts as the defaults, as it does at a load, and is replaced.
+
+## 8. Checks
+
+- **Unit tests** cover every rule of sections 3 to 5 and 7 on Windows, with the fakes of `tests/Shared` and a clock that the test moves.
+- **The pictures** (C-0011 sections 1 and 4). After a walk that passed, `eng/mac/take-native-pictures.sh` takes a picture of each page in the simulated iPhone that the walk left up for it, so that no second one has to boot. With `--native-page <page>,<page>` the test flavor shows these pages over invented titles in place of the shell, one after the other. Once a page is on the screen, it writes the page, the language and the look to `native-page.txt` in its caches folder, or what failed. The script takes the picture only when that line names what it asked for. Then it removes the file, and the app shows the next page. A page that reports an error fails the job, and so does an app that ends early, also after its last page. A page that does not come while nothing says why gets a second try in a new launch.
+  - Many pictures share a launch, because a launch takes 15 to 60 s on the runner, and a page after another one a few seconds.
+  - **A simulator that stops answering.** A simulated iPhone takes all of GitHub's Mac, which has three cores and 7 GB. In about one job of four it stops answering, or the whole Mac does, and that says nothing of a page. So on GitHub's runner the script does its work in a child process, whose time it keeps itself. When that ends without a verdict on the pages, the script ends the simulator, and a second child takes only the pictures that are missing, in a new simulated iPhone. A page that failed is final and gets no try in another simulated iPhone. When the second child ends without a verdict too, the job fails. Its last line then names the pages that had failed, or the page that stopped both.
+  - Which pictures: the shelf as a list, scrolled down, as covers and empty, and the search with and without a result, each in light with Chinese texts and in dark with English ones. The shelf with a very large text size.
+  - **The walk of the native pages** is the page `walk`, a launch of its own. The test flavor (`NativePageWalk.cs`) taps rows, buttons and tabs through UIKit, changes the view, types into the search, lets downloads run and end, refuses requests, and covers the page and comes back. After each step the list has to hold the rows that the view models hold, each in its own cell, with buttons of at least 44 pt. A step that differs is named and fails the job. What only a finger can show stays with the iPhone: swipes, pulling down, and opening the menus.
+  - The `ios` job keeps them for 14 days as the artifact `native-page-pictures-<commit>-<attempt>`.
+- **On the iPhone** nothing of this has been seen yet. iOS 26 is seen only there, because the runner's simulators have iOS 27.
+
+## 9. Where today's functions go
+
+| Function | Place | Stage |
+|---|---|---|
+| Library, search, filter | Library, search | S8.5.2 |
+| Refresh the library | By itself, and by pulling down | S8.5.2 |
+| Install, update, resume | The row's button, and the title's page | S8.5.2, S8.5.3 |
+| Pause, remove, add a program | The title's page, the sheet of ＋ | S8.5.3 |
+| "It has no Steam copy protection", and taking it back | Asked at the first start of an added program (C-0008 section 5), taken back on its page | S8.5.3, S8.5.5 |
+| Why a title cannot start | One line under the main button | S8.5.3 |
+| Resolution, frame rate cap, sharper upscaling | The title's page | S8.5.3 |
+| Cancel a download, download it next, updates | Downloads | S8.5.4 |
+| Account, sign-out, saves, licenses, version | Settings. The licenses stay reachable without the developer mode | S8.5.4 |
+| Input check | Settings | S8.5.4 |
+| Diagnostics, console, gates, probes, measurements | The developer mode, opened by seven taps on the version | S8.5.4 |
+| Sign-in | The first start, and Settings when signed out | S8.5.5 |
+| JIT setup | The preparation before a game; its details in the developer mode | S8.5.5 |
+| The notice after a crash or a session that was cut off, and its export | One line on top of the shelf | S8.5.5 |
+| The prompt to relaunch after a game | The page after a game | S8.5.5 |
+| Defaults, own settings, frame rate by heat | Settings, the title's page | S8.5.6, S8.5.7 |
+| The menu in a game, on-screen controls, keyboard | The game | S8.5.8 |
+
+## 10. Open points
+
+- **Covers from Steam.** C-0007 section 4 lists what the app asks Steam for, and pictures are not in it. Before they are loaded, a contract change has to say from where, how they are kept, and that they are only shown on the player's device.
+- **The Files tab.** The native pages become the app's own with S8.5.5, before the file manager exists (S8.5.9). Until then the main app has no Files tab.
+- **A program that comes or goes while the shelf shows.** The shelf lists the added programs when it opens and when it is pulled down. An import or a removal that ends while it is on the screen has to make it list them again. That comes with the pages that import and remove (S8.5.3).
+- **English names.** The mock-up is Chinese. "Library" stays the English name of the shelf, as in the app today.
+
+## 11. Sources
+
+- Apple's documentation of UIKit: `UITabBarController`, `UITab`, `UISearchTab`, `UITabAccessory`, `UISearchController`, `UICollectionView` with list layouts, `UIContentUnavailableConfiguration`, `UIButton.Configuration`, `UIMenu`, `UIRefreshControl`, and the Human Interface Guidelines on tab bars, lists, searching, buttons and Liquid Glass.
+- The bindings of .NET for iOS (dotnet/macios, MIT), for the names of these types in C#.
+- Contracts C-0001 section 4, C-0004 sections 1, 2 and 4, C-0007 section 4, C-0008 section 5, C-0010 section 1 and C-0011 sections 1 and 4.

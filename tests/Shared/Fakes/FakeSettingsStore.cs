@@ -47,4 +47,22 @@ internal sealed class FakeSettingsStore : ISettingsStore
         Saved = settings;
         SaveCount++;
     }
+
+    // Held, failed and counted as a save is, and the change applies to what is saved when it goes on.
+    public async Task UpdateAsync(Func<AppSettings, AppSettings> change, CancellationToken cancellationToken)
+    {
+        if (SaveGate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (SaveFailure is not null)
+        {
+            throw SaveFailure;
+        }
+
+        Saved = change(Saved ?? AppSettings.Default);
+        SaveCount++;
+    }
 }

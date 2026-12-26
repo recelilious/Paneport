@@ -3,6 +3,7 @@
 
 using System.Text.Json.Serialization;
 using Paneport.Core.Heat;
+using Paneport.Core.Library;
 
 namespace Paneport.Core.Settings;
 
@@ -11,4 +12,5 @@ namespace Paneport.Core.Settings;
 [JsonSourceGenerationOptions(WriteIndented = true, IndentSize = 2, NewLine = "\n")]
 [JsonSerializable(typeof(SettingsDocument))]
 [JsonSerializable(typeof(OwnRateDocument))]
+[JsonSerializable(typeof(LastUsedDocument))]
 internal sealed partial class SettingsJsonContext : JsonSerializerContext;

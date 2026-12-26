@@ -66,6 +66,18 @@ public sealed class GameSessionControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task AStartedSessionIsRecordedAsAPlayOfItsTitle()
+    {
+        var id = await PlayableAsync();
+        using var store = new FileLastUsedStore("synthetic", new FakeFileSystem(), new FakeTimeProvider(), new RecordingLog());
+        _ = new LastUsedRecorder(store, controller: _controller);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.NotNull(store.Snapshot[id].Played);
+    }
+
+    [Fact]
     public async Task ADeclaredTitleRunsThroughToTheEndOfItsSession()
     {
         var id = await PlayableAsync();

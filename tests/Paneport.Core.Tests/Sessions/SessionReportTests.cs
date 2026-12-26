@@ -86,6 +86,54 @@ public sealed class SessionReportTests
     }
 
     [Fact]
+    public void TheThreadsOfTheTopListsHaveATableOfTheirOwn()
+    {
+        var table = Read(
+            Start,
+            Top(2, """{"n":1,"name":"game","ms":400},{"n":2,"name":"game","ms":200}"""),
+            """{"type":"measurement","s":2,"state":"start"}""",
+            Top(4, """{"n":2,"name":"wine_dsound_mixer","ms":500},{"n":1,"name":"game","ms":100},{"n":3,"name":"game","ms":20}"""),
+            """{"type":"measurement","s":4,"state":"end"}""",
+            Top(6, """{"n":4,"name":"game","ms":60}""")).ProcessorTime();
+
+        // The session: 6 s. Thread 1 used 500 ms of them.
+        Assert.EndsWith(
+            """
+
+            The busiest guest threads one by one; a thread counts only in the intervals in which it was among the five busiest.
+
+            | Number | Name | Last measurement: share of one core | Whole session: share of one core |
+            |---|---|---|---|
+            | 2 | wine_dsound_mixer | 25.0% | 11.7% |
+            | 1 | game | 5.0% | 8.3% |
+            | 3 | game | 1.0% | 0.3% |
+            | 4 | game | 0.0% | 1.0% |
+
+            """.ReplaceLineEndings("\n"),
+            table,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheTableOfTheThreadsStopsAtTenRows()
+    {
+        var threads = string.Join(',', Enumerable.Range(1, 12).Select(n => string.Create(
+            CultureInfo.InvariantCulture, $$"""{"n":{{n}},"name":"game","ms":{{n}}}""")));
+
+        var table = Read(Start, Top(2, threads)).ProcessorTime();
+
+        Assert.Contains("| Number | Name | Whole session: share of one core |\n|---|---|---|\n| 12 | game |", table, StringComparison.Ordinal);
+        Assert.EndsWith("| 3 | game | 0.2% |\n", table, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARecordWithoutTopListsHasNoSuchTable()
+    {
+        Assert.DoesNotContain("| Number |", Read(Start, s_first).ProcessorTime(), StringComparison.Ordinal);
+        Assert.DoesNotContain("| Number |", Read(Start, Top(2, string.Empty)).ProcessorTime(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ARecordWithoutCpuLinesSaysSo()
     {
         Assert.Equal("Not recorded: the export has no `cpu` lines.\n", Read(Start, End).ProcessorTime());
@@ -137,6 +185,11 @@ public sealed class SessionReportTests
     }
 
     private static SessionReport Read(params string[] lines) => SessionReport.Read(lines);
+
+    // An interval of two seconds that ends at s and lists these threads.
+    private static string Top(int s, string threads) => string.Create(
+        CultureInfo.InvariantCulture,
+        $$$"""{"type":"cpu","s":{{{s}}},"seconds":2,"frames":10,"ms":{},"top":[{{{threads}}}]}""");
 
     // An interval of two seconds that ends at s.
     private static string Cpu(

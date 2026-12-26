@@ -29,6 +29,7 @@ using Paneport.Core.Steam;
 using Paneport.Core.Storage;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
 using Paneport.Interop;
 using Paneport.Steam;
 using Paneport.Steam.Dock;
@@ -43,7 +44,7 @@ namespace Paneport.IOS;
 // platform; Avalonia's platform, without its app delegate or scene delegate, and then the
 // dispatcher's entry point; the call that turns off Mono's crash chaining; then the native host,
 // whose interface version is checked before pp_init, which installs the signal dispatcher; and the
-// shell over the device's services.
+// frame of the pages over the device's services.
 // The device test flavor adds its developer menu through AddDeveloperMenu, which only its own
 // sources implement (tests/device).
 internal static partial class CompositionRoot
@@ -266,6 +267,7 @@ internal static partial class CompositionRoot
             ValveCache = valveCache,
             DockSteam = dockHandoff,
             LastUsed = lastUsed,
+            Presence = new DevicePresence(lifecycle),
 
             // The notices that the ios job and the release workflow put into the bundle's licenses
             // folder (release-engineering.md section 1); a build without them shows a message.
@@ -320,13 +322,13 @@ internal static partial class CompositionRoot
             steamLifecycle?.ResumedAtStart);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
-        var shell = new ShellViewModel(services, developerPage);
+        var frame = new FrameViewModel(services, new MainQueueDispatcher(), TimeProvider.System, developerPage);
         var run = new AppStart(
-            shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive, importer);
+            memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive, importer);
 
         // The library starts on a worker and the saved sign-in follows it; nothing here waits for either.
         _ = steamLifecycle?.StartAsync();
-        return AppComposition.Running(shell, run, prefixInstall, log, lifecycle);
+        return AppComposition.Running(frame, run, prefixInstall, log, lifecycle);
     }
 
     // The Steam service and the Steam library, which exist together or not at all.

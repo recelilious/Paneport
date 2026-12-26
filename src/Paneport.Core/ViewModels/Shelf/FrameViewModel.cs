@@ -91,7 +91,6 @@ public sealed partial class FrameViewModel : ObservableObject
         [
             new(FrameTabKind.Library, new PageStack(Shelf, log)),
             new(FrameTabKind.Downloads, downloads),
-            new(FrameTabKind.Files, new PageStack(new ComingSoonViewModel(() => ShelfTexts.Files, log), log)),
             new(FrameTabKind.Settings, settings),
             new(FrameTabKind.Search, new PageStack(Search, log)),
         ];

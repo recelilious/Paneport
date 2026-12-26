@@ -21,7 +21,7 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
     private bool _waits;
 
     // below is the frame's controller, or null while it is not in a window, where a cover can only be taken away.
-    public void Show(UIViewController? below)
+    public void Show(UIViewController? below, bool animated = true)
     {
         _below = below;
         var model = wanted();
@@ -54,7 +54,7 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
 
         _shown = model;
         _cover = create(model);
-        below.PresentViewController(_cover, true, null);
+        below.PresentViewController(_cover, animated, null);
     }
 
     private void LookAgain()

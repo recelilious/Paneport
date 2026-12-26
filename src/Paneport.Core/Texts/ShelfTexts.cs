@@ -201,9 +201,6 @@ public static class ShelfTexts
     /// <summary>The button that closes an alert.</summary>
     public static string Ok => UiLanguage.Pick("OK", "好");
 
-    /// <summary>The tab of the files.</summary>
-    public static string Files => UiLanguage.Pick("Files", "文件");
-
     /// <summary>A page that is not built yet.</summary>
     public static string ComesLater => UiLanguage.Pick("This page comes later.", "这一页还没做好。");
 

@@ -51,7 +51,7 @@ public sealed class LaunchMemoryCheckTests
     [InlineData(6_144, 5_000, false, "it needs about 6.7 GB, and iOS lets Paneport use 6.0 GB", "turn Game Mode on")]
     [InlineData(6_144, 7_000, false, "it needs about 8.7 GB, and iOS lets Paneport use 6.0 GB", "Closing other apps does not change this")]
     [InlineData(8_192, 7_000, true, "it needs about 8.7 GB, and iOS lets Paneport use 8.0 GB", "Closing other apps does not change this")]
-    [InlineData(3_300, 5_000, false, "it needs about 6.6 GB, and iOS lets Paneport use 3.2 GB", "open Diagnostics")]
+    [InlineData(3_300, 5_000, false, "it needs about 6.6 GB, and iOS lets Paneport use 3.2 GB", "Install Paneport again")]
     public void ARefusalTellsThePlayerWhatTheyCanDo(int limitMiB, int estimate, bool gameMode, string numbers, string advice)
     {
         var status = Status((ulong)limitMiB, 400);

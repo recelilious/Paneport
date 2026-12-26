@@ -12,28 +12,27 @@ namespace Paneport.Core;
 
 /// <summary>
 /// Starts the app's run once per process: the first sample of the memory timeline, the timer that
-/// samples it from then on, the shell's first load, and the sweep of what an interrupted import left
+/// samples it from then on, the first load of the pages, and the sweep of what an interrupted import left
 /// (docs/design/ios-app-head.md section 3).
 /// </summary>
 /// <remarks>
-/// A head calls <see cref="TryStart"/> on the UI thread once the shell's view is on screen. A later
+/// A head calls <see cref="TryStart"/> on the UI thread once its view is on screen. A later
 /// call does nothing: iOS may disconnect a scene and connect it again in the same process, which
 /// gives it a new root view controller, and the timeline must keep one sample a second and the
-/// shell its page. The timer runs for the rest of the process.
+/// pages their place. The timer runs for the rest of the process.
 /// </remarks>
 public sealed class AppStart
 {
-    private readonly ShellViewModel _shell;
     private readonly MemoryMonitor _memory;
     private readonly Func<Func<bool>, TimeSpan, IDisposable> _runTimer;
     private readonly IValveClientCacheCleaner _valveCache;
     private readonly IDockLibraryDrive? _dockDrive;
     private readonly GameImporter? _importer;
+    private readonly Action? _firstLoad;
     private readonly ILog? _log;
     private IDisposable? _timer;
 
     /// <summary>Prepares the start of a run.</summary>
-    /// <param name="shell">The shell, whose start command runs once.</param>
     /// <param name="memory">The memory timeline.</param>
     /// <param name="runTimer">
     /// Starts a timer on the UI thread that calls a function at an interval for as long as it returns
@@ -41,7 +40,7 @@ public sealed class AppStart
     /// </param>
     /// <param name="valveCache">
     /// Deletes the login state that Valve's client may have cached in a prefix. It runs first in
-    /// <see cref="TryStart"/>, before the shell starts and so before any session can; null where the
+    /// <see cref="TryStart"/>, before the pages load and so before any session can start; null where the
     /// head has no prefixes.
     /// </param>
     /// <param name="log">The log of a failed cleanup, or null.</param>
@@ -53,25 +52,28 @@ public sealed class AppStart
     /// Deletes what an import left when the app ended in the middle of it; null where the head has no
     /// games.
     /// </param>
+    /// <param name="firstLoad">
+    /// Loads the first page, such as <see cref="ShellViewModel.StartCommand"/>; null where the pages load
+    /// by themselves once they show, which must then be after <see cref="TryStart"/>.
+    /// </param>
     public AppStart(
-        ShellViewModel shell,
         MemoryMonitor memory,
         Func<Func<bool>, TimeSpan, IDisposable> runTimer,
         IValveClientCacheCleaner? valveCache = null,
         ILog? log = null,
         IDockLibraryDrive? dockDrive = null,
-        GameImporter? importer = null)
+        GameImporter? importer = null,
+        Action? firstLoad = null)
     {
-        ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(memory);
         ArgumentNullException.ThrowIfNull(runTimer);
-        _shell = shell;
         _memory = memory;
         _runTimer = runTimer;
         _valveCache = valveCache ?? new NoValveClientCacheCleaner();
         _log = log;
         _dockDrive = dockDrive;
         _importer = importer;
+        _firstLoad = firstLoad;
     }
 
     /// <summary>Gets a value indicating whether the run has started.</summary>
@@ -90,7 +92,7 @@ public sealed class AppStart
         _dockDrive?.RemoveAll();
         _memory.Sample();
         _timer = _runTimer(SampleMemory, MemoryMonitor.Interval);
-        _shell.StartCommand.Execute(null);
+        _firstLoad?.Invoke();
         _ = SweepImportsAsync();
         return true;
     }

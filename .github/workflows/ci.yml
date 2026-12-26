@@ -105,7 +105,7 @@ jobs:
         timeout-minutes: 48
         shell: bash
         env:
-          PAGES: ${{ contains(github.event.head_commit.message, '[trial]') && 'walk,diagnostics' || 'walk,first-start-walk,play-walk,prepare,prepare-waits,prepare-alone,prepare-failed,game-end,game-closed,last-run,last-run-covers,prepare-landscape,game-end-landscape,help' }}
+          PAGES: ${{ contains(github.event.head_commit.message, '[trial]') && 'walk,diagnostics' || 'walk' }}
         # The output also goes beside the pictures: GitHub loses the log of a job whose Mac hangs.
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"

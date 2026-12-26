@@ -305,7 +305,7 @@ L2's gate texts use the same redactor, line by line (`RedactReport`): the summar
 | `appLog` | `run` (0 for this run, then up to 3 earlier ones), `text`, one line of the log, oldest first within a run: at most the last 300 of this run and 100 of each earlier one, each cut at 2000 characters. The number of a Steam app or depot is `<id>`. Lines that a program can have made are withheld: those of the source `Program`, and those of `NativeHost`, under which older builds logged the host's lines and a program's alike |
 | `appLogEnd` | `run`, `leftOut`: how many older lines of that run were left out; `withheld`: how many were withheld, when there are any |
 
-The log is flushed first, for at most a second, and its files are read off the UI thread. A part that cannot be read leaves a line with its `type` and `problem`, and the export goes on. Without a session the file holds these lines alone, is `paneport-app-<UTC time>.jsonl` in the same folder, and the page says so; the button "Export the last session" is there before the first session too.
+The log is flushed first, for at most a second, and its files are read off the UI thread. When the flush does not end in that time, or the log has stopped after a failed write, an `appLog` line with a `problem` says that the newest lines may be missing. A part that cannot be read leaves a line with its `type` and `problem`, and the export goes on. Without a session the file holds these lines alone, is `paneport-app-<UTC time>.jsonl` in the same folder, and the page says so; the button "Export the last session" is there before the first session too.
 
 ## 9. The summary tool
 

@@ -22,7 +22,6 @@ public sealed partial class ExportContext
     private const int CurrentRunLines = 300;
     private const int EarlierRunLines = 100;
     private const int LineLength = 2000;
-    private static readonly TimeSpan s_flushBound = TimeSpan.FromSeconds(1);
 
     /// <summary>Gets how the app was built, or null.</summary>
     public BuildStamp? Build { get; init; }
@@ -41,6 +40,10 @@ public sealed partial class ExportContext
 
     /// <summary>Gets the log's files, this run's first and then the earlier runs', the newest first.</summary>
     public IReadOnlyList<string> LogFiles { get; init; } = [];
+
+    // The longest wait for the log's queued lines. The app keeps this value; a test that needs them on a
+    // busy machine waits longer.
+    internal TimeSpan LogFlushBound { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>Gets the clock of the export's time.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
@@ -226,7 +229,7 @@ public sealed partial class ExportContext
     private List<JsonObject> ReadLog(PersonalDataRedactor redactor)
     {
         List<JsonObject> lines = [];
-        Add(lines, "appLog", () => Log?.Flush(s_flushBound));
+        Add(lines, "appLog", () => FlushLog(lines));
         for (var index = 0; index < LogFiles.Count; index++)
         {
             var run = index;
@@ -243,6 +246,20 @@ public sealed partial class ExportContext
         }
 
         return lines;
+    }
+
+    // A log that has stopped, as after a failed write on a full device, cannot be flushed either.
+    private void FlushLog(List<JsonObject> lines)
+    {
+        if (Log?.Flush(LogFlushBound) is false)
+        {
+            lines.Add(new JsonObject
+            {
+                ["type"] = "appLog",
+                ["run"] = 0,
+                ["problem"] = "The newest lines may be missing: the log was not written out in time, or it has stopped.",
+            });
+        }
     }
 
     private void AddRun(List<JsonObject> lines, int run, PersonalDataRedactor redactor)

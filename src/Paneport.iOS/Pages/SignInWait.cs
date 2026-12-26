@@ -20,7 +20,7 @@ internal enum SignInLook
 
 // What needs no field: a wait for Steam or for the player's Steam app, or why no sign-in may start. iOS's page for
 // missing content says it, and what the player can do stands at the end of the screen. The buttons are not that page's
-// own, because iOS sets two of those only 36 points apart, which is less than a finger needs.
+// own, because iOS sets two plain ones there only 36 points apart, which is less than a finger needs.
 internal sealed class SignInWait : UIStackView
 {
     private readonly SignInViewModel _model;

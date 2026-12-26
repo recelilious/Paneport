@@ -162,6 +162,8 @@ Both layers use the fields and types of the schema. Each has rules of its own, w
 
 The table below says how the layers join.
 
+**A title keeps its prefix** (C-0008 section 5). Its saves lie in the prefix in which it ran. `GameSessionController` writes `prefix` into the device layer at the title's first start, where the device entry has none, and the device layer then wins over every other layer. A Steam title without a device entry gets one. A file that this build cannot read stays as it is, and a failed write is logged and noted at the next start. Removing a title deletes its entry, and the note with it.
+
 | Field | How the layers merge |
 |---|---|
 | Scalars: `name`, `architecture`, `memoryEstimateMiB`, `jitPoolMiB`, `prefix`, `touchLayout` | The last layer in the field's order that has a value, else the schema default or none |

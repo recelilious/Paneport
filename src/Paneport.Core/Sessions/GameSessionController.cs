@@ -735,8 +735,50 @@ public sealed partial class GameSessionController : ObservableObject
                 ? 0
                 : await _ownRates.LoadAsync(config.Id, cancellationToken),
         };
+
+        // Noted before the start, so that an app that ends during the first play has noted it all the same.
+        await NotePrefixAsync(title, cancellationToken);
         return (config, prefixFolder);
     }
+
+    // A title keeps the prefix in which it first ran, because its saves lie there: the device layer notes
+    // it, and so no later change of a default or of the reviewed entry moves the title (C-0008 section 5).
+    private async Task NotePrefixAsync(CompatTitle title, CancellationToken cancellationToken)
+    {
+        // A file that this build cannot read stays as it is.
+        if (title.Device.Status == TitleEntryStatus.Rejected || title.Device.Entry?.Prefix is not null)
+        {
+            return;
+        }
+
+        var (id, prefix) = (title.Effective.Id, title.Effective.Prefix);
+        try
+        {
+            await _compat.Device.UpdateAsync(
+                id,
+                entry => entry is not null
+                    ? entry.Prefix is null ? entry with { Prefix = prefix } : null
+                    : NewEntry(id, title.Bundled.Entry) is { } made ? made with { Prefix = prefix } : null,
+                cancellationToken);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The game starts anyway; the next start notes it.
+            _log.Write(LogLevel.Warning, LogSource, $"Noting the title's prefix failed with {exception.GetType().Name}.");
+        }
+    }
+
+    // A Steam title may have no entry of its own yet; a local title always has one.
+    private static TitleEntry? NewEntry(TitleId id, TitleEntry? bundled) => id.SteamAppId is { } appId
+        ? new TitleEntry
+        {
+            Id = new TitleEntryId
+            {
+                SteamAppId = appId,
+                Slug = bundled?.Id.Slug ?? string.Create(CultureInfo.InvariantCulture, $"steam-{appId}"),
+            },
+        }
+        : null;
 
     // The language that a title's session hands to Wine (C-0005 section 2).
     private static string LocaleOf(EffectiveTitleSettings title) => title.Play.Locale ?? AppSettings.Default.Locale;

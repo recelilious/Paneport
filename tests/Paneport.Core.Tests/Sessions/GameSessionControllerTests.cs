@@ -952,6 +952,55 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.False(_session.HoldsLandscape);
     }
 
+    // C-0008 section 5: a title keeps the prefix in which it first ran, because its saves lie there.
+    [Fact]
+    public async Task AFirstStartNotesThePrefixInTheDeviceLayer()
+    {
+        var id = await PlayableAsync();
+        _workspace.UserDefaults.Saved = new() { Prefix = PrefixMode.Isolated };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(PrefixMode.Isolated, (await _workspace.Device.LoadAsync(id, Token)).Entry!.Prefix);
+    }
+
+    [Theory]
+    [InlineData(PrefixMode.Shared, PrefixMode.Isolated)]
+    [InlineData(PrefixMode.Isolated, PrefixMode.Shared)]
+    public async Task ADefaultChangedAfterAStartDoesNotMoveTheTitle(PrefixMode first, PrefixMode later)
+    {
+        var id = await PlayableAsync();
+        _workspace.UserDefaults.Saved = new() { Prefix = first };
+        await _controller.LaunchAsync(id, Token);
+
+        _workspace.UserDefaults.Saved = new() { Prefix = later };
+
+        Assert.Equal(first, (await _workspace.Compat.LoadAsync(id, Token)).Effective.Prefix);
+    }
+
+    [Fact]
+    public async Task ALaunchThatIsRefusedNotesNoPrefix()
+    {
+        var id = await PlayableAsync();
+        _host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.NeedsJit, _controller.Phase);
+        Assert.Null((await _workspace.Device.LoadAsync(id, Token)).Entry!.Prefix);
+    }
+
+    [Fact]
+    public async Task ASteamTitleWithoutADeviceEntryGetsOneThatNotesItsPrefix()
+    {
+        _steam.Preparation = new SteamLaunchPreparation(
+            new SteamLaunchDecision(SteamLaunchVerdict.Direct, []), SteamTitle(), SteamInstallOf());
+
+        await _controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        Assert.Equal(PrefixMode.Shared, (await _workspace.Device.LoadAsync(TestEntries.SteamId, Token)).Entry!.Prefix);
+    }
+
     // M7.2: the Steam branch of the launch flow.
     [Fact]
     public async Task ADockDecisionIsRefusedWithItsReasonsAndStartsNothing()

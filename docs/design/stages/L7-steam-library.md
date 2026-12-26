@@ -47,7 +47,7 @@ Back to the [development plan](../development-plan.md).
 | C-0012 gate | Phase 3, "Steam download" (C-0012 section 3) |
 | Size | M |
 | Branch | `feat/l7-steam-library` |
-| Decisions needed | D6 (the two test titles, with the conditions listed under the acceptance steps): title A is Dusk City (Steam app 2973120), chosen by recelilious on 2026-12-24, and title B is still open. D10 (whether exporting saves to `Documents/` is enough): enough (2026-12-17). |
+| Decisions needed | D6 (the two test titles, with the conditions listed under the acceptance steps): title A is Dusk City (Steam app 2973120), chosen by recelilious on 2026-12-24, and title B is the free demo of Disjunction from GOG, chosen on 2026-12-26. D10 (whether exporting saves to `Documents/` is enough): enough (2026-12-17). |
 
 **Goal.** recelilious signs in to Steam on the iPhone with their own account, browses the library, downloads a DRM-free game they own and plays it, and starts a fixed-base or 32-bit game that loads correctly. That is the phase 3 gate (C-0012 section 3). The stage also leaves L8 a library with verified installs, Steam app manifests and a launch decision that already sends protected titles to the Dock path.
 
@@ -68,7 +68,7 @@ Before the run:
 - M7.1, M7.2 and M7.3 are Done. S7.0.2 and S7.0.3 are done, and S7.0.4 is done or Dropped. Step 1 runs S7.0.1.
 - D6 names two titles from recelilious's own library. Both must take the Direct path: no `steam_api.dll` or `steam_api64.dll` anywhere in the install folder or in any program's imports, no SteamStub, and `ceg` set to `no` in a reviewed entry (C-0007 section 5, C-0008 section 5). Both should use Direct3D 10 or 11, which DXMT covers (C-0004 section 2), because the Direct3D 9 path may still be open (plan section 8). Both should fit the memory limit.
   - Title A is a DRM-free Steam game, ideally a small download. It is Dusk City (Steam app 2973120, D6, 2026-12-24), a 64-bit Unity game of about 0.3 GB. Its download is probably over within the two minutes of step 7, so steps 7 and 8, the background and the resume, are done with a second, bigger download of recelilious's choice, which is not named here. They come after step 12, because step 8 closes Paneport, and the export of step 12 holds the times of title A's download only when Paneport stays open from its end to the session (step 9). recelilious decides whether this counts.
-  - Title B is a fixed-base x86-64 game or a 32-bit game. It may come from Steam or be a copy the user imports, which makes it a `local-` title (C-0008 section 1). A 32-bit Direct3D game also needs S7.0.4. The fixed-base examples in the research are large commercial titles (`process_and_memory_model.md` Q3), which often need the Dock path, so a suitable title B may be hard to find. A list of files without a Steam file does not settle it, because SteamStub sits inside the program and adds no file: before a title is chosen, recelilious starts it on Windows with the Steam client closed. If none exists, recelilious decides how to proceed, and only recelilious can waive a gate (C-0012 section 3).
+  - Title B is a fixed-base x86-64 game or a 32-bit game. It may come from Steam or be a copy the user imports, which makes it a `local-` title (C-0008 section 1). A 32-bit Direct3D game also needs S7.0.4. The fixed-base examples in the research are large commercial titles (`process_and_memory_model.md` Q3), which often need the Dock path, so a suitable title B may be hard to find. A list of files without a Steam file does not settle it, because SteamStub sits inside the program and adds no file: before a title is chosen, recelilious starts it on Windows with the Steam client closed. It is the free demo of Disjunction from GOG (D6, 2026-12-26), a GameMaker game that comes only as a 32-bit program and draws with Direct3D 11.
 - D10 is recorded.
 - The build under test comes from the L7 branch, its bundled `compat/` snapshot holds the entries of S7.0.3, and it is installed through a supported route (C-0009 section 5). StikDebug and its pairing setup work as they did for L3 (C-0006).
 - Paneport starts signed out. A token left in the keychain by an earlier gate survives the switch from the device test app (plan section 7.3), so sign out first if needed.
@@ -155,6 +155,10 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
 
 **Session log.**
 
+- **2026-12-26 (UTC), branch `docs/l7-second-title`: S7.0.3, title B is chosen.**
+  - **Decision** (recelilious, 2026-12-26): the free demo of Disjunction from GOG, version 1.0.2, brought in as a copy.
+  - **Known before the test.** GOG's public list names 13 files, about 376 MB, and no Steam file among them. PCGamingWiki lists the game as a 32-bit program only, with Direct3D 11. It is made with GameMaker, like Gunbrella, so the engine is known and the 32-bit path is what is new.
+  - **Left.** The check of the installed copy on Windows, step 13 on the phone, and the entry with its report. Not yet verified on device.
 - **2026-12-26 (UTC), branch `feat/l7-title-b`: S7.0.3, title B stays open.**
   - **Tried.** recelilious picked a 32-bit Unity game of their Steam library whose list of files names no Steam file, and started it on Windows the same day. It opens the Steam client, so it has no Direct path and is not title B. Which protection does that was not looked at.
   - **Tried next.** Samorost 1 (Steam app 1580970), a free 32-bit game that recelilious chose, opens on Windows with the Steam client closed. But its folder holds `steam_api.dll`, and so does the edition on GOG by GOG's public list of files. A title with that file belongs to the Dock path (C-0007 section 5), whether it comes from Steam or is imported, so it is not title B either.

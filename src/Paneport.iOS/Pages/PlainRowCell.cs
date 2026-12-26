@@ -46,7 +46,8 @@ internal sealed class PlainRowCell : FollowingCell
         content.TextProperties.Color = row.Kind == RowKind.Destructive ? UIColor.SystemRed : UIColor.Label;
         content.SecondaryText = below.Length > 0 ? below : null;
         content.SecondaryTextProperties.Color = UIColor.SecondaryLabel;
-        content.SecondaryTextProperties.LineBreakMode = Styles.WrapOf(row.Value);
+        // A detail is a sentence, which wraps at words, also when the value above it has a dot.
+        content.SecondaryTextProperties.LineBreakMode = Styles.WrapOf(row.Detail.Length > 0 ? string.Empty : row.Value);
         ContentConfiguration = content;
         Accessories = [.. AccessoriesOf(row, both && !Styles.HasLargestTexts ? row.Value : string.Empty)];
 

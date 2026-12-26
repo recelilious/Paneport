@@ -344,6 +344,31 @@ public sealed class GameSessionControllerTests : IDisposable
             line.Level == LogLevel.Warning && line.Message.Contains("MetalFX", StringComparison.Ordinal)));
     }
 
+    // S8.4.7: the screen gets the shape with the other graphics settings. A phone that is still upright
+    // counts as turned, so MetalFX's target is the picture of the landscape screen.
+    [Theory]
+    [InlineData(2622, 1206)]
+    [InlineData(1206, 2622)]
+    public async Task TheShapeOfThePictureReachesTheScreenAndMetalFx(int width, int height)
+    {
+        var id = await PlayableAsync();
+        _session.Pixels = new ScreenPixels(width, height);
+        await _workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with
+            {
+                Graphics = new GraphicsSettings { AspectRatio = AspectRatio.Ratio16x9, MetalFx = MetalFxMode.Spatial },
+            },
+            Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(AspectRatio.Ratio16x9, _session.ShownWith!.AspectRatio);
+        Assert.Contains(
+            _session.Config!.Environment,
+            pair => pair is { Key: "DXMT_CONFIG" } && pair.Value.Contains("metalSpatialUpscaleSize=2144x1206", StringComparison.Ordinal));
+    }
+
     // A game is always landscape: a launch with the phone upright turns the screen first, so MetalFX and the
     // game's monitor get one size.
     [Fact]

@@ -45,6 +45,7 @@ internal sealed class RowsList : UICollectionView
     public void SetGroups(IReadOnlyList<ListGroup> groups, bool animated, bool toTheEnd = false)
     {
         _source.ApplySnapshot(_contents.Take(groups), animated, toTheEnd ? ScrollToTheEnd : null);
+        _contents.ForgetGoneRows();
         _contents.DrawTexts(this);
 
         // Which groups have a header or a footer, and how high those are, may have changed.

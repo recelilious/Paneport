@@ -94,6 +94,36 @@ public sealed class SettingsPageTests
         Assert.Equal(RowKind.Destructive, Plain(page, "Sign out of Steam").Kind);
     }
 
+    [Theory]
+    [InlineData(SteamSessionState.Connecting, "Connecting to Steam", "")]
+    [InlineData(SteamSessionState.Reconnecting, "Connecting to Steam", "")]
+    [InlineData(SteamSessionState.Offline, "", "Paneport cannot reach Steam. The list may be out of date.")]
+    public async Task AKeptSignInOnItsWayAsksForNoNewOne(SteamSessionState state, string value, string detail)
+    {
+        var fixture = new ShelfFixture();
+        var page = await OpenAsync(fixture);
+
+        fixture.Fakes.Steam.Status = fixture.Fakes.Steam.Status with { State = state, SignInSaved = true };
+        fixture.Run();
+
+        Assert.Equal(["Steam", "Sign out of Steam"], Names(page, "account"));
+        Assert.Equal((value, detail), (Plain(page, "Steam").Value, Plain(page, "Steam").Detail));
+    }
+
+    // Steam refused the logon, or another client took the session: signing in again is a way back.
+    [Fact]
+    public async Task AKeptSignInWhoseSessionEndedCanSignInAgain()
+    {
+        var fixture = new ShelfFixture();
+        var page = await OpenAsync(fixture);
+
+        fixture.Fakes.Steam.Status = fixture.Fakes.Steam.Status with { SignInSaved = true, Problem = "Made up." };
+        fixture.Run();
+
+        Assert.Equal(["Steam", "Sign in to Steam", "Sign out of Steam"], Names(page, "account"));
+        Assert.Equal("Signed out", Plain(page, "Steam").Value);
+    }
+
     [Fact]
     public async Task SigningOutAsksFirst()
     {
@@ -116,6 +146,22 @@ public sealed class SettingsPageTests
 
         Assert.Null(page.Question);
         Assert.Contains("sign out", fixture.Library.Calls);
+    }
+
+    [Fact]
+    public async Task WhatWentWrongWithASignOutStandsUnderTheAccount()
+    {
+        var fixture = new ShelfFixture();
+        fixture.SignedIn();
+        var page = await OpenAsync(fixture);
+        var problem = "Paneport could not delete the saved sign-in. Sign out again.";
+        fixture.Library.Failure = new IOException(problem);
+
+        Plain(page, "Sign out of Steam").Command!.Execute(null);
+        page.Question!.Yes.Execute(null);
+
+        Assert.Equal(problem, Group(page, "account").Footer);
+        Assert.Contains("Sign out of Steam", Names(page, "account"));
     }
 
     [Fact]

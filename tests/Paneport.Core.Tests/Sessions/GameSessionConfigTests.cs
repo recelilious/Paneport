@@ -463,6 +463,30 @@ public sealed class GameSessionConfigTests
             config.Environment);
     }
 
+    // S8.4.7: a picture of another shape is what MetalFX upscales to, whatever the render scale is, and
+    // the session carries the shape.
+    [Theory]
+    [InlineData(AspectRatio.Screen, 1.0, "2622x1206")]
+    [InlineData(AspectRatio.Ratio16x9, 1.0, "2144x1206")]
+    [InlineData(AspectRatio.Ratio16x9, 0.5, "2144x1206")]
+    [InlineData(AspectRatio.Ratio4x3, 0.75, "1608x1206")]
+    public void MetalFxUpscalesToThePicturesPixels(AspectRatio shape, double scale, string target)
+    {
+        var settings = Settings() with
+        {
+            AspectRatio = shape,
+            RenderScale = scale,
+            MetalFx = MetalFxMode.Spatial,
+            FrameRateCap = null,
+        };
+
+        var (config, _) = Create(settings, "en-US", refreshRate: 120, new ScreenPixels(2622, 1206));
+
+        Assert.Equal((shape, scale), (config!.Graphics.AspectRatio, config.Graphics.RenderScale));
+        Assert.Contains(
+            new KeyValuePair<string, string>("DXMT_CONFIG", "d3d11.metalSpatialUpscaleSize=" + target), config.Environment);
+    }
+
     [Theory]
     [InlineData(0, 0)]
     [InlineData(2622, 0)]

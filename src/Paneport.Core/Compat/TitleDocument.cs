@@ -119,6 +119,9 @@ internal sealed class TitleDocument
         [JsonPropertyName("frameRateCap")]
         public long? FrameRateCap { get; set; }
 
+        [JsonPropertyName("aspectRatio")]
+        public string? AspectRatio { get; set; }
+
         [JsonPropertyName("heatPreset")]
         public string? HeatPreset { get; set; }
     }

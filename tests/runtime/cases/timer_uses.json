@@ -1,0 +1,1 @@
+{"program": "timer_uses.exe", "modes": ["single", "pool"], "timeout_seconds": 180, "exit_code": 0, "expected": "timer_uses.txt"}

@@ -36,7 +36,8 @@
   "graphics": {
     "renderScale": 0.75,
     "metalFx": "spatial",
-    "frameRateCap": 30
+    "frameRateCap": 30,
+    "aspectRatio": "16:9"
   },
   "environment": {},
   "helperPolicy": {

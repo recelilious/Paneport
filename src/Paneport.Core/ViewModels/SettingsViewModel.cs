@@ -156,6 +156,9 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <summary>Gets whether the user is signed in to Steam, as text.</summary>
     public string SteamAccountText => _steam.SignInState == SteamSignInState.SignedIn ? SettingsTexts.SignedIn : SettingsTexts.SignedOut;
 
+    // The native page also tells a kept sign-in whose session is on its way from none.
+    internal SteamSessionStatus SteamStatus => _steam.Status;
+
     /// <summary>Gets whether the page offers the Steam sign-in and sign-out, which needs the Steam library.</summary>
     public bool HasSteamLibrary => _steamLibrary is not null;
 

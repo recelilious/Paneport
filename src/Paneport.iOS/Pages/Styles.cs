@@ -33,6 +33,16 @@ internal static class Styles
         TranslatesAutoresizingMaskIntoConstraints = false,
     };
 
+    // A text that takes as many lines as it needs.
+    public static UILabel Text(
+        UIFontTextStyle style, UIColor color, UITextAlignment alignment = UITextAlignment.Natural)
+    {
+        var label = Label(Font(style), color);
+        label.Lines = 0;
+        label.TextAlignment = alignment;
+        return label;
+    }
+
     // Just below required: it gives way in a stack that hides the view, and to a cell's height while that is an
     // estimate.
     public static NSLayoutConstraint Yielding(this NSLayoutConstraint constraint)

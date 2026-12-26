@@ -269,7 +269,7 @@ internal sealed partial class NativePageWalk(
     private string? HeadDiffers()
     {
         var bar = Navigation().NavigationBar;
-        var title = LabelsIn(bar)
+        var title = LabelsIn(Navigation().View!)
             .Where(label => label.Text == frame.Shelf.Header)
             .MaxBy(label => (double)label.Font.PointSize);
         if (title is null || Page()!.NavigationItem.LargeSubtitle != frame.Shelf.Subtitle)

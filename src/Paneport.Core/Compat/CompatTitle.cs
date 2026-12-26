@@ -13,8 +13,4 @@ namespace Paneport.Core.Compat;
 /// The settings the title runs with, from the layers that were loaded. A rejected file adds none of
 /// its values, and the caller reports its problems.
 /// </param>
-public sealed record CompatTitle(TitleEntryResult Bundled, TitleEntryResult Device, EffectiveTitleSettings Effective)
-{
-    /// <summary>Gets the user's defaults that <see cref="Effective"/> was merged with.</summary>
-    public UserDefaults Defaults { get; init; } = UserDefaults.Empty;
-}
+public sealed record CompatTitle(TitleEntryResult Bundled, TitleEntryResult Device, EffectiveTitleSettings Effective);

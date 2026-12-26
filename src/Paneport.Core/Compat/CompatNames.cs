@@ -3,7 +3,6 @@
 
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
-using Paneport.Core.Input;
 using Paneport.Core.Library;
 
 namespace Paneport.Core.Compat;
@@ -45,21 +44,6 @@ internal static class CompatNames
         (Heat.HeatPreset.Balanced, "balanced"),
         (Heat.HeatPreset.Performance, "performance"),
         (Heat.HeatPreset.Custom, "custom"));
-
-    public static JsonNames<DisplayMode> Display { get; } = new(
-        (DisplayMode.Full, "full"),
-        (DisplayMode.Side, "side"));
-
-    public static JsonNames<ControlsMode> Controls { get; } = new(
-        (ControlsMode.Auto, "auto"),
-        (ControlsMode.OnScreen, "onScreen"),
-        (ControlsMode.Controller, "controller"),
-        (ControlsMode.TouchOnly, "touchOnly"));
-
-    public static JsonNames<TouchMouseMode> Touch { get; } = new(
-        (TouchMouseMode.Direct, "direct"),
-        (TouchMouseMode.Trackpad, "trackpad"),
-        (TouchMouseMode.Off, "off"));
 
     public static JsonNames<PrefixMode> Prefix { get; } = new(
         (PrefixMode.Shared, "shared"),

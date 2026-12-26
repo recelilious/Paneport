@@ -88,7 +88,7 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
             _installed,
             _queue,
             _cache,
-            options.Compat,
+            options.Settings,
             options.Time,
             options.Log,
             PublishFull,
@@ -117,7 +117,7 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
         await _installed.LoadAsync(cancellationToken).ConfigureAwait(false);
         if (await _cache.LoadAsync(cancellationToken).ConfigureAwait(false) is { } kept)
         {
-            var language = await InstallLanguage.LoadAsync(_options.Compat, null, _log, cancellationToken).ConfigureAwait(false);
+            var language = await InstallLanguage.LoadAsync(_options.Settings, _log, cancellationToken).ConfigureAwait(false);
             _owned.Set(kept.Snapshot.Apps, [], language, kept.SyncedAt, _owned.Epoch);
         }
 

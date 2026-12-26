@@ -21,7 +21,7 @@ internal sealed class GameFixture : IDisposable
     // With closer, Quit asks the game to close first.
     public GameFixture(bool steamSource = false, bool dock = false, FakeCloseRequest? closer = null)
     {
-        Fakes = new FakeServices { UserDefaults = Workspace.UserDefaults };
+        Fakes = new FakeServices();
         Dock = dock ? new FakeDock(Workspace.Root, Dispatcher, Fakes.Log) : null;
         Fakes.Host.JitStatus = new JitStatus { State = JitState.Ready };
         Controller = new GameSessionController(

@@ -37,14 +37,56 @@ public static class TitleEntryJson
     public static TitleEntryResult Read(ReadOnlySpan<byte> utf8Json, CompatLayer layer, TitleId? expectedId = null)
     {
         CheckLayer(layer);
-        var (document, found) = Parse(utf8Json);
-        if (document is null)
+        if (utf8Json.Length > MaxFileBytes)
         {
-            return TitleEntryResult.Rejected(found);
+            return Reject(CompatRule.Json, CompatPath.Root, "The file is larger than 1 MiB.");
+        }
+
+        if (utf8Json.StartsWith(Encoding.UTF8.Preamble))
+        {
+            utf8Json = utf8Json[Encoding.UTF8.Preamble.Length..];
+        }
+
+        if (!Utf8.IsValid(utf8Json))
+        {
+            return Reject(CompatRule.Json, CompatPath.Root, "The file is not valid UTF-8.");
+        }
+
+        var scan = StrictJsonScan.Scan(utf8Json);
+        if (scan.Fatal is { } fatal)
+        {
+            return TitleEntryResult.Rejected([fatal]);
+        }
+
+        // A newer version may add or rename fields, so its other problems mean nothing here.
+        if (scan.SchemaVersion > SchemaVersion && !scan.Problems.Any(problem => problem.Path == "$.schemaVersion"))
+        {
+            return Reject(
+                CompatRule.NewerSchemaVersion,
+                "$.schemaVersion",
+                "The file follows a newer schema version than this build reads.");
+        }
+
+        if (scan.Problems.Count > 0)
+        {
+            return TitleEntryResult.Rejected(scan.Problems);
+        }
+
+        TitleDocument? document;
+        try
+        {
+            document = JsonSerializer.Deserialize(utf8Json, CompatJsonContext.Default.TitleDocument);
+        }
+        catch (JsonException exception)
+        {
+            return Reject(
+                CompatRule.Type,
+                CompatPath.FromSerializer(exception.Path),
+                "The value does not have the field's type. Integers are written without a fraction or an exponent.");
         }
 
         var problems = new List<CompatProblem>();
-        var entry = TitleDocumentMapper.FromDocument(document, problems);
+        var entry = TitleDocumentMapper.FromDocument(document!, problems);
         if (entry is null)
         {
             return TitleEntryResult.Rejected(problems);
@@ -60,58 +102,6 @@ public static class TitleEntryJson
         }
 
         return problems.Count == 0 ? TitleEntryResult.Loaded(entry) : TitleEntryResult.Rejected(problems);
-    }
-
-    // The JSON of a title file, or of the user's defaults, as the document classes hold it: null with the
-    // problems when it is not one.
-    internal static (TitleDocument? Document, IReadOnlyList<CompatProblem> Problems) Parse(ReadOnlySpan<byte> utf8Json)
-    {
-        if (utf8Json.Length > MaxFileBytes)
-        {
-            return Refuse(CompatRule.Json, CompatPath.Root, "The file is larger than 1 MiB.");
-        }
-
-        if (utf8Json.StartsWith(Encoding.UTF8.Preamble))
-        {
-            utf8Json = utf8Json[Encoding.UTF8.Preamble.Length..];
-        }
-
-        if (!Utf8.IsValid(utf8Json))
-        {
-            return Refuse(CompatRule.Json, CompatPath.Root, "The file is not valid UTF-8.");
-        }
-
-        var scan = StrictJsonScan.Scan(utf8Json);
-        if (scan.Fatal is { } fatal)
-        {
-            return (null, [fatal]);
-        }
-
-        // A newer version may add or rename fields, so its other problems mean nothing here.
-        if (scan.SchemaVersion > SchemaVersion && !scan.Problems.Any(problem => problem.Path == "$.schemaVersion"))
-        {
-            return Refuse(
-                CompatRule.NewerSchemaVersion,
-                "$.schemaVersion",
-                "The file follows a newer schema version than this build reads.");
-        }
-
-        if (scan.Problems.Count > 0)
-        {
-            return (null, scan.Problems);
-        }
-
-        try
-        {
-            return (JsonSerializer.Deserialize(utf8Json, CompatJsonContext.Default.TitleDocument), []);
-        }
-        catch (JsonException exception)
-        {
-            return Refuse(
-                CompatRule.Type,
-                CompatPath.FromSerializer(exception.Path),
-                "The value does not have the field's type. Integers are written without a fraction or an exponent.");
-        }
     }
 
     /// <summary>Checks an entry against the rules of a layer, as reading its file would.</summary>
@@ -159,6 +149,6 @@ public static class TitleEntryJson
         }
     }
 
-    private static (TitleDocument? Document, IReadOnlyList<CompatProblem> Problems) Refuse(
-        CompatRule rule, string path, string message) => (null, [new CompatProblem(rule, path, message)]);
+    private static TitleEntryResult Reject(CompatRule rule, string path, string message) =>
+        TitleEntryResult.Rejected([new CompatProblem(rule, path, message)]);
 }

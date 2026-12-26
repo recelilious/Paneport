@@ -29,9 +29,8 @@ public sealed record GraphicsSettings
     public int? FrameRateCap { get; init; }
 
     /// <summary>
-    /// Gets the heat preset, which says which frame rate cap applies in each thermal state; without it the
-    /// one in the user's defaults applies. It is the user's choice, which only the user's defaults and the
-    /// device layer hold.
+    /// Gets the title's heat preset, which says which frame rate cap applies in each thermal state; without
+    /// it the app's own preset applies. It is the user's choice, which only the device layer holds.
     /// </summary>
     public HeatPreset? HeatPreset { get; init; }
 }

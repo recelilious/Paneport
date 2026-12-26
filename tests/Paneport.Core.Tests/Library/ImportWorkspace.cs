@@ -27,7 +27,7 @@ internal sealed class ImportWorkspace : IDisposable
         Storage = new StorageBootstrap(Root, new PhysicalFileSystem(), Marks, Log);
         Storage.Run();
         Device = new DeviceLayerStore(Storage.PathOf(StorageLayout.Compat));
-        Compat = new CompatDatabase(new BundledSnapshot(_bundledFolder), Device, UserDefaults);
+        Compat = new CompatDatabase(new BundledSnapshot(_bundledFolder), Device);
         Importer = new GameImporter(Root, Storage, Compat, _ => FreeSpace?.Invoke() ?? FreeBytes, Log, Hold);
         Library = new ImportedLibrary(Compat, Importer, Log);
     }
@@ -46,9 +46,6 @@ internal sealed class ImportWorkspace : IDisposable
     public DeviceLayerStore Device { get; }
 
     public CompatDatabase Compat { get; }
-
-    // What the user chose for all titles.
-    public FakeUserDefaultsStore UserDefaults { get; } = new();
 
     // The folder of the bundled entries, which a test may write steam-<app ID>.json files to.
     public string BundledFolder => _bundledFolder;

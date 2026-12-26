@@ -33,7 +33,7 @@ internal sealed class SteamFlowRun : IAsyncDisposable
             Source = flow.Source,
             Content = flow.Server,
             Steam = flow.Steam,
-            Compat = workspace.Compat,
+            Settings = flow.Settings,
             FreeBytes = _ => long.MaxValue / 2,
             MarkBackups = () => { },
             Time = flow.Clock,

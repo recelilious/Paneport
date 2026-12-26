@@ -553,7 +553,7 @@ public sealed class GamePageTests
         using var game = new GameFixture();
         game.Session.RefreshRate = 120;
         await game.PlayableAsync();
-        game.Fakes.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Trackpad } };
+        game.Fakes.Settings.Saved = AppSettings.Default with { TouchMouseMode = TouchMouseMode.Trackpad };
         using var harness = ShellHarness.Show(game.Fakes);
         var title = await OpenTitleAsync(harness);
         Press(Find<Button>(title, "Graphics"));

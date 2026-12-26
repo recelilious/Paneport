@@ -470,7 +470,7 @@ public sealed class SessionMonitorTests : IDisposable
     [Fact]
     public async Task TheExportHoldsTheSettingsOfTheSession()
     {
-        _workspace.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Trackpad } };
+        _settings.Saved = AppSettings.Default with { TouchMouseMode = TouchMouseMode.Trackpad };
         _session.RefreshRate = 120;
         _session.Pixels = new ScreenPixels(2622, 1206);
         await RunAsync(new GraphicsSettings { RenderScale = 0.8, MetalFx = MetalFxMode.Spatial, FrameRateCap = 60 });
@@ -987,7 +987,7 @@ public sealed class SessionMonitorTests : IDisposable
     public async Task TheHeatCapsOfThePresetAreSetBeforeTheSessionAndWhenTheScreenIsKnown()
     {
         _session.RefreshRate = 0;
-        _workspace.UserDefaults.Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Performance } };
+        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Performance };
         var atStart = new List<HeatCaps>();
         _controller.PropertyChanged += (_, _) =>
         {
@@ -1010,8 +1010,7 @@ public sealed class SessionMonitorTests : IDisposable
     public async Task CustomsPointsMakeTheCaps()
     {
         _session.RefreshRate = 120;
-        _workspace.UserDefaults.Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Custom } };
-        _settings.Saved = AppSettings.Default with { CustomHeatPoints = new HeatPoints(60, 24) };
+        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Custom, CustomHeatPoints = new HeatPoints(60, 24) };
 
         // With a limit of its own the title learns nothing, so the preset's caps are the session's.
         await RunAsync(new GraphicsSettings { FrameRateCap = 30 });
@@ -1029,8 +1028,7 @@ public sealed class SessionMonitorTests : IDisposable
         HeatPreset? own, int nominal, int fair, int serious, int critical)
     {
         _session.RefreshRate = 120;
-        _workspace.UserDefaults.Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Performance } };
-        _settings.Saved = AppSettings.Default with { CustomHeatPoints = new HeatPoints(60, 24) };
+        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Performance, CustomHeatPoints = new HeatPoints(60, 24) };
 
         await RunAsync(new GraphicsSettings { FrameRateCap = 30, HeatPreset = own });
 
@@ -1060,7 +1058,7 @@ public sealed class SessionMonitorTests : IDisposable
     public async Task AMeasurementRunsUnderBalancedAndThePresetReturns(string ending)
     {
         _session.RefreshRate = 120;
-        _workspace.UserDefaults.Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Saving } };
+        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Saving };
         var saving = new HeatCaps(60, 40, 30, 24);
         var balanced = new HeatCaps(80, 60, 40, 30);
         await RunAsync(new GraphicsSettings { FrameRateCap = 30 });

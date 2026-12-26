@@ -9,7 +9,6 @@ using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
-using Paneport.Core.Settings;
 using Xunit;
 
 namespace Paneport.Core.Tests.Compat;
@@ -33,21 +32,21 @@ public sealed partial class TitleSchemaTests
     [Fact]
     public void SchemaDefinesTheFieldsOfC0008AndNoOthers()
     {
-        // C-0008 section 2, in its order, and section 4 for the reports. helperExecutables is an optional
-        // field that S8.1.6 added by the rule of C-0008 section 5 (docs/design/pseudo-processes.md
-        // section 10.2).
+        // C-0008 section 2, in its order, then touchLayout, which C-0008 section 2 leaves to the design
+        // document for on-screen controls (docs/design/input.md section 10), and section 4 for the
+        // reports. helperExecutables is an optional field that S8.1.6 added by the rule of C-0008
+        // section 5 (docs/design/pseudo-processes.md section 10.2).
         Assert.Equal(
             [
                 "schemaVersion", "id", "name", "executable", "architecture", "drm", "launch", "graphicsApi",
                 "runtimes", "memoryEstimateMiB", "jitPoolMiB", "translator", "graphics", "environment",
-                "helperPolicy", "prefix", "touchLayout", "play", "rating", "reports",
+                "helperPolicy", "prefix", "touchLayout", "rating", "reports",
             ],
             PropertyNames(s_schema));
         Assert.Equal(["steamAppId", "exeSha256", "slug"], PropertyNames(Definition("id")));
         Assert.Equal(["path", "workingDirectory", "arguments"], PropertyNames(Definition("executable")));
         Assert.Equal(["steamApi", "steamStub", "steamAppIdFile", "ceg"], PropertyNames(Definition("drm")));
         Assert.Equal(["renderScale", "metalFx", "frameRateCap", "heatPreset"], PropertyNames(Definition("graphics")));
-        Assert.Equal(["display", "controls", "touch", "locale"], PropertyNames(Definition("play")));
         Assert.Equal(["blockedExecutables", "helperExecutables"], PropertyNames(Definition("helperPolicy")));
         Assert.Equal(
             [
@@ -85,7 +84,6 @@ public sealed partial class TitleSchemaTests
         Assert.Equal(
             PropertyNames(Definition("graphics")),
             PropertyNames(written["graphics"]!).Union(PropertyNames(device["graphics"]!)));
-        Assert.Equal(PropertyNames(Definition("play")), PropertyNames(written["play"]!));
         Assert.Equal(PropertyNames(Definition("helperPolicy")), PropertyNames(written["helperPolicy"]!));
         Assert.Equal(PropertyNames(Definition("report")), PropertyNames(written["reports"]![0]!));
     }
@@ -369,34 +367,6 @@ public sealed partial class TitleSchemaTests
         CompatLayer.Device);
 
     [Fact]
-    public void DisplayModesAgree() => AssertAgree(
-        Strings(Definition("play")["properties"]!["display"]!["enum"]),
-        value => $"\"play\": {{ \"display\": \"{value}\" }}",
-        Enum.GetValues<DisplayMode>().Select(value => TestEntries.Steam() with { Play = new() { Display = value } }),
-        written => (string?)written["play"]!["display"]);
-
-    [Fact]
-    public void ControlsModesAgree() => AssertAgree(
-        Strings(Definition("play")["properties"]!["controls"]!["enum"]),
-        value => $"\"play\": {{ \"controls\": \"{value}\" }}",
-        Enum.GetValues<ControlsMode>().Select(value => TestEntries.Steam() with { Play = new() { Controls = value } }),
-        written => (string?)written["play"]!["controls"]);
-
-    [Fact]
-    public void TouchModesAgree() => AssertAgree(
-        Strings(Definition("play")["properties"]!["touch"]!["enum"]),
-        value => $"\"play\": {{ \"touch\": \"{value}\" }}",
-        Enum.GetValues<TouchMouseMode>().Select(value => TestEntries.Steam() with { Play = new() { Touch = value } }),
-        written => (string?)written["play"]!["touch"]);
-
-    [Fact]
-    public void LocalesAreThoseTheAppOffers() => AssertAgree(
-        Strings(Definition("play")["properties"]!["locale"]!["enum"]),
-        value => $"\"play\": {{ \"locale\": \"{value}\" }}",
-        LocaleOption.Supported.Select(option => TestEntries.Steam() with { Play = new() { Locale = option.Tag } }),
-        written => (string?)written["play"]!["locale"]);
-
-    [Fact]
     public void PrefixModesAgree() => AssertAgree(
         Strings(Properties["prefix"]!["enum"]),
         value => $"\"prefix\": \"{value}\"",
@@ -503,13 +473,6 @@ public sealed partial class TitleSchemaTests
         HelperPolicy = new HelperPolicy { BlockedExecutables = ["Reporter.exe"], HelperExecutables = ["Updater.exe"] },
         Prefix = PrefixMode.Isolated,
         TouchLayout = PadLayout.StandardName,
-        Play = new PlaySettings
-        {
-            Display = DisplayMode.Side,
-            Controls = ControlsMode.OnScreen,
-            Touch = TouchMouseMode.Trackpad,
-            Locale = "zh-CN",
-        },
         Rating = CompatRating.Runs,
         Reports = [Report(CompatRating.Runs, ThermalState.Fair) with { Notes = "Fictional." }],
     };

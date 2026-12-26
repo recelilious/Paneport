@@ -152,7 +152,7 @@ public sealed partial class GameSessionController : ObservableObject
     /// <param name="prefixes">Makes the title's prefix.</param>
     /// <param name="session">The host's session calls.</param>
     /// <param name="screen">The game screen.</param>
-    /// <param name="settings">The app's settings, for the points of the custom heat preset.</param>
+    /// <param name="settings">The app's settings, for the locale.</param>
     /// <param name="shaderCacheRoot">The folder of the shader caches.</param>
     /// <param name="dispatcher">Runs the blocking stop after the screen shows that it stops.</param>
     /// <param name="time">The clock of the memory check.</param>
@@ -516,6 +516,8 @@ public sealed partial class GameSessionController : ObservableObject
     private async Task<(GameSessionConfig Config, string PrefixFolder)?> PrepareAsync(
         TitleId id, CancellationToken cancellationToken)
     {
+        var locale = (await _settings.LoadAsync(cancellationToken)).Locale;
+
         // Read once, so that the check of the cap and the warning that says why a cap was left out
         // look at the same rate.
         var refreshRate = _screen.RefreshRate;
@@ -544,7 +546,6 @@ public sealed partial class GameSessionController : ObservableObject
                 }
 
                 dockPlan = new DockPlan(dock, dockInstall, buildId);
-                var locale = LocaleOf(title.Effective);
                 (config, problem) = DockLaunchRequest.Create(
                     title, dockInstall, dock.HostFolder, locale, _shaderCacheRoot, refreshRate, pixels);
             }
@@ -556,7 +557,7 @@ public sealed partial class GameSessionController : ObservableObject
             else
             {
                 (config, problem) = DirectLaunchRequest.Create(
-                    prepared.Decision, title, prepared.Install, LocaleOf(title.Effective), _shaderCacheRoot, refreshRate, pixels);
+                    prepared.Decision, title, prepared.Install, locale, _shaderCacheRoot, refreshRate, pixels);
             }
         }
         else
@@ -581,7 +582,7 @@ public sealed partial class GameSessionController : ObservableObject
             }
 
             (config, problem) = GameSessionConfig.Create(
-                title.Effective, _importer.InstallFolderOf(id), LocaleOf(title.Effective), _shaderCacheRoot, refreshRate, pixels);
+                title.Effective, _importer.InstallFolderOf(id), locale, _shaderCacheRoot, refreshRate, pixels);
         }
 
         if (config is null)
@@ -721,67 +722,21 @@ public sealed partial class GameSessionController : ObservableObject
         // return to the app during the preparation can show the screen upright for a moment.
         await _screen.HoldLandscapeAsync(cancellationToken);
 
-        // The settings of the session and of its record are read last, right before the game screen takes
+        // The settings of the session and of its record are read last, right before the game screen reads
         // the touch mode, because everything above, a Dock title's client and sign-off too, can take longer
         // than a change of them.
-        var latest = (await _compat.LoadAsync(id, cancellationToken)).Effective;
         var settings = await _settings.LoadAsync(cancellationToken);
         config = config with
         {
-            TouchMode = latest.Play.Touch ?? TouchMouseMode.Direct,
-            HeatPreset = latest.HeatPreset ?? HeatPreset.Balanced,
+            TouchMode = settings.TouchMouseMode,
+            HeatPreset = title.Effective.HeatPreset ?? settings.HeatPreset,
             CustomHeatPoints = settings.CustomHeatPoints,
             OwnRate = _ownRates is null || config.Graphics.FrameRateCap is not null
                 ? 0
                 : await _ownRates.LoadAsync(config.Id, cancellationToken),
         };
-
-        // Noted before the start, so that an app that ends during the first play has noted it all the same.
-        await NotePrefixAsync(title, cancellationToken);
         return (config, prefixFolder);
     }
-
-    // A title keeps the prefix in which it first ran, because its saves lie there: the device layer notes
-    // it, and so no later change of a default or of the reviewed entry moves the title (C-0008 section 5).
-    private async Task NotePrefixAsync(CompatTitle title, CancellationToken cancellationToken)
-    {
-        // A file that this build cannot read stays as it is.
-        if (title.Device.Status == TitleEntryStatus.Rejected || title.Device.Entry?.Prefix is not null)
-        {
-            return;
-        }
-
-        var (id, prefix) = (title.Effective.Id, title.Effective.Prefix);
-        try
-        {
-            await _compat.Device.UpdateAsync(
-                id,
-                entry => entry is not null
-                    ? entry.Prefix is null ? entry with { Prefix = prefix } : null
-                    : NewEntry(id, title.Bundled.Entry) is { } made ? made with { Prefix = prefix } : null,
-                cancellationToken);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            // The game starts anyway; the next start notes it.
-            _log.Write(LogLevel.Warning, LogSource, $"Noting the title's prefix failed with {exception.GetType().Name}.");
-        }
-    }
-
-    // A Steam title may have no entry of its own yet; a local title always has one.
-    private static TitleEntry? NewEntry(TitleId id, TitleEntry? bundled) => id.SteamAppId is { } appId
-        ? new TitleEntry
-        {
-            Id = new TitleEntryId
-            {
-                SteamAppId = appId,
-                Slug = bundled?.Id.Slug ?? string.Create(CultureInfo.InvariantCulture, $"steam-{appId}"),
-            },
-        }
-        : null;
-
-    // The language that a title's session hands to Wine (C-0005 section 2).
-    private static string LocaleOf(EffectiveTitleSettings title) => title.Play.Locale ?? AppSettings.Default.Locale;
 
     // Steps 7 and 8 of docs/design/dock-host.md section 4.1: the client, Valve's cached state and the
     // library drive, then the sign-off and the token. Once _dockRun is set, every way out goes through
@@ -935,7 +890,7 @@ public sealed partial class GameSessionController : ObservableObject
         _presentsAtStart = _dockRun is null ? ReadPresents() : null;
         _sessionPrefixFolder = prefixFolder;
         Set(GameLaunchPhase.Starting, () => LaunchTexts.StartingWindows);
-        await _screen.ShowAsync(config.Graphics, config.TouchMode);
+        await _screen.ShowAsync(config.Graphics);
         try
         {
             _session.Start(config, prefixFolder);

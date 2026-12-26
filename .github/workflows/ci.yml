@@ -39,12 +39,14 @@ jobs:
           dotnet format whitespace src/Paneport.iOS/Pages --folder --verify-no-changes
           dotnet format whitespace tests/device/NativePages --folder --verify-no-changes
 
-      # Warnings are listed and not errors here, so that one run shows them all.
+      # Every warning is an error on the Mac. Here they are listed first, so that one run shows them all.
       - name: Compile the iOS head and the test flavor against the reference assemblies
         if: ${{ !cancelled() }}
-        run: >-
-          dotnet build eng/native-types/TypeCheck.csproj -c Release
-          -p:TreatWarningsAsErrors=false -p:MSBuildTreatWarningsAsErrors=false
+        run: |
+          set -o pipefail
+          dotnet build eng/native-types/TypeCheck.csproj -c Release \
+            -p:TreatWarningsAsErrors=false -p:MSBuildTreatWarningsAsErrors=false | tee "$RUNNER_TEMP/types.txt"
+          ! grep -E ' warning [A-Z]+[0-9]+:' "$RUNNER_TEMP/types.txt"
 
       # As the ios job of a pull request does it for both projects: whitespace, style and analyzers.
       - name: Check the formatting and the style as the ios job does
@@ -60,6 +62,9 @@ jobs:
       group: native-shelf
       cancel-in-progress: false
     steps:
+      - name: Note when the job began
+        run: date +%s > "$RUNNER_TEMP/begun"
+
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,47 +103,80 @@ jobs:
             -p:PaneportSimulator=true -p:PaneportCommit="$HEAD_SHA" -p:PaneportBuildNumber="$RUN_NUMBER" \
             -p:PaneportRunUrl="$RUN_URL"
 
-      # A trial that is no picture: the script without its pictures but these two, and with what UIKit says.
-      - name: Run the trial and the walk
-        if: contains(github.event.head_commit.message, '[trial]')
-        timeout-minutes: 20
-        shell: bash
-        env:
-          SIMCTL_CHILD_OS_ACTIVITY_DT_MODE: enable
-        run: |
-          mkdir -p "$RUNNER_TEMP/pictures"
-          awk '
-            /^for look in light dark; do$/ { print "picture trial light zh"; print "picture walk light zh"; skip = 1 }
-            /^printf .*name pixels bytes$/ { skip = 0 }
-            !skip
-          ' eng/mac/take-native-pictures.sh |
-            sed -e 's/tail -n 40 "$work\/errors.txt"/(grep -iE "attempt|present|hierarchy|transition" "$work\/errors.txt" | cut -c1-400 | tail -n 60) || true/' \
-              > eng/mac/trial.sh
-          chmod +x eng/mac/trial.sh
-          eng/mac/trial.sh --budget 900 \
-            tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
-            "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
-
-      - name: Start a simulated iPhone with fewer services
-        if: contains(github.event.head_commit.message, '[slim]')
-        timeout-minutes: 16
-        continue-on-error: true
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/pictures"
-          eng/mac/slim.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
-            "$RUNNER_TEMP/device.txt" 2>&1 | tee "$RUNNER_TEMP/pictures/slim.txt"
-
       - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
-        if: contains(github.event.head_commit.message, '[pictures]')
-        timeout-minutes: 47
+        timeout-minutes: 45
         shell: bash
-        # The output also goes beside the pictures: GitHub loses the log of a job whose Mac hangs.
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"
-          eng/mac/take-native-pictures.sh --budget 1000 --pages walk,shelf,empty,title,title-added \
+          end=$(($(< "$RUNNER_TEMP/begun") + 3600))
+          left=$((end - $(date +%s)))
+          echo "services of iOS that run now: $(ps -axo comm= | grep -c '/RuntimeRoot/' || true), the load $(sysctl -n vm.loadavg)"
+          budget=$((left / 2 - 200))
+          [ "$budget" -lt 1000 ] || budget=1000
+          echo "native-pictures: $left s are left; an attempt gets $budget s."
+          [ "$budget" -ge 300 ] || exit 0
+          PANEPORT_KEEP_DEVICE="$RUNNER_TEMP/device.txt" eng/mac/take-native-pictures.sh --budget "$budget" --pages "prepare,prepare-waits,prepare-alone,prepare-failed,game-end,game-closed,last-run,last-run-covers,shelf,prepare-landscape,game-end-landscape,width-trial-landscape" \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
+
+      - name: Upload the pictures
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-shelf-pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Walk through the pages (eng/mac/take-native-pictures.sh)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 45
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/walks"
+          end=$(($(< "$RUNNER_TEMP/begun") + 3600))
+          left=$((end - $(date +%s)))
+          echo "services of iOS that run now: $(ps -axo comm= | grep -c '/RuntimeRoot/' || true), the load $(sysctl -n vm.loadavg)"
+          budget=$((left / 2 - 180))
+          [ "$budget" -lt 800 ] || budget=800
+          echo "native-pictures: $left s are left; an attempt gets $budget s."
+          [ "$budget" -ge 300 ] || exit 0
+          device=()
+          if [ -s "$RUNNER_TEMP/device.txt" ]; then
+            device=(--device "$RUNNER_TEMP/device.txt")
+            perl -e 'alarm 60; exec @ARGV' xcrun simctl ui "$(< "$RUNNER_TEMP/device.txt")" content_size large || true
+          fi
+          eng/mac/take-native-pictures.sh ${device[@]+"${device[@]}"} --budget "$budget" --pages "play-walk,first-start-walk,walk" \
+            tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
+            "$RUNNER_TEMP/walks" 2>&1 | tee "$RUNNER_TEMP/walks/walks.txt"
+
+      - name: Walk every page of the app (eng/mac/walk-pages.sh)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 32
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/walks"
+          end=$(($(< "$RUNNER_TEMP/begun") + 3600))
+          left=$((end - $(date +%s)))
+          echo "services of iOS that run now: $(ps -axo comm= | grep -c '/RuntimeRoot/' || true), the load $(sysctl -n vm.loadavg)"
+          budget=$((left - 60))
+          [ "$budget" -lt 1620 ] || budget=1620
+          echo "page-walk: $left s are left."
+          [ "$budget" -ge 700 ] || exit 0
+          eng/mac/walk-pages.sh --budget "$budget" --attempts 1 \
+            tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
+            2>&1 | tee "$RUNNER_TEMP/walks/pages.txt"
+
+      - name: Upload the lines of the walks
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-shelf-walks
+          path: ${{ runner.temp }}/walks
+          if-no-files-found: error
+          retention-days: 7
 
       # A simulator that a failed or a cancelled step left behind keeps the Mac busy, and the next job waits.
       - name: End the simulators
@@ -146,13 +184,3 @@ jobs:
         timeout-minutes: 3
         continue-on-error: true
         run: xcrun simctl shutdown all
-
-      - name: Upload the pictures
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-shelf-pictures
-          path: ${{ runner.temp }}/pictures
-          if-no-files-found: error
-          retention-days: 7

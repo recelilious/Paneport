@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Hosting;
-using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Logging;
 using Paneport.Core.Prefixes;
@@ -1220,7 +1219,7 @@ public sealed class ConsoleViewModelTests
             return Task.CompletedTask;
         }
 
-        public Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null)
+        public Task ShowAsync(GameGraphics graphics)
         {
             Calls.Add("Show");
             return ShowFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;

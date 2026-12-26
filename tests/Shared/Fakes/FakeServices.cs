@@ -55,8 +55,6 @@ internal sealed class FakeServices
 
     public FakeSettingsStore Settings { get; } = new();
 
-    public FakeUserDefaultsStore UserDefaults { get; init; } = new();
-
     // Where the native shelf reads the times of use; none by default.
     public ILastUsedStore? LastUsed { get; set; }
 
@@ -119,7 +117,7 @@ internal sealed class FakeServices
 
     // The Settings page over these fakes, with the navigator that opens the JIT setup page.
     public SettingsViewModel ToSettingsViewModel(INavigator navigator) =>
-        new(Settings, UserDefaults, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices(), About, SaveExporter, InputCheck);
+        new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices(), About, SaveExporter, InputCheck);
 
     public SteamLibraryServices? ToSteamLibraryServices() =>
         RealSteamLibrary ?? (UseSteamLibrary
@@ -131,5 +129,5 @@ internal sealed class FakeServices
             : null);
 
     public AppServices ToAppServices() =>
-        new(Host, ImportedTitles ?? Library, Steam, Settings, UserDefaults, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About, SaveExporter = SaveExporter, InputCheck = InputCheck, LastUsed = LastUsed };
+        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About, SaveExporter = SaveExporter, InputCheck = InputCheck, LastUsed = LastUsed };
 }

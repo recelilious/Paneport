@@ -32,7 +32,7 @@ public sealed class PreparationViewModelTests : IDisposable
         _games.JitOff();
         _frame = new FrameViewModel(
             new AppServices(
-                fakes.Host, fakes.Library, fakes.Steam, fakes.Settings, fakes.UserDefaults, fakes.Tokens, fakes.Log, fakes.ToDiagnosticsSources(), fakes.Jit)
+                fakes.Host, fakes.Library, fakes.Steam, fakes.Settings, fakes.Tokens, fakes.Log, fakes.ToDiagnosticsSources(), fakes.Jit)
             {
                 Games = _games.Games,
                 Presence = _presence,

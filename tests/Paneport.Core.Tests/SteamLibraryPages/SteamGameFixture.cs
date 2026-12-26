@@ -20,7 +20,6 @@ internal sealed class SteamGameFixture : IDisposable
     // With dock, the launch flow has the Dock path; without a pinned build it is as the app ships today.
     public SteamGameFixture(bool dock = false, bool pinned = true)
     {
-        Fakes = new FakeServices { UserDefaults = Workspace.UserDefaults };
         Dock = dock ? new FakeDock(_steamFolder.Path, Dispatcher, Fakes.Log, pinned) : null;
         Fakes.Host.JitStatus = new JitStatus { State = JitState.Ready };
         Files = new SteamCompatFiles(Workspace);
@@ -68,7 +67,7 @@ internal sealed class SteamGameFixture : IDisposable
 
     public ImportWorkspace Workspace { get; } = new();
 
-    public FakeServices Fakes { get; }
+    public FakeServices Fakes { get; } = new();
 
     public SteamCompatFiles Files { get; }
 

@@ -78,7 +78,7 @@ public sealed partial class SteamTitlePageTests
             token => _fixture.Navigator.PushAsync(
                 new SignInViewModel(_fixture.Steam, _fixture.Dispatcher, _fixture.Navigator, log), token));
         var settings = new TitleSettingsViewModel(
-            TitleId.Steam(Id), Name, _games.Files.Database, 60, log);
+            TitleId.Steam(Id), Name, _games.Files.Database, 60, _fixture.Fakes.Settings, log);
         var developer = new DeveloperMode(_fixture.Fakes.Settings, log);
         var page = new TitlePageViewModel(
             TitleId.Steam(Id), Name, side, settings, developer, _fixture.Navigator, log, mayStart);

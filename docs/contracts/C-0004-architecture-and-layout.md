@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.10 |
-| Date | 2026-12-26 |
+| Version | 1.8 |
+| Date | 2026-12-24 |
 | Owner | recelilious |
 
 This contract fixes how Paneport is split into components, who owns what at run time, and where every kind of file lives, both in the repository and on the device. Later contracts refine the individual interfaces. The reasoning behind these choices is in [the roadmap](../research/roadmap-2026-10.md).
@@ -152,10 +152,10 @@ All paths are inside the app container.
 | `Library/Application Support/Paneport/downloads/` | Downloads in progress. | No |
 | `Library/Application Support/Paneport/runtime/` | Components downloaded on the device, such as Valve client packages and Wine Mono (C-0003 section 8). | No |
 | `Library/Application Support/Paneport/compat/` | The device's own compatibility layer: computed classifications and the user's overrides (C-0008 section 1). | Yes |
-| `Library/Application Support/Paneport/settings/` | App settings, and the user's default settings for titles (C-0008 section 1). | Yes |
-| `Library/Caches/Paneport/` | Shader caches, logs and crash records that iOS may purge. Also the backing file of the file-backed memory tier, which the host unlinks as soon as it creates it, so that no file remains after the process ends. Also the unfinished copies of a save export and of the file manager (below), which exist only while the work runs, or until the next such work if the system ended it. Also the covers of Steam titles (C-0007 section 4). | No |
+| `Library/Application Support/Paneport/settings/` | App settings. | Yes |
+| `Library/Caches/Paneport/` | Shader caches, logs and crash records that iOS may purge. Also the backing file of the file-backed memory tier, which the host unlinks as soon as it creates it, so that no file remains after the process ends. Also the unfinished copy of a save export (below), which exists only while the export runs, or until the next export if the system ended it. | No |
 | `Documents/Import/` | Files the user brings in through the Files app, such as their own game copies or runtime installers. | User's choice |
-| `Documents/Saves/` | Exports of the Wine prefixes' user folders, one folder for each export, which the user makes from the app (below) and manages in the Files app or in the app's file manager. | User's choice |
+| `Documents/Saves/` | Exports of the Wine prefixes' user folders, one folder for each export, which the user makes from the app (below) and manages in the Files app. | User's choice |
 | Keychain | Steam refresh tokens and any other secret, stored with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` and not synchronizable. | Never leaves the device |
 
 - Paneport marks the folders that say "No" as excluded from backup and marks them again after replacing files in them. iOS treats the mark as guidance, and `Library/Caches` is excluded by iOS itself.
@@ -165,22 +165,7 @@ All paths are inside the app container.
 
 - The export copies the user folder of a prefix (`C:\users\<name>` inside it) into a new folder of `Documents/Saves/`, named for the prefix and the time of the export. It copies into a staging folder of `Library/Caches/Paneport/` first, and renames that folder into `Documents/Saves/` in one step, only when the copy is whole. The Files app shows the folder, so the user can copy it elsewhere. Paneport sets no exclusion mark on `Documents/Saves/`, so the user's backup settings decide whether it is backed up.
 - The export only reads the prefix. It never changes or deletes a file inside a prefix, and it never follows a symbolic link out of the user folder.
-- The export replaces nothing in `Documents/Saves/` and never deletes anything there: the user manages that folder in the Files app or in the file manager. An export that fails or is cancelled leaves no partial folder there. The only things that an export deletes are staging folders in `Library/Caches/Paneport/`.
-
-**File manager.** Windows programs often need a file to be copied, moved or renamed, so the app has a file manager (recelilious decided this on 2026-12-22). The user can open, copy, move, rename, delete, unzip, import and share files in it. It is a plain file tool, under these rules:
-
-- **Places.** It shows the folders of the installed and added titles in `library/`, drive `C:` of each prefix, `Documents/Import/` and `Documents/Saves/`, and nothing else of the container.
-- **Valve's client.** Its folder and its data folders in a prefix are never shown, because they may hold a cached sign-in state (C-0007 section 3). A folder above them is copied and shared without them, and cannot be moved or deleted as a whole.
-- **Program files that Steam manages.** An `.exe`, `.dll` or `.sys` file that the installed manifests of a Steam title name can be opened and copied, but not changed, replaced, renamed, moved or deleted. So the title stays as Steam installed it, and no check inside it can be swapped out (C-0001 section 7). Files that the manifests do not name, such as saves and additions of the user, and the other files that they name can be changed.
-- **Game files stay in the app.** A file that the installed manifests of a Steam title name is not offered for sharing (C-0001 section 5).
-- **When nothing changes.** It changes nothing while a Wine session runs, and nothing in the folder of a title that is being installed, updated or removed. A title as a whole is removed only from its page.
-- **Names** follow Windows: none of `\ / : * ? " < > |`, no dot or space at the end, no reserved device name, and two names in one folder that differ only in case are the same name.
-- **Links.** It follows no symbolic link and creates none.
-- **Whole or not at all.** It checks the free space first. A copy, an edited text file, an unzipped archive and an import are written into a staging folder of `Library/Caches/Paneport/` and reach their target in one step, when they are whole. Work that fails or is cancelled leaves nothing at the target. An archive with an absolute path, a path that leaves the target or a link is refused.
-- **Asking first.** It replaces and deletes nothing before the user has confirmed it, and says so when a file belongs to Windows or to a title that Steam installed. Deleting is final.
-- **Starting a program** from here follows the launch rule of a `local-` title (C-0008 section 5). In the folder of a Steam title nothing is started from here.
-- **Afterwards.** When files in a title's folder have changed, the app classifies the title again before its next start (C-0008 section 5). The folders that the table marks with "No" get their backup mark again.
-- **Logs** hold no name and no path of a file that the user handles.
+- The export replaces nothing in `Documents/Saves/` and never deletes anything there: the user manages that folder in the Files app. An export that fails or is cancelled leaves no partial folder there. The only things that an export deletes are staging folders in `Library/Caches/Paneport/`.
 
 ## Change log
 
@@ -196,5 +181,3 @@ All paths are inside the app container.
 | 1.6 | 2026-12-17 | Accepted by recelilious. Comes from the review of stage S7.0.2's pull request: the export staged its copy in hidden folders of `Documents/Saves/` and deleted the ones that a stopped export left behind, which cannot hold together with the rule that it deletes nothing there. Section 4: the export copies into a staging folder of `Library/Caches/Paneport/` and renames it into `Documents/Saves/` in one step, only when the copy is whole, so its only act in `Documents/Saves/` is that rename. The only things that it deletes are staging folders in `Library/Caches/Paneport/`, and the row of that folder names the unfinished copy of an export. |
 | 1.7 | 2026-12-23 | Accepted by recelilious, together with C-0005 1.7 and C-0006 1.4. Comes from stage M8.1 (S8.1.4). Section 1 speaks of the programs that a title starts, and names the Dock host, in place of "helper programs", because C-0005 section 2 now gives the word "helper" a narrower meaning. What a session may run does not change. |
 | 1.8 | 2026-12-24 | Accepted by recelilious, together with C-0001 1.3, C-0010 1.5 and C-0011 1.13. Comes from recelilious's decision of 2026-12-22 that the pages the player sees use Apple's own controls. Section 1: the main thread also runs the UIKit pages, and Avalonia's render thread draws only the Avalonia pages and overlay. Section 2: Paneport.iOS holds the player's pages and the in-game menu, Paneport.UI the pages of developer mode and of the desktop head, and the player's pages hold no logic of their own. |
-| 1.9 | 2026-12-26 | Accepted by recelilious, together with C-0007 1.6. Section 4: `Library/Caches/Paneport/` also holds the covers of Steam titles. |
-| 1.10 | 2026-12-26 | Accepted by recelilious, together with C-0008 1.4. Comes from recelilious's decisions of 2026-12-22 and 2026-12-23 on the interface. Section 4: the app gets a file manager, with the places it shows, what it never shows or changes, and how it writes. The table says that `settings/` also holds the user's defaults, that the staging folder also serves the file manager, and that the file manager shows the exports. |

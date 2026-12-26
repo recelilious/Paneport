@@ -558,7 +558,7 @@ public sealed class PageRenders
         // The messages of the Settings page and of the graphics page.
         await Render(folder, "32c-settings-not-saved", landscape: false, static (fakes, harness) =>
         {
-            fakes.UserDefaults.SaveFailure = new IOException("A full disk.");
+            fakes.Settings.SaveFailure = new IOException("A full disk.");
             harness.OpenSection(ShellSection.Settings);
             harness.Page<SettingsPage>().FindControl<ListBox>("TouchModeChoice")!.SelectedItem = TouchModeOption.Find(TouchMouseMode.Off);
             harness.Settle();

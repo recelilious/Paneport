@@ -83,7 +83,7 @@ public sealed class SteamLibraryInstallTests
                 new SteamAppDepot(chinese.DepotId, AppId, 1, 1500) { IsOwned = true, IsWindows = true, Language = "schinese" },
             ]),
         ];
-        workspace.UserDefaults.Saved = new() { Play = new() { Locale = "zh-CN" } };
+        workspace.Settings.Saved = Paneport.Core.Settings.AppSettings.Default with { Locale = "zh-CN" };
         workspace.LogOn();
         var library = await workspace.StartAsync();
         using var watcher = new StateWatcher(library);
@@ -94,34 +94,6 @@ public sealed class SteamLibraryInstallTests
         Assert.Equal(["a.bin", "zh.bin"], ReadTree(workspace.InstallFolder()).Keys);
         Assert.True(AppManifestText.TryRead(File.ReadAllText(workspace.Folders.AppManifestOf(AppId)), out var manifest));
         Assert.Equal("schinese", manifest.Language);
-    }
-
-    // The language of an install is the title's effective one, here the reviewed entry's.
-    [Fact]
-    public async Task TheInstallLanguageFollowsTheTitlesOwnEntry()
-    {
-        await using var workspace = new LibraryWorkspace();
-        var depot = new Paneport.Tests.Fakes.SyntheticDepot(4_100_000_101, 1).AddFile("a.bin", 1500);
-        var chinese = new Paneport.Tests.Fakes.SyntheticDepot(4_100_000_102, 1).AddFile("zh.bin", 1500, seed: 2);
-        workspace.Server.Add(depot);
-        workspace.Server.Add(chinese);
-        workspace.Source.Apps =
-        [
-            new SteamOwnedApp(AppId, "Lantern Test App", "game", "Lantern Test App", 1,
-            [
-                new SteamAppDepot(depot.DepotId, AppId, 1, 1500) { IsOwned = true, IsWindows = true },
-                new SteamAppDepot(chinese.DepotId, AppId, 1, 1500) { IsOwned = true, IsWindows = true, Language = "schinese" },
-            ]),
-        ];
-        workspace.Review(AppId, "zh-CN");
-        workspace.LogOn();
-        var library = await workspace.StartAsync();
-        using var watcher = new StateWatcher(library);
-
-        await library.InstallAsync(AppId, CancellationToken.None);
-        await watcher.WhenAsync(state => state.IsFinished(AppId));
-
-        Assert.Equal(["a.bin", "zh.bin"], ReadTree(workspace.InstallFolder()).Keys);
     }
 
     [Fact]

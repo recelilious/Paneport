@@ -260,7 +260,7 @@ internal static class NativePageShow
         Append($"failed {exception.GetType().Name}: {message}\n{exception.StackTrace}");
     }
 
-    private static void Append(string line)
+    public static void Append(string line)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(SignalFile)!);
         File.AppendAllText(SignalFile, line + "\n");

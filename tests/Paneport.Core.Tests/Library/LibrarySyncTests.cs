@@ -38,7 +38,7 @@ public sealed class LibrarySyncTests : IAsyncDisposable
             new InstalledLibrary(new InstalledTitles(_workspace.Folders, files, _workspace.Log), _workspace.Log),
             queue: null!,
             new SteamLibraryCache(_workspace.CacheFolder, files, _workspace.Log),
-            _workspace.Compat,
+            _workspace.Settings,
             _workspace.Clock,
             _workspace.Log,
             Publish,

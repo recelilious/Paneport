@@ -26,7 +26,6 @@ internal static class StrictJsonScan
         Executable,
         Drm,
         Graphics,
-        Play,
         HelperPolicy,
         Report,
         Map,
@@ -43,7 +42,6 @@ internal static class StrictJsonScan
             [Shape.Executable] = NamesOf(CompatJsonContext.Default.ExecutableDocument),
             [Shape.Drm] = NamesOf(CompatJsonContext.Default.DrmDocument),
             [Shape.Graphics] = NamesOf(CompatJsonContext.Default.GraphicsDocument),
-            [Shape.Play] = NamesOf(CompatJsonContext.Default.PlayDocument),
             [Shape.HelperPolicy] = NamesOf(CompatJsonContext.Default.HelperPolicyDocument),
             [Shape.Report] = NamesOf(CompatJsonContext.Default.ReportDocument),
         }.ToFrozenDictionary();
@@ -171,7 +169,6 @@ internal static class StrictJsonScan
         "executable" => Shape.Executable,
         "drm" => Shape.Drm,
         "graphics" => Shape.Graphics,
-        "play" => Shape.Play,
         "helperPolicy" => Shape.HelperPolicy,
         "translator" or "environment" => Shape.Map,
         "reports" => Shape.Reports,

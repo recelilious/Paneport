@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
-using Paneport.Core.Compat;
 using Paneport.Core.Downloads;
 using Paneport.Core.Logging;
+using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 
 namespace Paneport.Core.Library;
@@ -19,7 +19,7 @@ internal sealed class LibrarySync(
     InstalledLibrary installed,
     DownloadQueue queue,
     SteamLibraryCache cache,
-    CompatDatabase compat,
+    ISettingsStore settings,
     TimeProvider time,
     ILog log,
     Action publish,
@@ -231,7 +231,7 @@ internal sealed class LibrarySync(
 
     private async Task ApplyAsync(SteamLibrarySnapshot snapshot, int epoch, CancellationToken cancellationToken)
     {
-        var language = await InstallLanguage.LoadAsync(compat, null, log, cancellationToken).ConfigureAwait(false);
+        var language = await InstallLanguage.LoadAsync(settings, log, cancellationToken).ConfigureAwait(false);
         var syncedAt = time.GetUtcNow();
         if (owned.Set(snapshot.Apps, snapshot.NotFetched, language, syncedAt, epoch) is not { } apps)
         {

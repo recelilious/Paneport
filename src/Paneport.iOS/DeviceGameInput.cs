@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 using Avalonia.Threading;
-using Paneport.Core.Compat;
 using Paneport.Core.Input;
 using Paneport.Core.Logging;
+using Paneport.Core.Settings;
 
 namespace Paneport.IOS;
 
@@ -15,19 +15,18 @@ namespace Paneport.IOS;
 // Not yet verified on device.
 internal sealed class DeviceGameInput
 {
-    private readonly CompatDatabase _compat;
+    private readonly ISettingsStore _settings;
     private readonly AppLifecycle _lifecycle;
     private readonly ILog _log;
     private RootViewController? _root;
     private IDisposable? _lease;
     private GameTouchInput? _touch;
 
-    public DeviceGameInput(
-        GameInputRouter router, GameInputCapture capture, CompatDatabase compat, AppLifecycle lifecycle, ILog log)
+    public DeviceGameInput(GameInputRouter router, GameInputCapture capture, ISettingsStore settings, AppLifecycle lifecycle, ILog log)
     {
         Router = router;
         Capture = capture;
-        _compat = compat;
+        _settings = settings;
         _lifecycle = lifecycle;
         _log = log;
     }
@@ -46,20 +45,19 @@ internal sealed class DeviceGameInput
     // Runs an action on the UI thread after a delay, for the menu chord and the touch gestures.
     public static IDisposable RunLater(TimeSpan delay, Action action) => DispatcherTimer.RunOnce(action, delay);
 
-    // The user's default mode of touch-to-mouse, for a program that is no title, whose own mode comes
-    // with its launch. Defaults that cannot be read give the app's own mode, because the program must
-    // start anyway.
+    // The mode of touch-to-mouse, read when the game's screen shows. A settings file that cannot be
+    // read gives the default mode, because the game must start anyway.
     public async Task<TouchMouseMode> LoadModeAsync()
     {
         try
         {
-            var defaults = await _compat.LoadUserDefaultsAsync(CancellationToken.None);
-            return defaults.Play?.Touch ?? TouchMouseMode.Direct;
+            var settings = await _settings.LoadAsync(CancellationToken.None);
+            return settings.TouchMouseMode;
         }
         catch (Exception exception)
         {
             _log.Write(LogLevel.Warning, nameof(DeviceGameInput), $"Reading the touch mode failed with {exception.GetType().Name}.");
-            return TouchMouseMode.Direct;
+            return AppSettings.Default.TouchMouseMode;
         }
     }
 

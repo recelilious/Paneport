@@ -71,7 +71,11 @@ internal sealed partial class NativePageWalk
                 .. waiting.Skip(1),
             ],
         });
-        await UntilAsync(() => DownloadsDiffer(groups: 4), "The downloads after a pause");
+        await UntilAsync(
+            () => GroupOf(DownloadGroupKind.Running).Rows[0].AppId == waiting[0].AppId
+                ? DownloadsDiffer(groups: 4)
+                : "the next one does not run",
+            "The downloads after a pause");
         steam.Publish(WithoutTheRunningDownload(start));
         await UntilAsync(() => DownloadsDiffer(groups: 3), "The downloads after one is ready");
         steam.Publish(start);

@@ -83,7 +83,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             Graphics = null,
             Play = null,
             JitPoolMiB = null,
-            Translator = TranslatorOptions.With(entry.Translator, "TSOEnabled", null),
+            Translator = TranslatorOptions.With(entry.Translator, TranslatorOptions.TsoEnabled, null),
         });
         await _graphics.Saved;
     }

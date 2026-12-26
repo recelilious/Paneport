@@ -19,10 +19,6 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// </remarks>
 public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
 {
-    private const string TsoKey = "TSOEnabled";
-
-    private static readonly int[] s_poolSizes = [256, 512, 896];
-
     private readonly TitleSettingsViewModel _settings;
     private readonly GameGraphicsViewModel _title;
     private readonly SettingRowViewModel _programs = new(DefaultsTexts.HowProgramsRun);
@@ -112,7 +108,7 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
 
     // Whether the options ask for the faster way, or null where they say nothing of it.
     private static bool? FasterOf(IReadOnlyDictionary<string, string>? options) =>
-        options is not null && options.TryGetValue(TsoKey, out var value) ? value == "0" : null;
+        options is not null && options.TryGetValue(TranslatorOptions.TsoEnabled, out var value) ? value == "0" : null;
 
     private void Update()
     {
@@ -162,7 +158,7 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
         var fallback = FasterOf(title.Defaults.Translator) ?? false;
 
         void choose(string? value) => _title.ChangeEntry(
-            entry => entry with { Translator = TranslatorOptions.With(entry.Translator, TsoKey, value) });
+            entry => entry with { Translator = TranslatorOptions.With(entry.Translator, TranslatorOptions.TsoEnabled, value) });
         ShowRow(
             _programs,
             textOf(own ?? reviewed ?? fallback),
@@ -183,15 +179,14 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
         var fallback = title.Defaults.JitPoolMiB;
 
         void choose(int? size) => _title.ChangeEntry(entry => entry with { JitPoolMiB = size });
+        var offered = CompatLists.OfferedJitPoolSizes;
+        var sizes = own is { } other && !offered.Contains(other) ? offered.Append(other) : offered;
         ShowRow(
             _memory,
             textOf(own ?? reviewed ?? fallback),
             MarkOf(own is not null, reviewed is not null),
             [First(reviewed is null ? null : textOf(reviewed), textOf(fallback), own is null, () => choose(null))],
-            [
-                .. (own is { } other && !s_poolSizes.Contains(other) ? s_poolSizes.Append(other) : s_poolSizes)
-                    .Select(size => Entry(textOf(size), own == size, () => choose(size))),
-            ]);
+            [.. sizes.Select(size => Entry(textOf(size), own == size, () => choose(size)))]);
     }
 
     private void ShowFiles(CompatTitle title)

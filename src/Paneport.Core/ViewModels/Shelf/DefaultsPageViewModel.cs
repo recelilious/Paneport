@@ -28,10 +28,6 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// </remarks>
 public sealed class DefaultsPageViewModel : RowsPageViewModel
 {
-    private const string TsoKey = "TSOEnabled";
-
-    private static readonly int[] s_poolSizes = [256, 512, 896];
-
     private readonly IUserDefaultsStore _store;
     private readonly ISettingsStore _settings;
     private readonly int _refreshRate;
@@ -199,7 +195,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         ShowShape(graphics.AspectRatio);
         ShowTouch(play.Touch);
         ShowLocale(play.Locale);
-        ShowPrograms(_defaults.Translator?.GetValueOrDefault(TsoKey) == "0");
+        ShowPrograms(_defaults.Translator?.GetValueOrDefault(TranslatorOptions.TsoEnabled) == "0");
         ShowMemory(_defaults.JitPoolMiB);
         ShowFiles(_defaults.Prefix ?? PrefixMode.Shared);
         _coolRate.Number = _points.Normal;
@@ -340,7 +336,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
                     stored is null,
                     () => ChangeDefaults(defaults => defaults with { JitPoolMiB = null }),
                     DefaultsTexts.UsuallyRight),
-                .. WithCurrent(s_poolSizes, stored).Select(size => Entry(
+                .. WithCurrent(CompatLists.OfferedJitPoolSizes, stored).Select(size => Entry(
                     SizeOf(size),
                     stored == size,
                     () => ChangeDefaults(defaults => defaults with { JitPoolMiB = size }))),
@@ -378,7 +374,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     });
 
     private void ChangeTso(string? value) => ChangeDefaults(
-        defaults => defaults with { Translator = TranslatorOptions.With(defaults.Translator, TsoKey, value) });
+        defaults => defaults with { Translator = TranslatorOptions.With(defaults.Translator, TranslatorOptions.TsoEnabled, value) });
 
     // A row whose first entry, Automatic, takes the user's value away. The others are (value, text, second
     // line, ticked).

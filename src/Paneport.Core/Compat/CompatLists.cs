@@ -19,6 +19,9 @@ namespace Paneport.Core.Compat;
 /// </remarks>
 public static class CompatLists
 {
+    // The JIT pool sizes in MiB that the pages offer. An entry may hold any size in its range.
+    internal static IReadOnlyList<int> OfferedJitPoolSizes { get; } = [256, 512, 896];
+
     /// <summary>Gets the translator options that an entry may set.</summary>
     public static IReadOnlySet<string> TranslatorKeys { get; } =
         TranslatorOptions.All.Select(option => option.Key).ToFrozenSet(StringComparer.Ordinal);

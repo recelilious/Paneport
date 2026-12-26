@@ -259,7 +259,7 @@ The first page of the Downloads tab. `DownloadsPageViewModel` groups the downloa
 - A refused request shows in an alert, as on the shelf.
 - A tap on a row opens the title's page on this tab. The percentage on that page then leads back to the list.
 - Pulling down reads the library again. An empty page can be pulled down too.
-- **Without a row** iOS's page for missing content says so. Its button leads to the search among the titles that are not on the phone, or to the sign-in while nobody is signed in.
+- **Without a row** iOS's page for missing content says so. Its button leads to the search among the titles that are not on the phone, or to the sign-in while no sign-in is kept. A player whose connection is on its way or lost is not asked to sign in again, as on the shelf.
 
 ## 14. The settings
 

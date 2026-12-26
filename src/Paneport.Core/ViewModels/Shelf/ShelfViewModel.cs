@@ -123,13 +123,6 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
         _catalog.Detach(_listener);
     }
 
-    // No sign-in is kept, so nothing connects by itself. A player whose connection is on its way or lost still has
-    // the list that was kept.
-    private bool NeedsSignIn =>
-        _services.Steam.SignInState != SteamSignInState.SignedIn
-        && _services.Steam.Status is { State: not SteamSessionState.Offline } status
-        && (status.SignInSaved != true || status.State == SteamSessionState.SigningOut);
-
     private void OnJitChanged(object? sender, EventArgs e) => ShowSubtitle();
 
     partial void OnGroupsChanged(IReadOnlyList<ShelfGroup> value) => ShowSubtitle();
@@ -282,7 +275,7 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
         }
 
         // With Steam alone chosen, the reason is the one that a shelf without any title would give.
-        return NeedsSignIn
+        return _catalog.NeedsSignIn
             ? new(ShelfTexts.NothingFromSource, string.Empty, [new(LibraryTexts.SignInToSteam, SignInCommand), everything])
             : NothingHere() with { Title = ShelfTexts.NothingFromSource, Buttons = [everything] };
     }
@@ -298,7 +291,7 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
         var status = _services.Steam.Status;
         if (_services.Steam.SignInState != SteamSignInState.SignedIn)
         {
-            return NeedsSignIn
+            return _catalog.NeedsSignIn
                 ? new(ShelfTexts.NothingHere, ShelfTexts.NothingHereSignIn, [new(LibraryTexts.SignInToSteam, SignInCommand), .. add])
                 : new(
                     ShelfTexts.NothingHere,
@@ -348,7 +341,7 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     [RelayCommand]
     private Task GetFromSteamAsync(CancellationToken cancellationToken)
     {
-        if (NeedsSignIn)
+        if (_catalog.NeedsSignIn)
         {
             return SignInAsync(cancellationToken);
         }

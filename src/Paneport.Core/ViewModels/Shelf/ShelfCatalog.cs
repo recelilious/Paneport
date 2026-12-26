@@ -60,6 +60,13 @@ internal sealed class ShelfCatalog
 
     public bool IsLoaded { get; private set; }
 
+    // No sign-in is kept, so nothing connects by itself. A player whose connection is on its way or lost still has
+    // the list that was kept.
+    public bool NeedsSignIn =>
+        _services.Steam.SignInState != SteamSignInState.SignedIn
+        && _services.Steam.Status is { State: not SteamSessionState.Offline } status
+        && (status.SignInSaved != true || status.State == SteamSessionState.SigningOut);
+
     // Whether the added programs could not be read the last time. The rows keep what an earlier reading listed.
     public bool MissesPrograms { get; private set; }
 

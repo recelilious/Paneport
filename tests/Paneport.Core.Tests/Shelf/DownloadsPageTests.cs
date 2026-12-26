@@ -410,6 +410,21 @@ public sealed class DownloadsPageTests
         Assert.Equal(ShelfScope.NotDownloaded, fixture.Frame.Search.Scope);
     }
 
+    [Theory]
+    [InlineData(SteamSessionState.Connecting)]
+    [InlineData(SteamSessionState.Offline)]
+    public async Task APlayerWithAKeptSignInIsNotAskedToSignInAgain(SteamSessionState state)
+    {
+        var (fixture, page) = await ShowAsync();
+
+        fixture.Fakes.Steam.Status = fixture.Fakes.Steam.Status with { State = state, SignInSaved = true };
+        fixture.Run();
+
+        Assert.Equal(SteamSignInState.SignedOut, fixture.Fakes.Steam.SignInState);
+        Assert.Equal(DownloadTexts.HowToDownload, page.Empty!.Detail);
+        Assert.Equal("Find games", Assert.Single(page.Empty.Buttons).Text);
+    }
+
     [Fact]
     public async Task APlayerWhoIsNotSignedInCanSignInFromTheEmptyPage()
     {

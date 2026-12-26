@@ -184,6 +184,34 @@ public sealed class SessionReportTests
         Assert.Contains("| No picture yet after | 0:00:32 |\n", table, StringComparison.Ordinal);
     }
 
+    // The reading with the highest footprint counts, and of those that say what Metal had
+    // allocated.
+    [Fact]
+    public void TheGraphicsMemoryIsThatOfTheHighestFootprint()
+    {
+        var table = Read(
+            Start,
+            """{"type":"memory","s":1,"footprintMiB":1600,"peakFootprintMiB":1600,"graphicsMiB":900}""",
+            """{"type":"memory","s":263,"footprintMiB":6753,"peakFootprintMiB":6753,"graphicsMiB":5100}""",
+            """{"type":"memory","s":264,"footprintMiB":6753,"peakFootprintMiB":6753,"graphicsMiB":5200}""",
+            """{"type":"memory","s":300,"footprintMiB":2675,"peakFootprintMiB":6753,"graphicsMiB":6000}""",
+            """{"type":"memory","s":301,"footprintMiB":6800,"peakFootprintMiB":6900}""",
+            End).MetricsTable();
+
+        Assert.Contains(
+            "| Peak memory footprint | 6900 MiB |\n| Graphics memory at the highest footprint | 5100 MiB of 6753 MiB at 0:04:23 |\n",
+            table,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARecordWithoutGraphicsMemorySaysSo()
+    {
+        var table = Read(Start, """{"type":"memory","s":1,"footprintMiB":1600,"peakFootprintMiB":1600}""", End).MetricsTable();
+
+        Assert.Contains("| Graphics memory at the highest footprint | not recorded |\n", table, StringComparison.Ordinal);
+    }
+
     private static SessionReport Read(params string[] lines) => SessionReport.Read(lines);
 
     // An interval of two seconds that ends at s and lists these threads.

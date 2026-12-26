@@ -431,7 +431,8 @@ internal static partial class CompositionRoot
             log,
             input: input,
             threadTimes: new DeviceThreadTimeSource(),
-            ownRates: parts.OwnRates);
+            ownRates: parts.OwnRates,
+            graphicsMemory: new DeviceGraphicsMemory());
 
         // A trip out of the app spoils no frame time and shows in the record (session-flow.md section 8).
         parts.Lifecycle.Deactivated += (_, _) => monitor.NotePresence(AppPresence.Inactive);

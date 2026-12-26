@@ -15,6 +15,7 @@ Steam sign-in, licenses, app information and depot downloads, built on SteamKit2
 | Folder or file | What it holds |
 |---|---|
 | `SteamService.cs` | The service of `ISteamService`: the session, the sign-in flows and the saved sign-in. |
+| `SharedWaits.cs` | How a task fails that several callers wait for and may have given up. |
 | `Ports/` | The small internal interfaces that SteamKit2's adapters implement and the tests fake: the connection, authentication, app information and content. |
 | `Session/` | The session's state machine: connection, logon, reconnecting with backoff, the return to the foreground and sign-off; the license list that Steam sent; and the keeper of the saved sign-in. |
 | `SignIn/` | One sign-in: by approval in the Steam mobile app, by code, or by QR code. |

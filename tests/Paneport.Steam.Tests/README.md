@@ -10,6 +10,7 @@ Tests of [Paneport.Steam](../../src/Paneport.Steam/README.md). They never talk t
 | File | What it tests |
 |---|---|
 | `DependencyDirectionTests.cs` | Paneport.Steam references no project other than Paneport.Core, and this test project references only Paneport.Steam and its dependencies (C-0004 section 2). |
+| `SharedWaitsTests.cs` | A task that several callers wait for: whoever still waits gets its failure, and a failure that every caller has given up is not reported as unobserved. A second task without the helper shows that the report would come. |
 | `SteamSessionTests.cs` | S2.3.1: the connection reconnects after a drop, honors a sign-off request, logs on with the token after a foreground return, also one while it connects, stops retrying at its limit and starts the count again after an accepted logon, ignores a logon's answer on a connection that it ends, and moves to another server when Steam asks. |
 | `SignInFlowTests.cs` | S2.3.2: each sign-in flow reaches Logged on; a wrong code asks again; a declined approval falls back to a code; a QR challenge change updates the code; the password is dropped after use; a sign-in that replaces one waiting to connect again connects after the wait; a cancel once the logon is there logs the session off; a logon that could not reach Steam, or that a sign-out cancelled, says so. |
 | `TokenStoreTests.cs` | S2.3.3: the token is stored, reused, dropped on each result that means it is invalid and deleted at sign-out, which signs off also when the delete fails, and nothing else is kept. |

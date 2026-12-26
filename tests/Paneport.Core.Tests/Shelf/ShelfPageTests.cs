@@ -207,7 +207,7 @@ public sealed class ShelfPageTests
         await fixture.SelectAsync(FrameTabKind.Library);
         fixture.Shelf.Menu[0][1].Command.Execute(null);
         await fixture.SelectAsync(FrameTabKind.Settings);
-        var locale = SettingsPageTests.Row<SettingRowViewModel>(settings, "Locale");
+        var locale = SettingsPageTests.Row<SettingRowViewModel>(settings, "Program language");
         locale.Menu[0].Single(item => item.Text == "German (Germany)").Command.Execute(null);
 
         Assert.Equal(("de-DE", ShelfView.Covers), (fixture.Fakes.Settings.Saved!.Locale, fixture.Fakes.Settings.Saved.ShelfView));

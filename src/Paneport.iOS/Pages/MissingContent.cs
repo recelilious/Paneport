@@ -10,7 +10,11 @@ namespace Paneport.IOS.Pages;
 internal static class MissingContent
 {
     public static UIContentUnavailableConfiguration Of(
-        string title, string? detail = null, string? symbol = null, IReadOnlyList<ShelfMenuItem>? buttons = null)
+        string title,
+        string? detail = null,
+        string? symbol = null,
+        IReadOnlyList<ShelfMenuItem>? buttons = null,
+        bool isMainFilled = true)
     {
         var page = UIContentUnavailableConfiguration.CreateEmptyConfiguration();
         page.Image = symbol is null ? null : UIImage.GetSystemImage(symbol);
@@ -18,16 +22,13 @@ internal static class MissingContent
         page.SecondaryText = string.IsNullOrEmpty(detail) ? null : detail;
         if (buttons is [var main, ..])
         {
-            page.Button = Filled(main.Text);
+            page.Button = isMainFilled ? WideButton.Filled(main.Text) : WideButton.Plain(main.Text);
             page.ButtonProperties.PrimaryAction = MenuActions.For(main);
         }
 
         if (buttons is [_, var other, ..])
         {
-            var plain = UIButtonConfiguration.PlainButtonConfiguration;
-            plain.Title = other.Text;
-            plain.BaseForegroundColor = UIColor.Label;
-            page.SecondaryButton = plain;
+            page.SecondaryButton = WideButton.Plain(other.Text);
             page.SecondaryButtonProperties.PrimaryAction = MenuActions.For(other);
         }
 
@@ -41,18 +42,5 @@ internal static class MissingContent
         page.Text = text;
         page.SecondaryText = null;
         return page;
-    }
-
-    // Filled, not glass: glass takes the light or dark look of its own colour, so a black or white
-    // one drew its title too faint to read.
-    private static UIButtonConfiguration Filled(string title)
-    {
-        var configuration = UIButtonConfiguration.FilledButtonConfiguration;
-        configuration.Title = title;
-        configuration.CornerStyle = UIButtonConfigurationCornerStyle.Capsule;
-        configuration.ButtonSize = UIButtonConfigurationSize.Large;
-        configuration.BaseBackgroundColor = UIColor.Label;
-        configuration.BaseForegroundColor = UIColor.SystemBackground;
-        return configuration;
     }
 }

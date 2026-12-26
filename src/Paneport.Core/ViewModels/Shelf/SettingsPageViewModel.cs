@@ -39,6 +39,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
     private readonly PlainRowViewModel _checkInput;
     private readonly PlainRowViewModel _export;
     private readonly PlainRowViewModel _cancelExport;
+    private readonly PlainRowViewModel _help;
     private readonly PlainRowViewModel _version;
     private readonly PlainRowViewModel _licenses;
     private readonly PlainRowViewModel _ownLicense;
@@ -80,6 +81,8 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
         _checkInput = new(SettingsTexts.CheckInput, RowKind.Page, page.OpenInputCheckCommand);
         _export = new(SaveTexts.Export, RowKind.Button, page.Saves.ExportCommand);
         _cancelExport = new(CommonTexts.Cancel, RowKind.Button, page.Saves.ExportCancelCommand);
+        _help = new(HelpTexts.Header, RowKind.Page, new AsyncRelayCommand(
+            token => navigator.PushAsync(new HelpPageViewModel(log), token)));
         _version = new(SettingsTexts.Version, RowKind.Fact, new RelayCommand(TapVersion));
         _licenses = new(LicenseTexts.Header, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(new LicensesPageViewModel(notices, navigator, log), token)));
@@ -229,6 +232,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
         }
 
         groups.Add(SavesGroup());
+        groups.Add(new("help", string.Empty, [_help]));
         groups.Add(AboutGroup());
 
         if (_developer.IsOn)

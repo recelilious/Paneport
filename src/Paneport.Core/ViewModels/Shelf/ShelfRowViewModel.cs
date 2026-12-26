@@ -103,12 +103,15 @@ public sealed partial class ShelfRowViewModel : ObservableObject
         return 1;
     }
 
+    internal static bool IsOnDevice(SteamTitle title) =>
+        title.IsInstalled || title.Install.Status is InstallStatus.Installed or InstallStatus.UpdatePending;
+
     // Shows a newer state of a Steam title. True when the pages have to order or filter again.
     internal bool Show(SteamTitle title, SteamDownload? download, int place, LastUse use, DateOnly today)
     {
         var finishing = download?.IsFinishing == true;
         var written = download is { WrittenBytes: > 0 } || title.Install.DownloadProgress > 0;
-        var onDevice = title.IsInstalled || title.Install.Status is InstallStatus.Installed or InstallStatus.UpdatePending;
+        var onDevice = IsOnDevice(title);
         place = onDevice ? int.MaxValue : place;
         if (ReferenceEquals(title, _steam) && finishing == _finishing && written == _written && place == Place
             && use == _use && today == _today)

@@ -7,7 +7,7 @@ using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// The frame of the native pages (native-pages.md section 3): the tabs and the download strip.
+// The frame of the native pages (native-pages.md section 3): the tabs, the download strip and the first start over them.
 internal sealed class FrameController : UITabBarController
 {
     private readonly FrameViewModel _frame;
@@ -17,6 +17,7 @@ internal sealed class FrameController : UITabBarController
     private readonly TabSelection _selection;
     private readonly ModelFollower _frameFollower;
     private readonly ModelFollower _stripFollower;
+    private readonly FirstStartCover _firstStart;
     private bool _hasStrip;
 
     public FrameController(FrameViewModel frame, ILog log, Action<UIViewController>? firstPage = null)
@@ -24,6 +25,7 @@ internal sealed class FrameController : UITabBarController
         _frame = frame;
         _frameFollower = new ModelFollower(Draw);
         _stripFollower = new ModelFollower(Draw);
+        _firstStart = new FirstStartCover(frame, log);
         _strip = new DownloadStrip(frame.Strip);
         _accessory = new UITabAccessory(_strip);
         _tabs = [.. frame.Tabs.Select(tab => Create(tab, new PageNavigation(tab.Pages, log, firstPage)))];
@@ -41,6 +43,12 @@ internal sealed class FrameController : UITabBarController
         _ = _frame.ShowAsync();
     }
 
+    public override void ViewDidAppear(bool animated)
+    {
+        base.ViewDidAppear(animated);
+        ShowFirstStart();
+    }
+
     public override void ViewDidDisappear(bool animated)
     {
         base.ViewDidDisappear(animated);
@@ -49,8 +57,11 @@ internal sealed class FrameController : UITabBarController
         _frame.Hide();
     }
 
+    private void ShowFirstStart() => _firstStart.Show(ViewIfLoaded?.Window?.RootViewController);
+
     private void Draw()
     {
+        ShowFirstStart();
         var selected = _tabs[(int)_frame.SelectedTab];
         if (!selected.Equals(SelectedTab))
         {

@@ -4,17 +4,27 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Paneport.Core.Hosting;
 using Paneport.Core.Logging;
+using Paneport.Core.Settings;
+using Paneport.Core.Steam;
 
 namespace Paneport.Core.ViewModels.Shelf;
 
 /// <summary>
 /// The frame of the native pages (<c>docs/design/native-pages.md</c> section 3): the tabs with their
-/// pages, the download strip and the ways from one tab to another. Everything runs on the UI thread.
+/// pages, the download strip, the ways from one tab to another and the first start over them all.
+/// Everything runs on the UI thread.
 /// </summary>
 public sealed partial class FrameViewModel : ObservableObject
 {
     private readonly ILog _log;
+    private readonly AppServices _services;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly ShelfCatalog _catalog;
     private bool _shown;
+    private EventHandler? _awaitsSignIn;
+
+    // What the settings are to hold; a save reads it when it runs.
+    private volatile FirstStartProgress _firstStartProgress;
 
     /// <summary>Creates the hidden frame on the library tab.</summary>
     /// <param name="services">The services of the running app.</param>
@@ -34,11 +44,14 @@ public sealed partial class FrameViewModel : ObservableObject
         PageViewModel jitSetup() =>
             new JitSetupViewModel(services.Jit, services.Diagnostics.Device, services.Diagnostics.Memory, log);
         var developer = new DeveloperMode(services.Settings, log);
-        var catalog = new ShelfCatalog(
+        _services = services;
+        _dispatcher = dispatcher;
+        var catalog = _catalog = new ShelfCatalog(
             services, dispatcher, time, () => SelectedPages, ShowDownloads, jitSetup, developer);
         Shelf = new ShelfViewModel(catalog, services, dispatcher, () => ShowSearch(ShelfScope.NotDownloaded), jitSetup);
         Search = new ShelfSearchViewModel(catalog, log);
         Strip = new DownloadStripViewModel(services.SteamLibrary, ShowDownloads);
+        catalog.FirstLoaded += (_, _) => _ = DecideFirstStartAsync();
 
         // A page gets its own tab's stack, which does not exist before the page.
         PageStack? settings = null;
@@ -90,6 +103,13 @@ public sealed partial class FrameViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowsStrip))]
     public partial FrameTabKind SelectedTab { get; private set; }
 
+    /// <summary>
+    /// Gets the pages of the first start, which cover the whole frame, or null. It is decided once, after the
+    /// shelf has loaded.
+    /// </summary>
+    [ObservableProperty]
+    public partial PageStack? FirstStart { get; private set; }
+
     /// <summary>Gets whether the shelf itself is on the screen, the only page that the download strip is for.</summary>
     public bool ShowsStrip => SelectedTab == FrameTabKind.Library && ReferenceEquals(SelectedPages.Top, Shelf);
 
@@ -115,7 +135,9 @@ public sealed partial class FrameViewModel : ObservableObject
             Strip.Show();
         }
 
-        return SelectedPages.ShowAsync();
+        // The tab stays shown under the first start: the shelf's sheet for adding comes over both.
+        var tab = SelectedPages.ShowAsync();
+        return FirstStart is { } firstStart ? Task.WhenAll(tab, firstStart.ShowAsync()) : tab;
     }
 
     /// <summary>Tells the frame that it left the screen.</summary>
@@ -124,6 +146,7 @@ public sealed partial class FrameViewModel : ObservableObject
         _shown = false;
         Strip.Hide();
         SelectedPages.Hide();
+        FirstStart?.Hide();
     }
 
     /// <summary>Selects a tab.</summary>
@@ -145,6 +168,112 @@ public sealed partial class FrameViewModel : ObservableObject
         SelectedTab = tab;
         _log.Write(LogLevel.Information, nameof(FrameViewModel), $"Selected the tab {tab}.");
         return _shown ? ShowAsync() : Task.CompletedTask;
+    }
+
+    private async Task DecideFirstStartAsync()
+    {
+        // Without a Steam library and a way to add programs there is nothing to set up.
+        if (_services.SteamLibrary is null && _services.Games is null)
+        {
+            return;
+        }
+
+        FirstStartProgress progress;
+        try
+        {
+            progress = (await _services.Settings.LoadAsync(CancellationToken.None)).FirstStart;
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Warning, nameof(FrameViewModel), $"Reading the settings failed with {exception.GetType().Name}.");
+            return;
+        }
+
+        if (progress == FirstStartProgress.Begun)
+        {
+            ShowFirstStart();
+        }
+        else if (progress == FirstStartProgress.NotBegun)
+        {
+            // Listened to before the look, so that no answer of the service gets lost in between.
+            _awaitsSignIn = (_, _) => _dispatcher.Post(DecideForNewPhone);
+            _services.Steam.StatusChanged += _awaitsSignIn;
+            DecideForNewPhone();
+        }
+    }
+
+    // Shows the first start where nothing was set up, once it is known whether a sign-in is saved.
+    private void DecideForNewPhone()
+    {
+        if (_awaitsSignIn is null)
+        {
+            return;
+        }
+
+        var saved = _services.Steam.Status.SignInSaved;
+
+        // Programs that could not be listed may have been added.
+        var setUp = _services.Steam.SignInState == SteamSignInState.SignedIn || saved == true
+            || _catalog.HasTitles || _catalog.MissesPrograms;
+
+        // Without a Steam library no service ever says, and none has to.
+        if (!setUp && saved is null && _services.SteamLibrary is not null)
+        {
+            return;
+        }
+
+        _services.Steam.StatusChanged -= _awaitsSignIn;
+        _awaitsSignIn = null;
+        if (!setUp)
+        {
+            ShowFirstStart();
+        }
+    }
+
+    private void ShowFirstStart()
+    {
+        PageStack? pages = null;
+        pages = new PageStack(
+            new FirstStartViewModel(
+                _catalog,
+                _services,
+                _dispatcher,
+                new LateNavigator(() => pages!),
+                Shelf.AddFromFileCommand,
+                EndFirstStart),
+            _log);
+        FirstStart = pages;
+        _ = SaveFirstStartAsync(FirstStartProgress.Begun);
+        if (_shown)
+        {
+            _ = pages.ShowAsync();
+        }
+    }
+
+    private void EndFirstStart()
+    {
+        if (FirstStart is not { } pages)
+        {
+            return;
+        }
+
+        pages.Hide();
+        FirstStart = null;
+        _ = SaveFirstStartAsync(FirstStartProgress.Done);
+    }
+
+    private async Task SaveFirstStartAsync(FirstStartProgress progress)
+    {
+        _firstStartProgress = progress;
+        try
+        {
+            await _services.Settings.UpdateAsync(
+                saved => saved with { FirstStart = _firstStartProgress }, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Warning, nameof(FrameViewModel), $"Saving how far the first start is failed with {exception.GetType().Name}.");
+        }
     }
 
     // A percentage and the strip lead to the list of the downloads.

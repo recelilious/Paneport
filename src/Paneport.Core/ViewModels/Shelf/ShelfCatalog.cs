@@ -53,6 +53,13 @@ internal sealed class ShelfCatalog
         _follower = new SteamFollower(dispatcher, () => Refresh(arranged: false));
     }
 
+    // Raised once, after the titles were read for the first time.
+    public event EventHandler? FirstLoaded;
+
+    // Whether a title is on the phone or was added, as the sources say now, also while no page is attached.
+    public bool HasTitles =>
+        _local.Count > 0 || _services.SteamLibrary?.Library.State.Titles.Any(ShelfRowViewModel.IsOnDevice) == true;
+
     // The stack of the tab that the user is on, which pages are pushed to.
     public Func<INavigator> Navigator { get; }
 
@@ -164,8 +171,13 @@ internal sealed class ShelfCatalog
             _local = [.. titles.Where(title => title.Id.Source == TitleSource.Local)];
         }
 
+        var first = !IsLoaded;
         IsLoaded = true;
         Refresh(arranged: true);
+        if (first)
+        {
+            FirstLoaded?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     // A choice before the settings were read would be overwritten by them, or would overwrite them.

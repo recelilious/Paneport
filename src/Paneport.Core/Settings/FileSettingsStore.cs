@@ -169,6 +169,12 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
             },
             ShelfShowsTools = settings.ShelfShowsTools,
             DeveloperMode = settings.DeveloperMode,
+            FirstStart = settings.FirstStart switch
+            {
+                FirstStartProgress.Begun => "begun",
+                FirstStartProgress.Done => "done",
+                _ => null,
+            },
         },
         SettingsJsonContext.Default.SettingsDocument);
 
@@ -206,6 +212,12 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
             },
             ShelfShowsTools = document.ShelfShowsTools ?? false,
             DeveloperMode = document.DeveloperMode ?? false,
+            FirstStart = document.FirstStart switch
+            {
+                "begun" => FirstStartProgress.Begun,
+                "done" => FirstStartProgress.Done,
+                _ => FirstStartProgress.NotBegun,
+            },
         };
     }
 

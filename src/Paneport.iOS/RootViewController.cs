@@ -54,7 +54,10 @@ internal sealed class RootViewController : UIViewController
     // The layouts of the overlay view off the main thread, 0 while there is none (OverlayView).
     public int OverlayOffMainLayoutCount => _overlayView?.OffMainLayoutCount ?? 0;
 
-    public bool IsOverlayShown => _screen?.IsOverlayShown ?? false;
+    public bool IsOverlayShown => Overlay is not null;
+
+    // What lies over the game view, or null while the pages show.
+    public Control? Overlay => _screen?.Overlay;
 
     // The safe area in points, for overlays.
     public Thickness SafeAreaInsets { get; private set; }

@@ -3,27 +3,36 @@
 
 using System.Diagnostics;
 using System.Text;
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
+using Avalonia.iOS;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
+using CoreFoundation;
 using Foundation;
 using Microsoft.Win32.SafeHandles;
 using Paneport.Core.Gates;
 using Paneport.Core.Logging;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS;
-using Paneport.UI.Views;
+using Paneport.IOS.Pages;
+using UIKit;
 
 namespace Paneport.DeviceTest;
 
-// The simulator walk of C-0011 section 4: it opens every page that the shell and the developer menu
-// list, waits until each one is laid out, and reports what went wrong. It runs only when the launch
+// The simulator walk of C-0011 section 4: over the app's own services, it opens the first start, every
+// tab, every page that a row of the settings leads to, and every page of the developer menu, waits until
+// each one is on the screen and laid out, and reports what went wrong. It runs only when the launch
 // asks for it with the argument --page-walk, which no launch from the home screen can pass, and the
 // ios job asks for it in the iOS simulator (eng/mac/walk-pages.sh). Pages of gates are opened, not
-// started, except the Overlay gate's, which opening starts on a device too. A page is announced
+// started, except the Overlay gate's, which opening starts on a device too. What needs a game or an
+// account is in the walks over invented titles (NativePages/NativePageWalk.cs). A page is announced
 // before it opens, so that the last line names the page that ended the app. Each line goes to a file,
 // from which eng/mac/walk-pages.sh takes its verdict, while it can be written, and to standard output.
 // A launch for the walk also runs a heartbeat (WalkHeartbeatThread: walk-heartbeat.txt, a line a second)
@@ -36,6 +45,9 @@ internal sealed class PageWalk
 {
     private const string Argument = "--page-walk";
     private const string PlantArgument = "--page-walk-plant=";
+
+    // More than the settings ask for before they offer the developer mode.
+    private const int MostTaps = 10;
 
     // A page's load, and then its layout, may each take this long. It is generous, because a busy
     // runner is slow after the first boot of a new simulated iPhone. eng/mac/walk-pages.sh has the
@@ -59,7 +71,6 @@ internal sealed class PageWalk
     private readonly string _linesPath;
     private Action<byte[]>? _appendLine;
     private bool _linesFileFailed;
-    private bool _started;
     private bool _signalGateRecordPlanted;
     private int _pages;
     private int _failed;
@@ -77,7 +88,7 @@ internal sealed class PageWalk
         _write = new StreamWriter(stream) { AutoFlush = true }.WriteLine;
     }
 
-    // Starts the walk with the shell's view when the launch asks for one; otherwise does nothing.
+    // Starts the walk with the app's first turn when the launch asks for one; otherwise does nothing.
     public static void StartIfAsked(
         Application application, string cachesFolder, SignalGateRecordStore signalGateRecords, ILog log)
     {
@@ -100,46 +111,41 @@ internal sealed class PageWalk
         WalkTrace.SetSink(walk.Print);
         WalkHeartbeatThread.Start(cachesFolder);
 
-        Control.LoadedEvent.AddClassHandler<MainView>((view, _) => walk.Start(view));
+        DispatchQueue.MainQueue.DispatchAsync(() => _ = walk.RunAsync());
     }
 
-    // Once: the view loads again when iOS connects the scene again.
-    private void Start(MainView view)
-    {
-        if (!_started)
-        {
-            _started = true;
-            _ = RunAsync(view);
-        }
-    }
-
-    private async Task RunAsync(MainView view)
+    private async Task RunAsync()
     {
         try
         {
-            if (view.DataContext is not ShellViewModel shell || TopLevel.GetTopLevel(view) is not { } topLevel)
+            // The head shows the frame once its screen is there, and the shelf then loads.
+            if (!await WaitUntilAsync(() => FrameShows() && Frame.Shelf is { IsLoading: false } shelf
+                && (shelf.Groups.Count > 0 || shelf.Empty is not null || shelf.LoadError is not null)))
             {
-                throw new InvalidOperationException("The shell's view has no shell or no top level.");
+                throw new TimeoutException("The first page did not show.");
             }
 
-            // The head starts the shell once its view is on screen, which loads the first page.
-            if (!await WaitUntilAsync(() => shell.StartCommand.ExecutionTask is { IsCompleted: true }))
-            {
-                throw new TimeoutException("The shell did not start.");
-            }
-
+            // Whether the first start shows is decided right after the shelf has loaded.
+            await Task.Delay(s_stay);
             RunHostedLayerCheck();
-
+            CheckTheGamesScreen();
             if (_plant is not null)
             {
-                var planted = PlantedPageViewModel.Create(_plant, shell, _log);
-                await VisitAsync(shell, topLevel, planted.Header, () => shell.PushAsync(planted, CancellationToken.None));
+                await LeaveTheFirstStartAsync();
+                var pages = Frame.SelectedPages;
+                var planted = PlantedPageViewModel.Create(_plant, pages, _log);
+                await VisitAsync(pages, planted.Header, () => pages.PushAsync(planted, CancellationToken.None));
+                if (pages.Top is DeveloperMenuViewModel menu)
+                {
+                    await VisitEntriesAsync(pages, menu);
+                }
             }
             else
             {
-                foreach (var section in shell.Sections)
+                await VisitTheFirstStartAsync();
+                foreach (var tab in Frame.Tabs)
                 {
-                    await VisitAsync(shell, topLevel, section.Name, () => shell.OpenSectionCommand.ExecuteAsync(section.Section));
+                    await VisitTabAsync(tab);
                 }
             }
         }
@@ -150,6 +156,141 @@ internal sealed class PageWalk
         }
 
         Print($"done: {_pages} pages, {_failed} failed");
+    }
+
+    private static RootViewController Screen =>
+        AppDelegate.Composition?.Screen ?? throw new InvalidOperationException("There is no screen.");
+
+    private static FrameViewModel Frame =>
+        AppDelegate.Composition?.Frame ?? throw new InvalidOperationException("The app did not start.");
+
+    private static FrameController? Shown => Screen.PresentedViewController as FrameController;
+
+    private static bool FrameShows() =>
+        AppDelegate.Composition?.Screen is not null
+        && Shown is { IsBeingPresented: false, IsBeingDismissed: false, ViewIfLoaded.Window: not null };
+
+    // The frame lies over the game's screen, which has to stay in the window for the pages and a start to ask it.
+    private void CheckTheGamesScreen()
+    {
+        if (!(GameDisplay.RefreshRateOf(Screen) > 0 && GameDisplay.PixelsOf(Screen).IsKnown))
+        {
+            _failed++;
+            Print("FAIL the game's screen: it has no refresh rate or no size under the pages");
+        }
+    }
+
+    // Nothing is on a new simulated iPhone, so the first start covers the shelf. Its way to the sign-in is the first
+    // button, and the help is the second one of its second step.
+    private async Task VisitTheFirstStartAsync()
+    {
+        if (Frame.FirstStart is not { } pages)
+        {
+            return;
+        }
+
+        var start = (FirstStartViewModel)pages.Top;
+        await VisitAsync(pages, start.Header, () => Task.CompletedTask, isOpen: true);
+        await VisitAsync(pages, $"{start.Header} > {start.MainButton.Text}", () => ExecuteAsync(start.MainButton.Command));
+        await GoBackToAsync(pages, start, "the sign-in");
+        await LeaveTheFirstStartAsync();
+    }
+
+    private static async Task LeaveTheFirstStartAsync()
+    {
+        if (Frame.FirstStart?.Pages[0] is FirstStartViewModel start)
+        {
+            await ExecuteAsync(start.Later.Command);
+            if (!await WaitUntilAsync(() => Shown?.PresentedViewController is null))
+            {
+                throw new TimeoutException("The first start did not go.");
+            }
+        }
+    }
+
+    private async Task VisitTabAsync(FrameTab tab)
+    {
+        await VisitAsync(tab.Pages, tab.Title, () => Frame.SelectAsync(tab.Kind), isOpen: true);
+        if (tab.Pages.Top is SettingsPageViewModel settings)
+        {
+            await TurnOnTheDeveloperModeAsync(settings);
+            await VisitRowsAsync(tab.Pages, settings, tab.Title);
+        }
+    }
+
+    // As a player does: taps on the version, and a yes to the question.
+    private static async Task TurnOnTheDeveloperModeAsync(SettingsPageViewModel settings)
+    {
+        var version = settings.Groups.SelectMany(group => group.Rows).OfType<PlainRowViewModel>()
+            .First(row => row.Name == SettingsTexts.Version);
+        for (var taps = 0; taps < MostTaps && settings.Question is null; taps++)
+        {
+            await ExecuteAsync(version.Command!);
+        }
+
+        if (settings.Question is not { } question)
+        {
+            throw new InvalidOperationException("The settings do not offer the developer mode.");
+        }
+
+        await ExecuteAsync(question.Yes);
+        if (!await WaitUntilAsync(() => FrameShows() && Shown!.PresentedViewController is null))
+        {
+            throw new TimeoutException("The question about the developer mode did not go.");
+        }
+    }
+
+    // The pages behind the rows of a page, one after the other, and what those lead to. Of a list of its own kind,
+    // the licenses, the first one stands for all.
+    private async Task VisitRowsAsync(PageStack pages, RowsPageViewModel page, string name)
+    {
+        var rows = page.Groups.SelectMany(group => group.Rows).OfType<PlainRowViewModel>()
+            .Where(row => row.Kind == RowKind.Page).ToList();
+        foreach (var row in page is LicensesPageViewModel ? rows.Take(1) : rows)
+        {
+            var rowName = $"{name} > {row.Name}";
+            await VisitAsync(pages, rowName, () => ExecuteAsync(row.Command!));
+            switch (pages.Top)
+            {
+                case DeveloperMenuViewModel menu:
+                    await VisitEntriesAsync(pages, menu);
+                    break;
+                case RowsPageViewModel inner when !ReferenceEquals(inner, page):
+                    await VisitRowsAsync(pages, inner, rowName);
+                    break;
+                default:
+                    break;
+            }
+
+            await GoBackToAsync(pages, page, rowName);
+        }
+    }
+
+    private async Task VisitEntriesAsync(PageStack pages, DeveloperMenuViewModel menu)
+    {
+        foreach (var entry in menu.Entries)
+        {
+            var name = $"{menu.Header} > {entry.Title}";
+            await VisitAsync(pages, name, () => menu.OpenCommand.ExecuteAsync(entry));
+            var isSignalGate = pages.Top is SignalGateViewModel;
+            await GoBackToAsync(pages, menu, name);
+            if (isSignalGate)
+            {
+                await VisitWithRecordAsync(pages, name, () => menu.OpenCommand.ExecuteAsync(entry));
+                await GoBackToAsync(pages, menu, name);
+            }
+        }
+    }
+
+    private static Task ExecuteAsync(ICommand command)
+    {
+        if (command is IAsyncRelayCommand waits)
+        {
+            return waits.ExecuteAsync(null);
+        }
+
+        command.Execute(null);
+        return Task.CompletedTask;
     }
 
     // The game view's hosted layer, once, before the pages: a failure counts as a failed page.
@@ -174,19 +315,17 @@ internal sealed class PageWalk
         }
     }
 
-    // Opens one page and prints its result, then the entries of a developer menu, each on top of it.
-    private async Task VisitAsync(ShellViewModel shell, TopLevel topLevel, string name, Func<Task> open)
+    // Opens one page and prints its result. isOpen is for a page that is the first one of its stack.
+    private async Task VisitAsync(PageStack pages, string name, Func<Task> open, bool isOpen = false)
     {
-        var before = shell.CurrentPage;
+        var before = isOpen ? null : pages.Top;
         _pages++;
         Print($"opening {name}");
         string? failure;
         try
         {
             await open().WaitAsync(s_stepLimit);
-            failure = ReferenceEquals(shell.CurrentPage, before)
-                ? "the shell did not open the page"
-                : await InspectAsync(topLevel, shell.CurrentPage);
+            failure = ReferenceEquals(pages.Top, before) ? "the page did not open" : await InspectAsync(pages);
         }
         catch (Exception exception)
         {
@@ -202,45 +341,32 @@ internal sealed class PageWalk
             _failed++;
             Print($"FAIL {name}: {failure}");
         }
-
-        if (shell.CurrentPage is not DeveloperMenuViewModel menu || ReferenceEquals(menu, before))
-        {
-            return;
-        }
-
-        foreach (var entry in menu.Entries)
-        {
-            var entryName = $"{name} > {entry.Title}";
-            await VisitAsync(shell, topLevel, entryName, () => menu.OpenCommand.ExecuteAsync(entry));
-            var isSignalGate = shell.CurrentPage is SignalGateViewModel;
-            GoBackTo(shell, menu, entryName, name);
-            if (isSignalGate)
-            {
-                await VisitWithRecordAsync(shell, topLevel, entryName, () => menu.OpenCommand.ExecuteAsync(entry));
-                GoBackTo(shell, menu, entryName, name);
-            }
-        }
     }
 
-    // Goes back to the menu, with a line before and one after: the walk of PR #143 stopped here, in the
+    // Goes back to a page, with a line before and one after: the walk of PR #143 stopped here, in the
     // UI thread, and nothing said where. The lines start with "back", so that walk-pages.sh takes them
     // for neither a page that opens, nor a result, nor the final line.
-    private void GoBackTo(ShellViewModel shell, PageViewModel page, string origin, string destination)
+    private async Task GoBackToAsync(PageStack pages, PageViewModel page, string origin)
     {
         Print($"back from {origin}");
         var clock = Stopwatch.StartNew();
-        while (!ReferenceEquals(shell.CurrentPage, page) && shell.CanGoBack)
+        while (!ReferenceEquals(pages.Top, page) && pages.Pages.Count > 1)
         {
-            shell.GoBackCommand.Execute(null);
+            pages.GoBackFrom(pages.Top);
         }
 
-        Print($"back at {destination} after {clock.ElapsedMilliseconds} ms");
+        var shows = await WaitUntilAsync(() => WhatIsMissing(pages) is null);
+        Print($"back at {page.Header} after {clock.ElapsedMilliseconds} ms");
+        if (!shows)
+        {
+            throw new TimeoutException($"{page.Header} did not come back.");
+        }
     }
 
     // Opens the signal gate page a second time, with a planted record of a run that did not end, and takes
     // the record away again. A record that is already there, as in a simulator of a developer, is kept:
     // the first visit then showed it.
-    private async Task VisitWithRecordAsync(ShellViewModel shell, TopLevel topLevel, string name, Func<Task> open)
+    private async Task VisitWithRecordAsync(PageStack pages, string name, Func<Task> open)
     {
         if (await _signalGateRecords.ReadAsync(CancellationToken.None) != SignalGateRecordReading.None)
         {
@@ -260,7 +386,7 @@ internal sealed class PageWalk
         _signalGateRecordPlanted = true;
         try
         {
-            await VisitAsync(shell, topLevel, $"{name}, with a record", open);
+            await VisitAsync(pages, $"{name}, with a record", open);
         }
         finally
         {
@@ -281,31 +407,26 @@ internal sealed class PageWalk
         }
     }
 
-    // What is wrong with an open page, or null. A page without a view template gets Avalonia's
-    // fallback, its type's name as text, and a view whose template throws inside the shell's binding
-    // leaves the page blank with a warning in the log (ViewTemplates), so neither ends the app.
-    private async Task<string?> InspectAsync(TopLevel topLevel, PageViewModel page)
+    // What is wrong with an open page, or null. A page of Avalonia's without a view template gets the
+    // fallback, its type's name as text, and a view whose template throws inside a binding leaves the page
+    // blank with a warning in the log (ViewTemplates), so neither ends the app.
+    private async Task<string?> InspectAsync(PageStack pages)
     {
-        ContentPresenter? presenterOf() => topLevel.GetVisualDescendants()
-            .OfType<ContentPresenter>()
-            .FirstOrDefault(presenter => ReferenceEquals(presenter.Content, page));
-
-        bool isLaidOut() => IsLaidOut(presenterOf()?.Child);
-
-        if (page is OverlayGateViewModel gate && await RunOverlayGateAsync(topLevel, gate) is { } problem)
+        var page = pages.Top;
+        if (page is OverlayGateViewModel gate && await RunOverlayGateAsync(gate) is { } problem)
         {
             return problem;
         }
 
-        var laidOut = await WaitUntilAsync(isLaidOut);
-        if (presenterOf() is { } presenter && presenter.FindDataTemplate(page) is null)
+        var shows = await WaitUntilAsync(() => WhatIsMissing(pages) is null);
+        if (PresenterOf(pages) is { } presenter && presenter.FindDataTemplate(page) is null)
         {
             return $"no view template matches {page.GetType().Name}";
         }
 
-        if (!laidOut)
+        if (!shows)
         {
-            return "its view was not laid out";
+            return WhatIsMissing(pages) ?? "it came too late";
         }
 
         await Task.Delay(s_stay);
@@ -332,17 +453,49 @@ internal sealed class PageWalk
             : null;
     }
 
+    // What the page on top of a stack still lacks on the screen, or null. The first start's stack lies over the frame.
+    private static string? WhatIsMissing(PageStack pages)
+    {
+        if (!FrameShows())
+        {
+            return "the pages do not show";
+        }
+
+        var navigation = (ReferenceEquals(pages, Frame.FirstStart)
+            ? Shown!.PresentedViewController
+            : Shown!.SelectedTab?.ViewController) as UINavigationController;
+        if (navigation is not { TopViewController: { ViewIfLoaded: { Window: not null } view } controller }
+            || navigation.ViewControllers?.Length != pages.Pages.Count
+            || navigation.GetTransitionCoordinator() is not null)
+        {
+            return "its controller does not show";
+        }
+
+        return view.Bounds.Width <= 0 || view.Bounds.Height <= 0 ? "its view has no size"
+            : controller is HostedPageController && !IsLaidOut(PresenterOf(pages)?.Child) ? "its view was not laid out"
+            : null;
+    }
+
+    // Where Avalonia draws the page on top of a stack; null for a page of iOS's controls, and before it is drawn.
+    private static ContentPresenter? PresenterOf(PageStack pages) =>
+        (Shown?.SelectedTab?.ViewController as UINavigationController)?.TopViewController is HostedPageController hosted
+            ? hosted.ViewIfLoaded?.Subviews.OfType<AvaloniaView>().SingleOrDefault()?.Content is Control drawn
+                ? drawn.GetVisualDescendants().OfType<ContentPresenter>()
+                    .FirstOrDefault(presenter => ReferenceEquals(presenter.Content, pages.Top))
+                : null
+            : null;
+
     private static bool IsLaidOut(Control? view) =>
         view is { IsMeasureValid: true, IsArrangeValid: true, IsEffectivelyVisible: true, Bounds: { Width: > 0, Height: > 0 } };
 
-    // The overlay gate's view starts its run when it attaches, which hides the shell and shows the
+    // The overlay gate's view starts its run when it attaches, which takes the pages away and shows the
     // overlay. The run is good when the overlay is laid out and still runs after the stay; it ends
-    // with its own Done button, as a tester ends it, so that the shell is back for the next page.
-    private static async Task<string?> RunOverlayGateAsync(TopLevel topLevel, OverlayGateViewModel gate)
+    // with its own Done button, as a tester ends it, so that the pages are back for the next one.
+    private static async Task<string?> RunOverlayGateAsync(OverlayGateViewModel gate)
     {
-        OverlayGateView? overlayOf() => topLevel.GetVisualDescendants().OfType<OverlayGateView>().FirstOrDefault();
+        static OverlayGateView? overlay() => Screen.Overlay as OverlayGateView;
 
-        if (!await WaitUntilAsync(() => IsLaidOut(overlayOf())))
+        if (!await WaitUntilAsync(() => IsLaidOut(overlay())))
         {
             return $"its overlay was not laid out: {OneLine(gate.Status)}";
         }
@@ -353,14 +506,19 @@ internal sealed class PageWalk
             return $"its run did not go on: {OneLine(gate.Status)}";
         }
 
-        var done = overlayOf()?.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Content is "Done");
+        if (Screen.PresentedViewController is not null)
+        {
+            return "the pages still cover its overlay";
+        }
+
+        var done = overlay()?.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Content is "Done");
         if (done is null)
         {
             return "its overlay has no Done button";
         }
 
         done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        return await WaitUntilAsync(() => overlayOf() is null) ? null : "Done did not close its overlay";
+        return await WaitUntilAsync(() => overlay() is null) ? null : "Done did not close its overlay";
     }
 
     private static async Task<bool> WaitUntilAsync(Func<bool> condition)

@@ -23,11 +23,16 @@ load() {
         ps -axo rss=,comm= | grep -E 'RuntimeRoot|CoreSimulator/Devices' | awk '{ s += $1 } END { printf "%d MB", s / 1024 }'), $(vm_stat |
         awk '/Pages free/ { f = $3 } /occupied by compressor/ { c = $5 } END { printf "%d MB free, %d MB compressed", f / 64, c / 64 }')"
 }
+# What is still up when the script ends goes away, also when its time is over.
+ours=
 away() {
-    bounded 40 xcrun simctl shutdown "$1" > /dev/null 2>&1
-    bounded 10 pkill -9 -f "CoreSimulator/Devices/$1"
-    bounded 40 xcrun simctl delete "$1" > /dev/null 2>&1
+    [ -n "$ours" ] || return 0
+    perl -e 'alarm shift; exec @ARGV' 40 xcrun simctl shutdown "$ours" > /dev/null 2>&1
+    perl -e 'alarm shift; exec @ARGV' 10 pkill -9 -f "CoreSimulator/Devices/$ours"
+    perl -e 'alarm shift; exec @ARGV' 40 xcrun simctl delete "$ours" > /dev/null 2>&1
+    ours=
 }
+trap away EXIT
 bounded 20 dotnet build-server shutdown > /dev/null 2>&1
 bounded 10 sudo -n mdutil -a -i off > /dev/null 2>&1
 
@@ -61,6 +66,7 @@ grep -E "$off" "$work/all.txt" > "$work/off.txt"
 note "$(wc -l < "$work/off.txt" | tr -d ' ') of $(wc -l < "$work/all.txt" | tr -d ' ') services go: $(tr '\n' ' ' < "$work/off.txt")"
 
 a=$(bounded 120 xcrun simctl create "Paneport trial" "$type" "$runtime")
+ours=$a
 begun=$SECONDS
 bounded 300 xcrun simctl bootstatus "$a" -b > /dev/null
 load "the usual one is up (status $?) after $((SECONDS - begun)) s"
@@ -83,32 +89,44 @@ if [ -n "$place" ]; then
     plutil -convert xml1 -o "$work/place.xml" "$home/$place" && head -40 "$work/place.xml" | sed 's/^/trial: file: /'
 fi
 load "the usual one, later"
-away "$a"
+b=
 if [ ! -s "$work/place.xml" ]; then
-    note "no place was found, so there is no iPhone with fewer services."
-    exit 0
+    # The slow way: iOS's own launchctl gets the whole list, in one shell if the simulated iPhone has one.
+    bounded 30 xcrun simctl spawn "$a" /bin/sh -c 'echo "trial: a shell runs in it"'
+    note "no place was found, so launchctl gets every name (shell: status $?)."
+    # shellcheck disable=SC2016
+    bounded 200 xcrun simctl spawn "$a" /bin/sh -c 'for name in "$@"; do launchctl disable "system/$name"; done' names \
+        $(< "$work/off.txt")
+    note "the names are given (status $?): $(bounded 60 xcrun simctl spawn "$a" launchctl print-disabled system 2> /dev/null |
+        grep -c -E 'true|disabled') are off."
+    bounded 60 xcrun simctl shutdown "$a"
+    b=$a
+else
+    away
 fi
 
 # The whole list at the place of the one entry, in the form that launchd wrote.
-awk -v list="$work/off.txt" '
+[ -n "$b" ] || awk -v list="$work/off.txt" '
     /<key>com\.apple\.healthd<\/key>/ {
         getline value
         while ((getline label < list) > 0) print "<key>" label "</key>" value
         next
     }
     { print }' "$work/place.xml" > "$work/off.plist"
-plutil -lint "$work/off.plist" | sed "s|$work|work|"
 load "the usual one is gone"
-
-b=$(bounded 120 xcrun simctl create "Paneport trial, fewer services" "$type" "$runtime")
-home="$HOME/Library/Developer/CoreSimulator/Devices/$b"
-mkdir -p "$(dirname "$home/$place")"
-cp "$work/off.plist" "$home/$place"
+if [ -z "$b" ]; then
+    plutil -lint "$work/off.plist" | sed "s|$work|work|"
+    b=$(bounded 120 xcrun simctl create "Paneport trial, fewer services" "$type" "$runtime")
+    ours=$b
+    home="$HOME/Library/Developer/CoreSimulator/Devices/$b"
+    mkdir -p "$(dirname "$home/$place")"
+    cp "$work/off.plist" "$home/$place"
+fi
 begun=$SECONDS
 bounded 300 xcrun simctl bootstatus "$b" -b > /dev/null
 status=$?
 load "the one with fewer services is up (status $status) after $((SECONDS - begun)) s"
-[ "$status" -eq 0 ] || { away "$b"; exit 0; }
+[ "$status" -eq 0 ] || exit 0
 find "$app" -mindepth 1 \( -name '*.dylib' -o -name '*.framework' \) -prune -print | while IFS= read -r item; do
     bounded 60 codesign --force --sign - --timestamp=none "$item" 2> /dev/null
 done
@@ -117,7 +135,7 @@ begun=$SECONDS
 bounded 300 xcrun simctl install "$b" "$app"
 status=$?
 load "it has the app (status $status) after $((SECONDS - begun)) s more"
-[ "$status" -eq 0 ] || { away "$b"; exit 0; }
+[ "$status" -eq 0 ] || exit 0
 note "what runs in it: $(bounded 60 xcrun simctl spawn "$b" launchctl list 2> /dev/null |
     awk 'NR > 1 && $1 != "-" { print $3 }' | sort > "$work/runs.txt"; tr '\n' ' ' < "$work/runs.txt")"
 note "of those that are off, these run: $(grep -x -F -f "$work/off.txt" "$work/runs.txt" | tr '\n' ' ')"
@@ -138,10 +156,12 @@ done
 load "the first page: ${shows:-no} after $((SECONDS - begun)) s"
 if [ -n "$shows" ]; then
     printf '%s\n' "$b" > "$file"
+    ours=
     # The next simulated iPhones of this job get the list too.
-    printf '%s\n' "$place" > "$PANEPORT_OFF_LIST.place"
-    cp "$work/off.plist" "$PANEPORT_OFF_LIST"
+    if [ -s "$work/off.plist" ]; then
+        printf '%s\n' "$place" > "$PANEPORT_OFF_LIST.place"
+        cp "$work/off.plist" "$PANEPORT_OFF_LIST"
+    fi
 else
     cat "$signal" 2> /dev/null
-    away "$b"
 fi

@@ -67,7 +67,7 @@ upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
 landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape"
-walks="walk first-start-walk play-walk"
+walks="play-walk first-start-walk walk"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1000

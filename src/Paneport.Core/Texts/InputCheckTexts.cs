@@ -13,8 +13,8 @@ public static class InputCheckTexts
 
     /// <summary>What the page shows.</summary>
     public static string Introduction => UiLanguage.Pick(
-        "Press buttons and keys, and move the sticks and the mouse. This page shows what a game would get. Controller buttons and keys do nothing else here, so tap Back to leave.",
-        "按手柄按钮和键盘按键，推推摇杆，动动鼠标。这一页显示游戏会收到什么。手柄按钮和按键在这里没有别的作用，要离开就点“返回”。");
+        "Press buttons and keys, and move the sticks and the mouse. This page shows what a game would get. Controller buttons and keys do nothing else here, so leave with the back button at the top left.",
+        "按手柄按钮和键盘按键，推推摇杆，动动鼠标。这一页显示游戏会收到什么。手柄按钮和按键在这里没有别的作用，要离开就点左上角的返回按钮。");
 
     /// <summary>Said without a controller.</summary>
     public static string ConnectController => UiLanguage.Pick(

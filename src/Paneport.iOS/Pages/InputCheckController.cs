@@ -33,7 +33,9 @@ internal sealed class InputCheckController : UIViewController
         _keyboard = new InputCheckTextRow(model, static page => page.KeyboardText);
         _mouse = new InputCheckTextRow(model, static page => page.MouseText);
         _touch = new InputCheckTouchRow(model);
-        NavigationItem.Title = model.Header;
+
+        // The name of the row that opens it.
+        NavigationItem.Title = SettingsTexts.CheckInput;
         NavigationItem.LargeTitleDisplayMode = UINavigationItemLargeTitleDisplayMode.Never;
     }
 
@@ -129,7 +131,7 @@ internal sealed class InputCheckController : UIViewController
 
         if (!_model.HoldsKeys)
         {
-            return MissingContent.Of(_model.Header, status, "gamecontroller");
+            return MissingContent.Of(SettingsTexts.CheckInput, status, "gamecontroller");
         }
 
         var wait = UIContentUnavailableConfiguration.CreateLoadingConfiguration();

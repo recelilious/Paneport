@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CoreGraphics;
 using Paneport.Core.Input;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
@@ -155,7 +156,7 @@ internal sealed partial class NativePageWalk
         await UntilAsync(InputDiffers, "The input check");
         StartPictures.Hold(input, InputPage());
         await UntilAsync(
-            () => InputPage().Pads[0].State.Buttons == PadButtons.None ? "nothing is held" : InputDiffers(),
+            () => InputPage().Pads.All(pad => pad.State.Buttons == PadButtons.None) ? "nothing is held" : InputDiffers(),
             "The input check with much held");
         input.Send(InputEvent.GamepadGone(0));
         await UntilAsync(
@@ -207,11 +208,13 @@ internal sealed partial class NativePageWalk
         ?? throw new InvalidOperationException("The first start does not show.");
 
     // The page on top of the first start, when it is one of these and the pages below it are as many as they should be.
+    // UIKit takes no change of the pages while one moves, so a page that still comes in does not count yet.
     private T? CoverPage<T>(int pages)
         where T : UIViewController =>
         frame.FirstStart?.Pages.Count == pages
             && controller.PresentedViewController is PageNavigation { IsBeingDismissed: false } cover
             && cover.ViewControllers?.Length == pages
+            && cover.GetTransitionCoordinator() is null
             && cover.TopViewController is T { ViewIfLoaded.Window: not null } page
                 ? page
                 : null;
@@ -267,10 +270,13 @@ internal sealed partial class NativePageWalk
     private static bool HoldsAPassword(UIView view) =>
         view is UITextField { SecureTextEntry: true, Text.Length: > 0 } || view.Subviews.Any(HoldsAPassword);
 
-    // The buttons that show, in their order, and no others.
+    // The buttons that show, from the top down, and no others.
     private static string? TitlesDiffer(UIView view, string[] wanted)
     {
-        var shown = ButtonsIn(view).Select(button => button.Configuration?.Title ?? string.Empty).ToList();
+        var shown = ButtonsIn(view)
+            .OrderBy(button => button.ConvertPointToView(CGPoint.Empty, view).Y)
+            .Select(button => button.Configuration?.Title ?? string.Empty)
+            .ToList();
         return shown.SequenceEqual(wanted) ? null : $"the buttons are \"{string.Join("\", \"", shown)}\"";
     }
 

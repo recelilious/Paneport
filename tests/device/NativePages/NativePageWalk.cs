@@ -23,6 +23,8 @@ internal sealed partial class NativePageWalk(
     public async Task RunAsync()
     {
         await UntilAsync(ShelfDiffers, "The shelf");
+        await Task.Delay(500);
+        await UntilAsync(TopDiffers, "The top of the shelf");
         await WorkOnATitleAsync();
         await FollowADownloadAsync();
         await AddAProgramAsync();
@@ -256,6 +258,16 @@ internal sealed partial class NativePageWalk(
     private string? ShelfDiffers() =>
         Page() is not ShelfController ? "another page shows"
         : ListDiffers(frame.Shelf.Groups, frame.Shelf.View == ShelfView.Covers);
+
+    // The line under the title comes with the rows and makes the bar higher. The list has to follow it.
+    private string? TopDiffers()
+    {
+        var list = List();
+        var above = list.ContentOffset.Y + list.AdjustedContentInset.Top;
+        return Page()!.NavigationItem.LargeSubtitle is null ? "no line shows under the title"
+            : Math.Abs(above) > 1 ? $"the list stands {above} above its top"
+            : null;
+    }
 
     private string? ResultsDiffer(bool any) =>
         Page() is not ShelfSearchController page ? "another page shows"

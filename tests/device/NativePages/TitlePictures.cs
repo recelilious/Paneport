@@ -12,7 +12,7 @@ namespace Paneport.DeviceTest.NativePages;
 internal static class TitlePictures
 {
     public static bool Has(string name) => name is "title" or "title-menu" or "title-question" or "title-get"
-        or "title-busy" or "title-added" or "title-developer" or "add" or "add-program";
+        or "title-busy" or "title-added" or "title-developer" or "title-advanced" or "add" or "add-program";
 
     public static Task OpenAsync(string name, FrameViewModel frame, FrameController controller) => name switch
     {
@@ -22,6 +22,7 @@ internal static class TitlePictures
         "title-busy" => OpenAsync(frame, SampleTitles.Downloading),
         "title-added" => OpenAsync(frame, SampleTitles.AddedName),
         "title-developer" => OpenAtTheEndAsync(frame, controller),
+        "title-advanced" => OpenTheAdvancedAsync(frame),
         "title-question" => AskAsync(frame),
         "title-menu" => OpenTheMenuAsync(frame, controller),
         _ => OpenAsync(frame, SampleTitles.First),
@@ -47,6 +48,14 @@ internal static class TitlePictures
         var adding = frame.Shelf.Adding!;
         adding.ChooseCommand.Execute(adding.Folders.First(folder => folder.Name == SampleTitles.WaitingFolder));
         await NativePageShow.UntilAsync(() => adding is { HasCandidate: true, IsBusy: false }, "The folder");
+    }
+
+    private static async Task OpenTheAdvancedAsync(FrameViewModel frame)
+    {
+        var page = await OpenAsync(frame, SampleTitles.First);
+        page.Settings!.Advanced.Command!.Run();
+        await NativePageShow.UntilAsync(
+            () => frame.SelectedPages.Top is TitleAdvancedViewModel { IsLoading: false }, "The advanced settings");
     }
 
     private static async Task OpenAtTheEndAsync(FrameViewModel frame, FrameController controller)

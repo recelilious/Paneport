@@ -17,8 +17,8 @@ internal static class SettingsPictures
     private const int TapsOnTheVersion = 7;
 
     public static bool Has(string name) => name is "downloads" or "downloads-end" or "downloads-question"
-        or "downloads-empty" or "settings" or "settings-end" or "settings-question" or "settings-menu" or "licenses"
-        or "license" or "developer" or "diagnostics";
+        or "downloads-empty" or "settings" or "settings-end" or "settings-question" or "defaults"
+        or "defaults-end" or "defaults-menu" or "licenses" or "license" or "developer" or "diagnostics";
 
     public static bool NeedsTheDeveloperMode(string name) =>
         name is "settings-end" or "developer" or "diagnostics" or "title-developer";
@@ -54,8 +54,17 @@ internal static class SettingsPictures
             case "settings-end":
                 await ScrollToTheEndAsync(controller);
                 break;
-            case "settings-menu":
-                await TitlePictures.OpenAMenuAsync(await ListAsync(controller));
+            case "defaults" or "defaults-end" or "defaults-menu":
+                await OpenTheDefaultsAsync(frame, controller, settings);
+                if (name == "defaults-end")
+                {
+                    await ScrollToTheEndAsync(controller);
+                }
+                else if (name == "defaults-menu")
+                {
+                    await TitlePictures.OpenAMenuAsync(await ListAsync(controller));
+                }
+
                 break;
             case "settings-question":
                 await ScrollToTheEndAsync(controller);
@@ -102,6 +111,18 @@ internal static class SettingsPictures
         await Task.Delay(700);
         list!.LayoutIfNeeded();
         return list;
+    }
+
+    // The list of the settings stays for a moment after the page was asked for, so this waits for UIKit's page.
+    private static async Task OpenTheDefaultsAsync(
+        FrameViewModel frame, FrameController controller, SettingsPageViewModel settings)
+    {
+        var row = (PlainRowViewModel)settings.Groups.First(group => group.Key == "programs").Rows[0];
+        var page = await OpenAsync(frame, row);
+        await NativePageShow.UntilAsync(
+            () => controller.SelectedTab?.ViewController is UINavigationController navigation
+                && navigation.TopViewController?.NavigationItem.Title == page.Header,
+            "UIKit's page of the defaults");
     }
 
     private static async Task<PageViewModel> OpenAsync(FrameViewModel frame, PlainRowViewModel row)

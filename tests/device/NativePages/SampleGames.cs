@@ -105,7 +105,8 @@ internal static class SampleGames
             ]);
     }
 
-    // It starts directly, with a resolution from its review and a limit that the player set.
+    // It starts directly, with a resolution from its review and a limit that the player set. It has been started, so
+    // that the Windows files that it used are noted.
     private static void SaveTheSteamTitle(string reviewed, string own)
     {
         var id = new TitleEntryId { SteamAppId = SampleTitles.FirstAppId, Slug = "paper-lantern-bay" };
@@ -124,6 +125,7 @@ internal static class SampleGames
             Id = id,
             Drm = new DrmClassification { SteamApi = false, SteamStub = false, Ceg = CegStatus.Unknown },
             Graphics = new GraphicsSettings { FrameRateCap = 60 },
+            Prefix = PrefixMode.Shared,
         });
     }
 

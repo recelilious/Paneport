@@ -160,6 +160,9 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
   - **The repair.** `ValveCacheTable.UserDataFolders` names the three folders, and the export neither copies nor counts them ([save-export.md](../save-export.md) section 3).
   - **In the same pull request.** C-0007 1.6, C-0008 1.4 and C-0004 1.9 and 1.10, which recelilious accepted on 2026-12-26, and `x86_lock_wake` alone on the runner ([runtime-macos-harness.md](../runtime-macos-harness.md) section 6).
   - **Review.** Three agents, one of them only to refute the others. No fault in the code. The texts that the accepted contracts had left behind are repaired here.
+  - **The first run** ([51998191460](https://github.com/recelilious/Paneport/actions/runs/51998191460)) failed in two places, neither of them by this change:
+    - **The package scan** took six bytes of two instructions in the app's executable for an e-mail address. In machine code it counts only a text of 16 characters or more now, or one that a zero byte ends ([release-engineering.md](../release-engineering.md) section 9.4). Three more agents reviewed that.
+    - **`kill_at_start_short`** hung in pool mode, as once before. The cause is found and needs a change of the Wine fork ([the log of M8.1](L8-dock-alpha.md)). This pull request does not repair it.
   - **Left.** Six sentences of C-0004, C-0005, C-0007 and C-0008 do not fit the accepted texts yet, among them the one on this export. They need recelilious's approval, before S8.5.6 and S8.5.9 join `main`.
 - **2026-12-26 (UTC), branch `docs/l7-second-title` ([#278](https://github.com/recelilious/Paneport/pull/278)): the gate passed, and recelilious accepted L7.**
   - **Plan edit.** None.

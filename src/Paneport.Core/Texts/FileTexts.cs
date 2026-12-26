@@ -61,6 +61,9 @@ public static class FileTexts
     /// <summary>Deletes.</summary>
     public static string Delete => UiLanguage.Pick("Delete", "删除");
 
+    /// <summary>The button that makes or imports something, for who cannot see it.</summary>
+    public static string Add => UiLanguage.Pick("Add", "添加");
+
     /// <summary>Imports from outside the app.</summary>
     public static string Import => UiLanguage.Pick("Import from the Files app", "从“文件”应用导入");
 

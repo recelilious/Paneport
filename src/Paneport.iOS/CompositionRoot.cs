@@ -12,6 +12,7 @@ using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
 using Paneport.Core.Downloads;
+using Paneport.Core.Files;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -260,9 +261,26 @@ internal static partial class CompositionRoot
         // It writes those times whichever page is shown. The events of its sources hold it, and it listens
         // before the library starts, whose first list is no arrival.
         _ = new LastUsedRecorder(lastUsed, steam.Library, games.Controller, steam.Services?.Service);
+        // The file manager of the Files tab (docs/design/file-manager.md). It asks on its worker thread whether a
+        // game session is there, and classifies a Steam title again after files in its folder changed.
+        var imported = new ImportedLibrary(compat, importer, log);
+        var fileManager = new FileManager(new FileManagerOptions
+        {
+            ContainerRoot = root,
+            Storage = storage,
+            AddedTitles = imported,
+            AddedFolderOf = importer.InstallFolderOf,
+            SteamLibrary = steam.Library,
+            GameRuns = () => FileManager.IsSessionPhase(games.Controller.Phase),
+            ClassifyAgain = classifier is { } again
+                ? appId => again.ClassifyAsync(appId, CancellationToken.None)
+                : null,
+            FreeBytes = DeviceFreeSpace.Of,
+            Log = log,
+        });
         var services = new AppServices(
             host: host,
-            library: new ImportedLibrary(compat, importer, log),
+            library: imported,
             steam: (ISteamService?)steam.Services?.Service ?? new SignedOutSteamService(),
             settings: settings,
             userDefaults: userDefaults,
@@ -272,6 +290,8 @@ internal static partial class CompositionRoot
             jit: jit)
         {
             Games = games,
+            Files = fileManager,
+            FilePages = new DeviceFilePages(() => AppDelegate.Composition?.Screen),
             SaveExporter = saveExporter,
             InputCheck = new DeviceInputCheck(gameInput, lifecycle, log),
             ValveCache = valveCache,

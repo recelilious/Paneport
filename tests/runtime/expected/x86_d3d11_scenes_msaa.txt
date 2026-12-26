@@ -1,0 +1,6 @@
+= scenes: an i686 build
+~ info: feature level 1[12]_[01]
+= scenes: msaa: drawing
+~ info: quality levels of 4 samples: R8G8B8A8 [0-9]+, sRGB [0-9]+, R16G16B16A16_FLOAT [0-9]+, R11G11B10_FLOAT [0-9]+, D24S8 [0-9]+, D32 [0-9]+
+= scenes: msaa: pass
+= result: pass

@@ -185,11 +185,19 @@ public sealed class SessionRecorder : IDisposable
     /// <summary>Adds a reading of the memory and the thermal state.</summary>
     /// <param name="seconds">The seconds since the session started.</param>
     /// <param name="status">The reading.</param>
-    public void Memory(double seconds, MemoryStatus status) => Line("memory", writer =>
+    /// <param name="graphicsBytes">
+    /// What Metal has allocated for the app, or null when it is not known.
+    /// </param>
+    public void Memory(double seconds, MemoryStatus status, ulong? graphicsBytes = null) => Line("memory", writer =>
     {
         WriteSeconds(writer, seconds);
         writer.WriteNumber("footprintMiB", Mebibytes(status.Budget.FootprintBytes));
         writer.WriteNumber("peakFootprintMiB", Mebibytes(status.PeakFootprintBytes));
+        if (graphicsBytes is { } graphics)
+        {
+            writer.WriteNumber("graphicsMiB", Mebibytes(graphics));
+        }
+
         writer.WriteNumber("availableMiB", Mebibytes(status.Budget.AvailableBytes));
         writer.WriteNumber("limitMiB", Mebibytes(status.Budget.LimitBytes));
         writer.WriteString("thermal", NameOf(status.Thermal));

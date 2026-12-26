@@ -93,6 +93,9 @@ internal sealed class SessionReport
     private string? _quit;
     private double? _noPictureAt;
     private JsonObject? _ownRate;
+
+    // The reading with the highest footprint of those that say what Metal had allocated.
+    private (long GraphicsMiB, long FootprintMiB, double Seconds)? _graphics;
     private readonly List<JsonObject> _cpu = [];
     private readonly List<JsonObject> _measuredCpu = [];
     private readonly List<JsonObject> _earlier = [];
@@ -341,6 +344,9 @@ internal sealed class SessionReport
         row("1% low (99th percentile of frame times)", Rate(rates.LowOnePercent));
         row("Mean of the slowest 1%", Rate(rates.SlowestOnePercent));
         row("Peak memory footprint", PeakMemoryMiB is { } peak ? Invariant($"{peak} MiB") : "not read");
+        row("Graphics memory at the highest footprint", _graphics is { } graphics
+            ? Invariant($"{graphics.GraphicsMiB} MiB of {graphics.FootprintMiB} MiB at {Clock(graphics.Seconds)}")
+            : NotRecorded);
         row("Highest thermal state", HighestThermal ?? "not read");
         row("Thermal state over time", Thermal.Count == 0
             ? "not read"
@@ -908,6 +914,13 @@ internal sealed class SessionReport
         if (peak is { } value)
         {
             PeakMemoryMiB = Math.Max(PeakMemoryMiB ?? 0, (long)value);
+        }
+
+        // Of equal footprints the first counts.
+        if (Number(entry, "graphicsMiB") is { } graphics && Number(entry, "footprintMiB") is { } footprint
+            && (_graphics is not { } highest || footprint > highest.FootprintMiB))
+        {
+            _graphics = ((long)graphics, (long)footprint, Number(entry, "s") ?? 0);
         }
 
         if (Text(entry, "thermal") is { } thermal && (Thermal.Count == 0 || Thermal[^1].State != thermal))

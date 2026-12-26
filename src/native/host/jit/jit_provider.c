@@ -91,10 +91,7 @@ static void report(pp_jit_state_t before) {
         return;
     }
     if (state->state == PP_JIT_STATE_FAILED) {
-        (void)pp_log(PP_LOG_ERROR,
-                     "JIT: %s -> failed. %s Relaunch the app to enable JIT again. If that does not "
-                     "help, close LocalDevVPN, StikDebug and the app, wait a moment and redo the "
-                     "setup from the start.",
+        (void)pp_log(PP_LOG_ERROR, "JIT: %s -> failed. %s Relaunch the app to enable JIT again.",
                      pp_jit_state_name(before), pp_jit_failure_text(state->failure));
     } else {
         (void)pp_log(PP_LOG_INFO, "JIT: %s -> %s, after %llu ms in %s in all.",

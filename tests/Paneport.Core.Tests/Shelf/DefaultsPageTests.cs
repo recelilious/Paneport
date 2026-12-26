@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Paneport.Core.Tests.Shelf;
 
-/// <summary>The page of the defaults (<c>docs/design/native-pages.md</c> section 15).</summary>
+/// <summary>The page of the defaults (<c>docs/design/native-pages.md</c> section 23).</summary>
 public sealed class DefaultsPageTests : IDisposable
 {
     // Members that no row of the page sets, which every change has to keep.

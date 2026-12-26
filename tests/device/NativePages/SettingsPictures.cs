@@ -11,7 +11,7 @@ using UIKit;
 namespace Paneport.DeviceTest.NativePages;
 
 // Opens what the pictures of the downloads, the settings and the developer mode show
-// (docs/design/native-pages.md sections 13 to 15).
+// (docs/design/native-pages.md sections 13 to 15 and 23).
 internal static class SettingsPictures
 {
     private const int TapsOnTheVersion = 7;

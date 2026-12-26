@@ -5,7 +5,7 @@ namespace Paneport.Core.Texts;
 
 /// <summary>
 /// The texts of the page of the defaults and of a title's advanced settings
-/// (<c>docs/design/native-pages.md</c> sections 11 and 15). A sentence that another page already says comes
+/// (<c>docs/design/native-pages.md</c> sections 11 and 23). A sentence that another page already says comes
 /// from its table.
 /// </summary>
 public static class DefaultsTexts

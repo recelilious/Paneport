@@ -11,7 +11,7 @@ using UIKit;
 namespace Paneport.DeviceTest.NativePages;
 
 // The walk's part on the settings, the defaults and the developer mode (docs/design/native-pages.md sections 14, 15
-// and 16).
+// and 23).
 internal sealed partial class NativePageWalk
 {
     private const int TapsOnTheVersion = 7;

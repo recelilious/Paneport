@@ -14,7 +14,7 @@ namespace Paneport.Core.ViewModels.Shelf;
 
 /// <summary>
 /// The page of the defaults, which every game and program starts with
-/// (<c>docs/design/native-pages.md</c> section 15).
+/// (<c>docs/design/native-pages.md</c> section 23).
 /// </summary>
 /// <remarks>
 /// <para>

@@ -149,6 +149,22 @@ public sealed class SettingsPageTests
     }
 
     [Fact]
+    public async Task WhatWentWrongWithASignOutStandsUnderTheAccount()
+    {
+        var fixture = new ShelfFixture();
+        fixture.SignedIn();
+        var page = await OpenAsync(fixture);
+        var problem = "Paneport could not delete the saved sign-in. Sign out again.";
+        fixture.Library.Failure = new IOException(problem);
+
+        Plain(page, "Sign out of Steam").Command!.Execute(null);
+        page.Question!.Yes.Execute(null);
+
+        Assert.Equal(problem, Group(page, "account").Footer);
+        Assert.Contains("Sign out of Steam", Names(page, "account"));
+    }
+
+    [Fact]
     public async Task AChoiceOfAMenuIsSavedAndTicked()
     {
         var fixture = new ShelfFixture();

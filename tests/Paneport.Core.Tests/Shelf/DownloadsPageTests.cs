@@ -338,6 +338,48 @@ public sealed class DownloadsPageTests
         Assert.Equal(0, fixture.Library.Listeners);
     }
 
+    // The alert can still be on its way out, and its button tapped, when the page has taken its question away.
+    [Fact]
+    public async Task AYesToAQuestionThatWasTakenAwayCancelsNothing()
+    {
+        var (fixture, page) = await ShowAsync();
+        fixture.Publish([], Download(InstallStatus.Downloading));
+        await ExecuteAsync(Cancel(Item(page)));
+        var question = page.Question!;
+        fixture.Publish([]);
+
+        await ((IAsyncRelayCommand)question.Yes).ExecuteAsync(null);
+
+        Assert.DoesNotContain($"cancel {Id}", fixture.Library.Calls);
+    }
+
+    // iOS may say only after the download began whether it goes on without the app.
+    [Fact]
+    public async Task TheFooterOfTheRunningDownloadFollowsALaterAnswer()
+    {
+        var (fixture, page) = await ShowAsync();
+        fixture.Publish([], Download(InstallStatus.Downloading));
+        Assert.Equal("", Assert.Single(page.Groups).Footer);
+
+        fixture.Library.Publish(
+            SteamSamples.State([], Download(InstallStatus.Downloading)) with { RunsInBackground = true });
+        fixture.Run();
+
+        Assert.Equal(DownloadTexts.RunsWithoutTheApp, Assert.Single(page.Groups).Footer);
+    }
+
+    [Fact]
+    public async Task ARefusedUpdateShowsInTheAlert()
+    {
+        var (fixture, page) = await ShowAsync();
+        fixture.Publish([SteamSamples.Installed(Id, Name) with { IsUpdatePending = true }]);
+        fixture.Library.InstallAnswer = new InstallAnswer(false, "No room.");
+
+        await Item(page).RunCommand.ExecuteAsync(null);
+
+        Assert.Equal(("Not updated", "No room."), (page.RefusalTitle, page.Refusal));
+    }
+
     [Theory]
     [InlineData(false, "Not downloaded")]
     [InlineData(true, "Not updated")]

@@ -242,7 +242,7 @@ internal static partial class CompositionRoot
             : new NoDockSteamHandoff();
         var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -356,7 +356,8 @@ internal static partial class CompositionRoot
         IValveClientCacheCleaner ValveCache,
         DockServices Dock,
         CrashRecordStore CrashRecords,
-        IOwnRateStore OwnRates);
+        IOwnRateStore OwnRates,
+        SecureTokenStore Tokens);
 
     // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
     // build without it, or whose pin table is empty, starts no title on this path.
@@ -455,6 +456,7 @@ internal static partial class CompositionRoot
             Picker = new DeviceFolderPicker(screen),
             Share = new DeviceFileShare(screen),
             CreateRedactor = CreateRedactor,
+            ReadAccountName = parts.Tokens.ReadAccountNameAsync,
 
             // What an export holds besides the session's record (session-flow.md section 8).
             Export = new ExportContext

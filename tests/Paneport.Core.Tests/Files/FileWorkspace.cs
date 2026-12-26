@@ -69,7 +69,9 @@ internal sealed class FileWorkspace : IDisposable
 
     public string Staging => Path.Combine(PathOf(StorageLayout.Caches), "files");
 
-    public FileManager Manager() => new(new FileManagerOptions
+    internal FileManager Manager(IFileOps? files = null) => new(Options(), files ?? new PhysicalFileOps());
+
+    public FileManagerOptions Options() => new()
     {
         ContainerRoot = Container,
         Storage = new StorageBootstrap(Container, new PhysicalFileSystem(), Marks, Log),
@@ -84,7 +86,7 @@ internal sealed class FileWorkspace : IDisposable
         },
         FreeBytes = _ => FreeBytes,
         Log = Log,
-    });
+    };
 
     // A file below a folder, with its folders. The content is the path when none is given.
     public static string Write(string root, string relative, string? content = null)
@@ -192,10 +194,44 @@ internal sealed class FileWorkspace : IDisposable
             .Order(StringComparer.Ordinal),
     ];
 
+    // What a run left in the staging folder.
+    public IReadOnlyList<string> StagingEntries() => Describe(Staging);
+
     // Deletes the two folders of this workspace and no more: a link in them goes as a link.
     public void Dispose()
     {
         SafeTree.DeleteTree(Container);
         SafeTree.DeleteTree(Outside);
     }
+}
+
+// The physical operations, failing the renames with the numbers that a test gives, counted from 1, and
+// running a hook before each copy.
+internal sealed class FailingOps(int[]? failMoves = null, Action<int>? beforeCopy = null, Action<int>? beforeMove = null) : IFileOps
+{
+    private readonly PhysicalFileOps _inner = new();
+
+    public int Moves { get; private set; }
+
+    public int Copies { get; private set; }
+
+    public void Move(string source, string destination)
+    {
+        Moves++;
+        beforeMove?.Invoke(Moves);
+        if (failMoves?.Contains(Moves) == true)
+        {
+            throw new IOException("The entry could not be renamed.");
+        }
+
+        _inner.Move(source, destination);
+    }
+
+    public long CopyFile(string source, string destination, CancellationToken cancellationToken)
+    {
+        beforeCopy?.Invoke(++Copies);
+        return _inner.CopyFile(source, destination, cancellationToken);
+    }
+
+    public void CreateDirectory(string path) => _inner.CreateDirectory(path);
 }

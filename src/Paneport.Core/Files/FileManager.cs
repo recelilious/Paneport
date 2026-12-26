@@ -15,7 +15,7 @@ namespace Paneport.Core.Files;
 /// The rules of the file manager and its work on files (C-0004 section 4, "File manager";
 /// docs/design/file-manager.md). It shows the places only, follows no link and creates none.
 /// </summary>
-public sealed partial class FileManager
+public sealed partial class FileManager : IDisposable
 {
     private const string LogSource = nameof(FileManager);
     private const string DriveFolder = "drive_c";
@@ -25,13 +25,20 @@ public sealed partial class FileManager
     private readonly LibraryFolders _library;
     private readonly IFileSystem _manifestFiles = new PhysicalFileSystem();
     private readonly InstalledTitles _installed;
+    private readonly IFileOps _files;
 
     /// <summary>Creates the file manager.</summary>
     /// <param name="options">What it needs.</param>
     public FileManager(FileManagerOptions options)
+        : this(options, new PhysicalFileOps())
+    {
+    }
+
+    internal FileManager(FileManagerOptions options, IFileOps files)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
+        _files = files;
         _container = Path.GetFullPath(options.ContainerRoot);
         _library = new LibraryFolders(
             StorageLayout.PathOf(_container, StorageLayout.Library),

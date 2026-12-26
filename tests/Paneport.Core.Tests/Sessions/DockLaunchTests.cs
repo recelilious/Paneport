@@ -823,8 +823,10 @@ public sealed class DockLaunchTests : IDisposable
         Assert.EndsWith(DockTexts.CloseNow, _controller.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task ADockGamesTimeIsCountedAndItsPictureNotMissed()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADockGamesTimeIsCountedFromItsOwnProgramOnAndItsPictureNotMissed(bool starts)
     {
         var store = new SessionRecordStore(Path.Combine(_workspace.Root, "sessions"), _workspace.Log);
         using var monitor = new SessionMonitor(
@@ -841,16 +843,24 @@ public sealed class DockLaunchTests : IDisposable
             _workspace.Log,
             Timeout.InfiniteTimeSpan);
         await LaunchAsync();
-        StartTitle();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        if (starts)
+        {
+            StartTitle();
+        }
 
         _time.Advance(TimeSpan.FromMinutes(2));
         monitor.Tick();
         Assert.False(monitor.IsPictureMissing);
-        Exit(Title, 0);
+        if (starts)
+        {
+            Exit(Title, 0);
+        }
+
         End(exit: 70);
         _dispatcher.RunPending();
 
-        Assert.Equal(TimeSpan.FromMinutes(2), monitor.PlayedFor);
+        Assert.Equal(starts ? TimeSpan.FromMinutes(2) : null, monitor.PlayedFor);
     }
 
     private Task LaunchAsync() => _controller.LaunchAsync(TestEntries.SteamId, Token);

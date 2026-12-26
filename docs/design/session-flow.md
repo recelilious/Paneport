@@ -130,7 +130,7 @@ Once the session has ended, whether the game quit, exited or crashed, a prompt c
 
 **On the native pages** a page over the whole frame takes the prompt's place, and one line above the shelf the place of the two notices that the next start gives ([native-pages.md](native-pages.md) sections 21 and 22). `GameSessionController.End`, which is set before the phase becomes `Ended`, says for that page which of three ends it was:
 
-- `Ended` after a Quit, and after an exit code from 0 to 255. The page then needs no message, only the time that the game was played (`SessionMonitor.PlayedFor`: how long the program ran with the app active).
+- `Ended` after a Quit, and after an exit code from 0 to 255. The page then needs no message, only the time that the game was played (`SessionMonitor.PlayedFor`: how long the game's own program ran with the app active; on the Dock path the time in which Steam prepares the game does not count).
 - `NotStarted` when the program ended before the launch call returned, and when the session was used up without a program. On the Dock path it means that no process of the title ran. The message stands beside it.
 - **No present in the whole session**, as far as the presents can be read, says little: a program that draws with GDI alone reports none either. So it counts only for a program that ran for less than a minute. With exit code 0 the end is `Ended`, and the page says that Paneport saw no picture; with any other code it is `NotStarted`.
 - `ClosedByItself` after any other exit code, without one, and when the host ended the session with a status of its own. The message stands beside it.

@@ -36,6 +36,7 @@ public sealed class CompatPrecedenceTests
         Assert.Equal(PadLayout.StandardName, settings.TouchLayout);
         Assert.Equal(1.0, settings.RenderScale);
         Assert.Equal(MetalFxMode.Off, settings.MetalFx);
+        Assert.Equal(AspectRatio.Screen, settings.AspectRatio);
         Assert.Null(settings.Drm);
         Assert.Equal(LaunchDecision.Unclassified, settings.Launch);
         Assert.Null(settings.Name);
@@ -218,6 +219,22 @@ public sealed class CompatPrecedenceTests
         Assert.Null(settings.HeatPreset);
     }
 
+    // The device's shape goes before the reviewed one, "screen" included, which a player chooses over a
+    // reviewed shape.
+    [Theory]
+    [InlineData(null, null, AspectRatio.Screen)]
+    [InlineData(AspectRatio.Ratio16x9, null, AspectRatio.Ratio16x9)]
+    [InlineData(AspectRatio.Ratio16x9, AspectRatio.Ratio4x3, AspectRatio.Ratio4x3)]
+    [InlineData(AspectRatio.Ratio16x9, AspectRatio.Screen, AspectRatio.Screen)]
+    [InlineData(null, AspectRatio.Ratio16x10, AspectRatio.Ratio16x10)]
+    public void TheDevicesShapeGoesBeforeTheReviewedOne(AspectRatio? reviewed, AspectRatio? own, AspectRatio expected)
+    {
+        var bundled = TestEntries.Steam() with { Graphics = new() { AspectRatio = reviewed } };
+        var device = TestEntries.Steam() with { Graphics = new() { AspectRatio = own } };
+
+        Assert.Equal(expected, CompatPrecedence.Merge(TestEntries.SteamId, bundled, device).AspectRatio);
+    }
+
     [Fact]
     public void TheHeatPresetIsTheDevicesAlone()
     {
@@ -292,7 +309,8 @@ public sealed class CompatPrecedenceTests
             Rating = CompatRating.Boots,
             Evidence = "docs/evidence/2026-11-02-copper-orchard.md",
         };
-        var bundled = TestEntries.Steam() with { Rating = CompatRating.Boots, Reports = [report] };
+        var noted = report with { Notes = "Made-up notes." };
+        var bundled = TestEntries.Steam() with { Rating = CompatRating.Boots, Reports = [noted, report] };
 
         // A device entry with a rating breaks its layer's rules; even unchecked, it adds nothing.
         var device = TestEntries.Steam() with { Rating = CompatRating.Perfect, Reports = [] };
@@ -300,8 +318,10 @@ public sealed class CompatPrecedenceTests
         var settings = CompatPrecedence.Merge(TestEntries.SteamId, bundled, device);
 
         Assert.Equal(CompatRating.Boots, settings.Rating);
-        Assert.Equal([report], settings.Reports);
-        Assert.Equal(CompatRating.Untested, CompatPrecedence.Merge(TestEntries.SteamId, null, device).Rating);
+        Assert.Equal([noted, report], settings.Reports);
+        Assert.Equal("Made-up notes.", settings.LatestNotes);
+        var alone = CompatPrecedence.Merge(TestEntries.SteamId, null, device);
+        Assert.Equal((CompatRating.Untested, string.Empty), (alone.Rating, alone.LatestNotes));
     }
 
     [Fact]

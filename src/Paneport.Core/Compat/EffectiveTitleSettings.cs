@@ -85,6 +85,9 @@ public sealed record EffectiveTitleSettings
     /// </summary>
     public HeatPreset? HeatPreset { get; init; }
 
+    /// <summary>Gets the shape of the monitor that the game sees.</summary>
+    public required AspectRatio AspectRatio { get; init; }
+
     /// <summary>Gets the environment variables for the game.</summary>
     public required IReadOnlyDictionary<string, string> Environment { get; init; }
 
@@ -110,4 +113,8 @@ public sealed record EffectiveTitleSettings
 
     /// <summary>Gets the test reports of the bundled entry.</summary>
     public required IReadOnlyList<TestReport> Reports { get; init; }
+
+    /// <summary>Gets the notes of the latest report that has some, or an empty text.</summary>
+    public string LatestNotes =>
+        Reports.LastOrDefault(report => !string.IsNullOrWhiteSpace(report.Notes))?.Notes ?? string.Empty;
 }

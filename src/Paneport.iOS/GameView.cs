@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 using CoreAnimation;
+using CoreGraphics;
 using Foundation;
+using Paneport.Core.Compat;
+using Paneport.Core.Sessions;
 using UIKit;
 
 namespace Paneport.IOS;
@@ -10,14 +13,16 @@ namespace Paneport.IOS;
 // The game view: a full-screen view under the Avalonia view of the shell, which holds one stock
 // CAMetalLayer as a sublayer of its own plain backing layer (game-view-and-overlay.md sections 2, 3
 // and 7). Nothing draws into it until an owner takes the layer. The view owns its side: the frame, the
-// scale and the events for a changed size; it never touches the layer's drawables. The hosted layer has
-// no delegate and is not the view's backing layer: the Wine fork's display driver changes it from
-// guest threads, and a managed delegate or a managed view behind it would attach those threads to
-// Mono (C-0005 section 4).
+// scale and the events for a changed size; it never touches the layer's drawables. The frame is the
+// whole view or, for a game whose picture has another shape, the picture in the middle of it, with the
+// view's black beside it. The hosted layer has no delegate and is not the view's backing layer: the Wine
+// fork's display driver changes it from guest threads, and a managed delegate or a managed view behind
+// it would attach those threads to Mono (C-0005 section 4).
 internal sealed class GameView : UIView
 {
     private readonly CAMetalLayer _hosted = new();
     private object? _owner;
+    private AspectRatio _shape;
     private int _offMainLayouts;
     private (int Width, int Height) _reportedSize;
 
@@ -75,9 +80,51 @@ internal sealed class GameView : UIView
         }
     }
 
+    // Where the picture of the owner's shape stands in the view, in points: the whole view for the shape
+    // of the screen. The layer lies there, a touch counts from there, and the monitor of the game has its
+    // size.
+    public CGRect PictureFrame
+    {
+        get
+        {
+            var bounds = Bounds;
+            if (_shape == AspectRatio.Screen)
+            {
+                return bounds;
+            }
+
+            // Cut in whole pixels, as MetalFX's target is (PictureArea), so that neither is scaled again.
+            var scale = (double)ContentScaleFactor;
+            var pixels = ScreenPixels.Of((double)bounds.Width, (double)bounds.Height, scale);
+            if (!pixels.IsKnown)
+            {
+                return bounds;
+            }
+
+            var area = PictureArea.Fit(pixels, _shape);
+            return new CGRect(
+                (nfloat)((double)bounds.X + (area.X / scale)),
+                (nfloat)((double)bounds.Y + (area.Y / scale)),
+                (nfloat)(area.Width / scale),
+                (nfloat)(area.Height / scale));
+        }
+    }
+
+    // Whether two frames are the same on the screen. A third of a point does not survive the layer's own
+    // arithmetic to the last bit, so they may differ by a small part of a pixel.
+    public static bool SameFrame(CGRect one, CGRect other, double scale)
+    {
+        var slack = 0.01 / scale;
+        return Math.Abs((double)(one.X - other.X)) <= slack
+            && Math.Abs((double)(one.Y - other.Y)) <= slack
+            && Math.Abs((double)(one.Width - other.Width)) <= slack
+            && Math.Abs((double)(one.Height - other.Height)) <= slack;
+    }
+
     // Gives the layer to one owner at a time (section 3). Taking it again as the same owner is
-    // allowed. Runs on the main thread.
-    public CAMetalLayer TakeLayer(object owner)
+    // allowed. A game's display names the shape of its picture; every other owner draws over the whole
+    // view. Runs on the main thread.
+    public CAMetalLayer TakeLayer(object owner, AspectRatio shape = AspectRatio.Screen)
     {
         ArgumentNullException.ThrowIfNull(owner);
         if (_owner is not null && !ReferenceEquals(_owner, owner))
@@ -86,6 +133,8 @@ internal sealed class GameView : UIView
         }
 
         _owner = owner;
+        _shape = shape;
+        SyncLayer();
         return MetalLayer;
     }
 
@@ -98,6 +147,8 @@ internal sealed class GameView : UIView
         }
 
         _owner = null;
+        _shape = AspectRatio.Screen;
+        SyncLayer();
     }
 
     public override void MovedToWindow()
@@ -153,19 +204,19 @@ internal sealed class GameView : UIView
     private void Report(NSSet touches, UIEvent? evt) =>
         Reporter?.Report(touches, evt, Core.Input.TouchOwner.GameView, Superview ?? this, null);
 
-    // Keeps the hosted layer over the whole view, at the view's scale, without an animation. Main thread.
+    // Keeps the hosted layer over the picture, at the view's scale, without an animation. Main thread.
     private void SyncLayer()
     {
-        var bounds = Bounds;
+        var frame = PictureFrame;
         var scale = (double)ContentScaleFactor;
-        if (_hosted.Frame.Equals(bounds) && _hosted.ContentsScale == scale)
+        if (SameFrame(_hosted.Frame, frame, scale) && _hosted.ContentsScale == scale)
         {
             return;
         }
 
         CATransaction.Begin();
         CATransaction.DisableActions = true;
-        _hosted.Frame = bounds;
+        _hosted.Frame = frame;
         _hosted.ContentsScale = (nfloat)scale;
         CATransaction.Commit();
     }

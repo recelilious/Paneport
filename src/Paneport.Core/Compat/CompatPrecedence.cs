@@ -94,6 +94,7 @@ public static class CompatPrecedence
             MetalFx = device?.Graphics?.MetalFx ?? bundled?.Graphics?.MetalFx ?? MetalFxMode.Off,
             FrameRateCap = device?.Graphics?.FrameRateCap ?? bundled?.Graphics?.FrameRateCap,
             HeatPreset = device?.Graphics?.HeatPreset,
+            AspectRatio = device?.Graphics?.AspectRatio ?? bundled?.Graphics?.AspectRatio ?? AspectRatio.Screen,
             Environment = MergeKeys(bundled?.Environment, device?.Environment),
             BlockedExecutables =
                 device?.HelperPolicy?.BlockedExecutables ?? bundled?.HelperPolicy?.BlockedExecutables ?? [],

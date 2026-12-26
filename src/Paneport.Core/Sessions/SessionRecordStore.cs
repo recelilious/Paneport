@@ -40,7 +40,7 @@ public sealed class SessionRecordStore
     {
         "type", "format", "startedUtc", "paneportVersion", "commit", "configuration", "device",
         "iosVersion", "iosBuild", "gameBuild", "level", "from", "thermal", "pressure", "state",
-        "metalFx", "touchMode", "finishedUtc", "what", "exportedUtc",
+        "metalFx", "aspectRatio", "touchMode", "finishedUtc", "what", "exportedUtc",
     };
 
     // The export is read by people before it is shared, so it keeps < and > as they are.

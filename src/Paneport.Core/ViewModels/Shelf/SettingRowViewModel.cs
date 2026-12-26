@@ -18,13 +18,13 @@ public enum SettingMark
     Recommended,
 }
 
-/// <summary>A row of a title's page whose value is chosen from a menu.</summary>
-public sealed partial class SettingRowViewModel : ObservableObject
+/// <summary>A row whose value is chosen from a menu.</summary>
+public sealed partial class SettingRowViewModel : RowViewModel
 {
-    internal SettingRowViewModel(string name) => Name = name;
-
-    /// <summary>Gets what the row sets.</summary>
-    public string Name { get; }
+    internal SettingRowViewModel(string name)
+        : base(name)
+    {
+    }
 
     /// <summary>Gets the value in force, or an empty text while it is not known.</summary>
     [ObservableProperty]

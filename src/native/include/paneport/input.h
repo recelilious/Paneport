@@ -30,7 +30,7 @@ enum {
     PP_INPUT_MAX_BATCH = 256,
     /** How many key, mouse and touch events the host keeps until the fork takes them. */
     PP_INPUT_QUEUE_CAPACITY = 1024,
-    /** The x or y of the right or bottom edge of the game view in absolute positions. */
+    /** The x or y of the right or bottom edge of the display layer in absolute positions. */
     PP_INPUT_POSITION_MAX = 65535,
 };
 
@@ -47,8 +47,9 @@ enum {
     PP_INPUT_KEY = 2,
     /** The mouse moved by x and y, in counts, with right and down positive. */
     PP_INPUT_MOUSE_MOVE = 3,
-    /** The pointer is at x and y, from 0 at the left and top edge of the game view to
-     * PP_INPUT_POSITION_MAX at the right and bottom edge. */
+    /** The pointer is at x and y, from 0 at the left and top edge of the display layer to
+     * PP_INPUT_POSITION_MAX at the right and bottom edge. The layer can be smaller than the game
+     * view, when the game has a picture of another shape than the screen. */
     PP_INPUT_MOUSE_POSITION = 4,
     /** A mouse button. code is one of the PP_MOUSE_ buttons, and state 1 for down. */
     PP_INPUT_MOUSE_BUTTON = 5,

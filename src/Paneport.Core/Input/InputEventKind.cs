@@ -15,7 +15,7 @@ public enum InputEventKind : uint
     /// <summary>The mouse moved by a number of counts.</summary>
     MouseMove = 3,
 
-    /// <summary>The pointer is at a position across the game view.</summary>
+    /// <summary>The pointer is at a position across the game's picture.</summary>
     MousePosition = 4,
 
     /// <summary>A mouse button went down or up.</summary>

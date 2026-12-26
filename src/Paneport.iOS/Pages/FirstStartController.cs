@@ -24,8 +24,10 @@ internal sealed class FirstStartController : UIViewController
         _model = model;
         _follower = new ModelFollower(Draw);
 
-        // The heading stands on the page, so the bar has none. The way back to this page names it.
+        // The heading stands on the page, so the bar has none. The button that leads back here does not show it: it is
+        // so long that the title beside it would leave the middle.
         NavigationItem.BackButtonTitle = model.Header;
+        NavigationItem.BackButtonDisplayMode = UINavigationItemBackButtonDisplayMode.Minimal;
         NavigationItem.LargeTitleDisplayMode = UINavigationItemLargeTitleDisplayMode.Never;
         var later = model.Later;
         NavigationItem.RightBarButtonItem = new UIBarButtonItem(
@@ -43,8 +45,7 @@ internal sealed class FirstStartController : UIViewController
         heading.AccessibilityTraits = UIAccessibilityTrait.Header;
         var introduction = Styles.Text(UIFontTextStyle.Body, UIColor.SecondaryLabel);
         introduction.Text = _model.Introduction;
-        _steps.BackgroundColor = UIColor.SecondarySystemGroupedBackground;
-        _steps.Layer.CornerRadius = 26;
+        _steps.MakeCard();
         _steps.LayoutMarginsRelativeArrangement = true;
         _steps.DirectionalLayoutMargins = new NSDirectionalEdgeInsets(20, Edge, 20, Edge);
 
@@ -82,6 +83,13 @@ internal sealed class FirstStartController : UIViewController
     {
         base.ViewWillAppear(animated);
         _follower.Start(_model);
+    }
+
+    // On a phone that is held sideways the buttons lie below the end of the screen.
+    public override void ViewDidAppear(bool animated)
+    {
+        base.ViewDidAppear(animated);
+        _scroll.FlashScrollIndicators();
     }
 
     public override void ViewDidDisappear(bool animated)

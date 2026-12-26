@@ -8,8 +8,8 @@ using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// The sign-in to Steam (native-pages.md section 16): the form, a code or a QR code in a view that scrolls, and iOS's
-// own page for a wait while Steam or the player's Steam app is asked.
+// The sign-in to Steam (native-pages.md section 16): the form, a code or a QR code in a view that scrolls, or a wait
+// while Steam or the player's Steam app is asked.
 internal sealed class SignInController : UIViewController
 {
     private readonly SignInViewModel _model;
@@ -17,6 +17,7 @@ internal sealed class SignInController : UIViewController
     private readonly SignInForm _form;
     private readonly SignInCode _code;
     private readonly SignInQrCode _qr;
+    private readonly SignInWait _wait;
     private readonly UIScrollView _scroll = new()
     {
         AlwaysBounceVertical = true,
@@ -24,7 +25,7 @@ internal sealed class SignInController : UIViewController
         TranslatesAutoresizingMaskIntoConstraints = false,
     };
 
-    private Look? _look;
+    private SignInLook? _look;
     private string? _problem;
 
     public SignInController(SignInViewModel model)
@@ -34,25 +35,17 @@ internal sealed class SignInController : UIViewController
         _form = new SignInForm(model);
         _code = new SignInCode(model);
         _qr = new SignInQrCode(model);
+        _wait = new SignInWait(model);
         NavigationItem.Title = model.Header;
         NavigationItem.LargeTitleDisplayMode = UINavigationItemLargeTitleDisplayMode.Never;
-    }
-
-    private enum Look
-    {
-        Off,
-        Form,
-        Working,
-        Approval,
-        Code,
-        Qr,
     }
 
     public override void ViewDidLoad()
     {
         base.ViewDidLoad();
-        View!.BackgroundColor = UIColor.SystemBackground;
+        View!.BackgroundColor = UIColor.SystemGroupedBackground;
         View.AddSubview(_scroll);
+        View.AddSubview(_wait);
         var parts = new UIStackView([_form, _code, _qr])
         {
             Axis = UILayoutConstraintAxis.Vertical,
@@ -72,6 +65,10 @@ internal sealed class SignInController : UIViewController
             parts.TrailingAnchor.ConstraintEqualTo(width.TrailingAnchor),
             parts.TopAnchor.ConstraintEqualTo(content.TopAnchor, 24),
             parts.BottomAnchor.ConstraintEqualTo(content.BottomAnchor, -24),
+            _wait.LeadingAnchor.ConstraintEqualTo(width.LeadingAnchor),
+            _wait.TrailingAnchor.ConstraintEqualTo(width.TrailingAnchor),
+            _wait.TopAnchor.ConstraintEqualTo(View.SafeAreaLayoutGuide.TopAnchor),
+            _wait.BottomAnchor.ConstraintEqualTo(View.SafeAreaLayoutGuide.BottomAnchor, -16),
         ]);
     }
 
@@ -91,24 +88,24 @@ internal sealed class SignInController : UIViewController
 
     private void Draw()
     {
-        var look = !_model.AllowsSignIn ? Look.Off
-            : _model.IsForm ? Look.Form
-            : _model.IsWaitingForApproval ? Look.Approval
-            : _model.IsWaitingForCode ? Look.Code
-            : _model.IsShowingQrCode ? Look.Qr
-            : Look.Working;
+        var look = !_model.AllowsSignIn ? SignInLook.Off
+            : _model.IsForm ? SignInLook.Form
+            : _model.IsWaitingForApproval ? SignInLook.Approval
+            : _model.IsWaitingForCode ? SignInLook.Code
+            : _model.IsShowingQrCode ? SignInLook.Qr
+            : SignInLook.Working;
         _form.Follow();
         _code.Follow();
         _qr.Follow();
-        ContentUnavailableConfiguration = PageOf(look);
-        _scroll.Hidden = ContentUnavailableConfiguration is not null;
-        _form.Hidden = look != Look.Form;
-        _code.Hidden = look != Look.Code;
-        _qr.Hidden = look != Look.Qr;
+        _wait.Follow(look);
+        _scroll.Hidden = !_wait.Hidden;
+        _form.Hidden = look != SignInLook.Form;
+        _code.Hidden = look != SignInLook.Code;
+        _qr.Hidden = look != SignInLook.Qr;
         var isFirst = _look is null;
         var isNew = look != _look;
         _look = look;
-        if (isNew && look == Look.Code)
+        if (isNew && look == SignInLook.Code)
         {
             _code.Begin();
         }
@@ -122,9 +119,9 @@ internal sealed class SignInController : UIViewController
     }
 
     // VoiceOver goes to what went wrong, or else away from a part that is gone. The field for a code takes it itself.
-    private void TellVoiceOver(Look look, bool isNew)
+    private void TellVoiceOver(SignInLook look, bool isNew)
     {
-        var problem = look == Look.Form ? _form.Problem : look == Look.Code ? _code.Problem : null;
+        var problem = look == SignInLook.Form ? _form.Problem : look == SignInLook.Code ? _code.Problem : null;
         var text = problem?.Text ?? string.Empty;
         if (text.Length > 0 && text != _problem)
         {
@@ -132,37 +129,11 @@ internal sealed class SignInController : UIViewController
                 isNew ? UIAccessibilityPostNotification.ScreenChanged : UIAccessibilityPostNotification.LayoutChanged,
                 problem!);
         }
-        else if (isNew && look != Look.Code)
+        else if (isNew && look != SignInLook.Code)
         {
             UIAccessibility.PostNotification(UIAccessibilityPostNotification.ScreenChanged, null!);
         }
 
         _problem = text;
-    }
-
-    // What needs no field: iOS's page for missing content, or for a wait.
-    private UIContentUnavailableConfiguration? PageOf(Look look)
-    {
-        var cancel = new ShelfMenuItem(CommonTexts.Cancel, _model.CancelCommand);
-        switch (look)
-        {
-            case Look.Off:
-                return MissingContent.Of(_model.Header, _model.SignInOffText, "person.crop.circle");
-            case Look.Approval:
-                return MissingContent.Of(
-                    SignInTexts.ApproveInApp,
-                    _model.ApprovalText,
-                    "checkmark.shield",
-                    [new(SignInTexts.EnterCodeInstead, _model.UseCodeInsteadCommand), cancel],
-                    isMainFilled: false);
-            case Look.Working:
-                var page = UIContentUnavailableConfiguration.CreateLoadingConfiguration();
-                page.Text = _model.WorkingText;
-                page.Button = WideButton.Plain(cancel.Text);
-                page.ButtonProperties.PrimaryAction = MenuActions.For(cancel);
-                return page;
-            default:
-                return null;
-        }
     }
 }

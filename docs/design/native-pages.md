@@ -306,13 +306,16 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 | State | What shows |
 |---|---|
 | Form | The name and the password, that the password goes only to Steam, "Sign in", and "Use a QR code". Above the buttons what went wrong with the last attempt |
-| Steam is asked | iOS's sign for a wait, one line, and Cancel |
-| The Steam app is asked | "Approve the sign-in in the Steam app", what to do there, "Enter a code instead", and Cancel. The page goes on by itself, so no button says that the player has approved |
+| Steam is asked | iOS's sign for a wait and one line in the middle, and Cancel at the end of the screen |
+| The Steam app is asked | "Approve the sign-in in the Steam app" and what to do there in the middle, "Enter a code instead" and Cancel at the end of the screen. The page goes on by itself, so no button says that the player has approved |
 | A code is asked for | Where the code comes from, a field that is in use at once, "Send the code", and Cancel. A code that Steam did not take is said below the field |
 | A QR code | The code on white, also in the dark look, for the Steam app of another device, and Cancel. Steam replaces it every few seconds |
 | No sign-in may start, because a test needs a process without a secret ([steam-service.md](steam-service.md)) | iOS's page for missing content says so |
 
 - The fields tell iOS what they are for, so that it can offer a saved password, or a code that has just arrived. iOS corrects nothing in them. The password goes from the field to the view model with each letter. The field is empty as soon as the view model is, and when the page is left, because UIKit keeps a page for a while.
+- The fields lie on a card with a line between them, as a list has its rows. A touch anywhere in the row reaches the field.
+- The buttons of a wait are the page's own and not those of iOS's page for missing content, because iOS sets two of those only 36 points apart, and a finger needs 44.
+- The button that leads back to the first start shows no name. "Welcome to Paneport" is so long that it pushed the title out of the middle.
 - The keyboard goes when the form does. The page scrolls above it.
 - VoiceOver goes to what went wrong when it appears, in the form and below the field for a code.
 
@@ -344,7 +347,7 @@ A phone on which nothing was set up yet shows a page over the whole frame, with 
 
 ## 19. The help
 
-A list of four questions with their answers: why the helper apps are needed, what to do when the preparation keeps failing, why a game may have closed by itself, and whether saved games can get lost. The settings open it, and so does the second step of the first start. The answer on the preparation says what the runs on the iPhone have shown: to open Paneport again alone is usually not enough.
+A list of four questions with their answers: why the helper apps are needed, what to do when the preparation keeps failing, why a game may have closed by itself, and whether saved games can get lost. The settings open it, and so does the second step of the first start. The answer on the preparation asks for a relaunch of Paneport and of nothing else: the runs on the iPhone of 2026-12-26 have shown that this is enough (see [jit.md](jit.md)). It adds the one thing that the player can look at when StikDebug cannot connect, which is LocalDevVPN.
 
 ## 20. Sources
 

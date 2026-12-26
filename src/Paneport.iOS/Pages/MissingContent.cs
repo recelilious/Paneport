@@ -13,8 +13,7 @@ internal static class MissingContent
         string title,
         string? detail = null,
         string? symbol = null,
-        IReadOnlyList<ShelfMenuItem>? buttons = null,
-        bool isMainFilled = true)
+        IReadOnlyList<ShelfMenuItem>? buttons = null)
     {
         var page = UIContentUnavailableConfiguration.CreateEmptyConfiguration();
         page.Image = symbol is null ? null : UIImage.GetSystemImage(symbol);
@@ -22,7 +21,7 @@ internal static class MissingContent
         page.SecondaryText = string.IsNullOrEmpty(detail) ? null : detail;
         if (buttons is [var main, ..])
         {
-            page.Button = isMainFilled ? WideButton.Filled(main.Text) : WideButton.Plain(main.Text);
+            page.Button = WideButton.Filled(main.Text);
             page.ButtonProperties.PrimaryAction = MenuActions.For(main);
         }
 

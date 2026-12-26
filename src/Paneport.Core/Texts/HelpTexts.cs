@@ -26,10 +26,9 @@ public static class HelpTexts
 
     /// <summary>The answer on a preparation that fails.</summary>
     public static string PreparationAnswer => UiLanguage.Pick(
-        "Close LocalDevVPN, StikDebug and Paneport, and wait a few seconds. Then open LocalDevVPN first and "
-        + "Paneport after it, and prepare again. To open only Paneport again is usually not enough.",
-        "把 LocalDevVPN、StikDebug 和 Paneport 都关掉，等几秒。然后先打开 LocalDevVPN，再打开 Paneport，重新准备。"
-        + "只重开 Paneport 通常不够。");
+        "Close Paneport in the app switcher, open it again and prepare again. "
+        + "If StikDebug cannot connect, check that LocalDevVPN is on.",
+        "在应用切换器里关掉 Paneport，再打开，重新准备。如果 StikDebug 连不上，看看 LocalDevVPN 开了没有。");
 
     /// <summary>The question on a game that closed.</summary>
     public static string ClosedQuestion => UiLanguage.Pick("A game closed by itself", "游戏突然关了");

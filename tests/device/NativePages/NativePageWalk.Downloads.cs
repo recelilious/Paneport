@@ -133,6 +133,10 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => PagesDiffer(1) ?? DownloadsDiffer(groups: 4), "The downloads after the page");
     }
 
+    private static string TreeOf(UIView view) =>
+        $"{view.Class.Name} {view.Frame.Width}x{view.Frame.Height} at {view.Frame.X},{view.Frame.Y}"
+        + (view.Subviews.Length == 0 ? string.Empty : $" [{string.Join("; ", view.Subviews.Select(TreeOf))}]");
+
     // The page for missing content takes the place of the rows, and its button leads to the search.
     private async Task LeaveNothingToDownloadAsync()
     {
@@ -148,6 +152,16 @@ internal sealed partial class NativePageWalk
                 : !LabelsIn(missing).Select(label => label.Text).Contains(empty.Title) ? "it says something else"
                 : null,
             "The downloads without a row");
+        using var two = new UIContentUnavailableView(MissingContent.Of(
+            "Made up.",
+            "Made up.",
+            "tray",
+            [new("One", frame.Shelf.AddFromFileCommand), new("Two", frame.Shelf.AddFromFileCommand)]));
+        two.Frame = controller.View!.Window!.Bounds;
+        controller.View.Window.AddSubview(two);
+        two.LayoutIfNeeded();
+        say($"seen: memory: two buttons: {TreeOf(two)}");
+        two.RemoveFromSuperview();
         var list = ListOf(Page()!.View!)!;
         list.RefreshControl!.BeginRefreshing();
         list.RefreshControl.SendActionForControlEvents(UIControlEvent.ValueChanged);

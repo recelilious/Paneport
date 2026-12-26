@@ -23,15 +23,14 @@ internal static class SignInParts
     }
 
     // Names, passwords and codes are no words, so iOS must not correct them or begin them with a capital.
-    public static UITextField Field(string label, NSString content, UIReturnKeyType key, Action<string> write)
+    public static CardField Field(string label, NSString content, UIReturnKeyType key, Action<string> write)
     {
-        var field = new UITextField
+        var field = new CardField
         {
             AccessibilityLabel = label,
             AdjustsFontForContentSizeCategory = true,
             AutocapitalizationType = UITextAutocapitalizationType.None,
             AutocorrectionType = UITextAutocorrectionType.No,
-            BorderStyle = UITextBorderStyle.RoundedRect,
             Font = Styles.Font(UIFontTextStyle.Body),
             KeyboardType = UIKeyboardType.ASCIICapable,
             Placeholder = label,
@@ -39,7 +38,6 @@ internal static class SignInParts
             SpellCheckingType = UITextSpellCheckingType.No,
             TextContentType = content,
         };
-        field.HeightAnchor.ConstraintGreaterThanOrEqualTo(50).Active = true;
         field.EditingChanged += (sender, _) => write(((UITextField)sender!).Text ?? string.Empty);
         return field;
     }
@@ -65,8 +63,8 @@ internal static class SignInParts
 internal sealed class SignInForm : UIStackView
 {
     private readonly SignInViewModel _model;
-    private readonly UITextField _name;
-    private readonly UITextField _password;
+    private readonly CardField _name;
+    private readonly CardField _password;
     private readonly UILabel _note = Styles.Text(UIFontTextStyle.Footnote, UIColor.SecondaryLabel);
     private readonly UILabel _error = Styles.Text(UIFontTextStyle.Body, UIColor.Label);
 
@@ -88,8 +86,7 @@ internal sealed class SignInForm : UIStackView
         _note.Text = model.PasswordText;
         SignInParts.Arrange(
             this,
-            _name,
-            password,
+            new FieldCard(_name, password),
             _note,
             _error,
             WideButton.For(new(SignInTexts.SignIn, model.SignInCommand), isMain: true),
@@ -115,7 +112,7 @@ internal sealed class SignInForm : UIStackView
 internal sealed class SignInCode : UIStackView
 {
     private readonly SignInViewModel _model;
-    private readonly UITextField _code;
+    private readonly CardField _code;
     private readonly UILabel _text = Styles.Text(UIFontTextStyle.Body, UIColor.SecondaryLabel);
     private readonly UILabel _problem = Styles.Text(UIFontTextStyle.Body, UIColor.Label);
 
@@ -140,7 +137,7 @@ internal sealed class SignInCode : UIStackView
             this,
             heading,
             _text,
-            _code,
+            new FieldCard(_code),
             _problem,
             WideButton.For(new(SignInTexts.SendCode, model.SubmitCodeCommand), isMain: true),
             WideButton.For(new(CommonTexts.Cancel, model.CancelCommand), isMain: false));

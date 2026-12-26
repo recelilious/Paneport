@@ -157,7 +157,7 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
 
 - **2026-12-26 (UTC), branch `feat/l7-title-b`: S7.0.3, title B stays open.**
   - **Tried.** recelilious picked a 32-bit Unity game of their Steam library whose list of files names no Steam file, and started it on Windows the same day. It opens the Steam client, so it has no Direct path and is not title B. Which protection does that was not looked at.
-  - **Found.** No 32-bit program has run on the phone yet: M7.3 and S7.0.4 passed on the Macs only. So `x86_smoke.exe` of the device test flavor runs there before any title B does.
+  - **Found.** No 32-bit program had run on the phone: M7.3 and S7.0.4 passed on the Macs only. So `x86_smoke.exe` of the device test flavor ran there first, on 2026-12-26 (`iPhone18,1`, iOS 27.4, package `f57d8a3799c7`). Picture and sound were right, and after its 60 s it ended with `result: pass`. The window of 4 GiB lay at `0x7600000000`, and the program at its own base in it, `0x7600400000`.
   - **Done.** The eight cases of `d3d11_scenes.exe`, `d3d11_compute.exe` and `swap_chains.exe` have `x86_` forms. A Unity game makes such calls, and DXMT's 32-bit modules had seen only those of a 2D game. A trial on a Mac passed all eight in single and pool mode, beside their x86-64 forms ([51919130995](https://github.com/recelilious/Paneport/actions/runs/51919130995)).
   - **Left.** Another title B, from Steam or a copy that recelilious imports, with recelilious's check of what its entry rests on (C-0008 section 5). Then the entry, and step 13.
 

@@ -17,10 +17,10 @@
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
 # (tests/device/NativePages). The script takes the picture and removes that file, and the app shows the next
-# page. The pages "walk", "first-start-walk" and "play-walk" work the pages first, as a player would, and fail
-# when a step shows something else than it should. A page that reports an error fails the script, and so does an
-# app that ends early or takes more memory than any page needs. A page that does not come while nothing says why
-# gets a second try. The simulated iPhone is deleted at the end, also the one that it was given. It never
+# page. The pages "walk", "first-start-walk", "play-walk" and "files-walk" work the pages first, as a player would,
+# and fail when a step shows something else than it should. A page that reports an error fails the script, and so
+# does an app that ends early or takes more memory than any page needs. A page that does not come while nothing
+# says why gets a second try. The simulated iPhone is deleted at the end, also the one that it was given. It never
 # downloads a runtime. Bash 3.2 (C-0010 section 1).
 #
 # The status is 0 when every picture is there, 1 when a page failed, and 75 when the simulator or the Mac
@@ -65,12 +65,13 @@ settings_pages="$settings_pages diagnostics"
 start_pages="first-start first-start-helpers first-start-ready sign-in sign-in-approval sign-in-code sign-in-qr"
 start_pages="$start_pages input-check help"
 play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers"
-upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages"
+file_pages="files folder folder-select folder-paste folder-menu folder-question folder-empty"
+upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages $file_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
 landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape"
-landscape_pages="$landscape_pages defaults-landscape"
-walks="walk first-start-walk play-walk"
+landscape_pages="$landscape_pages defaults-landscape folder-landscape"
+walks="walk first-start-walk play-walk files-walk"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1000
@@ -528,7 +529,7 @@ pictures dark en '' $upright_pages
 pictures light zh '' $walks
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
 pictures light zh -large-text shelf title add-program downloads settings defaults first-start sign-in input-check \
-    prepare game-end last-run
+    prepare game-end last-run files folder
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

@@ -874,6 +874,21 @@ Back to the [development plan](../development-plan.md).
     - **Risk: the order of waits.** The server wakes the waiters of an object in the order in which they came, and an automatic timer lets one of them go. A thread that sleeps outside the server stands in no such queue.
     - **Risk: a timer that several threads share.** When a second thread uses the handle, the state must go to the server first, and an owner that sleeps on it must wake and queue there before the second one, or both could go on from one signal. The same holds for a duplicated handle, a wait for several objects or an alertable one, and a cancelled or queried timer.
     - **Risk: the wake-up.** The wait must be as exact as the server's, which the check of the cause above decides, and a thread must still end or stop in it.
+- **2026-12-26 (UTC), branch `feat/m8-4-poll-waits`, on top of the entry above: a timer that one thread uses stays in its process.** recelilious approved the change of the Wine fork. Claude Opus 5.6 wrote it and its test program, and Claude Sonnet 5.6 reviewed both; its two findings of medium weight and the cheap ones of low weight are repaired. The change is on the fork's branch `paneport/M8.4-local-timers`, at `c005409c`. Neither the fork's `paneport/integration` nor the pin has moved.
+  - **Changed.** 331 lines in five files of `dlls/ntdll/unix`, 302 of them in `sync.c`; the estimate was 250. A timer without a name, a callback or a period, due within a second, keeps its state in the process while only the thread that made it uses it. Up to 64 timers can do so at once. Every other use, among them a second thread, a duplicated handle and a wait for several objects, first gives the state to the wineserver.
+  - **Measured** in run [51945762563](https://github.com/recelilious/Paneport/actions/runs/51945762563), in the way of the entry above: a virtual Apple M1, pool mode, three runs of 30 seconds for each way, less the baseline. One run in single mode gave 24 and 18 microseconds for the two timers.
+
+    | Microseconds of processor time per round | Before | Now | Of it the wineserver, before | Now | Rounds per second of a thread, before | Now |
+    |---|---|---|---|---|---|---|
+    | A new timer each round | 144 | 24 | 55 | 0 | 552 | 575 |
+    | One timer, kept | 81 | 19 | 33 | 0 | 558 | 587 |
+    | `Sleep(1)`, not changed | 27 | 21 | 0 | 0 | 128 | 123 |
+
+  - **Tests.** `timer_uses.exe` checks 19 uses of a timer, most of them the ones that must reach the server. It passes on Windows 11 in both widths, and its 64-bit build in the harness in single mode and six times in pool mode. `thread_waits`, `threads` (both also in 32 bits), `console` and `speed` pass in both modes, `kill_d3d_device` and `self_exit_stragglers` in single mode, the only one they have. The rest of the harness's cases has not run with this change.
+  - **Two limits,** stated in `sync.c`. A copy of the handle that another process makes by itself does not see the timer fire, and may later stand for another timer of this process. Closing a timer while its owner waits for it makes that wait fail.
+  - **On the phone, not measured.** If its four threads run this round, which stays likely and not proven, the change could save about 500 of the 1282 ms of processor time per second in play. A session on the phone shows both. The worth in heat is not known.
+  - **Why `Sleep(1)` comes late: the system call, not the class.** A native program without Wine asked for 1 ms on the runner (run [51944240446](https://github.com/recelilious/Paneport/actions/runs/51944240446)). `select`, `nanosleep`, `mach_wait_until` and a Mach semaphore took 4.0 to 5.2 ms on average, `poll`, `kevent` and a wait on an address 1.1 to 1.6. The class of the thread made no difference. The new timer waits on an address. The phone was not measured.
+  - **Left.** To move the pin, with the whole harness in CI; then a session on the phone. A short `Sleep` could wait on an address as well and come after about 1.3 ms; that is another change of the fork, and recelilious has not been asked to approve it here.
 
 ## M8.5 Native interface
 

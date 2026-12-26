@@ -27,6 +27,7 @@ internal static class SampleGames
         JitFlow jit,
         string folder,
         ISettingsStore settings,
+        IUserDefaultsStore userDefaults,
         IUiDispatcher dispatcher)
     {
         var games = running.Games ?? throw new InvalidOperationException("The app has no games.");
@@ -43,7 +44,7 @@ internal static class SampleGames
         var storage = new StorageBootstrap(container, new PhysicalFileSystem(), runtime, running.Log);
         storage.Run();
         var own = storage.PathOf(StorageLayout.Compat);
-        var compat = new CompatDatabase(new BundledSnapshot(reviewed), new DeviceLayerStore(own));
+        var compat = new CompatDatabase(new BundledSnapshot(reviewed), new DeviceLayerStore(own), userDefaults);
         var importer = new GameImporter(container, storage, compat, _ => FreeBytes, running.Log);
 
         SaveTheSteamTitle(reviewed, own);

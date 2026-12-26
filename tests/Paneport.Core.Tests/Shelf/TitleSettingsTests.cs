@@ -4,7 +4,6 @@
 using Paneport.Core.Compat;
 using Paneport.Core.Heat;
 using Paneport.Core.Library;
-using Paneport.Core.Settings;
 using Paneport.Core.Storage;
 using Paneport.Core.Tests.Library;
 using Paneport.Core.Texts;
@@ -24,7 +23,6 @@ public sealed class TitleSettingsTests : IDisposable
     private const int Upscaling = 3;
 
     private readonly ImportWorkspace _workspace = new();
-    private readonly FakeSettingsStore _settings = new();
     private readonly RecordingLog _log = new();
     private readonly TitleId _id = TitleId.Steam(AppId);
 
@@ -47,7 +45,7 @@ public sealed class TitleSettingsTests : IDisposable
     public async Task ARowShowsTheValueInForceItsMarkAndTicksOneEntry(
         int row, bool recommended, bool own, string value, SettingMark mark, string first)
     {
-        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Performance };
+        _workspace.UserDefaults.Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Performance } };
         if (recommended)
         {
             await ReviewAsync(Only(row, new() { RenderScale = 0.8, FrameRateCap = 40, MetalFx = MetalFxMode.Spatial }));
@@ -225,17 +223,23 @@ public sealed class TitleSettingsTests : IDisposable
         Assert.Equal(folder, page.Rows[Resolution].Menu.Count == 0);
     }
 
-    [Fact]
-    public async Task AnAppPresetThatCannotBeReadCountsAsTheDefault()
+    // The user's default takes the place of the reviewed value, which is then not recommended any more.
+    [Theory]
+    [InlineData(Resolution, "70%", "Use the default (70%)")]
+    [InlineData(Limit, "30", "Use the default (30)")]
+    [InlineData(Upscaling, "Plain", "Use the default (Plain)")]
+    public async Task ARowFollowsTheUsersDefaultOverTheReviewedValue(int row, string value, string first)
     {
-        var gate = new TaskCompletionSource();
-        gate.SetException(new IOException());
-        _settings.LoadGate = gate;
+        await ReviewAsync(Only(row, new() { RenderScale = 0.8, FrameRateCap = 40, MetalFx = MetalFxMode.Spatial }));
+        _workspace.UserDefaults.Saved = new()
+        {
+            Graphics = Only(row, new() { RenderScale = 0.7, FrameRateCap = 30, MetalFx = MetalFxMode.Off }),
+        };
 
-        var page = await OpenAsync();
+        var shown = (await OpenAsync()).Rows[row];
 
-        Assert.Equal("Balanced", page.Rows[WhenHot].Value);
-        Assert.Contains(_log.Lines, line => line.Message.Contains(nameof(IOException), StringComparison.Ordinal));
+        Assert.Equal((value, SettingMark.None), (shown.Value, shown.Mark));
+        Assert.Equal(first, Assert.Single(shown.Menu[0]).Text);
     }
 
     // The settings with no more than the member that a row sets.
@@ -249,7 +253,7 @@ public sealed class TitleSettingsTests : IDisposable
 
     private async Task<TitleSettingsViewModel> OpenAsync(int refreshRate = 120, TitleId? id = null)
     {
-        var page = new TitleSettingsViewModel(id ?? _id, "Orchard", _workspace.Compat, refreshRate, _settings, _log);
+        var page = new TitleSettingsViewModel(id ?? _id, "Orchard", _workspace.Compat, refreshRate, _log);
         await page.LoadAsync(Token);
         return page;
     }

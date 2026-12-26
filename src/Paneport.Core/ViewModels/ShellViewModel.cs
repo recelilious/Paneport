@@ -216,6 +216,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
             _services.Steam),
         ShellSection.Settings => new SettingsViewModel(
             _services.Settings,
+            _services.UserDefaults,
             _services.Steam,
             _services.Jit,
             _services.Diagnostics,

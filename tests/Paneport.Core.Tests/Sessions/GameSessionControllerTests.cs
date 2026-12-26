@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
@@ -122,13 +123,52 @@ public sealed class GameSessionControllerTests : IDisposable
             await Task.Delay(10, Token);
         }
 
-        _settings.Saved = AppSettings.Default with { TouchMouseMode = TouchMouseMode.Off };
+        _workspace.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Off } };
         _prefixes.Gate.SetResult();
         await launch;
 
         Assert.Equal(TouchMouseMode.Off, _session.Config!.TouchMode);
         Assert.Null(_session.Config.ScanCost);
         Assert.Null(_session.Config.LastDownload);
+    }
+
+    [Theory]
+    [InlineData(null, null, "en_US.UTF-8")]
+    [InlineData("ja-JP", null, "ja_JP.UTF-8")]
+    [InlineData("ja-JP", "de-DE", "de_DE.UTF-8")]
+    public async Task TheSessionTakesTheLanguageOfTheEffectiveSettings(string? all, string? title, string expected)
+    {
+        var id = await PlayableAsync();
+        _workspace.UserDefaults.Saved = new() { Play = new() { Locale = all } };
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { Play = new() { Locale = title } }, Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Contains(new("LANG", expected), _session.Config!.Environment);
+    }
+
+    [Fact]
+    public async Task TheGameScreenAndTheSessionGetTheTitlesOwnTouchModeAndHeatPreset()
+    {
+        var id = await PlayableAsync();
+        _workspace.UserDefaults.Saved = new()
+        {
+            Play = new() { Touch = TouchMouseMode.Off },
+            Graphics = new() { HeatPreset = HeatPreset.Saving },
+        };
+        await _workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with
+            {
+                Play = new() { Touch = TouchMouseMode.Trackpad },
+                Graphics = new() { HeatPreset = HeatPreset.Performance },
+            },
+            Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(TouchMouseMode.Trackpad, _session.ShownTouch);
+        Assert.Equal(HeatPreset.Performance, _session.Config!.HeatPreset);
     }
 
     // C-0007 section 3: Valve's cached login state in the session's prefix goes once the session has

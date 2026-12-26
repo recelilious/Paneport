@@ -232,6 +232,11 @@ internal sealed partial class NativePageWalk
             return difference;
         }
 
+        if (TitlePage().Settings?.Rows.Any(row => row.Value.Length == 0) == true)
+        {
+            return "a setting has no value yet";
+        }
+
         var cells = ListOf(Page()!.View!)?.VisibleCells.OfType<SettingCell>().ToList() ?? [];
         return cells.Count == 0
             ? "no setting shows"

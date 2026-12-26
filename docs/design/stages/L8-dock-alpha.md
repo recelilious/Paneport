@@ -39,7 +39,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.3 | Per-title translator tuning | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.4 | Thermal governor and memory-limit use | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.5 | Launcher-service session under the helper policy | Small | In progress | `feat/m8-4-launcher-session` | 2026-12-23 |
-| S8.4.6 | Automatic frame-rate control | Small | In progress | `feat/m8-4-heat-curve` | 2026-12-24 |
+| S8.4.6 | Automatic frame-rate control | Small | In progress | [#274](https://github.com/recelilious/Paneport/pull/274) | 2026-12-26 |
 | M8.5 | Native interface | Medium | In progress | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.1 | Texts in two languages | Small | Done | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.2 | Frame and shelf | Small | Planned | | |
@@ -806,6 +806,26 @@ Back to the [development plan](../development-plan.md).
   - **Verification.** The tests of `Paneport.Core.Tests` and `Paneport.UI.Tests` and the self-test of the compatibility check pass on Windows. `test_thermal_limit` and `test_frames` passed under ASan and UBSan in WSL, and `governor.c` and `display.c` were only checked for syntax there. `Paneport.Interop.Tests` builds and did not run, and `test_governor` did not run, which both need a Mac. The iOS head was not compiled, because this computer has no iOS workload.
   - **Not verified on a device.** Nothing of this ran on the iPhone: whether the screen takes 80 Hz, whether a game that holds its own rate presents evenly enough to be recognised, also at 80 Hz, how the caps feel, and what they do to the heat.
   - **Left.** The run on the Macs and on the phone. The row in the tables above is Done when they have passed. A Dock launch no longer adds 512 MiB for the Dock host to `memoryEstimateMiB`, which covers it since C-0008 1.3 (branch `fix/dock-memory-estimate`, [dock-host.md](../dock-host.md) section 4.1).
+- **2026-12-26 (UTC), branch `docs/m8-4-heat-run`, based on `main` at `4d18b18e`: the first run of S8.4.6 on the iPhone, and what keeps the phone busy.** recelilious played Gunbrella three times on the package of run [51707178310](https://github.com/recelilious/Paneport/actions/runs/51707178310) (`864320c3`). Claude Opus 5.6 read the exports. No code changes.
+  - **Automatic frame-rate control.** Without a limit of its own and with the preset Balanced, the title had a cap of 80. iOS ran the screen at 80 Hz, the game stayed at 60, and the app recognised that after 63 s. When the phone became fair, after 5:16, the cap went to 60. Hot states were not reached.
+  - **The load, measured in one quiet place with the player standing still.** Milliseconds of processor or graphics time per second, from the `cpu` and `GPU time` lines:
+
+    | | 60 fps | 30 fps |
+    |---|---|---|
+    | The game's busiest thread | 566 | 111 |
+    | The other guest threads of the normal class | 414 | 371 |
+    | The wineserver | 215 | 245 |
+    | Guest threads of the highest class, DXMT's two among them | 28 | 25 |
+    | The app: main thread and the rest | 39 | 38 |
+    | All processor time | 1262 | 792 |
+    | Graphics | 159 | 80 |
+
+  - **A load that does not follow the frames.** The other guest threads and the wineserver take about 0.6 of a core at both rates, from the first seconds of a session on. At 60 fps the two rise and fall together (correlation 0.97 and 0.99 over two sessions), which fits a thread that calls the server again and again without a rest. On a Windows PC no thread of the game but its busiest used more than 21 ms per second. This is the likely reason why 30 fps did not cool the phone in the L6 run. Which thread it is, the export cannot say, because a `cpu` line has groups only.
+  - **The game's waiting loop.** The busiest thread takes 9.4 ms per frame at 60 fps and 3.7 ms at 30. If its work per frame is the same, it spends about 5.7 ms of each frame waiting in a loop, as it does on a PC.
+  - **The overlay is not the cause.** With the gamepad and the HUD hidden the processor time fell by less than 1 %.
+  - **Found.** `encode` and `finish` are always 0 in the `cpu` lines: DXMT cuts a thread's name to 15 characters, and `thread_times.c` compares the whole names. Both threads count as guest threads of the highest class meanwhile.
+  - **Not known.** What the loads are worth in heat, since time on a core is not energy. How the caps feel and what they do on a hot phone.
+  - **Left.** To find the thread behind the constant load, for which the export needs the threads one by one; and the names of DXMT's threads. S8.4.6 stays in progress until the run on a hot phone.
 
 ## M8.5 Native interface
 

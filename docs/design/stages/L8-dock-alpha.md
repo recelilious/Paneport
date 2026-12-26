@@ -44,7 +44,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.1 | Texts in two languages | Small | Done | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.2 | Frame and shelf | Small | Done | `feat/m8-5-shelf` | 2026-12-25 |
 | S8.5.3 | A program's page, and adding one | Small | Done | `feat/m8-5-title-page` | 2026-12-26 |
-| S8.5.4 | Downloads, settings and the developer mode | Small | Planned | | |
+| S8.5.4 | Downloads, settings and the developer mode | Small | In progress | `feat/m8-5-downloads-settings` | |
 | S8.5.5 | Starting and ending a program | Small | Planned | | |
 | S8.5.6 | Defaults for all programs | Small | Planned | | |
 | S8.5.7 | Frame rate by temperature | Small | Planned | | |

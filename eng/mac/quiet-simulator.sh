@@ -16,7 +16,9 @@
 # process does not end by itself, so its caller ends them before it shuts the simulated iPhone down.
 #
 # What goes on: everything that shows, installs or runs an app, types, plays a sound, reads a controller, notifies
-# or holds a key. If a page ever waits for one of the programs below, take its name out here.
+# or holds a key. That takes in what the keyboard may ask, such as language models and suggestions: with 15 more
+# names below, a page with a text field in use waited for the keyboard without end (run 51986667551). If a page ever
+# waits for one of the programs below, take its name out here.
 #
 # It asks the simulator nothing: right after the boot, when it matters most, simctl does not answer for a minute
 # or more. Its calls of ps have a bound. Bash 3.2 (C-0010 section 1).
@@ -34,45 +36,32 @@ file=$2
 needless() {
     cat << 'NAMES'
 # Siri, Apple Intelligence and what learns from the user.
-textcontextd
 agentstored
 assistant_cdmd
 assistant_service
-assistantd
-biomed
 biomesyncd
 callintelligenced
-corespeechd
 fitnessintelligenced
 generativeexperiencesd
-handwritingd
 imageplaygroundd
-intelligencecontextd
 intelligenceflowd
 intelligenceplatformd
 intelligencetasksd
 knowledgeconstructiond
 mlhostd
 mlruntimed
-modelcatalogd
 modelmanagerd
 peopled
 proactiveeventtrackerd
 relatived
 siriactionsd
-siriinferenced
 siriknowledged
 sirittsd
 speechmaintenanced
 spotlightknowledged
 updater
-suggestd
 contentlinkingd
-textcomposerd
-textunderstandingd
 toolkitd
-translationd
-triald
 voicebankingd
 # Search.
 corespotlightservice
@@ -184,7 +173,6 @@ homed
 homeeventsd
 imautomatichistorydeletionagent
 imtransferagent
-keychainsharingmessagingd
 messagesescrowd
 progressd
 recentsd
@@ -214,7 +202,6 @@ coreidvd
 diagnosticextensionsd
 feedbackd
 idcredd
-mobileassetd
 newsd
 rtcreportingd
 safarifetcherd

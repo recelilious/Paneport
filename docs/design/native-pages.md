@@ -293,6 +293,7 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 
 - It is laid out and drawn, also while the app's other view stays behind the frame.
 - It makes no room for the keyboard. So its lower edge follows iOS's guide for the keyboard, and a page with a text field ends above it.
+- iOS 26 and later also go back on a drag to the right anywhere in the content. On the check of controller and touch and on the sign-in, where a finger drags for the page's own sake, the controller turns that off while the page shows; the swipe from the edge and the back button stay. Not yet verified on device.
 - Only its disposal ends the top level that belongs to it. The controller does that when its page has left the stack. After ten times in and out the app used 179 MB, and 173 MB after the third time.
 
 ## 16. Sources

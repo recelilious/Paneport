@@ -55,6 +55,29 @@ internal sealed class HostedPageController : UIViewController
         ]);
     }
 
+    public override void ViewDidAppear(bool animated)
+    {
+        base.ViewDidAppear(animated);
+        SwipeBackFromTheContent(enabled: false);
+    }
+
+    public override void ViewWillDisappear(bool animated)
+    {
+        base.ViewWillDisappear(animated);
+        SwipeBackFromTheContent(enabled: true);
+    }
+
+    // From iOS 26 on a drag to the right anywhere on a page goes back. Where a finger drags for the page's own sake,
+    // across the touch check or along typed text, only the swipe from the edge and the back button do.
+    private void SwipeBackFromTheContent(bool enabled)
+    {
+        if (_page is InputCheckViewModel or SignInViewModel
+            && NavigationController?.InteractiveContentPopGestureRecognizer is { } swipe)
+        {
+            swipe.Enabled = enabled;
+        }
+    }
+
     // The page left the stack. Avalonia keeps the view's top level and its layer until the view is disposed, and
     // nothing else does that.
     public override void DidMoveToParentViewController(UIViewController? parent)

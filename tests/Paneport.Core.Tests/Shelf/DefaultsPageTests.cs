@@ -55,7 +55,7 @@ public sealed class DefaultsPageTests : IDisposable
             page.Groups[0].Rows.Select(row => row.Name));
         Assert.Equal(["Touches on the game", "Program language"], page.Groups[1].Rows.Select(row => row.Name));
         Assert.Equal(["How programs run", "Translation memory", "Windows files"], page.Groups[2].Rows.Select(row => row.Name));
-        Assert.Equal(SettingsTexts.HeatExplained, page.Groups[0].Footer);
+        Assert.Equal(DefaultsTexts.HeatExplained, page.Groups[0].Footer);
         Assert.Equal(string.Empty, page.Groups[1].Footer);
         Assert.Equal(2, page.Groups[2].Footer.Split("\n\n").Length);
     }
@@ -186,10 +186,10 @@ public sealed class DefaultsPageTests : IDisposable
 
         await ChooseAsync(page, "Frame rate limit", "40");
 
-        Assert.Equal($"{SettingsTexts.HeatExplained} {TitlePageTexts.RateIsFixed(40)}", page.Groups[0].Footer);
+        Assert.Equal($"{DefaultsTexts.HeatExplained} {TitlePageTexts.RateIsFixed(40)}", page.Groups[0].Footer);
         Assert.True(Row(page, "Frame rate when hot").CanChange);
         await ChooseAsync(page, "Frame rate limit", "No limit");
-        Assert.Equal(SettingsTexts.HeatExplained, page.Groups[0].Footer);
+        Assert.Equal(DefaultsTexts.HeatExplained, page.Groups[0].Footer);
     }
 
     [Fact]
@@ -278,7 +278,7 @@ public sealed class DefaultsPageTests : IDisposable
 
         store.SaveFailure = null;
         await ChooseAsync(page, "Program language", "Japanese (Japan)");
-        Assert.Equal(SettingsTexts.HeatExplained, page.Groups[0].Footer);
+        Assert.Equal(DefaultsTexts.HeatExplained, page.Groups[0].Footer);
     }
 
     [Fact]

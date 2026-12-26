@@ -111,7 +111,7 @@ Trials in the simulator on 2026-12-24 and 2026-12-25 taught six things about the
 5. The first section of a page without a header needs a smaller inset at the top.
 6. iOS holds an alert back while a sheet or the search field comes or goes, and shows it about a second later. So an alert that a page asked for counts as there until it was shown and is gone. An alert over a sheet goes away with the sheet. So the shelf closes its sheet before it asks for an alert, and asks again once the sheet is gone. While the search is open, the frame presents a page's alerts and the page does not know of them, so whoever looks for the topmost controller starts at the window's root.
 
-**Covers.** A title without a cover gets a plain one: the first letter or digit of its name in a pale tone on a dark one. The pair of colours comes from a fixed list, chosen by the title's identity, so that it never changes. Covers from Steam are a stage of their own, because loading and keeping them needs rules first (section 10).
+**Covers.** A title without a cover gets a plain one: the first letter or digit of its name in a pale tone on a dark one. The pair of colours comes from a fixed list, chosen by the title's identity, so that it never changes. Covers from Steam are not built yet (section 10).
 
 ## 7. What the app remembers
 
@@ -169,7 +169,7 @@ The shelf's view, its source, the switch for tools and the developer mode are ap
 
 ## 10. Open points
 
-- **Covers from Steam.** C-0007 section 4 lists what the app asks Steam for, and pictures are not in it. Before they are loaded, a contract change has to say from where, how they are kept, and that they are only shown on the player's device.
+- **Covers from Steam.** C-0007 section 4 says from where they are loaded, how they are kept, and that only the player's device shows them. They are not built yet.
 - **The Files tab.** The native pages become the app's own with S8.5.5, before the file manager exists (S8.5.9). Until then the main app has no Files tab.
 - **English names.** The mock-up is Chinese. "Library" stays the English name of the shelf, as in the app today.
 

@@ -919,7 +919,7 @@ Back to the [development plan](../development-plan.md).
 | Depends on | M6.5, M7.2; S8.5.7 also needs the frame rate control of M8.4 |
 | Size | XL |
 | Branch | One for each Small stage, `feat/m8-5-<summary>` |
-| Decisions needed | The contract change for the native pages, which S8.5.2 to S8.5.5 rest on, was accepted by recelilious on 2026-12-24. S8.5.6 and S8.5.9 each wait for one of their own (plan section 8). |
+| Decisions needed | The contract change for the native pages, which S8.5.2 to S8.5.5 rest on, was accepted by recelilious on 2026-12-24. Those for S8.5.6 (C-0008 1.4) and S8.5.9 (C-0004 1.10) were accepted on 2026-12-26. |
 | Design documents | [native-pages.md](../native-pages.md) for the pages, and [app-shell.md](../app-shell.md) section 5.1 for the texts. |
 
 **Goal.** Give the player an interface made of Apple's own controls, in English and Simplified Chinese: a quiet shelf of games and programs, one page for each of them that is the same for all, downloads, settings and a file manager. Nothing that exists today is lost. The tools for testing move into a developer mode, which stays hidden until the player opens it.

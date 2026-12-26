@@ -4,6 +4,7 @@
 using System.Globalization;
 using Paneport.Core.Logging;
 using Paneport.Core.Prefixes;
+using Paneport.Core.Steam;
 using Paneport.Core.Storage;
 
 namespace Paneport.Core.Saves;
@@ -11,7 +12,8 @@ namespace Paneport.Core.Saves;
 /// <summary>
 /// Copies the user folder of each Wine prefix into its own new folder of <c>Documents/Saves/</c>, where
 /// the Files app shows it (C-0004 section 4; docs/design/save-export.md). It only reads the prefixes:
-/// nothing inside one changes, and no symbolic link is followed or copied.
+/// nothing inside one changes, and no symbolic link is followed or copied. The data folders of Valve's
+/// client stay out of the copy, because they can hold a sign-in (C-0007 section 3).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -221,7 +223,8 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             if (FindUserFolder(Path.Combine(prefixesFolder, name)) is { } folder)
             {
-                sources.Add(new Source(name, folder, _files.List(folder)));
+                var entries = _files.List(folder).Where(entry => !ValveCacheTable.IsUserData(entry.Path)).ToList();
+                sources.Add(new Source(name, folder, entries));
             }
         }
 

@@ -8,7 +8,7 @@ Back to the [design index](README.md).
 
 This document describes stage M6.1 (see the [L6 brief](stages/L6-2d-game.md)): how controllers, keyboards, mice and touches reach a Windows program. Stage M6.6 added the layout field of section 10. Where it and a contract differ, the [contracts](../contracts/README.md) win.
 
-**On a device, only this is known:** the on-screen gamepad and a Bluetooth keyboard worked in a first game on 2026-12-24 ([L6 record](../evidence/2026-12-24-l6-2d-game.md)). Everything else, a physical controller above all, is not yet verified on device (C-0012 section 1 item 9). The stage has two parts. Part 1 is everything on this repository's side: the host's queue, the capture, the on-screen gamepad and touch-to-mouse. Part 2 is the Wine fork's side, sections 4, 5 and 6. Both are built, and the harness plays a script through the whole path from `pp_input_submit` to a Windows program on a Mac (section 11).
+**On a device, only this is known:** the on-screen gamepad and a Bluetooth keyboard worked in a first game on 2026-12-24 ([L6 record](../evidence/2026-12-24-l6-2d-game.md)). On 2026-12-26 touch and a Bluetooth keyboard worked in a second game, and the on-screen gamepad in a 32-bit one ([L7 record](../evidence/2026-12-26-l7-steam.md)). Everything else, a physical controller above all, is not yet verified on device (C-0012 section 1 item 9). The stage has two parts. Part 1 is everything on this repository's side: the host's queue, the capture, the on-screen gamepad and touch-to-mouse. Part 2 is the Wine fork's side, sections 4, 5 and 6. Both are built, and the harness plays a script through the whole path from `pp_input_submit` to a Windows program on a Mac (section 11).
 
 ## 1. The path of an input
 
@@ -193,7 +193,7 @@ A tap is a touch of at most 0.25 s and 10 points. A trackpad drag starts with a 
 
 ## 10. The layout field of C-0008
 
-C-0008 section 2 adds a controller or touch layout field together with this document. M6.6 (S6.6.6) added it to the schema as an optional field (C-0008 section 5):
+M6.6 (S6.6.6) added the field to the schema as an optional one (C-0008 section 5), and since C-0008 1.4 it is in the table of its section 2:
 
 | Field | Type | Values | Default |
 |---|---|---|---|

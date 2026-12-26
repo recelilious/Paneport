@@ -276,9 +276,27 @@ public sealed class SessionExportTests : IDisposable
         using var log = new FileLog(Logs, _time);
         log.Write(LogLevel.Information, "Run", "written a moment ago");
 
-        var text = await ExportAsync(new ExportContext { Time = _time, Log = log, LogFiles = LogFiles }, record: null);
+        // On a busy machine the log's writer can wait for a thread for longer than the app's bound.
+        var context = new ExportContext { Time = _time, Log = log, LogFiles = LogFiles, LogFlushBound = TimeSpan.FromSeconds(30) };
+        var text = await ExportAsync(context, record: null);
 
         Assert.Contains("written a moment ago", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("problem", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnExportSaysWhenTheNewestLinesOfTheLogMayBeMissing(bool flushed)
+    {
+        await WriteLogAsync(FileLog.FileName, "an older line");
+        var log = new RecordingLog { FlushResult = flushed };
+
+        var text = await ExportAsync(new ExportContext { Time = _time, Log = log, LogFiles = LogFiles }, record: null);
+
+        Assert.Equal([TimeSpan.FromSeconds(1)], log.FlushBounds);
+        Assert.Contains("""{"type":"appLog","run":0,"text":"an older line"}""", text, StringComparison.Ordinal);
+        Assert.Equal(!flushed, text.Contains("""{"type":"appLog","run":0,"problem":"The newest lines may be missing: """, StringComparison.Ordinal));
     }
 
     // A record of an older build, and its export, which ends with the session's lines.

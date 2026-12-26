@@ -22,15 +22,23 @@
 // The preferred base of an x86-64 EXE, where the reserved range starts.
 #define PP_ADDRESS_EXE_BASE UINT64_C(0x140000000)
 
-// The largest size of the reserved range, 512 MiB, and the smallest that is still worth
-// reserving, 64 MiB. The range ends before the system's shared cache of libraries, which
-// starts at 0x180000000, and leaves the addresses in between to the app's stacks.
-#define PP_ADDRESS_EXE_SIZE (UINT64_C(512) * 1024U * 1024U)
+// The largest size of the reserved range, 320 MiB, and the smallest that is still worth
+// reserving, 64 MiB. The range ends at 0x154000000 at the latest. From there to the system's
+// shared cache of libraries, which starts at 0x180000000, lie the app's stacks, whose place
+// changes with each launch, and wherever they lie, four regions of the JIT pool fit around them
+// (docs/design/jit.md section 6).
+#define PP_ADDRESS_EXE_SIZE (UINT64_C(320) * 1024U * 1024U)
 #define PP_ADDRESS_EXE_MIN_SIZE (UINT64_C(64) * 1024U * 1024U)
 
+// Where the system's shared cache of libraries starts, and with it the end of the low part of
+// the address space, in which the reserved range, the app's own memory and the JIT regions that
+// the debugger allocates lie. The JIT provider asks for its writable aliases from here up, so
+// that they leave the low part to those regions (docs/design/jit.md section 6).
+#define PP_ADDRESS_SHARED_CACHE_START UINT64_C(0x180000000)
+
 // Reserves the range at PP_ADDRESS_EXE_BASE with inaccessible memory: PP_ADDRESS_EXE_SIZE when
-// that much is free there, else half of it, and so on down to PP_ADDRESS_EXE_MIN_SIZE; nothing
-// when the base itself is taken. Once per process: a later call does nothing, and the range
+// that much is free there, else as much as is free in steps of PP_ADDRESS_EXE_MIN_SIZE, and
+// nothing when less than one step is. Once per process: a later call does nothing, and the range
 // stays until the process ends, because the session's runtime keeps it. Any thread; pp_init
 // calls it first.
 void pp_address_space_reserve_early(void);

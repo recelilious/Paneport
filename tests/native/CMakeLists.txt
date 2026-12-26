@@ -172,15 +172,15 @@ paneport_native_test(test_jit_flags CASES
     calls_are_checked)
 paneport_native_test(test_jit_mapping CASES
     alias_is_coherent no_view_is_writable_and_executable writable_executable_is_found
-    commands_per_region pool_of_a_title image_region_is_whole_for_a_remainder
-    image_region_is_whole_under_a_limit two_image_regions_are_kept two_image_regions_are_whole
-    two_image_regions_leave_a_code_region pool_limited_to_an_eighth below_the_minimum_fails
-    region_refused_fails debugger_lost_fails view_may_keep_its_maximum
-    image_region_pages_change_in_place)
+    commands_per_region written_pages_are_counted pool_of_a_title
+    image_region_is_whole_for_a_remainder image_region_is_whole_under_a_limit
+    two_image_regions_are_kept two_image_regions_are_whole two_image_regions_leave_a_code_region
+    pool_limited_to_an_eighth below_the_minimum_fails region_refused_fails debugger_lost_fails
+    view_may_keep_its_maximum image_region_pages_change_in_place)
 paneport_native_test(test_address_map CASES
     writable_executable_pages_are_counted writable_maximum_of_a_pool_view_is_counted
     kept_view_pages_are_counted_apart other_runs_are_kept walk_finds_a_writable_executable_page
-    logged_walk_waits_for_room)
+    logged_walk_waits_for_room exe_range_leaves_room_for_the_pool)
 # The scan for writable and executable mappings (L5, S5.0.1): the decision about one region, the
 # export against a clean process, a planted mapping and a capacity below the count.
 paneport_native_test(test_region_scan CASES
@@ -359,8 +359,9 @@ paneport_native_test(test_thread_qos CASES
 # back.
 paneport_native_test(test_thread_times CASES
     names_and_priorities_pick_the_group planted_list_skips_an_ended_thread
-    failed_listing_is_reported entries_follow_struct_size invalid_arguments
-    real_threads_are_read no_port_is_left)
+    failed_listing_is_reported entries_follow_struct_size
+    only_listed_names_of_marked_threads_cross invalid_arguments real_threads_are_read
+    no_port_is_left)
 
 # The main-thread rule of the shipped builds, on the host that src/native/CMakeLists.txt builds
 # without the test exports and without PANEPORT_TEST_BUILD.

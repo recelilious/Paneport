@@ -4,6 +4,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
+using System.Text;
 
 namespace Paneport.Interop;
 
@@ -266,10 +267,17 @@ public static unsafe class NativeHost
         for (var index = 0; index < times.Length; index++)
         {
             ref readonly var entry = ref entries[index];
-            times[index] = new HostThreadTime(ThreadGroupOf(entry.Group), entry.Thread, entry.CpuNs);
+            times[index] = new HostThreadTime(ThreadGroupOf(entry.Group), entry.Thread, entry.CpuNs, ThreadNameOf(entry.Name));
         }
 
         return times;
+    }
+
+    // The bytes up to the first NUL; a host older than version 1.26 leaves them all zero.
+    internal static string ThreadNameOf(ReadOnlySpan<byte> name)
+    {
+        var end = name.IndexOf((byte)0);
+        return Encoding.UTF8.GetString(end < 0 ? name : name[..end]);
     }
 
     // A newer host may name a group that these bindings do not know.

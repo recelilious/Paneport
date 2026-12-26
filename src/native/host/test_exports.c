@@ -209,10 +209,9 @@ static const pp_test_layout_member_t k_memory_sample_members[] = {
 };
 
 static const pp_test_layout_member_t k_thread_time_members[] = {
-    PP_MEMBER(pp_thread_time_t, struct_size),
-    PP_MEMBER(pp_thread_time_t, group),
-    PP_MEMBER(pp_thread_time_t, thread),
-    PP_MEMBER(pp_thread_time_t, cpu_ns),
+    PP_MEMBER(pp_thread_time_t, struct_size), PP_MEMBER(pp_thread_time_t, group),
+    PP_MEMBER(pp_thread_time_t, thread),      PP_MEMBER(pp_thread_time_t, cpu_ns),
+    PP_MEMBER(pp_thread_time_t, name),
 };
 
 static const pp_test_layout_member_t k_tier_canary_members[] = {

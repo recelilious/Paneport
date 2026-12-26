@@ -314,7 +314,7 @@ internal sealed class DeviceThreadTimeSource : IThreadTimeSource
             for (var index = 0; index < threads.Length; index++)
             {
                 var thread = read[index];
-                threads[index] = new ThreadTime(GroupOf(thread.Group), thread.Thread, thread.CpuNs);
+                threads[index] = new ThreadTime(GroupOf(thread.Group), thread.Thread, thread.CpuNs, thread.Name);
             }
 
             return threads;

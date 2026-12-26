@@ -61,10 +61,19 @@ internal sealed class LastRunView : UICollectionReusableView
     // Also when the text has another size.
     public void Draw()
     {
-        if (_model.Value is { } model && _report is not null)
+        if (_model.Value is not { } model || _report is null)
         {
-            _text.Text = model.Text;
-            _report.Configuration = TitleRow.Button(model.Report.Text);
+            return;
+        }
+
+        var isAnother = _text.Text is { Length: > 0 } before && before != model.Text;
+        _text.Text = model.Text;
+        _report.Configuration = TitleRow.Button(model.Report.Text);
+
+        // What became of the report can need more lines, and the list measures this view again only when it is told to.
+        if (isAnother)
+        {
+            (Superview as UICollectionView)?.CollectionViewLayout.InvalidateLayout();
         }
     }
 

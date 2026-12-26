@@ -6,6 +6,7 @@ using Paneport.Core.Jit;
 using Paneport.Core.Sessions;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
+using UIKit;
 
 namespace Paneport.DeviceTest.NativePages;
 
@@ -26,7 +27,8 @@ internal static class PlayPictures
     // The game before this launch was cut off.
     public static bool HasACutGame(string name) => name is Walk or "last-run" or "last-run-covers";
 
-    public static async Task OpenAsync(string name, AppServices services, FrameViewModel frame)
+    public static async Task OpenAsync(
+        string name, AppServices services, FrameViewModel frame, FrameController controller)
     {
         if (HasACutGame(name))
         {
@@ -36,6 +38,7 @@ internal static class PlayPictures
 
         var phone = (SamplePhone)services.Host;
         var sheet = await StartAsync(frame);
+        await OnTheScreenAsync<PageNavigation>(controller);
         if (name == "prepare")
         {
             return;
@@ -54,12 +57,22 @@ internal static class PlayPictures
                 break;
             case "game-end":
                 await PlayAsync(services, frame, TimeSpan.FromMinutes(42), 0);
+                await OnTheScreenAsync<GameEndController>(controller);
                 break;
             case "game-closed":
                 await PlayAsync(services, frame, TimeSpan.FromMinutes(3), CrashCode);
+                await OnTheScreenAsync<GameEndController>(controller);
                 break;
         }
     }
+
+    // What comes over the frame waits until an alert or a sheet before it is gone.
+    private static Task OnTheScreenAsync<T>(FrameController controller)
+        where T : UIViewController =>
+        NativePageShow.UntilAsync(
+            () => controller.PresentedViewController is T { ViewIfLoaded.Window: not null } shown
+                && shown.GetTransitionCoordinator() is null,
+            typeof(T).Name);
 
     // The program that was added needs a word on its copy protection before its first start.
     private static async Task<PreparationViewModel> StartAsync(FrameViewModel frame)

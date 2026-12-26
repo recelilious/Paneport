@@ -167,7 +167,7 @@ internal sealed partial class NativePageWalk
         : TitlePage().Action != TitleAction.Start ? $"the page offers {TitlePage().Action}"
         : TitleDiffers();
 
-    // The line stands above the first row and as far to the left as that.
+    // The line stands above the first row, as far to the left as that, and has the height that its card needs.
     private string? LineDiffers()
     {
         var list = List();
@@ -181,6 +181,8 @@ internal sealed partial class NativePageWalk
         var place = card.ConvertRectToView(card.Bounds, list);
         return Math.Abs(place.Left - row.Frame.Left) > 1 || place.Bottom > row.Frame.Top
             ? $"the line is at {place}, and the first row at {row.Frame}"
+            : Math.Abs(line.Bounds.Height - card.Frame.Bottom - card.Frame.Top) > 1
+                ? $"the line is {line.Bounds.Height} high, and its card ends at {card.Frame.Bottom}"
             : TextsDiffer(line, [run.Text, run.Report.Text])
                 ?? ButtonsDiffer(line)
                 ?? OutOfReach(Page()!.View!, LabelsIn(line));

@@ -24,8 +24,8 @@ recelilious decided these points between 2026-12-22 and 2026-12-24, approved a m
 
 | Part | Place | Holds |
 |---|---|---|
-| Rules | `src/Paneport.Core/ViewModels/`, `src/Paneport.Core/Library/` | Everything that Windows can test: the tabs and their stacks of pages, the shelf's groups, order, lines and buttons, the search, the strip, the page of a title with its button and its settings, the sheet that adds a program, the groups of the downloads, the rows of the settings, the developer mode, the steps of the first start, and when each title was last used |
-| Texts | `src/Paneport.Core/Texts/`: `ShelfTexts.cs`, `TitlePageTexts.cs`, `DownloadTexts.cs`, `SettingsTexts.cs`, `DeveloperTexts.cs`, `FirstStartTexts.cs`, `HelpTexts.cs`, `SignInTexts.cs`, `InputCheckTexts.cs` | The sentences of these pages, in both languages |
+| Rules | `src/Paneport.Core/ViewModels/`, `src/Paneport.Core/Library/` | Everything that Windows can test: the tabs and their stacks of pages, the shelf's groups, order, lines and buttons, the search, the strip, the page of a title with its button and its settings, the sheet that adds a program, the groups of the downloads, the rows of the settings, the developer mode, the steps of the first start, the way from a start to the game and what is said after it, and when each title was last used |
+| Texts | `src/Paneport.Core/Texts/`: `ShelfTexts.cs`, `TitlePageTexts.cs`, `DownloadTexts.cs`, `SettingsTexts.cs`, `DeveloperTexts.cs`, `FirstStartTexts.cs`, `HelpTexts.cs`, `SignInTexts.cs`, `InputCheckTexts.cs`, `PreparationTexts.cs`, `GameEndTexts.cs`, `LastRunTexts.cs` | The sentences of these pages, in both languages |
 | Pages | `src/Paneport.iOS/Pages/` | UIKit controllers and views in C#, which show the view models and run their commands (C-0004 section 2) |
 | Pages that Avalonia draws | `src/Paneport.UI/Views/HostedPage.axaml`, `HostedPageController.cs` in `src/Paneport.iOS/Pages/` | The pages of the developer mode, each in a controller of the native frame (section 15) |
 | Samples and the walk | `tests/device/NativePages/`, `eng/mac/walk-pages.sh`, `eng/mac/take-native-pictures.sh` | Invented titles for the pictures, the entry of the developer menu, and the walk |
@@ -68,7 +68,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 - An added program's line starts with "From a file" (从文件添加), then a middle dot and the rest.
 - **When it was played last** is said by the calendar of the phone: "Played today", "Played yesterday", "Played on Sunday" up to six days back, then the day and the month, with the year when it is another one.
 - The row never says that a title cannot start. Its page says it, with the reason, and so does the start itself.
-- Start runs the start of the title. Until stage S8.5.5 it opens the title's page.
+- Start runs the start of the title. Until the app itself shows these pages it opens the title's page.
 - Download, Update, Resume and Try again ask the library at once. When it refuses, its sentence is shown in an alert, headed "Not downloaded" (没能下载) or "Not updated" (没能更新), and the row stays as it is.
 
 **Covers.** The view of covers has the same groups and headers as the list, as a grid of tiles without a card: the cover (3:4), the name and the line, one line each and without "From a file", for which a tile has no room, in as many columns as fit at 104 pt or more, and in fewer with the accessibility text sizes. A download shows a thin bar at the foot of its cover. A tap opens the title's page, and a context menu offers the row's action where there is one; for a percentage its entry is what a screen reader says for it.

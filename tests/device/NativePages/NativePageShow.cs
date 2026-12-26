@@ -194,7 +194,7 @@ internal static class NativePageShow
         }
         else if (PlayPictures.Has(name))
         {
-            await PlayPictures.OpenAsync(name, services, frame);
+            await PlayPictures.OpenAsync(name, services, frame, controller);
         }
 
         await SayReadyAsync(fullName, controller.TraitCollection);

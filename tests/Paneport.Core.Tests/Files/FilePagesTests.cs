@@ -1,0 +1,666 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.IO.Compression;
+using System.Windows.Input;
+using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Compat;
+using Paneport.Core.Files;
+using Paneport.Core.Tests.Shelf;
+using Paneport.Core.ViewModels.Shelf;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Core.Tests.Files;
+
+/// <summary>The pages of the file manager over a real folder of the test's own.</summary>
+public sealed class FilePagesTests : IDisposable
+{
+    private readonly FileWorkspace _workspace = new();
+    private readonly ShelfFixture _fixture = new();
+    private readonly FakeFilePages _iOS = new();
+    private readonly List<FileManager> _managers = [];
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public void Dispose()
+    {
+        _managers.ForEach(manager => manager.Dispose());
+        _workspace.Dispose();
+    }
+
+    [Fact]
+    public async Task TheFilesTabStandsBetweenTheDownloadsAndTheSettings()
+    {
+        await PlacesAsync();
+
+        Assert.Equal(
+            ["Library", "Downloads", "Files", "Settings", "Search"], _fixture.Frame.Tabs.Select(tab => tab.Title));
+        await _fixture.SelectAsync(FrameTabKind.Settings);
+        Assert.IsType<SettingsPageViewModel>(_fixture.Frame.SelectedPages.Top);
+    }
+
+    [Fact]
+    public async Task ThePlacesAreRowsAndImportedIsMadeWhenItIsOpened()
+    {
+        _workspace.AddSteamTitle();
+        _workspace.AddAddedTitle();
+        _workspace.AddDrive();
+        _workspace.AddDrive("local-lantern");
+        Directory.Delete(_workspace.Imported);
+        var page = await PlacesAsync();
+
+        Assert.Equal(["places", "own"], page.Groups.Select(group => group.Key));
+        Assert.Equal(["Program folders", "Drive C", "Imported", "Exported"], Names(page.Groups[0]));
+        Assert.Equal("2", ((PlainRowViewModel)page.Groups[0].Rows[0]).Value);
+        Assert.Equal(("Own Windows files", "Drive C of Lantern"), (page.Groups[1].Header, Names(page.Groups[1]).Single()));
+        Assert.Equal(("", FileTexts.NoSecretsHere), (page.Groups[0].Footer, page.Groups[1].Footer));
+
+        await TapAsync(page.Groups[0].Rows[0]);
+        var titles = (FileTitlesPageViewModel)_fixture.Frame.SelectedPages.Top;
+        Assert.Equal(
+            [("Lantern", "From a file"), ("Orchard", "Steam")],
+            titles.Groups[0].Rows.Cast<PlainRowViewModel>().Select(row => (row.Name, row.Detail)));
+        _fixture.Frame.SelectedPages.GoBackFrom(titles);
+
+        await TapAsync(page.Groups[0].Rows[2]);
+        var imported = (FolderPageViewModel)_fixture.Frame.SelectedPages.Top;
+        Assert.True(Directory.Exists(_workspace.Imported));
+        Assert.Equal(("Imported", FileTexts.EmptyFolder), (imported.Header, imported.EmptyText));
+        Assert.Equal(string.Empty, imported.SelectText);
+    }
+
+    [Fact]
+    public async Task WithoutOwnPrefixesThereIsOneGroupAndNoRowForAPlaceThatIsNotThere()
+    {
+        Directory.Delete(_workspace.Exported);
+        var page = await PlacesAsync();
+
+        var group = Assert.Single(page.Groups);
+        Assert.Equal(["Imported"], Names(group));
+        Assert.Equal(FileTexts.NoSecretsHere, group.Footer);
+    }
+
+    [Fact]
+    public async Task FoldersComeFirstAndNumbersGoByTheirValue()
+    {
+        foreach (var name in new[] { "b.txt", "file 10.txt", "File 2.txt", "A.txt" })
+        {
+            FileWorkspace.Write(_workspace.Imported, name, "12345");
+        }
+
+        FileWorkspace.Write(_workspace.Imported, "z/one.txt");
+        var page = await ImportedAsync();
+
+        Assert.Equal(["z", "A.txt", "b.txt", "File 2.txt", "file 10.txt"], page.Entries.Select(entry => entry.Name));
+        Assert.Equal(("1 item", "5 B"), (page.Entries[0].Line, page.Entries[1].Line));
+        Assert.Equal((FileItemKind.Folder, FileItemKind.Text), (page.Entries[0].Kind, page.Entries[1].Kind));
+        Assert.Null(page.EmptyText);
+    }
+
+    [Fact]
+    public async Task TheMenuOffersOnlyWhatTheEntryAllows()
+    {
+        _workspace.AddSteamTitle();
+        var page = await TitleAsync("Orchard");
+
+        Assert.Equal(["Copy"], MenuOf(page, "orchard.exe"));
+        Assert.Equal(["Copy"], MenuOf(page, "filter.sys"));
+        Assert.Equal(["Copy", "Share"], MenuOf(page, "bin"));
+        Assert.Equal(["Copy", "Move", "Rename", "Share", "Delete"], MenuOf(page, "mods"));
+    }
+
+    [Fact]
+    public async Task WhileAGameRunsNothingCanBeChanged()
+    {
+        FileWorkspace.Write(_workspace.Imported, "a.zip");
+        _workspace.GameRuns = true;
+        var page = await ImportedAsync();
+
+        Assert.Equal(FileTexts.Refusal(FileProblem.GameRuns), page.Note);
+        Assert.Empty(page.AddItems);
+        Assert.Equal(["Copy", "Share"], MenuOf(page, "a.zip"));
+        await InvokeAsync(page, "a.zip", "Copy");
+        Assert.Equal(("Copy 1 item", ""), (page.Bar?.Text, page.Bar?.PutText));
+        Assert.Null(page.Bar?.Put);
+    }
+
+    [Fact]
+    public async Task DeleteAsksFirstAndCancelKeepsTheFile()
+    {
+        var path = FileWorkspace.Write(_workspace.Imported, "a.txt", "12345");
+        var page = await ImportedAsync();
+
+        var work = InvokeAsync(page, "a.txt", "Delete");
+        var question = await AskedAsync(page);
+        Assert.Equal(("Delete \"a.txt\"?", "1 file, 5 B. This cannot be undone."), (question.Title, question.Text));
+        Assert.Equal(("Delete", "Cancel", true, null), (question.YesText, question.NoText, question.IsDestructive, question.OtherText));
+        question.No.Execute(null);
+        await work;
+        Assert.True(File.Exists(path));
+
+        work = InvokeAsync(page, "a.txt", "Delete");
+        (await AskedAsync(page)).Yes.Execute(null);
+        await work;
+        await page.Reading;
+        Assert.False(File.Exists(path));
+        Assert.Empty(page.Entries);
+    }
+
+    [Fact]
+    public async Task ADeleteOfWindowsFilesSaysSo()
+    {
+        _workspace.AddDrive();
+        var page = await DriveAsync();
+        await OpenAsync(page, "windows");
+        var windows = Top;
+
+        var work = InvokeAsync(windows, "system32", "Delete");
+        var question = await AskedAsync(windows);
+
+        Assert.StartsWith(FileTexts.WindowsFiles, question.Text, StringComparison.Ordinal);
+        question.No.Execute(null);
+        await work;
+    }
+
+    [Fact]
+    public async Task ASecondTapStartsNoSecondWork()
+    {
+        var first = FileWorkspace.Write(_workspace.Imported, "a.txt");
+        var second = FileWorkspace.Write(_workspace.Imported, "b.txt");
+        var page = await ImportedAsync();
+
+        var work = InvokeAsync(page, "a.txt", "Delete");
+        var question = await AskedAsync(page);
+        await InvokeAsync(page, "b.txt", "Delete");
+        await InvokeAsync(page, "a.txt", "Delete");
+
+        Assert.Same(question, page.Question);
+        Assert.Equal(string.Empty, page.Refusal);
+        question.Yes.Execute(null);
+        question.Yes.Execute(null);
+        await work;
+        Assert.False(File.Exists(first));
+        Assert.True(File.Exists(second));
+        Assert.Null(page.Question);
+    }
+
+    [Fact]
+    public async Task APageThatIsLeftWithItsQuestionOpenDeletesNothing()
+    {
+        var path = FileWorkspace.Write(_workspace.Imported, "a.txt");
+        var page = await ImportedAsync();
+        var work = InvokeAsync(page, "a.txt", "Delete");
+        var question = await AskedAsync(page);
+
+        await _fixture.SelectAsync(FrameTabKind.Library);
+        await work;
+        question.Yes.Execute(null);
+
+        Assert.Null(page.Question);
+        Assert.True(File.Exists(path));
+        await _fixture.SelectAsync(FrameTabKind.Files);
+        work = InvokeAsync(page, "a.txt", "Delete");
+        (await AskedAsync(page)).Yes.Execute(null);
+        await work;
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task ACopyAsksAboutNamesThatAreThereAndStaysOnTheDesk()
+    {
+        FileWorkspace.Write(_workspace.Imported, "a.txt", "new");
+        var target = FileWorkspace.Write(_workspace.Imported, "box/a.txt", "old");
+        var page = await ImportedAsync();
+        await InvokeAsync(page, "a.txt", "Copy");
+        await OpenAsync(page, "box");
+        var box = Top;
+        Assert.Equal(("Copy 1 item", "Put here"), (box.Bar!.Text, box.Bar.PutText));
+
+        var work = PutAsync(box);
+        var question = await AskedAsync(box);
+        Assert.Equal(("\"a.txt\" is there already", ""), (question.Title, question.Text));
+        Assert.Equal(("Replace", "Keep both", true), (question.YesText, question.OtherText, question.IsDestructive));
+        question.No.Execute(null);
+        await work;
+        Assert.Equal("old", File.ReadAllText(target));
+        Assert.Single(Directory.GetFileSystemEntries(Path.GetDirectoryName(target)!));
+
+        work = PutAsync(box);
+        (await AskedAsync(box)).Other!.Execute(null);
+        await work;
+        Assert.Equal("old", File.ReadAllText(target));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(_workspace.Imported, "box", "a 2.txt")));
+
+        work = PutAsync(box);
+        (await AskedAsync(box)).Yes.Execute(null);
+        await work;
+        Assert.Equal("new", File.ReadAllText(target));
+        Assert.Equal("Copy 1 item", box.Bar?.Text);
+    }
+
+    [Fact]
+    public async Task AReplaceOfFoldersSaysThatTheyAreJoined()
+    {
+        FileWorkspace.Write(_workspace.Imported, "data/x.txt", "new");
+        FileWorkspace.Write(_workspace.Imported, "box/data/x.txt", "old");
+        var page = await ImportedAsync();
+        await InvokeAsync(page, "data", "Copy");
+        await OpenAsync(page, "box");
+        var box = Top;
+
+        var work = PutAsync(box);
+        var question = await AskedAsync(box);
+
+        Assert.Equal(FileTexts.ReplaceJoins(1), question.Text);
+        question.No.Execute(null);
+        await work;
+    }
+
+    [Fact]
+    public async Task AReplaceThatThePlanRefusesHasNoButton()
+    {
+        _workspace.AddSteamTitle();
+        FileWorkspace.Write(_workspace.Imported, "orchard.exe", "mine");
+        var page = await ImportedAsync();
+        await InvokeAsync(page, "orchard.exe", "Copy");
+        var title = await TitleAsync("Orchard");
+
+        var work = PutAsync(title);
+        var question = await AskedAsync(title);
+
+        Assert.Equal(("Keep both", null, false), (question.YesText, question.OtherText, question.IsDestructive));
+        Assert.Contains(FileTexts.ReplacesPrograms(1), question.Text, StringComparison.Ordinal);
+        question.No.Execute(null);
+        await work;
+        Assert.Equal("orchard.exe", File.ReadAllText(Path.Combine(_workspace.Game, "orchard.exe")));
+    }
+
+    [Fact]
+    public async Task AMoveLeavesTheDeskAndCancelTakesTheEntriesOffIt()
+    {
+        FileWorkspace.Write(_workspace.Imported, "a.txt");
+        Directory.CreateDirectory(Path.Combine(_workspace.Imported, "box"));
+        var page = await ImportedAsync();
+        await InvokeAsync(page, "a.txt", "Move");
+        Assert.Equal("Move 1 item", page.Bar?.Text);
+        page.Bar!.Cancel.Execute(null);
+        Assert.Null(page.Bar);
+
+        await InvokeAsync(page, "a.txt", "Move");
+        await OpenAsync(page, "box");
+        var box = Top;
+        await PutAsync(box);
+        await box.Reading;
+
+        Assert.Null(box.Bar);
+        Assert.Equal(["a.txt"], box.Entries.Select(entry => entry.Name));
+        Assert.False(File.Exists(Path.Combine(_workspace.Imported, "a.txt")));
+    }
+
+    [Fact]
+    public async Task AMoveOfAFileOfSteamAsksFirst()
+    {
+        _workspace.AddSteamTitle();
+        var page = await TitleAsync("Orchard");
+        await OpenAsync(page, "data");
+        var data = Top;
+        await InvokeAsync(data, "notes.txt", "Move");
+        _fixture.Frame.SelectedPages.GoBackFrom(data);
+        await OpenAsync(page, "mods");
+        var mods = Top;
+
+        var work = PutAsync(mods);
+        var question = await AskedAsync(mods);
+
+        Assert.Equal(("Move \"notes.txt\"?", "Move", FileTexts.SteamFilesChange), (question.Title, question.YesText, question.Text));
+        question.No.Execute(null);
+        await work;
+        Assert.True(File.Exists(Path.Combine(_workspace.Game, "data", "notes.txt")));
+    }
+
+    [Fact]
+    public async Task WhatIsNoLongerThereLeavesTheDesk()
+    {
+        var path = FileWorkspace.Write(_workspace.Imported, "a.txt");
+        FileWorkspace.Write(_workspace.Imported, "b.txt");
+        var page = await ImportedAsync();
+        page.ToggleSelectCommand.Execute(null);
+        await TickAsync(page, "a.txt", "b.txt");
+        await RunAsync(page.SelectionActions[0].Command);
+        Assert.Equal("Copy 2 items", page.Bar?.Text);
+
+        File.Delete(path);
+        await _fixture.SelectAsync(FrameTabKind.Library);
+        await _fixture.SelectAsync(FrameTabKind.Files);
+        await page.Reading;
+
+        Assert.Equal("Copy 1 item", page.Bar?.Text);
+    }
+
+    [Fact]
+    public async Task TheTickedEntriesOfferWhatAllOfThemAllow()
+    {
+        _workspace.AddSteamTitle();
+        var page = await TitleAsync("Orchard");
+        page.ToggleSelectCommand.Execute(null);
+        Assert.True(page.IsSelecting);
+        Assert.Equal("Done", page.SelectText);
+        Assert.Equal([false, false, false, false], Enabled(page));
+
+        await TickAsync(page, "mods");
+        Assert.Equal([true, true, true, true], Enabled(page));
+        await TickAsync(page, "bin");
+        Assert.Equal([true, false, true, false], Enabled(page));
+        await TickAsync(page, "bin", "orchard.exe");
+        Assert.Equal([true, false, false, false], Enabled(page));
+
+        await _fixture.SelectAsync(FrameTabKind.Library);
+        Assert.False(page.IsSelecting);
+        Assert.DoesNotContain(page.Entries, entry => entry.IsTicked);
+    }
+
+    [Fact]
+    public async Task ANameThatIsNotAllowedIsRefusedAndAskedForAgain()
+    {
+        FileWorkspace.Write(_workspace.Imported, "a.txt");
+        FileWorkspace.Write(_workspace.Imported, "b.txt");
+        var page = await ImportedAsync();
+
+        var work = InvokeAsync(page, "a.txt", "Rename");
+        var asked = await NameAskedAsync(page);
+        Assert.Equal(("Rename", "a.txt", 1), (asked.Title, asked.Text, asked.Selected));
+        asked.Ok.Execute("B.txt");
+        await UntilAsync(() => page.Refusal.Length > 0);
+        Assert.Equal(FileTexts.Refusal(FileProblem.NameTaken), page.Refusal);
+        Assert.Null(page.NameQuestion);
+        page.DismissRefusalCommand.Execute(null);
+
+        asked = await NameAskedAsync(page);
+        Assert.Equal("B.txt", asked.Text);
+        asked.Ok.Execute("c.txt");
+        await work;
+        Assert.True(File.Exists(Path.Combine(_workspace.Imported, "c.txt")));
+        Assert.Equal(string.Empty, page.Refusal);
+    }
+
+    [Fact]
+    public async Task ARenameOfAWindowsFileAsksFirst()
+    {
+        _workspace.AddDrive();
+        var page = await DriveAsync();
+        await OpenAsync(page, "windows");
+        var windows = Top;
+
+        var work = InvokeAsync(windows, "system32", "Rename");
+        (await NameAskedAsync(windows)).Ok.Execute("other");
+        var question = await AskedAsync(windows);
+        Assert.Equal(FileTexts.WindowsFilesChange, question.Text);
+        question.No.Execute(null);
+        await work;
+
+        Assert.True(Directory.Exists(Path.Combine(_workspace.Drive, "windows", "system32")));
+    }
+
+    [Fact]
+    public async Task ANewFolderTakesTheNameThatWasTyped()
+    {
+        Directory.CreateDirectory(Path.Combine(_workspace.Imported, "New folder"));
+        var page = await ImportedAsync();
+
+        var work = RunAsync(page.AddItems[0].Command);
+        var asked = await NameAskedAsync(page);
+        Assert.Equal("New folder 2", asked.Text);
+        asked.Ok.Execute("Maps");
+        await work;
+
+        Assert.True(Directory.Exists(Path.Combine(_workspace.Imported, "Maps")));
+    }
+
+    [Fact]
+    public async Task ALongWorkShowsHowFarItIsAndCanBeCancelled()
+    {
+        FileWorkspace.Write(_workspace.Imported, "a.txt");
+        Directory.CreateDirectory(Path.Combine(_workspace.Imported, "box"));
+        using var copying = new SemaphoreSlim(0);
+        using var release = new SemaphoreSlim(0);
+        var page = await ImportedAsync(new FailingOps(beforeCopy: _ =>
+        {
+            copying.Release();
+            release.Wait(TimeSpan.FromSeconds(30), Token);
+        }));
+        await InvokeAsync(page, "a.txt", "Copy");
+        await OpenAsync(page, "box");
+        var box = Top;
+
+        var work = PutAsync(box);
+        Assert.True(await copying.WaitAsync(TimeSpan.FromSeconds(30), Token));
+        _fixture.Advance(TimeSpan.FromMilliseconds(499));
+        Assert.Equal("Copy 1 item", box.Bar?.Text);
+        _fixture.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(("Copying", ""), (box.Bar?.Text, box.Bar?.PutText));
+
+        // Another work is not started, and says why.
+        await RunAsync(box.AddItems[1].Command);
+        Assert.Equal((FileTexts.StillWorking, 0), (box.Refusal, _iOS.Picked));
+        box.DismissRefusalCommand.Execute(null);
+
+        box.Bar!.Cancel.Execute(null);
+        release.Release();
+        await work;
+        await box.Reading;
+
+        Assert.Empty(box.Entries);
+        Assert.Equal(("Copy 1 item", string.Empty), (box.Bar?.Text, box.Refusal));
+    }
+
+    [Fact]
+    public async Task AShareHandsThePathsOverAndReleasesThemWhenThePageHasGone()
+    {
+        _workspace.AddSteamTitle();
+        var page = await TitleAsync("Orchard");
+        _iOS.ShareGate = new TaskCompletionSource();
+
+        var work = InvokeAsync(page, "data", "Share");
+        await UntilAsync(() => _iOS.Shared.Count == 1);
+        var copy = Assert.Single(_iOS.Shared[0]);
+        Assert.True(File.Exists(Path.Combine(copy, "save.sav")));
+        Assert.False(File.Exists(Path.Combine(copy, "notes.txt")));
+        await InvokeAsync(page, "data", "Share");
+        Assert.Single(_iOS.Shared);
+
+        _iOS.ShareGate.SetResult();
+        await work;
+        Assert.False(Directory.Exists(copy));
+    }
+
+    [Fact]
+    public async Task AnImportCopiesWhatWasPickedAndGivesItBack()
+    {
+        var page = await ImportedAsync();
+        await RunAsync(page.AddItems[1].Command);
+        Assert.Empty(Directory.GetFileSystemEntries(_workspace.Imported));
+
+        _iOS.Picks = [FileWorkspace.Write(_workspace.Outside, "map.png", "new")];
+        await RunAsync(page.AddItems[1].Command);
+        await page.Reading;
+        Assert.Equal(["map.png"], page.Entries.Select(entry => entry.Name));
+        Assert.Equal(1, _iOS.PicksDisposed);
+
+        File.WriteAllText(Path.Combine(_workspace.Imported, "map.png"), "old");
+        var work = RunAsync(page.AddItems[1].Command);
+        var question = await AskedAsync(page);
+        Assert.Equal(1, _iOS.PicksDisposed);
+        question.No.Execute(null);
+        await work;
+        Assert.Equal("old", File.ReadAllText(Path.Combine(_workspace.Imported, "map.png")));
+        Assert.Equal(2, _iOS.PicksDisposed);
+    }
+
+    [Fact]
+    public async Task AnArchiveIsUnpackedBesideItself()
+    {
+        var zip = Path.Combine(_workspace.Imported, "pack.zip");
+        using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+        {
+            using var writer = new StreamWriter(archive.CreateEntry("one.txt").Open());
+            writer.Write("one");
+        }
+
+        var page = await ImportedAsync();
+        Assert.Equal(["Unzip here", "Copy", "Move", "Rename", "Share", "Delete"], MenuOf(page, "pack.zip"));
+        await InvokeAsync(page, "pack.zip", "Unzip here");
+
+        Assert.True(File.Exists(Path.Combine(_workspace.Imported, "pack", "one.txt")));
+    }
+
+    [Fact]
+    public async Task ATapShowsAFileOnce()
+    {
+        var path = FileWorkspace.Write(_workspace.Imported, "a.txt");
+        var page = await ImportedAsync();
+        _iOS.PreviewGate = new TaskCompletionSource();
+
+        var first = OpenAsync(page, "a.txt");
+        await UntilAsync(() => _iOS.Previewed.Count == 1);
+        page.Entries[0].OpenCommand.Execute(null);
+        _iOS.PreviewGate.SetResult();
+        await first;
+
+        Assert.Equal([path], _iOS.Previewed);
+    }
+
+    [Fact]
+    public async Task AFolderThatIsGoneSaysSo()
+    {
+        FileWorkspace.Write(_workspace.Imported, "box/a.txt");
+        var page = await ImportedAsync();
+        await OpenAsync(page, "box");
+        var box = Top;
+
+        Directory.Delete(Path.Combine(_workspace.Imported, "box"), recursive: true);
+        await _fixture.SelectAsync(FrameTabKind.Library);
+        await _fixture.SelectAsync(FrameTabKind.Files);
+        await box.Reading;
+
+        Assert.Empty(box.Entries);
+        Assert.Equal(FileTexts.Refusal(FileProblem.NotThere), box.EmptyText);
+        Assert.Empty(box.AddItems);
+    }
+
+    [Fact]
+    public async Task ANewFolderByNameFollowsTheRulesOfNames()
+    {
+        _workspace.AddDrive();
+        FileWorkspace.Write(_workspace.Imported, "Maps/a.txt");
+        var manager = _workspace.Manager();
+        _managers.Add(manager);
+        var imported = await FileWorkspace.LocationAsync(manager, FilePlaceKind.Imported);
+        var roaming = await FileWorkspace.LocationAsync(manager, FilePlaceKind.DriveC, "users/paneport/AppData/Local");
+        async Task<FileProblem?> problemAsync(FileLocation folder, string name) =>
+            (await manager.PlanNewFolderAsync(folder, name, Token)).Refusal?.Problem;
+
+        Assert.Equal(FileProblem.NameTaken, await problemAsync(imported, "maps"));
+        Assert.Equal(FileProblem.BadName, await problemAsync(imported, "a/b"));
+        Assert.Equal(FileProblem.BadName, await problemAsync(imported, "end."));
+        Assert.Equal(FileProblem.Reserved, await problemAsync(roaming, "Steam"));
+        Assert.Null(await problemAsync(imported, "Levels"));
+    }
+
+    private FolderPageViewModel Top => (FolderPageViewModel)_fixture.Frame.SelectedPages.Top;
+
+    private static IEnumerable<string> Names(RowGroup group) => group.Rows.Select(row => row.Name);
+
+    private static IEnumerable<string> MenuOf(FolderPageViewModel page, string name) =>
+        Entry(page, name).Menu.SelectMany(section => section).Select(item => item.Text);
+
+    private static FileEntryViewModel Entry(FolderPageViewModel page, string name) =>
+        page.Entries.Single(entry => entry.Name == name);
+
+    private static bool[] Enabled(FolderPageViewModel page) =>
+        [.. page.SelectionActions.Select(action => action.Command.CanExecute(null))];
+
+    private static Task RunAsync(ICommand command) => ((IAsyncRelayCommand)command).ExecuteAsync(null);
+
+    private static Task InvokeAsync(FolderPageViewModel page, string name, string action) => RunAsync(
+        Entry(page, name).Menu.SelectMany(section => section).Single(item => item.Text == action).Command);
+
+    private static Task OpenAsync(FolderPageViewModel page, string name) => RunAsync(Entry(page, name).OpenCommand);
+
+    private static async Task TickAsync(FolderPageViewModel page, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            await OpenAsync(page, name);
+        }
+    }
+
+    private static Task PutAsync(FolderPageViewModel page) => RunAsync(page.Bar!.Put!);
+
+    private static Task TapAsync(RowViewModel row) => RunAsync(((PlainRowViewModel)row).Command!);
+
+    private static async Task UntilAsync(Func<bool> met)
+    {
+        for (var attempt = 0; attempt < 2000 && !met(); attempt++)
+        {
+            await Task.Delay(5, Token);
+        }
+
+        Assert.True(met(), "It did not come.");
+    }
+
+    private static async Task<TitleQuestion> AskedAsync(FolderPageViewModel page)
+    {
+        await UntilAsync(() => page.Question is not null);
+        return page.Question!;
+    }
+
+    private static async Task<NameQuestion> NameAskedAsync(FolderPageViewModel page)
+    {
+        await UntilAsync(() => page.NameQuestion is not null);
+        return page.NameQuestion!;
+    }
+
+    private async Task<FilePlacesPageViewModel> PlacesAsync(IFileOps? files = null)
+    {
+        var manager = _workspace.Manager(files);
+        _managers.Add(manager);
+        _fixture.Fakes.Files = manager;
+        _fixture.Fakes.FilePages = _iOS;
+        _fixture.Fakes.UserDefaults.Saved = UserDefaults.Empty;
+        await _fixture.ShowAsync();
+        await _fixture.SelectAsync(FrameTabKind.Files);
+        return (FilePlacesPageViewModel)_fixture.Frame.SelectedPages.Top;
+    }
+
+    private async Task<FolderPageViewModel> ImportedAsync(IFileOps? files = null)
+    {
+        var places = await PlacesAsync(files);
+        await TapAsync(places.Groups[0].Rows.Single(row => row.Name == "Imported"));
+        return Top;
+    }
+
+    private async Task<FolderPageViewModel> DriveAsync()
+    {
+        var places = await PlacesAsync();
+        await TapAsync(places.Groups[0].Rows.Single(row => row.Name == "Drive C"));
+        return Top;
+    }
+
+    // The folder of a title, from the first page of the tab, which may be shown already.
+    private async Task<FolderPageViewModel> TitleAsync(string name)
+    {
+        if (_fixture.Fakes.Files is null)
+        {
+            await PlacesAsync();
+        }
+
+        var pages = _fixture.Frame.PagesOf(FrameTabKind.Files);
+        pages.GoToRoot();
+        var places = (FilePlacesPageViewModel)pages.Top;
+        await places.Reading;
+        await TapAsync(places.Groups[0].Rows[0]);
+        await TapAsync(((FileTitlesPageViewModel)pages.Top).Groups[0].Rows.Single(row => row.Name == name));
+        return Top;
+    }
+}

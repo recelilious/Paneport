@@ -24,6 +24,162 @@ public static class FileTexts
     /// <summary>Drive C of a title's own prefix.</summary>
     public static string DriveCOf(string title) => UiLanguage.Pick($"Drive C of {title}", $"{title} 的 C 盘");
 
+    /// <summary>The tab and the first page of the file manager.</summary>
+    public static string Header => UiLanguage.Pick("Files", "文件");
+
+    /// <summary>The row of the titles' folders, and their page.</summary>
+    public static string ProgramFolders => UiLanguage.Pick("Program folders", "程序文件夹");
+
+    /// <summary>The group of the drives of the titles that have a prefix of their own.</summary>
+    public static string OwnWindowsFiles => UiLanguage.Pick("Own Windows files", "单独的系统环境");
+
+    /// <summary>Stands below the places.</summary>
+    public static string NoSecretsHere => UiLanguage.Pick(
+        "Passwords and sign-ins are not here, and never show.", "密码和登录信息不在这里，也不会显示。");
+
+    /// <summary>The kind of an added title's folder.</summary>
+    public static string FromAFile => UiLanguage.Pick("From a file", "从文件添加");
+
+    /// <summary>A folder without entries.</summary>
+    public static string EmptyFolder => UiLanguage.Pick("This folder is empty", "这个文件夹是空的");
+
+    /// <summary>Unpacks an archive beside itself.</summary>
+    public static string UnzipHere => UiLanguage.Pick("Unzip here", "解压到这里");
+
+    /// <summary>Copies.</summary>
+    public static string Copy => UiLanguage.Pick("Copy", "拷贝");
+
+    /// <summary>Moves.</summary>
+    public static string Move => UiLanguage.Pick("Move", "移动");
+
+    /// <summary>Renames.</summary>
+    public static string Rename => UiLanguage.Pick("Rename", "改名");
+
+    /// <summary>Hands to another app.</summary>
+    public static string Share => UiLanguage.Pick("Share", "共享");
+
+    /// <summary>Deletes.</summary>
+    public static string Delete => UiLanguage.Pick("Delete", "删除");
+
+    /// <summary>Imports from outside the app.</summary>
+    public static string Import => UiLanguage.Pick("Import from the Files app", "从“文件”应用导入");
+
+    /// <summary>Begins to tick entries.</summary>
+    public static string Select => UiLanguage.Pick("Select", "选择");
+
+    /// <summary>Ends to tick entries.</summary>
+    public static string Done => UiLanguage.Pick("Done", "完成");
+
+    /// <summary>Takes the entries back, or ends a work.</summary>
+    public static string Cancel => UiLanguage.Pick("Cancel", "取消");
+
+    /// <summary>Puts the held entries into the folder.</summary>
+    public static string PutHere => UiLanguage.Pick("Put here", "放到这里");
+
+    /// <summary>Goes on with a name.</summary>
+    public static string Ok => UiLanguage.Pick("OK", "好");
+
+    /// <summary>Keeps what is there and what comes.</summary>
+    public static string KeepBoth => UiLanguage.Pick("Keep both", "两个都留");
+
+    /// <summary>Replaces what is there.</summary>
+    public static string Replace => UiLanguage.Pick("Replace", "替换");
+
+    /// <summary>The heading of a refusal.</summary>
+    public static string NotDone => UiLanguage.Pick("Not done", "没有完成");
+
+    /// <summary>The refusal of a work while another one runs.</summary>
+    public static string StillWorking => UiLanguage.Pick(
+        "Wait until the current work is done.", "请等现在这一步做完。");
+
+    /// <summary>What Delete asks for one entry.</summary>
+    public static string DeleteOne(string name) => UiLanguage.Pick($"Delete \"{name}\"?", $"删除“{name}”？");
+
+    /// <summary>What Delete asks for several entries.</summary>
+    public static string DeleteMany(int count) => UiLanguage.Pick(
+        string.Create(CultureInfo.InvariantCulture, $"Delete {count} items?"),
+        string.Create(CultureInfo.InvariantCulture, $"删除 {count} 项？"));
+
+    /// <summary>What a deletion takes.</summary>
+    public static string Gone(int files, string size) => UiLanguage.Pick(
+        string.Create(
+            CultureInfo.InvariantCulture, $"{files} {(files == 1 ? "file" : "files")}, {size}. This cannot be undone."),
+        string.Create(CultureInfo.InvariantCulture, $"一共 {files} 个文件，{size}。删掉以后找不回来。"));
+
+    /// <summary>Before a deletion or a replacement of Windows' files.</summary>
+    public static string WindowsFiles => UiLanguage.Pick(
+        "These files belong to Windows. Without them no program may open.",
+        "这些是 Windows 的文件，删掉以后所有程序都可能打不开。");
+
+    /// <summary>Before a deletion or a replacement of files that Steam installed.</summary>
+    public static string SteamFiles => UiLanguage.Pick(
+        "Steam installed some of them. The game may not start without them.",
+        "里面有 Steam 装的文件，删掉以后游戏可能打不开。");
+
+    /// <summary>Before a move or a new name of Windows' files.</summary>
+    public static string WindowsFilesChange => UiLanguage.Pick(
+        "These files belong to Windows. If they change, no program may open.",
+        "这些是 Windows 的文件，改了以后所有程序都可能打不开。");
+
+    /// <summary>Before a move or a new name of files that Steam installed.</summary>
+    public static string SteamFilesChange => UiLanguage.Pick(
+        "Steam installed some of them. The game may not start if they change.",
+        "里面有 Steam 装的文件，改了以后游戏可能打不开。");
+
+    /// <summary>What a move of one entry of Windows or Steam asks.</summary>
+    public static string MoveOne(string name) => UiLanguage.Pick($"Move \"{name}\"?", $"移动“{name}”？");
+
+    /// <summary>What a move of several entries of Windows or Steam asks.</summary>
+    public static string MoveMany(int count) => UiLanguage.Pick(
+        string.Create(CultureInfo.InvariantCulture, $"Move {count} items?"),
+        string.Create(CultureInfo.InvariantCulture, $"移动 {count} 项？"));
+
+    /// <summary>What a new name of an entry of Windows or Steam asks.</summary>
+    public static string RenameOne(string name) => UiLanguage.Pick($"Rename \"{name}\"?", $"给“{name}”改名？");
+
+    /// <summary>One name is there already.</summary>
+    public static string NameThere(string name) => UiLanguage.Pick(
+        $"\"{name}\" is there already", $"这里已经有“{name}”");
+
+    /// <summary>Several names are there already.</summary>
+    public static string NamesThere(int count) => UiLanguage.Pick(
+        string.Create(CultureInfo.InvariantCulture, $"{count} names are there already"),
+        string.Create(CultureInfo.InvariantCulture, $"有 {count} 个同名的"));
+
+    /// <summary>What Replace does with folders.</summary>
+    public static string ReplaceJoins(int count) => UiLanguage.Pick(
+        string.Create(
+            CultureInfo.InvariantCulture, $"Replace joins the folders and replaces files of the same name ({count})."),
+        string.Create(CultureInfo.InvariantCulture, $"选“替换”会合并文件夹，并替换里面同名的 {count} 个文件。"));
+
+    /// <summary>The grey line of a folder.</summary>
+    public static string Items(long count) => UiLanguage.Pick(
+        string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? "item" : "items")}"),
+        string.Create(CultureInfo.InvariantCulture, $"{count} 项"));
+
+    /// <summary>The bar of entries that are to be copied.</summary>
+    public static string CopyItems(int count) => UiLanguage.Pick("Copy " + Items(count), "拷贝 " + Items(count));
+
+    /// <summary>The bar of entries that are to be moved.</summary>
+    public static string MoveItems(int count) => UiLanguage.Pick("Move " + Items(count), "移动 " + Items(count));
+
+    /// <summary>What a work that runs does.</summary>
+    public static string Working(FileWork work) => work switch
+    {
+        FileWork.Copy => UiLanguage.Pick("Copying", "正在拷贝"),
+        FileWork.Move => UiLanguage.Pick("Moving", "正在移动"),
+        FileWork.Delete => UiLanguage.Pick("Deleting", "正在删除"),
+        FileWork.Import => UiLanguage.Pick("Importing", "正在导入"),
+        FileWork.Unzip => UiLanguage.Pick("Unzipping", "正在解压"),
+        FileWork.Share => UiLanguage.Pick("Getting ready to share", "正在准备共享"),
+        _ => UiLanguage.Pick("Working", "正在处理"),
+    };
+
+    /// <summary>What a work that runs does, and how far it is.</summary>
+    public static string Working(FileWork work, int percent) => UiLanguage.Pick(
+        string.Create(CultureInfo.InvariantCulture, $"{Working(work)}, {percent}%"),
+        string.Create(CultureInfo.InvariantCulture, $"{Working(work)}，{percent}%"));
+
     /// <summary>A work that would replace program files that Steam installed.</summary>
     public static string ReplacesPrograms(int count) => UiLanguage.Pick(
         string.Create(CultureInfo.InvariantCulture, $"Program files that Steam installed would be replaced: {count}. They stay as they are."),

@@ -4,6 +4,7 @@
 using Paneport.Core.About;
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Files;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
@@ -149,6 +150,16 @@ public sealed class AppServices
     /// Settings uses, or null in a head or a test that has no prefixes.
     /// </summary>
     public ISaveExporter? SaveExporter { get; init; }
+
+    /// <summary>
+    /// Gets what works on files for the Files tab, or null in a head or a test that has no file manager.
+    /// </summary>
+    public FileManager? Files { get; init; }
+
+    /// <summary>
+    /// Gets the pages of iOS that the Files tab opens, or null where there are none. The tab needs both.
+    /// </summary>
+    public IFilePages? FilePages { get; init; }
 
     /// <summary>
     /// Gets what the Input check page reads, which Settings opens, or null in a head or a test that has

@@ -177,7 +177,7 @@ public sealed class FileImportShareTests
 
         // The copy stays through the next work, until the page gives it back.
         await manager.RunAsync(
-            await manager.PlanNewFolderAsync(await LocationAsync(manager, Imported), Token), FileAnswer.None, null, Token);
+            await manager.PlanNewFolderAsync(await LocationAsync(manager, Imported), null, Token), FileAnswer.None, null, Token);
         Assert.True(Directory.Exists(path));
         await manager.ReleaseShareAsync(result);
         Assert.False(Directory.Exists(path));
@@ -193,7 +193,7 @@ public sealed class FileImportShareTests
         var next = workspace.Manager();
 
         await next.RunAsync(
-            await next.PlanNewFolderAsync(await LocationAsync(next, Imported), Token), FileAnswer.None, null, Token);
+            await next.PlanNewFolderAsync(await LocationAsync(next, Imported), null, Token), FileAnswer.None, null, Token);
 
         Assert.False(File.Exists(path));
         Assert.Empty(workspace.StagingEntries());

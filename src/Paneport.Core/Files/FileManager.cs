@@ -96,6 +96,85 @@ public sealed partial class FileManager : IDisposable
             cancellationToken);
     }
 
+    /// <summary>
+    /// Gives the place of <c>Documents/Import/</c>, and makes its folder when it is not there.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The place, or null when the folder cannot be there, such as for a file of that name.</returns>
+    public Task<FilePlace?> ImportedAsync(CancellationToken cancellationToken) =>
+        Task.Run(
+            async () =>
+            {
+                try
+                {
+                    var root = StorageLayout.PathOf(_container, StorageLayout.Import);
+                    if (!Directory.Exists(root) && !File.Exists(root) && IsOwnFolder(Path.GetDirectoryName(root)!))
+                    {
+                        _files.CreateDirectory(root);
+                    }
+
+                    var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
+                    return places.FirstOrDefault(place => place.Kind == FilePlaceKind.Imported);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    throw Failed("Making a place", exception);
+                }
+            },
+            cancellationToken);
+
+    /// <summary>Gives the full path of a file, to show it. A folder has none.</summary>
+    /// <param name="location">The file.</param>
+    /// <param name="cancellationToken">Cancels the look.</param>
+    /// <returns>The path.</returns>
+    /// <exception cref="IOException">The file is not there. Its message names no path.</exception>
+    public Task<string> PathOfAsync(FileLocation location, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(location);
+        return Task.Run(
+            async () =>
+            {
+                try
+                {
+                    var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
+                    var found = await FindAsync(places, location, cancellationToken).ConfigureAwait(false);
+                    return found.Entry.IsFolder
+                        ? throw new FileRefusedException(FileProblem.NotThere)
+                        : found.Entry.FullPath;
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    throw Failed("Finding a file", exception);
+                }
+            },
+            cancellationToken);
+    }
+
+    /// <summary>Gives the name that a new folder would get in a folder: the first that is free.</summary>
+    /// <param name="folder">The folder.</param>
+    /// <param name="cancellationToken">Cancels the look.</param>
+    /// <returns>The name.</returns>
+    /// <exception cref="IOException">The folder is not there. Its message names no path.</exception>
+    public Task<string> NewFolderNameAsync(FileLocation folder, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        return Task.Run(
+            async () =>
+            {
+                try
+                {
+                    var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
+                    var found = await FindAsync(places, folder, cancellationToken).ConfigureAwait(false);
+                    return FreeName(FileTexts.NewFolder, isFolder: true, NamesIn(found.Entry.FullPath));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    throw Failed("Looking at a folder", exception);
+                }
+            },
+            cancellationToken);
+    }
+
     // What a listing throws: the sentence for the user, and in the log the type.
     private IOException Failed(string what, Exception exception)
     {

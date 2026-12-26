@@ -13,12 +13,13 @@ public sealed partial class FileManager
 {
     /// <summary>Plans a new folder.</summary>
     /// <param name="folder">The folder that gets it.</param>
+    /// <param name="name">Its name, or null for the first free one of "New folder".</param>
     /// <param name="cancellationToken">Cancels the planning.</param>
     /// <returns>The plan.</returns>
-    public Task<FilePlan> PlanNewFolderAsync(FileLocation folder, CancellationToken cancellationToken)
+    public Task<FilePlan> PlanNewFolderAsync(FileLocation folder, string? name, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(folder);
-        return PlanAsync(new FileRequest(FileWork.NewFolder, [], folder, null), cancellationToken);
+        return PlanAsync(new FileRequest(FileWork.NewFolder, [], folder, name), cancellationToken);
     }
 
     /// <summary>Plans a new name for an entry.</summary>
@@ -238,7 +239,7 @@ public sealed partial class FileManager
                 layout.Changed.Add(target.Location.Place);
                 if (request.Work == FileWork.NewFolder)
                 {
-                    NewFolder(target, layout);
+                    NewFolder(target, request.Name, layout);
                 }
                 else
                 {
@@ -468,13 +469,26 @@ public sealed partial class FileManager
         }
     }
 
-    private static void NewFolder(Found target, Layout layout)
+    private static void NewFolder(Found target, string? wanted, Layout layout)
     {
-        var name = FreeName(FileTexts.NewFolder, isFolder: true, NamesIn(target.Entry.FullPath));
+        if (wanted is not null && !InstallPath.IsFolderName(wanted))
+        {
+            throw new FileRefusedException(FileProblem.BadName);
+        }
+
+        var taken = NamesIn(target.Entry.FullPath);
+        var name = wanted ?? FreeName(FileTexts.NewFolder, isFolder: true, taken);
         string[] path = [.. target.Path, PlaceRules.Key(name)];
+
+        // Before the look for the name, so that the answer never says whether Valve's folder is there.
         if (target.Rules.IsHidden(path))
         {
             throw new FileRefusedException(FileProblem.Reserved);
+        }
+
+        if (taken.Contains(path[^1]))
+        {
+            throw new FileRefusedException(FileProblem.NameTaken);
         }
 
         if (target.Rules.IsSteamProgram(path))

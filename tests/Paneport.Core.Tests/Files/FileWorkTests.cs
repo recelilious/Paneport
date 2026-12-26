@@ -31,7 +31,7 @@ public sealed class FileWorkTests
             FileWork.Move => await manager.PlanMoveAsync([source], await LocationAsync(manager, to, folder), Token),
             FileWork.Delete => await manager.PlanDeleteAsync([source], Token),
             FileWork.Rename => await manager.PlanRenameAsync(source, "renamed.bin", Token),
-            _ => await manager.PlanNewFolderAsync(source, Token),
+            _ => await manager.PlanNewFolderAsync(source, null, Token),
         };
     }
 

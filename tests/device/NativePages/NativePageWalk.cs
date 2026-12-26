@@ -18,11 +18,17 @@ internal sealed partial class NativePageWalk(
 {
     private const int Smallest = 44;
     private const int MostDifferences = 3;
+
+    // The height of iOS's bar without a large title.
+    private const int HeightOfTheButtons = 54;
+
     private int _differences;
 
     public async Task RunAsync()
     {
         await UntilAsync(ShelfDiffers, "The shelf");
+        await Task.Delay(500);
+        await UntilAsync(HeadDiffers, "The head of the shelf");
         await WorkOnATitleAsync();
         await FollowADownloadAsync();
         await AddAProgramAsync();
@@ -256,6 +262,23 @@ internal sealed partial class NativePageWalk(
     private string? ShelfDiffers() =>
         Page() is not ShelfController ? "another page shows"
         : ListDiffers(frame.Shelf.Groups, frame.Shelf.View == ShelfView.Covers);
+
+    // The large title stands below the buttons of the bar. UIKit puts it beside them when a line comes under it after
+    // the first layout: it began 41 points below the top of the bar then, and 61 with a line that was there before.
+    private string? HeadDiffers()
+    {
+        var bar = Navigation().NavigationBar;
+        var title = LabelsIn(Navigation().View!)
+            .Where(label => label.Text == frame.Shelf.Header)
+            .MaxBy(label => (double)label.Font.PointSize);
+        if (title is null || Page()!.NavigationItem.LargeSubtitle != frame.Shelf.Subtitle)
+        {
+            return "the title and its line do not show";
+        }
+
+        var top = title.ConvertRectToView(title.Bounds, bar).Top;
+        return top >= HeightOfTheButtons ? null : $"the title begins at {top}, beside the buttons of the bar";
+    }
 
     private string? ResultsDiffer(bool any) =>
         Page() is not ShelfSearchController page ? "another page shows"

@@ -46,6 +46,27 @@ public sealed class FrameTests
     }
 
     [Fact]
+    public async Task TheStripIsForTheShelfItselfOnly()
+    {
+        var fixture = new ShelfFixture();
+        fixture.Added.Add(ShelfFixture.Program("orchard", "Orchard"));
+        await fixture.ShowAsync();
+        var frame = fixture.Frame;
+        var changes = 0;
+        frame.PropertyChanged += (_, e) => changes += e.PropertyName == nameof(FrameViewModel.ShowsStrip) ? 1 : 0;
+        Assert.True(frame.ShowsStrip);
+
+        await fixture.Row("Orchard").OpenCommand.ExecuteAsync(null);
+        Assert.False(frame.ShowsStrip);
+        frame.SelectedPages.GoBackFrom(frame.SelectedPages.Top);
+        Assert.True(frame.ShowsStrip);
+        await fixture.SelectAsync(FrameTabKind.Files);
+        Assert.False(frame.ShowsStrip);
+
+        Assert.Equal(3, changes);
+    }
+
+    [Fact]
     public async Task APageSettledInATabLeavesAndReturnsWithItsTab()
     {
         var fixture = new ShelfFixture();

@@ -40,13 +40,24 @@ internal sealed class RowsListContents
     public NSDiffableDataSourceSnapshot<NSString, NSString> Take(IReadOnlyList<ListGroup> groups)
     {
         _groups = groups;
-        var gone = _names.Keys.ToHashSet();
         var snapshot = new NSDiffableDataSourceSnapshot<NSString, NSString>();
         foreach (var group in groups)
         {
             var section = new NSString(group.Key);
             snapshot.AppendSections([section]);
             snapshot.AppendItems([.. group.Rows.Select(row => new NSString(NameOf(row)))], section);
+        }
+
+        return snapshot;
+    }
+
+    // For once UIKit has the snapshot: until then it can ask for the cell of a row that is gone, also while it takes
+    // the snapshot, when a layout is still pending.
+    public void ForgetGoneRows()
+    {
+        var gone = _names.Keys.ToHashSet();
+        foreach (var group in _groups)
+        {
             gone.ExceptWith(group.Rows);
         }
 
@@ -55,8 +66,6 @@ internal sealed class RowsListContents
             _names.Remove(row, out var name);
             _rows.Remove(name!);
         }
-
-        return snapshot;
     }
 
     public INotifyPropertyChanged? RowAt(NSIndexPath path) =>

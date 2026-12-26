@@ -89,7 +89,11 @@ internal sealed class TitlePageContents : NSObject
         }
         else if (cell is PlainRowCell fact)
         {
-            fact.Show(_model.Facts.First(row => item == FactItem + row.Name));
+            // UIKit can ask for a fact that has just gone, before it has the list without it.
+            if (_model.Facts.FirstOrDefault(row => item == FactItem + row.Name) is { } found)
+            {
+                fact.Show(found);
+            }
         }
         else if (cell is UICollectionViewListCell list)
         {

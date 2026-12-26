@@ -970,7 +970,7 @@ runs_alone() {
         # thread has to store them.
         console | console_* | session_bundle_layout | shared_data) return 0 ;;
         threads | threads_multiblock_off | threads_block_cache | threads_repeated | x86_threads) return 0 ;;
-        thread_waits | x86_thread_waits) return 0 ;;
+        thread_waits | x86_thread_waits | timer_uses) return 0 ;;
     esac
     # Sound that must not run dry; a disk image, which one service of the system mounts, and which a
     # busy runner has refused; and a layer on the one GPU, whose frames some of these cases count.

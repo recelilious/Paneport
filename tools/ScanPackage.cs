@@ -983,6 +983,10 @@ internal sealed class SignatureMap
 // together: each method body lies inside its section, clear of the metadata, the heaps, the
 // resources, the debug directory's data and the start of every field's data. Of an assembly whose
 // claim does not hold, or that cannot be read, every byte is read.
+// A custom attribute's value holds its strings one after another, each behind its length, and a
+// length byte can be printable (that of 64 bytes is an at sign, which gives two names the shape of
+// an address), so in the blob heap, still read whole, each such string is a piece of its own, as
+// far as the sizes of the types in its value are known.
 internal static class ManagedAssembly
 {
     public const string UserStrings = "in the user strings";
@@ -1116,7 +1120,238 @@ internal static class ManagedAssembly
             unread.Add((tablesStart, tablesEnd));
         }
 
-        return Cut(bytes.Length, Merge(unread), texts);
+        return Split(Cut(bytes.Length, Merge(unread), texts), AttributeStrings(bytes, reader, metadata));
+    }
+
+    // The strings in the values of the custom attributes, as ranges of the file in order; none when
+    // two of them lie over each other.
+    private static List<(int Start, int End)> AttributeStrings(byte[] bytes, MetadataReader reader, int metadata)
+    {
+        var heap = metadata + reader.GetHeapMetadataOffset(HeapIndex.Blob);
+        var left = (long)reader.GetHeapSize(HeapIndex.Blob);
+        var seen = new HashSet<BlobHandle>();
+        var strings = new List<(int Start, int End)>();
+        var found = new List<(int Start, int End)>();
+        foreach (var handle in reader.CustomAttributes)
+        {
+            try
+            {
+                var attribute = reader.GetCustomAttribute(handle);
+                if (!seen.Add(attribute.Value))
+                {
+                    continue;
+                }
+
+                // Only values that lie over each other can together be longer than the heap, and
+                // reading them all could take the square of its size.
+                var value = reader.GetBlobReader(attribute.Value);
+                left -= value.Length;
+                if (left < 0)
+                {
+                    return [];
+                }
+
+                var constructor = attribute.Constructor;
+                var signature = constructor.Kind == HandleKind.MemberReference
+                    ? reader.GetMemberReference((MemberReferenceHandle)constructor).Signature
+                    : reader.GetMethodDefinition((MethodDefinitionHandle)constructor).Signature;
+                found.Clear();
+                ValueStrings(value, reader.GetBlobReader(signature), found);
+
+                // A blob starts with its length, a compressed integer of 1, 2 or 4 bytes.
+                var start = heap + MetadataTokens.GetHeapOffset(attribute.Value);
+                start += bytes[start] < 0x80 ? 1 : bytes[start] < 0xC0 ? 2 : 4;
+                strings.AddRange(found.Select(text => (start + text.Start, start + text.End)));
+            }
+#pragma warning disable CA1031 // Whatever the reader throws, only this value stays whole.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+            }
+        }
+
+        strings.Sort();
+        for (var index = 1; index < strings.Count; index++)
+        {
+            if (strings[index].Start < strings[index - 1].End)
+            {
+                return [];
+            }
+        }
+
+        return strings;
+    }
+
+    // The strings of a value, as offsets in it, read by ECMA-335 II.23.3 with the signature of its
+    // constructor. It stops where it no longer knows a size, at an enumeration or at a type code
+    // that it does not know, and throws when the value does not hold together.
+    private static void ValueStrings(BlobReader value, BlobReader signature, List<(int Start, int End)> strings)
+    {
+        var header = signature.ReadSignatureHeader();
+        var parameters = signature.ReadCompressedInteger();
+        if (header.Kind != SignatureKind.Method || header.IsGeneric || signature.ReadByte() != 0x01
+            || value.ReadUInt16() != 1)
+        {
+            throw new BadImageFormatException("not a constructor's signature and an attribute's value");
+        }
+
+        for (; parameters > 0; parameters--)
+        {
+            var code = ParameterType(ref signature);
+            var element = code == 0x1D ? ParameterType(ref signature) : (byte)0;
+            if (!Argument(ref value, (code, element), strings, 0))
+            {
+                return;
+            }
+        }
+
+        // Each named argument is a field (0x53) or a property (0x54): its type, name and value.
+        for (int named = value.ReadUInt16(); named > 0; named--)
+        {
+            if (value.ReadByte() is not (0x53 or 0x54))
+            {
+                throw new BadImageFormatException("a named argument is no field and no property");
+            }
+
+            var type = ValueType(ref value, strings);
+            if (type.Code is not ((>= 0x02 and <= 0x0E) or 0x1D or 0x50 or 0x51 or 0x55))
+            {
+                return;
+            }
+
+            SerializedString(ref value, strings);
+            if (!Argument(ref value, type, strings, 0))
+            {
+                return;
+            }
+        }
+
+        if (value.RemainingBytes != 0)
+        {
+            throw new BadImageFormatException("the value is longer than its arguments");
+        }
+    }
+
+    // The next type in a constructor's signature, as the code that a value writes for it: a class
+    // is System.Type (0x50), the only one that an attribute takes, an object is 0x51 and a value
+    // type is an enumeration (0x55). The token of a class or a value type is passed over.
+    private static byte ParameterType(ref BlobReader signature)
+    {
+        var code = signature.ReadByte();
+        if (code is 0x11 or 0x12)
+        {
+            signature.ReadCompressedInteger();
+        }
+
+        return code switch { 0x11 => 0x55, 0x12 => 0x50, 0x1C => 0x51, _ => code };
+    }
+
+    // A type that a value writes itself, before a named argument's name and in a box, with the type
+    // of the elements of an array and the name of an enumeration.
+    private static (byte Code, byte Element) ValueType(ref BlobReader value, List<(int Start, int End)> strings)
+    {
+        var code = value.ReadByte();
+        var element = code == 0x1D ? value.ReadByte() : (byte)0;
+        if (code == 0x55 || element == 0x55)
+        {
+            SerializedString(ref value, strings);
+        }
+
+        return (code, element);
+    }
+
+    // One argument of the given type; false when its size is not known. The depth of boxes and
+    // arrays is bounded, as a compiler writes only a few levels and a crafted value could write
+    // millions.
+    private static bool Argument(
+        ref BlobReader value, (byte Code, byte Element) type, List<(int Start, int End)> strings, int depth)
+    {
+        switch (type.Code)
+        {
+            case 0x0E or 0x50: // a string, or a type by its name
+                SerializedString(ref value, strings);
+                return true;
+            case 0x51 when depth < 8: // a box
+                var boxed = ValueType(ref value, strings);
+                return Argument(ref value, boxed, strings, depth + 1);
+            case 0x1D when depth < 8 && type.Element != 0x1D: // an array
+                var count = value.ReadUInt32();
+                if (count == uint.MaxValue)
+                {
+                    return true;
+                }
+
+                if (count > value.RemainingBytes)
+                {
+                    throw new BadImageFormatException("an array has more elements than the value has bytes");
+                }
+
+                for (; count > 0; count--)
+                {
+                    if (!Argument(ref value, (type.Element, 0), strings, depth + 1))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            default:
+                var size = type.Code switch
+                {
+                    0x02 or 0x04 or 0x05 => 1, // bool, int8, uint8
+                    0x03 or 0x06 or 0x07 => 2, // char, int16, uint16
+                    0x08 or 0x09 or 0x0C => 4, // int32, uint32, float32
+                    0x0A or 0x0B or 0x0D => 8, // int64, uint64, float64
+                    _ => 0,
+                };
+                value.Offset += size;
+                return size > 0;
+        }
+    }
+
+    // A string: the byte 0xFF for none, or its length as a compressed integer and its UTF-8 bytes.
+    private static void SerializedString(ref BlobReader value, List<(int Start, int End)> strings)
+    {
+        if (value.ReadByte() == 0xFF)
+        {
+            return;
+        }
+
+        value.Offset--;
+        var length = value.ReadCompressedInteger();
+        var start = value.Offset;
+        value.Offset += length; // throws past the end of the value
+        if (length > 0)
+        {
+            strings.Add((start, value.Offset));
+        }
+    }
+
+    // The pieces, those of the blob heap cut where each of the strings, which are in order and
+    // apart, starts and ends.
+    private static List<(int Start, int End, bool Signed, string? Part)> Split(
+        List<(int Start, int End, bool Signed, string? Part)> pieces,
+        List<(int Start, int End)> strings)
+    {
+        int[] edges = [.. strings.SelectMany(text => new[] { text.Start, text.End })];
+        var next = 0;
+        var split = new List<(int Start, int End, bool Signed, string? Part)>();
+        foreach (var (start, end, signed, part) in pieces)
+        {
+            var from = start;
+            for (; next < edges.Length && edges[next] < end; next++)
+            {
+                if (part == Blobs && edges[next] > from)
+                {
+                    split.Add((from, edges[next], signed, part));
+                    from = edges[next];
+                }
+            }
+
+            split.Add((from, end, signed, part));
+        }
+
+        return split;
     }
 
     private static (long Start, long End) Range(long start, long length) => (start, start + length);
@@ -3100,6 +3335,7 @@ internal static class SelfTest
         ExpectTheScanGoesOn();
         CheckTwoPackages();
         CheckContent();
+        CheckAttributeStrings();
         CheckSignatures();
         CheckSignatureStrings();
         CheckEntitlements();
@@ -3381,6 +3617,152 @@ internal static class SelfTest
             base.Dispose(disposing);
             closed();
         }
+    }
+
+    // Strings that stand one after another in an attribute's value join into no match, and what one
+    // of them holds is still found. The name of a type has 64 bytes, whose length is an at sign, so
+    // that it and the text before it have the shape of an address when they are read as one.
+    private static void CheckAttributeStrings()
+    {
+        const string Dll = $"{App}Paneport.Core.dll";
+        const string Callback = "callback_64_Probe_ViewDidLoad";
+        const string TypeName = "Example.Fixture.Pages.ListViewController+__Registrar_Callbacks__";
+        var joined = $"{Callback}@{TypeName[..TypeName.IndexOf('+')]}";
+        const string Hidden = $"Written to {OtherEmail}";
+        const string Part = global::ManagedAssembly.Blobs;
+
+        static byte[] ser(string? text)
+        {
+            var builder = new BlobBuilder();
+            builder.WriteSerializedString(text);
+            return builder.ToArray();
+        }
+
+        byte[] callback = ser(Callback), name = ser(TypeName);
+        byte[] plain = [1, 0, .. callback, .. name, 0, 0];
+        (byte Count, byte[] Types, byte[] Value) strings = (2, [0x0E, 0x0E], plain);
+
+        // A module whose first method holds an address, and an attribute of each value, with the
+        // types of its constructor's parameters. The token 0x05 is System.Type, 0x09 an enumeration
+        // of another assembly.
+        static byte[] assembly(params (byte Count, byte[] Types, byte[] Value)[] attributes) =>
+            RealAssembly(Hidden, Place.Code, metadata =>
+            {
+                var library = metadata.AddAssemblyReference(
+                    metadata.GetOrAddString("Example.Library"), new Version(1, 0, 0, 0), default, default, 0, default);
+                TypeReferenceHandle type(string named) => metadata.AddTypeReference(
+                    library, metadata.GetOrAddString("Example"), metadata.GetOrAddString(named));
+                type("Type");
+                type("Kind");
+                var attribute = type("ProbeAttribute");
+                foreach (var (count, types, value) in attributes)
+                {
+                    var constructor = metadata.AddMemberReference(
+                        attribute,
+                        metadata.GetOrAddString(".ctor"),
+                        metadata.GetOrAddBlob((byte[])[0x20, count, 0x01, .. types]));
+                    metadata.AddCustomAttribute(
+                        EntityHandle.ModuleDefinition, constructor, metadata.GetOrAddBlob(value));
+                }
+            });
+
+        void passes(string what, params (byte Count, byte[] Types, byte[] Value)[] attributes) =>
+            Expect($"a name of 64 bytes joins nothing {what}", Files(("Paneport.Core.dll", assembly(attributes))), []);
+
+        passes("after a string argument", strings);
+        passes("in a System.Type argument", (2, [0x0E, 0x12, 0x05], plain));
+        passes("as a named argument's value", (0, [], [1, 0, 1, 0, 0x54, 0x0E, .. callback, .. name]));
+        passes("in a string array", (1, [0x1D, 0x0E], [1, 0, 2, 0, 0, 0, .. callback, .. name, 0, 0]));
+        passes("after a boxed string", (2, [0x1C, 0x0E], [1, 0, 0x0E, .. callback, .. name, 0, 0]));
+        passes("as the name after a named enumeration's type",
+            (0, [], [1, 0, 1, 0, 0x54, 0x55, .. callback, .. name, 1, 0, 0, 0]));
+        passes("as a boxed enumeration's type", (1, [0x1C], [1, 0, 0x55, .. name, 1, 0, 0, 0, 0, 0]));
+        passes("after values of each size, nulls, arrays and boxes, in a long value",
+            (16,
+            [
+                0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D,
+                0x1D, 0x08, 0x0E, 0x1D, 0x1C, 0x0E,
+            ],
+            [
+                1, 0, .. new byte[1 + 2 + 1 + 1 + 2 + 2 + 4 + 4 + 8 + 8 + 4 + 8],
+                0xFF, 0xFF, 0xFF, 0xFF, .. ser(null),
+                2, 0, 0, 0, 0x08, 1, 2, 3, 4, 0x1D, 0x0E, 1, 0, 0, 0, .. ser(new string('~', 200)),
+                .. callback, 2, 0, 0x53, 0x1D, 0x0E, .. ser("Names"), 1, 0, 0, 0, .. name,
+                0x54, 0x51, .. ser("Boxed"), 0x50, .. name,
+            ]));
+        passes("in a value that two attributes share", strings, strings);
+        passes("before an enumeration",
+            (3, [0x0E, 0x0E, 0x11, 0x09], [1, 0, .. callback, .. name, 2, 0, 0, 0, 0, 0]));
+        passes("beside a value that does not hold together", (1, [0x0E], [2, 0, 0, 0, 0]), strings);
+
+        // The address, and only it, at the start of its string. Read as one, a string of 64 bytes
+        // would start at its length, or at the text before that.
+        var long64 = ser($"Contact: {Email}".PadRight(64));
+        var short27 = ser($"Contact: {Email}");
+        foreach (var (what, attribute) in new (string, (byte, byte[], byte[]))[]
+        {
+            ("the first string", (2, [0x0E, 0x0E], [1, 0, .. long64, .. callback, 0, 0])),
+            ("the second string", (2, [0x0E, 0x0E], [1, 0, .. ser(new string('~', 200)), .. long64, 0, 0])),
+            ("a string after an enumeration", (2, [0x11, 0x09, 0x0E], [1, 0, 2, 0, 0, 0, .. short27, 0, 0])),
+        })
+        {
+            var real = assembly(attribute);
+            ExpectHit(
+                $"an address in {what} of an attribute's value names its byte offset and part",
+                Files(("Paneport.Core.dll", real)),
+                Dll,
+                "email",
+                Email,
+                $"byte {real.AsSpan().IndexOf("Contact: "u8)}, {Part}");
+        }
+
+        // The two names are read as one again, and still not the code.
+        void joins(string what, params (byte Count, byte[] Types, byte[] Value)[] attributes)
+        {
+            var report = Scanner.Scan(new MemoryStream(Files(("Paneport.Core.dll", assembly(attributes)))));
+            Check(
+                $"an attribute's value {what} is read as one, and the code is still not read",
+                report.Findings is [{ Entry: Dll, Rule: "email" } hit] && hit.Sha256 == Sha(joined),
+                $"found [{string.Join(", ", report.Findings.Select(finding => $"{finding.Rule} {finding.Where}"))}]");
+        }
+
+        joins("with another prolog", (2, [0x0E, 0x0E], [2, 0, .. callback, .. name, 0, 0]));
+        joins("with a named argument past its end", (2, [0x0E, 0x0E], [1, 0, .. callback, .. name, 1, 0]));
+        joins("with a string past its end", (3, [0x0E, 0x0E, 0x0E], [1, 0, .. callback, .. name, 60, 0]));
+        joins("with an array past its end",
+            (3, [0x0E, 0x0E, 0x1D, 0x08], [1, 0, .. callback, .. name, 0, 1, 0, 0]));
+        joins("with more bytes than its arguments", (2, [0x0E, 0x0E], [.. plain, 0]));
+        joins("whose constructor's signature ends early", (3, [0x0E, 0x0E], plain));
+
+        // A string of the first value holds the whole second one, so that their strings overlap,
+        // and then no string is split.
+        byte[] inner = [1, 0, .. ser("in"), 0, 0];
+        byte[] holder = [1, 0, (byte)(inner.Length + 1), (byte)inner.Length, .. inner, 0, 0];
+        var overlapping = RealAssembly(Hidden, Place.Code, metadata =>
+        {
+            var attribute = metadata.AddTypeReference(
+                EntityHandle.ModuleDefinition, default, metadata.GetOrAddString("ProbeAttribute"));
+            MemberReferenceHandle taking(params byte[] parameters) => metadata.AddMemberReference(
+                attribute, metadata.GetOrAddString(".ctor"), metadata.GetOrAddBlob(parameters));
+            var constructor = taking(0x20, 1, 0x01, 0x0E);
+            var both = taking(0x20, 2, 0x01, 0x0E, 0x0E);
+            var outer = metadata.GetOrAddBlob(holder);
+            metadata.AddCustomAttribute(EntityHandle.ModuleDefinition, constructor, outer);
+
+            // The second value starts after the first one's length, prolog and string's length.
+            metadata.AddCustomAttribute(
+                EntityHandle.ModuleDefinition,
+                constructor,
+                MetadataTokens.BlobHandle(MetadataTokens.GetHeapOffset(outer) + 4));
+            metadata.AddCustomAttribute(EntityHandle.ModuleDefinition, both, metadata.GetOrAddBlob(plain));
+        });
+        ExpectHit(
+            "strings that lie over each other leave every string of the assembly whole",
+            Files(("Paneport.Core.dll", overlapping)),
+            Dll,
+            "email",
+            joined,
+            $"byte {overlapping.AsSpan().IndexOf(callback) + 1}, {Part}");
     }
 
     // The content rules of C-0009 section 6 in each kind of file that a package holds.
@@ -4521,8 +4903,9 @@ internal static class SelfTest
     // A managed assembly as a compiler writes one, with a method whose body loads a literal and
     // returns, a second one that only returns, one field with data, a resource, a debug entry and the
     // given text at the given place. In the code, the text
-    // follows the return, where it lies in the method's body without being reached.
-    private static byte[] RealAssembly(string text, Place place)
+    // follows the return, where it lies in the method's body without being reached. More rows and
+    // blobs may be added.
+    private static byte[] RealAssembly(string text, Place place, Action<MetadataBuilder>? more = null)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
         var literal = place == Place.Literal ? text : "Copyright (c) The Example Authors.";
@@ -4595,6 +4978,7 @@ internal static class SelfTest
             metadata.GetOrAddBlob(signature),
             otherBody,
             MetadataTokens.ParameterHandle(1));
+        more?.Invoke(metadata);
         var image = new BlobBuilder();
         new ManagedPEBuilder(
             PEHeaderBuilder.CreateLibraryHeader(),

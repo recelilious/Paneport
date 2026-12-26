@@ -115,6 +115,12 @@ internal sealed partial class NativePageWalk
             return "another page shows";
         }
 
+        // Before that its entries and its menus are not there, which looks like an empty folder.
+        if (page.IsLoading)
+        {
+            return "the folder is still being read";
+        }
+
         var list = ListOf(Page()!.View!);
         if (list is null || list.NumberOfSections() != 1 || list.NumberOfItemsInSection(0) != page.Entries.Count)
         {

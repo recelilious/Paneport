@@ -248,10 +248,6 @@ quieter=
 clean_up() {
     [ -z "$guard" ] || kill "$guard" 2> /dev/null || true
     [ -z "$quieter" ] || kill "$quieter" 2> /dev/null || true
-    if [ -n "${PANEPORT_KEEP_DEVICE:-}" ] && [ -n "$device" ] && [ -s "$state/verdict" ]; then
-        echo "$device" > "$PANEPORT_KEEP_DEVICE"
-        device=
-    fi
     # A simulator that stopped answering does not answer here either, and the end of it is not this child's.
     if [ -n "$device" ] && { [ -z "$supervised" ] || [ -s "$state/verdict" ]; }; then
         end_the_stopped
@@ -454,7 +450,6 @@ explain() {
         say "there is no crash report. The load of the machine: $(capped 10 sysctl -n vm.loadavg 2> /dev/null || true)"
         # iOS has not started an app that does not run, so what its home screen does says more.
         "$here/guard-app.sh" --show "$executable" || "$here/guard-app.sh" --show SpringBoard || true
-        "$here/guard-app.sh" --show kbd || true
     fi
 }
 
@@ -483,7 +478,6 @@ picture() {
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||
         gone "$file is on the screen, and the simulator gives no picture of it."
     echo "$file" >> "$state/taken"
-    case "$1" in *walk) cat "$signal" ;; esac
     say "$file: $(grep '^ready ' "$signal" | tail -n 1)"
     rm -f "$signal"
 }
@@ -543,13 +537,13 @@ if ! { launch light zh shelf 180 && shown shelf light zh 180; }; then
 fi
 say "the first page is there after $SECONDS s."
 
-# The picture of a walk is the page to which it comes back.
-# shellcheck disable=SC2086
-pictures light zh '' $walks
 # shellcheck disable=SC2086 # The names are words.
 pictures light zh '' $upright_pages $landscape_pages
 # shellcheck disable=SC2086
 pictures dark en '' $upright_pages
+# The picture of a walk is the page to which it comes back.
+# shellcheck disable=SC2086
+pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
 pictures light zh -large-text shelf title add-program downloads settings defaults first-start sign-in input-check \
     prepare game-end last-run files folder

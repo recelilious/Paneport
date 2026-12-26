@@ -30,10 +30,11 @@ recelilious decided these points between 2026-12-22 and 2026-12-24, approved a m
 | Pages that Avalonia draws | `src/Paneport.UI/Views/HostedPage.axaml`, `HostedPageController.cs` in `src/Paneport.iOS/Pages/` | The pages of the developer mode, each in a controller of the native frame (section 15) |
 | Samples and the walk | `tests/device/NativePages/`, `eng/mac/walk-pages.sh`, `eng/mac/take-native-pictures.sh` | Invented titles for the pictures, the entry of the developer menu, and the walk |
 
-Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor opens the native ones from its developer menu, over the services of the running app, so no test of a game waits for this work. There each tab's first page has a Close button, which the flavor adds.
+Since stage S8.5.5 these are the pages of the app, in both flavors. The Avalonia pages of the player are left in the desktop head, which shows the view models without an iPhone.
 
 ## 3. The frame
 
+- **Over the game's screen.** The frame lies over the screen of a game, which stays in the window under it (`FrameOverGame`, [ios-app-head.md](ios-app-head.md) section 2). When a game shows, the frame goes with everything on it, and no page works until it is back. After the game the same frame comes back, with the page after a game over it.
 - **Tabs.** Library (书架), Downloads (下载), Settings (设置) and the search tab, whose place in the bar is iOS's choice. The tab Files (文件) comes between Downloads and Settings with its page, the file manager (S8.5.9).
 - **One stack for each tab.** `PageStack` holds the pages of a tab and is the `INavigator` that its pages get. UIKit owns the animation and the swipe back, and tells the stack what went away. While another page still moves, or an alert or a sheet comes or goes, UIKit leaves a change of the pages out, or makes it late by itself. So `PageNavigation` notes which pages UIKit has, and makes a change again that is still missing afterwards. A tap in that time is not lost, and a page that came late goes away as any other does.
 - **Who follows what.** Only the page that is on the screen follows its sources: the top page of the selected tab. A page that is covered, or whose tab is left, stops, and starts again when it returns. The first page of a tab loads when the tab is first shown. A controller follows its view model only while it is on the screen, and draws once for all the changes of one turn of the main loop.
@@ -215,7 +216,6 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 
 - The answer to the latest request, such as a download for which there is no space, takes the place of the line until the next request.
 - When the files of a Steam game were never checked, the page has them checked, once each time it is opened. "Check again" shows only after that.
-- After a session the line says how it ended and that Paneport has to be opened again, until S8.5.5 brings the page after a game.
 - **In plain words.** The page never names a marker or a field of the compatibility database. An added program that shows a Steam marker gets one sentence: it needs Steam or this could not be ruled out, and such a game starts only when it is downloaded from the player's Steam library. The technical reasons, the way a title starts and the notes of a report show while the developer mode is on (section 15).
 - **The declaration** (C-0008 section 5). When it is the only thing that an added program lacks, Start is offered, and a tap asks with the whole text of the declaration. The yes saves it and starts the program, and a no changes nothing. A switch in the section "Program" shows it and takes it back.
 - Until S8.5.5 Start runs today's launch as it is. The page of the preparation comes then.
@@ -289,7 +289,7 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 ## 15. The developer mode
 
 - **Opening.** Seven taps on the version, each within three seconds of the last one. From the third tap on, the row says how many are left. Then an alert says what the mode is and asks. A yes adds the row at the end of the settings and brings it onto the screen, and a no changes nothing. A tap on the version while the mode is on says that it is on.
-- **Its page** has the switch that turns it off, the diagnostics, and the details of the preparation. A group with the test programs shows where the app's head has them, which is the device test flavor from S8.5.5 on. Until then that flavor opens the native pages from its own developer menu.
+- **Its page** has the switch that turns it off, the diagnostics, and the details of the preparation. A group with the test programs shows where the app's head has them, which is the device test flavor.
 - **Closing.** The switch asks first. Then the row goes, and the player is back in the settings. No record is deleted.
 - **On a title's page** a group "Developer" (开发者) shows while the mode is on: the app ID or the file that starts, the launch path, the reasons in the words of the compatibility database, and the notes of its latest report.
 - Whether it is on is the app setting `developerMode`.

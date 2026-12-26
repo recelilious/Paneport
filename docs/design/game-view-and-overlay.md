@@ -17,19 +17,22 @@ This document describes the two layers of the app's screen: the game view, which
 ## 2. The view tree and the startup order
 
 ```text
-RootViewController.View          black
+FrameController                  the native pages, presented over all of it while no game shows
+RootViewController.View          the ground of the pages, and black behind a game
   GameView                       UIView with a plain layer; one CAMetalLayer inside it, opaque
   OverlayView : AvaloniaView     CAMetalLayer, not opaque
     EmbeddableControlRoot        transparent by the style
-      ScreenView                 the opaque shell, or an overlay
+      ScreenView                 an overlay, or nothing
 ```
 
 There is one `AvaloniaView`, and its content never changes. `ScreenView` switches between two states:
 
 | State | What shows | Game view |
 |---|---|---|
-| Shell | The shell in a `Border` with the theme's region brush, padded by the safe area. It covers the screen. | Hidden |
+| No overlay | Nothing. The native pages lie over both views ([native-pages.md](native-pages.md) section 3). | Hidden |
 | Overlay | The overlay's content. `ScreenView` itself has no background, so it draws and catches nothing. | Visible |
+
+`RootViewController.ShowOverlay` takes the pages away and `HideOverlay` brings them back, so whoever shows an overlay, a game or the overlay gate, has nothing to do with them. The two views stay in the window under the pages: the screen's refresh rate and the size of the game view are asked for before a game starts.
 
 The order at startup matters, because `TopLevel` reads `TransparencyBackgroundFallback` when its template is applied, and `AvaloniaView` applies the template in its constructor. Later changes are ignored.
 
@@ -108,7 +111,7 @@ Reporting costs nothing when nobody listens, and only the gate page listens for 
 
 ## 8. The gate page
 
-The page is in `tests/device/OverlayGate/` and only in the device test flavor, in the developer menu. Opening it attaches the pattern to the render loop and shows the overlay; Done detaches it and returns to the shell. A controller of a scene that iOS connected again ends a run on the old one. Nothing throws out of opening the page: when a part is missing, as on a simulator without Metal, the page shows that part as text (C-0011 section 4, the simulator walk).
+The page is in `tests/device/OverlayGate/` and only in the device test flavor, in the developer menu. Opening it attaches the pattern to the render loop and shows the overlay; Done detaches it and returns to the page. A controller of a scene that iOS connected again ends a run on the old one. Nothing throws out of opening the page: when a part is missing, as on a simulator without Metal, the page shows that part as text (C-0011 section 4, the simulator walk).
 
 **The pattern uses no shaders.** C-0010 section 1 does not list the Metal Shading Language, and adding a language needs a contract change. The pattern's pixels are computed on the CPU once for each size, kept in Metal buffers and copied into the drawable by blits, so `FramebufferOnly` is false while the pattern is attached. That also makes every pixel exact. It holds:
 

@@ -36,7 +36,7 @@ internal sealed partial class NativePageWalk
     private async Task WorkOnTheDefaultsAsync()
     {
         Tap(Group("programs").Rows[0]);
-        await UntilAsync(() => RowsDiffer(pages: 2), "The defaults");
+        await UntilAsync(() => RowsDiffer(pages: 2) ?? MenusDiffer(), "The defaults");
         await ChooseTheHeatAsync();
 
         var resolution = (SettingRowViewModel)Group("picture").Rows[0];
@@ -93,7 +93,7 @@ internal sealed partial class NativePageWalk
         var rows = TitlePage().Settings!.Rows.Count;
         var list = ScrollTheListTo(Section, rows);
         list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(rows, Section));
-        await UntilAsync(() => RowsDiffer(pages: 3), "The advanced settings");
+        await UntilAsync(() => RowsDiffer(pages: 3) ?? MenusDiffer(), "The advanced settings");
 
         var programs = (SettingRowViewModel)Group("compatibility").Rows[0];
         programs.Menu[1][^1].Command.Run();
@@ -322,6 +322,12 @@ internal sealed partial class NativePageWalk
             ?? TextsDiffer(view, groups.SelectMany(TextsOf))
             ?? ButtonsDiffer(view);
     }
+
+    // The menus of the rows come once the page has read what is saved.
+    private string? MenusDiffer() =>
+        Rows().Groups.SelectMany(group => group.Rows).OfType<SettingRowViewModel>().Any(row => row.Menu.Count == 0)
+            ? "a row has no menu yet"
+            : null;
 
     private static IEnumerable<string> TextsOf(RowGroup group) =>
         [group.Header, group.Footer, .. group.Rows.SelectMany(TextsOf)];

@@ -85,6 +85,20 @@ public sealed partial class FileManager
     public Task<FilePlan> PlanShareAsync(IReadOnlyList<FileLocation> items, CancellationToken cancellationToken) =>
         PlanAsync(new FileRequest(FileWork.Share, OfOneFolder(items), null, null), cancellationToken);
 
+    /// <summary>Plans to unpack a zip archive into a new folder beside it.</summary>
+    /// <param name="archive">The archive.</param>
+    /// <param name="programLanguage">
+    /// The language of the user's programs, such as <c>zh-CN</c>, whose code page reads names that are
+    /// not UTF-8; null for none.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the planning.</param>
+    /// <returns>The plan.</returns>
+    public Task<FilePlan> PlanUnzipAsync(FileLocation archive, string? programLanguage, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(archive);
+        return PlanAsync(new FileRequest(FileWork.Unzip, [archive], null, null) { Language = programLanguage }, cancellationToken);
+    }
+
     // Several entries of one work lie in one folder, so none of them holds another.
     private static List<FileLocation> OfOneFolder(IReadOnlyList<FileLocation> items)
     {
@@ -199,6 +213,13 @@ public sealed partial class FileManager
             case FileWork.Share:
                 Share(sources, layout);
                 break;
+            case FileWork.Unzip:
+                var parent = request.Items[0] with { Path = ParentOf(request.Items[0].Path) };
+                var beside = await FindAsync(places, parent, cancellationToken).ConfigureAwait(false);
+                CheckChangeable(beside.Location.Place);
+                layout.Changed.Add(beside.Location.Place);
+                Unzip(sources[0], beside, request.Language, layout);
+                break;
             case FileWork.Delete:
                 Delete(sources, layout);
                 break;
@@ -231,6 +252,59 @@ public sealed partial class FileManager
 
     private static Source SourceOf(Found found, DiskEntry entry, string[] path, CancellationToken cancellationToken) =>
         new(FileNode.Of(entry, path, found.Rules, cancellationToken), found.Location.Place, found.Rules);
+
+    // The result of an archive is one new folder beside it: its one top folder, or one named after it.
+    private static void Unzip(Source source, Found folder, string? language, Layout layout)
+    {
+        var archive = source.Node;
+        if (archive.IsFolder)
+        {
+            throw new FileRefusedException(FileProblem.NotArchive);
+        }
+
+        using var contents = ZipContents.Open(archive.FullPath, language);
+        var top = contents.TopFolder;
+        var wanted = top ?? Path.GetFileNameWithoutExtension(archive.Name).TrimEnd('.', ' ');
+        if (!InstallPath.IsFolderName(wanted))
+        {
+            throw new FileRefusedException(FileProblem.BadName);
+        }
+
+        var rules = folder.Rules;
+        if (rules.IsHidden([.. folder.Path, PlaceRules.Key(wanted)]))
+        {
+            throw new FileRefusedException(FileProblem.Reserved);
+        }
+
+        var name = FreeName(wanted, isFolder: true, NamesIn(folder.Entry.FullPath));
+        string[] root = [.. folder.Path, PlaceRules.Key(name)];
+        foreach (var item in contents.Items)
+        {
+            // Every folder on the way is checked too, which may have no entry of its own.
+            string[] path = [.. root, .. item.Parts.Skip(top is null ? 0 : 1).Select(PlaceRules.Key)];
+            for (var length = root.Length; length <= path.Length; length++)
+            {
+                if (rules.IsHidden(path[..length]))
+                {
+                    throw new FileRefusedException(FileProblem.Reserved);
+                }
+
+                if (rules.IsSteamProgram(path[..length]))
+                {
+                    throw new FileRefusedException(FileProblem.SteamProgram);
+                }
+            }
+        }
+
+        if (rules.IsSteamProgram(root))
+        {
+            throw new FileRefusedException(FileProblem.SteamProgram);
+        }
+
+        layout.Files = contents.Files;
+        layout.Bytes = contents.Bytes;
+        layout.Steps.Add(new Step(0, string.Empty, archive.FullPath, Path.Combine(folder.Entry.FullPath, name), null));
+    }
 
     // A file or folder outside the app. Nothing of the app's own comes in by this way: it would pass by
     // the rules of the places.

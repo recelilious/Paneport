@@ -26,6 +26,9 @@ public enum FileWork
 
     /// <summary>Handing entries to another app.</summary>
     Share,
+
+    /// <summary>Unpacking a zip archive into a new folder.</summary>
+    Unzip,
 }
 
 /// <summary>What to do with names that are there already.</summary>
@@ -114,6 +117,9 @@ internal sealed record FileRequest(FileWork Work, IReadOnlyList<FileLocation> It
 {
     // The paths outside the app that an import brings.
     public IReadOnlyList<string> Outside { get; init; } = [];
+
+    // The language of the user's programs, whose code page reads the old names of an archive.
+    public string? Language { get; init; }
 }
 
 // An entry that a share hands over: itself, or a copy without what has to stay.

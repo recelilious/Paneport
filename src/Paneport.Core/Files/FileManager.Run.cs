@@ -132,11 +132,18 @@ public sealed partial class FileManager
                 return shared;
             }
 
-            var writes = plan.Work is FileWork.Copy or FileWork.Import;
+            var writes = plan.Work is FileWork.Copy or FileWork.Import or FileWork.Unzip;
             if (writes)
             {
                 CheckSpace(layout.Bytes);
-                Stage(layout, run, progress, cancellationToken);
+                if (plan.Work == FileWork.Unzip)
+                {
+                    Unpack(layout.Steps[0].From, plan.Request.Language, run, progress, cancellationToken);
+                }
+                else
+                {
+                    Stage(layout, run, progress, cancellationToken);
+                }
 
                 // A copy takes time, so everything is looked at once more before anything moves.
                 var fresh = await CheckAgainAsync(plan, answer, cancellationToken).ConfigureAwait(false);
@@ -255,6 +262,34 @@ public sealed partial class FileManager
                     copied += _files.CopyFile(below.FullPath, to, cancellationToken);
                     progress?.Report(new FileProgress(copied, Math.Max(layout.Bytes, copied)));
                 }
+            }
+        }
+    }
+
+    // Unpacks an archive into the run's folder. It is read and checked again as it is now.
+    private void Unpack(
+        string archive, string? language, string run, IProgress<FileProgress>? progress, CancellationToken cancellationToken)
+    {
+        using var contents = ZipContents.Open(archive, language);
+        var total = contents.Bytes;
+        CheckSpace(total);
+        var skip = contents.TopFolder is null ? 0 : 1;
+        var staged = Path.Combine(run, NewName, "0");
+        _files.CreateDirectory(staged);
+        var written = 0L;
+        foreach (var (parts, entry) in contents.Items)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var to = Path.Combine([staged, .. parts.Skip(skip)]);
+            if (entry is null)
+            {
+                _files.CreateDirectory(to);
+            }
+            else
+            {
+                _files.CreateDirectory(Path.GetDirectoryName(to)!);
+                written += ZipContents.Extract(entry, to, cancellationToken);
+                progress?.Report(new FileProgress(written, total));
             }
         }
     }

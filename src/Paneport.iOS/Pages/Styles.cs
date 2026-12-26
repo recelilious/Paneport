@@ -43,6 +43,14 @@ internal static class Styles
         return label;
     }
 
+    // The look of a group of rows, for what is no list.
+    public static void MakeCard(this UIView view)
+    {
+        view.BackgroundColor = UIColor.SecondarySystemGroupedBackground;
+        view.Layer.CornerRadius = 26;
+        view.ClipsToBounds = true;
+    }
+
     // Just below required: it gives way in a stack that hides the view, and to a cell's height while that is an
     // estimate.
     public static NSLayoutConstraint Yielding(this NSLayoutConstraint constraint)

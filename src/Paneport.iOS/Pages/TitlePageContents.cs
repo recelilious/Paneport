@@ -155,18 +155,24 @@ internal sealed class TitlePageContents : NSObject
             FooterMode = HasFooter(section)
                 ? UICollectionLayoutListFooterMode.Supplementary
                 : UICollectionLayoutListFooterMode.None,
-            ShowsSeparators = section != HeadSection,
             BackgroundColor = UIColor.SystemGroupedBackground,
         };
         var part = NSCollectionLayoutSection.GetSection(list, environment);
-        if (section == HeadSection)
-        {
-            // The list leaves room for a header above its first section, which this one does not have.
-            var insets = part.ContentInsets;
-            part.ContentInsets = new NSDirectionalEdgeInsets(8, insets.Leading, insets.Bottom, insets.Trailing);
-        }
+        return section == HeadSection ? HeadBetweenTheEdgesOf(part) : part;
+    }
 
-        return part;
+    // The head has the edges of the groups below it but is no group itself: a group cuts the corners of its first row,
+    // and so the cover's, and leaves room for a header above it.
+    private static NSCollectionLayoutSection HeadBetweenTheEdgesOf(NSCollectionLayoutSection group)
+    {
+        var size = NSCollectionLayoutSize.Create(
+            NSCollectionLayoutDimension.CreateFractionalWidth(1), NSCollectionLayoutDimension.CreateEstimated(260));
+        var head = NSCollectionLayoutSection.Create(
+            NSCollectionLayoutGroup.CreateHorizontal(size, NSCollectionLayoutItem.Create(size)));
+        var insets = group.ContentInsets;
+        head.ContentInsets = new NSDirectionalEdgeInsets(8, insets.Leading, insets.Bottom, insets.Trailing);
+        head.ContentInsetsReference = group.ContentInsetsReference;
+        return head;
     }
 
     private static void DrawSwitch(UISwitch control, TitlePageViewModel model)

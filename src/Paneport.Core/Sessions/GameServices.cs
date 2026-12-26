@@ -55,6 +55,14 @@ public sealed class GameServices
     /// <summary>Gets what an export holds besides a session's record; nothing but the earlier records when the head gives none.</summary>
     public ExportContext Export { get; init; } = new();
 
+    /// <summary>Ends the app, so that the user can open it again and start a game.</summary>
+    public void CloseApp()
+    {
+        // The record may still wait for last lines that a session whose stop failed never brings.
+        Monitor.Dispose();
+        Exit.EndApp();
+    }
+
     /// <summary>
     /// Exports the latest session's record, with what the app knows besides it, and offers the file to the
     /// user. Without a record the file holds what the app knows.

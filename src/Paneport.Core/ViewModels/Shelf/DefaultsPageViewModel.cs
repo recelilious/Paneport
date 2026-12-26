@@ -307,19 +307,14 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
 
     private void ShowLocale(string? stored)
     {
+        // The file's rules hold the language to the ones that the app offers.
         static string textOf(string tag) => LocaleOption.Find(tag)?.DisplayName ?? tag;
-        var tags = LocaleOption.Supported.Select(option => option.Tag).ToList();
-        if (stored is not null && !tags.Contains(stored, StringComparer.Ordinal))
-        {
-            tags.Add(stored);
-        }
-
         ShowAutomatic(
             _locale,
             stored is null ? null : textOf(stored),
             textOf(AppSettings.Default.Locale),
             value => ChangePlay(play => play with { Locale = value }),
-            [.. tags.Select(tag => ((string?)tag, textOf(tag), string.Empty, stored == tag))]);
+            [.. LocaleOption.Supported.Select(option => ((string?)option.Tag, option.DisplayName, string.Empty, stored == option.Tag))]);
     }
 
     // Safe is the app's own way, so it stores nothing. Every other option of the translator stays.

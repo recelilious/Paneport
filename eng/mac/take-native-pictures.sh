@@ -57,9 +57,11 @@ gone() {
 
 # The pages by name.
 shelf_pages="shelf scrolled covers empty search nothing-found"
-title_pages="title title-get title-busy title-added title-question title-menu title-developer add add-program"
+title_pages="title title-get title-busy title-added title-question title-menu title-developer title-advanced add"
+title_pages="$title_pages add-program"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
-settings_pages="settings settings-end settings-menu settings-question licenses license developer diagnostics"
+settings_pages="settings settings-end settings-question defaults defaults-end defaults-menu licenses license developer"
+settings_pages="$settings_pages diagnostics"
 start_pages="first-start first-start-helpers first-start-ready sign-in sign-in-approval sign-in-code sign-in-qr"
 start_pages="$start_pages input-check help"
 play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers"
@@ -67,6 +69,7 @@ upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
 landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape"
+landscape_pages="$landscape_pages defaults-landscape"
 walks="walk first-start-walk play-walk"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
@@ -524,7 +527,7 @@ pictures dark en '' $upright_pages
 # shellcheck disable=SC2086
 pictures light zh '' $walks
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
-pictures light zh -large-text shelf title add-program downloads settings first-start sign-in input-check \
+pictures light zh -large-text shelf title add-program downloads settings defaults first-start sign-in input-check \
     prepare game-end last-run
 
 printf '%-32s %-12s %s\n' name pixels bytes

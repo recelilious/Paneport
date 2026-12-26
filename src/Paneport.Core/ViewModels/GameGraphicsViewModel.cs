@@ -45,7 +45,8 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
     // The slowest limit that the page offers, in frames per second.
     private const int SlowestOffered = 24;
 
-    private static readonly double[] s_scales = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
+    // The render scales that the pages offer.
+    internal static readonly double[] s_scales = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
 
     private readonly TitleId _id;
     private readonly CompatDatabase _compat;
@@ -225,7 +226,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
 
             // A limit at the refresh rate or above it holds nothing back.
             var cap = settings.FrameRateCap is { } set && (_refreshRate == 0 || set < _refreshRate) ? set : 0;
-            FrameRates = WithCurrent([.. OfferedFrameRates().Select(FrameRateOf)], FrameRateOf(cap));
+            FrameRates = WithCurrent([.. OfferedFrameRates(_refreshRate).Select(FrameRateOf)], FrameRateOf(cap));
             SelectedFrameRate = FrameRates.First(option => option.Value == cap);
             // The title's own preset: null, the app's setting, also where the user's defaults name one.
             SelectedHeatPreset = HeatPresets.First(choice => choice.Preset == title.Device.Entry?.Graphics?.HeatPreset);
@@ -250,12 +251,12 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
         shape == AspectRatio.Screen ? string.Empty : GraphicsTexts.BlackBeside;
 
     // The limits that divide the refresh rate, so that each frame stays for the same number of refreshes.
-    private IEnumerable<int> OfferedFrameRates()
+    internal static IEnumerable<int> OfferedFrameRates(int refreshRate)
     {
         yield return 0;
-        for (var cap = _refreshRate / 2; cap >= SlowestOffered; cap--)
+        for (var cap = refreshRate / 2; cap >= SlowestOffered; cap--)
         {
-            if (GameGraphics.CapDivides(cap, _refreshRate))
+            if (GameGraphics.CapDivides(cap, refreshRate))
             {
                 yield return cap;
             }
@@ -279,8 +280,19 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
                 ? GraphicsTexts.FrameRate(cap)
                 : GraphicsTexts.FrameRateNotUsed(cap));
 
+    // Saves a change of the title's own graphics settings.
+    internal void Change(Func<GraphicsSettings, GraphicsSettings> change) =>
+        ChangeEntry(entry => WithGraphics(entry, change));
+
+    // The entry with its graphics settings changed, without the object where none is left.
+    internal static TitleEntry WithGraphics(TitleEntry entry, Func<GraphicsSettings, GraphicsSettings> change)
+    {
+        var graphics = change(entry.Graphics ?? new GraphicsSettings());
+        return entry with { Graphics = graphics == new GraphicsSettings() ? null : graphics };
+    }
+
     // Saves a change of the title's own settings, where the title's record can be written.
-    internal void Change(Func<GraphicsSettings, GraphicsSettings> change)
+    internal void ChangeEntry(Func<TitleEntry, TitleEntry> change)
     {
         if (CanChange)
         {
@@ -290,7 +302,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
 
     // One save follows another, so that the page shows the state after the newest one. The store writes
     // each into the entry as it is then, and so keeps what the classifier wrote in between.
-    private async Task SaveAsync(Func<GraphicsSettings, GraphicsSettings> change, Task before)
+    private async Task SaveAsync(Func<TitleEntry, TitleEntry> change, Task before)
     {
         await before;
         try
@@ -300,16 +312,16 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
             if (saved is null)
             {
                 Problem = GraphicsTexts.SaveFailed;
-                Log.Write(LogLevel.Warning, nameof(GameGraphicsViewModel), "A title's graphics settings were not saved: it has no entry.");
+                Log.Write(LogLevel.Warning, nameof(GameGraphicsViewModel), "A title's settings were not saved: it has no entry.");
                 return;
             }
 
-            Log.Write(LogLevel.Information, nameof(GameGraphicsViewModel), "Saved a title's graphics settings.");
+            Log.Write(LogLevel.Information, nameof(GameGraphicsViewModel), "Saved a title's settings.");
         }
         catch (Exception exception)
         {
             // Only the exception type is logged; its message can hold a local path.
-            Log.Write(LogLevel.Error, nameof(GameGraphicsViewModel), $"Saving a title's graphics settings failed with {exception.GetType().Name}.");
+            Log.Write(LogLevel.Error, nameof(GameGraphicsViewModel), $"Saving a title's settings failed with {exception.GetType().Name}.");
             await ShowStoredAsync();
             Problem = GraphicsTexts.SaveFailed;
         }
@@ -325,13 +337,13 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
         }
         catch (Exception exception)
         {
-            Log.Write(LogLevel.Error, nameof(GameGraphicsViewModel), $"Reading a title's graphics settings failed with {exception.GetType().Name}.");
+            Log.Write(LogLevel.Error, nameof(GameGraphicsViewModel), $"Reading a title's settings failed with {exception.GetType().Name}.");
         }
     }
 
     // A Steam title may have no entry of its own yet; one that the user brought in always has, and a
     // missing one is not made up here.
-    private TitleEntry? Changed(TitleEntry? entry, Func<GraphicsSettings, GraphicsSettings> change)
+    private TitleEntry? Changed(TitleEntry? entry, Func<TitleEntry, TitleEntry> change)
     {
         if (entry is null)
         {
@@ -344,7 +356,6 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
             entry = new TitleEntry { Id = new TitleEntryId { SteamAppId = appId, Slug = slug } };
         }
 
-        var graphics = change(entry.Graphics ?? new GraphicsSettings());
-        return entry with { Graphics = graphics == new GraphicsSettings() ? null : graphics };
+        return change(entry);
     }
 }

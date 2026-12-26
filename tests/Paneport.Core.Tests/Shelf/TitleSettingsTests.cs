@@ -3,6 +3,7 @@
 
 using Paneport.Core.Compat;
 using Paneport.Core.Heat;
+using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Storage;
 using Paneport.Core.Tests.Library;
@@ -22,6 +23,8 @@ public sealed class TitleSettingsTests : IDisposable
     private const int WhenHot = 2;
     private const int Upscaling = 3;
     private const int Shape = 4;
+    private const int Touch = 5;
+    private const int Language = 6;
 
     private readonly ImportWorkspace _workspace = new();
     private readonly RecordingLog _log = new();
@@ -180,7 +183,7 @@ public sealed class TitleSettingsTests : IDisposable
             AspectRatio = AspectRatio.Screen,
         });
         page = await OpenAsync();
-        Assert.Equal(TitlePageTexts.AllAreOwn, page.Note);
+        Assert.Equal(TitlePageTexts.SomeAreOwn(5), page.Note);
     }
 
     [Fact]
@@ -287,6 +290,71 @@ public sealed class TitleSettingsTests : IDisposable
         Assert.Equal(first, Assert.Single(shown.Menu[0]).Text);
     }
 
+    // Touches and the language: the title's own value, the user's default, the reviewed value, the app's own.
+    [Theory]
+    [InlineData(Touch, false, false, false, "Direct", SettingMark.None, "Use the default (Direct)")]
+    [InlineData(Touch, true, false, false, "Trackpad", SettingMark.Recommended, "Use the recommended one (Trackpad)")]
+    [InlineData(Touch, true, true, false, "Off", SettingMark.None, "Use the default (Off)")]
+    [InlineData(Touch, true, true, true, "Direct", SettingMark.Own, "Use the default (Off)")]
+    [InlineData(Touch, true, false, true, "Direct", SettingMark.Own, "Use the recommended one (Trackpad)")]
+    [InlineData(Language, false, false, false, "English (United States)", SettingMark.None, "Use the default (English (United States))")]
+    [InlineData(Language, true, false, false, "Japanese (Japan)", SettingMark.Recommended, "Use the recommended one (Japanese (Japan))")]
+    [InlineData(Language, true, true, false, "French (France)", SettingMark.None, "Use the default (French (France))")]
+    [InlineData(Language, true, true, true, "German (Germany)", SettingMark.Own, "Use the default (French (France))")]
+    public async Task TouchesAndTheLanguageGoByTheOrderOfThePreferences(
+        int row, bool reviewed, bool chosen, bool own, string value, SettingMark mark, string first)
+    {
+        if (reviewed)
+        {
+            await ReviewEntryAsync(new TitleEntry
+            {
+                Id = EntryId,
+                Name = "Orchard",
+                Play = new() { Touch = TouchMouseMode.Trackpad, Locale = "ja-JP" },
+            });
+        }
+
+        if (chosen)
+        {
+            _workspace.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Off, Locale = "fr-FR" } };
+        }
+
+        if (own)
+        {
+            await _workspace.Device.SaveAsync(
+                new TitleEntry { Id = EntryId, Play = new() { Touch = TouchMouseMode.Direct, Locale = "de-DE" } }, Token);
+        }
+
+        var shown = (await OpenAsync()).Rows[row];
+
+        Assert.Equal((value, mark), (shown.Value, shown.Mark));
+        Assert.Equal(first, Assert.Single(shown.Menu[0]).Text);
+        var ticked = Assert.Single(shown.Menu.SelectMany(section => section), item => item.IsChecked);
+        Assert.Equal(own ? value : first, ticked.Text);
+    }
+
+    [Theory]
+    [InlineData(Touch, "Trackpad")]
+    [InlineData(Language, "Japanese (Japan)")]
+    public async Task ARowOfTouchesOrTheLanguageSetsTheTitlesOwnAndTakesItAway(int row, string text)
+    {
+        var page = await OpenAsync();
+
+        await ChooseAsync(page, page.Rows[row].Menu[1].Single(item => item.Text == text));
+
+        var play = (await _workspace.Compat.LoadAsync(_id, Token)).Device.Entry?.Play;
+        Assert.Equal(
+            row == Touch ? new PlaySettings { Touch = TouchMouseMode.Trackpad } : new PlaySettings { Locale = "ja-JP" },
+            play);
+        Assert.Equal((text, SettingMark.Own), (page.Rows[row].Value, page.Rows[row].Mark));
+        Assert.Equal(TitlePageTexts.SomeAreOwn(1), page.Note);
+
+        await ChooseAsync(page, page.Rows[row].Menu[0][0]);
+
+        Assert.Null((await _workspace.Compat.LoadAsync(_id, Token)).Device.Entry!.Play);
+        Assert.False(page.CanReset);
+    }
+
     // The settings with no more than the member that a row sets.
     private static GraphicsSettings Only(int row, GraphicsSettings all) => row switch
     {
@@ -299,7 +367,7 @@ public sealed class TitleSettingsTests : IDisposable
 
     private async Task<TitleSettingsViewModel> OpenAsync(int refreshRate = 120, TitleId? id = null)
     {
-        var page = new TitleSettingsViewModel(id ?? _id, "Orchard", _workspace.Compat, refreshRate, _log);
+        var page = new TitleSettingsViewModel(id ?? _id, "Orchard", _workspace.Compat, refreshRate, new FakeNavigator(), _log);
         await page.LoadAsync(Token);
         return page;
     }
@@ -314,22 +382,20 @@ public sealed class TitleSettingsTests : IDisposable
     private async Task<GraphicsSettings?> OwnAsync() =>
         (await _workspace.Compat.LoadAsync(_id, Token)).Device.Entry?.Graphics;
 
-    private Task SetOwnAsync(GraphicsSettings graphics) => _workspace.Device.SaveAsync(
-        new TitleEntry { Id = new TitleEntryId { SteamAppId = AppId, Slug = "orchard" }, Graphics = graphics }, Token);
+    private static TitleEntryId EntryId => new() { SteamAppId = AppId, Slug = "orchard" };
 
-    private async Task ReviewAsync(GraphicsSettings graphics)
+    private Task SetOwnAsync(GraphicsSettings graphics) =>
+        _workspace.Device.SaveAsync(new TitleEntry { Id = EntryId, Graphics = graphics }, Token);
+
+    private Task ReviewAsync(GraphicsSettings graphics) =>
+        ReviewEntryAsync(new TitleEntry { Id = EntryId, Name = "Orchard", Graphics = graphics });
+
+    private async Task ReviewEntryAsync(TitleEntry entry)
     {
         Directory.CreateDirectory(_workspace.BundledFolder);
         await File.WriteAllBytesAsync(
             Path.Combine(_workspace.BundledFolder, $"steam-{AppId}.json"),
-            TitleEntryJson.Write(
-                new TitleEntry
-                {
-                    Id = new TitleEntryId { SteamAppId = AppId, Slug = "orchard" },
-                    Name = "Orchard",
-                    Graphics = graphics,
-                },
-                CompatLayer.Bundled),
+            TitleEntryJson.Write(entry, CompatLayer.Bundled),
             Token);
     }
 }

@@ -207,17 +207,23 @@ public sealed class ShelfPageTests
         await fixture.SelectAsync(FrameTabKind.Library);
         fixture.Shelf.Menu[0][1].Command.Execute(null);
         await fixture.SelectAsync(FrameTabKind.Settings);
-        var locale = SettingsPageTests.Row<SettingRowViewModel>(settings, "Program language");
-        locale.Menu[0].Single(item => item.Text == "German (Germany)").Command.Execute(null);
+        SettingsPageTests.Plain(settings, "Defaults").Command!.Execute(null);
+        fixture.Run();
+        var defaults = Assert.IsType<DefaultsPageViewModel>(fixture.Frame.SelectedPages.Top);
+        var heat = SettingsPageTests.Row<SettingRowViewModel>(defaults, "Frame rate when hot");
+        heat.Menu[0].Single(item => item.Text == "Custom").Command.Execute(null);
+        await defaults.Saved;
+        SettingsPageTests.Row<StepperRowViewModel>(defaults, "When cool").Change(90);
+        await defaults.Saved;
 
-        Assert.Equal(("de-DE", ShelfView.Covers), (fixture.Fakes.UserDefaults.Saved.Play?.Locale, fixture.Fakes.Settings.Saved!.ShelfView));
+        Assert.Equal((90, ShelfView.Covers), (fixture.Fakes.Settings.Saved!.CustomHeatPoints.Normal, fixture.Fakes.Settings.Saved.ShelfView));
 
         await fixture.SelectAsync(FrameTabKind.Library);
         fixture.Shelf.Menu[1][1].Command.Execute(null);
 
         Assert.Equal(
-            ("de-DE", ShelfView.Covers, ShelfSource.Steam),
-            (fixture.Fakes.UserDefaults.Saved.Play?.Locale, fixture.Fakes.Settings.Saved!.ShelfView, fixture.Fakes.Settings.Saved.ShelfSource));
+            (90, ShelfView.Covers, ShelfSource.Steam),
+            (fixture.Fakes.Settings.Saved!.CustomHeatPoints.Normal, fixture.Fakes.Settings.Saved.ShelfView, fixture.Fakes.Settings.Saved.ShelfSource));
     }
 
     [Fact]

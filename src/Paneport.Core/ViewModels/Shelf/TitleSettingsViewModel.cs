@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
 using Paneport.Core.Heat;
+using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
@@ -21,28 +22,39 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// <remarks><see cref="GameGraphicsViewModel"/> keeps the rules on reading, saving and what is offered.</remarks>
 public sealed partial class TitleSettingsViewModel : ObservableObject
 {
+    // How many rows the page of the advanced settings has, which the note counts too.
+    private const int AdvancedRows = 3;
+
     private readonly GameGraphicsViewModel _graphics;
     private readonly SettingRowViewModel _resolution = new(GraphicsTexts.Resolution);
     private readonly SettingRowViewModel _limit = new(GraphicsTexts.FrameRateLimit);
     private readonly SettingRowViewModel _whenHot = new(TitlePageTexts.FrameRateWhenHot);
     private readonly SettingRowViewModel _upscaling = new(GraphicsTexts.Upscaling);
     private readonly SettingRowViewModel _shape = new(GraphicsTexts.AspectRatioHeading);
+    private readonly SettingRowViewModel _touch = new(SettingsTexts.TouchHeading);
+    private readonly SettingRowViewModel _locale = new(SettingsTexts.LocaleHeading);
 
-    internal TitleSettingsViewModel(TitleId id, string name, CompatDatabase compat, double refreshRate, ILog log)
+    internal TitleSettingsViewModel(
+        TitleId id, string name, CompatDatabase compat, double refreshRate, INavigator navigator, ILog log)
     {
         _graphics = new GameGraphicsViewModel(id, name, compat, refreshRate, log);
         _graphics.PropertyChanged += OnGraphicsChanged;
-        Rows = [_resolution, _limit, _whenHot, _upscaling, _shape];
+        Rows = [_resolution, _limit, _whenHot, _upscaling, _shape, _touch, _locale];
+        Advanced = new(DefaultsTexts.AdvancedSettings, RowKind.Page, new AsyncRelayCommand(
+            token => navigator.PushAsync(new TitleAdvancedViewModel(this, _graphics, log), token)));
     }
 
     /// <summary>Gets the heading over the rows.</summary>
     public string Header { get; } = TitlePageTexts.Settings;
 
     /// <summary>
-    /// Gets the rows: the resolution, the frame rate limit, the frame rate when hot, the upscaling and the
-    /// aspect ratio.
+    /// Gets the rows: the resolution, the frame rate limit, the frame rate when hot, the upscaling, the
+    /// aspect ratio, the touches on the game and the program's language.
     /// </summary>
     public IReadOnlyList<SettingRowViewModel> Rows { get; }
+
+    /// <summary>Gets the row below the others, which opens the page of the advanced settings.</summary>
+    public PlainRowViewModel Advanced { get; }
 
     /// <summary>Gets the note under the rows.</summary>
     [ObservableProperty]
@@ -56,13 +68,23 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     /// <summary>Gets what the button that takes all of them away says.</summary>
     public string ResetText { get; } = TitlePageTexts.UseDefaultsForAll;
 
+    // The state and the saves, which the advanced page shares.
+    internal GameGraphicsViewModel Graphics => _graphics;
+
     // Reads the title's entries and the user's defaults afresh.
     internal Task LoadAsync(CancellationToken cancellationToken) => ReadEntriesAsync(cancellationToken);
 
     [RelayCommand(CanExecute = nameof(CanReset))]
     private async Task ResetAsync()
     {
-        _graphics.Change(_ => new GraphicsSettings());
+        // Not the Windows files, which the title's saves lie in, and no other option of the translator.
+        _graphics.ChangeEntry(entry => entry with
+        {
+            Graphics = null,
+            Play = null,
+            JitPoolMiB = null,
+            Translator = TranslatorOptions.With(entry.Translator, "TSOEnabled", null),
+        });
         await _graphics.Saved;
     }
 
@@ -119,7 +141,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             user.RenderScale ?? 1,
             _graphics.Resolutions.Select(option => option.Value),
             PercentOf,
-            (graphics, value) => graphics with { RenderScale = value });
+            OfGraphics<double?>((graphics, value) => graphics with { RenderScale = value }));
 
         // As a value of the menu, 0 is no limit. The title's own "no limit" is the refresh rate, which no game
         // passes, because a missing value would give way to the reviewed one.
@@ -132,7 +154,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             _graphics.FrameRates.Select(option => (int)option.Value)
                 .Where(cap => cap > 0 || rate > 0 || (user.FrameRateCap ?? reviewed.FrameRateCap) is null),
             cap => LimitOf(cap, rate),
-            (graphics, value) => graphics with { FrameRateCap = value == 0 ? (rate == 0 ? null : rate) : value });
+            OfGraphics<int?>((graphics, value) => graphics with { FrameRateCap = value == 0 ? (rate == 0 ? null : rate) : value }));
 
         // A limit that the session applies holds however hot the phone gets.
         var fixedRate = offeredAs(own.FrameRateCap ?? user.FrameRateCap ?? reviewed.FrameRateCap) is > 0 and { } held
@@ -144,7 +166,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             user.HeatPreset ?? HeatPreset.Balanced,
             _graphics.HeatPresets.Where(choice => choice.Preset is not null).Select(choice => choice.Preset!.Value),
             preset => HeatPresetOption.Find(preset).Name,
-            (graphics, value) => graphics with { HeatPreset = value },
+            OfGraphics<HeatPreset?>((graphics, value) => graphics with { HeatPreset = value }),
             preset => HeatPresetOption.Find(preset).Description);
         if (fixedRate > 0)
         {
@@ -160,7 +182,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             user.MetalFx ?? MetalFxMode.Off,
             [MetalFxMode.Off, MetalFxMode.Spatial],
             mode => mode == MetalFxMode.Spatial ? TitlePageTexts.Sharper : TitlePageTexts.Plain,
-            (graphics, value) => graphics with { MetalFx = value },
+            OfGraphics<MetalFxMode?>((graphics, value) => graphics with { MetalFx = value }),
             mode => mode == MetalFxMode.Spatial ? TitlePageTexts.SharperHelps : string.Empty);
 
         ShowRow(
@@ -170,17 +192,44 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             user.AspectRatio ?? AspectRatio.Screen,
             Enum.GetValues<AspectRatio>(),
             GameGraphicsViewModel.ShapeName,
-            (graphics, value) => graphics with { AspectRatio = value },
+            OfGraphics<AspectRatio?>((graphics, value) => graphics with { AspectRatio = value }),
             GameGraphicsViewModel.ShapeDetail);
 
+        // Touches and the language are preferences, so the user's default goes before the reviewed value.
+        var ownPlay = title.Device.Entry?.Play ?? new PlaySettings();
+        var userPlay = title.Defaults.Play ?? new PlaySettings();
+        var reviewedPlay = title.Bundled.Entry?.Play ?? new PlaySettings();
+        ShowRow(
+            _touch,
+            ownPlay.Touch,
+            userPlay.Touch is null ? reviewedPlay.Touch : null,
+            userPlay.Touch ?? TouchMouseMode.Direct,
+            TouchModeOption.Supported.Select(option => option.Mode),
+            mode => TouchModeOption.Find(mode).Name,
+            (entry, value) => WithPlay(entry, play => play with { Touch = value }),
+            mode => TouchModeOption.Find(mode).Description);
+        ShowRow(
+            _locale,
+            LanguageOf(ownPlay.Locale),
+            userPlay.Locale is null ? LanguageOf(reviewedPlay.Locale) : null,
+            new Language(userPlay.Locale ?? AppSettings.Default.Locale),
+            LocaleOption.Supported.Select(option => new Language(option.Tag)),
+            language => LocaleOption.Find(language.Tag)?.DisplayName ?? language.Tag,
+            (entry, value) => WithPlay(entry, play => play with { Locale = value?.Tag }));
+
         var owned = (own.RenderScale is null ? 0 : 1) + (own.FrameRateCap is null ? 0 : 1)
-            + (own.HeatPreset is null ? 0 : 1) + (own.MetalFx is null ? 0 : 1) + (own.AspectRatio is null ? 0 : 1);
+            + (own.HeatPreset is null ? 0 : 1) + (own.MetalFx is null ? 0 : 1) + (own.AspectRatio is null ? 0 : 1)
+            + (ownPlay.Touch is null ? 0 : 1) + (ownPlay.Locale is null ? 0 : 1)
+            + (title.Device.Entry?.JitPoolMiB is null ? 0 : 1) + (TitleAdvancedViewModel.HasOwnWayToRun(title) ? 1 : 0);
+
+        // The Windows files are counted, and the reset leaves them.
         CanReset = owned > 0 && _graphics.CanChange;
+        owned += TitleAdvancedViewModel.HasOwnFiles(title) ? 1 : 0;
         Note = _graphics.Problem.Length > 0
             ? _graphics.Problem
             : UiLanguage.Sentences(
                 owned == 0 ? TitlePageTexts.AllFollow
-                    : owned == Rows.Count ? TitlePageTexts.AllAreOwn
+                    : owned == Rows.Count + AdvancedRows ? TitlePageTexts.AllAreOwn
                     : TitlePageTexts.SomeAreOwn(owned),
                 Rows.Any(row => row.Mark == SettingMark.Recommended) ? TitlePageTexts.RecommendedExplained : string.Empty,
                 fixedRate > 0 ? TitlePageTexts.RateIsFixed(fixedRate) : string.Empty);
@@ -208,7 +257,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         T fallback,
         IEnumerable<T> offered,
         Func<T, string> textOf,
-        Func<GraphicsSettings, T?, GraphicsSettings> set,
+        Func<TitleEntry, T?, TitleEntry> set,
         Func<T, string>? detailOf = null)
         where T : struct
     {
@@ -217,7 +266,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         row.CanChange = _graphics.CanChange;
 
         ShelfMenuItem item(string text, T? value, bool ticked, string detail = "") =>
-            new(text, new RelayCommand(() => _graphics.Change(graphics => set(graphics, value))), ticked, detail);
+            new(text, new RelayCommand(() => _graphics.ChangeEntry(entry => set(entry, value))), ticked, detail);
         var first = recommended is { } reviewed
             ? TitlePageTexts.UseRecommended(textOf(reviewed))
             : TitlePageTexts.UseDefault(textOf(fallback));
@@ -236,17 +285,31 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         }
     }
 
+    private static Func<TitleEntry, T, TitleEntry> OfGraphics<T>(Func<GraphicsSettings, T, GraphicsSettings> set) =>
+        (entry, value) => GameGraphicsViewModel.WithGraphics(entry, graphics => set(graphics, value));
+
+    private static TitleEntry WithPlay(TitleEntry entry, Func<PlaySettings, PlaySettings> change)
+    {
+        var play = change(entry.Play ?? new PlaySettings());
+        return entry with { Play = play == new PlaySettings() ? null : play };
+    }
+
+    private static Language? LanguageOf(string? tag) => tag is null ? null : new Language(tag);
+
     internal static bool SameEntries(
         IReadOnlyList<IReadOnlyList<ShelfMenuItem>> left, IReadOnlyList<IReadOnlyList<ShelfMenuItem>> right) =>
         left.Count == right.Count && left.Zip(right).All(sections => sections.First
             .Select(item => (item.Text, item.Detail, item.IsChecked))
             .SequenceEqual(sections.Second.Select(item => (item.Text, item.Detail, item.IsChecked))));
 
-    private static string PercentOf(double scale) =>
+    internal static string PercentOf(double scale) =>
         string.Create(CultureInfo.InvariantCulture, $"{Math.Round(scale * 100, 1)}%");
 
-    private static string LimitOf(int cap, int refreshRate) =>
+    internal static string LimitOf(int cap, int refreshRate) =>
         cap == 0 ? GraphicsTexts.NoLimit
         : GameGraphics.CapDivides(cap, refreshRate) ? cap.ToString(CultureInfo.InvariantCulture)
         : GraphicsTexts.FrameRateNotUsed(cap);
+
+    // A language's tag as a value of a row.
+    private readonly record struct Language(string Tag);
 }

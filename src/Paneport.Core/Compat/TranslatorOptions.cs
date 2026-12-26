@@ -70,6 +70,23 @@ public static class TranslatorOptions
     /// <returns>The option, or null when the allow-list has none of that name.</returns>
     public static TranslatorOption? Find(string key) => s_byKey.GetValueOrDefault(key);
 
+    // The options with one set, or taken away where the value is null; null where none is left.
+    internal static IReadOnlyDictionary<string, string>? With(
+        IReadOnlyDictionary<string, string>? options, string key, string? value)
+    {
+        var changed = options?.ToDictionary(StringComparer.Ordinal) ?? new(StringComparer.Ordinal);
+        if (value is null)
+        {
+            changed.Remove(key);
+        }
+        else
+        {
+            changed[key] = value;
+        }
+
+        return changed.Count > 0 ? changed : null;
+    }
+
     // A flag of FEX: FEX_ and the name in capitals, with the values 0 and 1.
     private static TranslatorOption Flag(string key) =>
         new(key, "FEX_" + key.ToUpperInvariant(), ["0", "1"]);

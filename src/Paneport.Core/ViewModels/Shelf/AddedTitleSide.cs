@@ -37,6 +37,9 @@ internal sealed class AddedTitleSide : TitleSide
 
     private bool IsInstalled => _model.Title.Title.InstallState.Status != InstallStatus.NotInstalled;
 
+    // A record of another build says so in the place of its notes.
+    private string Notes => _model.Note.Length > 0 ? _model.Note : _model.Entries?.Effective.LatestNotes ?? string.Empty;
+
     // Nothing but the declaration stands between the player and the start.
     private bool OnlyDeclarationMissing => _model is { CanDeclare: true, CouldStart: true };
 
@@ -60,8 +63,9 @@ internal sealed class AddedTitleSide : TitleSide
             Facts =
             [
                 new(DeveloperTexts.Program, _model.ProgramInForce ?? string.Empty, IsSentence: true),
+                new(TitleTexts.LaunchPath, _model.Title.LaunchPathText),
                 new(DeveloperTexts.Reasons, _model.Refusal, IsSentence: true),
-                new(DeveloperTexts.ReportNotes, _model.Note, IsSentence: true),
+                new(DeveloperTexts.ReportNotes, Notes, IsSentence: true),
             ],
         };
     }

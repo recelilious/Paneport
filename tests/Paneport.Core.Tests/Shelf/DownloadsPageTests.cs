@@ -271,19 +271,23 @@ public sealed class DownloadsPageTests
 
     [Theory]
     [InlineData(
-        false, "Cancel the download of \"Harbor Lights\"?", "The 3.2 GB that was written is deleted.",
-        "Cancel download")]
+        false, InstallStatus.Queued, "Cancel the download of \"Harbor Lights\"?",
+        "The 3.2 GB that was written is deleted.", "Cancel download", "Keep downloading")]
     [InlineData(
-        true, "Cancel the update of \"Harbor Lights\"?",
-        "The 3.2 GB that was written is deleted. The installed game stays.", "Cancel update")]
-    public async Task CancellingAsksFirstAndYesCancels(bool update, string title, string text, string yes)
+        true, InstallStatus.Paused, "Cancel the update of \"Harbor Lights\"?",
+        "The 3.2 GB that was written is deleted. The installed game stays.", "Cancel update", "Keep it")]
+    [InlineData(
+        false, InstallStatus.Failed, "Cancel the download of \"Harbor Lights\"?",
+        "The 3.2 GB that was written is deleted.", "Cancel download", "Keep it")]
+    public async Task CancellingAsksFirstAndYesCancels(
+        bool update, InstallStatus status, string title, string text, string yes, string no)
     {
         var (fixture, page) = await ShowAsync();
-        fixture.Publish([], Download(InstallStatus.Paused) with { IsUpdate = update });
+        fixture.Publish([], Download(status) with { IsUpdate = update });
         await ExecuteAsync(Cancel(Item(page)));
         var question = page.Question!;
         Assert.Equal((title, text, yes), (question.Title, question.Text, question.YesText));
-        Assert.Equal(("Keep downloading", true), (question.NoText, question.IsDestructive));
+        Assert.Equal((no, true), (question.NoText, question.IsDestructive));
         Assert.DoesNotContain($"cancel {Id}", fixture.Library.Calls);
 
         await ((IAsyncRelayCommand)question.Yes).ExecuteAsync(null);

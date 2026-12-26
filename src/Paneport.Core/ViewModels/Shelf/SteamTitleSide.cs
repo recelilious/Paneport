@@ -262,7 +262,9 @@ internal sealed class SteamTitleSide : TitleSide
             download.IsUpdate ? TitlePageTexts.InstalledGameStays : string.Empty),
         CancelText(download),
         yes,
-        TitlePageTexts.KeepDownloading,
+        download.Status is InstallStatus.Paused or InstallStatus.Failed
+            ? CommonTexts.KeepIt
+            : TitlePageTexts.KeepDownloading,
         no,
         IsDestructive: true);
 

@@ -72,6 +72,7 @@ public sealed class SessionMonitor : IDisposable
     private readonly TimeSpan _period;
     private readonly IInputUse? _input;
     private readonly IThreadTimeSource? _threadTimes;
+    private readonly IGraphicsMemory? _graphicsMemory;
     // One for each session, whose threads it numbers.
     private ThreadTimeTally _tally = new();
 
@@ -91,6 +92,7 @@ public sealed class SessionMonitor : IDisposable
     private int _titleCap;
     private bool _framesFailed;
     private bool _threadsFailed;
+    private bool _graphicsFailed;
     private bool _limitFailed;
 
     // The session's heat caps and what it learns about the game's own rate; the caps that the host was
@@ -116,6 +118,9 @@ public sealed class SessionMonitor : IDisposable
     private bool _lastReadFailed;
     private bool _missingPictureNoted;
     private TimeSpan _ranActive;
+
+    // How much of that time went by before the game's own program ran, or null as long as it has not.
+    private TimeSpan? _beforeGame;
     private long? _runningSince;
     private ITimer? _timer;
     private ITimer? _lastLinesTimer;
@@ -158,6 +163,9 @@ public sealed class SessionMonitor : IDisposable
     /// <param name="input">What reaches the game, for the record; null where nothing does.</param>
     /// <param name="threadTimes">The threads' processor times, for the record; null where none are read.</param>
     /// <param name="ownRates">Where a game's own rate is kept; null where it is not kept.</param>
+    /// <param name="graphicsMemory">
+    /// What Metal has allocated, for the record; null where it is not read.
+    /// </param>
     public SessionMonitor(
         GameSessionController controller,
         IFrameSource frames,
@@ -173,7 +181,8 @@ public sealed class SessionMonitor : IDisposable
         TimeSpan? period = null,
         IInputUse? input = null,
         IThreadTimeSource? threadTimes = null,
-        IOwnRateStore? ownRates = null)
+        IOwnRateStore? ownRates = null,
+        IGraphicsMemory? graphicsMemory = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         ArgumentNullException.ThrowIfNull(frames);
@@ -201,6 +210,7 @@ public sealed class SessionMonitor : IDisposable
         _input = input;
         _threadTimes = threadTimes;
         _ownRates = ownRates;
+        _graphicsMemory = graphicsMemory;
         _controller.PropertyChanged += OnControllerChanged;
     }
 
@@ -232,8 +242,9 @@ public sealed class SessionMonitor : IDisposable
     public bool IsPictureMissing { get; private set; }
 
     /// <summary>
-    /// Gets how long the program of the session that ended last ran, without the time that the app was away, or
-    /// null before a session has ended.
+    /// Gets how long the game of the session that ended last ran, without the time that the app was away and,
+    /// on the Dock path, without the time in which Steam prepared it; or null before a session has ended, and
+    /// when the game's own program never ran.
     /// </summary>
     public TimeSpan? PlayedFor { get; private set; }
 
@@ -423,6 +434,12 @@ public sealed class SessionMonitor : IDisposable
 
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
     {
+        // On the Dock path the start of the game's own program changes the message alone.
+        if (change.PropertyName == nameof(GameSessionController.Message))
+        {
+            NoteTheGame();
+        }
+
         if (change.PropertyName != nameof(GameSessionController.Phase))
         {
             return;
@@ -448,6 +465,7 @@ public sealed class SessionMonitor : IDisposable
                     _runningSince = _time.GetTimestamp();
                 }
 
+                NoteTheGame();
                 break;
             case GameLaunchPhase.Ended or GameLaunchPhase.Failed or GameLaunchPhase.NeedsJit when IsRunning:
                 End(_controller.RecordMessage);
@@ -469,6 +487,7 @@ public sealed class SessionMonitor : IDisposable
         _ticks = 0;
         _framesFailed = false;
         _threadsFailed = false;
+        _graphicsFailed = false;
         _tally = new ThreadTimeTally();
         _limitFailed = false;
         Limit = default;
@@ -507,6 +526,7 @@ public sealed class SessionMonitor : IDisposable
         _lastReadFailed = false;
         _missingPictureNoted = false;
         _ranActive = TimeSpan.Zero;
+        _beforeGame = null;
         _runningSince = null;
         IsPictureMissing = false;
         try
@@ -550,7 +570,7 @@ public sealed class SessionMonitor : IDisposable
         _timer?.Dispose();
         _timer = null;
         StopCountingTheRun();
-        PlayedFor = _ranActive;
+        PlayedFor = _ranActive - _beforeGame;
         ReadFrames();
         RecordMemory();
         JudgeFrames();
@@ -879,6 +899,14 @@ public sealed class SessionMonitor : IDisposable
             now.ControllerStates > start.ControllerStates ? now.Controller : null);
     }
 
+    private void NoteTheGame()
+    {
+        if (IsRunning && _controller is { Phase: GameLaunchPhase.Running, GameRan: true })
+        {
+            _beforeGame ??= _ranActive + (_runningSince is { } since ? _time.GetElapsedTime(since) : TimeSpan.Zero);
+        }
+    }
+
     private void StopCountingTheRun()
     {
         if (_runningSince is { } since)
@@ -959,7 +987,27 @@ public sealed class SessionMonitor : IDisposable
     {
         if (_memory.Refresh() && _memory.Status is { } status)
         {
-            _recorder?.Memory(Seconds(), status);
+            _recorder?.Memory(Seconds(), status, ReadGraphicsMemory());
+        }
+    }
+
+    // No reading may stop the record, whatever the source throws.
+    private ulong? ReadGraphicsMemory()
+    {
+        if (_graphicsMemory is null || _graphicsFailed)
+        {
+            return null;
+        }
+
+        try
+        {
+            return _graphicsMemory.Read();
+        }
+        catch (Exception exception)
+        {
+            _graphicsFailed = true;
+            _log.Write(LogLevel.Warning, LogSource, $"Reading the graphics memory failed with {exception.GetType().Name}.");
+            return null;
         }
     }
 

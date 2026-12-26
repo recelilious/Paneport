@@ -60,6 +60,9 @@ internal static partial class CompositionRoot
     // The hold that keeps the downloads waiting while a game runs; it lives as long as the app.
     private static GameDownloadHold? s_gameHold;
 
+    // What writes the changes of the phone's network into the log; it lives as long as the app.
+    private static NetworkWatch? s_networkWatch;
+
     public static AppComposition Compose()
     {
         FollowTheAppsLanguage();
@@ -208,6 +211,9 @@ internal static partial class CompositionRoot
         var tokens = new SecureTokenStore(new KeychainItemStore(), log);
         // Valve's cached login state goes at launch, after a session and at sign-out (C-0007 section 3).
         var valveCache = new ValveClientCache(storage.PathOf(StorageLayout.Prefixes), log);
+        // The network's changes stand in the log beside what the Steam service says
+        // (steam-service.md section 8).
+        s_networkWatch = TryWatchNetwork(log);
         var steam = TryCreateSteam(storage, files, tokens, settings, compat, valveCache, log);
         // The classifier of installed Steam titles and what a launch of one asks (steam-classification.md
         // sections 6 and 9). It reads the app manifests and the install folders and writes only the
@@ -243,7 +249,7 @@ internal static partial class CompositionRoot
             : new NoDockSteamHandoff();
         var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -352,7 +358,8 @@ internal static partial class CompositionRoot
         IValveClientCacheCleaner ValveCache,
         DockServices Dock,
         CrashRecordStore CrashRecords,
-        IOwnRateStore OwnRates);
+        IOwnRateStore OwnRates,
+        SecureTokenStore Tokens);
 
     // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
     // build without it, or whose pin table is empty, starts no title on this path.
@@ -433,7 +440,8 @@ internal static partial class CompositionRoot
             log,
             input: input,
             threadTimes: new DeviceThreadTimeSource(),
-            ownRates: parts.OwnRates);
+            ownRates: parts.OwnRates,
+            graphicsMemory: new DeviceGraphicsMemory());
 
         // A trip out of the app spoils no frame time and shows in the record (session-flow.md section 8).
         parts.Lifecycle.Deactivated += (_, _) => monitor.NotePresence(AppPresence.Inactive);
@@ -451,6 +459,7 @@ internal static partial class CompositionRoot
             Picker = new DeviceFolderPicker(screen),
             Share = new DeviceFileShare(screen),
             CreateRedactor = CreateRedactor,
+            ReadAccountName = parts.Tokens.ReadAccountNameAsync,
 
             // What an export holds besides the session's record (session-flow.md section 8).
             Export = new ExportContext
@@ -477,6 +486,21 @@ internal static partial class CompositionRoot
             DownloadsFolder = downloadsFolder,
             MachineIdentity = MachineIdentity.LoadOrCreateAsync(new KeychainItemStore(), CancellationToken.None).GetAwaiter().GetResult(),
         });
+
+    // Follows the phone's network. A failure is logged by its type, and the app runs on without the
+    // lines.
+    private static NetworkWatch? TryWatchNetwork(ILog log)
+    {
+        try
+        {
+            return new NetworkWatch(log);
+        }
+        catch (Exception exception)
+        {
+            log.Write(LogLevel.Warning, LogSource, $"Watching the network failed with {exception.GetType().Name}.");
+            return null;
+        }
+    }
 
     // Makes the Steam service and the Steam library, and registers the background task with iOS.
     // Any failure is logged by its type and leaves the app signed out, with no Steam library.

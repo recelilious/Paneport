@@ -23,8 +23,7 @@ internal sealed partial class NativePageWalk
     public async Task RunPlayAsync()
     {
         await ReadAboutTheLastRunAsync();
-        await TitlePictures.OpenAsync(frame, SampleTitles.AddedName);
-        await UntilAsync(StartDiffers, "The page of the program to start");
+        await StartOnTheShelfAsync();
         await LeaveTheSheetAsync();
         await LackTheHelperAsync();
         await WaitForTheHelperAsync();
@@ -56,6 +55,17 @@ internal sealed partial class NativePageWalk
                 ? "the line is still there"
                 : ShelfDiffers(),
             "The shelf without the line");
+    }
+
+    // The button of the row opens the program's page, and the page starts it, which begins with a question.
+    private async Task StartOnTheShelfAsync()
+    {
+        TapButton(ShelfAction.Start, SampleTitles.AddedName);
+        await UntilAsync(
+            () => PagesDiffer(2) ?? (TitlePage().Header == SampleTitles.AddedName ? null : "another page opened"),
+            "The page after a start on the shelf");
+        await AnswerAsync(TitlePage(), yes: false);
+        await UntilAsync(() => SheetIsLeft() ?? StartDiffers(), "The page of the program to start");
     }
 
     // The sheet comes after the question about the copy protection, whose alert still goes away then.

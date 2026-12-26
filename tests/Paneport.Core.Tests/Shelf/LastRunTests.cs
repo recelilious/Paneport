@@ -3,6 +3,7 @@
 
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Logging;
+using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels.Shelf;
@@ -137,6 +138,22 @@ public sealed class LastRunTests : IDisposable
         Assert.Equal(LaunchTexts.ExportReady, line.Text);
     }
 
+    [Theory]
+    [InlineData("quietfox_31", "Paneport asks for <redacted>")]
+    [InlineData(null, "Paneport asks for quietfox_31")]
+    public async Task TheReportLeavesOutTheNameOfTheSavedAccount(string? account, string line)
+    {
+        Cut("""{"type":"note","s":1,"text":"Paneport asks for QuietFox_31"}""");
+        var share = new HeldShare();
+        share.Closed.SetResult();
+        _fixture.Fakes.Games = With(share, account is null ? SavedAccountName.NothingSaved : SavedAccountName.Of(account));
+        await _fixture.ShowAsync();
+
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)_fixture.Shelf.LastRun!.Report.Command).ExecuteAsync(null);
+
+        Assert.Contains(line, share.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task TheLineAndTheReportAreChineseForAChinesePlayer()
     {
@@ -172,7 +189,7 @@ public sealed class LastRunTests : IDisposable
         return path;
     }
 
-    private GameServices With(IFileShare share) => new()
+    private GameServices With(IFileShare share, SavedAccountName? account = null) => new()
     {
         Compat = _games.Games.Compat,
         Importer = _games.Games.Importer,
@@ -182,6 +199,7 @@ public sealed class LastRunTests : IDisposable
         Input = _games.Games.Input,
         Exit = _games.Games.Exit,
         CreateRedactor = _games.Games.CreateRedactor,
+        ReadAccountName = account is null ? null : _ => Task.FromResult(account),
         Share = share,
     };
 
@@ -191,8 +209,11 @@ public sealed class LastRunTests : IDisposable
 
         public TaskCompletionSource Closed { get; } = new();
 
+        public string? Text { get; private set; }
+
         public Task ShareAsync(string path)
         {
+            Text = File.ReadAllText(path);
             Asked.SetResult();
             return Closed.Task;
         }

@@ -39,6 +39,11 @@ public sealed partial class PersonalDataRedactor
             .OrderByDescending(value => value.Length)];
     }
 
+    /// <summary>Gives a redactor that takes out one more value.</summary>
+    /// <param name="knownValue">The value, such as the name of the signed-in account.</param>
+    /// <returns>The redactor.</returns>
+    public PersonalDataRedactor With(string knownValue) => new([.. _known, knownValue]);
+
     /// <summary>Gives a text with its personal data replaced.</summary>
     /// <param name="text">The text.</param>
     /// <returns>The text without the personal data.</returns>

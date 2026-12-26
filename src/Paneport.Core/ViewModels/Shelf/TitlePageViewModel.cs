@@ -19,6 +19,7 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
     private readonly TitleSide _side;
     private readonly INavigator _navigator;
     private readonly DeveloperMode _developer;
+    private readonly bool _starts;
     private bool _shownBefore;
     private bool _checked;
     private bool _left;
@@ -31,9 +32,11 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
         TitleSettingsViewModel? settings,
         DeveloperMode developer,
         INavigator navigator,
-        ILog log)
+        ILog log,
+        bool starts = false)
         : base(log)
     {
+        _starts = starts;
         _side = side;
         _navigator = navigator;
         _developer = developer;
@@ -154,6 +157,12 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
     // The check that the first load started, which nothing else awaits; tests do.
     internal Task OpenCheck { get; private set; } = Task.CompletedTask;
 
+    // The start that a tap on the shelf asked for, which nothing else awaits; tests do.
+    internal Task StartFromTheShelf { get; private set; } = Task.CompletedTask;
+
+    // The reading that the latest return to the page started, which nothing else awaits; tests do.
+    internal Task Reload { get; private set; } = Task.CompletedTask;
+
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
@@ -173,6 +182,27 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
         {
             _checked = true;
             OpenCheck = _side.CheckOnOpenAsync();
+            if (_starts)
+            {
+                StartFromTheShelf = StartAfterAsync(OpenCheck);
+            }
+        }
+    }
+
+    // The files of a Steam game may have to be checked first, and the player may have left the page by then.
+    private async Task StartAfterAsync(Task check)
+    {
+        try
+        {
+            await check;
+            if (_shown && Action == TitleAction.Start)
+            {
+                await ActAsync(CancellationToken.None);
+            }
+        }
+        catch (Exception exception)
+        {
+            Log.Write(LogLevel.Warning, nameof(TitlePageViewModel), $"Starting from the shelf failed with {exception.GetType().Name}.");
         }
     }
 
@@ -184,10 +214,10 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
         _side.Model.PropertyChanged += OnModelChanged;
         Update();
 
-        // The app's own settings may have changed on another tab.
+        // The app's own settings, or an added program, may have changed on another tab.
         if (_shownBefore)
         {
-            _ = ReloadSettingsAsync();
+            Reload = ReloadAsync();
         }
 
         _shownBefore = true;
@@ -205,11 +235,14 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
         IReadOnlyList<IReadOnlyList<ShelfMenuItem>> left, IReadOnlyList<IReadOnlyList<ShelfMenuItem>> right) =>
         left.Count == right.Count && left.Zip(right).All(pair => pair.First.SequenceEqual(pair.Second));
 
-    private async Task ReloadSettingsAsync()
+    private async Task ReloadAsync()
     {
         try
         {
-            await (Settings?.LoadAsync(CancellationToken.None) ?? Task.CompletedTask);
+            // The page of a Steam game follows its sources by itself.
+            await Task.WhenAll(
+                Settings?.LoadAsync(CancellationToken.None) ?? Task.CompletedTask,
+                Id.Source == TitleSource.Local ? _side.Model.LoadAsync(CancellationToken.None) : Task.CompletedTask);
         }
         catch (Exception exception)
         {

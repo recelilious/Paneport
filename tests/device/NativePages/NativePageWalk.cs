@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
+using Paneport.Core;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
 using Paneport.Core.ViewModels.Shelf;
@@ -14,7 +15,11 @@ namespace Paneport.DeviceTest.NativePages;
 // the screen shows otherwise than the view models say (docs/design/native-pages.md section 8). A list whose rows
 // and changes do not match ends the app, because UIKit raises an exception for that.
 internal sealed partial class NativePageWalk(
-    FrameViewModel frame, FrameController controller, SampleSteamLibrary steam, Action<string> say)
+    AppServices services,
+    FrameViewModel frame,
+    FrameController controller,
+    SampleSteamLibrary steam,
+    Action<string> say)
 {
     private const int Smallest = 44;
     private const int MostDifferences = 3;
@@ -33,7 +38,9 @@ internal sealed partial class NativePageWalk(
         await FollowADownloadAsync();
         await AddAProgramAsync();
         await RefuseAroundTheSheetAsync();
-        await OpenTheDownloadsAsync();
+        await WorkOnTheDownloadsAsync();
+        await WorkOnTheSettingsAsync();
+        await OpenDrawnPagesAsync();
         await ChangeTheViewAsync();
         await ChangeTheLibraryAsync();
         await RefuseAsync(frame.Shelf, "over the shelf");
@@ -43,16 +50,6 @@ internal sealed partial class NativePageWalk(
         {
             throw Differs();
         }
-    }
-
-    // The percentage of a download leads to the downloads, where the strip does not show.
-    private async Task OpenTheDownloadsAsync()
-    {
-        TapButton(ShelfAction.ShowDownload);
-        await UntilAsync(() => TabDiffers(FrameTabKind.Downloads, strip: false), "The downloads");
-        TapTab(FrameTabKind.Library);
-        await UntilAsync(
-            () => TabDiffers(FrameTabKind.Library, strip: true) ?? ShelfDiffers(), "The shelf after the downloads");
     }
 
     private async Task ChangeTheViewAsync()
@@ -270,11 +267,13 @@ internal sealed partial class NativePageWalk(
         : Page() is null ? "its page is not there"
         : StripDiffers(strip);
 
-    private string? PagesDiffer(int count) =>
-        frame.SelectedPages.Pages.Count != count ? $"there are {frame.SelectedPages.Pages.Count} pages"
-        : Navigation().ViewControllers?.Length != count ? $"UIKit has {Navigation().ViewControllers?.Length} pages"
-        : Page() is null ? "the page is not there"
-        : null;
+    private string? PagesDiffer(int count)
+    {
+        var (held, shown) = (frame.SelectedPages.Pages.Count, Navigation().ViewControllers?.Length);
+        return held != count || shown != count ? $"the frame has {held} pages and UIKit {shown}, not {count}"
+            : Page() is null ? "the page is not there"
+            : null;
+    }
 
     private string? GroupsDiffer(int count) =>
         frame.Shelf.Groups.Count == count ? null : $"there are {frame.Shelf.Groups.Count} groups";

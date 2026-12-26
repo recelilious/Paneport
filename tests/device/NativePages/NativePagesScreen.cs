@@ -55,7 +55,15 @@ internal static class NativePagesScreen
                 launches.Started -= onStarted;
             }
 
-            root.DismissViewController(animated, null);
+            // Closing takes no page off its tab's stack, and a page that Avalonia draws gives its view back only when
+            // it leaves one.
+            root.DismissViewController(animated, () =>
+            {
+                foreach (var tab in frame.Tabs)
+                {
+                    (tab.ViewController as UINavigationController)?.SetViewControllers([], false);
+                }
+            });
         }
     }
 }

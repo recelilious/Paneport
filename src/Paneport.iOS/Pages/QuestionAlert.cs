@@ -6,8 +6,14 @@ using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// What the title's page asks, as an alert over it; never two at once.
-internal sealed class QuestionAlert(UIViewController page, TitlePageViewModel model)
+// A page that asks. The walk answers it as a tap on a button of the alert does, because it cannot tap one.
+internal interface IAskingPage
+{
+    void Answer(bool yes);
+}
+
+// What a page asks, as an alert over it; never two at once.
+internal sealed class QuestionAlert(UIViewController page, IQuestionSource model)
 {
     private UIAlertController? _alert;
     private TitleQuestion? _asked;

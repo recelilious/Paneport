@@ -984,9 +984,10 @@ internal sealed class SignatureMap
 // resources, the debug directory's data and the start of every field's data. Of an assembly whose
 // claim does not hold, or that cannot be read, every byte is read.
 // A custom attribute's value holds its strings one after another, each behind its length, and a
-// length byte can be printable (that of 64 bytes is an at sign, which gives two names the shape of
-// an address), so in the blob heap, still read whole, each such string is a piece of its own, as
-// far as the sizes of the types in its value are known.
+// length byte can be printable: that of 64 bytes is an at sign, which gives two names the shape of
+// an address. So the blob heap, still read whole, is cut where such a string starts or ends beside
+// an at sign, a letter or a digit, as far as the sizes of the types in its value are known. Beside
+// any other byte it is not cut, so that a label in one string still meets its value in the next.
 internal static class ManagedAssembly
 {
     public const string UserStrings = "in the user strings";
@@ -1120,7 +1121,7 @@ internal static class ManagedAssembly
             unread.Add((tablesStart, tablesEnd));
         }
 
-        return Split(Cut(bytes.Length, Merge(unread), texts), AttributeStrings(bytes, reader, metadata));
+        return Split(bytes, Cut(bytes.Length, Merge(unread), texts), AttributeStrings(bytes, reader, metadata));
     }
 
     // The strings in the values of the custom attributes, as ranges of the file in order; none when
@@ -1137,9 +1138,10 @@ internal static class ManagedAssembly
             try
             {
                 var attribute = reader.GetCustomAttribute(handle);
-                if (!seen.Add(attribute.Value))
+                var offset = MetadataTokens.GetHeapOffset(attribute.Value);
+                if (offset < 0 || !seen.Add(attribute.Value))
                 {
-                    continue;
+                    continue; // a value that the reader makes up for Windows metadata, or one read already
                 }
 
                 // Only values that lie over each other can together be longer than the heap, and
@@ -1159,7 +1161,7 @@ internal static class ManagedAssembly
                 ValueStrings(value, reader.GetBlobReader(signature), found);
 
                 // A blob starts with its length, a compressed integer of 1, 2 or 4 bytes.
-                var start = heap + MetadataTokens.GetHeapOffset(attribute.Value);
+                var start = heap + offset;
                 start += bytes[start] < 0x80 ? 1 : bytes[start] < 0xC0 ? 2 : 4;
                 strings.AddRange(found.Select(text => (start + text.Start, start + text.End)));
             }
@@ -1274,7 +1276,8 @@ internal static class ManagedAssembly
             case 0x51 when depth < 8: // a box
                 var boxed = ValueType(ref value, strings);
                 return Argument(ref value, boxed, strings, depth + 1);
-            case 0x1D when depth < 8 && type.Element != 0x1D: // an array
+            // An array. Of an element that is no such type the signature may hold more than its code.
+            case 0x1D when depth < 8 && type.Element is (>= 0x02 and <= 0x0E) or 0x50 or 0x51 or 0x55:
                 var count = value.ReadUInt32();
                 if (count == uint.MaxValue)
                 {
@@ -1327,13 +1330,22 @@ internal static class ManagedAssembly
         }
     }
 
-    // The pieces, those of the blob heap cut where each of the strings, which are in order and
-    // apart, starts and ends.
+    // The pieces, those of the blob heap cut where one of the strings, which are in order and
+    // apart, starts or ends beside an at sign, a letter or a digit.
     private static List<(int Start, int End, bool Signed, string? Part)> Split(
+        byte[] bytes,
         List<(int Start, int End, bool Signed, string? Part)> pieces,
         List<(int Start, int End)> strings)
     {
-        int[] edges = [.. strings.SelectMany(text => new[] { text.Start, text.End })];
+        bool joins(int index) =>
+            index < bytes.Length && (bytes[index] == '@' || char.IsAsciiLetterOrDigit((char)bytes[index]));
+        int[] edges =
+        [
+            .. strings
+                .SelectMany(text => new[] { (At: text.Start, Beside: text.Start - 1), (At: text.End, Beside: text.End) })
+                .Where(edge => joins(edge.Beside))
+                .Select(edge => edge.At),
+        ];
         var next = 0;
         var split = new List<(int Start, int End, bool Signed, string? Part)>();
         foreach (var (start, end, signed, part) in pieces)
@@ -3704,6 +3716,14 @@ internal static class SelfTest
             ("the first string", (2, [0x0E, 0x0E], [1, 0, .. long64, .. callback, 0, 0])),
             ("the second string", (2, [0x0E, 0x0E], [1, 0, .. ser(new string('~', 200)), .. long64, 0, 0])),
             ("a string after an enumeration", (2, [0x11, 0x09, 0x0E], [1, 0, 2, 0, 0, 0, .. short27, 0, 0])),
+            // The signature names the array's element by the number of a type parameter.
+            ("a string after a null array of a type parameter",
+                (4,
+                [0x1D, 0x13, 0x02, 0x0E, 0x11, 0x09, 0x08],
+                [
+                    1, 0, 0xFF, 0xFF, 0xFF, 0xFF, .. ser($"Contact: {new string('~', 50)} {Email}".PadRight(127)),
+                    1, 0, 0, 0, 7, 0, 0, 0, 0, 0,
+                ])),
         })
         {
             var real = assembly(attribute);
@@ -3715,6 +3735,14 @@ internal static class SelfTest
                 Email,
                 $"byte {real.AsSpan().IndexOf("Contact: "u8)}, {Part}");
         }
+
+        // The length byte of 40 digits is an opening parenthesis, which may stand between a label
+        // and its value.
+        Expect(
+            "a UDID in the string after its label fails",
+            Files(("Paneport.Core.dll",
+                assembly((2, [0x0E, 0x0E], [1, 0, .. ser("DeviceUdid"), .. ser(Hex(40, 5)), 0, 0])))),
+            [new Finding(Dll, "udid")]);
 
         // The two names are read as one again, and still not the code.
         void joins(string what, params (byte Count, byte[] Types, byte[] Value)[] attributes)

@@ -117,10 +117,10 @@ public sealed partial class DownloadRowViewModel : ObservableObject
         var failed = download.Status == InstallStatus.Failed;
         NoteText = failed ? string.Empty : download.Note ?? string.Empty;
         FailureText = failed ? download.Note ?? DownloadTexts.Stopped : string.Empty;
-        CanPause = download.Status is InstallStatus.Queued or InstallStatus.Downloading && !download.IsFinishing;
-        CanResume = download.Status is InstallStatus.Paused or InstallStatus.Failed;
-        CanMoveToFront = download.Status == InstallStatus.Queued && queueIndex > 0;
-        CanCancel = !download.IsFinishing;
+        CanPause = DownloadRules.CanPause(download);
+        CanResume = DownloadRules.CanResume(download);
+        CanMoveToFront = DownloadRules.CanMoveToFront(download, queueIndex);
+        CanCancel = DownloadRules.CanCancel(download);
         if (!CanCancel)
         {
             ConfirmsCancel = false;

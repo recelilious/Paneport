@@ -23,6 +23,7 @@ internal sealed class ShelfCatalog
     private readonly TimeProvider _time;
     private readonly Func<PageViewModel> _jitSetup;
     private readonly Action _showDownloads;
+    private readonly DeveloperMode _developer;
     private readonly SteamFollower _follower;
     // Steam rows go by app ID, so that reading the library makes no identity for a title that it knows.
     private readonly Dictionary<TitleId, ShelfRowViewModel> _localRows = [];
@@ -39,8 +40,10 @@ internal sealed class ShelfCatalog
         TimeProvider time,
         Func<INavigator> navigator,
         Action showDownloads,
-        Func<PageViewModel> jitSetup)
+        Func<PageViewModel> jitSetup,
+        DeveloperMode developer)
     {
+        _developer = developer;
         _services = services;
         _dispatcher = dispatcher;
         _time = time;
@@ -190,20 +193,26 @@ internal sealed class ShelfCatalog
             return OpenAsync(local, cancellationToken);
         }
 
-        if (_services.SteamLibrary is not { } steam || row.Id.SteamAppId is not { } appId)
+        return row.Id.SteamAppId is { } appId ? OpenAsync(appId, row.Name, cancellationToken) : Task.CompletedTask;
+    }
+
+    // The page of a Steam title.
+    public Task OpenAsync(uint appId, string name, CancellationToken cancellationToken)
+    {
+        if (_services.SteamLibrary is not { } steam)
         {
             return Task.CompletedTask;
         }
 
         var navigator = Navigator();
         var log = _services.Log;
-        var model = new SteamTitleDetailsViewModel(appId, row.Name, steam, log, navigator, _jitSetup);
+        var model = new SteamTitleDetailsViewModel(appId, name, steam, log, navigator, _jitSetup);
         var side = new SteamTitleSide(
             model,
             steam,
             _showDownloads,
             token => navigator.PushAsync(new SignInViewModel(_services.Steam, _dispatcher, navigator, log), token));
-        return PushPageAsync(row.Id, row.Name, side, steam.Compat, steam.Games, navigator, cancellationToken);
+        return PushPageAsync(TitleId.Steam(appId), name, side, steam.Compat, steam.Games, navigator, cancellationToken);
     }
 
     // The page of an added program, which the sheet that adds one opens as well.
@@ -229,7 +238,8 @@ internal sealed class ShelfCatalog
             ? null
             : new TitleSettingsViewModel(
                 id, name, compat, games?.Controller.ScreenRefreshRate ?? 0, _services.Settings, _services.Log);
-        return navigator.PushAsync(new TitlePageViewModel(id, name, side, settings, navigator, _services.Log), cancellationToken);
+        return navigator.PushAsync(
+            new TitlePageViewModel(id, name, side, settings, _developer, navigator, _services.Log), cancellationToken);
     }
 
     public async Task RunAsync(ShelfRowViewModel row, CancellationToken cancellationToken)
@@ -280,26 +290,35 @@ internal sealed class ShelfCatalog
         }
     }
 
-    private async Task RequestAsync(ShelfRowViewModel row, Func<ISteamLibrary, uint, Task<InstallAnswer>> request)
+    private Task RequestAsync(ShelfRowViewModel row, Func<ISteamLibrary, uint, Task<InstallAnswer>> request) =>
+        row.Id.SteamAppId is { } appId
+            ? RequestAsync(
+                appId,
+                row.Action == ShelfAction.Update ? ShelfTexts.NotUpdatedTitle : ShelfTexts.NotDownloadedTitle,
+                request)
+            : Task.CompletedTask;
+
+    // Asks the library for something. The alert shows under the heading what it refused or could not do.
+    public async Task RequestAsync(
+        uint appId, string refusalTitle, Func<ISteamLibrary, uint, Task<InstallAnswer>> request)
     {
-        if (_services.SteamLibrary is not { } steam || row.Id.SteamAppId is not { } appId)
+        if (_services.SteamLibrary is not { } steam)
         {
             return;
         }
 
-        var title = row.Action == ShelfAction.Update ? ShelfTexts.NotUpdatedTitle : ShelfTexts.NotDownloadedTitle;
         try
         {
             var answer = await request(steam.Library, appId);
             if (!answer.IsAccepted)
             {
-                Refuse(title, SteamTitleTexts.Refusal(answer));
+                Refuse(refusalTitle, SteamTitleTexts.Refusal(answer));
             }
         }
         catch (Exception exception)
         {
             _services.Log.Write(LogLevel.Warning, nameof(ShelfCatalog), $"A request failed with {exception.GetType().Name}.");
-            Refuse(title, SteamTitleTexts.DidNotWork);
+            Refuse(refusalTitle, SteamTitleTexts.DidNotWork);
         }
     }
 

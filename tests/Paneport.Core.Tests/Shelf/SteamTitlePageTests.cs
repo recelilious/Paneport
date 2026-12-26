@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using Paneport.Core.Dock;
 using Paneport.Core.Hosting;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
+using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels;
@@ -59,6 +61,31 @@ public sealed partial class SteamTitlePageTests : IDisposable
         Assert.Equal((action, text, canAct, line), (page.Action, page.ActionText, page.CanAct, page.Line));
         Assert.Equal(state is "finishing", page.IsBusy);
         Assert.Equal(action == TitleAction.ShowDownload ? 0.5 : null, page.Progress);
+    }
+
+    // docs/design/native-pages.md section 15.
+    [Fact]
+    public async Task TheDeveloperModeAddsHowTheTitleStarts()
+    {
+        await DirectAsync();
+        Assert.Empty((await OpenAsync()).Facts);
+        _fixture.Fakes.Settings.Saved = AppSettings.Default with { DeveloperMode = true };
+
+        var direct = await OpenAsync();
+        Assert.Equal(
+            [("App ID", Id.ToString(CultureInfo.InvariantCulture)), ("Launch path", "Direct")],
+            direct.Facts.Select(fact => (fact.Name, fact.Value)));
+        var facts = direct.Facts;
+        _fixture.Library.Publish(SteamSamples.State([Updated]));
+        _fixture.Dispatcher.RunPending();
+        Assert.Equal(TitleAction.Update, direct.Action);
+        Assert.Same(facts, direct.Facts);
+
+        await DockAsync();
+        var dock = await OpenAsync();
+        Assert.Equal(["App ID", "Launch path", "Reasons"], dock.Facts.Select(fact => fact.Name));
+        Assert.Equal("Dock", dock.Facts[1].Value);
+        Assert.NotEmpty(dock.Facts[2].Detail);
     }
 
     [Fact]

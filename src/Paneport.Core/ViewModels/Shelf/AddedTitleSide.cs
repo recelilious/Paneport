@@ -57,6 +57,12 @@ internal sealed class AddedTitleSide : TitleSide
             IsDeclared = _model.IsDeclared,
             CanChange = CanChange,
             IsRemoved = _model.IsRemoved,
+            Facts =
+            [
+                new(DeveloperTexts.Program, _model.ProgramInForce ?? string.Empty, IsSentence: true),
+                new(DeveloperTexts.Reasons, _model.Refusal, IsSentence: true),
+                new(DeveloperTexts.ReportNotes, _model.Note, IsSentence: true),
+            ],
         };
     }
 

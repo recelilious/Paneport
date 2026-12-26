@@ -201,14 +201,14 @@ public sealed class ShelfPageTests
         var fixture = new ShelfFixture();
         await fixture.ShowAsync();
         await fixture.SelectAsync(FrameTabKind.Settings);
-        var settings = (SettingsViewModel)fixture.Frame.SelectedPages.Top;
+        var settings = (SettingsPageViewModel)fixture.Frame.SelectedPages.Top;
 
         // The Settings page holds the settings that it loaded before the shelf's choice.
         await fixture.SelectAsync(FrameTabKind.Library);
         fixture.Shelf.Menu[0][1].Command.Execute(null);
         await fixture.SelectAsync(FrameTabKind.Settings);
-        settings.SelectedLocale = settings.Locales.First(locale => locale.Tag == "de-DE");
-        await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
+        var locale = SettingsPageTests.Row<SettingRowViewModel>(settings, "Locale");
+        locale.Menu[0].Single(item => item.Text == "German (Germany)").Command.Execute(null);
 
         Assert.Equal(("de-DE", ShelfView.Covers), (fixture.Fakes.Settings.Saved!.Locale, fixture.Fakes.Settings.Saved.ShelfView));
 

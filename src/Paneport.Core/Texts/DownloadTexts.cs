@@ -148,6 +148,50 @@ public static class DownloadTexts
     /// <summary>Downloads wait while a game uses Steam.</summary>
     public static string SteamInUse => UiLanguage.Pick("A game is using Steam.", "有游戏正在使用 Steam。");
 
+    /// <summary>The group of the downloads that wait.</summary>
+    public static string GroupNext => UiLanguage.Pick("Next", "接下来");
+
+    /// <summary>The group of the paused and failed downloads.</summary>
+    public static string GroupStopped => UiLanguage.Pick("Stopped", "停下来的");
+
+    /// <summary>The group of the known updates.</summary>
+    public static string GroupUpdates => UiLanguage.Pick("Updates", "可以更新");
+
+    /// <summary>Said under the running download when iOS lets it go on.</summary>
+    public static string RunsWithoutTheApp => UiLanguage.Pick(
+        "You can leave Paneport, and the download goes on. It pauses while you play.",
+        "可以离开 Paneport，下载不会停。玩游戏时会先暂停。");
+
+    /// <summary>The heading of the empty Downloads page.</summary>
+    public static string NothingDownloads => UiLanguage.Pick("No downloads", "没有下载");
+
+    /// <summary>The sentence of the empty page for a player who is signed in.</summary>
+    public static string HowToDownload => UiLanguage.Pick(
+        "Tap Download on the shelf or in the search, and it shows here.",
+        "在书架或搜索里点“下载”，就会出现在这里。");
+
+    /// <summary>The sentence of the empty page for a player who is not signed in.</summary>
+    public static string SignInToDownload => UiLanguage.Pick(
+        "Sign in to Steam to download your games.",
+        "登录 Steam，就能下载你的游戏。");
+
+    /// <summary>The button that opens the search among the titles that are not on the phone.</summary>
+    public static string FindGames => UiLanguage.Pick("Find games", "找游戏");
+
+    /// <summary>What a screen reader says for the button that pauses.</summary>
+    public static string PauseOf(string name) => UiLanguage.Pick($"Pause the download of {name}", $"暂停下载 {name}");
+
+    /// <summary>The heading of the question before a download is cancelled.</summary>
+    public static string CancelDownloadOf(string name) =>
+        UiLanguage.Pick($"Cancel the download of \"{name}\"?", $"取消下载“{name}”？");
+
+    /// <summary>The heading of the question before an update is cancelled.</summary>
+    public static string CancelUpdateOf(string name) =>
+        UiLanguage.Pick($"Cancel the update of \"{name}\"?", $"取消更新“{name}”？");
+
+    /// <summary>The heading of the alert after a download could not be paused, moved or cancelled.</summary>
+    public static string NotChangedTitle => UiLanguage.Pick("The download was not changed", "没能改动这个下载");
+
     /// <summary>
     /// What a stopped download says after a restart, from the reason that its folder keeps. The
     /// exact numbers of a lack of space are not kept, so the text is the short one.

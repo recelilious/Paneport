@@ -235,7 +235,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         }
     }
 
-    private static bool SameEntries(
+    internal static bool SameEntries(
         IReadOnlyList<IReadOnlyList<ShelfMenuItem>> left, IReadOnlyList<IReadOnlyList<ShelfMenuItem>> right) =>
         left.Count == right.Count && left.Zip(right).All(sections => sections.First
             .Select(item => (item.Text, item.Detail, item.IsChecked))

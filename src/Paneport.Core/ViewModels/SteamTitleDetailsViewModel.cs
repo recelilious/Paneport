@@ -357,6 +357,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
     // What the native page of the title reads besides the public properties (stage S8.5.3). What can change
     // while no other property does is observable, so that the page hears of it.
+    internal uint AppId => _appId;
+
     internal SteamTitle? HeldTitle => _title;
 
     internal SteamDownload? HeldDownload => _download;

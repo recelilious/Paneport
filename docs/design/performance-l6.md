@@ -2,11 +2,11 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-26T06:13Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-26T06:32Z |
 
 Back to the [design index](README.md).
 
-This is the findings note of M6.6 ([L6 brief](stages/L6-2d-game.md#m66-performance-pass-for-the-test-game)): what the test game Gunbrella did on the iPhone, which changes helped, and why its compatibility entry holds what it holds. **The game meets the phase 2 gate with every setting at its default.** The records are [2026-12-24](../evidence/2026-12-24-l6-2d-game.md) and [2026-12-26](../evidence/2026-12-26-l6-2d-game.md); both are from `iPhone18,1` with iOS 27.4.
+This is the findings note of M6.6 ([L6 brief](stages/L6-2d-game.md#m66-performance-pass-for-the-test-game)): what the test game Gunbrella did on the iPhone, what it costs, and why its compatibility entry holds what it holds. **The game meets the phase 2 gate with every setting at its default.** The records are [2026-12-24](../evidence/2026-12-24-l6-2d-game.md) and [2026-12-26](../evidence/2026-12-26-l6-2d-game.md); both are from `iPhone18,1` with iOS 27.4.
 
 ## 1. Before and after
 
@@ -30,10 +30,10 @@ From the sessions of 2026-12-26 with the player standing still, in milliseconds 
 | of it the other game threads and the wineserver | 629 | 616 |
 | Graphics | 159 | 80 |
 
-- **Graphics are cheap,** so neither a lower resolution nor MetalFX would gain much here.
+- **Graphics take 159 ms of each second at 60 fps.** What that costs in heat, and what a lower resolution or MetalFX would gain, was not measured.
 - **Half of the processor time does not follow the frames.** It is likely one thread that calls the wineserver without a rest. This is the first thing to repair for heat, and M8.4 looks for it.
-- **The busiest thread waits in a loop** for a part of each frame, as it does on a PC.
-- **The overlay costs less than 1 %** of the processor time.
+- **The busiest thread probably waits in a loop** for a part of each frame. On a PC the game was seen to do so. On the phone it was not seen; the two frame rates suggest it, with 9.4 ms per frame at 60 fps and 3.7 at 30.
+- **The overlay costs less than 1 %** of the processor time while nothing on it is touched. With a stick circling, the app's own threads took 72 ms per second instead of 39, and graphics 205 instead of 159.
 
 ## 3. The entry's values
 
@@ -53,7 +53,15 @@ From the sessions of 2026-12-26 with the player standing still, in milliseconds 
 
 ## 4. Open
 
+**M6.6 stays in progress for these measurements on the phone:**
+
+- The figures before and after each change of M6.6, which take a package without the change.
+- A first session with a cold shader cache: both runs had a warm one or do not say.
+- The processor's features as iOS names them.
+- The cost of a session's start for the launch check, which still counts 512 MiB ([memory.md](memory.md) section 6), and the app's own share of the footprint.
+- Whether the game's folders are read more than they change, which decides what the file lookup cache gains ([file-lookup-cache.md](file-lookup-cache.md) section 4).
+
+**M8.4 has these:**
+
 - What the caps do at "serious", where this game's own 60 fps should hold.
-- The load that does not follow the frames, and the names of the threads behind it (M8.4).
-- A first session with a cold shader cache: both measurements had a warm one or do not say.
-- The processor's features as iOS names them, and the cost of a session's start for the launch check, which still counts 512 MiB ([memory.md](memory.md) section 6).
+- The load that does not follow the frames, and the names of the threads behind it.

@@ -176,12 +176,12 @@ public sealed class SettingsPageTests
 
         Choose(touch, "Trackpad");
 
-        Assert.Equal(TouchMouseMode.Trackpad, fixture.Fakes.Settings.Saved!.TouchMouseMode);
+        Assert.Equal(TouchMouseMode.Trackpad, fixture.Fakes.UserDefaults.Saved.Play?.Touch);
         Assert.Equal("Trackpad", touch.Value);
         Assert.Equal("Trackpad", Assert.Single(touch.Menu).Single(item => item.IsChecked).Text);
 
         Choose(Row<SettingRowViewModel>(page, "Program language"), "Japanese (Japan)");
-        Assert.Equal("ja-JP", fixture.Fakes.Settings.Saved.Locale);
+        Assert.Equal("ja-JP", fixture.Fakes.UserDefaults.Saved.Play?.Locale);
     }
 
     [Fact]
@@ -228,7 +228,7 @@ public sealed class SettingsPageTests
         var fixture = new ShelfFixture();
         var page = await OpenAsync(fixture);
         Assert.StartsWith("How high the frame rate", Group(page, "programs").Footer, StringComparison.Ordinal);
-        fixture.Fakes.Settings.SaveFailure = new IOException();
+        fixture.Fakes.UserDefaults.SaveFailure = new IOException();
 
         Choose(Row<SettingRowViewModel>(page, "Program language"), "Japanese (Japan)");
 

@@ -179,7 +179,7 @@ The strip above the triggers stays free for the HUD and the menu button.
 
 ## 9. Touch-to-mouse
 
-`TouchToMouse` takes the game view's touches from `TouchReporter`. A setting chooses the mode:
+`TouchToMouse` takes the game view's touches from `TouchReporter`. The title's effective `play.touch` chooses the mode (C-0008 section 2; [compat-db.md](compat-db.md) section 4), and without one it is direct. The user sets it for all titles in the Settings page, which keeps it in the user's defaults:
 
 | Mode | One finger | Right button | Wheel |
 |---|---|---|---|
@@ -205,7 +205,7 @@ A name that the app does not know falls back to `standard`, with a warning in th
 
 **The fallback.** `PadLayout.Find` gives the layout of a name, or `standard` for a name that the app does not know, and `PadLayout.Knows` tells the two cases apart. When a launch starts with a name that the app does not know, `GameSessionController` writes one warning to the log, without the name, which comes from a file, and the launch goes on.
 
-**Where the name goes.** `touchLayout` merges as the other scalars do (the device layer, then the reviewed entry, then `standard`; compat-db.md section 4) into `EffectiveTitleSettings.TouchLayout`. `GameSessionConfig.TouchLayout` carries it into the session, for a Steam title and a local title alike. `GameOverlayViewModel.Layout` is `PadLayout.Find` of that name, which the view model reads from the controller's configuration whenever the launch phase changes, and `GameOverlayView` hands it to `OnScreenGamepad.Layout`. Setting `OnScreenGamepad.Layout` lets go of every touch, so the view sets it only when the layout changes. The app's own screens offer no choice, since there is one layout.
+**Where the name goes.** `touchLayout` is a preference (C-0008 section 1): the device layer, then the user's defaults, then the reviewed entry, then `standard` (compat-db.md section 4). The result is `EffectiveTitleSettings.TouchLayout`. `GameSessionConfig.TouchLayout` carries it into the session, for a Steam title and a local title alike. `GameOverlayViewModel.Layout` is `PadLayout.Find` of that name, which the view model reads from the controller's configuration whenever the launch phase changes, and `GameOverlayView` hands it to `OnScreenGamepad.Layout`. Setting `OnScreenGamepad.Layout` lets go of every touch, so the view sets it only when the layout changes. The app's own screens offer no choice, since there is one layout.
 
 **The reviewed entries.** A test of the dotnet job requires every entry in `compat/titles/` that names a layout to name one that the app ships, so that the lenient fallback does not hide a typo in a reviewed entry (`CompatDatabaseTests.EveryFileInCompatTitlesLoads`).
 

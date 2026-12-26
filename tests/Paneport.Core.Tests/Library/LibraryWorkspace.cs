@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Downloads;
 using Paneport.Core.Library;
 using Paneport.Core.Steam;
@@ -12,7 +13,7 @@ namespace Paneport.Core.Tests.Library;
 
 // A temporary container with the folders of the Steam library and everything that a SteamLibrary
 // needs, made of fakes: a clock that the test moves, a content server, a library source, a Steam
-// service, settings, a log and free space that the test sets. Not a test itself. A test starts
+// service, the user's defaults, a log and free space that the test sets. Not a test itself. A test starts
 // libraries over it; starting a second one after dropping the first plays the next start of an app
 // that was ended.
 internal sealed class LibraryWorkspace : IAsyncDisposable
@@ -25,6 +26,7 @@ internal sealed class LibraryWorkspace : IAsyncDisposable
     private long _free = long.MaxValue / 2;
     private bool _hasFree = true;
     private int _marks;
+    private readonly DeviceLayerStore _device;
 
     public LibraryWorkspace()
     {
@@ -32,6 +34,8 @@ internal sealed class LibraryWorkspace : IAsyncDisposable
         Folders = new LibraryFolders(System.IO.Path.Combine(Root, "library"), System.IO.Path.Combine(Root, "downloads"));
         CacheFolder = System.IO.Path.Combine(Root, "cache");
         Directory.CreateDirectory(Root);
+        _device = new DeviceLayerStore(System.IO.Path.Combine(Root, "compat"));
+        Compat = new CompatDatabase(new BundledSnapshot(System.IO.Path.Combine(Root, "bundled")), _device, UserDefaults);
     }
 
     public string Root { get; }
@@ -48,7 +52,11 @@ internal sealed class LibraryWorkspace : IAsyncDisposable
 
     public FakeSteamService Steam { get; } = new();
 
-    public FakeSettingsStore Settings { get; } = new();
+    // What the user chose for all titles.
+    public FakeUserDefaultsStore UserDefaults { get; } = new();
+
+    // The database that gives an install its language, over entries of which there are none.
+    public CompatDatabase Compat { get; }
 
     public RecordingLog Log { get; } = new();
 
@@ -97,6 +105,21 @@ internal sealed class LibraryWorkspace : IAsyncDisposable
         return app;
     }
 
+    // A reviewed entry of an app that names its language.
+    public void Review(uint appId, string locale)
+    {
+        var folder = System.IO.Path.Combine(Root, "bundled");
+        Directory.CreateDirectory(folder);
+        var entry = new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = appId, Slug = "lantern" },
+            Name = "Lantern Test App",
+            Play = new() { Locale = locale },
+        };
+        File.WriteAllBytes(
+            System.IO.Path.Combine(folder, $"steam-{appId}.json"), TitleEntryJson.Write(entry, CompatLayer.Bundled));
+    }
+
     public void LogOn() =>
         Steam.Status = new SteamSessionStatus(SteamSessionState.LoggedOn, true, SteamTransport.WebSocket, null);
 
@@ -113,7 +136,7 @@ internal sealed class LibraryWorkspace : IAsyncDisposable
             Source = Source,
             Content = Server,
             Steam = Steam,
-            Settings = Settings,
+            Compat = Compat,
             FreeBytes = _ => Free,
             MarkBackups = () => Interlocked.Increment(ref _marks),
             Time = Clock,
@@ -145,6 +168,7 @@ internal sealed class LibraryWorkspace : IAsyncDisposable
             await library.DisposeAsync();
         }
 
+        _device.Dispose();
         _folder.Dispose();
     }
 }

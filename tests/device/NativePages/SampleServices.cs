@@ -3,6 +3,7 @@
 
 using Paneport.Core;
 using Paneport.Core.About;
+using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
@@ -30,7 +31,8 @@ internal static class SampleServices
             FirstStart = StartPictures.ProgressOf(page),
         });
         var jit = new JitFlow(phone, phone, running.Jit.VerifiedBuilds, "com.example.sample", 1, phone, running.Log);
-        var games = SampleGames.Create(running, phone, jit, folder, settings, dispatcher);
+        var userDefaults = new SampleUserDefaultsStore();
+        var games = SampleGames.Create(running, phone, jit, folder, settings, userDefaults, dispatcher);
         if (PlayPictures.HasACutGame(page))
         {
             SampleGames.LeaveACutRecord(folder, now);
@@ -45,6 +47,7 @@ internal static class SampleServices
             steam: new SampleSteamService(
                 signedIn: !empty || StartPictures.IsSignedIn(page), hasLooked: page != StartPictures.Walk),
             settings: settings,
+            userDefaults: userDefaults,
             tokens: running.Tokens,
             log: running.Log,
             diagnostics: new DiagnosticsSources(

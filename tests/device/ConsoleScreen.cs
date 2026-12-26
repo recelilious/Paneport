@@ -48,9 +48,9 @@ internal sealed class ConsoleScreen : IGameScreen
 
     // The touch mode is read before anything on screen changes. A failure after that undoes what was done,
     // because the console hides only a screen that was shown.
-    public async Task ShowAsync(GameGraphics graphics)
+    public async Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null)
     {
-        var mode = await _input.LoadModeAsync();
+        var mode = touch ?? await _input.LoadModeAsync();
         try
         {
             Show(graphics, mode);

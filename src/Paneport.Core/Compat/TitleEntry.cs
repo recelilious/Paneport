@@ -86,6 +86,9 @@ public sealed record TitleEntry
     /// </summary>
     public string? TouchLayout { get; init; }
 
+    /// <summary>Gets how the title is shown and controlled.</summary>
+    public PlaySettings? Play { get; init; }
+
     /// <summary>
     /// Gets the rating computed from the reports (C-0008 section 3). Only a bundled entry holds it.
     /// </summary>

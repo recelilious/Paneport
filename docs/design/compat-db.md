@@ -53,12 +53,13 @@ Every row of C-0008 section 2, and of section 4 for the reports, maps to a claus
 | `graphics.metalFx` | `off` or `spatial`; default `off` | The same names |
 | `graphics.frameRateCap` | integer from 1 to 2147483647 | The same. That it divides the display's refresh rate is for the session to check, which knows the display: `GameSessionConfig.Create` passes a cap that divides it to DXMT and drops one that does not (section 10). |
 | `graphics.aspectRatio` (not in C-0008's table; see below) | `screen`, `16:9`, `16:10` or `4:3`; default `screen` | The same names |
-| `graphics.heatPreset` | `saving`, `balanced`, `performance` or `custom` (C-0008 1.3); only in the device layer, so a `not` under `allOf` refuses a reviewed file that states it | The same names. The reader refuses it in the bundled layer (`BundledLayer`). |
+| `graphics.heatPreset` | `saving`, `balanced`, `performance` or `custom` (C-0008 1.3); only in the user's defaults and the device layer, so a `not` under `allOf` refuses a reviewed file that states it | The same names. The reader refuses it in the bundled layer (`BundledLayer`). |
+| `play.display`, `play.controls`, `play.touch`, `play.locale` | `$defs/play`, each optional: `full` or `side`; `auto`, `onScreen`, `controller` or `touchOnly`; `direct`, `trackpad` or `off`; one of the app's languages (C-0008 1.4) | The same names. `touch` is `TouchMouseMode`, `locale` a tag of `LocaleOption` in its exact case. |
 | `environment` | object whose keys are the `properties` listed, none so far; default `{}` | `CompatLists.EnvironmentKeys`; values are strings without U+0000 |
 | `helperPolicy.blockedExecutables` | unique items of `$defs/relativePath`; default `[]` | The same |
 | `helperPolicy.helperExecutables` (not in C-0008's table; see below) | unique items of `$defs/relativePath`; default `[]` | The same |
 | `prefix` | `shared` or `isolated`; default `shared` | The same names |
-| `touchLayout` (not in C-0008's table; see below) | `$defs/layoutName`: lowercase ASCII letters and digits joined by single hyphens, at most 64 characters; default `standard` | The same form and length (`TitleEntryRules.MaxLayoutNameLength`); the list of layouts is not checked |
+| `touchLayout` | `$defs/layoutName`: lowercase ASCII letters and digits joined by single hyphens, at most 64 characters; default `standard` | The same form and length (`TitleEntryRules.MaxLayoutNameLength`); the list of layouts is not checked |
 | `rating` | `$defs/rating`, the six ratings of section 3; default `untested` | The same names. The compatibility check computes it (section 2.2). |
 | `reports` | array of `$defs/report`; default `[]` | The same |
 | `reports[].date` | `YYYY-MM-DD` pattern, `format: date` | A calendar date |
@@ -145,17 +146,34 @@ Both layers use the fields and types of the schema. Each has rules of its own, w
 
 **An uncertain marker is recorded as true.** C-0008 section 2 gives `steamApi` and `steamStub` only the values true and false, and a missing member means that the title is not classified yet. C-0007 section 5 sends a title whose classification is uncertain to the Dock path, and the app refuses a local title that shows any Steam marker. So the classifier records true for a marker that it cannot rule out, such as a SteamStub signal on a main program it cannot parse (M6.5) or the Steam API in a program file it cannot read (M7.2). The title then takes the Dock path or is refused, and once classified it is not Unclassified again, except when a Steam title's folder cannot be listed (above and section 5). The classifier's own result can still tell a marker it found from one it could not rule out, for the reasons the UI shows; the device file holds true for both. Recording that difference in the file would need a new value and a change to C-0008.
 
+**The user's defaults** are a third layer (C-0008 1.4): one set of settings that the user chooses for all titles. `UserDefaults` holds the fields that the table of C-0008 section 1 allows it, and each is null until the user sets it: `runtimes`, `jitPoolMiB`, `translator`, `prefix`, `graphics`, `touchLayout` and `play`.
+
+- **File.** `defaults.json` in the settings folder, beside `settings.json`. It has `schemaVersion` and those fields, with the names and value rules of a title file. `UserDefaultsJson` reads and writes it through the same scan, mapper and rules, and refuses every other field. `IUserDefaultsStore` is the interface, and `FileUserDefaultsStore` the store.
+- **Writing.** A temporary file takes the file's place in one step.
+- **A file that cannot be read** counts as nothing set. Where its content is at fault, a newer schema version included, it moves to `defaults-unreadable.json` and an empty file takes its place. Where the system cannot read it, it stays, and a change fails. The log names only the kind of the failure.
+- **Older values.** While the file does not exist, the language, the touch mode and the heat preset come from `settings.json`, each only where it differs from the app's default (`en-US`, `direct`, `balanced`). A value that nobody touched must give way to a reviewed one.
+
 ## 4. Precedence and merging
 
-`CompatPrecedence.Merge` gives the effective settings: the schema defaults, then the bundled entry, then the device layer (C-0008 section 1). It takes entries that passed their layer's checks.
+`CompatPrecedence.Merge` gives the effective settings from the schema defaults and three layers, a later one winning (C-0008 section 1). It takes layers that passed their checks.
+
+| Fields | Order |
+|---|---|
+| `runtimes`, `jitPoolMiB`, `translator`, `prefix` | The user's defaults, the bundled entry, the device layer |
+| `graphics`, `touchLayout`, `play` | The bundled entry, the user's defaults, the device layer |
+| Every other field | The bundled entry, the device layer |
+
+The table below says how the layers join.
+
+**A title keeps its prefix** (C-0008 section 5). Its saves lie in the prefix in which it ran. `GameSessionController` writes `prefix` into the device layer at the title's first start, where the device entry has none, and the device layer then wins over every other layer. A Steam title without a device entry gets one. A file that this build cannot read stays as it is, and a failed write is logged and noted at the next start. Removing a title deletes its entry, and the note with it.
 
 | Field | How the layers merge |
 |---|---|
-| Scalars: `name`, `architecture`, `memoryEstimateMiB`, `jitPoolMiB`, `prefix`, `touchLayout` | The device layer's value when it has one, else the bundled entry's, else the schema default or none |
+| Scalars: `name`, `architecture`, `memoryEstimateMiB`, `jitPoolMiB`, `prefix`, `touchLayout` | The last layer in the field's order that has a value, else the schema default or none |
 | `executable` | Replaced as a whole: a device `executable` replaces the reviewed program together with its working directory and arguments, because they belong to the program they were set for. One case keeps them: an imported title's entry names its program and sets neither, and while its hashes are all among the reviewed ones the program is the reviewed one, wherever it lies. The reviewed arguments then apply, and so does the working directory, moved to where it lies on the device when the user imported the folder around the reviewed install folder or one inside it. The import stores no copy, so a later correction of the reviewed entry reaches titles that are already imported. The effective arguments are never null. |
-| `graphics` | Member by member, so that a user's render scale keeps the reviewed frame-rate cap. `heatPreset` is the user's choice and comes from the device layer alone. |
+| `graphics`, `play` | Member by member, so that a user's render scale keeps the reviewed frame-rate cap. `heatPreset` is the user's choice and comes from the user's defaults and the device layer. |
 | `helperPolicy` | Member by member; both members are lists |
-| `translator`, `environment` | Key by key: the device layer's keys replace the bundled entry's, and the others stay. A key cannot be removed, only given another allowed value. The allow-lists are enforced where an entry is read or written, not in the merge. |
+| `translator`, `environment` | Key by key: a later layer's keys replace an earlier one's, and the others stay. A key cannot be removed, only given another allowed value. The allow-lists are enforced where an entry is read or written, not in the merge. |
 | Lists: `graphicsApi`, `runtimes`, `blockedExecutables`, `helperExecutables` | Replaced as a whole. An empty list in the device layer replaces the bundled list; a list left out keeps it. `arguments` go with their `executable`. |
 | `drm` | Member by member, with the bundled entry first: exception 1 (below) |
 | `launch` | Never merged. `LaunchRule` derives it from the merged `drm`, and without a program to start the Direct path is closed (section 5). |
@@ -263,7 +281,7 @@ Every rule of C-0008 sections 1 and 5 that the loader enforces, and the tests in
 
 | Rule | Tests |
 |---|---|
-| Effective settings: defaults, then bundled, then device (section 1) | `CompatPrecedenceTests`: `TitleWithNoEntryRunsWithTheSchemaDefaultsAndShowsUntested`, `BundledEntryOverridesTheDefaults`, `DeviceLayerOverridesTheBundledEntry`; `CompatDatabaseTests.LoadsBothLayersAndMergesThem` |
+| Effective settings: the three layers in each field's order (section 1) | `UserDefaultsPrecedenceTests`; `FileUserDefaultsStoreTests`; `CompatPrecedenceTests`: `TitleWithNoEntryRunsWithTheSchemaDefaultsAndShowsUntested`, `BundledEntryOverridesTheDefaults`, `DeviceLayerOverridesTheBundledEntry`; `CompatDatabaseTests.LoadsBothLayersAndMergesThem` |
 | Exception 1: a bundled `drm` value wins over a computed one, while the device runs the reviewed program | `CompatPrecedenceTests`: `DrmValueOfTheBundledEntryWinsOverTheComputedOne`, `ReviewedCegAndComputedMembersTogetherGiveTheDirectPath`, `ReviewedSteamProgramNeedsNoDeviceEntry`, `ReviewedDrmCoversOnlyTheReviewedProgram`, `ReviewedDrmCoversOnlyTheReviewedBuildsOfALocalTitle`, `LocalDeviceEntryThatListsNoBuildRunsNoReviewedBuild`, `AnotherProgramWithoutAComputedClassificationWaitsForTheClassifier`, `OnlyDrmDependsOnTheReviewedProgram`; the fixtures `empty-hash-list.json` of both layers |
 | Exception 2: the device layer never turns the launch path into Direct | `CompatPrecedenceTests`: `DeviceLayerCannotTurnTheLaunchPathIntoDirect`, `ReviewedBlockersKeepTheDirectPathClosedForAnotherProgram`; the device fixtures `launch.json`, `ceg-no.json`, `ceg-yes.json` |
 | The device's `ceg` `no` counts only for a local title, a reviewed `ceg` wins, and the declaration holds only for an unchanged program with one listed hash (section 3) | `CompatPrecedenceTests.UserCegDeclarationCountsOnlyForALocalTitle`; `GameImporterTests`: `ACleanLocalTitleIsRefusedUntilTheUserDeclaresNoCegAndAgainAfterwards`, `AChangedProgramDropsTheDeclaration`, `AMarkedTitleIsRefusedAndTakesNoDeclaration`, `AMarkerAddedAfterADeclarationRefusesTheTitleAndKeepsTheDeclaration`, `AChangedProgramIsClassifiedAndHashedLosesTheDeclarationAndKeepsTheFiles` |
@@ -281,8 +299,8 @@ Every rule of C-0008 sections 1 and 5 that the loader enforces, and the tests in
 | MetalFX becomes DXMT's switch and size only when the screen's size is known, and the player's page writes only the setting that was changed (S8.4.1) | `GameSessionConfigTests.MetalFxUpscalesToTheScreensPixels`, `MetalFxIsLeftOutWhenTheScreensSizeIsNotKnown`; `GameGraphicsViewModelTests` |
 | Every `*.json` file in `compat/titles/` is checked (sections 1 and 5), and a `touchLayout` in it names a layout that the app ships | `CompatDatabaseTests.EveryFileInCompatTitlesLoads` |
 | The layout field (section 2, input.md section 10): the form of the name, the default `standard`, the precedence of the layers, and the hand-over to the session and the overlay | The fixtures `touch-layout-wrong-case.json`, `touch-layout-blank.json`, `touch-layout-too-long.json`, `touch-layout-number.json` and the device `touch-layout.json`; the valid fixtures that name `standard` and a name that the app does not ship; `CompatPrecedenceTests.TouchLayoutFollowsTheSamePrecedenceAsTheOtherScalars`; `TitleSchemaTests.LayoutNameFormAgreesWithTheCode`; `GameSessionConfigTests.TheTouchLayoutOfTheEntryReachesTheConfiguration`; `GameSessionControllerTests` (the warning for a name that the app does not ship); `GameOverlayGamepadTests` (the overlay's layout) |
-| `graphics.heatPreset` appears only in the device layer (C-0008 section 2) | `CompatPrecedenceTests.TheHeatPresetIsTheDevicesAlone`; the fixtures `heat-preset.json` and `bad-heat-preset.json`; `TitleSchemaTests.HeatPresetsAgree`; the case `device-only-heat-preset` of the compatibility check |
-| `graphics.aspectRatio` reads and writes its four values, and the device's value goes before the reviewed one (S8.4.7) | `TitleSchemaTests.AspectRatiosAgree`; `CompatPrecedenceTests.TheDevicesShapeGoesBeforeTheReviewedOne`; the fixture `bad-aspect-ratio.json` |
+| `graphics.heatPreset` appears only in the user's defaults and the device layer (C-0008 section 2) | `UserDefaultsPrecedenceTests.TheHeatPresetIsTheDevicesOverTheUsersDefault`; `CompatPrecedenceTests.TheHeatPresetIsTheDevicesAlone`; the fixtures `heat-preset.json` and `bad-heat-preset.json`; `TitleSchemaTests.HeatPresetsAgree`; the case `device-only-heat-preset` of the compatibility check |
+| `graphics.aspectRatio` reads and writes its four values, and the device's value goes before the user's default, which goes before the reviewed one (S8.4.7) | `TitleSchemaTests.AspectRatiosAgree`; `CompatPrecedenceTests.TheDevicesShapeGoesBeforeTheReviewedOne`; `UserDefaultsPrecedenceTests.TheLastLayerOfTheFieldsOrderWins`; the fixture `bad-aspect-ratio.json` |
 | The schema implements section 2 | `TitleSchemaTests`: `SchemaDefinesTheFieldsOfC0008AndNoOthers`, `SchemaNamesTheFieldsTheCodeWrites`, `RangesMatchTheCode`, `NamePatternFindsTheSameBlankNamesAsTheCode`, and one test per list of names |
 | Each field's type, range and form (sections 2 and 4) | `TitleEntryJsonTests.InvalidFixtureIsRejectedForTheRuleItBreaks`, which lists every invalid fixture with the rule it breaks |
 

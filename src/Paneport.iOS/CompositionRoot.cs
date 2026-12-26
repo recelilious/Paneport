@@ -187,11 +187,15 @@ internal static partial class CompositionRoot
             Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "ios-builds.json"), log);
         var jit = new JitFlow(
             host, new UrlOpener(), verifiedBuilds, NSBundle.MainBundle.BundleIdentifier, Environment.ProcessId, TimeProvider.System, log);
+        var settings = new FileSettingsStore(storage.PathOf(StorageLayout.Settings), files, log);
+        var userDefaults = new FileUserDefaultsStore(storage.PathOf(StorageLayout.Settings), files, log, settings);
         // The compatibility database: the bundled snapshot, which ships as compat/titles in the
-        // bundle (C-0009 section 4), and the device's own layer (docs/design/compat-db.md).
+        // bundle (C-0009 section 4), the user's defaults and the device's own layer
+        // (docs/design/compat-db.md).
         var compat = new CompatDatabase(
             new BundledSnapshot(Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "titles")),
-            new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)));
+            new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)),
+            userDefaults);
         // A copy of a game's files keeps the screen on and asks for background time (session-flow.md section 2.2).
         var copyHold = new CopyHold(new AvaloniaUiDispatcher(), ScreenAwake.Shared, new DeviceBackgroundTime(), log);
         var ownRates = new FileOwnRateStore(storage.PathOf(StorageLayout.Settings), files, log);
@@ -201,7 +205,6 @@ internal static partial class CompositionRoot
         // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
         // section 4). It only reads the prefixes, so it needs no wait for their install.
         var saveExporter = new SaveExporter(root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log);
-        var settings = new FileSettingsStore(storage.PathOf(StorageLayout.Settings), files, log);
         // One audio session for the app, whether a game or the console starts the Windows session.
         var audio = new GameAudioSession(log);
         // The scene delegate reports to it, and the input of a game follows the scene (input.md section 7).
@@ -214,7 +217,7 @@ internal static partial class CompositionRoot
         // The network's changes stand in the log beside what the Steam service says
         // (steam-service.md section 8).
         s_networkWatch = TryWatchNetwork(log);
-        var steam = TryCreateSteam(storage, files, tokens, settings, compat, valveCache, log);
+        var steam = TryCreateSteam(storage, files, tokens, compat, valveCache, log);
         // The classifier of installed Steam titles and what a launch of one asks (steam-classification.md
         // sections 6 and 9). It reads the app manifests and the install folders and writes only the
         // device layer of the compatibility database.
@@ -262,6 +265,7 @@ internal static partial class CompositionRoot
             library: new ImportedLibrary(compat, importer, log),
             steam: (ISteamService?)steam.Services?.Service ?? new SignedOutSteamService(),
             settings: settings,
+            userDefaults: userDefaults,
             tokens: tokens,
             log: log,
             diagnostics: diagnostics,
@@ -399,7 +403,8 @@ internal static partial class CompositionRoot
         // The router decides what reaches the game; the capture and the touches feed it, and the sink
         // gives it to the host (docs/design/input.md section 1).
         var input = new GameInputRouter(new HostInputSink(log), TimeProvider.System, DeviceGameInput.RunLater);
-        gameInput = new DeviceGameInput(input, new GameInputCapture(input, log), parts.Settings, parts.Lifecycle, log);
+        gameInput = new DeviceGameInput(
+            input, new GameInputCapture(input, log), parts.Compat, parts.Lifecycle, log);
         var keyboard = new GameKeyboard(input, new GameKeyboardPanel(screen, log), DeviceGameInput.RunLater);
         GameSessionController? controller = null;
         SessionMonitor? monitor = null;
@@ -508,7 +513,6 @@ internal static partial class CompositionRoot
         StorageBootstrap storage,
         IFileSystem files,
         ITokenStore tokens,
-        ISettingsStore settings,
         CompatDatabase compat,
         ValveClientCache valveCache,
         ILog log)
@@ -529,7 +533,7 @@ internal static partial class CompositionRoot
                 Source = services.LibrarySource,
                 Content = services.ContentSource,
                 Steam = services.Service,
-                Settings = settings,
+                Compat = compat,
                 FreeBytes = DeviceFreeSpace.Of,
                 MarkBackups = () => MarkBackups(storage, log),
                 Time = TimeProvider.System,

@@ -429,7 +429,7 @@ public sealed partial class ViewTemplatesTests
         }
         else
         {
-            fakes.Settings.Saved = new AppSettings { Locale = "xx-XX" };
+            fakes.UserDefaults.Saved = new() { Play = new() { Locale = "xx-XX" } };
         }
 
         Application.Current!.DataTemplates.Add(template);

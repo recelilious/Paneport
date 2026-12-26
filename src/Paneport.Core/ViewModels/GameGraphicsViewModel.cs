@@ -213,7 +213,8 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
         var writable = title.Device.Status != TitleEntryStatus.Rejected
             && (title.Device.Entry is not null || _id.Source == TitleSource.Steam);
         _slug = title.Bundled.Entry?.Id.Slug;
-        _reviewedCap = title.Bundled.Entry?.Graphics?.FrameRateCap;
+        // What a title without a limit of its own falls back to.
+        _reviewedCap = title.Defaults.Graphics?.FrameRateCap ?? title.Bundled.Entry?.Graphics?.FrameRateCap;
         _showing = true;
         try
         {
@@ -226,7 +227,8 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
             var cap = settings.FrameRateCap is { } set && (_refreshRate == 0 || set < _refreshRate) ? set : 0;
             FrameRates = WithCurrent([.. OfferedFrameRates().Select(FrameRateOf)], FrameRateOf(cap));
             SelectedFrameRate = FrameRates.First(option => option.Value == cap);
-            SelectedHeatPreset = HeatPresets.First(choice => choice.Preset == settings.HeatPreset);
+            // The title's own preset: null, the app's setting, also where the user's defaults name one.
+            SelectedHeatPreset = HeatPresets.First(choice => choice.Preset == title.Device.Entry?.Graphics?.HeatPreset);
             SelectedAspectRatio = AspectRatios.First(choice => choice.Shape == settings.AspectRatio);
         }
         finally

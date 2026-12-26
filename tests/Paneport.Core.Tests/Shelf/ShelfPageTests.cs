@@ -210,14 +210,14 @@ public sealed class ShelfPageTests
         var locale = SettingsPageTests.Row<SettingRowViewModel>(settings, "Program language");
         locale.Menu[0].Single(item => item.Text == "German (Germany)").Command.Execute(null);
 
-        Assert.Equal(("de-DE", ShelfView.Covers), (fixture.Fakes.Settings.Saved!.Locale, fixture.Fakes.Settings.Saved.ShelfView));
+        Assert.Equal(("de-DE", ShelfView.Covers), (fixture.Fakes.UserDefaults.Saved.Play?.Locale, fixture.Fakes.Settings.Saved!.ShelfView));
 
         await fixture.SelectAsync(FrameTabKind.Library);
         fixture.Shelf.Menu[1][1].Command.Execute(null);
 
         Assert.Equal(
             ("de-DE", ShelfView.Covers, ShelfSource.Steam),
-            (fixture.Fakes.Settings.Saved.Locale, fixture.Fakes.Settings.Saved.ShelfView, fixture.Fakes.Settings.Saved.ShelfSource));
+            (fixture.Fakes.UserDefaults.Saved.Play?.Locale, fixture.Fakes.Settings.Saved!.ShelfView, fixture.Fakes.Settings.Saved.ShelfSource));
     }
 
     [Fact]

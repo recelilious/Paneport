@@ -118,7 +118,7 @@ public sealed class DockLaunchTests : IDisposable
     [InlineData("HandOver")]
     public async Task ATouchModeChangedDuringTheDockStepsIsTheOneOfTheSession(string step)
     {
-        _dock.During[step] = () => _settings.Saved = AppSettings.Default with { TouchMouseMode = TouchMouseMode.Off };
+        _dock.During[step] = () => _workspace.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Off } };
 
         await LaunchAsync();
 

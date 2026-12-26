@@ -5,6 +5,7 @@ using System.Buffers;
 using System.Text;
 using System.Text.RegularExpressions;
 using Paneport.Core.Library;
+using Paneport.Core.Settings;
 
 namespace Paneport.Core.Compat;
 
@@ -57,36 +58,11 @@ internal static partial class TitleEntryRules
         CheckNamed(entry.Launch, CompatNames.Launch, "$.launch", problems);
         CheckList(entry.GraphicsApi, "$.graphicsApi", problems, (api, path) =>
             CheckNamed(api, CompatNames.GraphicsApi, path, problems));
-        CheckList(entry.Runtimes, "$.runtimes", problems, (runtime, path) =>
-        {
-            if (runtime is null || !CompatLists.RuntimeIds.Contains(runtime))
-            {
-                problems.Add(Invalid(path, "The runtime is not on the schema's fixed list."));
-            }
-        });
+        CheckSettings(entry, problems);
         CheckRange(entry.MemoryEstimateMiB, IntRange.MemoryEstimateMiB, "$.memoryEstimateMiB", problems);
-        CheckRange(entry.JitPoolMiB, IntRange.JitPoolMiB, "$.jitPoolMiB", problems);
-        CheckMap(
-            entry.Translator, "$.translator", CompatLists.TranslatorKeys, "translator option", problems, TranslatorValueProblem);
-
-        if (entry.Graphics is { } graphics)
-        {
-            if (graphics.RenderScale is { } scale && !(double.IsFinite(scale) && scale > 0 && scale <= 1))
-            {
-                problems.Add(Invalid("$.graphics.renderScale", "renderScale must be greater than 0 and at most 1."));
-            }
-
-            CheckNamed(graphics.MetalFx, CompatNames.MetalFx, "$.graphics.metalFx", problems);
-            CheckRange(graphics.FrameRateCap, IntRange.FrameRateCap, "$.graphics.frameRateCap", problems);
-            CheckNamed(graphics.HeatPreset, CompatNames.HeatPreset, "$.graphics.heatPreset", problems);
-            CheckNamed(graphics.AspectRatio, CompatNames.AspectRatio, "$.graphics.aspectRatio", problems);
-        }
-
         CheckMap(entry.Environment, "$.environment", CompatLists.EnvironmentKeys, "environment variable", problems);
         CheckPrograms(entry.HelperPolicy?.BlockedExecutables, "$.helperPolicy.blockedExecutables", problems);
         CheckPrograms(entry.HelperPolicy?.HelperExecutables, "$.helperPolicy.helperExecutables", problems);
-        CheckNamed(entry.Prefix, CompatNames.Prefix, "$.prefix", problems);
-        CheckLayoutName(entry.TouchLayout, "$.touchLayout", problems);
         CheckNamed(entry.Rating, CompatNames.Rating, "$.rating", problems);
 
         if (entry.Reports is { } reports)
@@ -105,6 +81,48 @@ internal static partial class TitleEntryRules
         else
         {
             CheckDeviceLayer(entry, problems);
+        }
+    }
+
+    // The fields that the user's defaults may hold as well as an entry (C-0008 section 1), with the same
+    // rules in both.
+    public static void CheckSettings(TitleEntry entry, List<CompatProblem> problems)
+    {
+        CheckList(entry.Runtimes, "$.runtimes", problems, (runtime, path) =>
+        {
+            if (runtime is null || !CompatLists.RuntimeIds.Contains(runtime))
+            {
+                problems.Add(Invalid(path, "The runtime is not on the schema's fixed list."));
+            }
+        });
+        CheckRange(entry.JitPoolMiB, IntRange.JitPoolMiB, "$.jitPoolMiB", problems);
+        CheckMap(
+            entry.Translator, "$.translator", CompatLists.TranslatorKeys, "translator option", problems, TranslatorValueProblem);
+
+        if (entry.Graphics is { } graphics)
+        {
+            if (graphics.RenderScale is { } scale && !(double.IsFinite(scale) && scale > 0 && scale <= 1))
+            {
+                problems.Add(Invalid("$.graphics.renderScale", "renderScale must be greater than 0 and at most 1."));
+            }
+
+            CheckNamed(graphics.MetalFx, CompatNames.MetalFx, "$.graphics.metalFx", problems);
+            CheckRange(graphics.FrameRateCap, IntRange.FrameRateCap, "$.graphics.frameRateCap", problems);
+            CheckNamed(graphics.HeatPreset, CompatNames.HeatPreset, "$.graphics.heatPreset", problems);
+            CheckNamed(graphics.AspectRatio, CompatNames.AspectRatio, "$.graphics.aspectRatio", problems);
+        }
+
+        CheckNamed(entry.Prefix, CompatNames.Prefix, "$.prefix", problems);
+        CheckLayoutName(entry.TouchLayout, "$.touchLayout", problems);
+        if (entry.Play is { } play)
+        {
+            CheckNamed(play.Display, CompatNames.Display, "$.play.display", problems);
+            CheckNamed(play.Controls, CompatNames.Controls, "$.play.controls", problems);
+            CheckNamed(play.Touch, CompatNames.Touch, "$.play.touch", problems);
+            if (play.Locale is { } locale && LocaleOption.Find(locale)?.Tag != locale)
+            {
+                problems.Add(Invalid("$.play.locale", "The locale is one of the languages that the app offers."));
+            }
         }
     }
 

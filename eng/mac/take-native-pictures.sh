@@ -17,10 +17,10 @@
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
 # (tests/device/NativePages). The script takes the picture and removes that file, and the app shows the next
-# page. The page "walk" works the pages first, as a player would, and fails when a step shows something else
-# than it should. A page that reports an error fails the script, and so does an app that ends early. A page that
-# does not come while nothing says why gets a second try. The simulated iPhone is deleted at the end, also the
-# one that it was given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
+# page. The pages "walk" and "first-start-walk" work the pages first, as a player would, and fail when a step
+# shows something else than it should. A page that reports an error fails the script, and so does an app that
+# ends early. A page that does not come while nothing says why gets a second try. The simulated iPhone is
+# deleted at the end, also the one that it was given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
 #
 # The status is 0 when every picture is there, 1 when a page failed, and 75 when the simulator or the Mac
 # stopped answering, which says nothing of a page. On GitHub's runner a second attempt follows that one.
@@ -59,9 +59,13 @@ shelf_pages="shelf scrolled covers empty search nothing-found"
 title_pages="title title-get title-busy title-added title-question title-menu title-developer add add-program"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
 settings_pages="settings settings-end settings-menu settings-question licenses license developer diagnostics"
-upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages"
+start_pages="first-start first-start-helpers first-start-ready sign-in sign-in-approval sign-in-code sign-in-qr"
+start_pages="$start_pages input-check help"
+upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
+landscape_pages="$landscape_pages first-start-landscape sign-in-landscape"
+walks="walk first-start-walk"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1000
@@ -94,7 +98,7 @@ case "$budget" in
     '' | *[!0-9]*) fail "$usage" ;;
 esac
 for page in ${pages//,/ }; do
-    case " $upright_pages $landscape_pages walk " in
+    case " $upright_pages $landscape_pages $walks " in
         *" $page "*) ;;
         *) fail "there is no page called $page." ;;
     esac
@@ -394,13 +398,15 @@ listed() {
 # picture <page> <light|dark> <zh|en> <suffix>: takes the picture of the page that the app shows next.
 picture() {
     local file="$1-$2-$3$4" seconds=60
-    [ "$1" != walk ] || seconds=420
+    case " $walks " in
+        *" $1 "*) seconds=420 ;;
+    esac
     shown "$1" "$2" "$3" "$seconds" || return 1
     sleep 1
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||
         gone "$file is on the screen, and the simulator gives no picture of it."
     echo "$file" >> "$state/taken"
-    [ "$1" != walk ] || cat "$signal"
+    case "$1" in *walk) cat "$signal" ;; esac
     say "$file: $(grep '^ready ' "$signal" | tail -n 1)"
     rm -f "$signal"
 }
@@ -458,14 +464,15 @@ if ! { launch light zh shelf 180 && shown shelf light zh 180; }; then
 fi
 say "the first page is there after $SECONDS s."
 
-# The picture of the walk is the shelf to which it comes back.
-pictures light zh '' walk
+# The picture of a walk is the page to which it comes back.
+# shellcheck disable=SC2086
+pictures light zh '' $walks
 # shellcheck disable=SC2086 # The names are words.
 pictures light zh '' $upright_pages $landscape_pages
 # shellcheck disable=SC2086
 pictures dark en '' $upright_pages
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
-pictures light zh -large-text shelf title add-program downloads settings
+pictures light zh -large-text shelf title add-program downloads settings first-start sign-in input-check
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

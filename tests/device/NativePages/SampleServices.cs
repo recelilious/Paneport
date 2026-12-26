@@ -15,7 +15,7 @@ internal static class SampleServices
 {
     public static AppServices For(AppServices running, string page, string folder, IUiDispatcher dispatcher)
     {
-        var empty = page == "empty";
+        var empty = page == "empty" || StartPictures.IsOnANewPhone(page);
         var now = TimeProvider.System.GetUtcNow();
         var steam = new SampleSteamLibrary(empty ? SteamLibraryState.Empty
             : page == "downloads-empty" ? SampleTitles.NothingToDownload(now)
@@ -24,6 +24,7 @@ internal static class SampleServices
         {
             ShelfView = page == "covers" ? ShelfView.Covers : ShelfView.List,
             DeveloperMode = SettingsPictures.NeedsTheDeveloperMode(page),
+            FirstStart = StartPictures.ProgressOf(page),
         });
         var games = SampleGames.Create(running, folder, settings, dispatcher);
         return new AppServices(
@@ -31,7 +32,7 @@ internal static class SampleServices
             library: empty
                 ? new SampleLibraryService([])
                 : new ImportedLibrary(games.Compat, games.Importer, running.Log),
-            steam: new SampleSteamService(signedIn: !empty),
+            steam: new SampleSteamService(signedIn: !empty || StartPictures.IsSignedIn(page)),
             settings: settings,
             tokens: running.Tokens,
             log: running.Log,
@@ -47,7 +48,7 @@ internal static class SampleServices
             },
             About = running.About with { Notices = new SampleNotices() },
             SaveExporter = running.SaveExporter,
-            InputCheck = running.InputCheck,
+            InputCheck = new SampleInputCheck(),
         };
     }
 }

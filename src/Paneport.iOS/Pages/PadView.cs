@@ -103,6 +103,7 @@ internal sealed class PadSymbol : UIImageView
         Button = button;
         _idle = idle is null ? null : UIImage.GetSystemImage(idle);
         _filled = UIImage.GetSystemImage(held);
+        LacksPicture = _filled is null || (idle is not null && _idle is null);
         ContentMode = UIViewContentMode.Center;
         PreferredSymbolConfiguration = UIImageSymbolConfiguration.Create(side * 0.8f);
         WidthAnchor.ConstraintGreaterThanOrEqualTo(side).Active = true;
@@ -111,6 +112,9 @@ internal sealed class PadSymbol : UIImageView
     }
 
     public PadButtons Button { get; }
+
+    // iOS has no symbol of this name, so the button could not be seen.
+    public bool LacksPicture { get; }
 
     public bool IsHeld
     {

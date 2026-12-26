@@ -5,47 +5,32 @@ using Paneport.Core.Steam;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// A Steam session that is logged on, or signed out, and stays so. No sign-in runs.
+// A Steam session that is logged on, or signed out until a sample sign-in ends well.
 internal sealed class SampleSteamService(bool signedIn) : ISteamService
 {
     private readonly SignedOutSteamService _none = new();
+    private bool _signedIn = signedIn;
 
-    public event EventHandler? StatusChanged
-    {
-        add
-        {
-        }
+    public event EventHandler? StatusChanged;
 
-        remove
-        {
-        }
-    }
-
-    public event EventHandler? AccountChanged
-    {
-        add
-        {
-        }
-
-        remove
-        {
-        }
-    }
+    public event EventHandler? AccountChanged;
 
     public event EventHandler? AllowsSignInChanged
     {
         add
         {
         }
-
         remove
         {
         }
     }
 
-    public SteamSignInState SignInState => signedIn ? SteamSignInState.SignedIn : SteamSignInState.SignedOut;
+    // The sign-in that runs, or ran last.
+    public SampleSignIn? SignIn { get; private set; }
 
-    public SteamSessionStatus Status { get; } = signedIn
+    public SteamSignInState SignInState => _signedIn ? SteamSignInState.SignedIn : SteamSignInState.SignedOut;
+
+    public SteamSessionStatus Status => _signedIn
         ? new SteamSessionStatus(SteamSessionState.LoggedOn, true, SteamTransport.WebSocket, null)
         : new SteamSessionStatus(SteamSessionState.SignedOut, false, SteamTransport.None, null);
 
@@ -56,9 +41,18 @@ internal sealed class SampleSteamService(bool signedIn) : ISteamService
     public Task<SignInResult> ResumeAsync(CancellationToken cancellationToken) => _none.ResumeAsync(cancellationToken);
 
     public ISignInAttempt StartPasswordSignIn(string accountName, string password, SignInConfirmation confirmation) =>
-        _none.StartPasswordSignIn(accountName, password, confirmation);
+        Begin(new SignInProgress(SignInStage.Connecting));
 
-    public ISignInAttempt StartQrSignIn() => _none.StartQrSignIn();
+    // No address of Steam's, which a phone that scans the picture would open.
+    public ISignInAttempt StartQrSignIn() =>
+        Begin(new SignInProgress(SignInStage.ShowingQrCode, QrChallenge: "https://example.com/paneport-sample"));
 
     public Task SignOutAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private SampleSignIn Begin(SignInProgress start) => SignIn = new SampleSignIn(start, () =>
+    {
+        _signedIn = true;
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+        AccountChanged?.Invoke(this, EventArgs.Empty);
+    });
 }

@@ -1,0 +1,266 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Input;
+using Paneport.Core.Settings;
+using Paneport.Core.Steam;
+using Paneport.Core.Texts;
+using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
+using Paneport.IOS.Pages;
+using UIKit;
+
+namespace Paneport.DeviceTest.NativePages;
+
+// A phone on which nothing was set up yet: the first start, with the sign-in and the help on it, and then the input
+// check from the settings (docs/design/native-pages.md sections 16 to 19).
+internal sealed partial class NativePageWalk
+{
+    public async Task RunFirstStartAsync()
+    {
+        await UntilAsync(() => StepDiffers(1), "The first start");
+        await LookForInTheSettingsAsync(FirstStartProgress.Begun);
+        await AddOverTheFirstStartAsync();
+        await SignInAsync();
+        await ReadTheHelpAsync();
+        await EndTheFirstStartAsync();
+        await CheckTheInputAsync();
+        if (_differences > 0)
+        {
+            throw Differs();
+        }
+    }
+
+    // The sheet for adding is the shelf's, which stays below, and it comes over the first start.
+    private async Task AddOverTheFirstStartAsync()
+    {
+        var cover = Cover();
+        Press(ShelfTexts.AddFromFile);
+        await UntilAsync(
+            () => Sheet() is { TopViewController: AddProgramController { ViewIfLoaded.Window: not null } }
+                ? null
+                : "the sheet does not show",
+            "The sheet over the first start");
+        frame.Shelf.CloseAddingCommand.Execute(null);
+        await UntilAsync(
+            () => ReferenceEquals(Sheet(), cover) ? StepDiffers(1) : "the sheet still shows",
+            "The first start after the sheet");
+    }
+
+    // Each way of a sign-in: the approval, a code in its place, a QR code, a failure, and at last the account.
+    private async Task SignInAsync()
+    {
+        string[] form = [SignInTexts.SignIn, SignInTexts.UseQrCode];
+        Press(LibraryTexts.SignInToSteam);
+        await UntilAsync(() => SignInDiffers([SignInTexts.PasswordNote], form), "The sign-in");
+        var attempt = EnterTheAccount();
+        await UntilAsync(
+            () => SignInDiffers([SignInTexts.Connecting], CommonTexts.Cancel), "The sign-in while it connects");
+        attempt.Go(new SignInProgress(SignInStage.WaitingForApproval));
+        await UntilAsync(
+            () => SignInDiffers([SignInTexts.ApproveInApp], SignInTexts.EnterCodeInstead, CommonTexts.Cancel),
+            "The wait for the approval");
+        Press(SignInTexts.EnterCodeInstead);
+        await UntilAsync(
+            () => SignInDiffers([SignInTexts.AuthenticatorCode], SignInTexts.SendCode, CommonTexts.Cancel)
+                ?? (Fields() is [{ IsFirstResponder: true }] ? null : "the field for the code is not in use"),
+            "The field for a code");
+        Write(Fields()[0], "SAMPLE");
+        Press(SignInTexts.SendCode);
+        attempt.Go(attempt.Progress with { CodeWasWrong = true });
+        await UntilAsync(
+            () => attempt.Code != "SAMPLE" ? $"the code that arrived is {attempt.Code}"
+                : SignInDiffers([SignInTexts.CodeNotAccepted], SignInTexts.SendCode, CommonTexts.Cancel),
+            "The field after a wrong code");
+        Press(CommonTexts.Cancel);
+        await UntilAsync(() => SignInDiffers([SignInTexts.PasswordNote], form), "The sign-in after the code");
+
+        Press(SignInTexts.UseQrCode);
+        await UntilAsync(
+            () => SignInDiffers([SignInTexts.QrNote], CommonTexts.Cancel)
+                ?? (QrPicture() is null ? "there is no QR code" : null),
+            "The QR code");
+        var picture = QrPicture();
+        Attempt().Go(new SignInProgress(SignInStage.ShowingQrCode, QrChallenge: "https://example.com/next"));
+        await UntilAsync(
+            () => QrPicture() is { } next && !next.Equals(picture) ? null : "the old one still shows",
+            "The next QR code");
+        Press(CommonTexts.Cancel);
+        await UntilAsync(() => SignInDiffers([SignInTexts.PasswordNote], form), "The sign-in after the QR code");
+
+        EnterTheAccount().End(SignInOutcome.Failed, "Made up.");
+        await UntilAsync(
+            () => SignInPage().ErrorText is not { Length: > 0 } error ? "there is no error"
+                : SignInDiffers([error], form),
+            "The sign-in after a failure");
+        EnterTheAccount().End(SignInOutcome.LoggedOn);
+        await UntilAsync(() => StepDiffers(2), "The first start with an account");
+    }
+
+    private async Task ReadTheHelpAsync()
+    {
+        Press(FirstStartTexts.WhyHelpers);
+        await UntilAsync(
+            () => CoverPage<RowsPageController>(2) is { } page
+                ? TextsDiffer(page.View!, ((RowsPageViewModel)frame.FirstStart!.Top).Groups.SelectMany(TextsOf))
+                : "the help does not show",
+            "The help");
+        Cover().PopViewController(true);
+        await UntilAsync(() => StepDiffers(2), "The first start after the help");
+    }
+
+    private async Task EndTheFirstStartAsync()
+    {
+        Press(FirstStartTexts.HelpersReady);
+        await UntilAsync(() => StepDiffers(3), "The last step");
+        Press(FirstStartTexts.ToShelf);
+        await UntilAsync(
+            () => controller.PresentedViewController is not null || frame.FirstStart is not null
+                ? "the first start still shows"
+                : TabDiffers(FrameTabKind.Library, strip: false),
+            "The shelf after the first start");
+        await LookForInTheSettingsAsync(FirstStartProgress.Done);
+    }
+
+    private async Task CheckTheInputAsync()
+    {
+        var input = (SampleInputCheck)services.InputCheck!;
+        TapTab(FrameTabKind.Settings);
+        await UntilAsync(
+            () => TabDiffers(FrameTabKind.Settings, strip: false) ?? RowsDiffer(pages: 1),
+            "The settings after the first start");
+        Tap(StartPictures.RowOf((SettingsPageViewModel)Rows(), SettingsTexts.CheckInput)!);
+        await UntilAsync(InputDiffers, "The input check");
+        StartPictures.Hold(input, InputPage());
+        await UntilAsync(
+            () => InputPage().Pads[0].State.Buttons == PadButtons.None ? "nothing is held" : InputDiffers(),
+            "The input check with much held");
+        input.Send(InputEvent.GamepadGone(0));
+        await UntilAsync(
+            () => InputPage().LacksController ? InputDiffers() : "the controller is still there",
+            "The input check without a controller");
+        input.Give(InputCheckAccess.Game);
+        await UntilAsync(
+            () => Page() is InputCheckController page && InputPage().Status.Length > 0
+                ? TextsDiffer(page.View!, [InputCheckTexts.TakenByGame])
+                : "the page still reads",
+            "The input check during a game");
+        Navigation().PopViewController(true);
+        await UntilAsync(() => RowsDiffer(pages: 1), "The settings after the input check");
+    }
+
+    private async Task LookForInTheSettingsAsync(FirstStartProgress wanted)
+    {
+        var saved = (await services.Settings.LoadAsync(CancellationToken.None)).FirstStart;
+        await UntilAsync(() => saved == wanted ? null : $"they say {saved}", $"The settings file with \"{wanted}\"");
+    }
+
+    private SampleSignIn EnterTheAccount()
+    {
+        Write(Fields()[0], "sample");
+        Write(Fields()[1], "sample");
+        Press(SignInTexts.SignIn);
+        return Attempt();
+    }
+
+    private SampleSignIn Attempt() =>
+        ((SampleSteamService)services.Steam).SignIn ?? throw new InvalidOperationException("No sign-in runs.");
+
+    // As a player types: the field has the text, and then says so.
+    private static void Write(UITextField field, string text)
+    {
+        field.Text = text;
+        field.SendActionForControlEvents(UIControlEvent.EditingChanged);
+    }
+
+    private void Press(string title)
+    {
+        var button = ButtonsIn(Cover().TopViewController!.View!)
+            .FirstOrDefault(button => button.Configuration?.Title == title);
+        (button ?? throw new InvalidOperationException($"There is no button \"{title}\".")).PerformPrimaryAction();
+    }
+
+    private PageNavigation Cover() =>
+        controller.PresentedViewController as PageNavigation
+        ?? throw new InvalidOperationException("The first start does not show.");
+
+    // The page on top of the first start, when it is one of these and the pages below it are as many as they should be.
+    private T? CoverPage<T>(int pages)
+        where T : UIViewController =>
+        frame.FirstStart?.Pages.Count == pages && Cover().ViewControllers?.Length == pages
+            && Cover().TopViewController is T { ViewIfLoaded.Window: not null } page
+                ? page
+                : null;
+
+    private List<UITextField> Fields() => [.. AllIn<UITextField>(Cover().TopViewController!.View!)];
+
+    private UIImage? QrPicture() =>
+        AllIn<QrCode>(Cover().TopViewController!.View!).SelectMany(AllIn<UIImageView>).FirstOrDefault()?.Image;
+
+    private SignInViewModel SignInPage() => (SignInViewModel)frame.FirstStart!.Top;
+
+    private InputCheckViewModel InputPage() => (InputCheckViewModel)frame.SelectedPages.Top;
+
+    private static IEnumerable<T> AllIn<T>(UIView view)
+        where T : UIView =>
+        view.Hidden ? [] : view is T found ? [found] : view.Subviews.SelectMany(AllIn<T>);
+
+    private string? StepDiffers(int number)
+    {
+        if (CoverPage<FirstStartController>(1) is not { View: { } view } page)
+        {
+            return "the first start does not show";
+        }
+
+        var model = (FirstStartViewModel)frame.FirstStart!.Top;
+        string[] buttons = model.SecondButton is { } other
+            ? [model.MainButton.Text, other.Text]
+            : [model.MainButton.Text];
+        var current = model.Steps.Single(step => step.State == FirstStartStepState.Current).Number;
+        return current != number ? $"it is at step {current}"
+            : Page() is null ? "the shelf is not in the window any more"
+            : page.NavigationItem.RightBarButtonItem?.Title != FirstStartTexts.Later ? "there is no way out"
+            : TextsDiffer(view, [model.Header, model.Introduction, .. model.Steps.SelectMany(TextsOf)])
+                ?? TitlesDiffer(view, buttons)
+                ?? ButtonsDiffer(view);
+    }
+
+    private static string[] TextsOf(FirstStartStep step) => [step.Name, step.Detail];
+
+    private string? SignInDiffers(string[] texts, params string[] buttons) =>
+        CoverPage<SignInController>(2) is not { View: { } view } ? "the sign-in does not show"
+        : TitlesDiffer(view, buttons) ?? TextsDiffer(view, texts) ?? ButtonsDiffer(view)
+            ?? (SignInPage().Password.Length > 0 ? "the password is still there" : null);
+
+    // The buttons that show, in their order, and no others.
+    private static string? TitlesDiffer(UIView view, string[] wanted)
+    {
+        var shown = ButtonsIn(view).Select(button => button.Configuration?.Title ?? string.Empty).ToList();
+        return shown.SequenceEqual(wanted) ? null : $"the buttons are \"{string.Join("\", \"", shown)}\"";
+    }
+
+    private string? InputDiffers()
+    {
+        if (PagesDiffer(2) is { } difference)
+        {
+            return difference;
+        }
+
+        if (Page() is not InputCheckController { View: { } view })
+        {
+            return "another page shows";
+        }
+
+        var page = InputPage();
+        var pads = page.LacksController
+            ? [InputCheckViewModel.ConnectText]
+            : page.Pads.SelectMany(pad => (string[])[pad.Title, pad.StateText]);
+        return AllIn<PadSymbol>(new PadView()).Any(symbol => symbol.LacksPicture) ? "iOS lacks a button's symbol"
+            : TextsDiffer(
+                view,
+                [
+                    InputCheckViewModel.Introduction, .. pads, InputCheckViewModel.MenuText,
+                    page.KeyboardText, page.MouseText, page.TouchText,
+                ]);
+    }
+}

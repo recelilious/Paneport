@@ -228,7 +228,9 @@ public sealed class FilePagesTests : IAsyncDisposable
 
         var work = PutAsync(box);
         var question = await AskedAsync(box);
-        Assert.Equal(("\"a.txt\" is there already", ""), (question.Title, question.Text));
+        Assert.Equal(
+            ("\"a.txt\" is there already", "With Replace, the file that is here now is gone."),
+            (question.Title, question.Text));
         Assert.Equal(("Replace", "Keep both", true), (question.YesText, question.OtherText, question.IsDestructive));
         question.No.Execute(null);
         await work;
@@ -248,11 +250,13 @@ public sealed class FilePagesTests : IAsyncDisposable
         Assert.Equal("Copy 1 item", box.Bar?.Text);
     }
 
-    [Fact]
-    public async Task AReplaceOfFoldersSaysThatTheyAreJoined()
+    [Theory]
+    [InlineData("x.txt", 1)]
+    [InlineData("y.txt", 0)]
+    public async Task AReplaceOfFoldersSaysThatTheyAreJoined(string there, int replaced)
     {
         FileWorkspace.Write(_workspace.Imported, "data/x.txt", "new");
-        FileWorkspace.Write(_workspace.Imported, "box/data/x.txt", "old");
+        FileWorkspace.Write(_workspace.Imported, $"box/data/{there}", "old");
         var page = await ImportedAsync();
         await InvokeAsync(page, "data", "Copy");
         await OpenAsync(page, "box");
@@ -261,7 +265,7 @@ public sealed class FilePagesTests : IAsyncDisposable
         var work = PutAsync(box);
         var question = await AskedAsync(box);
 
-        Assert.Equal(FileTexts.ReplaceJoins(1), question.Text);
+        Assert.Equal(FileTexts.ReplaceJoins(replaced), question.Text);
         question.No.Execute(null);
         await work;
     }

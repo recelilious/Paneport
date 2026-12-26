@@ -150,10 +150,23 @@ public static class FileTexts
         string.Create(CultureInfo.InvariantCulture, $"有 {count} 个同名的"));
 
     /// <summary>What Replace does with folders.</summary>
-    public static string ReplaceJoins(int count) => UiLanguage.Pick(
-        string.Create(
-            CultureInfo.InvariantCulture, $"Replace joins the folders and replaces files of the same name ({count})."),
-        string.Create(CultureInfo.InvariantCulture, $"选“替换”会合并文件夹，并替换里面同名的 {count} 个文件。"));
+    public static string ReplaceJoins(int count) => count == 0
+        ? UiLanguage.Pick(
+            "Replace joins the folders. No file is there twice.",
+            "选“替换”会把两边的文件夹合在一起，没有同名的文件。")
+        : UiLanguage.Pick(
+            string.Create(
+                CultureInfo.InvariantCulture, $"Replace joins the folders and replaces files of the same name ({count})."),
+            string.Create(CultureInfo.InvariantCulture, $"选“替换”会合并文件夹，并替换里面同名的 {count} 个文件。"));
+
+    /// <summary>What Replace does with files.</summary>
+    public static string ReplacedIsGone(int count) => count == 1
+        ? UiLanguage.Pick(
+            "With Replace, the file that is here now is gone.",
+            "选“替换”，原来的那个就没了。")
+        : UiLanguage.Pick(
+            string.Create(CultureInfo.InvariantCulture, $"With Replace, the {count} files that are here now are gone."),
+            string.Create(CultureInfo.InvariantCulture, $"选“替换”，原来的 {count} 个就没了。"));
 
     /// <summary>The grey line of a folder.</summary>
     public static string Items(long count) => UiLanguage.Pick(

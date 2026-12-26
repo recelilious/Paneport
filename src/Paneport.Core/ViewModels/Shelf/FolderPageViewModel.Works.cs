@@ -306,7 +306,9 @@ public sealed partial class FolderPageViewModel
             replaces
                 ? Both(plan.BelongsToWindows, plan.BelongsToSteam, FileTexts.WindowsFiles, FileTexts.SteamFiles)
                 : string.Empty,
-            joins ? FileTexts.ReplaceJoins(plan.FilesReplaced) : string.Empty,
+            joins ? FileTexts.ReplaceJoins(plan.FilesReplaced)
+                : replaces ? FileTexts.ReplacedIsGone(plan.FilesReplaced)
+                : string.Empty,
             plan.ReplaceRefusal?.Text ?? string.Empty,
             plan.KeepBothRefusal?.Text ?? string.Empty);
         var title = names.Count == 1 ? FileTexts.NameThere(names[0]) : FileTexts.NamesThere(names.Count);

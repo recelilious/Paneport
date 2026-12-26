@@ -52,8 +52,8 @@ internal sealed partial class NativePageWalk
             "The settings without the own frame rates");
     }
 
-    // UIKit takes no page while another one still moves. The first text is asked for while the list comes, and the
-    // second one while the first goes away.
+    // UIKit leaves a page out while another one still moves, or takes it late by itself. The first text is asked for
+    // while the list comes, and the second one while the first goes away. Both have to go away again.
     private async Task ReadTwoLicensesAsync()
     {
         Tap(Group("about").Rows.OfType<PlainRowViewModel>().First(row => row.Kind == RowKind.Page));
@@ -126,6 +126,8 @@ internal sealed partial class NativePageWalk
     private async Task LookAtATitleAsync()
     {
         TapTab(FrameTabKind.Library);
+        await UntilAsync(
+            () => TabDiffers(FrameTabKind.Library, strip: true) ?? ShelfDiffers(), "The shelf before the title");
         TapRow(0, 0);
         await UntilAsync(
             () => TitleDiffers() ?? (TitlePage().Facts.Count > 0 ? null : "the page says nothing more"),

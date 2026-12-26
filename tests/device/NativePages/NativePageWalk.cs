@@ -247,11 +247,13 @@ internal sealed partial class NativePageWalk(
         : Page() is null ? "its page is not there"
         : StripDiffers(strip);
 
-    private string? PagesDiffer(int count) =>
-        frame.SelectedPages.Pages.Count != count ? $"there are {frame.SelectedPages.Pages.Count} pages"
-        : Navigation().ViewControllers?.Length != count ? $"UIKit has {Navigation().ViewControllers?.Length} pages"
-        : Page() is null ? "the page is not there"
-        : null;
+    private string? PagesDiffer(int count)
+    {
+        var (held, shown) = (frame.SelectedPages.Pages.Count, Navigation().ViewControllers?.Length);
+        return held != count || shown != count ? $"the frame has {held} pages and UIKit {shown}, not {count}"
+            : Page() is null ? "the page is not there"
+            : null;
+    }
 
     private string? GroupsDiffer(int count) =>
         frame.Shelf.Groups.Count == count ? null : $"there are {frame.Shelf.Groups.Count} groups";

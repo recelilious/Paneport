@@ -68,10 +68,15 @@ internal sealed class PageNavigation : UINavigationController
         // A page that is already covered again says nothing.
         if (Equals(controller, TopViewController))
         {
+            NoteTaken();
             NoteGone();
             Prune();
         }
     }
+
+    // After the frame's own changes, and whenever UIKit begins to show a page: a push that it left out while another
+    // page moved may come by itself later.
+    public void NoteTaken() => _taken.UnionWith(_controllers.Keys.Where(Has));
 
     private void OnPushed(object? sender, PageViewModel page)
     {
@@ -95,9 +100,9 @@ internal sealed class PageNavigation : UINavigationController
     }
 
     // While another page still moves, or an alert or a sheet comes or goes anywhere in the window, UIKit takes no
-    // change of the pages, and says so only in its log. So such a change is made again when nothing moves any more.
-    // Only the page on top counts: a page below it may be gone already, when the player went back and opened another
-    // one at once.
+    // change of the pages, and says so only in its log. So such a change is made again when nothing moves any more,
+    // unless UIKit has made it by itself. Only the page on top counts: a page below it may be gone already, when the
+    // player went back and opened another one at once.
     private void RetryIfLeftOut()
     {
         if (_retries || Equals(TopViewController, ControllerFor(_stack.Top)))
@@ -148,8 +153,6 @@ internal sealed class PageNavigation : UINavigationController
         _taken.ExceptWith(gone);
         _stack.NoteGone(gone);
     }
-
-    private void NoteTaken() => _taken.UnionWith(_controllers.Keys.Where(Has));
 
     private bool Has(PageViewModel page) => ViewControllers?.Contains(_controllers[page]) == true;
 

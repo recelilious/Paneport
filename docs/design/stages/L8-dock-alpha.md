@@ -832,6 +832,22 @@ Back to the [development plan](../development-plan.md).
   - **The macOS harness** prints the processor time of cases without a display too. In the last run before this change a window that mostly waits (`display_landscape`) used about 7 % of a core with its launch, and `input` with its polling thread as much, so neither shows the load. The cases with sound, DirectInput and a multimedia timer had no such line.
   - **Verification.** The tests of `Paneport.Core.Tests` pass on Windows, `Paneport.Interop.Tests` builds, and the six cases of `test_thread_times` that need no Mach call pass under ASan and UBSan in WSL. The other two, the interop tests, the harness and the iOS head need a Mac, so CI compiles and runs them first.
   - **Left.** A session on the iPhone that shows which thread the load is. When it is one of the game's own, the next step is a trace of its system calls in a test build. No test checks that the numbers start at 1 again in a second session of the same process.
+- **2026-12-26 (UTC), branch `docs/m8-4-worker-threads`, based on `main` at `07282552`: four equal threads are the constant load.** recelilious played Gunbrella for 170 seconds on the package of `f57d8a37`, whose record names the busiest guest threads. Claude Opus 5.6 read the export; no code changed. The phone stayed nominal and the game held 60. The record does not say when the player stood still, so the two columns are told apart by the game's own log and the main thread's load:
+
+    | Milliseconds of processor time per second | Before the game is loaded, 16 to 94 s | In the loaded game, 102 to 156 s |
+    |---|---|---|
+    | Busiest thread | 490 | 556 |
+    | Threads 2 to 5, each | 113 | 102 |
+    | Threads 2 to 5, together | 451 | 406 |
+    | All other guest threads, without DXMT's two | 18 | 22 |
+    | Wineserver | 261 | 218 |
+    | All processor time | 1274 | 1282 |
+
+  - **Shown.** The four threads are all of the guest's constant load: every other guest thread together takes about 20 ms per second. They are there from the first two seconds on and never differ by more than about 2 %. The wineserver's load follows theirs (correlation 0.99 over 77 lines), so they most likely cause it too: together 0.6 to 0.7 of a core, about half of all processor time.
+  - **Not ours, as far as the record and the code say.** Wine's own threads and DXMT's encode and finish threads would have a name. The workers with which DXMT compiles pipelines have none, but they ask for the highest priority, and the four are not in the group of the highest class; they also wait without a time limit. FEX starts one thread at most, for its disk cache. Whole sound sessions take 18 to 86 ms per second in the macOS harness, launch included (run [51915257344](https://github.com/recelilious/Paneport/actions/runs/51915257344)), and the cases that poll all four gamepads every 2 ms 37 to 126.
+  - **Likely: the game engine's pool of workers, which look for work about every millisecond.** The game's program holds the thread name `Job Worker Thread`. The run on a PC, where Windows and not Wine or DXMT is below the game, had such threads too: numbers three to five took 4 ms per second each, and the rest of the process leaves room for about 20 more like them. A pool of two threads fewer than the machine has processors fits both the PC's 24 and the phone's 6. A stand-in with four threads that wait 1 ms for an event took 1.5 ms per second for each on the same PC, so a few such calls per round give the 4. On Wine each wait for an event, and each waitable timer, is a call to the wineserver, which a plain `Sleep` or a condition variable is not.
+  - **Open.** That the four are this pool, which call they make and how often. What the load is worth in heat.
+  - **Next.** One more minute of the game on the PC, with a script that lists every thread's name, start, processor time and switches per second and looks where one of the pool waits. It is written and was tried on the stand-in. It needs no new package, and only if it does not name the threads is a trace of system calls on the phone worth its switch.
 
 ## M8.5 Native interface
 

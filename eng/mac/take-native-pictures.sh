@@ -354,6 +354,10 @@ wait_for() {
     return 1
 }
 
+# The size of the texts that the app gets, or empty for the phone's own. It goes to the app alone: when the phone's own
+# size changes, iOS draws its screens anew, and in a quiet simulator no app started after that (run 51986667551).
+text_size=
+
 # launch <light|dark> <zh|en> <pages> <seconds>: starts the app afresh with these pages, commas between them.
 launch() {
     local language=en locale=en_US
@@ -369,8 +373,10 @@ launch() {
     : > "$work/app.txt"
     : > "$work/errors.txt"
     : > "$work/launched"
-    capped "$4" xcrun simctl launch --stdout="$work/app.txt" --stderr="$work/errors.txt" "$device" "$bundle" \
-        --native-page "$3" -AppleLanguages "($language)" -AppleLocale "$locale" > /dev/null
+    set -- "$4" --native-page "$3" -AppleLanguages "($language)" -AppleLocale "$locale"
+    [ -z "$text_size" ] || set -- "$@" -UIPreferredContentSizeCategoryName "$text_size"
+    capped "$1" xcrun simctl launch --stdout="$work/app.txt" --stderr="$work/errors.txt" "$device" "$bundle" \
+        "${@:2}" > /dev/null
 }
 
 # shown <page> <light|dark> <zh|en> <seconds>: waits until the app says that the page is on the screen in
@@ -421,7 +427,8 @@ explain() {
         at_fault=page
     else
         say "there is no crash report. The load of the machine: $(capped 10 sysctl -n vm.loadavg 2> /dev/null || true)"
-        "$here/guard-app.sh" --show "$executable" || true
+        # iOS has not started an app that does not run, so what its home screen does says more.
+        "$here/guard-app.sh" --show "$executable" || "$here/guard-app.sh" --show SpringBoard || true
     fi
 }
 
@@ -513,7 +520,7 @@ pictures light zh '' $shelf_pages $title_pages
 pictures dark en '' $shelf_pages $title_pages
 # The picture of the walk is the shelf to which it comes back.
 pictures light zh '' walk
-capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
+text_size=UICTContentSizeCategoryAccessibilityL
 pictures light zh -large-text shelf title add-program
 
 printf '%-32s %-12s %s\n' name pixels bytes

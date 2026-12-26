@@ -235,8 +235,9 @@ all=0
 stop_the_needless() {
     local launchd pid parent state program
     new=0
-    launchd=$(processes pid=,args= |
-        awk -v device="$device" 'index($0, "launchd_sim") && index($0, device) { print $1; exit }')
+    launchd=$(processes pid=,args= | awk -v device="$device" '
+        !found && index($0, "launchd_sim") && index($0, device) { found = $1 }
+        END { print found }')
     [ -n "$launchd" ] || return 0
     while read -r pid parent state program; do
         [ "$parent" = "$launchd" ] || continue

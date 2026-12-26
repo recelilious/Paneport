@@ -14,7 +14,8 @@
 #
 #   eng/mac/guard-app.sh --show <executable>
 #
-# says how much memory the app takes now, and what its main thread is at. Each call that can hang has a bound.
+# says how much memory a program of the simulator takes now, and what its main thread is at, and fails when it does
+# not run. Each call that can hang has a bound.
 # Bash 3.2 (C-0010 section 1).
 
 set -uo pipefail
@@ -45,10 +46,15 @@ stack_of() {
 
 if [ $# -eq 2 ] && [ "$1" = --show ]; then
     executable=$2
-    processes | while read -r pid megabytes; do
-        say "the app still runs with $megabytes MB. Its main thread:"
+    found=$(processes)
+    if [ -z "$found" ]; then
+        say "$executable does not run."
+        exit 1
+    fi
+    while read -r pid megabytes; do
+        say "$executable runs with $megabytes MB. Its main thread:"
         stack_of "$pid"
-    done
+    done <<< "$found"
     exit 0
 fi
 case "${2:-}" in

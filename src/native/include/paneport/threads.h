@@ -8,8 +8,10 @@
  *
  * The host keeps nothing between two calls, so a reader works out what a thread used between two
  * readings itself. A thread that ends between two readings takes what it used since the last one
- * with it. No thread's name crosses the interface. A reading asks the system about every thread,
- * so it is meant to be made every couple of seconds, not every frame.
+ * with it. A program's own names of its threads never cross the interface. The one name that does
+ * is that of a guest or translator thread whose name is on the host's fixed list of the names that
+ * the threads of Wine and DXMT give themselves, since version 1.26. A reading asks the system about
+ * every thread, so it is meant to be made every couple of seconds, not every frame.
  */
 
 #ifndef PP_THREADS_H
@@ -41,6 +43,9 @@ enum {
     PP_THREAD_GROUP_HOST = 7,
 };
 
+/** The bytes of pp_thread_time_t.name, its NUL included. */
+#define PP_THREAD_TIME_NAME_SIZE 40U
+
 /** One thread's processor time. */
 typedef struct pp_thread_time_t {
     /** sizeof(pp_thread_time_t) as the caller knows it. Set by the caller in the first entry. */
@@ -54,6 +59,11 @@ typedef struct pp_thread_time_t {
     uint64_t thread;
     /** The user and system time of the thread since it started, in nanoseconds. */
     uint64_t cpu_ns;
+    /**
+     * The name of a guest or translator thread when it is on the host's fixed list, else empty;
+     * NUL-terminated. Version 1.26 added it.
+     */
+    char name[PP_THREAD_TIME_NAME_SIZE];
 } pp_thread_time_t;
 
 /**

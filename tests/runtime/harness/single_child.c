@@ -3055,14 +3055,12 @@ static double seconds_between(const struct timeval *before, const struct timeval
            ((double)(after->tv_usec - before->tv_usec) / 1.0e6);
 }
 
-// For a case with a display, whose presents the host counts: says what the run cost, from before
-// the launch to the program's end, and judges nothing. The processor time is that of every thread
-// of the harness's child: the program's, the translator's, the wineserver's, the graphics layer's
-// and the harness's own.
+// Says what a program case cost, from before the launch to the program's end, with the presents
+// that the host counted in that time, and judges nothing. The processor time is that of every
+// thread of the harness's child: the program's, the translator's, the wineserver's, the graphics
+// layer's and the harness's own. A case without a display says it too, so that one with sound,
+// input or timers shows whether it stands idle.
 static void report_cost(run_t *run, const cost_t *before, uint64_t presents_before) {
-    if (!run->test->has_display) {
-        return;
-    }
     const cost_t after = read_cost();
     const double wall_seconds = (double)(after.at.tv_sec - before->at.tv_sec) +
                                 ((double)(after.at.tv_nsec - before->at.tv_nsec) / 1.0e9);

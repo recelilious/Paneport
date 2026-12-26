@@ -147,6 +147,7 @@ public static class LayoutConformance
             .Member("group", (ref NativeThreadTime value) => ref value.Group)
             .Member("thread", (ref NativeThreadTime value) => ref value.Thread)
             .Member("cpu_ns", (ref NativeThreadTime value) => ref value.CpuNs)
+            .Member("name", (ref NativeThreadTime value) => ref value.Name)
             .Build(),
         new StructLayoutBuilder<NativeLayoutMember>("pp_test_layout_member_t")
             .Member("struct_size", (ref NativeLayoutMember value) => ref value.StructSize)

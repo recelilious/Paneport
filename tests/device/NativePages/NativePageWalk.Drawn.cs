@@ -132,7 +132,7 @@ internal sealed partial class NativePageWalk
         return !ReferenceEquals(content.DataContext, page) ? "the page of another view model shows"
             : page.IsLoading ? "the page still loads"
             : content.GetVisualDescendants().OfType<TextBlock>().Any(text => text is
-                { IsEffectivelyVisible: true, Text.Length: > 0, Bounds.Height: > 0 })
+            { IsEffectivelyVisible: true, Text.Length: > 0, Bounds.Height: > 0 })
                 ? null
                 : "the page has no text";
     }

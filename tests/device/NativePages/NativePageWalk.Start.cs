@@ -250,9 +250,24 @@ internal sealed partial class NativePageWalk
 
     private string? EmptyShelfDiffers() =>
         frame.Shelf.Empty is not { } empty ? "the shelf is not empty"
-        : TitlesDiffer(Page()!.View!, [.. empty.Buttons.Select(button => button.Text)])
-            ?? TextsDiffer(Page()!.View!, [empty.Title, empty.Detail])
-            ?? ButtonsDiffer(Page()!.View!);
+        : TextsDiffer(Page()!.View!, [empty.Title, empty.Detail])
+            ?? empty.Buttons.Select(button => ControlDiffers(Page()!.View!, button.Text))
+                .FirstOrDefault(difference => difference is not null);
+
+    // The buttons of iOS's page for missing content are its own, so each is found by its text.
+    private static string? ControlDiffers(UIView view, string title)
+    {
+        UIView? control = LabelsIn(view).FirstOrDefault(label => label.Text == title);
+        while (control is not (null or UIControl))
+        {
+            control = control.Superview;
+        }
+
+        return control is null ? $"there is no button \"{title}\""
+            : control.Bounds.Width < Smallest || control.Bounds.Height < Smallest
+                ? $"the button \"{title}\" is {control.Bounds.Width} by {control.Bounds.Height}"
+            : null;
+    }
 
     private static nfloat LineHeight(UIView view) => LabelsIn(Missing(view)).First().Font.LineHeight;
 
@@ -261,7 +276,7 @@ internal sealed partial class NativePageWalk
     private static string? OutOfReach(UIView view)
     {
         view.LayoutIfNeeded();
-        foreach (var label in LabelsIn(Missing(view)).Concat(ButtonsIn(view).SelectMany(LabelsIn)))
+        foreach (var label in LabelsIn(Missing(view)).Union(ButtonsIn(view).SelectMany(LabelsIn)))
         {
             var needed = label.SizeThatFits(new CGSize(label.Bounds.Width, nfloat.MaxValue)).Height;
             if (label.Bounds.Height < needed - 1)

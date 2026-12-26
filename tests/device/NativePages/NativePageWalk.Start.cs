@@ -125,7 +125,7 @@ internal sealed partial class NativePageWalk
     {
         Press(FirstStartTexts.WhyHelpers);
         await UntilAsync(
-            () => CoverPage<RowsPageController>(2) is { } page
+            () => CoverPage<RowsPageController>(frame.FirstStart, 2) is { } page
                 ? TextsDiffer(page.View!, ((RowsPageViewModel)frame.FirstStart!.Top).Groups.SelectMany(TextsOf))
                 : "the help does not show",
             "The help");
@@ -177,19 +177,26 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => RowsDiffer(pages: 1), "The settings after the input check");
     }
 
-    // iOS's page for missing content in the largest text that iOS offers, which needs more than the screen: no part of
-    // it may be cut off, and each lies on the screen or in what scrolls. Then the text has its own size again.
-    private async Task EnlargeAsync(UIViewController page, string what)
+    // iOS's page for missing content, or another part of a page, in the largest text that iOS offers, which can need
+    // more than the screen: nothing of it may be cut off, and all of it lies on the screen or in what scrolls. Then the
+    // text has its own size again.
+    private async Task EnlargeAsync(UIViewController page, string what, Func<UIView?>? part = null)
     {
         var view = page.View!;
-        var (size, height) = (page.TraitCollection.PreferredContentSizeCategory, LineHeight(view));
+        var (size, height) = (page.TraitCollection.PreferredContentSizeCategory, lineHeights());
         page.TraitOverrides.PreferredContentSizeCategory =
             UIContentSizeCategory.AccessibilityExtraExtraExtraLarge.GetConstant()!;
         await UntilAsync(
-            () => LineHeight(view) <= height ? "the text did not grow" : OutOfReach(view), $"{what}, in large text");
+            () => lineHeights() <= height ? "the text did not grow" : OutOfReach(view, labels()),
+            $"{what}, in large text");
         page.TraitOverrides.PreferredContentSizeCategory = size;
         await UntilAsync(
-            () => LineHeight(view) > height ? "the text is still large" : null, $"{what}, in the text's own size");
+            () => lineHeights() > height ? "the text is still large" : null, $"{what}, in the text's own size");
+
+        IEnumerable<UILabel> labels() => part is null
+            ? LabelsIn(AllIn<UIContentUnavailableView>(view).First()).Union(ButtonsIn(view).SelectMany(LabelsIn))
+            : part() is { } shown ? LabelsIn(shown) : [];
+        double lineHeights() => labels().Sum(label => (double)label.Font.LineHeight);
     }
 
     private async Task LookForInTheSettingsAsync(FirstStartProgress wanted)
@@ -225,13 +232,13 @@ internal sealed partial class NativePageWalk
 
     private PageNavigation Cover() =>
         controller.PresentedViewController as PageNavigation
-        ?? throw new InvalidOperationException("The first start does not show.");
+        ?? throw new InvalidOperationException("Nothing lies over the frame.");
 
-    // The page on top of the first start, when it is one of these and the pages below it are as many as they should be.
-    // UIKit takes no change of the pages while one moves, so a page that still comes in does not count yet.
-    private T? CoverPage<T>(int pages)
+    // The page on top of what lies over the frame, when it is one of these and the pages below it are as many as they
+    // should be. UIKit takes no change of the pages while one moves, so a page that still comes in does not count yet.
+    private T? CoverPage<T>(PageStack? stack, int pages)
         where T : UIViewController =>
-        frame.FirstStart?.Pages.Count == pages
+        stack?.Pages.Count == pages
             && controller.PresentedViewController is PageNavigation { IsBeingDismissed: false } cover
             && cover.ViewControllers?.Length == pages
             && cover.GetTransitionCoordinator() is null
@@ -270,14 +277,10 @@ internal sealed partial class NativePageWalk
             : null;
     }
 
-    private static nfloat LineHeight(UIView view) => LabelsIn(Missing(view)).First().Font.LineHeight;
-
-    private static UIContentUnavailableView Missing(UIView view) => AllIn<UIContentUnavailableView>(view).First();
-
-    private static string? OutOfReach(UIView view)
+    private static string? OutOfReach(UIView view, IEnumerable<UILabel> labels)
     {
         view.LayoutIfNeeded();
-        foreach (var label in LabelsIn(Missing(view)).Union(ButtonsIn(view).SelectMany(LabelsIn)))
+        foreach (var label in labels)
         {
             var needed = label.SizeThatFits(new CGSize(label.Bounds.Width, nfloat.MaxValue)).Height;
             if (label.Bounds.Height < needed - 1)
@@ -315,7 +318,7 @@ internal sealed partial class NativePageWalk
 
     private string? StepDiffers(int number)
     {
-        if (CoverPage<FirstStartController>(1) is not { View: { } view } page)
+        if (CoverPage<FirstStartController>(frame.FirstStart, 1) is not { View: { } view } page)
         {
             return "the first start does not show";
         }
@@ -338,7 +341,7 @@ internal sealed partial class NativePageWalk
     private static string[] TextsOf(FirstStartStep step) => [step.Name, step.Detail];
 
     private string? SignInDiffers(string[] texts, params string[] buttons) =>
-        CoverPage<SignInController>(2) is not { View: { } view } ? "the sign-in does not show"
+        CoverPage<SignInController>(frame.FirstStart, 2) is not { View: { } view } ? "the sign-in does not show"
         : TitlesDiffer(view, buttons) ?? TextsDiffer(view, texts) ?? ButtonsDiffer(view)
             ?? (SignInPage().Password.Length > 0 || HoldsAPassword(view) ? "the password is still there" : null);
 

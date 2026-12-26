@@ -14,7 +14,8 @@ internal sealed class PreparationSheet(FrameViewModel frame, ILog log) : UIAdapt
     {
         var sheet = new PageNavigation(pages, log, firstPage: null)
         {
-            ModalPresentationStyle = UIModalPresentationStyle.PageSheet,
+            // On a phone that lies on its side a page sheet is as wide as the phone, whatever size its page asks for.
+            ModalPresentationStyle = UIModalPresentationStyle.FormSheet,
         };
         sheet.View!.TintColor = UIColor.Label;
         var presentation = sheet.SheetPresentationController!;

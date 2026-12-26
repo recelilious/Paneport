@@ -38,7 +38,7 @@ internal static class SettingsPictures
             }
             else if (name == "downloads-question")
             {
-                await Task.Delay(700);
+                await ListAsync(controller);
                 downloads.Groups[0].Rows[0].Menu[^1].Command.Run();
             }
 
@@ -55,11 +55,10 @@ internal static class SettingsPictures
                 await ScrollToTheEndAsync(controller);
                 break;
             case "settings-menu":
-                await TitlePictures.OpenAMenuAsync(controller);
+                await TitlePictures.OpenAMenuAsync(await ListAsync(controller));
                 break;
             case "settings-question":
                 await ScrollToTheEndAsync(controller);
-                await Task.Delay(700);
                 for (var tap = 0; tap < TapsOnTheVersion; tap++)
                 {
                     about[0].Command!.Run();
@@ -83,19 +82,27 @@ internal static class SettingsPictures
         }
     }
 
-    public static async Task ScrollToTheEndAsync(FrameController controller)
+    private static async Task ScrollToTheEndAsync(FrameController controller)
     {
-        UICollectionView? list = null;
-        await NativePageShow.UntilAsync(
-            () => (list = ListIn(controller.SelectedTab?.ViewController)) is { } found && found.NumberOfSections() > 0,
-            "The list");
-        await Task.Delay(700);
-        list!.LayoutIfNeeded();
+        var list = await ListAsync(controller);
         var section = list.NumberOfSections() - 1;
         list.ScrollToItem(
             NSIndexPath.FromRowSection(list.NumberOfItemsInSection(section) - 1, section),
             UICollectionViewScrollPosition.Bottom,
             false);
+    }
+
+    // The list of rows on the screen. UIKit's tab follows the view model a turn of the main loop later, so the shelf may
+    // still show when this is asked for.
+    private static async Task<RowsList> ListAsync(FrameController controller)
+    {
+        RowsList? list = null;
+        await NativePageShow.UntilAsync(
+            () => (list = ListIn(controller.SelectedTab?.ViewController)) is { } found && found.NumberOfSections() > 0,
+            "The list");
+        await Task.Delay(700);
+        list!.LayoutIfNeeded();
+        return list;
     }
 
     private static async Task<PageViewModel> OpenAsync(FrameViewModel frame, PlainRowViewModel row)
@@ -108,11 +115,11 @@ internal static class SettingsPictures
         return frame.SelectedPages.Top;
     }
 
-    private static UICollectionView? ListIn(UIViewController? tab) =>
+    private static RowsList? ListIn(UIViewController? tab) =>
         (tab as UINavigationController)?.TopViewController?.ViewIfLoaded is { Window: not null } view
             ? ListIn(view)
             : null;
 
-    private static UICollectionView? ListIn(UIView view) =>
-        view as UICollectionView ?? view.Subviews.Select(ListIn).FirstOrDefault(found => found is not null);
+    private static RowsList? ListIn(UIView view) =>
+        view as RowsList ?? view.Subviews.Select(ListIn).FirstOrDefault(found => found is not null);
 }

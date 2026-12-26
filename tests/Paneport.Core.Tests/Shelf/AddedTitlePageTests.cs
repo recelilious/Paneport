@@ -180,11 +180,11 @@ public sealed class AddedTitlePageTests : IDisposable
         var page = await OpenAsync(id);
 
         Assert.Equal("Developer", page.FactsHeader);
-        Assert.Equal(["File that starts", "Reasons"], page.Facts.Select(fact => fact.Name));
-        Assert.All(page.Facts, fact => Assert.Equal((RowKind.Fact, string.Empty), (fact.Kind, fact.Value)));
-        Assert.Equal("game.exe", page.Facts[0].Detail);
-        Assert.Contains("steam", page.Facts[1].Detail, StringComparison.OrdinalIgnoreCase);
-        Assert.NotEqual(page.Line, page.Facts[1].Detail);
+        Assert.Equal(["File that starts", "Launch path", "Reasons"], page.Facts.Select(fact => fact.Name));
+        Assert.All(page.Facts, fact => Assert.Equal(RowKind.Fact, fact.Kind));
+        Assert.Equal(("game.exe", "Cannot start"), (page.Facts[0].Detail, page.Facts[1].Value));
+        Assert.Contains("steam", page.Facts[2].Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.NotEqual(page.Line, page.Facts[2].Detail);
     }
 
     [Fact]

@@ -209,7 +209,8 @@ internal sealed partial class NativePageWalk
         return wanted.Count != groups
             ? $"there are {wanted.Count} groups"
             : PlacesDiffer(view, [.. wanted.Select(group => group.Rows.Select(row => row.Name).ToList())])
-                ?? TextsDiffer(view, wanted.SelectMany(TextsOf));
+                ?? TextsDiffer(view, wanted.SelectMany(TextsOf))
+                ?? ButtonsDiffer(view);
     }
 
     private static IEnumerable<string> TextsOf(DownloadGroup group) =>

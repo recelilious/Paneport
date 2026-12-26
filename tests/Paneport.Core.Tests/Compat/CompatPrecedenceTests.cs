@@ -292,7 +292,8 @@ public sealed class CompatPrecedenceTests
             Rating = CompatRating.Boots,
             Evidence = "docs/evidence/2026-11-02-copper-orchard.md",
         };
-        var bundled = TestEntries.Steam() with { Rating = CompatRating.Boots, Reports = [report] };
+        var noted = report with { Notes = "Made-up notes." };
+        var bundled = TestEntries.Steam() with { Rating = CompatRating.Boots, Reports = [noted, report] };
 
         // A device entry with a rating breaks its layer's rules; even unchecked, it adds nothing.
         var device = TestEntries.Steam() with { Rating = CompatRating.Perfect, Reports = [] };
@@ -300,8 +301,10 @@ public sealed class CompatPrecedenceTests
         var settings = CompatPrecedence.Merge(TestEntries.SteamId, bundled, device);
 
         Assert.Equal(CompatRating.Boots, settings.Rating);
-        Assert.Equal([report], settings.Reports);
-        Assert.Equal(CompatRating.Untested, CompatPrecedence.Merge(TestEntries.SteamId, null, device).Rating);
+        Assert.Equal([noted, report], settings.Reports);
+        Assert.Equal("Made-up notes.", settings.LatestNotes);
+        var alone = CompatPrecedence.Merge(TestEntries.SteamId, null, device);
+        Assert.Equal((CompatRating.Untested, string.Empty), (alone.Rating, alone.LatestNotes));
     }
 
     [Fact]

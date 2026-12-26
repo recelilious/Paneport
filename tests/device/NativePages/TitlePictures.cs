@@ -67,15 +67,14 @@ internal static class TitlePictures
     private static async Task OpenTheMenuAsync(FrameViewModel frame, FrameController controller)
     {
         await OpenAsync(frame, SampleTitles.First);
-        await OpenAMenuAsync(controller);
+        await OpenAMenuAsync(controller.View!);
     }
 
     // The menu of the first row that has one.
-    public static async Task OpenAMenuAsync(FrameController controller)
+    public static async Task OpenAMenuAsync(UIView within)
     {
         UIButton? button = null;
-        await NativePageShow.UntilAsync(
-            () => (button = MenuButtonIn(controller.View!)) is not null, "A setting's button");
+        await NativePageShow.UntilAsync(() => (button = MenuButtonIn(within)) is not null, "A setting's button");
         await Task.Delay(700);
         button!.PerformPrimaryAction();
     }

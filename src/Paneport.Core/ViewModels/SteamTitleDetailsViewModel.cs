@@ -1096,6 +1096,6 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         };
         RatingNote = settings.ReviewedClassification == ReviewedClassificationUse.OtherProgram
             ? TitleTexts.RecordOfOtherProgram
-            : settings.Reports.LastOrDefault(report => !string.IsNullOrWhiteSpace(report.Notes))?.Notes ?? string.Empty;
+            : settings.LatestNotes;
     }
 }

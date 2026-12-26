@@ -27,7 +27,7 @@ flowchart LR
 
 - The view models live in Paneport.Core and never reference Avalonia. Paneport.UI binds its views to them. The heads implement the interfaces and create everything in a composition root: Paneport.Desktop with fakes, and Paneport.iOS with the device's implementations since M1.3 ([ios-app-head.md](ios-app-head.md) section 3). The directions are those of C-0004 section 2, and each test project's dependency direction test checks them.
 - View models reach the native host only through the runtime host interface (C-0004 section 1).
-- The main view is a control, not a window. The desktop head puts it in a window, and the iOS head shows it as its single main view (`avalonia_ui_layer.md` section 2.1).
+- The main view is a control, not a window. The desktop head puts it in a window. The iOS head showed it as its single main view until stage S8.5.5; since then it shows native pages over view models of their own ([native-pages.md](native-pages.md)), which hold those of this shell where a rule is the same.
 
 ## 2. Domain model
 

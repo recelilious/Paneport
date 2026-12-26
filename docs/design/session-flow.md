@@ -80,7 +80,7 @@ A folder can hold several programs, and the user can choose the wrong one at the
 | `Idle` | Nothing was asked yet | `Checking` |
 | `Checking` | The files of a local title are classified again, the title is loaded, the refusal rule is applied, the configuration is made (section 4), and the memory launch check of M6.3 runs with `memoryEstimateMiB` and `jitPoolMiB` | `Refused`, `NeedsJit`, `Preparing`, `Failed` |
 | `Refused` | The page shows why | `Checking` |
-| `NeedsJit` | The JIT state is not `ready`; the page offers the JIT setup (section 3.2) | `Checking`, and `Idle` once the state is `ready` or the player gives the launch up |
+| `NeedsJit` | The JIT state is not `ready`; a sheet gets the phone ready (section 3.2) | `Checking`, and `Idle` once the state is `ready` or the player gives the launch up |
 | `Preparing` | The app turns to landscape (section 4.1), the title's prefix is made or brought up to date, and its shader cache folder made | `Starting`, `Failed` |
 | `Starting` | The game screen is shown and its layer attached, then `pp_session_start` | `Launching`, `NeedsJit`, `Ended`, `Failed` |
 | `Launching` | `pp_process_launch`, on a worker thread, since it returns up to 120 s later | `Running`, `Stopping` |
@@ -118,17 +118,15 @@ A local title starts only when `steamApi` and `steamStub` are false and `ceg` is
 
 ### 3.2 JIT
 
-Before it asks for JIT, the controller sets the pool size to the title's `jitPoolMiB`, or the default of C-0006 section 4, because the size is fixed when the pool is requested. The user then runs the JIT flow of [jit.md](jit.md) from the title's page and starts the game again.
-
-On the native pages a sheet comes over the title's page, gets the phone ready and asks for the launch again by itself ([native-pages.md](native-pages.md) section 20). A player who closes it gives the launch up (`GameSessionController.ForgetWaitingLaunch`).
+Before it asks for JIT, the controller sets the pool size to the title's `jitPoolMiB`, or the default of C-0006 section 4, because the size is fixed when the pool is requested. A sheet then comes over the title's page, runs the JIT flow of [jit.md](jit.md) and asks for the launch again by itself ([native-pages.md](native-pages.md) section 20). A player who closes it gives the launch up (`GameSessionController.ForgetWaitingLaunch`). In the desktop head the title's page leads to the JIT setup page, and the user starts the game again.
 
 ### 3.3 The relaunch prompt (D9)
 
 **D9, decided by recelilious on 2026-12-04:** option (b) of the brief, a button that ends the app, after which the user opens it again. Asked how the app asks for the relaunch, recelilious answered, in Chinese, with that option: "b: the button ends the app".
 
-Once the session has ended, whether the game quit, exited or crashed, a prompt covers the whole shell. A cause of the end that became known only after it stands below the message, on a line of its own beside the notice of a process left behind. It shows how the session ended and one button, which ends the process with `Environment.Exit(0)`, because iOS has no call for it. Between the two, below a line and the heading "To play again", stands that Paneport has to be opened again after every game, also when nothing went wrong. Without that heading, recelilious took the hint for the reason of a crash (2026-12-24). What the app keeps is on disk by then: each log line and each tick of the session record is written as it comes, and the button first ends a record that still waits for last lines (section 8). Behind the prompt no launch is offered: `CanLaunch` is false for the rest of the run.
+Once the session has ended, whether the game quit, exited or crashed, a prompt covers the whole app. On the iPhone it is the page after a game (below); the rest of this paragraph is the prompt of the Avalonia pages, which the desktop head keeps. A cause of the end that became known only after it stands below the message, on a line of its own beside the notice of a process left behind. It shows how the session ended and one button, which ends the process with `Environment.Exit(0)`, because iOS has no call for it. Between the two, below a line and the heading "To play again", stands that Paneport has to be opened again after every game, also when nothing went wrong. Without that heading, recelilious took the hint for the reason of a crash (2026-12-24). What the app keeps is on disk by then: each log line and each tick of the session record is written as it comes, and the button first ends a record that still waits for last lines (section 8). Behind the prompt no launch is offered: `CanLaunch` is false for the rest of the run.
 
-**On the native pages** a page over the whole frame takes the prompt's place, and one line above the shelf the place of the two notices that the next start gives ([native-pages.md](native-pages.md) sections 21 and 22). `GameSessionController.End`, which is set before the phase becomes `Ended`, says for that page which of three ends it was:
+**On the iPhone** a page over the whole frame takes the prompt's place, and one line above the shelf the place of the two notices that the next start gives ([native-pages.md](native-pages.md) sections 21 and 22). `GameSessionController.End`, which is set before the phase becomes `Ended`, says for that page which of three ends it was:
 
 - `Ended` after a Quit, and after an exit code from 0 to 255. The page then needs no message, only the time that the game was played (`SessionMonitor.PlayedFor`: how long the game's own program ran with the app active; on the Dock path the time in which Steam prepares the game does not count).
 - `NotStarted` when the program ended before the launch call returned, and when the session was used up without a program. On the Dock path it means that no process of the title ran. The message stands beside it.

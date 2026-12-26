@@ -18,13 +18,17 @@ internal sealed partial class NativePageWalk(
 {
     private const int Smallest = 44;
     private const int MostDifferences = 3;
+
+    // The height of iOS's bar without a large title.
+    private const int HeightOfTheButtons = 54;
+
     private int _differences;
 
     public async Task RunAsync()
     {
         await UntilAsync(ShelfDiffers, "The shelf");
         await Task.Delay(500);
-        await UntilAsync(TopDiffers, "The top of the shelf");
+        await UntilAsync(HeadDiffers, "The head of the shelf");
         await MeasureTheBarAsync();
         await WorkOnATitleAsync();
         await FollowADownloadAsync();
@@ -260,14 +264,21 @@ internal sealed partial class NativePageWalk(
         Page() is not ShelfController ? "another page shows"
         : ListDiffers(frame.Shelf.Groups, frame.Shelf.View == ShelfView.Covers);
 
-    // The line under the title comes with the rows and makes the bar higher. The list has to follow it.
-    private string? TopDiffers()
+    // The large title stands below the buttons of the bar. UIKit gives a line that comes under it after the first
+    // layout no room of its own, and pushes the title up beside the buttons.
+    private string? HeadDiffers()
     {
-        var list = List();
-        var above = list.ContentOffset.Y + list.AdjustedContentInset.Top;
-        return Page()!.NavigationItem.LargeSubtitle is null ? "no line shows under the title"
-            : Math.Abs(above) > 1 ? $"the list stands {above} above its top"
-            : null;
+        var bar = Navigation().NavigationBar;
+        var title = LabelsIn(bar)
+            .Where(label => label.Text == frame.Shelf.Header)
+            .MaxBy(label => (double)label.Font.PointSize);
+        if (title is null || Page()!.NavigationItem.LargeSubtitle != frame.Shelf.Subtitle)
+        {
+            return "the title and its line do not show";
+        }
+
+        var top = title.ConvertRectToView(title.Bounds, bar).Top;
+        return top >= HeightOfTheButtons ? null : $"the title begins at {top}, beside the buttons of the bar";
     }
 
     private string? ResultsDiffer(bool any) =>

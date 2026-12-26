@@ -443,12 +443,12 @@ if ! { launch light zh shelf 180 && shown shelf light zh 180; }; then
 fi
 say "the first page is there after $SECONDS s."
 
+# The picture of the walk is the shelf to which it comes back.
+pictures light zh '' walk
 # shellcheck disable=SC2086 # The names are words.
 pictures light zh '' $shelf_pages $title_pages
 # shellcheck disable=SC2086
 pictures dark en '' $shelf_pages $title_pages
-# The picture of the walk is the shelf to which it comes back.
-pictures light zh '' walk
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
 pictures light zh -large-text shelf title add-program
 

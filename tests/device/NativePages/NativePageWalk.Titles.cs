@@ -128,11 +128,11 @@ internal sealed partial class NativePageWalk
                 : QuestionDiffers(alert, page.Question),
             $"The question whose answer is {(yes ? "yes" : "no")}");
 
-        // As a tap on a button does it: UIKit takes the alert away, and then runs the button's action.
+        // As a tap on a button does it: UIKit takes the alert away and runs the button's action at once,
+        // before the page can ask again.
         if (Alert() is { } shown && Page() is TitlePageController asking)
         {
-            await shown.DismissViewControllerAsync(true);
-            asking.Answer(yes);
+            shown.DismissViewController(true, () => asking.Answer(yes));
         }
 
         await UntilAsync(() => Alert() is null ? null : "it still shows", "No question after the answer");

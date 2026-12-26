@@ -84,7 +84,8 @@ public sealed partial class FrameViewModel : ObservableObject
                 settingsNavigator,
                 dispatcher,
                 time,
-                log),
+                log,
+                services.Games),
             log);
         Tabs =
         [
@@ -96,6 +97,7 @@ public sealed partial class FrameViewModel : ObservableObject
         ];
         Tabs[(int)FrameTabKind.Library].Pages.TopChanged += (_, _) => OnPropertyChanged(nameof(ShowsStrip));
         FollowLaunches();
+        FollowGameEnd();
     }
 
     /// <summary>Gets the tabs, in the order of <see cref="FrameTabKind"/>.</summary>

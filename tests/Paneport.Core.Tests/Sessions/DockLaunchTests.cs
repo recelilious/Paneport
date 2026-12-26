@@ -3,11 +3,13 @@
 
 using System.Globalization;
 using Paneport.Core.Compat;
+using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Launch;
+using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
@@ -725,6 +727,130 @@ public sealed class DockLaunchTests : IDisposable
         Assert.False(_dock.Services.Download.IsRunning);
         Assert.Equal(DockTexts.DownloadStoppedForGame, _dock.Services.Download.Note);
         Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+    }
+
+    // The page after a game on the Dock path, where nobody counts presents: by the title's exit code.
+    [Theory]
+    [InlineData(0, GameEndKind.Ended)]
+    [InlineData(255, GameEndKind.Ended)]
+    [InlineData(0xC0000005, GameEndKind.ClosedByItself)]
+    public async Task ADockGameIsToldByItsTitlesExitCode(long code, GameEndKind kind)
+    {
+        await LaunchAsync();
+        StartTitle();
+
+        Exit(Title, code);
+        End(exit: 70);
+        _dispatcher.RunPending();
+
+        Assert.Equal(new GameEnd(kind, kind == GameEndKind.Ended ? null : _controller.Message), _controller.End);
+    }
+
+    [Fact]
+    public async Task ADockSessionThatEndedWithoutTheTitlesCodeClosedByItself()
+    {
+        await LaunchAsync();
+        StartTitle();
+
+        EndSession();
+        _dispatcher.RunPending();
+
+        Assert.Equal(new GameEnd(GameEndKind.ClosedByItself, _controller.Message), _controller.End);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(71)]
+    public async Task ADockSessionWhoseTitleNeverRanCouldNotStart(long exit)
+    {
+        await LaunchAsync();
+
+        End(exit);
+        _dispatcher.RunPending();
+
+        Assert.Equal(new GameEnd(GameEndKind.NotStarted, _controller.Message), _controller.End);
+    }
+
+    [Theory]
+    [InlineData(false, GameEndKind.NotStarted)]
+    [InlineData(true, GameEndKind.ClosedByItself)]
+    public async Task ADocksOwnFaultIsToldByWhetherTheTitleRan(bool titleRan, GameEndKind kind)
+    {
+        _session.LaunchFailure = "SystemFailure";
+        if (titleRan)
+        {
+            _session.DuringLaunch = StartTitle;
+        }
+
+        await LaunchAsync();
+        _dispatcher.RunPending();
+
+        Assert.Equal(new GameEnd(kind, DockTexts.Fault), _controller.End);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADockGameThatThePlayerQuitHasEnded(bool titleRan)
+    {
+        await LaunchAsync();
+        if (titleRan)
+        {
+            StartTitle();
+        }
+
+        _controller.Quit();
+        EndSession();
+        _dispatcher.RunPending();
+
+        Assert.Equal(new GameEnd(GameEndKind.Ended, null), _controller.End);
+    }
+
+    [Theory]
+    [InlineData(0, GameEndKind.Ended)]
+    [InlineData(0xC0000005, GameEndKind.ClosedByItself)]
+    public async Task AStopThatFailedAsksToCloseNow(long code, GameEndKind kind)
+    {
+        _session.StopFailure = "SystemFailure";
+        await LaunchAsync();
+        StartTitle();
+
+        Exit(Title, code);
+        End(exit: 70);
+        _dispatcher.RunPending();
+
+        Assert.Equal(new GameEnd(kind, kind == GameEndKind.Ended ? DockTexts.CloseNow : _controller.Message), _controller.End);
+        Assert.EndsWith(DockTexts.CloseNow, _controller.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ADockGamesTimeIsCountedAndItsPictureNotMissed()
+    {
+        var store = new SessionRecordStore(Path.Combine(_workspace.Root, "sessions"), _workspace.Log);
+        using var monitor = new SessionMonitor(
+            _controller,
+            _frames,
+            new MemoryWatch(_host, _workspace.Log),
+            _host,
+            new FakeDeviceInfo(),
+            new BuildStamp("0123456789abcdef0123456789abcdef01234567", "0.1.0", "Release", "Mono", "AOT", "off", "framework"),
+            [],
+            store,
+            _dispatcher,
+            _time,
+            _workspace.Log,
+            Timeout.InfiniteTimeSpan);
+        await LaunchAsync();
+        StartTitle();
+
+        _time.Advance(TimeSpan.FromMinutes(2));
+        monitor.Tick();
+        Assert.False(monitor.IsPictureMissing);
+        Exit(Title, 0);
+        End(exit: 70);
+        _dispatcher.RunPending();
+
+        Assert.Equal(TimeSpan.FromMinutes(2), monitor.PlayedFor);
     }
 
     private Task LaunchAsync() => _controller.LaunchAsync(TestEntries.SteamId, Token);

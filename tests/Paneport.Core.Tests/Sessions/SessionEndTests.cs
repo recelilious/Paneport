@@ -463,6 +463,157 @@ public sealed class SessionEndTests : IDisposable
         Assert.Equal("The game was quit.", _controller.Message);
     }
 
+    // What the page after a game says of the end.
+    [Theory]
+    [InlineData(0, GameEndKind.Ended)]
+    [InlineData(3, GameEndKind.Ended)]
+    [InlineData(255, GameEndKind.Ended)]
+    [InlineData(256, GameEndKind.ClosedByItself)]
+    [InlineData(-1, GameEndKind.ClosedByItself)]
+    [InlineData(0xC0000005, GameEndKind.ClosedByItself)]
+    public async Task AGameThatShowedAPictureIsToldByItsExitCode(long code, GameEndKind kind)
+    {
+        await RunAsync();
+        _frames.Present(10);
+        Assert.Null(_controller.End);
+        var seen = new List<GameEnd?>();
+        _controller.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(GameSessionController.Phase) && _controller.Phase == GameLaunchPhase.Ended)
+            {
+                seen.Add(_controller.End);
+            }
+        };
+
+        await EndAsync(code);
+
+        var end = new GameEnd(kind, kind == GameEndKind.Ended ? null : _controller.Message);
+        Assert.Equal(end, Assert.Single(seen));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(0xC0000005)]
+    public async Task AGameThatNeverShowedAPictureCouldNotStart(long code)
+    {
+        // A present of before the session is none of its pictures.
+        _frames.Present(10);
+        await RunAsync();
+
+        await EndAsync(code);
+
+        Assert.Equal(new GameEnd(GameEndKind.NotStarted, _controller.Message), _controller.End);
+    }
+
+    [Theory]
+    [InlineData(0, GameEndKind.Ended)]
+    [InlineData(0xC0000005, GameEndKind.ClosedByItself)]
+    public async Task WithoutAFrameSourceAPictureIsNotMissed(long code, GameEndKind kind)
+    {
+        var controller = Controller(
+            new JitFlow(_host, new FakeUrlOpener(), VerifiedIosBuilds.Empty, "test.paneport", 1, TimeProvider.System, _workspace.Log),
+            null,
+            null);
+        await controller.LaunchAsync(await PlayableAsync(), Token);
+
+        Exit(code);
+        _dispatcher.RunPending();
+
+        Assert.Equal(kind, controller.End?.Kind);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task ASessionThatEndedWithoutACodeOfTheProgramClosedByItself(long status)
+    {
+        await RunAsync();
+        _frames.Present(10);
+
+        // The launcher ended with 0 and its game still runs, or nothing has ended yet.
+        if (status != 0)
+        {
+            _host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, 8, 0, 7));
+            Exit(0);
+        }
+
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, status, 0, 0));
+        _dispatcher.RunPending();
+
+        Assert.Equal(new GameEnd(GameEndKind.ClosedByItself, _controller.Message), _controller.End);
+    }
+
+    // However the player quits, and whatever the program then answers.
+    [Theory]
+    [InlineData("closed")]
+    [InlineData("timeout")]
+    [InlineData("again")]
+    [InlineData("direct")]
+    public async Task AGameThatThePlayerQuitHasEnded(string how)
+    {
+        _closer.Passes = () => how != "direct";
+        await RunAsync();
+
+        _controller.Quit();
+        if (how == "closed")
+        {
+            Exit(0xC0000005);
+        }
+        else if (how == "timeout")
+        {
+            _time.Advance(GameSessionController.CloseBound);
+        }
+        else if (how == "again")
+        {
+            _controller.Quit();
+        }
+
+        _dispatcher.RunPending();
+
+        Assert.Equal(new GameEnd(GameEndKind.Ended, null), _controller.End);
+    }
+
+    [Fact]
+    public async Task AProgramThatDoesNotStartCouldNotStart()
+    {
+        _session.LaunchFailure = "SystemFailure";
+        _session.DuringLaunch = () => _frames.Present(10);
+
+        await _controller.LaunchAsync(await PlayableAsync(), Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(new GameEnd(GameEndKind.NotStarted, _controller.Message), _controller.End);
+    }
+
+    [Fact]
+    public async Task ASessionThatEndsWhileTheProgramStartsCouldNotStart()
+    {
+        _session.DuringLaunch = () =>
+        {
+            _frames.Present(10);
+            _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+        };
+
+        await _controller.LaunchAsync(await PlayableAsync(), Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(new GameEnd(GameEndKind.NotStarted, _controller.Message), _controller.End);
+    }
+
+    [Theory]
+    [InlineData("SessionExists")]
+    [InlineData("SystemFailure")]
+    public async Task AStartThatUsesTheSessionUpCouldNotStart(string status)
+    {
+        _session.StartFailure = status;
+
+        await _controller.LaunchAsync(await PlayableAsync(), Token);
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal(new GameEnd(GameEndKind.NotStarted, _controller.Message), _controller.End);
+    }
+
     private GameSessionController Controller(JitFlow jit, IFrameSource? frames, FakeCloseRequest? closer) => new(
         _workspace.Compat,
         _workspace.Importer,

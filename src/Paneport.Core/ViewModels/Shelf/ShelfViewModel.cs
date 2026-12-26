@@ -105,8 +105,16 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     /// <inheritdoc/>
     public string RefusalButton { get; } = ShelfTexts.Ok;
 
+    /// <summary>Gets the line about a last run that did not end well, or null.</summary>
+    [ObservableProperty]
+    public partial LastRunViewModel? LastRun { get; private set; }
+
     /// <inheritdoc/>
-    protected override Task OnLoadAsync(CancellationToken cancellationToken) => _catalog.LoadAsync(cancellationToken);
+    protected override async Task OnLoadAsync(CancellationToken cancellationToken)
+    {
+        await _catalog.LoadAsync(cancellationToken);
+        await LookForLastRunAsync(cancellationToken);
+    }
 
     /// <inheritdoc/>
     protected override void OnShown()
@@ -129,6 +137,23 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
         _services.Steam.SignInState != SteamSignInState.SignedIn
         && _services.Steam.Status is { State: not SteamSessionState.Offline } status
         && (status.SignInSaved != true || status.State == SteamSessionState.SigningOut);
+
+    // The stores give each of the two only once in a run, so the line comes with the first load alone.
+    private async Task LookForLastRunAsync(CancellationToken cancellationToken)
+    {
+        if (_services.Games is not { } games)
+        {
+            return;
+        }
+
+        void tell(string text) => LastRun = new LastRunViewModel(text, games, () => LastRun = null);
+        await LastRunViewModel.LookAsync(
+            games.Records,
+            _services.Diagnostics.CrashRecords,
+            () => tell(LastRunTexts.Crashed),
+            session => tell(LastRunViewModel.TextOf(session)),
+            cancellationToken);
+    }
 
     private void OnJitChanged(object? sender, EventArgs e) => ShowSubtitle();
 

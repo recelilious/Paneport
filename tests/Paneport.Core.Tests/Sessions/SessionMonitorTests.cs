@@ -1202,6 +1202,37 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Equal(hot, _monitor.Limit.IsHot);
     }
 
+    [Fact]
+    public async Task TheTimePlayedLeavesOutTheTripsOutOfTheApp()
+    {
+        // The time before the program runs is no time of play.
+        _session.DuringLaunch = () => _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Null(_monitor.PlayedFor);
+        await RunAsync();
+        _time.Advance(TimeSpan.FromMinutes(10));
+        Trip(TimeSpan.FromMinutes(30), AppPresence.Background);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Null(_monitor.PlayedFor);
+
+        End(0);
+
+        Assert.Equal(TimeSpan.FromMinutes(15), _monitor.PlayedFor);
+    }
+
+    [Fact]
+    public async Task AnEndWhileTheAppIsAwayDoesNotCountThatAbsence()
+    {
+        await RunAsync();
+        _time.Advance(TimeSpan.FromMinutes(10));
+        _monitor.NotePresence(AppPresence.Inactive);
+        _monitor.NotePresence(AppPresence.Background);
+        _time.Advance(TimeSpan.FromMinutes(30));
+
+        End(0);
+
+        Assert.Equal(TimeSpan.FromMinutes(10), _monitor.PlayedFor);
+    }
+
     // Frames at a rate for so many seconds, half a second per tick.
     private void Present(double rate, int seconds)
     {

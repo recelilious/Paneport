@@ -46,4 +46,11 @@ public static class HelpTexts
         "When you remove a game, the saves in its folder go with it. Nothing backs them up by itself. "
         + "You can export them in Settings.",
         "删除游戏时，放在游戏文件夹里的存档会一起删掉。存档没有自动备份，可以在设置里导出。");
+
+    /// <summary>The button that shares the record of the last session.</summary>
+    public static string SendReport => UiLanguage.Pick("Send a problem report", "发一份问题报告");
+
+    /// <summary>What is taken out of the report. It promises no more, because no redaction is certain.</summary>
+    public static string ReportLeavesOut => UiLanguage.Pick(
+        "Account names and passwords are taken out of it first.", "会先去掉里面的账号和密码。");
 }

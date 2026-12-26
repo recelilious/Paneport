@@ -483,6 +483,7 @@ public sealed partial class GameSessionController : ObservableObject
     // end the session, and its session-ended event, or the end of the bound, brings the stop that joins it.
     private void QuitDock(DockRun run)
     {
+        _playerStopped = true;
         _quitMessage = run.Tracker.Ending(playerStopped: true).Describe;
         _quitTimer = _time.CreateTimer(_ => _dispatcher.Post(FinishQuit), null, QuitBound, Timeout.InfiniteTimeSpan);
         Set(GameLaunchPhase.Stopping, _quitMessage);
@@ -905,6 +906,7 @@ public sealed partial class GameSessionController : ObservableObject
                     break;
                 case SessionExists:
                     _launchSession.MarkUsed(SessionUser.Game);
+                    End = new(GameEndKind.NotStarted, LaunchTexts.SessionAlreadyRan);
                     Set(GameLaunchPhase.Ended, () => LaunchTexts.SessionAlreadyRan);
                     break;
                 case { } status when s_refusedBeforeStart.Contains(status):
@@ -912,6 +914,7 @@ public sealed partial class GameSessionController : ObservableObject
                     break;
                 default:
                     _launchSession.MarkUsed(SessionUser.Game);
+                    End = new(GameEndKind.NotStarted, LaunchTexts.WindowsCouldNotStart($"{exception.Status}"));
                     Set(GameLaunchPhase.Ended, () => LaunchTexts.WindowsCouldNotStart($"{exception.Status}"));
                     break;
             }
@@ -1015,6 +1018,7 @@ public sealed partial class GameSessionController : ObservableObject
                     ExitCode = _processes.ExitCode;
                 }
 
+                _sessionFailed = hostEvent.Code != 0;
                 BeginStop(hostEvent.Code != 0
                     ? () => LaunchTexts.WindowsEndedWithStatus(hostEvent.Code)
                     : ExitCode is { } code ? EndMessage(code)
@@ -1162,6 +1166,7 @@ public sealed partial class GameSessionController : ObservableObject
             message = () => QuitMessage;
         }
 
+        _endedAtStart = Phase == GameLaunchPhase.Launching;
         message = WithCause(message);
 
         Set(GameLaunchPhase.Stopping, message);
@@ -1184,6 +1189,8 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void FinishStop(Func<string> message)
     {
+        var kind = EndKind();
+        var closeNow = false;
         var stopped = false;
         try
         {
@@ -1214,12 +1221,14 @@ public sealed partial class GameSessionController : ObservableObject
             ClearToken(run);
             var ended = message;
             message = () => ended() + Environment.NewLine + DockTexts.CloseNow;
+            closeNow = true;
         }
 
         _process = null;
         HideScreen();
         message = WithCause(message);
 
+        End = new(kind, kind != GameEndKind.Ended ? message() : closeNow ? DockTexts.CloseNow : null);
         Set(GameLaunchPhase.Ended, message);
         Finished?.Invoke(this, EventArgs.Empty);
     }

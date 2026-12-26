@@ -32,6 +32,8 @@ internal sealed class ShelfList : UICollectionView
             typeof(UICollectionViewListCell), UICollectionElementKindSectionKey.Header, ShelfListContents.Header);
         RegisterClassForSupplementaryView(
             typeof(UICollectionViewListCell), UICollectionElementKindSectionKey.Footer, ShelfListContents.Footer);
+        RegisterClassForSupplementaryView(
+            typeof(LastRunView), new NSString(LastRunView.Kind), LastRunView.Kind);
         _source = new UICollectionViewDiffableDataSource<NSString, NSString>(this, contents.CreateCell)
         {
             SupplementaryViewProvider = contents.CreateSupplement,
@@ -115,11 +117,30 @@ internal sealed class ShelfList : UICollectionView
         }
     }
 
+    public void SetLastRun(LastRunViewModel? run)
+    {
+        if (ReferenceEquals(run, _contents.LastRun))
+        {
+            return;
+        }
+
+        _contents.LastRun = run;
+        ((UICollectionViewCompositionalLayout)CollectionViewLayout).Configuration = _contents.CreateConfiguration();
+    }
+
     // The fonts of the buttons and the sizes around them are set when a cell is drawn.
     public void TextSizeChanged()
     {
         _cells.Redraw();
+        LastRunLine()?.Draw();
         CollectionViewLayout.InvalidateLayout();
+    }
+
+    // The line about the last run while it is on the screen.
+    public LastRunView? LastRunLine()
+    {
+        using var kind = new NSString(LastRunView.Kind);
+        return GetVisibleSupplementaryViews(kind).OfType<LastRunView>().FirstOrDefault();
     }
 
     // The first item that shows, or null while the list is at its top, where it stays by itself.

@@ -28,6 +28,9 @@ internal sealed class ShelfListContents(bool headers)
     // The sentence after the last group, or an empty text.
     public string Trouble { get; set; } = string.Empty;
 
+    // The line above the first group, or null.
+    public LastRunViewModel? LastRun { get; set; }
+
     public UICollectionViewCell CreateCell(UICollectionView collection, NSIndexPath indexPath, NSObject identifier)
     {
         var cell = (UICollectionViewCell)collection.DequeueReusableCell(Covers ? CoverCell : ListCell, indexPath);
@@ -42,6 +45,17 @@ internal sealed class ShelfListContents(bool headers)
     public UICollectionReusableView CreateSupplement(UICollectionView collection, string kind, NSIndexPath indexPath)
     {
         using var key = new NSString(kind);
+        if (kind == LastRunView.Kind)
+        {
+            var line = (LastRunView)collection.DequeueReusableSupplementaryView(key, LastRunView.Kind, indexPath);
+            if (LastRun is { } run)
+            {
+                line.Show(run);
+            }
+
+            return line;
+        }
+
         var isHeader = kind == UICollectionElementKindSectionKey.Header.ToString();
         var view = (UICollectionViewListCell)collection.DequeueReusableSupplementaryView(
             key, isHeader ? Header : Footer, indexPath);
@@ -141,6 +155,16 @@ internal sealed class ShelfListContents(bool headers)
 
         section.BoundarySupplementaryItems = [.. supplements];
         return section;
+    }
+
+    // The line belongs to the whole list, and scrolls with it.
+    public UICollectionViewCompositionalLayoutConfiguration CreateConfiguration()
+    {
+        using var kind = new NSString(LastRunView.Kind);
+        return new UICollectionViewCompositionalLayoutConfiguration
+        {
+            BoundarySupplementaryItems = LastRun is null ? [] : [Supplement(kind, NSRectAlignment.Top)],
+        };
     }
 
     private static NSCollectionLayoutBoundarySupplementaryItem Supplement(NSString kind, NSRectAlignment alignment) =>

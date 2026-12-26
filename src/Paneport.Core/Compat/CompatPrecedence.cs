@@ -18,7 +18,7 @@ namespace Paneport.Core.Compat;
 /// <remarks>
 /// <para>
 /// A value the higher layer sets replaces the lower layer's. Lists, and <c>executable</c> as a
-/// whole, are replaced; the members of <c>graphics</c> and <c>helperPolicy</c> are replaced one by
+/// whole, are replaced; the members of <c>graphics</c>, <c>play</c> and <c>helperPolicy</c> are replaced one by
 /// one; the keys of <c>translator</c> and <c>environment</c> are replaced key by key. Their
 /// allow-lists are enforced where an entry is read or written (<see cref="TitleEntryJson"/>), not in
 /// the merge, which takes checked entries as <see cref="CompatDatabase"/> passes them.
@@ -63,9 +63,11 @@ public static class CompatPrecedence
     /// <param name="device">
     /// The device entry, checked against the device layer's rules; null when there is none.
     /// </param>
-    /// <returns>The settings the title runs with. Without entries, they are the schema defaults.</returns>
+    /// <param name="userDefaults">The user's defaults, checked against their rules; null when none are set.</param>
+    /// <returns>The settings the title runs with. Without any layer, they are the schema defaults.</returns>
     /// <exception cref="ArgumentException">An entry belongs to another title.</exception>
-    public static EffectiveTitleSettings Merge(TitleId id, TitleEntry? bundled, TitleEntry? device)
+    public static EffectiveTitleSettings Merge(
+        TitleId id, TitleEntry? bundled, TitleEntry? device, UserDefaults? userDefaults = null)
     {
         ArgumentNullException.ThrowIfNull(id);
         CheckBelongs(id, bundled, nameof(bundled));
@@ -76,6 +78,7 @@ public static class CompatPrecedence
             id.Source, reviewed == ReviewedClassificationUse.Used ? bundled?.Drm : null, device);
         var executable = MergeExecutable(id, bundled, device);
         var launch = LaunchRule.Decide(id.Source, drm);
+        var user = userDefaults ?? UserDefaults.Empty;
         return new EffectiveTitleSettings
         {
             Id = id,
@@ -86,21 +89,33 @@ public static class CompatPrecedence
             ReviewedClassification = reviewed,
             Launch = launch == LaunchDecision.Direct && executable is null ? LaunchRule.Closed(id.Source) : launch,
             GraphicsApi = device?.GraphicsApi ?? bundled?.GraphicsApi ?? [],
-            Runtimes = device?.Runtimes ?? bundled?.Runtimes ?? [],
+            Runtimes = device?.Runtimes ?? bundled?.Runtimes ?? user.Runtimes ?? [],
             MemoryEstimateMiB = device?.MemoryEstimateMiB ?? bundled?.MemoryEstimateMiB,
-            JitPoolMiB = device?.JitPoolMiB ?? bundled?.JitPoolMiB,
-            Translator = MergeKeys(bundled?.Translator, device?.Translator),
-            RenderScale = device?.Graphics?.RenderScale ?? bundled?.Graphics?.RenderScale ?? 1.0,
-            MetalFx = device?.Graphics?.MetalFx ?? bundled?.Graphics?.MetalFx ?? MetalFxMode.Off,
-            FrameRateCap = device?.Graphics?.FrameRateCap ?? bundled?.Graphics?.FrameRateCap,
-            HeatPreset = device?.Graphics?.HeatPreset,
+            JitPoolMiB = device?.JitPoolMiB ?? bundled?.JitPoolMiB ?? user.JitPoolMiB,
+            Translator = MergeKeys(MergeKeys(user.Translator, bundled?.Translator), device?.Translator),
+            RenderScale = device?.Graphics?.RenderScale
+                ?? user.Graphics?.RenderScale ?? bundled?.Graphics?.RenderScale ?? 1.0,
+            MetalFx = device?.Graphics?.MetalFx
+                ?? user.Graphics?.MetalFx ?? bundled?.Graphics?.MetalFx ?? MetalFxMode.Off,
+            FrameRateCap = device?.Graphics?.FrameRateCap
+                ?? user.Graphics?.FrameRateCap ?? bundled?.Graphics?.FrameRateCap,
+
+            // No reviewed entry states a heat preset.
+            HeatPreset = device?.Graphics?.HeatPreset ?? user.Graphics?.HeatPreset,
+            Play = new PlaySettings
+            {
+                Display = device?.Play?.Display ?? user.Play?.Display ?? bundled?.Play?.Display,
+                Controls = device?.Play?.Controls ?? user.Play?.Controls ?? bundled?.Play?.Controls,
+                Touch = device?.Play?.Touch ?? user.Play?.Touch ?? bundled?.Play?.Touch,
+                Locale = device?.Play?.Locale ?? user.Play?.Locale ?? bundled?.Play?.Locale,
+            },
             Environment = MergeKeys(bundled?.Environment, device?.Environment),
             BlockedExecutables =
                 device?.HelperPolicy?.BlockedExecutables ?? bundled?.HelperPolicy?.BlockedExecutables ?? [],
             HelperExecutables =
                 device?.HelperPolicy?.HelperExecutables ?? bundled?.HelperPolicy?.HelperExecutables ?? [],
-            Prefix = device?.Prefix ?? bundled?.Prefix ?? PrefixMode.Shared,
-            TouchLayout = device?.TouchLayout ?? bundled?.TouchLayout ?? PadLayout.StandardName,
+            Prefix = device?.Prefix ?? bundled?.Prefix ?? user.Prefix ?? PrefixMode.Shared,
+            TouchLayout = device?.TouchLayout ?? user.TouchLayout ?? bundled?.TouchLayout ?? PadLayout.StandardName,
 
             // Only reviewed entries hold ratings and reports, so the device layer adds none.
             Rating = bundled?.Rating ?? CompatRating.Untested,

@@ -178,7 +178,7 @@ public sealed class SteamLibrarySignOutTests
 
         // The install has asked Steam and waits for the settings, its last step before the queue.
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        workspace.Settings.LoadGate = gate;
+        workspace.UserDefaults.LoadGate = gate;
         var installing = library.InstallAsync(OtherAppId, Token);
         Assert.False(installing.IsCompleted);
 

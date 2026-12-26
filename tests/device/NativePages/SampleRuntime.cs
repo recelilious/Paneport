@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Input;
 using Paneport.Core.Launch;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Sessions;
@@ -51,7 +52,7 @@ internal sealed class SampleRuntime : IGameSession, IGameScreen, IPrefixInstalle
 
     public Task HoldLandscapeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task ShowAsync(GameGraphics graphics) => Task.CompletedTask;
+    public Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null) => Task.CompletedTask;
 
     public void Hide()
     {

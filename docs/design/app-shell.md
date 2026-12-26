@@ -78,7 +78,7 @@ Rules that the types enforce:
 
 | Setting | Values | Default | Used by |
 |---|---|---|---|
-| Locale | A BCP 47 language tag from the list below | `en-US` | The session configuration of `pp_session_start`, which takes the locale from the app settings (C-0005 section 2) |
+| Locale | A BCP 47 language tag from the list below | `en-US` | The session configuration of `pp_session_start`, which takes the title's effective `play.locale` (C-0005 section 2), and the language of an install |
 | Touch mode | `direct`, `trackpad` or `off` | `direct` | What a touch on the game does with the mouse: `TouchToMouse` ([input.md](input.md) section 9) |
 | Heat preset | `saving`, `balanced`, `performance` or `custom` | `balanced` | Which frame rate cap applies in each thermal state ([memory.md](memory.md) section 4), and under Custom the two points below |
 | Custom's points | Two frame rates from 24 to 120, the hot one not above the cool one | 80 and 40 | The preset `custom`; out of range, or only one of the two in the file, gives the default |
@@ -89,7 +89,7 @@ Rules that the types enforce:
 | First start | `begun` or `done`; nothing before it began | nothing | Whether the native first start shows again ([native-pages.md](native-pages.md) section 18) |
 | Preparation worked | true or false | false | Whether the sheet before a game opens StikDebug by itself, without asking first ([native-pages.md](native-pages.md) section 20) |
 
-These are all settings so far. A setting is saved as soon as the user changes it; there is no Save button. A newer change cancels a save that has not finished and saves in its place, which is not logged as a failure. The choices stay disabled until the page has loaded, because the loaded value would overwrite an earlier choice. Opening the Settings page again shows the value from the store. A page writes only its own settings, over what is saved at that moment (`ISettingsStore.UpdateAsync`), because another page may have changed the others since it loaded.
+These are all settings so far. The locale, the touch mode and the heat preset are the user's defaults for all titles, kept in `defaults.json` beside `settings.json`, where a title's own value and, for the first two, a reviewed entry take part ([compat-db.md](compat-db.md) sections 3 and 4). `settings.json` keeps the older three members so that their values can be taken over. The Settings page writes only the one that the user chose. A setting is saved as soon as the user changes it; there is no Save button. A newer change cancels a save that has not finished and saves in its place, which is not logged as a failure. The choices stay disabled until the page has loaded, because the loaded value would overwrite an earlier choice. Opening the Settings page again shows the value from the store. A page writes only its own settings, over what is saved at that moment (`ISettingsStore.UpdateAsync`), because another page may have changed the others since it loaded.
 
 The Settings page offers these locales, in the order of their English names: `zh-CN`, `zh-TW`, `en-GB`, `en-US`, `fr-FR`, `de-DE`, `it-IT`, `ja-JP`, `ko-KR`, `pl-PL`, `pt-BR`, `ru-RU` and `es-ES`. The names are written out in both languages in `SettingsTexts` (section 5.1) rather than read from `CultureInfo`, because the iOS build may run in globalization-invariant mode, where most cultures are missing. A saved locale that is not on the list leaves no choice marked instead of failing.
 

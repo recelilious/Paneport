@@ -87,7 +87,7 @@ The choice is a pure function of the app's depots, the account's depots and the 
 | Shared redistributables (`sharedinstall`) | No. They hold installers of Microsoft's runtimes; the prefix has Wine's own libraries first (plan section 7.5) |
 | Taken from another app (`depotfromapp`) without `sharedinstall` | Yes, with the manifest from that app's information |
 
-The language follows the locale of the app settings, with Steam's name for it, such as `schinese` for `zh-CN`. The install remembers it, so that an update does not change it. An app without an install folder name, or without any depot to install, cannot be installed, and its page says so.
+The language follows the title's effective `play.locale` ([compat-db.md](compat-db.md) section 4), with Steam's name for it, such as `schinese` for `zh-CN`. The install remembers it, so that an update does not change it. An app without an install folder name, or without any depot to install, cannot be installed, and its page says so.
 
 **Depot order.** Files of a depot further down in the app's list replace files of the same path of an earlier one. Whether Valve's client resolves such a conflict the same way is to be confirmed in M8.2; conflicts are rare.
 

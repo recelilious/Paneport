@@ -22,22 +22,15 @@ namespace Paneport.Core.ViewModels.Shelf;
 public sealed partial class TitleSettingsViewModel : ObservableObject
 {
     private readonly GameGraphicsViewModel _graphics;
-    private readonly ISettingsStore _settings;
-    private readonly ILog _log;
     private readonly SettingRowViewModel _resolution = new(GraphicsTexts.Resolution);
     private readonly SettingRowViewModel _limit = new(GraphicsTexts.FrameRateLimit);
     private readonly SettingRowViewModel _whenHot = new(TitlePageTexts.FrameRateWhenHot);
     private readonly SettingRowViewModel _upscaling = new(GraphicsTexts.Upscaling);
-    private HeatPreset? _appPreset;
 
-    internal TitleSettingsViewModel(
-        TitleId id, string name, CompatDatabase compat, double refreshRate, ISettingsStore settings, ILog log)
+    internal TitleSettingsViewModel(TitleId id, string name, CompatDatabase compat, double refreshRate, ILog log)
     {
-        ArgumentNullException.ThrowIfNull(settings);
         _graphics = new GameGraphicsViewModel(id, name, compat, refreshRate, log);
         _graphics.PropertyChanged += OnGraphicsChanged;
-        _settings = settings;
-        _log = log;
         Rows = [_resolution, _limit, _whenHot, _upscaling];
     }
 
@@ -59,30 +52,14 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     /// <summary>Gets what the button that takes all of them away says.</summary>
     public string ResetText { get; } = TitlePageTexts.UseDefaultsForAll;
 
-    // Reads the app's preset and the title's entries afresh.
-    internal async Task LoadAsync(CancellationToken cancellationToken) =>
-        await Task.WhenAll(ReadAppPresetAsync(cancellationToken), ReadEntriesAsync(cancellationToken));
+    // Reads the title's entries and the user's defaults afresh.
+    internal Task LoadAsync(CancellationToken cancellationToken) => ReadEntriesAsync(cancellationToken);
 
     [RelayCommand(CanExecute = nameof(CanReset))]
     private async Task ResetAsync()
     {
         _graphics.Change(_ => new GraphicsSettings());
         await _graphics.Saved;
-    }
-
-    private async Task ReadAppPresetAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            _appPreset = (await _settings.LoadAsync(cancellationToken)).HeatPreset;
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            _log.Write(LogLevel.Warning, nameof(TitleSettingsViewModel), $"Reading the app's settings failed with {exception.GetType().Name}.");
-            _appPreset = AppSettings.Default.HeatPreset;
-        }
-
-        Show();
     }
 
     // A read beside a save could show the file as it was before the save, after the save had shown it.
@@ -111,21 +88,30 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
 
     private void Show()
     {
-        if (_graphics.Shown is not { } title || _graphics.LoadError is not null || _appPreset is not { } appPreset)
+        if (_graphics.Shown is not { } title || _graphics.LoadError is not null)
         {
             ShowNothing();
             return;
         }
 
         var own = title.Device.Entry?.Graphics ?? new GraphicsSettings();
-        var recommended = title.Bundled.Entry?.Graphics ?? new GraphicsSettings();
+        var user = title.Defaults.Graphics ?? new GraphicsSettings();
+        var reviewed = title.Bundled.Entry?.Graphics ?? new GraphicsSettings();
+
+        // The user's default wins over the reviewed value, which is then not recommended any more.
+        var recommended = new GraphicsSettings
+        {
+            RenderScale = user.RenderScale is null ? reviewed.RenderScale : null,
+            MetalFx = user.MetalFx is null ? reviewed.MetalFx : null,
+            FrameRateCap = user.FrameRateCap is null ? reviewed.FrameRateCap : null,
+        };
         var rate = _graphics.RefreshRate;
 
         ShowRow(
             _resolution,
             own.RenderScale,
             recommended.RenderScale,
-            1,
+            user.RenderScale ?? 1,
             _graphics.Resolutions.Select(option => option.Value),
             PercentOf,
             (graphics, value) => graphics with { RenderScale = value });
@@ -137,20 +123,20 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             _limit,
             offeredAs(own.FrameRateCap),
             offeredAs(recommended.FrameRateCap),
-            0,
+            offeredAs(user.FrameRateCap) ?? 0,
             _graphics.FrameRates.Select(option => (int)option.Value)
-                .Where(cap => cap > 0 || rate > 0 || recommended.FrameRateCap is null),
+                .Where(cap => cap > 0 || rate > 0 || (user.FrameRateCap ?? reviewed.FrameRateCap) is null),
             cap => LimitOf(cap, rate),
             (graphics, value) => graphics with { FrameRateCap = value == 0 ? (rate == 0 ? null : rate) : value });
 
         // A limit that the session applies holds however hot the phone gets.
-        var fixedRate = offeredAs(own.FrameRateCap ?? recommended.FrameRateCap) is > 0 and { } held
+        var fixedRate = offeredAs(own.FrameRateCap ?? user.FrameRateCap ?? reviewed.FrameRateCap) is > 0 and { } held
             && GameGraphics.CapDivides(held, rate) ? held : 0;
         ShowRow(
             _whenHot,
             own.HeatPreset,
             null,
-            appPreset,
+            user.HeatPreset ?? HeatPreset.Balanced,
             _graphics.HeatPresets.Where(choice => choice.Preset is not null).Select(choice => choice.Preset!.Value),
             preset => HeatPresetOption.Find(preset).Name,
             (graphics, value) => graphics with { HeatPreset = value },
@@ -166,7 +152,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             _upscaling,
             own.MetalFx,
             recommended.MetalFx,
-            MetalFxMode.Off,
+            user.MetalFx ?? MetalFxMode.Off,
             [MetalFxMode.Off, MetalFxMode.Spatial],
             mode => mode == MetalFxMode.Spatial ? TitlePageTexts.Sharper : TitlePageTexts.Plain,
             (graphics, value) => graphics with { MetalFx = value },

@@ -64,6 +64,7 @@ public sealed partial class FrameViewModel : ObservableObject
             log);
         var settingsPage = new SettingsViewModel(
             services.Settings,
+            services.UserDefaults,
             services.Steam,
             services.Jit,
             services.Diagnostics,

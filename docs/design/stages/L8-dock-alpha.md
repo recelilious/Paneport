@@ -40,12 +40,12 @@ Back to the [development plan](../development-plan.md).
 | S8.4.4 | Thermal governor and memory-limit use | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.5 | Launcher-service session under the helper policy | Small | In progress | `feat/m8-4-launcher-session` | 2026-12-23 |
 | S8.4.6 | Automatic frame-rate control | Small | In progress | [#274](https://github.com/recelilious/Paneport/pull/274) | 2026-12-26 |
-| S8.4.7 | Shape of the picture | Small | In progress | `feat/s8-4-7-picture-shape` | 2026-12-26 |
+| S8.4.7 | Shape of the picture | Small | In progress | [#279](https://github.com/recelilious/Paneport/pull/279) | 2026-12-26 |
 | M8.5 | Native interface | Medium | In progress | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.1 | Texts in two languages | Small | Done | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.2 | Frame and shelf | Small | Done | `feat/m8-5-shelf` | 2026-12-25 |
 | S8.5.3 | A program's page, and adding one | Small | Done | `feat/m8-5-title-page` | 2026-12-26 |
-| S8.5.4 | Downloads, settings and the developer mode | Small | Done | `feat/m8-5-downloads-settings` | 2026-12-26 |
+| S8.5.4 | Downloads, settings and the developer mode | Small | Done | [#279](https://github.com/recelilious/Paneport/pull/279) | 2026-12-26 |
 | S8.5.5 | Starting and ending a program | Small | In progress | `feat/m8-5-start-and-end` | |
 | S8.5.6 | Defaults for all programs | Small | Planned | | |
 | S8.5.7 | Frame rate by temperature | Small | Planned | | |
@@ -904,6 +904,11 @@ Back to the [development plan](../development-plan.md).
   - **Verification.** The tests of `Paneport.Core.Tests`, `Paneport.UI.Tests` and `Paneport.Steam.Tests` and the self-test of the compatibility check pass on Windows. This computer has no iOS workload. A job on Linux compiled the iOS head and the test flavor against the reference assemblies without a warning (run 51953950961, branch `test/picture-shape-types`, which is never merged). No Mac has built or run them yet.
   - **Not verified on a device.** Nothing of it ran on the iPhone or in a simulator: the walk's 16:9 layer, whether the demo looks right in 16:9, touches on the picture and beside it, the cursor and a window above the game's, and what the smaller picture does to frame rate and heat.
   - **Left.** The run on the Macs and on the phone. `compat/titles/local-disjunction-demo.json` names no shape until the phone has shown one. The rows in the tables above are Done when they have passed.
+- **2026-12-26 (UTC), branch `feat/picture-shape-and-timers`, based on `main` at `2210d853`: the shape of the picture, the timers and the native downloads and settings in one pull request, [#279](https://github.com/recelilious/Paneport/pull/279).** Claude Opus 5.6 joined them.
+  - **Joined.** S8.4.7 (`feat/s8-4-7-picture-shape`), the timer that stays in its process with its tests (`feat/m8-4-poll-waits`), and S8.5.4 (`feat/m8-5-downloads-settings`), each after one review with its repairs.
+  - **Wine's pin** moves from `0ab3a5d3` to `bee1cdb7`, which holds the timers and nothing else ([single-process-wine.md](../single-process-wine.md) section 7.2). recelilious approved the change on 2026-12-26 and saw its size before it joined. The template of the prefix keeps its version, 14: only ntdll's Unix side changes, and the prefix holds none of it.
+  - **`wine_bridge.h`** changes in two comments: which of the two caps holds a present, and that a position counts over the display layer. Wine is built again for the pin anyway.
+  - **Left.** On the iPhone: the Disjunction demo in 16:9 and touches beside its picture, and the load of Gunbrella's four equal threads.
 
 ## M8.5 Native interface
 

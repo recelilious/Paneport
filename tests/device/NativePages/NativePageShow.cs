@@ -6,6 +6,7 @@ using CoreGraphics;
 using Foundation;
 using Paneport.Core;
 using Paneport.Core.Texts;
+using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
 using UIKit;
@@ -21,6 +22,7 @@ internal static class NativePageShow
     private const string Argument = "--native-page";
     private const string FileName = "native-page.txt";
     private const string SamplesFolderName = "native-pages";
+    private const string OnItsSide = "-landscape";
 
     // How far the scrolled picture is moved, which brings a header under the bar.
     private const int Scrolled = 220;
@@ -75,16 +77,23 @@ internal static class NativePageShow
             "Paneport"),
         FileName);
 
-    private static bool IsPage(string name) => TitlePictures.Has(name) || SettingsPictures.Has(name)
-        || name is "shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk";
+    private static bool IsPage(string name) => TitlePictures.Has(Upright(name)) || SettingsPictures.Has(Upright(name))
+        || Upright(name) is "shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk";
+
+    // A page's name with this ending shows it on a phone that lies on its side.
+    private static string Upright(string name) =>
+        name.EndsWith(OnItsSide, StringComparison.Ordinal) ? name[..^OnItsSide.Length] : name;
 
     private static Shown Make(string name)
     {
         var running = s_services ?? throw new InvalidOperationException("The app did not start.");
         var dispatcher = new MainQueueDispatcher();
         var samples = Path.Combine(Path.GetDirectoryName(SignalFile)!, SamplesFolderName);
-        var services = SampleServices.For(running, name, samples, dispatcher);
-        var frame = new FrameViewModel(services, dispatcher, TimeProvider.System);
+        var services = SampleServices.For(running, Upright(name), samples, dispatcher);
+
+        // The picture of the developer mode has the row of the test programs, whose page no picture opens.
+        Func<INavigator, PageViewModel>? tests = name == "developer" ? _ => throw new NotSupportedException() : null;
+        var frame = new FrameViewModel(services, dispatcher, TimeProvider.System, tests);
         return new Shown(
             name,
             services,
@@ -103,7 +112,8 @@ internal static class NativePageShow
                 await UntilAsync(() => !File.Exists(SignalFile), "The script", SecondsForAPicture);
                 var window = page.Controller.View!.Window!;
 
-                // UIKit leaves a sheet or an alert in the window when only the page under it goes.
+                // UIKit leaves a menu, a sheet or an alert in the window when only the page under it goes.
+                TitlePictures.CloseTheMenu(page.Controller);
                 if (page.Controller.PresentedViewController is not null)
                 {
                     await page.Controller.DismissViewControllerAsync(false);
@@ -122,8 +132,10 @@ internal static class NativePageShow
 
     private static async Task ShowAsync(Shown page)
     {
-        var (name, services, frame, controller, steam) = page;
+        var (fullName, services, frame, controller, steam) = page;
+        var name = Upright(fullName);
         await UntilAsync(() => controller.ViewIfLoaded?.Window is not null, "The window");
+        await TurnAsync(controller.View!.Window!, onItsSide: name != fullName);
         if (name is "search" or "nothing-found")
         {
             await frame.SelectAsync(FrameTabKind.Search);
@@ -157,7 +169,7 @@ internal static class NativePageShow
 
         if (SettingsPictures.Has(name))
         {
-            await SettingsPictures.OpenAsync(services, frame);
+            await SettingsPictures.OpenAsync(name, services, frame, controller);
         }
 
         if (name == "walk")
@@ -165,7 +177,26 @@ internal static class NativePageShow
             await new NativePageWalk(services, frame, controller, steam, Append).RunAsync();
         }
 
-        await SayReadyAsync(name, controller.TraitCollection);
+        await SayReadyAsync(fullName, controller.TraitCollection);
+    }
+
+    private static async Task TurnAsync(UIWindow window, bool onItsSide)
+    {
+        if (window.Bounds.Width > window.Bounds.Height == onItsSide)
+        {
+            return;
+        }
+
+        var mask = onItsSide ? UIInterfaceOrientationMask.LandscapeRight : UIInterfaceOrientationMask.Portrait;
+        string? refused = null;
+        window.WindowScene!.RequestGeometryUpdate(
+            new UIWindowSceneGeometryPreferencesIOS(mask), error => refused = error.LocalizedDescription);
+        await UntilAsync(
+            () => refused is not null || window.Bounds.Width > window.Bounds.Height == onItsSide, "The turned window");
+        if (refused is not null)
+        {
+            throw new InvalidOperationException($"iOS did not turn the window: {refused}");
+        }
     }
 
     private static async Task SayReadyAsync(string name, UITraitCollection traits)

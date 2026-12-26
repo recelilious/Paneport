@@ -38,7 +38,8 @@ internal sealed partial class NativePageWalk(
         await FollowADownloadAsync();
         await AddAProgramAsync();
         await RefuseAroundTheSheetAsync();
-        await OpenTheDownloadsAsync();
+        await WorkOnTheDownloadsAsync();
+        await WorkOnTheSettingsAsync();
         await OpenDrawnPagesAsync();
         await ChangeTheViewAsync();
         await ChangeTheLibraryAsync();
@@ -49,16 +50,6 @@ internal sealed partial class NativePageWalk(
         {
             throw Differs();
         }
-    }
-
-    // The percentage of a download leads to the downloads, where the strip does not show.
-    private async Task OpenTheDownloadsAsync()
-    {
-        TapButton(ShelfAction.ShowDownload);
-        await UntilAsync(() => TabDiffers(FrameTabKind.Downloads, strip: false), "The downloads");
-        TapTab(FrameTabKind.Library);
-        await UntilAsync(
-            () => TabDiffers(FrameTabKind.Library, strip: true) ?? ShelfDiffers(), "The shelf after the downloads");
     }
 
     private async Task ChangeTheViewAsync()

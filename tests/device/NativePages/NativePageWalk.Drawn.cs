@@ -28,7 +28,7 @@ internal sealed partial class NativePageWalk
     private async Task OpenDrawnPagesAsync()
     {
         TapTab(FrameTabKind.Settings);
-        await UntilAsync(() => TabDiffers(FrameTabKind.Settings, strip: false), "The settings");
+        await UntilAsync(() => TabDiffers(FrameTabKind.Settings, strip: false), "The settings before the drawn pages");
         using var behind = new OverlayView { Content = new TextBlock { Text = "Made up." } };
         var window = controller.View!.Window!;
         behind.Frame = window.Bounds;
@@ -108,8 +108,7 @@ internal sealed partial class NativePageWalk
     private async Task GoBackAsync(string what)
     {
         Navigation().PopViewController(true);
-        await UntilAsync(
-            () => PagesDiffer(1) ?? DrawnPageDiffers(frame.SelectedPages.Top), what);
+        await UntilAsync(() => RowsDiffer(pages: 1), what);
     }
 
     private AvaloniaView? Drawn() => Page()?.View!.Subviews.OfType<AvaloniaView>().SingleOrDefault();

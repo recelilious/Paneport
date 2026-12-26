@@ -44,12 +44,28 @@ public sealed partial class SteamTitlePageTests
         _fixture.Library.Publish(SteamSamples.State([Installed]));
     }
 
+    // Completes when the download of Steam's software ends. The page's command does not wait for it.
+    private Task SoftwareDownloadEnds()
+    {
+        var download = _games.Dock!.Services.Download;
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        download.Changed += (_, _) =>
+        {
+            if (!download.IsRunning)
+            {
+                ended.TrySetResult();
+            }
+        };
+        return ended.Task;
+    }
+
     // Shows the page as its stack does: shown first, then loaded.
-    private async Task<TitlePageViewModel> OpenAsync(bool starts = true)
+    private async Task<TitlePageViewModel> OpenAsync(bool starts = true, bool classifierFailed = false)
     {
         var services = new SteamLibraryServices(_fixture.Library, _fixture.Dispatcher, _games.Files.Database, _fixture.Time)
         {
-            Classification = _classification,
+            Classification = classifierFailed ? null : _classification,
+            ClassificationFailed = classifierFailed,
             Games = starts ? _games.Games : null,
         };
         var log = _fixture.Fakes.Log;

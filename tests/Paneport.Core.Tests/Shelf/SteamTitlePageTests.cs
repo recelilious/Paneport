@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Classification;
+using Paneport.Core.Compat;
 using Paneport.Core.Dock;
 using Paneport.Core.Hosting;
 using Paneport.Core.Launch;
@@ -162,7 +164,8 @@ public sealed partial class SteamTitlePageTests : IDisposable
         Assert.Equal((TitleAction.GetSteamSoftware, "Download (3.1 MB)", true), (offered.Action, offered.ActionText, offered.CanAct));
         Assert.Equal(DockTexts.Offer(FakeDock.PackageSize), offered.Line);
 
-        var download = offered.ActCommand.ExecuteAsync(null);
+        var download = SoftwareDownloadEnds();
+        offered.ActCommand.Execute(null);
         Assert.Equal((TitleAction.GetSteamSoftware, "0%", false), (offered.Action, offered.ActionText, offered.CanAct));
         Assert.Equal((0d, DockTexts.Downloading), (offered.Progress, offered.Line));
         Assert.Equal(CommonTexts.CancelDownload, offered.Menu[0].Single().Text);
@@ -171,6 +174,165 @@ public sealed partial class SteamTitlePageTests : IDisposable
         _games.Dispatcher.RunPending();
 
         Assert.Equal((TitleAction.Start, true), (offered.Action, offered.CanAct));
+    }
+
+    // The sign-in can go while the page is open, when Steam refuses the saved token at a later logon.
+    [Fact]
+    public async Task AStartRefusedForALostSignInSaysThatNobodyIsSignedIn()
+    {
+        await DockAsync();
+        _games.Dock!.StorePackage();
+        var page = await OpenAsync();
+        Assert.Equal((TitleAction.Start, true), (page.Action, page.CanAct));
+
+        _games.Dock.Tokens.SignIn = null;
+        await page.ActCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            (TitleAction.SignIn, true, TitleTexts.NotStarted + Environment.NewLine + DockTexts.NotSignedIn),
+            (page.Action, page.CanAct, page.Line));
+    }
+
+    [Theory]
+    [InlineData(false, TitleAction.Update)]
+    [InlineData(true, TitleAction.Download)]
+    public async Task WhileSteamsSoftwareDownloadsAButtonThatChangedStillWorks(bool removed, TitleAction action)
+    {
+        await DockAsync();
+        _games.Dock!.PackageGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var page = await OpenAsync();
+        var download = SoftwareDownloadEnds();
+        page.ActCommand.Execute(null);
+
+        _fixture.Publish(SteamSamples.State([removed ? SteamSamples.Owned(Id, Name, size: 5_000_000_000) : Updated]));
+
+        Assert.True(_games.Dock.Services.Download.IsRunning);
+        Assert.Equal((action, true, true), (page.Action, page.CanAct, page.ActCommand.CanExecute(null)));
+        page.ActCommand.Execute(null);
+        Assert.Contains($"install {Id}", _fixture.Library.Calls);
+
+        _games.Dock.PackageGate.SetResult();
+        await download.WaitAsync(TimeSpan.FromSeconds(10), Token);
+    }
+
+    [Fact]
+    public async Task WhileACheckRunsAnUpdateThatBecomesKnownCanBeTapped()
+    {
+        _fixture.Library.Publish(SteamSamples.State([Installed]));
+        var page = await OpenAsync();
+        await page.OpenCheck;
+        var check = _classification.Hold();
+        page.ActCommand.Execute(null);
+
+        _fixture.Publish(SteamSamples.State([Updated]));
+
+        Assert.Equal((TitleAction.Update, true, true), (page.Action, page.CanAct, page.ActCommand.CanExecute(null)));
+        page.ActCommand.Execute(null);
+        Assert.Contains($"install {Id}", _fixture.Library.Calls);
+    }
+
+    [Fact]
+    public async Task TheDownloadOfSteamsSoftwareTakesTheAnswerToAnEarlierRequestAway()
+    {
+        await DockAsync();
+        _games.Dock!.PackageGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _games.Dock.Failures["Package"] = new ClientPackageNotServedException();
+        _fixture.Library.RemoveFailure = new IOException("private");
+        var page = await OpenAsync();
+        page.Menu[^1].Single().Command.Execute(null);
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
+        Assert.Equal((TitleAction.GetSteamSoftware, TitleTexts.RemovalFailed), (page.Action, page.Line));
+
+        var download = SoftwareDownloadEnds();
+        page.ActCommand.Execute(null);
+        Assert.Equal(DockTexts.Downloading, page.Line);
+
+        _games.Dock.PackageGate.SetResult();
+        await download.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        _games.Dispatcher.RunPending();
+
+        Assert.Equal(DockTexts.NoLongerServed, page.Line);
+    }
+
+    [Theory]
+    [InlineData(InstallStatus.Downloading)]
+    [InlineData(InstallStatus.Paused)]
+    [InlineData(InstallStatus.Failed)]
+    public async Task TheGreyLineKeepsTheGamesSizeWhileAnUpdateIsUnfinished(InstallStatus status)
+    {
+        var update = SteamSamples.Download(Id, Name, status) with { IsUpdate = true, TotalBytes = 300_000_000 };
+        _fixture.Library.Publish(SteamSamples.State([Updated], update));
+
+        var page = await OpenAsync(starts: false);
+
+        Assert.Equal("Steam · 5.0 GB", page.SourceLine);
+    }
+
+    [Fact]
+    public async Task TheGreyLineOfAFirstDownloadShowsWhatItDownloads()
+    {
+        _fixture.Library.Publish(SteamSamples.State(
+            [SteamSamples.Owned(Id, Name, size: 5_000_000_000)],
+            SteamSamples.Download(Id, Name, InstallStatus.Downloading)));
+
+        var page = await OpenAsync(starts: false);
+
+        Assert.Equal("Steam · 8.1 GB", page.SourceLine);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnderCheckAgainTheLineSaysWhyACheckCameToNothing(bool entryRejected)
+    {
+        var drm = new DrmClassification { SteamApi = false, SteamStub = false };
+        _classification.SetLatest(Id, entryRejected
+            ? new SteamScan(Id, "content", new ClassificationResult(drm, [], null)) { DeviceEntryRejected = true }
+            : new SteamScan(Id, "content", null));
+        _fixture.Library.Publish(SteamSamples.State([Installed]));
+
+        var page = await OpenAsync();
+        await page.OpenCheck;
+
+        var why = entryRejected ? LaunchTexts.DeviceEntryRejected : LaunchTexts.FilesUnreadable;
+        Assert.Equal((TitleAction.CheckAgain, true, why), (page.Action, page.CanAct, page.Line));
+    }
+
+    [Fact]
+    public async Task WithAClassifierThatDidNotStartTheLineUnderTheGreyStartSaysWhatHelps()
+    {
+        _fixture.Library.Publish(SteamSamples.State([Installed]));
+
+        var page = await OpenAsync(classifierFailed: true);
+
+        Assert.Equal((TitleAction.Start, false, TitleTexts.ClassifierFailed), (page.Action, page.CanAct, page.Line));
+    }
+
+    [Fact]
+    public async Task WhileAnotherGameIsStartingTheLineUnderStartSaysSo()
+    {
+        const uint Other = Id + 1;
+        await DirectAsync();
+        await _games.Files.DirectAsync(Other);
+        await _games.PrepareDirectAsync(Other);
+        _games.Prefixes.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var launch = _games.Controller.LaunchAsync(TitleId.Steam(Other), Token);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (_games.Controller.Phase != GameLaunchPhase.Preparing)
+        {
+            await Task.Delay(5, timeout.Token);
+        }
+
+        var page = await OpenAsync();
+
+        Assert.Equal(
+            (TitleAction.Start, false, TitlePageTexts.AnotherIsStarting), (page.Action, page.CanAct, page.Line));
+
+        _games.Prefixes.Gate.SetResult();
+        await launch;
+        _games.Dispatcher.RunPending();
+
+        Assert.Equal((TitleAction.Start, false, TitleTexts.SessionUsed), (page.Action, page.CanAct, page.Line));
     }
 
     [Fact]

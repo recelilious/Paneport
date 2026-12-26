@@ -109,7 +109,6 @@ internal sealed class FrameController : UITabBarController
         {
             FrameTabKind.Library => "square.grid.2x2",
             FrameTabKind.Downloads => "arrow.down.circle",
-            FrameTabKind.Files => "folder",
             _ => "gearshape",
         };
         return new UITab(tab.Title, UIImage.GetSystemImage(symbol), tab.Kind.ToString(), _ => pages);

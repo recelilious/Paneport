@@ -34,7 +34,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 
 ## 3. The frame
 
-- **Tabs.** Library (书架), Downloads (下载), Files (文件), Settings (设置) and the search tab, whose place in the bar is iOS's choice. A tab whose page is not built yet shows a page that says so, in the test flavor only. The main app never shows such a tab.
+- **Tabs.** Library (书架), Downloads (下载), Settings (设置) and the search tab, whose place in the bar is iOS's choice. The tab Files (文件) comes between Downloads and Settings with its page, the file manager (S8.5.9).
 - **One stack for each tab.** `PageStack` holds the pages of a tab and is the `INavigator` that its pages get. UIKit owns the animation and the swipe back, and tells the stack what went away. While another page still moves, or an alert or a sheet comes or goes, UIKit leaves a change of the pages out, or makes it late by itself. So `PageNavigation` notes which pages UIKit has, and makes a change again that is still missing afterwards. A tap in that time is not lost, and a page that came late goes away as any other does.
 - **Who follows what.** Only the page that is on the screen follows its sources: the top page of the selected tab. A page that is covered, or whose tab is left, stops, and starts again when it returns. The first page of a tab loads when the tab is first shown. A controller follows its view model only while it is on the screen, and draws once for all the changes of one turn of the main loop.
 - **The download strip** sits above the tab bar while the shelf shows, as the tab bar's bottom accessory. Another tab, or a page over the shelf, hides it. It shows one download: the one that runs, or else the first that waits, or else the first that is paused, or else the first that failed. It holds the cover, the name, one line and the percentage. The line is the time left, or "Downloading" or "Updating" while there is none, "Checking the files", "Queued", "Paused", "Download failed" or "Update failed". A tap opens the Downloads tab. Without a download there is no strip.
@@ -175,7 +175,6 @@ The shelf's view, its source, the switch for tools, the developer mode and how f
 ## 10. Open points
 
 - **Covers from Steam.** C-0007 section 4 lists what the app asks Steam for, and pictures are not in it. Before they are loaded, a contract change has to say from where, how they are kept, and that they are only shown on the player's device.
-- **The Files tab.** The native pages become the app's own with S8.5.5, before the file manager exists (S8.5.9). Until then the main app has no Files tab.
 - **English names.** The mock-up is Chinese. "Library" stays the English name of the shelf, as in the app today.
 
 ## 11. The page of a title

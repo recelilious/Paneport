@@ -315,7 +315,7 @@ public sealed class ShelfPageTests
         await fixture.ShowAsync();
         Assert.True(fixture.Library.Listeners > 0);
 
-        await fixture.SelectAsync(FrameTabKind.Files);
+        await fixture.SelectAsync(FrameTabKind.Settings);
         Assert.Equal(0, fixture.Library.Listeners);
         Assert.Equal(0, fixture.Fakes.Time.ActiveTimers);
 
@@ -343,7 +343,7 @@ public sealed class ShelfPageTests
         Assert.Equal(("开始", "开始玩 Orchard"), (fixture.Row("Orchard").ActionText, fixture.Row("Orchard").ActionLabel));
         Assert.Equal("下载 Alpha", fixture.Row("Alpha").ActionLabel);
         Assert.Equal(["列表", "封面"], fixture.Shelf.Menu[0].Select(item => item.Text));
-        Assert.Equal(["书架", "下载", "文件", "设置", "搜索"], fixture.Frame.Tabs.Select(tab => tab.Title));
+        Assert.Equal(["书架", "下载", "设置", "搜索"], fixture.Frame.Tabs.Select(tab => tab.Title));
         fixture.Frame.Search.Text = "zzz";
         await fixture.SelectAsync(FrameTabKind.Search);
         Assert.Equal("没有找到“zzz”", fixture.Frame.Search.NoResultText);

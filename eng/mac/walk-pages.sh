@@ -593,6 +593,14 @@ kill_listed() {
     return 0
 }
 
+# Ends the services that quiet-simulator.sh stopped, whose numbers are in the folder. A stopped process does not end
+# by itself, so the shutdown would wait for it, and it would keep its memory.
+end_the_stopped() {
+    [ -s "$1/stopped.txt" ] || return 0
+    kill_listed "$1/stopped.txt"
+    rm -f "$1/stopped.txt"
+}
+
 # Ends what attempt <number> left of the simulator: the host processes of its simulated iPhone, whose
 # identifier the attempt wrote to the supervisor's folder when it made the device, and the simulator
 # service, com.apple.CoreSimulator.CoreSimulatorService, which launchd starts again for the next
@@ -621,6 +629,7 @@ end_simulator() {
     [ -z "$device" ] || pattern="$pattern|CoreSimulator/Devices/$device"
     : > "$work/pids.txt"
     bounded "pgrep the simulator's processes" 75 "$work/pids.txt" /dev/null pgrep -f "$pattern" || true
+    end_the_stopped "$work"
     kill_listed "$work/pids.txt"
     kill_grace=$saved_grace
     if [ "$ended" -eq 0 ]; then
@@ -780,6 +789,7 @@ fi
 pause_check
 launch_pid=
 device=
+guard_pid=
 # Set when the watchdog fired, so that clean_up takes short bounds.
 hurried=
 watchdog_fired() {
@@ -910,6 +920,7 @@ clean_up() {
     # once with the builtin kill: left alone it would keep the step's output open.
     [ -z "$bounded_pid" ] || kill -KILL "$bounded_pid" 2> /dev/null || true
     bounded_pid=
+    [ -z "$guard_pid" ] || kill "$guard_pid" 2> /dev/null || true
     if [ -n "$launch_pid" ] && kill -0 "$launch_pid" 2> /dev/null; then
         stop_process "$launch_pid" "$((bound / 4 + 1))" || true
     fi
@@ -917,6 +928,7 @@ clean_up() {
         local shutdown_status=0
         local delete_status=0
         phase="cleaning up"
+        end_the_stopped "${PANEPORT_WALK_STATE:-$work}"
         bounded "simctl shutdown" "$bound" /dev/null /dev/null xcrun simctl shutdown "$device" || shutdown_status=$?
         bounded "simctl delete" "$bound" /dev/null /dev/null xcrun simctl delete "$device" || delete_status=$?
         if [ "$shutdown_status" -eq 124 ] || [ "$delete_status" -eq 124 ]; then
@@ -1367,7 +1379,20 @@ recover_simulator() {
         recover_reason="the app could not be installed again (status $status)"
         return 1
     fi
+    quiet_simulator
     say "the simulator was recovered in $((SECONDS - begun)) s."
+}
+
+# Stops the services of iOS that no page needs, which take all of a small Mac (quiet-simulator.sh). Never fails the
+# walk: without it the simulator is as slow as it used to be.
+quiet_simulator() {
+    local status=0
+    run_bounded "launchctl list" 60 "$work/services.txt" /dev/null xcrun simctl spawn "$device" launchctl list || status=$?
+    if [ "$status" -ne 0 ]; then
+        say "the simulator does not say which services run (status $status), so all of them go on."
+        return 0
+    fi
+    "$(dirname "$0")/quiet-simulator.sh" "$work/services.txt" "${PANEPORT_WALK_STATE:-$work}/stopped.txt" || true
 }
 
 # --- The device -------------------------------------------------------------------------------
@@ -1422,6 +1447,7 @@ if [ "$status" -ne 0 ]; then
     fail "The simulated iPhone did not boot (status $status)."
 fi
 say "the simulated iPhone booted in $((SECONDS - started)) s."
+quiet_simulator
 started=$SECONDS
 status=0
 # A good install takes 72 to 160 s. Only a bound that ends it (124) is taken for a wedged simulator,
@@ -1440,6 +1466,14 @@ if [ "$status" -eq 124 ]; then
 fi
 [ "$status" -eq 0 ] || fail "The app could not be installed (status $status)."
 say "the app was installed in $((SECONDS - started)) s."
+# Some services start only with the install.
+quiet_simulator
+
+# An app in a loop that never ends can take all the memory of the Mac, and then no limit ends the job. The guard
+# ends an app that takes this many megabytes, so its launch ends early and is reported as any other that does. No
+# page needs a third of it. It has bounds of its own and is never waited for.
+"$(dirname "$0")/guard-app.sh" "$executable" 1500 "$work/ran-away.txt" 9>&- &
+guard_pid=$!
 
 # The file of the walk's lines in the app's data container (tests/device/PageWalk.cs). The container
 # stays the same for each launch of this install, but the simulator may make it only at the first
@@ -2166,6 +2200,10 @@ explain() {
         say "the walk wrote no line."
     fi
     show_heartbeat 2 15
+    if [ -f "$work/ran-away.txt" ]; then
+        say "the app was ended because it took $(cat "$work/ran-away.txt") MB; the lines of guard-app above say what it was at."
+        rm -f "$work/ran-away.txt"
+    fi
     say "the end of the app's output:"
     tail -n 120 "$output" | scrub
     if [ -n "$lookup_cap" ] && [ -z "$container" ]; then

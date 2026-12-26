@@ -59,8 +59,9 @@ public sealed partial class SteamTitlePageTests
         return ended.Task;
     }
 
-    // Shows the page as its stack does: shown first, then loaded.
-    private async Task<TitlePageViewModel> OpenAsync(bool starts = true, bool classifierFailed = false)
+    // Shows the page as its stack does: shown first, then loaded. mayStart is for a tap on Start on the shelf.
+    private async Task<TitlePageViewModel> OpenAsync(
+        bool starts = true, bool classifierFailed = false, Func<bool>? mayStart = null)
     {
         var services = new SteamLibraryServices(_fixture.Library, _fixture.Dispatcher, _games.Files.Database, _fixture.Time)
         {
@@ -69,8 +70,7 @@ public sealed partial class SteamTitlePageTests
             Games = starts ? _games.Games : null,
         };
         var log = _fixture.Fakes.Log;
-        var model = new SteamTitleDetailsViewModel(
-            Id, Name, services, log, _fixture.Navigator, () => new ComingSoonViewModel(() => "Preparation", log));
+        var model = new SteamTitleDetailsViewModel(Id, Name, services, log, _fixture.Navigator);
         var side = new SteamTitleSide(
             model,
             services,
@@ -80,7 +80,8 @@ public sealed partial class SteamTitlePageTests
         var settings = new TitleSettingsViewModel(
             TitleId.Steam(Id), Name, _games.Files.Database, 60, _fixture.Fakes.Settings, log);
         var developer = new DeveloperMode(_fixture.Fakes.Settings, log);
-        var page = new TitlePageViewModel(TitleId.Steam(Id), Name, side, settings, developer, _fixture.Navigator, log);
+        var page = new TitlePageViewModel(
+            TitleId.Steam(Id), Name, side, settings, developer, _fixture.Navigator, log, mayStart);
         page.NotifyShown();
 
         // Without a UI thread the read that showing started and the load's own read would run side by side.

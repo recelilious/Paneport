@@ -75,8 +75,6 @@ internal sealed class SteamTitleSide : TitleSide
             case TitleAction.GetSteamSoftware:
                 _model.DownloadDockCommand.Execute(null);
                 return Task.CompletedTask;
-            case TitleAction.Prepare:
-                return _model.OpenJitSetupCommand.ExecuteAsync(null);
             case TitleAction.CheckAgain:
                 _model.CheckAgainCommand.Execute(null);
                 return Task.CompletedTask;
@@ -133,11 +131,6 @@ internal sealed class SteamTitleSide : TitleSide
         if (_model.IsAwaitingCheck)
         {
             return Start(canAct: false, TitleTexts.Checking) with { IsBusy = true };
-        }
-
-        if (_model.NeedsJit)
-        {
-            return new(TitleAction.Prepare, TitlePageTexts.Prepare, CanAct: true) { Line = _model.LaunchText };
         }
 
         if (_model.IsDownloadingDock)

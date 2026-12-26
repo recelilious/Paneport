@@ -196,7 +196,14 @@ bounded() {
     perl -e 'alarm shift; exec @ARGV' "$@" 3>&-
 }
 
+# An app in a loop that never ends can take all the memory of the Mac, and then no limit ends the job.
+# guard-app.sh ends an app that takes this much.
+most_megabytes=1500
+here=$(cd "$(dirname "$0")" && pwd)
+guard=
+
 clean_up() {
+    [ -z "$guard" ] || kill "$guard" 2> /dev/null || true
     # A simulator that stopped answering does not answer here either, and the end of it is not this child's.
     if [ -n "$device" ] && { [ -z "$supervised" ] || [ -s "$state/verdict" ]; }; then
         bounded 40 xcrun simctl shutdown "$device" > /dev/null 2>&1 || true
@@ -290,11 +297,13 @@ find_signal() {
     [ -z "$container" ] || signal="$container/Library/Caches/Paneport/native-page.txt"
 }
 
-# wait_for <line> <seconds>: the app's line that begins so. A failed line ends the wait at once.
+# wait_for <line> <seconds>: the app's line that begins so. A failed line, or an app that the guard ended, ends
+# the wait at once.
 wait_for() {
     local end=$((SECONDS + $2))
     [ "$end" -le "$budget" ] || end=$budget
     while [ "$SECONDS" -lt "$end" ]; do
+        [ ! -f "$work/ran-away" ] || return 1
         [ -n "$signal" ] || find_signal
         if [ -n "$signal" ] && [ -f "$signal" ]; then
             ! grep -q '^failed ' "$signal" || return 1
@@ -365,10 +374,14 @@ explain() {
             cat "$signal"
         fi
     } | sed "s|$HOME|~|g"
-    if crashed "$work/launched"; then
+    if [ -f "$work/ran-away" ]; then
+        rm -f "$work/ran-away"
+        at_fault=page
+    elif crashed "$work/launched"; then
         at_fault=page
     else
         say "there is no crash report. The load of the machine: $(capped 10 sysctl -n vm.loadavg 2> /dev/null || true)"
+        "$here/guard-app.sh" --show "$executable" || true
     fi
 }
 
@@ -443,6 +456,8 @@ pictures() {
 # --- The pictures ---------------------------------------------------------------------------------
 
 : > "$work/begun"
+"$here/guard-app.sh" "$executable" "$most_megabytes" "$work/ran-away" &
+guard=$!
 # A simulator is slow right after its first boot, so the first launch gets more time and no picture.
 if ! { launch light zh shelf 180 && shown shelf light zh 180; }; then
     say "the first launch did not show its page; what the app left:"

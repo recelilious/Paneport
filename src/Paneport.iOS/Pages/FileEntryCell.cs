@@ -53,11 +53,12 @@ internal sealed class FileEntryCell : FollowingCell
 
         List<UICellAccessory> accessories =
         [
-            // The app's color is that of its texts, white in the dark look, and iOS's tick is white by itself.
+            // The circle of a chosen entry has the color of the app's texts, and its tick the other one. The tint also
+            // draws the empty circle, which has to show on the row.
             new UICellAccessoryMultiselect
             {
                 DisplayedState = UICellAccessoryDisplayedState.WhenEditing,
-                TintColor = UIColor.SystemBackground,
+                TintColor = entry.IsTicked ? UIColor.SystemBackground : UIColor.TertiaryLabel,
                 BackgroundColor = UIColor.Label,
             },
         ];

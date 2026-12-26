@@ -117,7 +117,7 @@ internal sealed class InputCheckController : UIViewController
         }
 
         _status = _model.Status;
-        ContentUnavailableConfiguration = PageOf(_status);
+        _list.BackgroundView = PageOf(_status) is { } page ? MissingContent.ViewOf(page) : null;
         DrawRows();
     }
 

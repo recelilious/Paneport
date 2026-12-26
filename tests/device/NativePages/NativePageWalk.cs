@@ -120,6 +120,8 @@ internal sealed partial class NativePageWalk(
         await UntilAsync(() => PagesDiffer(1) ?? ResultsDiffer(any: true), "The results after the way back");
         Type(search.SearchBar, SampleTitles.MissingText);
         await UntilAsync(() => ResultsDiffer(any: false), "The search without a result");
+        var sentences = LabelsIn(Page()!.View!.Window!).Where(label => label.Text == frame.Search.NoResultText);
+        say($"seen: memory: the sentence: {string.Join(" | ", sentences.Select(WhereIs))}");
         search.Active = false;
         search.SearchBar.Delegate!.CancelButtonClicked(search.SearchBar);
         await UntilAsync(
@@ -297,6 +299,18 @@ internal sealed partial class NativePageWalk(
 
         var top = title.ConvertRectToView(title.Bounds, bar).Top;
         return top >= HeightOfTheButtons ? null : $"the title begins at {top}, beside the buttons of the bar";
+    }
+
+    private string WhereIs(UILabel label)
+    {
+        var place = label.ConvertRectToView(label.Bounds, null);
+        var path = $"{place.X},{place.Y} {place.Width}x{place.Height}";
+        for (UIView? view = label; view is not null; view = view.Superview)
+        {
+            path += $" < {view.Class.Name}{(view.Equals(Page()!.View) ? " (the page's own)" : string.Empty)}";
+        }
+
+        return path;
     }
 
     private string? ResultsDiffer(bool any) =>

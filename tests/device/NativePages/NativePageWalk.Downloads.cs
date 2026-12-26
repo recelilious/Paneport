@@ -133,50 +133,6 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => PagesDiffer(1) ?? DownloadsDiffer(groups: 4), "The downloads after the page");
     }
 
-    private void Measure()
-    {
-        var window = controller.View!.Window!;
-        var behind = (UIContentUnavailableView)ListOf(Page()!.View!)!.BackgroundView!;
-        say($"seen: memory: behind the list: {TreeOf(behind)}");
-        foreach (var scrolls in (bool[])[false, true])
-        {
-            behind.ScrollEnabled = scrolls;
-            behind.LayoutIfNeeded();
-            var places = AllIn<UIImageView>(behind).Cast<UIView>().Concat(LabelsIn(behind))
-                .Select(part => part.ConvertRectToView(part.Bounds, window))
-                .Select(place => $"{place.X},{place.Y} {place.Width}x{place.Height}");
-            say($"seen: memory: behind the list, scrolls {scrolls}: {string.Join("; ", places)}");
-        }
-
-        foreach (var scrolls in (bool[])[false, true])
-        {
-            using var page = new UIContentUnavailableView(MissingContent.Of(
-                "Made up.",
-                string.Concat(Enumerable.Repeat("Made up. ", 24)),
-                "tray",
-                [new("One", frame.Shelf.AddFromFileCommand), new("Two", frame.Shelf.AddFromFileCommand)]));
-            page.ScrollEnabled = scrolls;
-            page.Frame = window.Bounds;
-            window.AddSubview(page);
-            page.LayoutIfNeeded();
-            say($"seen: memory: scrolls {scrolls}: {TreeOf(page)}");
-            say($"seen: memory: scrolls {scrolls}, own size: {OutOfReach(page) ?? "all in reach"}");
-            page.TraitOverrides.PreferredContentSizeCategory =
-                UIContentSizeCategory.AccessibilityExtraExtraExtraLarge.GetConstant()!;
-            page.UpdateTraitsIfNeeded();
-            page.LayoutIfNeeded();
-            say($"seen: memory: scrolls {scrolls}, large: {OutOfReach(page) ?? "all in reach"}");
-            page.RemoveFromSuperview();
-        }
-    }
-
-    private static string TreeOf(UIView view) =>
-        $"{view.Class.Name} {view.Frame.Width}x{view.Frame.Height} at {view.Frame.X},{view.Frame.Y}"
-        + (view is UIScrollView scroll
-            ? $" scrolls {scroll.ScrollEnabled} bounces {scroll.AlwaysBounceVertical} content {scroll.ContentSize.Height}"
-            : string.Empty)
-        + (view.Subviews.Length == 0 ? string.Empty : $" [{string.Join("; ", view.Subviews.Select(TreeOf))}]");
-
     // The page for missing content takes the place of the rows, and its button leads to the search.
     private async Task LeaveNothingToDownloadAsync()
     {
@@ -192,7 +148,6 @@ internal sealed partial class NativePageWalk
                 : !LabelsIn(missing).Select(label => label.Text).Contains(empty.Title) ? "it says something else"
                 : null,
             "The downloads without a row");
-        Measure();
         var list = ListOf(Page()!.View!)!;
         list.RefreshControl!.BeginRefreshing();
         list.RefreshControl.SendActionForControlEvents(UIControlEvent.ValueChanged);

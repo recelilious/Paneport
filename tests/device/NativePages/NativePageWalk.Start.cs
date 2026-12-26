@@ -172,6 +172,7 @@ internal sealed partial class NativePageWalk
                 ? TextsDiffer(page.View!, [InputCheckTexts.TakenByGame])
                 : "the page still reads",
             "The input check during a game");
+        await EnlargeAsync(Page()!, "The input check during a game");
         Navigation().PopViewController(true);
         await UntilAsync(() => RowsDiffer(pages: 1), "The settings after the input check");
     }

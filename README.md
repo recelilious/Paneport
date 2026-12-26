@@ -7,12 +7,12 @@ SPDX-License-Identifier: MIT
 
 > Run Windows programs on iPhone 17 Pro and iPhone 18 Pro, and launch the Windows games in your own Steam library through Steam.
 
-**Status:** early development, with a first milestone: **on 2026-12-24 Paneport ran its first commercial Windows game on an iPhone.** Gunbrella, a 64-bit Direct3D 11 game without DRM, was imported on an iPhone 17 Pro and played with picture, sound and input. So the whole chain works on the phone: Wine, the translation of x86-64 code, Direct3D on Metal, sound, and the on-screen gamepad or a Bluetooth keyboard.
+**Status:** early development, with a first milestone: **on 2026-12-24 Paneport ran its first commercial Windows game on an iPhone.** The game is Gunbrella, a 64-bit Direct3D 11 game without DRM. On 2026-12-26 it passed the project's test for a 2D game: ten minutes of play on an iPhone 17 Pro with a median of 60 frames per second and a 1% low of 58. So the whole chain works on the phone: Wine, the translation of x86-64 code, Direct3D on Metal, sound, and the on-screen gamepad or a Bluetooth keyboard.
 
 What is still missing:
 
-- **Heat.** A first measurement of ten minutes gave a median of 59.8 frames per second. The phone got hot after about six minutes. The app then held the game at 30 frames per second, and because this game counts frames, it also ran at half its speed. So this milestone's test has not passed yet.
-- **Steam.** Games from a Steam library do not start yet.
+- **Heat.** In an earlier measurement the phone got hot after six minutes. The app then held the game at 30 frames per second, which halved its speed. Now the app lowers the frame rate in steps and never below the rate that a game holds by itself. What that does on a hot phone has not been seen yet.
+- **Steam.** No game from a Steam library has run on the phone yet.
 - **Other games.** One game has been tried.
 
 CI checks every change. The [records](docs/evidence/README.md) hold what was tested on the phone, and the [development plan](docs/design/development-plan.md) tracks every stage.

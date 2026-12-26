@@ -1805,7 +1805,7 @@ show_case_details() {
         "PASS "*)
             # The delay from a submitted event to the program, which the case "input" measures.
             sed -n "s/^paneport_harness: input delay/    input delay/p" "$logs/$name/stderr.txt" 2> /dev/null || true
-            # The processor time of a case with a display, for each frame that it showed.
+            # The processor time of a program case, and for each frame that it showed where it showed any.
             sed -n "s/^paneport harness: processor time/    processor time/p" "$logs/$name/stderr.txt" 2> /dev/null || true
             # The figures of speed.exe, compile.exe and d3d11_load.exe, which nothing judges, and what
             # Direct3D says about the device to a program that draws.

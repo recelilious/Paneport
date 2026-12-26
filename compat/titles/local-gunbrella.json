@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "exeSha256": ["217e544efd456b8de118579b1451b6ae97f09d4ec0e00d25efaaf17e40a404fd"],
+    "slug": "gunbrella"
+  },
+  "name": "Gunbrella",
+  "executable": {
+    "path": "Gunbrella.exe"
+  },
+  "architecture": "x86_64",
+  "drm": {
+    "ceg": "no"
+  },
+  "graphicsApi": ["d3d11"],
+  "memoryEstimateMiB": 1055,
+  "rating": "untested",
+  "reports": [
+    {
+      "date": "2026-12-26",
+      "device": "iPhone18,1",
+      "iosVersion": "27.4 (24D5036l)",
+      "paneportVersion": "864320c3dbcee66038610a3b397117619568113e",
+      "gameBuild": "217e544efd456b8de118579b1451b6ae97f09d4ec0e00d25efaaf17e40a404fd",
+      "rating": "playable",
+      "evidence": "docs/evidence/2026-12-26-l6-2d-game.md",
+      "fpsMedian": 60.0,
+      "fpsLow1": 58.3,
+      "peakMemoryMiB": 1711,
+      "thermalState": "fair",
+      "notes": "Ten minutes of play with the on-screen gamepad, not a playthrough. The version from GOG."
+    }
+  ]
+}

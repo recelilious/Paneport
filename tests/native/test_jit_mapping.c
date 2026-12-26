@@ -8,7 +8,7 @@
 // keep their maximum for the fork to lower page by page. The scan counts the current protection
 // only (planted: writable memory, whose maximum protection allows both, is no violation; a
 // range that is not mapped throughout is one). Command 1 goes out once per region, with its
-// size, and command 0 once.
+// size, and command 0 once. The aliases lie above the low part of the address space.
 
 #include <mach/mach.h>
 #include <mach/vm_map.h>
@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <sys/mman.h>
 
+#include "address_space.h"
 #include "jit/jit_map.h"
 #include "jit/jit_platform.h"
 #include "jit/jit_probe.h"
@@ -42,6 +43,8 @@ static void alias_is_coherent(void) {
     pp_jit_map_result_t mapped;
     const uint64_t size = 16U * MIB;
     const uint64_t exec_address = mapped_region(size, &mapped);
+    // The alias leaves the low part of the address space to the debugger's regions.
+    PP_CHECK(mapped.write_address >= PP_ADDRESS_SHARED_CACHE_START);
     const uint64_t page = pp_jit_page_size();
     const uint64_t offsets[] = {0U, 100U, size / 2U, size - 1U};
     for (size_t index = 0U; index < sizeof offsets / sizeof offsets[0]; index++) {
@@ -229,6 +232,37 @@ static void commands_per_region(void) {
     check_registry(sizes, 4U);
     PP_CHECK(pp_jit_is_ready());
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+static void written_pages_are_counted(void) {
+    // More pages than one question to the system takes, on memory that nothing has touched.
+    const uint64_t page = pp_jit_page_size();
+    const uint64_t pages = 1025U;
+    const size_t size = (size_t)(pages * page);
+    void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    PP_CHECK(data != MAP_FAILED);
+    const uint64_t address = (uint64_t)(uintptr_t)data;
+    uint64_t written = UINT64_MAX;
+    PP_CHECK(pp_jit_map_written_pages(address, size, &written));
+    PP_CHECK_EQUAL(written, 0U);
+    // All but one, which the second question covers.
+    const uint64_t left = 600U;
+    for (uint64_t index = 0U; index < pages; index++) {
+        if (index != left) {
+            pp_jit_test_store_byte(address + (index * page), 1U);
+        }
+    }
+    PP_CHECK(pp_jit_map_written_pages(address, size, &written));
+    PP_CHECK_EQUAL(written, pages - 1U);
+    pp_jit_test_store_byte(address + (left * page), 1U);
+    PP_CHECK(pp_jit_map_written_pages(address, size, &written));
+    PP_CHECK_EQUAL(written, pages);
+    // Nothing that is no whole pages is counted.
+    PP_CHECK(!pp_jit_map_written_pages(0U, size, &written));
+    PP_CHECK(!pp_jit_map_written_pages(address + 1U, page, &written));
+    PP_CHECK(!pp_jit_map_written_pages(address, page + 1U, &written));
+    PP_CHECK_EQUAL(written, pages);
+    PP_CHECK_EQUAL(munmap(data, size), 0);
 }
 
 static void pool_of_a_title(void) {
@@ -488,6 +522,7 @@ int main(int argc, char **argv) {
         {"no_view_is_writable_and_executable", no_view_is_writable_and_executable},
         {"writable_executable_is_found", writable_executable_is_found},
         {"commands_per_region", commands_per_region},
+        {"written_pages_are_counted", written_pages_are_counted},
         {"pool_of_a_title", pool_of_a_title},
         {"image_region_is_whole_for_a_remainder", image_region_is_whole_for_a_remainder},
         {"image_region_is_whole_under_a_limit", image_region_is_whole_under_a_limit},

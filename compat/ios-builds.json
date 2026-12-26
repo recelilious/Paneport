@@ -12,6 +12,12 @@
       "iosBuild": "24D5036h",
       "deviceModel": "iPhone18,1",
       "evidence": ["docs/evidence/2026-12-20-l5-one-triangle.md"]
+    },
+    {
+      "iosVersion": "27.4",
+      "iosBuild": "24D5036l",
+      "deviceModel": "iPhone18,1",
+      "evidence": ["docs/evidence/2026-12-26-l6-2d-game.md"]
     }
   ]
 }

@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
@@ -280,13 +281,16 @@ static bool command_allowed(bool detach) {
 
 // What the request thread knows about a region before it is kept: whether its view's maximum
 // protection is lowered (for every region but the image regions, and under the layout suite's
-// plan but region U), and, under a diagnostic plan, what the prediction and the command found.
+// plan but region U), how long its command took, how many of its pages have been written since,
+// where the system says so, and, under a diagnostic plan, the predicted address.
 typedef struct region_notes_t {
     uint32_t index;
     uint32_t plan; // PP_JIT_PLAN_PRODUCT in a build that ships.
     bool lower_view;
     uint64_t predicted_address;
     uint32_t command_ms;
+    bool pages_counted;
+    uint64_t written_pages;
 } region_notes_t;
 
 // The regions whose views keep the maximum protection that the debugger gave them: count of them
@@ -336,11 +340,6 @@ static uint64_t diagnostic_prediction(uint32_t plan, uint64_t length) {
     (void)length;
     return 0U;
 }
-static uint64_t diagnostic_clock_ms(const pp_jit_platform_t *backend, uint32_t plan) {
-    (void)backend;
-    (void)plan;
-    return 0U;
-}
 static kept_views_t kept_views(uint32_t plan, uint32_t planned) {
     (void)plan;
     return image_regions(planned, 1U);
@@ -371,13 +370,6 @@ bool pp_jit_plan_is_diagnostic(uint32_t plan) {
 static uint64_t diagnostic_prediction(uint32_t plan, uint64_t length) {
     if (pp_jit_plan_is_diagnostic(plan)) {
         return predict_address(length);
-    }
-    return 0U;
-}
-
-static uint64_t diagnostic_clock_ms(const pp_jit_platform_t *backend, uint32_t plan) {
-    if (pp_jit_plan_is_diagnostic(plan)) {
-        return backend->now_ms(backend->context);
     }
     return 0U;
 }
@@ -487,6 +479,22 @@ static pp_jit_failure_t joining_failure(pp_jit_failure_t failure) {
     return failure;
 }
 
+// Says where a region and its alias lie, how long the command took and how many of the region's
+// pages have been written, on which the setup depends on the device (docs/design/jit.md
+// section 6). The caller holds the mutex.
+static void log_region(const pp_jit_pool_region_t *region, const region_notes_t *notes) {
+    char pages[96] = "how many of its pages are written is unknown";
+    if (notes->pages_counted) {
+        (void)snprintf(pages, sizeof pages, "%llu of its %llu pages are written",
+                       (unsigned long long)notes->written_pages,
+                       (unsigned long long)(region->size / pp_jit_page_size()));
+    }
+    (void)pp_log(PP_LOG_INFO,
+                 "JIT: region %u lies at 0x%llx, its alias at 0x%llx; command 1 took %u ms; %s.",
+                 notes->index, (unsigned long long)region->exec_address,
+                 (unsigned long long)region->write_address, notes->command_ms, pages);
+}
+
 // Maps the alias of the region that command 1 returned, registers both views with the
 // dispatcher, and adds the region to the registry. Returns whether the request goes on. Once
 // pp_shutdown has begun, the region is not kept, as in a state that takes no more regions.
@@ -539,6 +547,7 @@ static bool keep_region(uint64_t exec_address, uint64_t length, const region_not
             s_jit.region_count++;
             pp_jit_machine_region_mapped(machine(), now());
             kept = true;
+            log_region(&region, notes);
             // Regions are numbered from 0 here and in the layout suite's lines (r0 to r3).
             if (!mapped.maxima_lowered) {
                 (void)pp_log(PP_LOG_WARNING,
@@ -680,11 +689,14 @@ static void *request_main(void *argument) {
             .lower_view = view_is_lowered(&kept, index),
             .predicted_address = diagnostic_prediction(plan, length),
             .command_ms = 0U,
+            .pages_counted = false,
+            .written_pages = 0U,
         };
-        const uint64_t started_ms = diagnostic_clock_ms(backend, plan);
+        const uint64_t started_ms = backend->now_ms(backend->context);
         const uint64_t exec_address = backend->prepare_region(backend->context, length);
-        const uint64_t finished_ms = diagnostic_clock_ms(backend, plan);
+        const uint64_t finished_ms = backend->now_ms(backend->context);
         notes.command_ms = (uint32_t)(finished_ms > started_ms ? finished_ms - started_ms : 0U);
+        notes.pages_counted = pp_jit_map_written_pages(exec_address, length, &notes.written_pages);
         if (!keep_region(exec_address, length, &notes)) {
             return NULL;
         }

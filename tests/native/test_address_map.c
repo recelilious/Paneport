@@ -23,6 +23,7 @@
 #include <unistd.h>
 
 #include "address_space.h"
+#include "jit/jit_map.h"
 #include "log.h"
 #include "pp_check.h"
 #include "test_support.h"
@@ -326,6 +327,30 @@ static void logged_walk_waits_for_room(void) {
     PP_CHECK(log.totals);
 }
 
+// The range for a program's base is as large as the addresses there allow, in steps of 64 MiB,
+// holds inaccessible memory, and never reaches the addresses that the JIT pool's regions need.
+static void exe_range_leaves_room_for_the_pool(void) {
+    pp_address_space_reserve_early();
+    uint64_t address = 0U;
+    uint64_t size = 0U;
+    if (!pp_address_space_reservation(&address, &size)) {
+        // Something of the system's lies at the base in a few of 100 processes on macOS.
+        PP_CHECK_EQUAL(address, 0U);
+        PP_CHECK_EQUAL(size, 0U);
+        return;
+    }
+    PP_CHECK_EQUAL(address, PP_ADDRESS_EXE_BASE);
+    PP_CHECK(size >= PP_ADDRESS_EXE_MIN_SIZE);
+    PP_CHECK_EQUAL(size % PP_ADDRESS_EXE_MIN_SIZE, 0U);
+    PP_CHECK(address + size <= UINT64_C(0x154000000));
+    PP_CHECK(pp_jit_map_has_protection(address, size, (int)VM_PROT_NONE, false));
+    // A second call changes nothing.
+    pp_address_space_reserve_early();
+    uint64_t again = 0U;
+    PP_CHECK(pp_address_space_reservation(&address, &again));
+    PP_CHECK_EQUAL(again, size);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"writable_executable_pages_are_counted", writable_executable_pages_are_counted},
@@ -334,6 +359,7 @@ int main(int argc, char **argv) {
         {"other_runs_are_kept", other_runs_are_kept},
         {"walk_finds_a_writable_executable_page", walk_finds_a_writable_executable_page},
         {"logged_walk_waits_for_room", logged_walk_waits_for_room},
+        {"exe_range_leaves_room_for_the_pool", exe_range_leaves_room_for_the_pool},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

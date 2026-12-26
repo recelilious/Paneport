@@ -42,8 +42,12 @@ static const grouped_t k_grouped[] = {
     {"wine.server", 47, true, true, PP_THREAD_GROUP_MAIN},
     {"dxmt-encode-thread", 47, false, true, PP_THREAD_GROUP_DXMT_ENCODE},
     {"dxmt-finish-thread", 20, false, true, PP_THREAD_GROUP_DXMT_FINISH},
+    {"dxmt-encode-thr", 47, false, true, PP_THREAD_GROUP_DXMT_ENCODE},
+    {"dxmt-finish-thr", 20, false, true, PP_THREAD_GROUP_DXMT_FINISH},
     {"dxmt-encode-thread-2", 31, false, true, PP_THREAD_GROUP_GUEST},
     {"dxmt-encode", 31, false, true, PP_THREAD_GROUP_GUEST},
+    {"dxmt-encode-th", 31, false, true, PP_THREAD_GROUP_GUEST},
+    {"dxmt-encode-thr", 47, false, false, PP_THREAD_GROUP_OTHER},
     {"DXMT-encode-thread", 31, false, true, PP_THREAD_GROUP_GUEST},
     {"", 4, false, true, PP_THREAD_GROUP_GUEST},
     {"", 37, false, true, PP_THREAD_GROUP_GUEST},
@@ -77,9 +81,11 @@ static void names_and_priorities_pick_the_group(void) {
 }
 
 // A planted source of PLANTED threads with the identifiers from 101 on. The thread at ended_at
-// has ended since the listing.
+// has ended since the listing. With named set, the second thread is a guest thread with a name of
+// the list.
 typedef struct planted_t {
     bool lists;
+    bool named;
     uint32_t ended_at;
     int opened;
     int closed;
@@ -99,6 +105,10 @@ static bool read_planted(void *context, uint32_t index, pp_thread_facts_t *facts
     facts->thread = 101U + index;
     facts->cpu_ns = 1000U * (uint64_t)(index + 1U);
     facts->is_main = index == 0U;
+    if (planted->named && index == 1U) {
+        facts->is_marked = true;
+        (void)snprintf(facts->name, sizeof facts->name, "%s", "wine_dinput_worker");
+    }
     // A read that fails may have filled a part.
     return index != planted->ended_at;
 }
@@ -152,17 +162,21 @@ static void check_stride(uint32_t stride, size_t written) {
     _Alignas(pp_thread_time_t) unsigned char bytes[BYTES];
     memset(bytes, 0xAB, sizeof bytes);
     memcpy(bytes, &stride, sizeof stride);
-    planted_t planted = {.lists = true, .ended_at = PLANTED};
+    planted_t planted = {.lists = true, .named = true, .ended_at = PLANTED};
     uint32_t count = 0U;
     PP_CHECK_EQUAL(read_from(&planted, (pp_thread_time_t *)bytes, ENTRIES, &count), PP_OK);
     PP_CHECK_EQUAL(count, PLANTED);
     for (size_t index = 0U; index < ENTRIES; index++) {
-        const pp_thread_time_t expected = {
+        pp_thread_time_t expected = {
             .struct_size = stride,
             .group = index == 0U ? PP_THREAD_GROUP_MAIN : PP_THREAD_GROUP_OTHER,
             .thread = 101U + index,
             .cpu_ns = 1000U * (uint64_t)(index + 1U),
         };
+        if (index == 1U) {
+            expected.group = PP_THREAD_GROUP_GUEST;
+            (void)snprintf(expected.name, sizeof expected.name, "%s", "wine_dinput_worker");
+        }
         PP_CHECK(memcmp(bytes + (index * stride), &expected, written) == 0);
         for (size_t offset = written; offset < stride; offset++) {
             PP_CHECK_EQUAL(bytes[(index * stride) + offset], 0xAB);
@@ -181,6 +195,9 @@ static void entries_follow_struct_size(void) {
     check_stride(12U, offsetof(pp_thread_time_t, thread));
     check_stride(16U, offsetof(pp_thread_time_t, cpu_ns));
     check_stride(20U, offsetof(pp_thread_time_t, cpu_ns));
+    // The name of version 1.26 is written whole or not at all.
+    check_stride(24U, offsetof(pp_thread_time_t, name));
+    check_stride((uint32_t)whole - 1U, offsetof(pp_thread_time_t, name));
     check_stride((uint32_t)whole + 16U, whole);
 
     // Without room, only the count comes back.
@@ -189,6 +206,69 @@ static void entries_follow_struct_size(void) {
     PP_CHECK_EQUAL(read_from(&planted, NULL, 0U, &count), PP_OK);
     PP_CHECK_EQUAL(count, PLANTED);
     PP_CHECK_EQUAL(planted.closed, 1);
+}
+
+typedef struct named_t {
+    const char *name;
+    bool marked;
+    const char *crosses;
+} named_t;
+
+static const named_t k_named[] = {
+    {"wine_dinput_worker", true, "wine_dinput_worker"},
+    {"wine_mmdevapi_activate_async", true, "wine_mmdevapi_activate_async"},
+    {"audio_client_timer", true, "audio_client_timer"},
+    {"dxmt-encode-thr", true, "dxmt-encode-thr"},
+    {"dxmt-finish-thread", true, "dxmt-finish-thread"},
+    {"wine_wginput_bridge", true, "wine_wginput_bridge"},
+    {"FAudio_AudioClientThread", true, "FAudio_AudioClientThread"},
+    {"FACT Thread", true, "FACT Thread"},
+    // The longest name of the list just fits.
+    {"wine_explorer_display_settings_restorer", true, "wine_explorer_display_settings_restorer"},
+    {"wine_dinput_worker", false, ""},
+    {"dxmt-encode-thr", false, ""},
+    {"Wine_dinput_worker", true, ""},
+    {"wine_dinput_worker2", true, ""},
+    {"wine_dinput", true, ""},
+    {"GameThread", true, ""},
+    {"", true, ""},
+};
+
+static bool open_one(void *context, uint32_t *count) {
+    (void)context;
+    *count = 1U;
+    return true;
+}
+
+static bool read_one(void *context, uint32_t index, pp_thread_facts_t *facts) {
+    const named_t *row = context;
+    PP_CHECK_EQUAL(index, 0U);
+    facts->is_marked = row->marked;
+    (void)snprintf(facts->name, sizeof facts->name, "%s", row->name);
+    return true;
+}
+
+static void close_one(void *context) { (void)context; }
+
+static void only_listed_names_of_marked_threads_cross(void) {
+    for (size_t index = 0U; index < sizeof k_named / sizeof k_named[0]; index++) {
+        named_t row = k_named[index];
+        const pp_thread_source_t source = {
+            .context = &row,
+            .open = open_one,
+            .read = read_one,
+            .close = close_one,
+        };
+        pp_thread_time_t thread = {.struct_size = (uint32_t)sizeof(pp_thread_time_t)};
+        memset(thread.name, 'x', sizeof thread.name);
+        uint32_t count = 0U;
+        PP_CHECK_EQUAL(pp_thread_times_read(&source, &thread, 1U, &count), PP_OK);
+        PP_CHECK_TEXT(thread.name, row.crosses);
+        // Nothing of another name is left behind the NUL.
+        for (size_t offset = strlen(row.crosses); offset < sizeof thread.name; offset++) {
+            PP_CHECK_EQUAL(thread.name[offset], '\0');
+        }
+    }
 }
 
 static void invalid_arguments(void) {
@@ -296,6 +376,9 @@ static void real_threads_are_read(void) {
     PP_CHECK_EQUAL(burned->group, PP_THREAD_GROUP_HOST);
     PP_CHECK_EQUAL(entry_of(&first, guest.identifier)->group, PP_THREAD_GROUP_GUEST);
     PP_CHECK_EQUAL(entry_of(&first, own)->group, PP_THREAD_GROUP_MAIN);
+    // Neither name is on the list.
+    PP_CHECK_TEXT(entry_of(&first, guest.identifier)->name, "");
+    PP_CHECK_TEXT(burned->name, "");
     for (uint32_t index = 0U; index < first.count; index++) {
         const pp_thread_time_t *thread = &first.threads[index];
         PP_CHECK((thread->group == PP_THREAD_GROUP_MAIN) == (thread->thread == own));
@@ -341,6 +424,7 @@ int main(int argc, char **argv) {
         {"planted_list_skips_an_ended_thread", planted_list_skips_an_ended_thread},
         {"failed_listing_is_reported", failed_listing_is_reported},
         {"entries_follow_struct_size", entries_follow_struct_size},
+        {"only_listed_names_of_marked_threads_cross", only_listed_names_of_marked_threads_cross},
         {"invalid_arguments", invalid_arguments},
         {"real_threads_are_read", real_threads_are_read},
         {"no_port_is_left", no_port_is_left},

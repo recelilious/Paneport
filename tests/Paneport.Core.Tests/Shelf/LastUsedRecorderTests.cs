@@ -60,17 +60,27 @@ public sealed class LastUsedRecorderTests : IDisposable
         Assert.Empty(_store.Snapshot);
     }
 
-    [Fact]
-    public async Task ASignOutForgetsTheSteamGamesThatAreNotOnThePhone()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASignOutAndAnotherAccountForgetTheSteamGamesThatAreNotOnThePhone(bool anotherAccount)
     {
+        var steam = new FakeSteamService();
         Publish(Present(Id), Absent(Id + 1));
-        _ = new LastUsedRecorder(_store, _library);
+        _ = new LastUsedRecorder(_store, _library, steam: steam);
         await _store.PlayedAsync(TitleId.Steam(Id));
         await _store.PlayedAsync(TitleId.Steam(Id + 1));
         await _store.PlayedAsync(TitleId.Steam(Id + 2));
         await _store.PlayedAsync(TitleId.Local("orchard"));
 
-        await _library.SignOutAsync(TestContext.Current.CancellationToken);
+        if (anotherAccount)
+        {
+            steam.RaiseAccountChanged();
+        }
+        else
+        {
+            await _library.SignOutAsync(TestContext.Current.CancellationToken);
+        }
 
         Assert.Equal(
             ["local-orchard", $"steam-{Id}"],

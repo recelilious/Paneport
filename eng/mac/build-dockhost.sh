@@ -80,10 +80,10 @@ checks_dir="$repo/tests/win32/checks"
 # The mark that tests/win32/dockhost/test_marker.h leaves in every file of the test implementation.
 marker=paneport-dockhost-test-implementation
 # Where the program loads. lld's default is 0x140000000, which is the game's
-# (docs/design/pseudo-processes.md section 5.2), and the native host keeps up to 512 MiB there.
+# (docs/design/pseudo-processes.md section 5.2), and the native host keeps up to 320 MiB there.
 image_base=0x200000000
 game_base=0x140000000
-game_size=0x20000000
+game_size=0x14000000
 # What only the device test build holds: the switches of its two modes, the names of the interface
 # record's first round (docs/design/dock-interfaces.md section 6), the mark of its reports
 # (docs/design/dock-host.md sections 7.5 and 7.6), and a fact and a text of the second round.

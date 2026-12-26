@@ -88,7 +88,7 @@ Nothing is lost by that. In a call of the program itself, the lock keeps other t
 
 A program that was linked without relocations runs only at its preferred base.
 
-- **64-bit.** The usual base is `0x140000000`. `pp_init` reserves up to 512 MiB there before anything else can take it, and Wine hands the range to the program ([native-host.md](native-host.md) section 3).
+- **64-bit.** The usual base is `0x140000000`. `pp_init` reserves up to 320 MiB there before anything else can take it, and Wine hands the range to the program ([native-host.md](native-host.md) section 3).
 - **32-bit.** The usual base is `0x400000`, in the program's own new window, where nothing else has been mapped.
 - **When the base is taken.** Upstream starts such a program in another process, which a session cannot do. The fork refuses it: the log says `main image: the program has no relocations, and its base 0x… is taken`, and the exit code is `STATUS_CONFLICTING_ADDRESSES`. A program with relocations is moved, as before. For a 64-bit program, closing the app and opening it again usually helps ([runtime-ios.md](runtime-ios.md) section 6.3).
 

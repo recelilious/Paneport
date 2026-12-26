@@ -197,7 +197,7 @@ public sealed class SessionRecorder : IDisposable
         writer.WriteBoolean("gameMode", status.Budget.GameModeLevelReached);
     });
 
-    /// <summary>Adds what the groups of threads used of the processor over an interval.</summary>
+    /// <summary>Adds what the groups of threads and the busiest guest threads used of the processor over an interval.</summary>
     /// <param name="seconds">The seconds since the session started, at the interval's end.</param>
     /// <param name="length">The interval's length in seconds.</param>
     /// <param name="frames">How many presents there were in the interval.</param>
@@ -218,6 +218,17 @@ public sealed class SessionRecorder : IDisposable
         time("host", use.Host);
         time("other", use.Other);
         writer.WriteEndObject();
+        writer.WriteStartArray("top");
+        foreach (var thread in use.Top)
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("n", thread.Number);
+            writer.WriteString("name", string.IsNullOrEmpty(thread.Name) ? "game" : thread.Name);
+            time("ms", thread.CpuNs);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
 
         void time(string name, ulong nanoseconds) => writer.WriteNumber(name, Math.Round(nanoseconds / 1e6, 1));
     });

@@ -75,13 +75,20 @@ bool pp_jit_map_has_writable_executable(uint64_t address, uint64_t size);
 // with its protection, in which case no alias is left behind. lower_view says whether the
 // view's maximum protection is lowered as well: the product passes true for every region but
 // the image regions, the last ones, which keep the maximum that the debugger gave them, and the
-// layout suite's region U passes false too. The alias's maximum is lowered either way. Any
-// thread.
+// layout suite's region U passes false too. The alias's maximum is lowered either way. The
+// alias lies at PP_ADDRESS_SHARED_CACHE_START or above (address_space.h); it lies lower only
+// when the system finds no place from there up. Any thread.
 pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size, bool lower_view,
                                   pp_jit_map_result_t *result);
 
 // Unmaps a writable alias. The executable view stays: on iOS it belongs to the authorization.
 void pp_jit_map_release_alias(uint64_t write_address, uint64_t size);
+
+// Counts the pages of [address, address + size) that have been written, those that the system
+// reports as in core or paged out, into *written. Returns false when the address is 0, when the
+// address or the size is not a whole number of pages, and when the system does not answer. Any
+// thread.
+bool pp_jit_map_written_pages(uint64_t address, uint64_t size, uint64_t *written);
 
 // Returns the system's page size in bytes: 16 KiB on every Apple silicon device.
 uint64_t pp_jit_page_size(void);

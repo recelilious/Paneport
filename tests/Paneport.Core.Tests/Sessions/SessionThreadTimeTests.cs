@@ -74,7 +74,7 @@ public sealed class SessionThreadTimeTests : IDisposable
         _threads.Use(2, ThreadTimeGroup.DxmtEncode, 20);
         _threads.Use(3, ThreadTimeGroup.DxmtFinish, 3);
         _threads.Use(4, ThreadTimeGroup.GuestHighest, 400);
-        _threads.Use(5, ThreadTimeGroup.Guest, 100);
+        _threads.Use(5, ThreadTimeGroup.Guest, 100, "wine_threadpool_worker");
         _threads.Use(6, ThreadTimeGroup.Main, 7);
         _threads.Use(7, ThreadTimeGroup.Host, 1);
         _threads.Use(8, ThreadTimeGroup.Other, 2);
@@ -84,8 +84,8 @@ public sealed class SessionThreadTimeTests : IDisposable
 
         Assert.Equal(
             [
-                """{"type":"cpu","s":2,"seconds":2,"frames":30,"ms":{"server":7.3,"encode":20,"finish":3,"guestHighest":400,"guest":100,"busiest":400,"main":7,"host":1,"other":2}}""",
-                """{"type":"cpu","s":4,"seconds":2,"frames":10,"ms":{"server":0,"encode":0,"finish":0,"guestHighest":0,"guest":0,"busiest":0,"main":0,"host":0,"other":0}}""",
+                """{"type":"cpu","s":2,"seconds":2,"frames":30,"ms":{"server":7.3,"encode":20,"finish":3,"guestHighest":400,"guest":100,"busiest":400,"main":7,"host":1,"other":2},"top":[{"n":1,"name":"game","ms":400},{"n":2,"name":"wine_threadpool_worker","ms":100}]}""",
+                """{"type":"cpu","s":4,"seconds":2,"frames":10,"ms":{"server":0,"encode":0,"finish":0,"guestHighest":0,"guest":0,"busiest":0,"main":0,"host":0,"other":0},"top":[]}""",
             ],
             await LinesAsync("cpu"));
     }
@@ -167,6 +167,26 @@ public sealed class SessionThreadTimeTests : IDisposable
         Ticks(2);
 
         Assert.Equal(["cpu 2 2 0 0", "cpu 2.5 0.5 4 40", "cpu 34 1 2 5"], await OutlineAsync());
+    }
+
+    [Fact]
+    public async Task AThreadsNumberLastsForTheSession()
+    {
+        _threads.Use(21, ThreadTimeGroup.Guest, 0);
+        await RunAsync();
+        _threads.Use(21, ThreadTimeGroup.Guest, 1);
+        Ticks(4);
+        _monitor.NotePresence(AppPresence.Inactive);
+        _monitor.NotePresence(AppPresence.Active);
+        _threads.Use(21, ThreadTimeGroup.Guest, 2);
+        _threads.Use(22, ThreadTimeGroup.Guest, 3);
+        Ticks(4);
+
+        var lines = await LinesAsync("cpu");
+        Assert.Contains(""""top":[{"n":1,"name":"game","ms":1}]"""", lines[0], StringComparison.Ordinal);
+        Assert.Contains(""""top":[{"n":2,"name":"game","ms":3},{"n":1,"name":"game","ms":1}]"""", lines[^1], StringComparison.Ordinal);
+        // The system's identifiers are not in the record.
+        Assert.DoesNotContain(lines, line => line.Contains("21", StringComparison.Ordinal) || line.Contains("22", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -289,8 +309,8 @@ public sealed class SessionThreadTimeTests : IDisposable
         public int Reads { get; private set; }
 
         // The thread's time since it started, in milliseconds.
-        public void Use(ulong thread, ThreadTimeGroup group, double milliseconds) =>
-            _threads[thread] = new ThreadTime(group, thread, (ulong)Math.Round(milliseconds * 1e6));
+        public void Use(ulong thread, ThreadTimeGroup group, double milliseconds, string name = "") =>
+            _threads[thread] = new ThreadTime(group, thread, (ulong)Math.Round(milliseconds * 1e6), name);
 
         public IReadOnlyList<ThreadTime> Read()
         {

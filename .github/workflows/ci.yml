@@ -2128,14 +2128,14 @@ jobs:
       # pages, and a walk through them, in the simulated iPhone that the first part left, which the script
       # deletes. A page that does not open fails the job. When the simulator or the Mac stops answering, the
       # script takes the pictures that are missing in a second attempt, in a simulated iPhone of its own. The
-      # worst end of both is 2 * (1000 + 100) + 80 = 2280 s, and the step's 47 minutes must stay 8 minutes above
+      # worst end of both is 2 * (1000 + 100 + 80) = 2360 s, and the step's 48 minutes must stay 8 minutes above
       # it, for the reason given at the walk. It runs only after a first part that passed, and one that passes
       # ends within 62 minutes, even at its second attempt (1987 and 100 s for the first, 1620 s for the
       # second). With the 50 minutes of the steps before that the job's limit of 175 minutes holds.
       - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
         id: native-pictures
         if: ${{ !cancelled() && steps.walk.outcome == 'success' }}
-        timeout-minutes: 47
+        timeout-minutes: 48
         run: |
           eng/mac/take-native-pictures.sh --device "$RUNNER_TEMP/walk-device.txt" --budget 1000 \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app build/native-page-pictures

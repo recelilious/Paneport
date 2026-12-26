@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Sessions;
+using Paneport.Core.Steam;
 
 namespace Paneport.Core.Library;
 
@@ -20,7 +21,12 @@ public sealed class LastUsedRecorder
     /// <param name="store">Where the times are kept.</param>
     /// <param name="library">The Steam library, or null where there is none.</param>
     /// <param name="controller">The launch flow, or null where no game starts.</param>
-    public LastUsedRecorder(ILastUsedStore store, ISteamLibrary? library = null, GameSessionController? controller = null)
+    /// <param name="steam">The session whose account can change, or null where there is none.</param>
+    public LastUsedRecorder(
+        ILastUsedStore store,
+        ISteamLibrary? library = null,
+        GameSessionController? controller = null,
+        ISteamService? steam = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
@@ -35,6 +41,12 @@ public sealed class LastUsedRecorder
             _titles = library.State.Titles;
             library.Changed += OnLibraryChanged;
             library.AddSignOutStep(ForgetAbsentAsync);
+
+            // Another account logs on without a sign-out when Steam refused the last one's sign-in.
+            if (steam is not null)
+            {
+                steam.AccountChanged += (_, _) => _ = ForgetAbsentAsync(CancellationToken.None);
+            }
         }
     }
 

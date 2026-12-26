@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Text;
 using Xunit;
 
 namespace Paneport.Interop.Tests;
@@ -23,6 +24,17 @@ public sealed class ThreadBindingTests(HostFixture host)
         Assert.Contains(first, time => time.Group == HostThreadGroup.Host);
         var earlier = first.ToDictionary(time => time.Thread, time => time.CpuNs);
         Assert.All(second, time => Assert.True(!earlier.TryGetValue(time.Thread, out var before) || time.CpuNs >= before));
+        // No thread of the test process is a marked one, so none has a name to show.
+        Assert.All(first, time => Assert.Empty(time.Name));
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("wine_dsound_mixer\0left over", "wine_dsound_mixer")]
+    [InlineData("0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef")]
+    public void ANameEndsAtItsFirstNul(string bytes, string name)
+    {
+        Assert.Equal(name, NativeHost.ThreadNameOf(Encoding.UTF8.GetBytes(bytes)));
     }
 
     [Theory]

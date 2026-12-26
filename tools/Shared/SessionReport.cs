@@ -51,6 +51,7 @@ internal sealed class SessionReport
 
     private const int ShownDeviceLines = 20;
     private const int ShownLogLines = 20;
+    private const int ShownThreads = 10;
     private const string NotRecorded = "not recorded";
 
     // The groups of a `cpu` line's times. The busiest guest thread is also in one of the two guest groups.
@@ -430,7 +431,7 @@ internal sealed class SessionReport
     public string LongFrames() => _timeline.LongFrames(MeasurementSeconds is not null);
 
     // The body of the section "Processor time per frame". An interval without frames counts for the share of
-    // a core and not for the time per frame.
+    // a core and not for the time per frame. The table of the threads follows when the lines list any.
     public string ProcessorTime()
     {
         if (_cpu.Count == 0)
@@ -457,6 +458,7 @@ internal sealed class SessionReport
         }
 
         row("Sum of the groups", [.. s_threadGroups.Select(group => group.Member)]);
+        AppendBusyThreads(text, spans);
         return text.ToString();
 
         void row(string name, string[] members)
@@ -483,6 +485,65 @@ internal sealed class SessionReport
 
                 text.Append(' ').Append(frames > 0 ? Invariant($"{framed / frames:0.00}") : "not measured").Append(" |");
                 text.Append(' ').Append(seconds > 0 ? Invariant($"{all / (seconds * 10):0.0}%") : "not measured").Append(" |");
+            }
+
+            text.Append('\n');
+        }
+    }
+
+    // The threads that the `top` members of the `cpu` lines list, ordered by their time in the first span,
+    // the last measurement when there is one, and then in the whole session. An older export has none.
+    private void AppendBusyThreads(StringBuilder text, List<List<JsonObject>> spans)
+    {
+        var names = new SortedDictionary<int, string>();
+        var used = spans.Select(_ => new Dictionary<int, double>()).ToList();
+        for (var index = 0; index < spans.Count; index++)
+        {
+            foreach (var line in spans[index])
+            {
+                foreach (var entry in (line["top"] as JsonArray)?.OfType<JsonObject>() ?? [])
+                {
+                    if (Number(entry, "n") is not { } n)
+                    {
+                        continue;
+                    }
+
+                    var number = (int)n;
+                    used[index][number] = used[index].GetValueOrDefault(number) + (Number(entry, "ms") ?? 0);
+                    // A thread names itself a moment after it starts, so a name replaces the word for none.
+                    if (Text(entry, "name") is { } name && (!names.TryGetValue(number, out var known) || known == "game"))
+                    {
+                        names[number] = name;
+                    }
+                }
+            }
+        }
+
+        if (names.Count == 0)
+        {
+            return;
+        }
+
+        text.Append("\nThe busiest guest threads one by one; a thread counts only in the intervals in which it was among " +
+            "the five busiest.\n\n| Number | Name |");
+        if (MeasurementSeconds is not null)
+        {
+            text.Append(" Last measurement: share of one core |");
+        }
+
+        text.Append(" Whole session: share of one core |\n|---|---|");
+        text.Append(string.Concat(Enumerable.Repeat("---|", spans.Count))).Append('\n');
+        var seconds = spans.Select(span => span.Sum(line => Number(line, "seconds") ?? 0)).ToList();
+        var order = names.Keys.OrderByDescending(number => used[0].GetValueOrDefault(number))
+            .ThenByDescending(number => used[^1].GetValueOrDefault(number));
+        foreach (var number in order.Take(ShownThreads))
+        {
+            text.Append(Invariant($"| {number} | {names[number]} |"));
+            for (var index = 0; index < spans.Count; index++)
+            {
+                text.Append(' ')
+                    .Append(seconds[index] > 0 ? Invariant($"{used[index].GetValueOrDefault(number) / (seconds[index] * 10):0.0}%") : "not measured")
+                    .Append(" |");
             }
 
             text.Append('\n');

@@ -22,7 +22,7 @@ internal static class PlayPictures
     public static TimeSpan WaitForTheHelper { get; } = TimeSpan.FromSeconds(10);
 
     public static bool Has(string name) => HasACutGame(name) || name is "prepare" or "prepare-waits"
-        or "prepare-alone" or "prepare-failed" or "game-end" or "game-closed" or "sheet-trial";
+        or "prepare-alone" or "prepare-failed" or "game-end" or "game-closed" or "sheet-trial" or "touch-trial";
 
     // The game before this launch was cut off.
     public static bool HasACutGame(string name) => name is Walk or "last-run" or "last-run-covers";
@@ -33,6 +33,12 @@ internal static class PlayPictures
         if (HasACutGame(name))
         {
             await NativePageShow.UntilAsync(() => frame.Shelf.LastRun is not null, "The line about the last run");
+            return;
+        }
+
+        if (name == "touch-trial")
+        {
+            await TouchControlsTrial.ShowAsync(controller, NativePageShow.Append);
             return;
         }
 

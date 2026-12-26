@@ -66,7 +66,7 @@ play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-clo
 upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
-landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape"
+landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape touch-trial-landscape"
 walks="play-walk first-start-walk walk"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
@@ -466,7 +466,7 @@ picture() {
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||
         gone "$file is on the screen, and the simulator gives no picture of it."
     echo "$file" >> "$state/taken"
-    case "$1" in *walk | *trial) cat "$signal" ;; esac
+    case "$1" in *walk | *trial*) cat "$signal" ;; esac
     say "$file: $(grep '^ready ' "$signal" | tail -n 1)"
     rm -f "$signal"
 }

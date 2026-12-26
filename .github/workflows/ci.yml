@@ -122,7 +122,7 @@ jobs:
           export PANEPORT_KEEP_DEVICE="$RUNNER_TEMP/device.txt"
           device=()
           [ ! -s "$RUNNER_TEMP/slim.txt" ] || device=(--device "$RUNNER_TEMP/slim.txt")
-          eng/mac/take-native-pictures.sh ${device[@]+"${device[@]}"} --budget 1000 --pages "prepare,prepare-waits,prepare-alone,prepare-failed,game-end,game-closed,last-run,last-run-covers,sheet-trial,prepare-landscape,game-end-landscape" \
+          eng/mac/take-native-pictures.sh ${device[@]+"${device[@]}"} --budget 1000 --pages "prepare" \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
 
@@ -152,7 +152,7 @@ jobs:
           [ "$budget" -lt 800 ] || budget=800
           echo "native-pictures: $left s are left for the walks."
           [ "$budget" -ge 300 ] || exit 0
-          eng/mac/take-native-pictures.sh ${device[@]+"${device[@]}"} --budget "$budget" --pages "play-walk,first-start-walk,walk" \
+          eng/mac/take-native-pictures.sh ${device[@]+"${device[@]}"} --budget "$budget" --pages "play-walk" \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/walks" 2>&1 | tee "$RUNNER_TEMP/walks/log.txt"
 

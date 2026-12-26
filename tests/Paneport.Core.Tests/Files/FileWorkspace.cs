@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Paneport.Core.Downloads;
 using Paneport.Core.Files;
 using Paneport.Core.Library;
+using Paneport.Core.Steam;
 using Paneport.Core.Storage;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -161,8 +162,7 @@ internal sealed class FileWorkspace : IDisposable
         "Program Files (x86)/Steam/config/kept-state.vdf",
         "Program Files (x86)/Steam.paneport-staging/kept-staged.bin",
         "ProgramData/Steam/kept-program.bin",
-        "users/paneport/AppData/Local/Steam/kept-local.vdf",
-        "users/paneport/AppData/LocalLow/Steam/kept-low.bin",
+        .. ValveCacheTable.UserDataFolders.Select(static folder => $"users/paneport/{folder}/kept.bin"),
         "users/other/AppData/Roaming/Steam/kept-roaming.bin",
     ];
 

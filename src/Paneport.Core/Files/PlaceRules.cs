@@ -3,6 +3,7 @@
 
 using System.Text;
 using Paneport.Core.Dock;
+using Paneport.Core.Steam;
 
 namespace Paneport.Core.Files;
 
@@ -42,9 +43,7 @@ internal sealed class PlaceRules
         [.. s_clientFolder],
         [.. s_clientFolder[..^1], s_clientFolder[^1] + Key(ClientInstaller.StagingSuffix)],
         [Key("ProgramData"), Key("Steam")],
-        [Key("users"), null, Key("AppData"), Key("Local"), Key("Steam")],
-        [Key("users"), null, Key("AppData"), Key("LocalLow"), Key("Steam")],
-        [Key("users"), null, Key("AppData"), Key("Roaming"), Key("Steam")],
+        .. ValveCacheTable.UserDataFolders.Select(static folder => (string?[])[Key("users"), null, .. folder.Split('/').Select(Key)]),
     ];
 
     private static readonly HashSet<string> s_system = new(StringComparer.Ordinal)

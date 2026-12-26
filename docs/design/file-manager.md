@@ -35,7 +35,7 @@ Names are compared without case and without regard to the form of accents.
 | A folder that holds a file of the first row | As its files | Not as a whole. A new file may go into it | Without the files that a manifest names |
 | Everything else of a title's folder | Yes | Yes | Yes |
 | A place itself | Its content | No | No |
-| Valve's client folder, the installer's staging folder beside it, `AppData/{Local,LocalLow,Roaming}/Steam` of each user folder and `ProgramData/Steam` | Never listed, counted or found | | |
+| Valve's client folder, the installer's staging folder beside it, the data folders of each user folder (`ValveCacheTable.UserDataFolders`: `AppData/{Local,LocalLow,Roaming}/Steam`) and `ProgramData/Steam` | Never listed, counted or found | | |
 | A folder that could hold one of these | Without them | Not as a whole | Without them |
 | `windows`, `users`, `users/paneport`, `Program Files`, `Program Files (x86)`, `ProgramData` of a drive C | Yes | Not as a whole | Yes |
 | Anything below `drive_c/windows` | Yes | Yes; the plan says that it is Windows' | Yes |

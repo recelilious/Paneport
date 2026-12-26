@@ -41,30 +41,6 @@ internal static class Styles
         return constraint;
     }
 
-    // The line under a large title. A blank one keeps its place, because UIKit puts the title too high, beside the
-    // buttons, when a line comes after the first layout, and leaves it there until the list is scrolled.
-    public static void SetLine(this UINavigationItem item, string line)
-    {
-        var shown = line.Length > 0 ? line : " ";
-        item.Subtitle = shown;
-        item.LargeSubtitle = shown;
-    }
-
-    // The name of a file wraps at any letter. iOS puts a hyphen into a word that is longer than its line, which would
-    // look like a part of the name, and a button does so whatever its text says about hyphens.
-    public static UILineBreakMode WrapOf(string value) => value.Contains('.', StringComparison.Ordinal)
-        ? UILineBreakMode.CharacterWrap
-        : UILineBreakMode.WordWrap;
-
-    // A value that may be the name of a file.
-    public static NSAttributedString Value(string text, UITextAlignment alignment, UIColor? color = null) =>
-        new(text, new UIStringAttributes
-        {
-            Font = Font(UIFontTextStyle.Body),
-            ForegroundColor = color,
-            ParagraphStyle = new NSMutableParagraphStyle { Alignment = alignment, LineBreakMode = WrapOf(text) },
-        });
-
     public static NSAttributedString ButtonTitle(string title, UIFont font) =>
         new(title, new UIStringAttributes { Font = font });
 }

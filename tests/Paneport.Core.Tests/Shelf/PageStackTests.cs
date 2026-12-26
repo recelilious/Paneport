@@ -75,33 +75,12 @@ public sealed class PageStackTests
         await stack.PushAsync(New("c"), Token);
         _calls.Clear();
 
-        List<PageViewModel> gone = [.. stack.Pages.Skip(1)];
-        stack.NoteGone(gone);
-        stack.NoteGone(gone);
+        stack.NoteWentBackTo(stack.Pages[0]);
+        stack.NoteWentBackTo(stack.Top);
 
         Assert.Equal(["c hidden", "a shown"], _calls);
         Assert.Single(stack.Pages);
         Assert.Equal(0, back);
-    }
-
-    [Fact]
-    public async Task APageOpenedWhileTheOneBeforeStillGoesAwayStays()
-    {
-        var stack = NewStack();
-        await stack.ShowAsync();
-        var left = New("b", held: true);
-        var load = stack.PushAsync(left, Token);
-        var next = New("c");
-        await stack.PushAsync(next, Token);
-        _calls.Clear();
-
-        stack.NoteGone([left]);
-        await load;
-
-        Assert.Equal([stack.Pages[0], next], stack.Pages);
-        Assert.Equal(2, stack.Pages.Count);
-        Assert.Empty(_calls);
-        Assert.True(left.Cancelled);
     }
 
     [Fact]
@@ -115,7 +94,7 @@ public sealed class PageStackTests
         await stack.PushAsync(New("b"), Token);
         stack.GoBackFrom(stack.Top);
         await stack.PushAsync(New("c"), Token);
-        stack.NoteGone([stack.Top]);
+        stack.NoteWentBackTo(stack.Pages[0]);
         await stack.PushAsync(New("d"), Token);
         stack.GoToRoot();
         stack.GoToRoot();

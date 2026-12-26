@@ -40,10 +40,6 @@ public sealed partial class ChinesePagesTests
     // The English of each text without arguments that has another Chinese version.
     private static readonly HashSet<string> s_english = EnglishOfTheTable();
 
-    // The name of a developer's page in the shell, which stays English; the native developer mode has a row of
-    // the same name in both languages.
-    private const string DeveloperSection = "Diagnostics";
-
     [AvaloniaFact]
     public async Task EveryPlayerPageSaysItsOwnSentencesInChinese()
     {
@@ -166,7 +162,7 @@ public sealed partial class ChinesePagesTests
         foreach (var text in Texts(root))
         {
             var rest = s_data.Aggregate(text, static (left, name) => left.Replace(name, "|", StringComparison.Ordinal));
-            if (EnglishWords().IsMatch(rest) || (s_english.Contains(text) && text != DeveloperSection))
+            if (EnglishWords().IsMatch(rest) || s_english.Contains(text))
             {
                 findings.Add($"{state}: {text}");
             }

@@ -46,8 +46,4 @@ internal sealed class SettingsDocument
     [JsonPropertyName("shelfShowsTools")]
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? ShelfShowsTools { get; set; }
-
-    [JsonPropertyName("developerMode")]
-    [JsonConverter(typeof(LenientBooleanConverter))]
-    public bool? DeveloperMode { get; set; }
 }

@@ -19,15 +19,15 @@ public sealed class FrameTests
 
         Assert.Equal(Enum.GetValues<FrameTabKind>(), tabs.Select(tab => tab.Kind));
         Assert.Equal(["Library", "Downloads", "Files", "Settings", "Search"], tabs.Select(tab => tab.Title));
-        Assert.IsType<DownloadsPageViewModel>(tabs[1].Pages.Top);
+        Assert.IsType<DownloadsViewModel>(tabs[1].Pages.Top);
         var files = Assert.IsType<ComingSoonViewModel>(tabs[2].Pages.Top);
         Assert.Equal(("Files", "This page comes later."), (files.Header, files.Text));
-        var settings = Assert.IsType<SettingsPageViewModel>(tabs[3].Pages.Top);
-        Assert.Empty(settings.Groups);
+        var settings = Assert.IsType<SettingsViewModel>(tabs[3].Pages.Top);
+        Assert.Null(settings.SelectedLocale);
 
         await fixture.SelectAsync(FrameTabKind.Settings);
 
-        Assert.NotEmpty(settings.Groups);
+        Assert.NotNull(settings.SelectedLocale);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class FrameTests
 
         Assert.Equal(2, library.Pages.Count);
         Assert.Equal(0, fixture.Fakes.Time.ActiveTimers);
-        library.NoteGone([library.Top]);
+        library.NoteWentBackTo(library.Pages[0]);
         Assert.Equal(1, fixture.Fakes.Time.ActiveTimers);
     }
 }

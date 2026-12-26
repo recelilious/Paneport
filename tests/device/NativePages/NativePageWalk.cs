@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
-using Paneport.Core;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
 using Paneport.Core.ViewModels.Shelf;
@@ -15,11 +14,7 @@ namespace Paneport.DeviceTest.NativePages;
 // the screen shows otherwise than the view models say (docs/design/native-pages.md section 8). A list whose rows
 // and changes do not match ends the app, because UIKit raises an exception for that.
 internal sealed partial class NativePageWalk(
-    AppServices services,
-    FrameViewModel frame,
-    FrameController controller,
-    SampleSteamLibrary steam,
-    Action<string> say)
+    FrameViewModel frame, FrameController controller, SampleSteamLibrary steam, Action<string> say)
 {
     private const int Smallest = 44;
     private const int MostDifferences = 3;
@@ -38,9 +33,7 @@ internal sealed partial class NativePageWalk(
         await FollowADownloadAsync();
         await AddAProgramAsync();
         await RefuseAroundTheSheetAsync();
-        await WorkOnTheDownloadsAsync();
-        await WorkOnTheSettingsAsync();
-        await OpenDrawnPagesAsync();
+        await OpenTheDownloadsAsync();
         await ChangeTheViewAsync();
         await ChangeTheLibraryAsync();
         await RefuseAsync(frame.Shelf, "over the shelf");
@@ -50,6 +43,16 @@ internal sealed partial class NativePageWalk(
         {
             throw Differs();
         }
+    }
+
+    // The percentage of a download leads to the downloads, where the strip does not show.
+    private async Task OpenTheDownloadsAsync()
+    {
+        TapButton(ShelfAction.ShowDownload);
+        await UntilAsync(() => TabDiffers(FrameTabKind.Downloads, strip: false), "The downloads");
+        TapTab(FrameTabKind.Library);
+        await UntilAsync(
+            () => TabDiffers(FrameTabKind.Library, strip: true) ?? ShelfDiffers(), "The shelf after the downloads");
     }
 
     private async Task ChangeTheViewAsync()
@@ -69,12 +72,23 @@ internal sealed partial class NativePageWalk(
         for (var percent = 63; percent < 100; percent++)
         {
             var written = running.TotalBytes!.Value * percent / 100;
-            steam.Publish(start with { Downloads = [running with { WrittenBytes = written }, .. waiting] });
+            var install = InstallState.Downloading(percent / 100d);
+            steam.Publish(start with
+            {
+                Titles =
+                [
+                    .. start.Titles.Select(title => title.AppId == running.AppId ? title with { Install = install } : title),
+                ],
+                Downloads = [running with { WrittenBytes = written }, .. waiting],
+            });
         }
 
-        await UntilAsync(ShelfDiffers, "The shelf after the progress");
+        await UntilAsync(
+            () => RowOf(running.AppId)?.ActionText != "99%" ? "the row is not at 99%" : ShelfDiffers(),
+            "The shelf after the progress");
         steam.Publish(WithoutTheRunningDownload(start));
-        await UntilAsync(ShelfDiffers, "The shelf after a download");
+        await UntilAsync(
+            () => IsOnThePhone(running.AppId) ? ShelfDiffers() : "the title is not on the phone", "The shelf after a download");
         steam.Publish(start with
         {
             Titles = [.. start.Titles.Where(title => title.IsInstalled)],
@@ -105,7 +119,7 @@ internal sealed partial class NativePageWalk(
         // A result opens while the field is in use, and the results are still there on the way back.
         TapRow(0, 0);
         await UntilAsync(() => PagesDiffer(2), "The page of a result");
-        await PopAsync();
+        Navigation().PopViewController(true);
         await UntilAsync(() => PagesDiffer(1) ?? ResultsDiffer(any: true), "The results after the way back");
         Type(search.SearchBar, SampleTitles.MissingText);
         await UntilAsync(() => ResultsDiffer(any: false), "The search without a result");
@@ -152,15 +166,17 @@ internal sealed partial class NativePageWalk(
     // Something else fills the screen, as a game does, and the library goes on meanwhile.
     private async Task LeaveAndReturnAsync()
     {
-        var start = steam.State;
+        var (start, running) = (steam.State, steam.State.Downloads[0].AppId);
         using var other = new UIViewController { ModalPresentationStyle = UIModalPresentationStyle.FullScreen };
         controller.PresentViewController(other, true, null);
         await UntilAsync(() => controller.View!.Window is null ? null : "the frame still shows", "The cover");
         steam.Publish(WithoutTheRunningDownload(start));
         controller.DismissViewController(true, null);
-        await UntilAsync(ShelfDiffers, "The shelf after the return");
+        await UntilAsync(
+            () => IsOnThePhone(running) ? ShelfDiffers() : "the title is not on the phone", "The shelf after the return");
         steam.Publish(start);
-        await UntilAsync(ShelfDiffers, "The shelf at the end");
+        await UntilAsync(
+            () => IsOnThePhone(running) ? "the title is still on the phone" : ShelfDiffers(), "The shelf at the end");
     }
 
     private static SteamLibraryState WithoutTheRunningDownload(SteamLibraryState state)
@@ -227,14 +243,6 @@ internal sealed partial class NativePageWalk(
         controller.SelectedTab?.ViewController as UINavigationController
         ?? throw new InvalidOperationException("The tab has no pages.");
 
-    // As the back button does it. UIKit takes no way back while a page still moves.
-    private async Task PopAsync()
-    {
-        await NativePageShow.UntilAsync(
-            () => Navigation().GetTransitionCoordinator() is null, "The end of a page's way in");
-        Navigation().PopViewController(true);
-    }
-
     // The page on the screen, or null while it comes.
     private UIViewController? Page() =>
         Navigation().TopViewController is { } page && page.ViewIfLoaded?.Window is not null ? page : null;
@@ -248,6 +256,13 @@ internal sealed partial class NativePageWalk(
 
     private IReadOnlyList<ShelfGroup> Results() =>
         frame.Search.Results.Count > 0 ? [new ShelfGroup(string.Empty, frame.Search.Results)] : [];
+
+    // A change of the library reaches the view models only with the main queue's next turn, so whoever waits for
+    // its rows first asks for what it changed. Until then the page agrees with the old state.
+    private ShelfRowViewModel? RowOf(uint appId) =>
+        frame.Shelf.Groups.SelectMany(group => group.Rows).FirstOrDefault(row => row.Id.SteamAppId == appId);
+
+    private bool IsOnThePhone(uint appId) => frame.Shelf.Groups[0].Rows.Any(row => row.Id.SteamAppId == appId);
 
     private string? TabDiffers(FrameTabKind kind, bool strip) =>
         frame.SelectedTab != kind ? $"the frame is at {frame.SelectedTab}"

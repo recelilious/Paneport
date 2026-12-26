@@ -37,7 +37,17 @@ internal sealed class ShelfListCell : UICollectionViewListCell, IShelfCell
             return;
         }
 
-        var content = TitleRow.Content(row.Name, row.Line, row.CoverInitial, row.Colors);
+        var content = UIListContentConfiguration.SubtitleCellConfiguration;
+        content.Text = row.Name;
+        content.TextProperties.Font = Styles.Font(UIFontTextStyle.Headline);
+        content.TextProperties.AdjustsFontForContentSizeCategory = true;
+        content.SecondaryText = row.Line;
+        content.SecondaryTextProperties.Font = Styles.Font(UIFontTextStyle.Subheadline);
+        content.SecondaryTextProperties.Color = UIColor.SecondaryLabel;
+        content.SecondaryTextProperties.AdjustsFontForContentSizeCategory = true;
+        content.Image = PlainCover.Draw(row.CoverInitial, row.Colors, 46, 56, 8);
+        content.ImageProperties.ReservedLayoutSize = new CGSize(46, 56);
+        content.ImageProperties.MaximumSize = new CGSize(46, 56);
         var margins = content.DirectionalLayoutMargins;
         content.DirectionalLayoutMargins = new NSDirectionalEdgeInsets(10, margins.Leading, 10, margins.Trailing);
         ContentConfiguration = content;
@@ -61,7 +71,28 @@ internal sealed class ShelfListCell : UICollectionViewListCell, IShelfCell
         }
 
         var percentage = row.Action == ShelfAction.ShowDownload;
-        var configuration = percentage ? Percentage(row.ActionText) : TitleRow.Button(row.ActionText);
+        var font = percentage ? Styles.Font(UIFontTextStyle.Subheadline) : Styles.Bold(UIFontTextStyle.Subheadline);
+        var title = Styles.ButtonTitle(row.ActionText, font);
+        var configuration = percentage
+            ? UIButtonConfiguration.PlainButtonConfiguration
+            : UIButtonConfiguration.GrayButtonConfiguration;
+        configuration.AttributedTitle = title;
+        if (percentage)
+        {
+            // It looks like a label, and ends where the buttons end.
+            configuration.BaseForegroundColor = UIColor.SecondaryLabel;
+            configuration.ContentInsets = new NSDirectionalEdgeInsets(0, 0, 0, 0);
+        }
+        else
+        {
+            configuration.CornerStyle = UIButtonConfigurationCornerStyle.Capsule;
+
+            // The capsule is drawn smaller than the 44 pt that can be touched.
+            var background = configuration.Background;
+            background.BackgroundInsets = new NSDirectionalEdgeInsets(5, 0, 5, 0);
+            configuration.Background = background;
+        }
+
         if (_button is null)
         {
             _button = UIButton.GetButton(configuration, null);
@@ -95,15 +126,5 @@ internal sealed class ShelfListCell : UICollectionViewListCell, IShelfCell
             MaintainsFixedSize = true,
         };
         Accessories = [_accessory];
-    }
-
-    // It looks like a label, and ends where the buttons end.
-    private static UIButtonConfiguration Percentage(string text)
-    {
-        var configuration = UIButtonConfiguration.PlainButtonConfiguration;
-        configuration.AttributedTitle = Styles.ButtonTitle(text, Styles.Font(UIFontTextStyle.Subheadline));
-        configuration.BaseForegroundColor = UIColor.SecondaryLabel;
-        configuration.ContentInsets = new NSDirectionalEdgeInsets(0, 0, 0, 0);
-        return configuration;
     }
 }

@@ -7,8 +7,8 @@ using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// What a page asks, as an alert over it; never two at once.
-internal sealed class QuestionAlert(UIViewController page, IQuestionSource model)
+// What the title's page asks, as an alert over it; never two at once.
+internal sealed class QuestionAlert(UIViewController page, TitlePageViewModel model)
 {
     private UIAlertController? _alert;
     private TitleQuestion? _asked;

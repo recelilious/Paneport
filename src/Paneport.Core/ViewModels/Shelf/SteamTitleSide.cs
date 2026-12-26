@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using System.Globalization;
-using System.Windows.Input;
 using Paneport.Core.Dock;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
@@ -46,13 +44,6 @@ internal sealed class SteamTitleSide : TitleSide
             HasSettings = _model.IsOnDevice && _steam is { Games: not null, Compat: not null },
             Menu = Menu(),
             Question = Question(),
-            Facts =
-            [
-                new("App ID", _model.AppId.ToString(CultureInfo.InvariantCulture)),
-                new(TitleTexts.LaunchPath, _model.LaunchPathText),
-                new(DeveloperTexts.Reasons, _model.LaunchReasons, IsSentence: true),
-                new(DeveloperTexts.ReportNotes, _model.RatingNote, IsSentence: true),
-            ],
         };
     }
 
@@ -250,23 +241,8 @@ internal sealed class SteamTitleSide : TitleSide
         return menu;
     }
 
-    internal static string CancelText(SteamDownload? download) =>
+    private static string CancelText(SteamDownload? download) =>
         download?.IsUpdate == true ? TitlePageTexts.CancelUpdate : CommonTexts.CancelDownload;
-
-    // What a title's page and the Downloads page ask before something written is deleted.
-    internal static TitleQuestion CancelQuestion(
-        string heading, SteamDownload download, ICommand yes, ICommand no) => new(
-        heading,
-        UiLanguage.Sentences(
-            TitlePageTexts.WrittenIsDeleted(LibraryText.Size(download.WrittenBytes)),
-            download.IsUpdate ? TitlePageTexts.InstalledGameStays : string.Empty),
-        CancelText(download),
-        yes,
-        download.Status is InstallStatus.Paused or InstallStatus.Failed
-            ? CommonTexts.KeepIt
-            : TitlePageTexts.KeepDownloading,
-        no,
-        IsDestructive: true);
 
     private TitleQuestion? Question()
     {
@@ -280,10 +256,15 @@ internal sealed class SteamTitleSide : TitleSide
             return null;
         }
 
-        return CancelQuestion(
+        return new(
             download.IsUpdate ? TitlePageTexts.CancelUpdateQuestion : TitlePageTexts.CancelDownloadQuestion,
-            download,
+            UiLanguage.Sentences(
+                TitlePageTexts.WrittenIsDeleted(LibraryText.Size(download.WrittenBytes)),
+                download.IsUpdate ? TitlePageTexts.InstalledGameStays : string.Empty),
+            CancelText(download),
             _model.CancelCommand,
-            _model.KeepDownloadCommand);
+            TitlePageTexts.KeepDownloading,
+            _model.KeepDownloadCommand,
+            IsDestructive: true);
     }
 }

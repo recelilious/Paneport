@@ -12,7 +12,7 @@ public static class LicenseTexts
     /// <summary>What the list holds.</summary>
     public static string Introduction => UiLanguage.Pick(
         "Paneport contains these components. Each keeps its own license; tap one to read its full text.",
-        "Paneport 包含这些组件。每个组件各用自己的许可，点一个可以看全文。");
+        "Paneport 包含下面这些组件。每个组件各用自己的许可，点一个可以看全文。");
 
     /// <summary>A build without notices.</summary>
     public static string Placeholder => UiLanguage.Pick(

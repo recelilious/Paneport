@@ -41,13 +41,7 @@ internal sealed record TitleState(TitleAction Action, string ActionText, bool Ca
     public bool CanChange { get; init; }
 
     public bool IsRemoved { get; init; }
-
-    // What the page says of the title while the developer mode is on. A fact without a text is not known.
-    public IReadOnlyList<TitleFact> Facts { get; init; } = [];
 }
-
-// A name with its text, which stands at the end of the row or, where it is a sentence, under the name.
-internal readonly record struct TitleFact(string Name, string Text, bool IsSentence = false);
 
 // Stands between the page of a title and the page model that keeps its rules.
 internal abstract class TitleSide

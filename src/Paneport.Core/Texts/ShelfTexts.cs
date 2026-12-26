@@ -95,10 +95,7 @@ public static class ShelfTexts
     public static string Updating => UiLanguage.Pick("Updating", "正在更新");
 
     /// <summary>The line of a program that the player added from a file.</summary>
-    public static string AddedLine(string line) => Joined(UiLanguage.Pick("From a file", "从文件添加"), line);
-
-    /// <summary>Two parts of one line.</summary>
-    internal static string Joined(string first, string second) => $"{first} · {second}";
+    public static string AddedLine(string line) => UiLanguage.Pick($"From a file · {line}", $"从文件添加 · {line}");
 
     /// <summary>An added program whose folder is gone.</summary>
     public static string FilesMissing => UiLanguage.Pick("Its files are missing", "文件不见了");

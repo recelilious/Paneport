@@ -5,7 +5,6 @@ using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
-using Paneport.Core.Settings;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
@@ -171,23 +170,6 @@ public sealed class AddedTitlePageTests : IDisposable
     }
 
     [Fact]
-    public async Task TheDeveloperModeAddsTheProgramAndTheReasonsInTheWordsOfTheDatabase()
-    {
-        var id = await _games.Workspace.ImportAsync(Name, "wrapper");
-        Assert.Empty((await OpenAsync(id)).Facts);
-        _games.Fakes.Settings.Saved = AppSettings.Default with { DeveloperMode = true };
-
-        var page = await OpenAsync(id);
-
-        Assert.Equal("Developer", page.FactsHeader);
-        Assert.Equal(["File that starts", "Launch path", "Reasons"], page.Facts.Select(fact => fact.Name));
-        Assert.All(page.Facts, fact => Assert.Equal(RowKind.Fact, fact.Kind));
-        Assert.Equal(("game.exe", "Cannot start"), (page.Facts[0].Detail, page.Facts[1].Value));
-        Assert.Contains("steam", page.Facts[2].Detail, StringComparison.OrdinalIgnoreCase);
-        Assert.NotEqual(page.Line, page.Facts[2].Detail);
-    }
-
-    [Fact]
     public async Task ThePageLeavesOnceAfterTheProgramIsRemoved()
     {
         var page = await OpenAsync(await DeclaredAsync());
@@ -223,8 +205,7 @@ public sealed class AddedTitlePageTests : IDisposable
         var settings = compat is null
             ? null
             : new TitleSettingsViewModel(id, Name, compat, 60, _games.Fakes.Settings, log);
-        var developer = new DeveloperMode(_games.Fakes.Settings, log);
-        var page = new TitlePageViewModel(id, Name, side, settings, developer, _navigator, log);
+        var page = new TitlePageViewModel(id, Name, side, settings, _navigator, log);
         page.NotifyShown();
         await page.LoadAsync(Token);
         return page;

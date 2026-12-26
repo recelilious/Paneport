@@ -65,17 +65,7 @@ internal static class SampleTitles
             Download(titles[9], InstallStatus.Paused, Total * 40 / 100, Total, 0),
             Download(titles[10], InstallStatus.Failed, Total * 30 / 100, Total, 0),
         ];
-        return new SteamLibraryState(titles, downloads) { SyncedAt = now, RunsInBackground = true };
-    }
-
-    public static SteamLibraryState NothingToDownload(DateTimeOffset now)
-    {
-        var state = Steam(now);
-        return state with
-        {
-            Titles = [.. state.Titles.Where(title => title.Install.Status == InstallStatus.Installed)],
-            Downloads = [],
-        };
+        return new SteamLibraryState(titles, downloads) { SyncedAt = now };
     }
 
     public static Dictionary<TitleId, LastUse> Uses(DateTimeOffset now) => new()

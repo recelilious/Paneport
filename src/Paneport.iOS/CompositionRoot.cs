@@ -80,9 +80,10 @@ internal static partial class CompositionRoot
 
     // iOS picks the app's language from those that Info.plist names, and its own buttons use it. .NET takes
     // the phone's first language, which may be one that the app does not have, so the texts follow iOS's choice.
+    // But iOS takes English for a phone in Traditional Chinese, whose readers can read the Chinese texts.
     private static void FollowTheAppsLanguage()
     {
-        if (NSBundle.MainBundle.PreferredLocalizations is not [{ Length: > 0 } language, ..])
+        if (UiLanguage.IsChinese || NSBundle.MainBundle.PreferredLocalizations is not [{ Length: > 0 } language, ..])
         {
             return;
         }
@@ -248,7 +249,7 @@ internal static partial class CompositionRoot
 
         // It writes those times whichever page is shown. The events of its sources hold it, and it listens
         // before the library starts, whose first list is no arrival.
-        _ = new LastUsedRecorder(lastUsed, steam.Library, games.Controller);
+        _ = new LastUsedRecorder(lastUsed, steam.Library, games.Controller, steam.Services?.Service);
         var services = new AppServices(
             host: host,
             library: new ImportedLibrary(compat, importer, log),

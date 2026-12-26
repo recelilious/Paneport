@@ -18,8 +18,9 @@
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
 # (tests/device/NativePages). The script takes the picture and removes that file, and the app shows the next
 # page. The page "walk" works the pages first, as a player would, and fails when a step shows something else
-# than it should. A page that does not open twice fails the script. The simulated iPhone is deleted at the end,
-# also the one that it was given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
+# than it should. A page that reports an error fails the script, and so does an app that ends early. A page that
+# does not come while nothing says why gets a second try. The simulated iPhone is deleted at the end, also the
+# one that it was given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
 #
 # The status is 0 when every picture is there, 1 when a page failed, and 75 when the simulator or the Mac
 # stopped answering, which says nothing of a page. On GitHub's runner a second attempt follows that one.
@@ -53,14 +54,9 @@ gone() {
     exit 75
 }
 
-# The pages by name.
+# The pages by name. The one with an open menu comes last, because the app does not close it.
 shelf_pages="shelf scrolled covers empty search nothing-found"
-title_pages="title title-get title-busy title-added title-question title-menu title-developer add add-program"
-downloads_pages="downloads downloads-end downloads-question downloads-empty"
-settings_pages="settings settings-end settings-menu settings-question licenses license developer diagnostics"
-upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages"
-# On a phone that lies on its side. The simulator's picture then lies on its side too.
-landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
+title_pages="title title-get title-busy title-added title-question add add-program title-menu"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1000
@@ -93,7 +89,7 @@ case "$budget" in
     '' | *[!0-9]*) fail "$usage" ;;
 esac
 for page in ${pages//,/ }; do
-    case " $upright_pages $landscape_pages walk " in
+    case " $shelf_pages $title_pages walk " in
         *" $page "*) ;;
         *) fail "there is no page called $page." ;;
     esac
@@ -112,7 +108,7 @@ pictures=$2
 # of the simulator would take the other simulated iPhones with it.
 #
 # An attempt ends 100 s after its budget at the latest, and the end of the simulator takes 80 s at most. The
-# step's timeout-minutes in .github/workflows/ci.yml must stay 8 minutes above 2 * (budget + 100) + 80 s,
+# step's timeout-minutes in .github/workflows/ci.yml must stay 8 minutes above 2 * (budget + 100 + 80) s,
 # because the log of a step that the runner has to end is lost.
 margin=100
 child=
@@ -157,13 +153,12 @@ supervise() {
             exit "$status"
         fi
         say "attempt $attempt of 2 ended with status $status and without a verdict on the pages."
-        if [ "$attempt" -eq 1 ]; then
-            status=0
-            limited 75 pkill -9 -f 'com\.apple\.CoreSimulator\.CoreSimulatorService|CoreSimulator/Devices/' || status=$?
-            say "the end of the simulator gave status $status."
-            # launchd has to see that its service is gone.
-            read -r -t 5 -u 9 || true
-        fi
+        # After the second attempt too: what is left of a simulator keeps the Mac busy in the job's last steps.
+        status=0
+        limited 75 pkill -9 -f 'com\.apple\.CoreSimulator\.CoreSimulatorService|CoreSimulator/Devices/' || status=$?
+        say "the end of the simulator gave status $status."
+        # launchd has to see that its service is gone.
+        [ "$attempt" -eq 2 ] || read -r -t 5 -u 9 || true
     done
     if [ -s "$state/failed" ]; then
         shout error "these pictures failed, and both attempts ended early: $(tr '\n' ' ' < "$state/failed")"
@@ -248,16 +243,18 @@ make_device() {
     capped 60 xcrun simctl list -j runtimes > "$work/runtimes.json"
     choice=$(jq -r --arg sdk "$sdk" '
         def number: split(".") | map(tonumber);
-        ["iPhone 18 Pro", "iPhone 17 Pro"] as $phones
+        ["iPhone 18 Pro", "iPhone 17 Pro", "iPhone 18 Pro Max", "iPhone 17 Pro Max"] as $phones
         | [.runtimes[]
-            | select(.platform == "iOS" and .isAvailable and (.version | number) <= ($sdk | number))
+            | select(.platform == "iOS" and .isAvailable)
             | . as $runtime
             | [$phones[] as $name | $runtime.supportedDeviceTypes[]? | select(.name == $name)][0]
             | select(. != null)
             | {version: $runtime.version, runtime: $runtime.identifier, type: .identifier, name: .name}]
-        | (max_by(.version | number) // empty)
+        | ([.[] | select((.version | number) <= ($sdk | number))] | max_by(.version | number))
+            // ([.[] | select((.version | number) > ($sdk | number))] | min_by(.version | number))
+            // empty
         | [.runtime, .type, .version, .name] | join("|")' "$work/runtimes.json")
-    [ -n "$choice" ] || fail "the selected Xcode has no iOS runtime up to $sdk with an iPhone 18 Pro or 17 Pro."
+    [ -n "$choice" ] || fail "the selected Xcode has no iOS simulator runtime with an iPhone that Paneport supports."
     IFS='|' read -r runtime type version name <<< "$choice"
     say "a simulated $name with iOS $version; the SDK is $sdk."
     device=$(capped 120 xcrun simctl create "Paneport native pages" "$type" "$runtime") ||
@@ -335,11 +332,27 @@ shown() {
     wait_for "ready $1 $language $2 " "$4"
 }
 
-# explain: what the app left behind when a page did not open, and whether that puts the page at fault. Of a crash
-# report only the exception, the termination and the frames, because the rest names the machine.
+# crashed <file>: whether the app left a crash report since that file was made. It shows only the report's
+# exception, termination and frames, because the rest names the machine.
+crashed() {
+    local report
+    # The system writes a report a moment after the crash.
+    sleep 3
+    report=$(find "$HOME/Library/Logs/DiagnosticReports" -name "$executable-*.ips" -newer "$1" 2> /dev/null |
+        tail -n 1) || report=
+    [ -n "$report" ] || return 1
+    say "the crash report:"
+    tail -n +2 "$report" | jq -r '
+        .usedImages as $images
+        | "exception: \(.exception // {} | [.type, .signal, .subtype] | map(select(. != null)) | join(" "))",
+          "termination: \(.termination // {} | [.namespace, .code, .indicator] | map(select(. != null) | tostring) | join(" "))",
+          (.threads[.faultingThread // 0].frames // [] | .[0:20][] |
+              "  \($images[.imageIndex].name // "?") \(.symbol // "+\(.imageOffset)")")' || true
+}
+
+# explain: what the app left behind when a page did not open, and whether that puts the page at fault.
 at_fault=
 explain() {
-    local report
     at_fault=simulator
     # The app gives up on a script that does not come for two minutes. Then the Mac was stuck, and no page.
     if [ -n "$signal" ] && grep '^failed ' "$signal" 2> /dev/null | grep -q -v 'The script did not come\.'; then
@@ -352,21 +365,11 @@ explain() {
             cat "$signal"
         fi
     } | sed "s|$HOME|~|g"
-    sleep 3
-    report=$(find "$HOME/Library/Logs/DiagnosticReports" -name "$executable-*.ips" -newer "$work/launched" 2> /dev/null |
-        tail -n 1) || report=
-    if [ -z "$report" ]; then
+    if crashed "$work/launched"; then
+        at_fault=page
+    else
         say "there is no crash report. The load of the machine: $(capped 10 sysctl -n vm.loadavg 2> /dev/null || true)"
-        return 0
     fi
-    at_fault=page
-    say "the crash report:"
-    tail -n +2 "$report" | jq -r '
-        .usedImages as $images
-        | "exception: \(.exception // {} | [.type, .signal, .subtype] | map(select(. != null)) | join(" "))",
-          "termination: \(.termination // {} | [.namespace, .code, .indicator] | map(select(. != null) | tostring) | join(" "))",
-          (.threads[.faultingThread // 0].frames // [] | .[0:20][] |
-              "  \($images[.imageIndex].name // "?") \(.symbol // "+\(.imageOffset)")")' || true
 }
 
 # What an attempt before this one left: the pictures that it took, and those of pages that failed.
@@ -386,7 +389,7 @@ listed() {
 # picture <page> <light|dark> <zh|en> <suffix>: takes the picture of the page that the app shows next.
 picture() {
     local file="$1-$2-$3$4" seconds=60
-    [ "$1" != walk ] || seconds=420
+    [ "$1" != walk ] || seconds=240
     shown "$1" "$2" "$3" "$seconds" || return 1
     sleep 1
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||
@@ -398,8 +401,9 @@ picture() {
 }
 
 # pictures <light|dark> <zh|en> <suffix> <page...>: the pictures of these pages, in one launch. A page that
-# does not come gets a second try, in a launch that begins with it. When neither the app nor a crash report says
-# why it did not come twice, the simulator is at fault. A page that --pages leaves out has no picture.
+# reports an error, or before which the app ended, has failed for good (C-0011 section 4), and the others follow
+# in a new launch. One that does not come while nothing says why gets a second try, in a launch that begins with
+# it, and then the simulator is at fault. A page that --pages leaves out has no picture.
 pictures() {
     local look=$1 language=$2 suffix=$3 page tried=
     shift 3
@@ -421,11 +425,11 @@ pictures() {
         [ $# -gt 0 ] || return 0
         say "$1-$look-$language$suffix did not come; what the app left:"
         explain
-        if [ "$tried" != "$1" ]; then
-            tried=$1
-            continue
-        fi
         if [ "$at_fault" != page ]; then
+            if [ "$tried" != "$1" ]; then
+                tried=$1
+                continue
+            fi
             echo "$1-$look-$language$suffix" > "$state/missing-$attempt"
             gone "$1-$look-$language$suffix did not come twice, and nothing says why."
         fi
@@ -439,6 +443,7 @@ pictures() {
 
 # --- The pictures ---------------------------------------------------------------------------------
 
+: > "$work/begun"
 # A simulator is slow right after its first boot, so the first launch gets more time and no picture.
 if ! { launch light zh shelf 180 && shown shelf light zh 180; }; then
     say "the first launch did not show its page; what the app left:"
@@ -451,11 +456,11 @@ say "the first page is there after $SECONDS s."
 # The picture of the walk is the shelf to which it comes back.
 pictures light zh '' walk
 # shellcheck disable=SC2086 # The names are words.
-pictures light zh '' $upright_pages $landscape_pages
+pictures light zh '' $shelf_pages $title_pages
 # shellcheck disable=SC2086
-pictures dark en '' $upright_pages
+pictures dark en '' $shelf_pages $title_pages
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
-pictures light zh -large-text shelf title add-program downloads settings
+pictures light zh -large-text shelf title add-program
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do
@@ -467,5 +472,8 @@ done
 
 # shellcheck disable=SC2086 # One line for all of them.
 [ -z "$failed" ] || fail "these pictures failed:" $failed
+# The app may also have ended after the last page of a launch, where no page came after it to tell. The end of the
+# simulator may have ended the app of an attempt before this one, so only reports since this one began count.
+! crashed "$work/begun" || fail "every picture is there, but the app ended early after one of them."
 say "every picture is there after $SECONDS s."
 echo 0 > "$state/verdict"

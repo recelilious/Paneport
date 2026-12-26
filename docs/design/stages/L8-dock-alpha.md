@@ -39,12 +39,12 @@ Back to the [development plan](../development-plan.md).
 | S8.4.3 | Per-title translator tuning | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.4 | Thermal governor and memory-limit use | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.5 | Launcher-service session under the helper policy | Small | In progress | `feat/m8-4-launcher-session` | 2026-12-23 |
-| S8.4.6 | Automatic frame-rate control | Small | In progress | `feat/m8-4-heat-curve` | 2026-12-24 |
+| S8.4.6 | Automatic frame-rate control | Small | In progress | [#274](https://github.com/recelilious/Paneport/pull/274) | 2026-12-26 |
 | M8.5 | Native interface | Medium | In progress | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.1 | Texts in two languages | Small | Done | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.2 | Frame and shelf | Small | Done | `feat/m8-5-shelf` | 2026-12-25 |
 | S8.5.3 | A program's page, and adding one | Small | Done | `feat/m8-5-title-page` | 2026-12-26 |
-| S8.5.4 | Downloads, settings and the developer mode | Small | In progress | `feat/m8-5-downloads-settings` | |
+| S8.5.4 | Downloads, settings and the developer mode | Small | Planned | | |
 | S8.5.5 | Starting and ending a program | Small | Planned | | |
 | S8.5.6 | Defaults for all programs | Small | Planned | | |
 | S8.5.7 | Frame rate by temperature | Small | Planned | | |
@@ -806,6 +806,32 @@ Back to the [development plan](../development-plan.md).
   - **Verification.** The tests of `Paneport.Core.Tests` and `Paneport.UI.Tests` and the self-test of the compatibility check pass on Windows. `test_thermal_limit` and `test_frames` passed under ASan and UBSan in WSL, and `governor.c` and `display.c` were only checked for syntax there. `Paneport.Interop.Tests` builds and did not run, and `test_governor` did not run, which both need a Mac. The iOS head was not compiled, because this computer has no iOS workload.
   - **Not verified on a device.** Nothing of this ran on the iPhone: whether the screen takes 80 Hz, whether a game that holds its own rate presents evenly enough to be recognised, also at 80 Hz, how the caps feel, and what they do to the heat.
   - **Left.** The run on the Macs and on the phone. The row in the tables above is Done when they have passed. A Dock launch no longer adds 512 MiB for the Dock host to `memoryEstimateMiB`, which covers it since C-0008 1.3 (branch `fix/dock-memory-estimate`, [dock-host.md](../dock-host.md) section 4.1).
+- **2026-12-26 (UTC), branch `docs/m8-4-heat-run`, based on `main` at `4d18b18e`: the first run of S8.4.6 on the iPhone, and what keeps the phone busy.** recelilious played Gunbrella four times on the package of run [51707178310](https://github.com/recelilious/Paneport/actions/runs/51707178310) (`864320c3`). Claude Opus 5.6 read the exports. No code changes.
+  - **Automatic frame-rate control.** Without a limit of its own and with the preset Balanced, the title had a cap of 80. iOS ran the screen at 80 Hz, the game stayed at 60, and the app recognised that after 63 s. When the phone became fair, after 5:16, the cap went to 60. Hot states were not reached.
+  - **The load, measured in one quiet place with the player standing still.** Milliseconds of processor or graphics time per second, from the `cpu` and `GPU time` lines:
+
+    | | 60 fps | 30 fps |
+    |---|---|---|
+    | The game's busiest thread | 566 | 111 |
+    | The other guest threads of the normal class | 414 | 371 |
+    | The wineserver | 215 | 245 |
+    | Guest threads of the highest class, DXMT's two among them | 28 | 25 |
+    | The app: main thread and the rest | 39 | 38 |
+    | All processor time | 1262 | 792 |
+    | Graphics | 159 | 80 |
+
+  - **A load that does not follow the frames.** The other guest threads and the wineserver take about 0.6 of a core at both rates, from the first seconds of a session on. At 60 fps the two rise and fall together (correlation 0.97 and 0.99 over two sessions), which fits a thread that calls the server again and again without a rest. On a Windows PC no thread of the game but its busiest used more than 21 ms per second. This is the likely reason why 30 fps did not cool the phone in the L6 run. Which thread it is, the export cannot say, because a `cpu` line has groups only.
+  - **The game's waiting loop.** The busiest thread takes 9.4 ms per frame at 60 fps and 3.7 ms at 30. If its work per frame is the same, it spends about 5.7 ms of each frame waiting in a loop, as it does on a PC.
+  - **Ten minutes of ordinary play,** a fourth session on the same package, with the 60 of the session before remembered. The phone became fair after 4:46, was so for the rest and never became serious, and the player felt it only slightly warm. The game held 60 throughout, with 99 % of the frame times under 17.2 ms. The processor time was 1284 ms per second, with 215 for the wineserver, so the constant load is there in play too. At fair the HUD named the preset as the reason for the limit of 60, which is right: the preset allows 60 there, and the game's own rate is named only where it raises the preset's cap.
+  - **The overlay is not the cause.** With the gamepad and the HUD hidden the processor time fell by less than 1 %.
+  - **Found.** `encode` and `finish` are always 0 in the `cpu` lines: DXMT cuts a thread's name to 15 characters, and `thread_times.c` compares the whole names. Both threads count as guest threads of the highest class meanwhile.
+  - **Not known.** What the loads are worth in heat, since time on a core is not energy. How the caps feel and what they do on a hot phone.
+  - **Left.** To find the thread behind the constant load, for which the export needs the threads one by one; and the names of DXMT's threads. The cap in the serious and critical states, where the game's own 60 should hold it up, was not seen on the phone.
+- **2026-12-26 (UTC), branch `feat/m8-4-busiest-threads`, based on `main` at `4d18b18e`: the session's record names the busiest guest threads.** It is for the constant load of the entry above. Claude Sonnet 5.6 wrote the changes and another reviewed them; Claude Opus 5.6 directed and checked them.
+  - **Changed.** Each `cpu` line lists the five guest threads that used the most, with a number that a thread keeps for the session, its time, and a name when it is one that the threads of Wine, its bundled libraries or DXMT give themselves, otherwise `game` ([session-flow.md](../session-flow.md) section 8). The names cross the host interface in version 1.26 ([native-host.md](../native-host.md) section 13). The session report has a table of them. DXMT's two threads are known by the names that DXMT cuts to 15 characters, so `encode` and `finish` are no longer always 0. No fork and no bridge changed.
+  - **The macOS harness** prints the processor time of cases without a display too. In the last run before this change a window that mostly waits (`display_landscape`) used about 7 % of a core with its launch, and `input` with its polling thread as much, so neither shows the load. The cases with sound, DirectInput and a multimedia timer had no such line.
+  - **Verification.** The tests of `Paneport.Core.Tests` pass on Windows, `Paneport.Interop.Tests` builds, and the six cases of `test_thread_times` that need no Mach call pass under ASan and UBSan in WSL. The other two, the interop tests, the harness and the iOS head need a Mac, so CI compiles and runs them first.
+  - **Left.** A session on the iPhone that shows which thread the load is. When it is one of the game's own, the next step is a trace of its system calls in a test build. No test checks that the numbers start at 1 again in a second session of the same process.
 
 ## M8.5 Native interface
 

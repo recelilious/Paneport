@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core;
-using Paneport.Core.About;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
@@ -17,14 +16,9 @@ internal static class SampleServices
     {
         var empty = page == "empty";
         var now = TimeProvider.System.GetUtcNow();
-        var steam = new SampleSteamLibrary(empty ? SteamLibraryState.Empty
-            : page == "downloads-empty" ? SampleTitles.NothingToDownload(now)
-            : SampleTitles.Steam(now));
-        var settings = new SampleSettingsStore(AppSettings.Default with
-        {
-            ShelfView = page == "covers" ? ShelfView.Covers : ShelfView.List,
-            DeveloperMode = SettingsPictures.NeedsTheDeveloperMode(page),
-        });
+        var steam = new SampleSteamLibrary(empty ? SteamLibraryState.Empty : SampleTitles.Steam(now));
+        var settings = new SampleSettingsStore(
+            AppSettings.Default with { ShelfView = page == "covers" ? ShelfView.Covers : ShelfView.List });
         var games = SampleGames.Create(running, folder, settings, dispatcher);
         return new AppServices(
             host: running.Host,
@@ -45,7 +39,7 @@ internal static class SampleServices
                 Classification = new SampleRuntime(),
                 Games = games,
             },
-            About = running.About with { Notices = new SampleNotices() },
+            About = running.About,
             SaveExporter = running.SaveExporter,
             InputCheck = running.InputCheck,
         };

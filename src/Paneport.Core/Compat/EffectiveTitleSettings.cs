@@ -110,8 +110,4 @@ public sealed record EffectiveTitleSettings
 
     /// <summary>Gets the test reports of the bundled entry.</summary>
     public required IReadOnlyList<TestReport> Reports { get; init; }
-
-    /// <summary>Gets the notes of the latest report that has some, or an empty text.</summary>
-    public string LatestNotes =>
-        Reports.LastOrDefault(report => !string.IsNullOrWhiteSpace(report.Notes))?.Notes ?? string.Empty;
 }

@@ -62,11 +62,10 @@ internal sealed class SettingCell : FollowingCell
         var button = _value!;
         button.Hidden = !row.CanChange;
         _fixed.Hidden = row.CanChange;
-        var alignment = largest ? UITextAlignment.Natural : UITextAlignment.Right;
-        _fixed.AttributedText = Styles.Value(row.Value, alignment, UIColor.SecondaryLabel);
+        _fixed.Text = row.Value;
+        _fixed.TextAlignment = largest ? UITextAlignment.Natural : UITextAlignment.Right;
         var configuration = button.Configuration!;
-        configuration.AttributedTitle = Styles.Value(row.Value, alignment);
-        configuration.TitleLineBreakMode = Styles.WrapOf(row.Value);
+        configuration.Title = row.Value;
 
         // No inset at the end, so that the arrows stand level with the ends of the other rows, and none at the start
         // while the value stands below the name.

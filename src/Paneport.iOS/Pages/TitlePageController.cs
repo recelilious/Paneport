@@ -183,13 +183,6 @@ internal sealed class TitlePageController : UIViewController
             sections.Add((TitlePageContents.ProgramSection, items));
         }
 
-        if (_model.Facts.Count > 0)
-        {
-            sections.Add((
-                TitlePageContents.FactsSection,
-                [.. _model.Facts.Select(row => TitlePageContents.FactItem + row.Name)]));
-        }
-
         return sections;
     }
 

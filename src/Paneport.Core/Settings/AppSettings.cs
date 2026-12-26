@@ -48,9 +48,6 @@ public sealed record AppSettings
     /// <summary>Gets whether the shelf and the search list tools and soundtracks too.</summary>
     public bool ShelfShowsTools { get; init; }
 
-    /// <summary>Gets whether the developer mode is on.</summary>
-    public bool DeveloperMode { get; init; }
-
     /// <summary>Gets the two points of the preset Custom, which only that preset uses.</summary>
     /// <exception cref="ArgumentException">The points are not valid.</exception>
     public HeatPoints CustomHeatPoints

@@ -72,7 +72,8 @@ public sealed class SessionMonitor : IDisposable
     private readonly TimeSpan _period;
     private readonly IInputUse? _input;
     private readonly IThreadTimeSource? _threadTimes;
-    private readonly ThreadTimeTally _tally = new();
+    // One for each session, whose threads it numbers.
+    private ThreadTimeTally _tally = new();
 
     private readonly ulong[] _times = new ulong[ReadLength];
     private readonly Queue<double> _recent = new();
@@ -462,6 +463,7 @@ public sealed class SessionMonitor : IDisposable
         _ticks = 0;
         _framesFailed = false;
         _threadsFailed = false;
+        _tally = new ThreadTimeTally();
         _limitFailed = false;
         Limit = default;
         _titleCap = config.Graphics.FrameRateCap ?? 0;

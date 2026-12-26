@@ -96,7 +96,7 @@ The fork's file has the interface of `unix_private.h` (`lookup_cache_enabled`, `
 ## 4. Risks
 
 - **A stale answer is the failure that costs most**, because a game that is told a file is missing, or gets the old spelling, fails far from the cause. The three rules of section 3.3 are the defense, and section 5's checks are each aimed at one hazard.
-- **A folder that is read more than it changes is the gain, and one that changes as it is read is the loss.** The count of misses limits the loss to one extra `fstatat` per lookup. Whether the real games that Paneport runs are of the first kind is a device finding for S6.6.5.
+- **A folder that is read more than it changes is the gain, and one that changes as it is read is the loss.** The count of misses limits the loss to one extra `fstatat` per lookup. Whether the real games that Paneport runs are of the first kind is still to be measured on the device (M6.6).
 - **The cost of the `fstatat` of the folder** is one system call per lookup that reaches the cache, against thousands of comparisons that it replaces in a big folder. In a folder of 20 files the scan is already cheap, and the cache can make a lookup slower by that call. The first change may skip folders below some entry count, which the benchmark's exact pass (section 6) shows the cost of.
 - **The clock.** Rule 3 reads `CLOCK_REALTIME`. A clock that is set back makes a listing look younger than the folder's change, and the listing is then treated as racy, which is safe.
 - **No measurement yet.** The 10-times gate is a plan figure. The scan's cost is about the folder's size and the cache's is constant, so a folder of 10,000 files should leave a wide margin, but it is an expectation until the benchmark has run on both sides.

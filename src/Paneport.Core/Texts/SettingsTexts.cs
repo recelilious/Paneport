@@ -12,7 +12,7 @@ public static class SettingsTexts
     public static string Header => UiLanguage.Pick("Settings", "设置");
 
     /// <summary>The heading over the locale.</summary>
-    public static string LocaleHeading => UiLanguage.Pick("Program language", "程序语言");
+    public static string LocaleHeading => UiLanguage.Pick("Locale", "程序语言");
 
     /// <summary>What the locale is for.</summary>
     public static string LocaleExplained => UiLanguage.Pick(
@@ -132,11 +132,11 @@ public static class SettingsTexts
     public static string OpenJitSetup => UiLanguage.Pick("JIT setup", "打开准备页面");
 
     /// <summary>The heading over the heat presets.</summary>
-    public static string HeatHeading => UiLanguage.Pick("Frame rate when hot", "发热时的帧率");
+    public static string HeatHeading => UiLanguage.Pick("Frame rate and heat", "发热时的帧率");
 
     /// <summary>What the heat preset is for, on the Settings page.</summary>
     public static string HeatExplained => UiLanguage.Pick(
-        "How high the frame rate may go as the phone gets warm. A game with a limit of its own keeps that limit.",
+        "Which frame rate cap applies in each thermal state of the phone. A game with a limit of its own keeps that limit.",
         "手机变热时，帧率最多到多少。单独设了帧率上限的游戏，按它自己的上限来。");
 
     /// <summary>The preset that saves power.</summary>
@@ -168,32 +168,6 @@ public static class SettingsTexts
 
     /// <summary>What Custom is.</summary>
     public static string HeatCustomExplained => UiLanguage.Pick("Your own two numbers", "两个数字自己定");
-
-    /// <summary>The heading over the Steam account on the native page.</summary>
-    public static string Account => UiLanguage.Pick("Account", "账号");
-
-    /// <summary>The heading over the settings that hold for every title.</summary>
-    public static string AllPrograms => UiLanguage.Pick("All games and programs", "所有游戏和程序");
-
-    /// <summary>The name of the frame rate of Custom while the phone is cool.</summary>
-    public static string CoolRate => UiLanguage.Pick("When cool", "不热时");
-
-    /// <summary>The name of the frame rate of Custom while the phone is hot.</summary>
-    public static string HotRate => UiLanguage.Pick("When hot", "发烫时");
-
-    /// <summary>A frame rate with its unit.</summary>
-    public static string Rate(int rate) => UiLanguage.Pick(
-        string.Create(CultureInfo.InvariantCulture, $"{rate} fps"),
-        string.Create(CultureInfo.InvariantCulture, $"{rate} 帧"));
-
-    /// <summary>The row that opens the input check.</summary>
-    public static string CheckInput => UiLanguage.Pick("Check controller and touch", "检查手柄和触摸");
-
-    /// <summary>The heading of the question before the sign-out.</summary>
-    public static string SignOutHeading => UiLanguage.Pick("Sign out of Steam?", "退出 Steam 登录？");
-
-    /// <summary>The name of the row that shows the version.</summary>
-    public static string Version => UiLanguage.Pick("Version", "版本");
 
     /// <summary>The frame rate of Custom while the phone is cool.</summary>
     public static string WhenCool(int rate) => UiLanguage.Pick(

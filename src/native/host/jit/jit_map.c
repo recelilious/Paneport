@@ -7,7 +7,14 @@
 #include <mach/vm_map.h>
 #include <stddef.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
+
+#include "address_space.h"
+
+// How many pages one call of mincore() asks about, so that its vector, a byte for each page,
+// is small enough for the stack of any thread: a region of 128 MiB has 8,192 pages.
+#define PP_JIT_PAGES_PER_QUERY 512U
 
 static bool writable_executable(vm_prot_t protection) {
     const uint32_t bits = (uint32_t)protection;
@@ -99,6 +106,16 @@ static bool count_entry(const vm_region_basic_info_data_64_t *info, void *argume
 }
 #endif // PANEPORT_TEST_BUILD
 
+// Maps the memory at exec_address a second time, never inherited by a child (Paneport has
+// none), at the first free place from the address from up.
+static kern_return_t remap_from(uint64_t from, uint64_t exec_address, uint64_t size,
+                                vm_address_t *alias, vm_prot_t *current, vm_prot_t *maximum) {
+    const mach_port_t task = mach_task_self();
+    *alias = (vm_address_t)from;
+    return vm_remap(task, alias, (vm_size_t)size, 0U, VM_FLAGS_ANYWHERE, task,
+                    (vm_address_t)exec_address, FALSE, current, maximum, VM_INHERIT_NONE);
+}
+
 pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size, bool lower_view,
                                   pp_jit_map_result_t *result) {
     memset(result, 0, sizeof *result);
@@ -118,14 +135,18 @@ pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size, bool low
     result->entries_before = entries;
 #endif
 
-    // A second mapping of the same memory, never inherited by a child (Paneport has none).
+    // The alias goes above the low part of the address space, which has little room and which
+    // the debugger's later regions need (address_space.h). The system searches upward only, so
+    // it searches from 0 when it finds no place there.
     const mach_port_t task = mach_task_self();
     vm_address_t alias = 0U;
     vm_prot_t current = VM_PROT_NONE;
     vm_prot_t maximum = VM_PROT_NONE;
-    const kern_return_t remapped =
-        vm_remap(task, &alias, (vm_size_t)size, 0U, VM_FLAGS_ANYWHERE, task,
-                 (vm_address_t)exec_address, FALSE, &current, &maximum, VM_INHERIT_NONE);
+    kern_return_t remapped =
+        remap_from(PP_ADDRESS_SHARED_CACHE_START, exec_address, size, &alias, &current, &maximum);
+    if (remapped != KERN_SUCCESS) {
+        remapped = remap_from(0U, exec_address, size, &alias, &current, &maximum);
+    }
 #ifdef PANEPORT_TEST_BUILD
     result->remap_current = (int32_t)current;
     result->remap_maximum = (int32_t)maximum;
@@ -176,6 +197,34 @@ void pp_jit_map_release_alias(uint64_t write_address, uint64_t size) {
     if (write_address != 0U && size != 0U) {
         (void)vm_deallocate(mach_task_self(), (vm_address_t)write_address, (vm_size_t)size);
     }
+}
+
+bool pp_jit_map_written_pages(uint64_t address, uint64_t size, uint64_t *written) {
+    const uint64_t page = pp_jit_page_size();
+    // The address is the debugger's answer, which nobody has checked yet. For one inside a page
+    // the system would report a page more than the vector has room for.
+    if (address == 0U || address % page != 0U || size % page != 0U) {
+        return false;
+    }
+    const uint32_t there = (uint32_t)MINCORE_INCORE | (uint32_t)MINCORE_PAGED_OUT;
+    const uint64_t step = PP_JIT_PAGES_PER_QUERY * page;
+    uint64_t count = 0U;
+    for (uint64_t offset = 0U; offset < size; offset += step) {
+        const uint64_t length = size - offset < step ? size - offset : step;
+        char pages[PP_JIT_PAGES_PER_QUERY];
+        memset(pages, 0, sizeof pages);
+        // NOLINTNEXTLINE(performance-no-int-to-ptr): the pool keeps its addresses as integers
+        if (mincore((const void *)(uintptr_t)(address + offset), (size_t)length, pages) != 0) {
+            return false;
+        }
+        for (uint64_t index = 0U; index < length / page; index++) {
+            if (((uint32_t)(unsigned char)pages[index] & there) != 0U) {
+                count++;
+            }
+        }
+    }
+    *written = count;
+    return true;
 }
 
 uint64_t pp_jit_page_size(void) {

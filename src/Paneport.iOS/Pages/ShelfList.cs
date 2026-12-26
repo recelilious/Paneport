@@ -14,7 +14,9 @@ internal sealed class ShelfList : UICollectionView
     private readonly ShelfListContents _contents;
     private readonly UICollectionViewDiffableDataSource<NSString, NSString> _source;
     private readonly ShelfRowCells _cells;
-    private bool _staysAtTop;
+
+    // Where the list stands while it has to stay at its top.
+    private nfloat? _top;
 
     public ShelfList(bool headers, bool menus)
         : this(new ShelfListContents(headers), menus)
@@ -44,16 +46,29 @@ internal sealed class ShelfList : UICollectionView
     private bool IsAtTop => ContentOffset.Y <= -AdjustedContentInset.Top + 1;
 
     // The bar above takes another height soon. UIKit leaves the rows where they are then, so a list at its top has to
-    // follow, until the player moves it.
-    public void StayAtTop() => _staysAtTop = IsAtTop;
+    // follow.
+    public void StayAtTop() => _top = IsAtTop ? -AdjustedContentInset.Top : null;
 
     public override void AdjustedContentInsetDidChange()
     {
         base.AdjustedContentInsetDidChange();
-        _staysAtTop = _staysAtTop && !Tracking && !Decelerating;
-        if (_staysAtTop)
+        if (_top is not { } before)
         {
-            ContentOffset = new CGPoint(ContentOffset.X, -AdjustedContentInset.Top);
+            return;
+        }
+
+        // Whatever else moved the list ends this: a finger, VoiceOver, or a jump to a row.
+        if (Tracking || Decelerating || ContentOffset.Y > before + 1)
+        {
+            _top = null;
+            return;
+        }
+
+        var top = -AdjustedContentInset.Top;
+        _top = top;
+        if (ContentOffset.Y > top + 1)
+        {
+            ContentOffset = new CGPoint(ContentOffset.X, top);
         }
     }
 

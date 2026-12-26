@@ -63,6 +63,7 @@ internal sealed class SettingCell : FollowingCell
         button.Hidden = !row.CanChange;
         _fixed.Hidden = row.CanChange;
         _fixed.Text = row.Value;
+        _fixed.TextAlignment = largest ? UITextAlignment.Natural : UITextAlignment.Right;
         var configuration = button.Configuration!;
         configuration.Title = row.Value;
 
@@ -92,6 +93,7 @@ internal sealed class SettingCell : FollowingCell
     {
         IsAccessibilityElement = false;
         _name.Lines = 0;
+        _fixed.Lines = 0;
         _name.IsAccessibilityElement = false;
         _fixed.IsAccessibilityElement = false;
 

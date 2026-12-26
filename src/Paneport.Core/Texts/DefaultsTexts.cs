@@ -26,6 +26,11 @@ public static class DefaultsTexts
     /// <summary>The heading over the settings of the picture.</summary>
     public static string Picture => UiLanguage.Pick("Picture", "画面");
 
+    /// <summary>The note below the picture's rows, which names the one that it is about.</summary>
+    public static string HeatExplained => UiLanguage.Pick(
+        "\"Frame rate when hot\" says how high the frame rate may go as the phone gets warm. A game with a limit of its own keeps that limit.",
+        "“发热时的帧率”是手机变热时最多跑到多少。单独设了帧率上限的游戏，按它自己的上限来。");
+
     /// <summary>The heading over the controls and the language.</summary>
     public static string ControlsAndLanguage => UiLanguage.Pick("Controls and language", "操作和语言");
 

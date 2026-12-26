@@ -151,8 +151,8 @@ public static class LaunchTexts
 
     /// <summary>The memory limit is far below the expected one.</summary>
     public static string LimitTooLow => UiLanguage.Pick(
-        "This is less than Paneport should get: open Diagnostics to see why.",
-        "这比 Paneport 应该拿到的少。打开 Diagnostics 页看原因。");
+        "This is less than Paneport should get. Most likely its permission to use more memory was lost when it was installed. Install Paneport again in another way.",
+        "这比 Paneport 应该拿到的少。多半是安装时丢了使用更多内存的权限，换个安装方式重新装一次。");
 
     /// <summary>Game Mode would give enough.</summary>
     public static string TurnOnGameMode => UiLanguage.Pick(

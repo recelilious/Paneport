@@ -17,10 +17,11 @@
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
 # (tests/device/NativePages). The script takes the picture and removes that file, and the app shows the next
-# page. The page "walk" works the pages first, as a player would, and fails when a step shows something else
-# than it should. A page that reports an error fails the script, and so does an app that ends early. A page that
-# does not come while nothing says why gets a second try. The simulated iPhone is deleted at the end, also the
-# one that it was given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
+# page. The pages "walk", "first-start-walk" and "play-walk" work the pages first, as a player would, and fail
+# when a step shows something else than it should. A page that reports an error fails the script, and so does an
+# app that ends early or takes more memory than any page needs. A page that does not come while nothing says why
+# gets a second try. The simulated iPhone is deleted at the end, also the one that it was given. It never
+# downloads a runtime. Bash 3.2 (C-0010 section 1).
 #
 # The status is 0 when every picture is there, 1 when a page failed, and 75 when the simulator or the Mac
 # stopped answering, which says nothing of a page. On GitHub's runner a second attempt follows that one.
@@ -59,9 +60,14 @@ shelf_pages="shelf scrolled covers empty search nothing-found"
 title_pages="title title-get title-busy title-added title-question title-menu title-developer add add-program"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
 settings_pages="settings settings-end settings-menu settings-question licenses license developer diagnostics"
-upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages"
+start_pages="first-start first-start-helpers first-start-ready sign-in sign-in-approval sign-in-code sign-in-qr"
+start_pages="$start_pages input-check help"
+play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers"
+upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
+landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape"
+walks="walk first-start-walk play-walk"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1000
@@ -94,7 +100,7 @@ case "$budget" in
     '' | *[!0-9]*) fail "$usage" ;;
 esac
 for page in ${pages//,/ }; do
-    case " $upright_pages $landscape_pages walk " in
+    case " $upright_pages $landscape_pages $walks " in
         *" $page "*) ;;
         *) fail "there is no page called $page." ;;
     esac
@@ -201,7 +207,41 @@ bounded() {
     perl -e 'alarm shift; exec @ARGV' "$@" 3>&-
 }
 
+# An app in a loop that never ends can take all the memory of the Mac. Then the whole job hangs, no limit ends it,
+# and its log is lost. So an app that takes this much is ended, and its main thread says what it was at.
+most_megabytes=1500
+watcher=
+
+# stack_of <pid>: what the main thread of a process does, from a sample of one second.
+stack_of() {
+    rm -f "$work/stack.txt"
+    bounded 30 sample "$1" 1 -mayDie -file "$work/stack.txt" > /dev/null 2>&1 || true
+    [ -f "$work/stack.txt" ] || return 0
+    awk '/^Call graph:/ { shows = 1 } shows && ++lines <= 70 { print substr($0, 1, 220) }' "$work/stack.txt" |
+        sed "s|$HOME|~|g"
+}
+
+# app_processes: the processes of the app, each with its memory in kilobytes.
+app_processes() {
+    ps -axo pid=,rss=,comm= | awk -v end="/$executable" '
+        substr($3, length($3) - length(end) + 1) == end { print $1, $2 }'
+}
+
+watch_app() {
+    local pid kilobytes
+    while sleep 2; do
+        app_processes | while read -r pid kilobytes; do
+            [ "$kilobytes" -gt "$((most_megabytes * 1024))" ] || continue
+            echo "$kilobytes" > "$work/ran-away"
+            say "the app took $((kilobytes / 1024)) MB, so it is ended. Its main thread:"
+            stack_of "$pid"
+            kill -9 "$pid" 2> /dev/null || true
+        done || true
+    done
+}
+
 clean_up() {
+    [ -z "$watcher" ] || kill "$watcher" 2> /dev/null || true
     # A simulator that stopped answering does not answer here either, and the end of it is not this child's.
     if [ -n "$device" ] && { [ -z "$supervised" ] || [ -s "$state/verdict" ]; }; then
         bounded 40 xcrun simctl shutdown "$device" > /dev/null 2>&1 || true
@@ -285,6 +325,12 @@ fi
 capped 60 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 \
     --cellularBars 4 --wifiBars 3 || say "the status bar keeps the simulator's own values."
 
+# A new iPhone explains typing by sliding in the place of its first keyboard.
+capped 60 xcrun simctl spawn "$device" defaults write com.apple.Preferences \
+    DidShowContinuousPathIntroduction -bool true || true
+capped 60 xcrun simctl spawn "$device" defaults write com.apple.keyboard.ContinuousPath \
+    KeyboardContinuousPathEnabled -bool false || true
+
 # --- A page ---------------------------------------------------------------------------------------
 
 signal=
@@ -295,11 +341,13 @@ find_signal() {
     [ -z "$container" ] || signal="$container/Library/Caches/Paneport/native-page.txt"
 }
 
-# wait_for <line> <seconds>: the app's line that begins so. A failed line ends the wait at once.
+# wait_for <line> <seconds>: the app's line that begins so. A failed line, or the end of a runaway app, ends the
+# wait at once.
 wait_for() {
     local end=$((SECONDS + $2))
     [ "$end" -le "$budget" ] || end=$budget
     while [ "$SECONDS" -lt "$end" ]; do
+        [ ! -f "$work/ran-away" ] || return 1
         [ -n "$signal" ] || find_signal
         if [ -n "$signal" ] && [ -f "$signal" ]; then
             ! grep -q '^failed ' "$signal" || return 1
@@ -370,10 +418,17 @@ explain() {
             cat "$signal"
         fi
     } | sed "s|$HOME|~|g"
-    if crashed "$work/launched"; then
+    if [ -f "$work/ran-away" ]; then
+        rm -f "$work/ran-away"
+        at_fault=page
+    elif crashed "$work/launched"; then
         at_fault=page
     else
         say "there is no crash report. The load of the machine: $(capped 10 sysctl -n vm.loadavg 2> /dev/null || true)"
+        app_processes | while read -r pid kilobytes; do
+            say "the app still runs with $((kilobytes / 1024)) MB. Its main thread:"
+            stack_of "$pid"
+        done || true
     fi
 }
 
@@ -394,7 +449,9 @@ listed() {
 # picture <page> <light|dark> <zh|en> <suffix>: takes the picture of the page that the app shows next.
 picture() {
     local file="$1-$2-$3$4" seconds=60
-    [ "$1" != walk ] || seconds=420
+    case " $walks " in
+        *" $1 "*) seconds=420 ;;
+    esac
     shown "$1" "$2" "$3" "$seconds" || return 1
     sleep 1
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||
@@ -448,6 +505,8 @@ pictures() {
 # --- The pictures ---------------------------------------------------------------------------------
 
 : > "$work/begun"
+watch_app &
+watcher=$!
 # A simulator is slow right after its first boot, so the first launch gets more time and no picture.
 if ! { launch light zh shelf 180 && shown shelf light zh 180; }; then
     say "the first launch did not show its page; what the app left:"
@@ -461,10 +520,12 @@ say "the first page is there after $SECONDS s."
 pictures light zh '' $upright_pages $landscape_pages
 # shellcheck disable=SC2086
 pictures dark en '' $upright_pages
-# The picture of the walk is the shelf to which it comes back.
-pictures light zh '' walk
+# The picture of a walk is the page to which it comes back.
+# shellcheck disable=SC2086
+pictures light zh '' $walks
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
-pictures light zh -large-text shelf title add-program downloads settings
+pictures light zh -large-text shelf title add-program downloads settings first-start sign-in input-check \
+    prepare game-end last-run
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

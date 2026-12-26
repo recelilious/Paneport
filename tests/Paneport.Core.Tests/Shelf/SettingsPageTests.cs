@@ -57,7 +57,7 @@ public sealed class SettingsPageTests
         var page = await OpenAsync(fixture);
 
         Assert.Equal("Settings", page.Header);
-        Assert.Equal(["account", "programs", "input", "saves", "about"], page.Groups.Select(group => group.Key));
+        Assert.Equal(["account", "programs", "input", "saves", "help", "about"], page.Groups.Select(group => group.Key));
         Assert.Equal(["Steam", "Sign in to Steam"], Names(page, "account"));
         Assert.Equal(["Frame rate when hot", "Program language", "Touches on the game"], Names(page, "programs"));
         Assert.Equal(["Check controller and touch"], Names(page, "input"));
@@ -75,7 +75,7 @@ public sealed class SettingsPageTests
 
         var page = await OpenAsync(fixture);
 
-        Assert.Equal(["programs", "saves", "about"], page.Groups.Select(group => group.Key));
+        Assert.Equal(["programs", "saves", "help", "about"], page.Groups.Select(group => group.Key));
         Assert.Empty(Group(page, "saves").Rows);
         Assert.Contains("are not backed up", Group(page, "saves").Footer, StringComparison.Ordinal);
         Assert.DoesNotContain("Open the source", Names(page, "about"));

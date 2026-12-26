@@ -8,6 +8,7 @@ using Paneport.Core.About;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 
 namespace Paneport.Core.ViewModels.Shelf;
@@ -39,6 +40,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
     private readonly PlainRowViewModel _checkInput;
     private readonly PlainRowViewModel _export;
     private readonly PlainRowViewModel _cancelExport;
+    private readonly PlainRowViewModel _help;
     private readonly PlainRowViewModel _version;
     private readonly PlainRowViewModel _licenses;
     private readonly PlainRowViewModel _ownLicense;
@@ -60,7 +62,8 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
         INavigator navigator,
         IUiDispatcher dispatcher,
         TimeProvider time,
-        ILog log)
+        ILog log,
+        GameServices? games)
         : base(log)
     {
         _page = page;
@@ -80,6 +83,8 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
         _checkInput = new(SettingsTexts.CheckInput, RowKind.Page, page.OpenInputCheckCommand);
         _export = new(SaveTexts.Export, RowKind.Button, page.Saves.ExportCommand);
         _cancelExport = new(CommonTexts.Cancel, RowKind.Button, page.Saves.ExportCancelCommand);
+        _help = new(HelpTexts.Header, RowKind.Page, new AsyncRelayCommand(
+            token => navigator.PushAsync(new HelpPageViewModel(log, games), token)));
         _version = new(SettingsTexts.Version, RowKind.Fact, new RelayCommand(TapVersion));
         _licenses = new(LicenseTexts.Header, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(new LicensesPageViewModel(notices, navigator, log), token)));
@@ -229,6 +234,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
         }
 
         groups.Add(SavesGroup());
+        groups.Add(new("help", string.Empty, [_help]));
         groups.Add(AboutGroup());
 
         if (_developer.IsOn)

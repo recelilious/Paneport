@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Dock;
 using Paneport.Core.Logging;
 using Paneport.Core.Tests.Library;
 using Paneport.Core.ViewModels;
@@ -19,7 +20,7 @@ public sealed class AppStartTests
         var fakes = new FakeServices();
         var shell = new ShellViewModel(fakes.ToAppServices());
         var timers = new List<FakeTimer>();
-        var start = new AppStart(shell, fakes.Memory, (tick, interval) => Add(timers, new FakeTimer(tick, interval)));
+        var start = Start(shell, fakes, timers);
 
         Assert.False(start.Started);
         Assert.True(start.TryStart());
@@ -41,7 +42,7 @@ public sealed class AppStartTests
         var fakes = new FakeServices();
         var shell = new ShellViewModel(fakes.ToAppServices());
         var timers = new List<FakeTimer>();
-        var start = new AppStart(shell, fakes.Memory, (tick, interval) => Add(timers, new FakeTimer(tick, interval)));
+        var start = Start(shell, fakes, timers);
         start.TryStart();
         var firstLoad = shell.StartCommand.ExecutionTask;
 
@@ -69,7 +70,7 @@ public sealed class AppStartTests
             timersWhenCleaned = timers.Count;
             shellStartedWhenCleaned = shell.StartCommand.ExecutionTask is not null;
         };
-        var start = new AppStart(shell, fakes.Memory, (tick, interval) => Add(timers, new FakeTimer(tick, interval)), cleaner);
+        var start = Start(shell, fakes, timers, cleaner);
 
         start.TryStart();
         start.TryStart();
@@ -87,7 +88,7 @@ public sealed class AppStartTests
         var cleaner = new FakeValveClientCacheCleaner { Failure = new InvalidOperationException("C:/private/path") };
         var log = new RecordingLog();
         var timers = new List<FakeTimer>();
-        var start = new AppStart(shell, fakes.Memory, (tick, interval) => Add(timers, new FakeTimer(tick, interval)), cleaner, log);
+        var start = Start(shell, fakes, timers, cleaner, log);
 
         Assert.True(start.TryStart());
 
@@ -113,8 +114,7 @@ public sealed class AppStartTests
         var timers = new List<FakeTimer>();
         var ready = false;
         dock.During["RemoveAll"] = () => ready = cleaner.Calls.Count == 1 && timers.Count == 0 && shell.StartCommand.ExecutionTask is null;
-        var start = new AppStart(
-            shell, fakes.Memory, (tick, interval) => Add(timers, new FakeTimer(tick, interval)), cleaner, dockDrive: dock);
+        var start = Start(shell, fakes, timers, cleaner, drive: dock);
 
         start.TryStart();
         start.TryStart();
@@ -129,13 +129,11 @@ public sealed class AppStartTests
         using var workspace = new ImportWorkspace();
         workspace.LeaveInterruptedCopy("lantern");
         var fakes = new FakeServices();
+        // Its pages load by themselves, as the native ones do.
         var start = new AppStart(
-            new ShellViewModel(fakes.ToAppServices()),
-            fakes.Memory,
-            (tick, interval) => new FakeTimer(tick, interval),
-            importer: workspace.Importer);
+            fakes.Memory, (tick, interval) => new FakeTimer(tick, interval), importer: workspace.Importer);
 
-        start.TryStart();
+        Assert.True(start.TryStart());
 
         // The sweep runs on a worker thread, and the start does not wait for it.
         var until = DateTime.UtcNow.AddSeconds(10);
@@ -146,11 +144,24 @@ public sealed class AppStartTests
         }
     }
 
-    private static FakeTimer Add(List<FakeTimer> timers, FakeTimer timer)
-    {
-        timers.Add(timer);
-        return timer;
-    }
+    private static AppStart Start(
+        ShellViewModel shell,
+        FakeServices fakes,
+        List<FakeTimer> timers,
+        FakeValveClientCacheCleaner? cleaner = null,
+        ILog? log = null,
+        IDockLibraryDrive? drive = null) => new(
+            fakes.Memory,
+            (tick, interval) =>
+            {
+                var timer = new FakeTimer(tick, interval);
+                timers.Add(timer);
+                return timer;
+            },
+            cleaner,
+            log,
+            drive,
+            firstLoad: () => shell.StartCommand.Execute(null));
 
     // A timer that a test ticks by hand.
     private sealed class FakeTimer(Func<bool> tick, TimeSpan interval) : IDisposable

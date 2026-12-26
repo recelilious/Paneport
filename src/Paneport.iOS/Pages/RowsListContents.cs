@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Input;
 using Foundation;
+using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
 
@@ -25,10 +26,13 @@ internal sealed class RowsListContents
     public static void Register(UICollectionView list)
     {
         list.RegisterClassForCell(typeof(DownloadCell), nameof(DownloadItemViewModel));
+        list.RegisterClassForCell(typeof(InputCheckTextCell), nameof(InputCheckTextRow));
+        list.RegisterClassForCell(typeof(PadCell), nameof(InputCheckPadViewModel));
         list.RegisterClassForCell(typeof(PlainRowCell), nameof(PlainRowViewModel));
         list.RegisterClassForCell(typeof(SettingCell), nameof(SettingRowViewModel));
         list.RegisterClassForCell(typeof(StepperCell), nameof(StepperRowViewModel));
         list.RegisterClassForCell(typeof(SwitchCell), nameof(SwitchRowViewModel));
+        list.RegisterClassForCell(typeof(TouchCell), nameof(InputCheckTouchRow));
         list.RegisterClassForSupplementaryView(
             typeof(UICollectionViewListCell), UICollectionElementKindSectionKey.Header, Header);
         list.RegisterClassForSupplementaryView(
@@ -82,6 +86,15 @@ internal sealed class RowsListContents
         {
             case DownloadItemViewModel download:
                 ((DownloadCell)cell).Show(download);
+                break;
+            case InputCheckPadViewModel pad:
+                ((PadCell)cell).Show(pad);
+                break;
+            case InputCheckTextRow text:
+                ((InputCheckTextCell)cell).Show(text);
+                break;
+            case InputCheckTouchRow touch:
+                ((TouchCell)cell).Show(touch);
                 break;
             case PlainRowViewModel plain:
                 ((PlainRowCell)cell).Show(plain);

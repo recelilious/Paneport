@@ -91,6 +91,12 @@ public sealed class AppServices
     public GameServices? Games { get; init; }
 
     /// <summary>
+    /// Gets what says whether the app is in front, or null where nothing says it, which counts as always
+    /// active.
+    /// </summary>
+    public IAppPresence? Presence { get; init; }
+
+    /// <summary>
     /// Gets when each title was last used, by which the native shelf orders them, or null in a head or
     /// a test that keeps none.
     /// </summary>

@@ -3,7 +3,8 @@
 
 # For the branch test/native-shelf alone, which is never merged: a type check of the iOS head on
 # Linux, and, when the commit's message says [pictures], one Mac job that builds the test flavor for
-# the simulator and takes the pictures of the pages.
+# the simulator and takes the pictures of the pages. With [page-walk] that job opens every page of the
+# running app instead, as the ios job of a pull request does.
 name: CI
 
 on:
@@ -54,7 +55,7 @@ jobs:
         run: dotnet format eng/native-types/TypeCheck.csproj --verify-no-changes --no-restore
 
   pictures:
-    if: contains(github.event.head_commit.message, '[pictures]') || contains(github.event.head_commit.message, '[trial]')
+    if: contains(github.event.head_commit.message, '[pictures]') || contains(github.event.head_commit.message, '[trial]') || contains(github.event.head_commit.message, '[page-walk]')
     needs: types
     runs-on: xcode-27
     timeout-minutes: 60
@@ -100,15 +101,39 @@ jobs:
             -p:PaneportSimulator=true -p:PaneportCommit="$HEAD_SHA" -p:PaneportBuildNumber="$RUN_NUMBER" \
             -p:PaneportRunUrl="$RUN_URL"
 
-      # The pictures first, and away from the Mac before the walks: a Mac that hangs loses everything on it.
-      - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
-        timeout-minutes: 34
+      - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
+        if: contains(github.event.head_commit.message, '[page-walk]')
+        timeout-minutes: 40
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"
-          eng/mac/take-native-pictures.sh --budget 800 --pages "prepare,prepare-waits,prepare-alone,prepare-failed,game-end,game-closed,last-run,last-run-covers,help,prepare-landscape,game-end-landscape" \
+          eng/mac/walk-pages.sh --budget 1620 --attempts 1 \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
-            "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
+            2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
+
+      # [trial] takes only the walk and one page. The colours say whether a page is drawn at all.
+      - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
+        if: ${{ !contains(github.event.head_commit.message, '[page-walk]') }}
+        timeout-minutes: 48
+        shell: bash
+        env:
+          PAGES: ${{ contains(github.event.head_commit.message, '[trial]') && 'walk,diagnostics' || 'walk' }}
+        # The output also goes beside the pictures: GitHub loses the log of a job whose Mac hangs.
+        run: |
+          mkdir -p "$RUNNER_TEMP/pictures"
+          status=0
+          eng/mac/take-native-pictures.sh --budget 1000 --pages "$PAGES" \
+            tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
+            "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt" || status=$?
+          perl -e 'alarm shift; exec @ARGV' 120 xcrun swift eng/mac/look.swift "$RUNNER_TEMP"/pictures/*.png || true
+          exit "$status"
+
+      # A simulator that a failed or a cancelled step left behind keeps the Mac busy, and the next job waits.
+      - name: End the simulators
+        if: ${{ always() }}
+        timeout-minutes: 3
+        continue-on-error: true
+        run: xcrun simctl shutdown all
 
       - name: Upload the pictures
         if: ${{ !cancelled() }}
@@ -119,20 +144,3 @@ jobs:
           path: ${{ runner.temp }}/pictures
           if-no-files-found: error
           retention-days: 7
-
-      - name: Walk through the pages (eng/mac/take-native-pictures.sh)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 34
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/walks"
-          eng/mac/take-native-pictures.sh --budget 800 --pages "play-walk,first-start-walk,walk" \
-            tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
-            "$RUNNER_TEMP/walks" 2>&1 | tee "$RUNNER_TEMP/walks/log.txt"
-
-      # A simulator that a failed or a cancelled step left behind keeps the Mac busy, and the next job waits.
-      - name: End the simulators
-        if: ${{ always() }}
-        timeout-minutes: 3
-        continue-on-error: true
-        run: xcrun simctl shutdown all

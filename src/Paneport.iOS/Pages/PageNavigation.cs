@@ -17,7 +17,6 @@ internal sealed class PageNavigation : UINavigationController
 
     private readonly PageStack _stack;
     private readonly ILog _log;
-    private readonly Action<UIViewController>? _firstPage;
     private readonly Dictionary<PageViewModel, UIViewController> _controllers = [];
 
     // The pages that UIKit has, or had until the player went back.
@@ -26,12 +25,10 @@ internal sealed class PageNavigation : UINavigationController
     private bool _following;
     private bool _retries;
 
-    // firstPage may add to the controller of the tab's first page, which the test flavor does.
-    public PageNavigation(PageStack stack, ILog log, Action<UIViewController>? firstPage)
+    public PageNavigation(PageStack stack, ILog log)
     {
         _stack = stack;
         _log = log;
-        _firstPage = firstPage;
         NavigationBar.PrefersLargeTitles = true;
         Delegate = _shown;
         Follow(animated: false);
@@ -161,10 +158,6 @@ internal sealed class PageNavigation : UINavigationController
         if (!_controllers.TryGetValue(page, out var controller))
         {
             _controllers[page] = controller = PageControllers.For(page, _log);
-            if (ReferenceEquals(page, _stack.Pages[0]))
-            {
-                _firstPage?.Invoke(controller);
-            }
         }
 
         return controller;

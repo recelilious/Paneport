@@ -103,7 +103,7 @@ internal sealed class OverlayGateSession : ITouchObserver
             if (!_screen.ShowOverlay(view))
             {
                 _view = null;
-                return "The shell has no screen to show the overlay on.";
+                return "There is no screen to show the overlay on.";
             }
 
             _state = State.Running;

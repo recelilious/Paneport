@@ -1,0 +1,1 @@
+{"program": "d3d11_compute.exe", "architecture": "x86", "arguments": ["compute", "instances", "queries", "lists"], "graphics_checks": true, "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "x86_d3d11_compute.txt"}

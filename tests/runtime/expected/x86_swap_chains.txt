@@ -1,0 +1,23 @@
+= chains: an i686 build
+~ info: chains: feature level 0xB[01]00
+= chains: made: drawing
+= chains: made: pass
+= chains: waitable: drawing
+= chains: waitable: pass
+= chains: presents: drawing
+~ info: chains: presents: tearing is (not )?allowed
+~ info: chains: presents: frame statistics: (S_OK|DXGI_ERROR_FRAME_STATISTICS_DISJOINT)
+= chains: presents: pass
+= chains: sizes: drawing
+= chains: sizes: pass
+= chains: target: drawing
+= chains: target: pass
+= chains: device: drawing
+~ info: chains: device: video memory budget [0-9]+ MiB, usage [0-9]+ MiB
+~ info: chains: device: concurrent creates (yes|no), command lists (yes|no)
+~ info: chains: device: logic operations (yes|no), constant buffer offsets (yes|no), constant buffers without overwrite (yes|no)
+~ info: chains: device: tiled resources tier [0-9]+, min and max (yes|no)
+~ info: chains: device: unified memory (yes|no), typed UAV loads (yes|no)
+~ info: chains: device: array index from any shader (yes|no)
+= chains: device: pass
+= result: pass

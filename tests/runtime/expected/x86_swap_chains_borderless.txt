@@ -1,0 +1,6 @@
+= chains: an i686 build
+~ info: chains: feature level 0xB[01]00
+= chains: borderless: drawing
+~ info: chains: borderless: a monitor of [0-9]+ x [0-9]+
+= chains: borderless: pass
+= result: pass

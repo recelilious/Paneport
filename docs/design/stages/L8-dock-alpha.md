@@ -38,8 +38,8 @@ Back to the [development plan](../development-plan.md).
 | S8.4.2 | Frame rate cap | Small | Done | `feat/m8-4-graphics` | 2026-12-22 |
 | S8.4.3 | Per-title translator tuning | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.4 | Thermal governor and memory-limit use | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
-| S8.4.5 | Launcher-service session under the helper policy | Small | In progress | `feat/m8-4-launcher-session` | 2026-12-23 |
-| S8.4.6 | Automatic frame-rate control | Small | In progress | [#274](https://github.com/recelilious/Paneport/pull/274) | 2026-12-26 |
+| S8.4.5 | Launcher-service session under the helper policy | Small | Done | [#266](https://github.com/recelilious/Paneport/pull/266) | 2026-12-26 |
+| S8.4.6 | Automatic frame-rate control | Small | Done | [#274](https://github.com/recelilious/Paneport/pull/274) | 2026-12-26 |
 | S8.4.7 | Shape of the picture | Small | In progress | [#279](https://github.com/recelilious/Paneport/pull/279) | 2026-12-26 |
 | M8.5 | Native interface | Medium | In progress | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.1 | Texts in two languages | Small | Done | `feat/m8-5-texts` | 2026-12-24 |
@@ -915,6 +915,9 @@ Back to the [development plan](../development-plan.md).
   - **Wine's pin** moves from `0ab3a5d3` to `bee1cdb7`, which holds the timers and nothing else ([single-process-wine.md](../single-process-wine.md) section 7.2). recelilious approved the change on 2026-12-26 and saw its size before it joined. The template of the prefix keeps its version, 14: only ntdll's Unix side changes, and the prefix holds none of it.
   - **`wine_bridge.h`** changes in two comments: which of the two caps holds a present, and that a position counts over the display layer. Wine is built again for the pin anyway.
   - **Left.** On the iPhone: the Disjunction demo in 16:9 and touches beside its picture, and the load of Gunbrella's four equal threads.
+- **2026-12-26 (UTC): S8.4.5 and S8.4.6 are Done.** Claude Opus 5.6 compared their open points with the runs.
+  - **S8.4.5.** The five cases with a launcher and its game pass in single and in pool mode, last in run [52018878067](https://github.com/recelilious/Paneport/actions/runs/52018878067). Nobody has read the memory figures of both programs in its logs yet. No launcher with a web engine has run.
+  - **S8.4.6.** Its tests pass on the Macs since #274. On the iPhone the screen took 80 Hz, the cap followed the heat from "nominal" to "fair", and the app recognised the 60 fps that Gunbrella holds by itself (the entry on the first run, above). Dusk City ran at the cap of 80 ([record of L7](../../evidence/2026-12-26-l7-steam.md)). The caps of the two hotter states have not been seen on the phone.
 
 ## M8.5 Native interface
 

@@ -388,7 +388,7 @@ A game can start only after the helper app has prepared the phone, once in each 
 - **"Not now", or a swipe down, forgets the title.** A preparation that is under way goes on in the host, and no game starts by itself afterwards. The next start finds the preparation where it is by then.
 - **The ten seconds** count only while the app is active, and begin anew when the player comes back to it: iOS stops the app while StikDebug is in front. A connection that comes later still counts.
 - **The help** opens on the sheet itself, as a page over the first one.
-- **How tall it is.** As tall as its page, so that nothing on it has to be scrolled, and as tall as the screen for the help. With large text it grows and then scrolls. On a phone that is held sideways it stands at the lower edge, 430 pt wide. While it waits, a sign of waiting stands in the place of the main button, so that nothing moves.
+- **How tall it is.** As tall as its page, so that nothing on it has to be scrolled, and as tall as the screen for the help. With large text it grows and then scrolls. On a phone that is held sideways it stands at the lower edge, 430 pt wide. That takes a form sheet and a size with both numbers: in the simulator (iOS 27.0, 2026-12-26) a page sheet was 750 pt wide on a phone of 874 pt, whatever size its page asked for, and a form sheet with a width alone 540 pt. While it waits, a sign of waiting stands in the place of the main button, so that nothing moves.
 - **Black on white.** The sheet is iOS's glass, on which the colors of iOS's own palette become vibrant by themselves. The title of a filled button is therefore plain black or white, on every page (`Styles.OnTheColorOfTexts`).
 - **Above the pages.** `FrameViewModel.Preparation` is a stack of pages of its own, as the first start is, and `FrameCover` presents it. It waits until an alert that still goes away is gone, such as the question about the copy protection.
 
@@ -415,6 +415,7 @@ When Paneport crashed the last time, or when iOS ended it during a game, a card 
 - The rules are those of the old library page, in one place that both use: a crash of Paneport comes first, and a session counts as cut off when its record stops while the app was in front. Each is told once.
 - "Most likely the memory ran out" (多半是内存不够) stands there only when the last reading was at 90 % of the limit or more.
 - "Send a problem report" (发一份问题报告) offers the record of the last session as the share sheet does, and the line then says what became of it. The cross takes the line away.
+- The line comes a moment after the rows. A shelf that is at its top then stays there: by itself UIKit keeps the rows in their place when something comes above them, and the title stood 40 pt too high, beside the buttons of the bar.
 - The help has the same report as its last row, for later and for other troubles.
 
 ## 23. The page of the defaults

@@ -14,21 +14,29 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// (<c>docs/design/native-pages.md</c> section 11). One of the two page models keeps the rules; this page
 /// says what to show of it.
 /// </summary>
-public sealed partial class TitlePageViewModel : PageViewModel
+public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
 {
     private readonly TitleSide _side;
     private readonly INavigator _navigator;
+    private readonly DeveloperMode _developer;
     private bool _shownBefore;
     private bool _checked;
     private bool _left;
     private bool _shown;
 
     internal TitlePageViewModel(
-        TitleId id, string name, TitleSide side, TitleSettingsViewModel? settings, INavigator navigator, ILog log)
+        TitleId id,
+        string name,
+        TitleSide side,
+        TitleSettingsViewModel? settings,
+        DeveloperMode developer,
+        INavigator navigator,
+        ILog log)
         : base(log)
     {
         _side = side;
         _navigator = navigator;
+        _developer = developer;
         Id = id;
         Header = name;
         CoverInitial = CoverColors.InitialOf(name);
@@ -93,7 +101,7 @@ public sealed partial class TitlePageViewModel : PageViewModel
     [ObservableProperty]
     public partial IReadOnlyList<IReadOnlyList<ShelfMenuItem>> Menu { get; private set; } = [];
 
-    /// <summary>Gets what the page asks in an alert, or null.</summary>
+    /// <inheritdoc/>
     [ObservableProperty]
     public partial TitleQuestion? Question { get; private set; }
 
@@ -136,6 +144,13 @@ public sealed partial class TitlePageViewModel : PageViewModel
     [ObservableProperty]
     public partial bool CanDeclare { get; private set; }
 
+    /// <summary>Gets the heading of what the developer mode adds.</summary>
+    public string FactsHeader { get; } = DeveloperTexts.OnATitle;
+
+    /// <summary>Gets what the developer mode adds: how the title starts, and why. It is empty while the mode is off.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<PlainRowViewModel> Facts { get; private set; } = [];
+
     // The check that the first load started, which nothing else awaits; tests do.
     internal Task OpenCheck { get; private set; } = Task.CompletedTask;
 
@@ -144,6 +159,7 @@ public sealed partial class TitlePageViewModel : PageViewModel
     {
         await Task.WhenAll(
             _side.Model.LoadAsync(cancellationToken),
+            _developer.LoadAsync(cancellationToken),
             Settings?.LoadAsync(cancellationToken) ?? Task.CompletedTask);
         if (_side.Model.LoadError is not null)
         {
@@ -250,11 +266,34 @@ public sealed partial class TitlePageViewModel : PageViewModel
             Program.Menu = state.ProgramMenu;
         }
 
+        ShowFacts(state.Facts);
+
         // The page of a removed program closes by itself. A hidden page does so when it is shown again.
         if (state.IsRemoved && _shown && !_left)
         {
             _left = true;
             _navigator.GoBackFrom(this);
+        }
+    }
+
+    // A row stays the same object for as long as its fact is known.
+    private void ShowFacts(IReadOnlyList<TitleFact> facts)
+    {
+        List<PlainRowViewModel> rows = [];
+        if (_developer.IsOn)
+        {
+            foreach (var fact in facts.Where(fact => fact.Text.Length > 0))
+            {
+                var row = Facts.FirstOrDefault(row => row.Name == fact.Name) ?? new(fact.Name, RowKind.Fact);
+                row.Value = fact.IsSentence ? string.Empty : fact.Text;
+                row.Detail = fact.IsSentence ? fact.Text : string.Empty;
+                rows.Add(row);
+            }
+        }
+
+        if (!rows.SequenceEqual(Facts))
+        {
+            Facts = rows;
         }
     }
 

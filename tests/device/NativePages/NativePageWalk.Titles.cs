@@ -69,14 +69,14 @@ internal sealed partial class NativePageWalk
                 ? null
                 : "the page of another title shows"),
             "The page of the new program");
-        ScrollTheTitleTo(ListOf(Page()!.View!)!.NumberOfSections() - 1, 0);
+        ScrollTheListTo(ListOf(Page()!.View!)!.NumberOfSections() - 1, 0);
         await UntilAsync(ValuesDiffer, "The values on the page of the new program");
         foreach (var yes in (bool[])[false, true])
         {
             var control = Switch();
             control.SetState(true, false);
             control.SendActionForControlEvents(UIControlEvent.ValueChanged);
-            await AnswerAsync(yes);
+            await AnswerAsync(TitlePage(), yes);
             await UntilAsync(
                 () => TitlePage().IsDeclared != yes ? "the view model says otherwise"
                     : Switch().On != yes ? "the switch shows otherwise"
@@ -117,12 +117,11 @@ internal sealed partial class NativePageWalk
     private Task AskToRemoveAsync(bool yes)
     {
         TitlePage().Menu[^1][^1].Command.Execute(null);
-        return AnswerAsync(yes);
+        return AnswerAsync(TitlePage(), yes);
     }
 
-    private async Task AnswerAsync(bool yes)
+    private async Task AnswerAsync(IQuestionSource page, bool yes)
     {
-        var page = TitlePage();
         await UntilAsync(
             () => Alert() is not { ViewIfLoaded.Window: not null } alert ? "no question shows"
                 : alert.Title != page.Question?.Title ? "another question shows"
@@ -140,7 +139,7 @@ internal sealed partial class NativePageWalk
     private void TapTheReset()
     {
         const int Section = 2;
-        var list = ScrollTheTitleTo(Section, 0);
+        var list = ScrollTheListTo(Section, 0);
         list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(0, Section));
     }
 
@@ -149,11 +148,10 @@ internal sealed partial class NativePageWalk
     {
         var list = ListOf(Page()!.View!)!;
         var last = list.NumberOfSections() - 1;
-        return SwitchIn(ScrollTheTitleTo(last, list.NumberOfItemsInSection(last) - 1))
-            ?? throw new InvalidOperationException("No switch shows.");
+        return Find<UISwitch>(ScrollTheListTo(last, list.NumberOfItemsInSection(last) - 1));
     }
 
-    private UICollectionView ScrollTheTitleTo(nint section, nint row)
+    private UICollectionView ScrollTheListTo(nint section, nint row)
     {
         var list = ListOf(Page()!.View!)!;
         list.ScrollToItem(
@@ -161,9 +159,6 @@ internal sealed partial class NativePageWalk
         list.LayoutIfNeeded();
         return list;
     }
-
-    private static UISwitch? SwitchIn(UIView view) =>
-        view as UISwitch ?? view.Subviews.Select(SwitchIn).FirstOrDefault(found => found is not null);
 
     // As a swipe does it: UIKit takes the sheet away, and then says so.
     private async Task SwipeTheSheetAwayAsync()
@@ -218,11 +213,17 @@ internal sealed partial class NativePageWalk
             wanted.Add(page.OffersDeclaration ? page.DeclarationText : string.Empty);
         }
 
-        return TextsDiffer(view, wanted) ?? ButtonsIn(view)
-            .Where(button => button.Bounds.Width < Smallest || button.Bounds.Height < Smallest)
-            .Select(button => $"a button is {button.Bounds.Width} by {button.Bounds.Height}")
-            .FirstOrDefault();
+        wanted.AddRange([page.Facts.Count > 0 ? page.FactsHeader : string.Empty, .. page.Facts.SelectMany(TextsOf)]);
+        return TextsDiffer(view, wanted) ?? ButtonsDiffer(view);
     }
+
+    // Each button on the screen is large enough for a finger. The sign at the end of a row that opens a page may be a
+    // button that takes no touch.
+    private static string? ButtonsDiffer(UIView view) => ButtonsIn(view)
+        .Where(button => button.UserInteractionEnabled
+            && (button.Bounds.Width < Smallest || button.Bounds.Height < Smallest))
+        .Select(button => $"a button is {button.Bounds.Width} by {button.Bounds.Height}")
+        .FirstOrDefault();
 
     // As the page is, without a scroll: each value stands at the end of its row and takes no more room than it needs.
     private string? ValuesDiffer()
@@ -289,13 +290,17 @@ internal sealed partial class NativePageWalk
             return texts;
         }
 
-        var last = list.NumberOfSections() - 1;
-        foreach (var (section, row) in ((nint, nint)[])[(last, list.NumberOfItemsInSection(last) - 1), (0, 0)])
+        // More rows than this fit on the screen of any iPhone.
+        const int Step = 6;
+        for (var section = list.NumberOfSections() - 1; section >= 0; section--)
         {
-            list.ScrollToItem(
-                NSIndexPath.FromRowSection(row, section), UICollectionViewScrollPosition.CenteredVertically, false);
-            list.LayoutIfNeeded();
-            Gather(view, texts);
+            for (var row = list.NumberOfItemsInSection(section) - 1; row >= 0; row -= Step)
+            {
+                list.ScrollToItem(
+                    NSIndexPath.FromRowSection(row, section), UICollectionViewScrollPosition.CenteredVertically, false);
+                list.LayoutIfNeeded();
+                Gather(view, texts);
+            }
         }
 
         return texts;
@@ -324,8 +329,11 @@ internal sealed partial class NativePageWalk
     private static UICollectionView? ListOf(UIView view) =>
         view as UICollectionView ?? view.Subviews.Select(ListOf).FirstOrDefault(found => found is not null);
 
+    // The parts of iOS's stepper are its own.
     private static IEnumerable<UIButton> ButtonsIn(UIView view) =>
-        view.Hidden ? [] : view is UIButton button ? [button] : view.Subviews.SelectMany(ButtonsIn);
+        view.Hidden || view is UIStepper ? []
+        : view is UIButton button ? [button]
+        : view.Subviews.SelectMany(ButtonsIn);
 
     private static IEnumerable<UILabel> LabelsIn(UIView view) =>
         view.Hidden ? [] : view is UILabel label ? [label] : view.Subviews.SelectMany(LabelsIn);

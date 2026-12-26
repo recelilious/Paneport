@@ -17,16 +17,19 @@ internal sealed class TitlePageContents : NSObject
     public const string SettingsSection = "settings";
     public const string ResetSection = "reset";
     public const string ProgramSection = "program";
+    public const string FactsSection = "facts";
     public const string HeadItem = "head";
     public const string ResetItem = "reset";
     public const string ProgramItem = "choose";
     public const string DeclareItem = "declare";
     public const string SettingItem = "setting";
+    public const string FactItem = "fact ";
 
     private const string HeadCell = "head";
     private const string SettingsCell = "setting";
     private const string ResetCell = "reset";
     private const string DeclareCell = "declare";
+    private const string FactCell = "fact";
     private const string Header = "header";
     private const string Footer = "footer";
 
@@ -57,6 +60,7 @@ internal sealed class TitlePageContents : NSObject
         list.RegisterClassForCell(typeof(SettingCell), SettingsCell);
         list.RegisterClassForCell(typeof(UICollectionViewListCell), ResetCell);
         list.RegisterClassForCell(typeof(UICollectionViewListCell), DeclareCell);
+        list.RegisterClassForCell(typeof(PlainRowCell), FactCell);
         list.RegisterClassForSupplementaryView(
             typeof(UICollectionViewListCell), UICollectionElementKindSectionKey.Header, Header);
         list.RegisterClassForSupplementaryView(
@@ -71,7 +75,7 @@ internal sealed class TitlePageContents : NSObject
             HeadItem => HeadCell,
             ResetItem => ResetCell,
             DeclareItem => DeclareCell,
-            _ => SettingsCell,
+            _ => item.StartsWith(FactItem, StringComparison.Ordinal) ? FactCell : SettingsCell,
         };
         var cell = (UICollectionViewCell)collection.DequeueReusableCell(reuse, indexPath);
         if (cell is TitleHeadCell head)
@@ -82,6 +86,10 @@ internal sealed class TitlePageContents : NSObject
         {
             // The rows of the settings are fixed, so their place says which one is meant.
             setting.Show(item == ProgramItem ? _model.Program : _model.Settings!.Rows[(int)indexPath.Row]);
+        }
+        else if (cell is PlainRowCell fact)
+        {
+            fact.Show(_model.Facts.First(row => item == FactItem + row.Name));
         }
         else if (cell is UICollectionViewListCell list)
         {
@@ -138,6 +146,7 @@ internal sealed class TitlePageContents : NSObject
             (SettingsSection, true) => _model.Settings?.Header,
             (SettingsSection, false) => _model.Settings?.Note,
             (ProgramSection, true) => _model.ProgramHeader,
+            (FactsSection, true) => _model.FactsHeader,
             (ProgramSection, false) => _model.DeclarationNote,
             _ => null,
         };
@@ -149,7 +158,7 @@ internal sealed class TitlePageContents : NSObject
         var section = index < Sections.Count ? Sections[(int)index] : HeadSection;
         var list = new UICollectionLayoutListConfiguration(UICollectionLayoutListAppearance.InsetGrouped)
         {
-            HeaderMode = section is SettingsSection or ProgramSection
+            HeaderMode = section is SettingsSection or ProgramSection or FactsSection
                 ? UICollectionLayoutListHeaderMode.Supplementary
                 : UICollectionLayoutListHeaderMode.None,
             FooterMode = HasFooter(section)

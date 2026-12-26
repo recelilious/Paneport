@@ -168,6 +168,7 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
                 _ => "all",
             },
             ShelfShowsTools = settings.ShelfShowsTools,
+            DeveloperMode = settings.DeveloperMode,
         },
         SettingsJsonContext.Default.SettingsDocument);
 
@@ -204,6 +205,7 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
                 _ => ShelfSource.All,
             },
             ShelfShowsTools = document.ShelfShowsTools ?? false,
+            DeveloperMode = document.DeveloperMode ?? false,
         };
     }
 

@@ -54,9 +54,14 @@ gone() {
     exit 75
 }
 
-# The pages by name. The one with an open menu comes last, because the app does not close it.
+# The pages by name.
 shelf_pages="shelf scrolled covers empty search nothing-found"
-title_pages="title title-get title-busy title-added title-question add add-program title-menu"
+title_pages="title title-get title-busy title-added title-question title-menu title-developer add add-program"
+downloads_pages="downloads downloads-end downloads-question downloads-empty"
+settings_pages="settings settings-end settings-menu settings-question licenses license developer diagnostics"
+upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages"
+# On a phone that lies on its side. The simulator's picture then lies on its side too.
+landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1000
@@ -89,7 +94,7 @@ case "$budget" in
     '' | *[!0-9]*) fail "$usage" ;;
 esac
 for page in ${pages//,/ }; do
-    case " $shelf_pages $title_pages walk " in
+    case " $upright_pages $landscape_pages walk " in
         *" $page "*) ;;
         *) fail "there is no page called $page." ;;
     esac
@@ -389,7 +394,7 @@ listed() {
 # picture <page> <light|dark> <zh|en> <suffix>: takes the picture of the page that the app shows next.
 picture() {
     local file="$1-$2-$3$4" seconds=60
-    [ "$1" != walk ] || seconds=240
+    [ "$1" != walk ] || seconds=420
     shown "$1" "$2" "$3" "$seconds" || return 1
     sleep 1
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||
@@ -456,11 +461,11 @@ say "the first page is there after $SECONDS s."
 # The picture of the walk is the shelf to which it comes back.
 pictures light zh '' walk
 # shellcheck disable=SC2086 # The names are words.
-pictures light zh '' $shelf_pages $title_pages
+pictures light zh '' $upright_pages $landscape_pages
 # shellcheck disable=SC2086
-pictures dark en '' $shelf_pages $title_pages
+pictures dark en '' $upright_pages
 capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
-pictures light zh -large-text shelf title add-program
+pictures light zh -large-text shelf title add-program downloads settings
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

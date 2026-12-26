@@ -202,7 +202,9 @@ internal sealed class AddProgramContents : NSObject
             var program = item[ProgramPrefix.Length..];
             content = UIListContentConfiguration.SubtitleCellConfiguration;
             var cut = Math.Max(program.LastIndexOf('/'), program.LastIndexOf('\\'));
-            content.Text = program[(cut + 1)..];
+            var file = program[(cut + 1)..];
+            content.Text = file;
+            content.TextProperties.LineBreakMode = Styles.WrapOf(file);
             List<string> below = cut > 0 ? [program[..cut]] : [];
             if (program == _model.LikelyProgram)
             {

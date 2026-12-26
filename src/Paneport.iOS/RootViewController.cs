@@ -313,6 +313,7 @@ internal sealed class RootViewController : UIViewController
 
         IsReplaced = true;
         StopFollowingThePointerLock();
+        _pages?.Retire();
         try
         {
             _renderLoop?.Detach();

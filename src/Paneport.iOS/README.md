@@ -5,13 +5,13 @@ SPDX-License-Identifier: MIT
 
 # Paneport.iOS
 
-The iOS app head (C-0004 section 2): .NET for iOS on Mono (C-0010 section 1), built for iPhones with arm64 and iOS 26.0 or later (C-0001 section 2). It shows the shell of Paneport.UI over an idle game view, starts the native host behind the interface of C-0005, and gives the shell the device's storage, keychain and diagnostics. [ios-app-head.md](../../docs/design/ios-app-head.md) describes it.
+The iOS app head (C-0004 section 2): .NET for iOS on Mono (C-0010 section 1), built for iPhones with arm64 and iOS 26.0 or later (C-0001 section 2). It shows the native pages over the screen of a game, starts the native host behind the interface of C-0005, and gives the pages the device's storage, keychain and diagnostics. [ios-app-head.md](../../docs/design/ios-app-head.md) describes it.
 
 | File | What it is |
 |---|---|
 | `Program.cs` | The entry point, which starts UIKit with the app delegate. |
 | `AppDelegate.cs` | The application delegate, which composes the app at launch. It owns no window, because apps built with Xcode 27 must use the scene life cycle. |
-| `SceneDelegate.cs` | The delegate of the window scene, registered as `PaneportSceneDelegate`, which Info.plist names. It gives the scene a window with the root view controller, and tells the JIT flow and the Steam library of every return to the foreground, the library of every trip to the background, and the input layer of its loss and gain of focus. The device test flavor can show other pages in place of the shell, through `ShowInstead`. |
+| `SceneDelegate.cs` | The delegate of the window scene, registered as `PaneportSceneDelegate`, which Info.plist names. It gives the scene a window with the root view controller, and tells the JIT flow and the Steam library of every return to the foreground, the library of every trip to the background, and the input layer of its loss and gain of focus. The device test flavor can show pages over invented titles in place of the app's own, through `ShowInstead`. |
 | `Pages/FrameController.cs`, `TabSelection.cs` | The frame of the native pages ([native-pages.md](../../docs/design/native-pages.md) section 3): one `UITab` for each tab of the view model, the search tab apart, the player's choice of a tab, and the download strip as the bottom accessory of the library tab. Of all files in `Pages/` only `HostedPageController.cs` uses Avalonia. Not yet verified on device. |
 | `Pages/PageNavigation.cs`, `ShownPages.cs`, `PageControllers.cs`, `PlainPageController.cs` | The large-titled navigation controller of one tab over its `PageStack`, which follows pushes and tells the stack where the player went back; the controller of each page; and the page that says it comes later, for those that are not built yet. |
 | `Pages/ShelfController.cs`, `ShelfSearchController.cs`, `ShelfSearchField.cs` | The shelf with its title, menus, empty page, pull to refresh and alert, and the search with iOS's search field and its scopes (native-pages.md sections 4 and 5). They show the view models and run their commands. Not yet verified on device. |

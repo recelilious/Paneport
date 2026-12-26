@@ -271,9 +271,13 @@ internal sealed class ShelfCatalog
             : new TitleSettingsViewModel(
                 id, name, compat, games?.Controller.ScreenRefreshRate ?? 0, _services.Settings, _services.Log);
         return navigator.PushAsync(
-            new TitlePageViewModel(id, name, side, settings, _developer, navigator, _services.Log, starts),
+            new TitlePageViewModel(
+                id, name, side, settings, _developer, navigator, _services.Log, starts ? IsInFront : null),
             cancellationToken);
     }
+
+    // A game that starts while the player is elsewhere would take the screen, or fail, unseen.
+    private bool IsInFront() => _services.Presence is not { Current: not AppPresence.Active };
 
     public async Task RunAsync(ShelfRowViewModel row, CancellationToken cancellationToken)
     {

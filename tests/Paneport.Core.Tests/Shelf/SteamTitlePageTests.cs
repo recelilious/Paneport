@@ -434,23 +434,13 @@ public sealed partial class SteamTitlePageTests : IDisposable
     }
 
     // The player tapped Start on the shelf, which opens the page of the title.
-    [Fact]
-    public async Task AStartOnTheShelfStartsTheGameOnItsPage()
-    {
-        await DirectAsync();
-
-        var page = await OpenAsync(fromStart: true);
-        await page.StartFromTheShelf;
-        _games.Dispatcher.RunPending();
-
-        Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
-        Assert.Equal((TitleAction.Start, false), (page.Action, page.CanAct));
-    }
-
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AStartOnTheShelfWaitsForTheCheckOfTheFiles(bool leaves)
+    [InlineData("stays", true)]
+    [InlineData("leaves", false)]
+    [InlineData("comes back", false)]
+    [InlineData("is asked", false)]
+    [InlineData("is elsewhere", false)]
+    public async Task AStartOnTheShelfWaitsForTheCheckAndIsGivenUpByAnythingElse(string player, bool starts)
     {
         _fixture.Library.Publish(SteamSamples.State([Installed]));
         _classification.OnClassify = async _ =>
@@ -459,19 +449,56 @@ public sealed partial class SteamTitlePageTests : IDisposable
             await _games.PrepareDirectAsync(Id);
         };
         var check = _classification.Hold();
-        var page = await OpenAsync(fromStart: true);
+        var page = await OpenAsync(mayStart: () => player != "is elsewhere");
         Assert.True(page.IsBusy);
         Assert.Empty(_games.Session.Calls);
 
-        if (leaves)
+        switch (player)
         {
-            page.NotifyHidden();
+            case "leaves":
+                page.NotifyHidden();
+                break;
+            case "comes back":
+                page.NotifyHidden();
+                page.NotifyShown();
+                break;
+            case "is asked":
+                page.Menu[^1].Single().Command.Execute(null);
+                Assert.NotNull(page.Question);
+                break;
+            default:
+                break;
         }
 
         check.SetResult();
         await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
 
-        Assert.Equal(leaves ? GameLaunchPhase.Idle : GameLaunchPhase.Running, _games.Controller.Phase);
+        Assert.Equal(starts ? GameLaunchPhase.Running : GameLaunchPhase.Idle, _games.Controller.Phase);
+    }
+
+    [Fact]
+    public async Task AStartOnTheShelfWaitsForACheckThatRunsAlready()
+    {
+        _fixture.Library.Publish(SteamSamples.State([Installed]));
+        _classification.SetScanning(Id, true);
+        var page = await OpenAsync(mayStart: () => true);
+        Assert.True(page.IsBusy);
+        Assert.Empty(_classification.Calls);
+
+        // As the classifier ends a check: its result is there first, and the page reads the entries again.
+        await DirectAsync();
+        _classification.SetLatest(Id, new SteamScan(Id, "content", new ClassificationResult(
+            new DrmClassification { SteamApi = false, SteamStub = false }, [], null)));
+        _classification.SetScanning(Id, false);
+        _classification.Raise(Id);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!page.StartFromTheShelf.IsCompleted)
+        {
+            _fixture.Dispatcher.RunPending();
+            await Task.Delay(5, timeout.Token);
+        }
+
+        Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
     }
 
     [Fact]
@@ -479,7 +506,7 @@ public sealed partial class SteamTitlePageTests : IDisposable
     {
         await DockAsync();
 
-        var page = await OpenAsync(fromStart: true);
+        var page = await OpenAsync(mayStart: () => true);
         await page.StartFromTheShelf;
 
         Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);

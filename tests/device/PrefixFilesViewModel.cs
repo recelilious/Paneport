@@ -15,8 +15,8 @@ using Paneport.Core.ViewModels;
 namespace Paneport.DeviceTest;
 
 // The page "Prefix files" for step 8 of the L8 gate (docs/design/dock-host.md section 1.8). No page can
-// be opened while a game runs, because the game's screen covers the shell, nor after it, because the
-// relaunch prompt does. So the lists of a session are armed here before it and taken without a tap. One
+// be opened while a game runs, because the pages are gone then, nor after it, because the page
+// after a game covers them. So the lists of a session are armed here before it and taken without a tap. One
 // page for the life of the app, since it follows the session from behind that screen. It keeps only
 // masked text, in files that a relaunch leaves.
 internal sealed partial class PrefixFilesViewModel : PageViewModel

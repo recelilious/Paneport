@@ -75,7 +75,7 @@ internal static partial class CompositionRoot
         }
         catch (Exception exception)
         {
-            // A failure at launch shows its message in place of the shell rather than ending the
+            // A failure at launch shows its message in place of the pages rather than ending the
             // app before anything is on screen. Only the type is logged; the message can hold a path.
             log.Write(LogLevel.Error, LogSource, $"Startup failed with {exception.GetType().Name}.");
             return AppComposition.Failed(StartTexts.CouldNotStart(exception.GetType().Name), log);
@@ -129,7 +129,7 @@ internal static partial class CompositionRoot
         NativeBoundaryExceptions.Install(recorder);
 
         // Avalonia's platform starts without a lifetime: the root view controller hosts the
-        // shell's AvaloniaView itself, so no app delegate or scene delegate of Avalonia's is used.
+        // overlay's AvaloniaView itself, so no app delegate or scene delegate of Avalonia's is used.
         AppBuilder.Configure<App>().UseiOS().SetupWithoutStarting();
 
         // The dispatcher exists once the platform has started. Its filter sees the exceptions of

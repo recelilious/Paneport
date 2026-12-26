@@ -136,8 +136,17 @@ internal sealed class ShelfList : UICollectionView
             return;
         }
 
+        var stays = Window is not null && IsAtTheTop;
         _contents.LastRun = run;
         ((UICollectionViewCompositionalLayout)CollectionViewLayout).Configuration = _contents.CreateConfiguration();
+
+        // UIKit keeps the rows in their place when something comes above them. A list that was at its top is then a
+        // little below it, and its title stands beside the buttons of the bar.
+        if (stays)
+        {
+            LayoutIfNeeded();
+            ContentOffset = new CGPoint(ContentOffset.X, -AdjustedContentInset.Top);
+        }
     }
 
     // The fonts of the buttons and the sizes around them are set when a cell is drawn.
@@ -155,10 +164,12 @@ internal sealed class ShelfList : UICollectionView
         return GetVisibleSupplementaryViews(kind).OfType<LastRunView>().FirstOrDefault();
     }
 
+    private bool IsAtTheTop => ContentOffset.Y <= -AdjustedContentInset.Top + 1;
+
     // The first item that shows, or null while the list is at its top, where it stays by itself.
     private NSString? TopItem()
     {
-        if (ContentOffset.Y <= -AdjustedContentInset.Top + 1)
+        if (IsAtTheTop)
         {
             return null;
         }

@@ -40,7 +40,7 @@ internal sealed partial class NativePageWalk
 
     private async Task ReadAboutTheLastRunAsync()
     {
-        await UntilAsync(() => ShelfDiffers() ?? LineDiffers(), "The line about the last run");
+        await UntilAsync(() => ShelfDiffers() ?? HeadDiffers() ?? LineDiffers(), "The line about the last run");
         await EnlargeAsync(Page()!, "The line about the last run", () => List().LastRunLine());
         frame.Shelf.Menu[0][(int)ShelfView.Covers].Command.Execute(null);
         await UntilAsync(() => ShelfDiffers() ?? LineDiffers(), "The line above the covers");
@@ -55,7 +55,7 @@ internal sealed partial class NativePageWalk
         await UntilAsync(
             () => frame.Shelf.LastRun is not null || List().LastRunLine() is not null
                 ? "the line is still there"
-                : ShelfDiffers(),
+                : ShelfDiffers() ?? HeadDiffers(),
             "The shelf without the line");
     }
 

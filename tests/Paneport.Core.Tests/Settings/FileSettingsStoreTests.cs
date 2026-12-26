@@ -191,6 +191,37 @@ public sealed class FileSettingsStoreTests
         Assert.Empty(log.Lines);
     }
 
+    [Theory]
+    [InlineData(FirstStartProgress.Begun, "begun")]
+    [InlineData(FirstStartProgress.Done, "done")]
+    public async Task HowFarTheFirstStartIsRoundTripsAsAName(FirstStartProgress progress, string name)
+    {
+        var files = new FakeFileSystem();
+        using var store = new FileSettingsStore(Folder, files, new RecordingLog());
+        var settings = German with { FirstStart = progress };
+
+        await store.SaveAsync(settings, TestContext.Current.CancellationToken);
+
+        Assert.Contains($"\"firstStart\": \"{name}\"", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal(settings, await store.LoadAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(", \"firstStart\": \"a newer state\"")]
+    [InlineData(", \"firstStart\": null")]
+    [InlineData(", \"firstStart\": true")]
+    public async Task AMissingOrUnknownFirstStartIsNotBegunAndKeepsTheFile(string members)
+    {
+        var files = new FakeFileSystem();
+        files.SetContent(FilePath, Encoding.UTF8.GetBytes("{\"version\": 1, \"locale\": \"de-DE\"" + members + "}"));
+        var log = new RecordingLog();
+        using var store = new FileSettingsStore(Folder, files, log);
+
+        Assert.Equal(German, await store.LoadAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(log.Lines);
+    }
+
     [Fact]
     public async Task AnUpdateChangesWhatIsSavedWithNothingInBetween()
     {

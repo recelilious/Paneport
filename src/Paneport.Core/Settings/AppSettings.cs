@@ -51,6 +51,9 @@ public sealed record AppSettings
     /// <summary>Gets whether the developer mode is on.</summary>
     public bool DeveloperMode { get; init; }
 
+    /// <summary>Gets how far the first start is.</summary>
+    public FirstStartProgress FirstStart { get; init; }
+
     /// <summary>Gets the two points of the preset Custom, which only that preset uses.</summary>
     /// <exception cref="ArgumentException">The points are not valid.</exception>
     public HeatPoints CustomHeatPoints

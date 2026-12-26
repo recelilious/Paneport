@@ -50,4 +50,10 @@ internal sealed class SettingsDocument
     [JsonPropertyName("developerMode")]
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? DeveloperMode { get; set; }
+
+    // Left out until the first start has begun.
+    [JsonPropertyName("firstStart")]
+    [JsonConverter(typeof(LenientStringConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FirstStart { get; set; }
 }

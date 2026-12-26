@@ -86,6 +86,9 @@ public sealed record EffectiveTitleSettings
     /// </summary>
     public HeatPreset? HeatPreset { get; init; }
 
+    /// <summary>Gets the shape of the monitor that the game sees.</summary>
+    public required AspectRatio AspectRatio { get; init; }
+
     /// <summary>
     /// Gets how the title is shown and controlled, member by member; a member that no layer sets is null,
     /// and the code that uses it decides what that means.

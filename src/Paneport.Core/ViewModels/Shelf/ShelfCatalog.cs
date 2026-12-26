@@ -64,6 +64,13 @@ internal sealed class ShelfCatalog
 
     public bool IsLoaded { get; private set; }
 
+    // No sign-in is kept, so nothing connects by itself. A player whose connection is on its way or lost still has
+    // the list that was kept.
+    public bool NeedsSignIn =>
+        _services.Steam.SignInState != SteamSignInState.SignedIn
+        && _services.Steam.Status is { State: not SteamSessionState.Offline } status
+        && (status.SignInSaved != true || status.State == SteamSessionState.SigningOut);
+
     // Whether the added programs could not be read the last time. The rows keep what an earlier reading listed.
     public bool MissesPrograms { get; private set; }
 
@@ -311,7 +318,11 @@ internal sealed class ShelfCatalog
 
         try
         {
-            if (_services.Steam.Status.State == SteamSessionState.Offline)
+            // Nothing else connects again after a session that ended with a problem, as after a refused logon or
+            // when another client took it. A sign-out leaves no problem, so a kept sign-in that could not be deleted
+            // stays unused.
+            if (_services.Steam.Status is { State: SteamSessionState.Offline }
+                or { State: SteamSessionState.SignedOut, SignInSaved: true, Problem: not null })
             {
                 _ = await _services.Steam.ResumeAsync(CancellationToken.None);
             }

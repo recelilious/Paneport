@@ -21,6 +21,7 @@ public sealed class TitleSettingsTests : IDisposable
     private const int Limit = 1;
     private const int WhenHot = 2;
     private const int Upscaling = 3;
+    private const int Shape = 4;
 
     private readonly ImportWorkspace _workspace = new();
     private readonly RecordingLog _log = new();
@@ -42,20 +43,32 @@ public sealed class TitleSettingsTests : IDisposable
     [InlineData(Upscaling, false, false, "Plain", SettingMark.None, "Use the default (Plain)")]
     [InlineData(Upscaling, true, false, "Sharper", SettingMark.Recommended, "Use the recommended one (Sharper)")]
     [InlineData(Upscaling, true, true, "Plain", SettingMark.Own, "Use the recommended one (Sharper)")]
+    [InlineData(Shape, false, false, "Fill the screen", SettingMark.None, "Use the default (Fill the screen)")]
+    [InlineData(Shape, true, false, "16:10", SettingMark.Recommended, "Use the recommended one (16:10)")]
+    [InlineData(Shape, true, true, "4:3", SettingMark.Own, "Use the recommended one (16:10)")]
     public async Task ARowShowsTheValueInForceItsMarkAndTicksOneEntry(
         int row, bool recommended, bool own, string value, SettingMark mark, string first)
     {
         _workspace.UserDefaults.Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Performance } };
         if (recommended)
         {
-            await ReviewAsync(Only(row, new() { RenderScale = 0.8, FrameRateCap = 40, MetalFx = MetalFxMode.Spatial }));
+            await ReviewAsync(Only(
+                row,
+                new() { RenderScale = 0.8, FrameRateCap = 40, MetalFx = MetalFxMode.Spatial, AspectRatio = AspectRatio.Ratio16x10 }));
         }
 
         if (own)
         {
             await SetOwnAsync(Only(
                 row,
-                new() { RenderScale = 0.6, FrameRateCap = 60, MetalFx = MetalFxMode.Off, HeatPreset = HeatPreset.Saving }));
+                new()
+                {
+                    RenderScale = 0.6,
+                    FrameRateCap = 60,
+                    MetalFx = MetalFxMode.Off,
+                    HeatPreset = HeatPreset.Saving,
+                    AspectRatio = AspectRatio.Ratio4x3,
+                }));
         }
 
         var shown = (await OpenAsync()).Rows[row];
@@ -72,6 +85,7 @@ public sealed class TitleSettingsTests : IDisposable
     [InlineData(Limit, 120, "No limit")]
     [InlineData(WhenHot, 120, "Balanced")]
     [InlineData(Upscaling, 120, "Plain")]
+    [InlineData(Shape, 120, "Fill the screen")]
     public async Task ChoosingTheDefaultsValueMakesItTheTitlesOwn(int row, int rate, string text)
     {
         var page = await OpenAsync(rate);
@@ -80,7 +94,14 @@ public sealed class TitleSettingsTests : IDisposable
 
         var expected = Only(
             row,
-            new() { RenderScale = 1, FrameRateCap = rate, MetalFx = MetalFxMode.Off, HeatPreset = HeatPreset.Balanced });
+            new()
+            {
+                RenderScale = 1,
+                FrameRateCap = rate,
+                MetalFx = MetalFxMode.Off,
+                HeatPreset = HeatPreset.Balanced,
+                AspectRatio = AspectRatio.Screen,
+            });
         Assert.Equal(expected, await OwnAsync());
         Assert.Equal((text, SettingMark.Own), (page.Rows[row].Value, page.Rows[row].Mark));
 
@@ -123,6 +144,18 @@ public sealed class TitleSettingsTests : IDisposable
         Assert.Equal(!canChange, page.Note.Contains(TitlePageTexts.RateIsFixed(cap), StringComparison.Ordinal));
     }
 
+    // S8.4.7: the shapes other than the screen's say what they leave beside the picture.
+    [Fact]
+    public async Task TheShapesOfThePictureSayWhichLeaveBlackBesideIt()
+    {
+        var offered = (await OpenAsync()).Rows[Shape].Menu[1];
+
+        var beside = GraphicsTexts.BlackBeside;
+        Assert.Equal(
+            [("Fill the screen", ""), ("16:9", beside), ("16:10", beside), ("4:3", beside)],
+            offered.Select(item => (item.Text, item.Detail)));
+    }
+
     [Fact]
     public async Task TheNoteCountsTheOwnValuesAndExplainsTheRecommendedMark()
     {
@@ -138,7 +171,14 @@ public sealed class TitleSettingsTests : IDisposable
             $"{TitlePageTexts.SomeAreOwn(2)} {TitlePageTexts.RecommendedExplained} {TitlePageTexts.RateIsFixed(40)}",
             page.Note);
 
-        await SetOwnAsync(new() { RenderScale = 1, FrameRateCap = 120, MetalFx = MetalFxMode.Off, HeatPreset = HeatPreset.Saving });
+        await SetOwnAsync(new()
+        {
+            RenderScale = 1,
+            FrameRateCap = 120,
+            MetalFx = MetalFxMode.Off,
+            HeatPreset = HeatPreset.Saving,
+            AspectRatio = AspectRatio.Screen,
+        });
         page = await OpenAsync();
         Assert.Equal(TitlePageTexts.AllAreOwn, page.Note);
     }
@@ -146,7 +186,7 @@ public sealed class TitleSettingsTests : IDisposable
     [Fact]
     public async Task TheResetTakesAllOwnValuesAway()
     {
-        await SetOwnAsync(new() { RenderScale = 0.6, HeatPreset = HeatPreset.Saving });
+        await SetOwnAsync(new() { RenderScale = 0.6, HeatPreset = HeatPreset.Saving, AspectRatio = AspectRatio.Ratio16x9 });
         var page = await OpenAsync();
         Assert.True(page.CanReset);
 
@@ -228,12 +268,17 @@ public sealed class TitleSettingsTests : IDisposable
     [InlineData(Resolution, "70%", "Use the default (70%)")]
     [InlineData(Limit, "30", "Use the default (30)")]
     [InlineData(Upscaling, "Plain", "Use the default (Plain)")]
+    [InlineData(Shape, "16:9", "Use the default (16:9)")]
     public async Task ARowFollowsTheUsersDefaultOverTheReviewedValue(int row, string value, string first)
     {
-        await ReviewAsync(Only(row, new() { RenderScale = 0.8, FrameRateCap = 40, MetalFx = MetalFxMode.Spatial }));
+        await ReviewAsync(Only(
+            row,
+            new() { RenderScale = 0.8, FrameRateCap = 40, MetalFx = MetalFxMode.Spatial, AspectRatio = AspectRatio.Ratio16x10 }));
         _workspace.UserDefaults.Saved = new()
         {
-            Graphics = Only(row, new() { RenderScale = 0.7, FrameRateCap = 30, MetalFx = MetalFxMode.Off }),
+            Graphics = Only(
+                row,
+                new() { RenderScale = 0.7, FrameRateCap = 30, MetalFx = MetalFxMode.Off, AspectRatio = AspectRatio.Ratio16x9 }),
         };
 
         var shown = (await OpenAsync()).Rows[row];
@@ -248,7 +293,8 @@ public sealed class TitleSettingsTests : IDisposable
         Resolution => new() { RenderScale = all.RenderScale },
         Limit => new() { FrameRateCap = all.FrameRateCap },
         WhenHot => new() { HeatPreset = all.HeatPreset },
-        _ => new() { MetalFx = all.MetalFx },
+        Upscaling => new() { MetalFx = all.MetalFx },
+        _ => new() { AspectRatio = all.AspectRatio },
     };
 
     private async Task<TitleSettingsViewModel> OpenAsync(int refreshRate = 120, TitleId? id = null)

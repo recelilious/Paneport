@@ -35,7 +35,7 @@ public sealed partial class TitleSchemaTests
     {
         // C-0008 section 2, in its order, and section 4 for the reports. helperExecutables is an optional
         // field that S8.1.6 added by the rule of C-0008 section 5 (docs/design/pseudo-processes.md
-        // section 10.2).
+        // section 10.2), and so is graphics.aspectRatio of S8.4.7 (docs/design/compat-db.md).
         Assert.Equal(
             [
                 "schemaVersion", "id", "name", "executable", "architecture", "drm", "launch", "graphicsApi",
@@ -46,7 +46,9 @@ public sealed partial class TitleSchemaTests
         Assert.Equal(["steamAppId", "exeSha256", "slug"], PropertyNames(Definition("id")));
         Assert.Equal(["path", "workingDirectory", "arguments"], PropertyNames(Definition("executable")));
         Assert.Equal(["steamApi", "steamStub", "steamAppIdFile", "ceg"], PropertyNames(Definition("drm")));
-        Assert.Equal(["renderScale", "metalFx", "frameRateCap", "heatPreset"], PropertyNames(Definition("graphics")));
+        Assert.Equal(
+            ["renderScale", "metalFx", "frameRateCap", "aspectRatio", "heatPreset"],
+            PropertyNames(Definition("graphics")));
         Assert.Equal(["display", "controls", "touch", "locale"], PropertyNames(Definition("play")));
         Assert.Equal(["blockedExecutables", "helperExecutables"], PropertyNames(Definition("helperPolicy")));
         Assert.Equal(
@@ -276,6 +278,8 @@ public sealed partial class TitleSchemaTests
         Assert.Equal(1.0, defaults.RenderScale);
         Assert.Equal("off", (string?)graphics["metalFx"]!["default"]);
         Assert.Equal(MetalFxMode.Off, defaults.MetalFx);
+        Assert.Equal("screen", (string?)graphics["aspectRatio"]!["default"]);
+        Assert.Equal(AspectRatio.Screen, defaults.AspectRatio);
 
         JsonNode[] lists =
         [
@@ -359,6 +363,13 @@ public sealed partial class TitleSchemaTests
         value => $"\"graphics\": {{ \"metalFx\": \"{value}\" }}",
         Enum.GetValues<MetalFxMode>().Select(value => TestEntries.Steam() with { Graphics = new() { MetalFx = value } }),
         written => (string?)written["graphics"]!["metalFx"]);
+
+    [Fact]
+    public void AspectRatiosAgree() => AssertAgree(
+        Strings(Definition("graphics")["properties"]!["aspectRatio"]!["enum"]),
+        value => $"\"graphics\": {{ \"aspectRatio\": \"{value}\" }}",
+        Enum.GetValues<AspectRatio>().Select(value => TestEntries.Steam() with { Graphics = new() { AspectRatio = value } }),
+        written => (string?)written["graphics"]!["aspectRatio"]);
 
     [Fact]
     public void HeatPresetsAgree() => AssertAgree(
@@ -498,7 +509,13 @@ public sealed partial class TitleSchemaTests
         MemoryEstimateMiB = 1000,
         JitPoolMiB = 512,
         Translator = new Dictionary<string, string>(),
-        Graphics = new GraphicsSettings { RenderScale = 0.5, MetalFx = MetalFxMode.Spatial, FrameRateCap = 30 },
+        Graphics = new GraphicsSettings
+        {
+            RenderScale = 0.5,
+            MetalFx = MetalFxMode.Spatial,
+            FrameRateCap = 30,
+            AspectRatio = AspectRatio.Ratio16x9,
+        },
         Environment = new Dictionary<string, string>(),
         HelperPolicy = new HelperPolicy { BlockedExecutables = ["Reporter.exe"], HelperExecutables = ["Updater.exe"] },
         Prefix = PrefixMode.Isolated,

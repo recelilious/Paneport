@@ -473,20 +473,27 @@ public sealed class SessionMonitorTests : IDisposable
         _workspace.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Trackpad } };
         _session.RefreshRate = 120;
         _session.Pixels = new ScreenPixels(2622, 1206);
-        await RunAsync(new GraphicsSettings { RenderScale = 0.8, MetalFx = MetalFxMode.Spatial, FrameRateCap = 60 });
+        await RunAsync(new GraphicsSettings
+        {
+            RenderScale = 0.8,
+            MetalFx = MetalFxMode.Spatial,
+            FrameRateCap = 60,
+            AspectRatio = AspectRatio.Ratio16x9,
+        });
         Tick();
         End(0);
 
         var text = await ReadExportAsync();
         Assert.Contains(
             """
-            "graphics":{"renderScale":0.8,"metalFx":"spatial","heatPreset":"balanced","frameRateCap":60},"touchMode":"trackpad"}
+            "graphics":{"renderScale":0.8,"metalFx":"spatial","aspectRatio":"16:9","heatPreset":"balanced","frameRateCap":60},"touchMode":"trackpad"}
             """,
             text,
             StringComparison.Ordinal);
         var table = (await ReadReportAsync()).MetricsTable();
         Assert.Contains("| Resolution | 80% |", table, StringComparison.Ordinal);
         Assert.Contains("| Upscaling with MetalFX | spatial |", table, StringComparison.Ordinal);
+        Assert.Contains("| Aspect ratio | 16:9 |", table, StringComparison.Ordinal);
         Assert.Contains("| Frame rate limit | 60 fps |", table, StringComparison.Ordinal);
         Assert.Contains("| Heat preset | balanced |", table, StringComparison.Ordinal);
         Assert.Contains("| Game's own rate | none recognised |", table, StringComparison.Ordinal);
@@ -509,6 +516,7 @@ public sealed class SessionMonitorTests : IDisposable
         var table = (await ReadReportAsync()).MetricsTable();
         Assert.Contains("| Resolution | 100% |", table, StringComparison.Ordinal);
         Assert.Contains("| Upscaling with MetalFX | off |", table, StringComparison.Ordinal);
+        Assert.Contains("| Aspect ratio | screen |", table, StringComparison.Ordinal);
         Assert.Contains("| Frame rate limit | none |", table, StringComparison.Ordinal);
         Assert.Contains("| Touch mode | direct |", table, StringComparison.Ordinal);
     }
@@ -539,6 +547,7 @@ public sealed class SessionMonitorTests : IDisposable
 
         Assert.Contains("| Heat preset | not recorded |", table, StringComparison.Ordinal);
         Assert.Contains("| Game's own rate | not recorded |", table, StringComparison.Ordinal);
+        Assert.Contains("| Aspect ratio | not recorded |", table, StringComparison.Ordinal);
         foreach (var name in new[] { "Resolution", "Upscaling with MetalFX", "Frame rate limit", "Touch mode" })
         {
             Assert.Contains($"| {name} | unknown |", table, StringComparison.Ordinal);

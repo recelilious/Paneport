@@ -68,8 +68,7 @@ internal sealed class DeviceGameInput
         Stop();
         _root = root;
         Starting?.Invoke(this, EventArgs.Empty);
-        var bounds = root.GameView.Bounds;
-        _touch = new GameTouchInput(Router, (double)bounds.Width, (double)bounds.Height, mode, RunLater);
+        _touch = new GameTouchInput(Router, PictureOf(root.GameView), mode, RunLater);
 
         // The controllers connect first, so that the router has them when it turns on.
         _lease = Capture.Enable(forGame: true);
@@ -113,12 +112,19 @@ internal sealed class DeviceGameInput
         root.SetPointerLockWanted(false);
     }
 
+    // Where the game's picture stands in the view, which a touch counts from. The display takes the layer
+    // before the input starts, so the view knows the picture's shape.
+    private static PadRect PictureOf(GameView view)
+    {
+        var picture = view.PictureFrame;
+        return new PadRect((double)picture.X, (double)picture.Y, (double)picture.Width, (double)picture.Height);
+    }
+
     private void OnViewSizeChanged(object? sender, EventArgs e)
     {
         if (_root is { } root)
         {
-            var bounds = root.GameView.Bounds;
-            _touch?.SetViewSize((double)bounds.Width, (double)bounds.Height);
+            _touch?.SetPicture(PictureOf(root.GameView));
         }
     }
 

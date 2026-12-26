@@ -19,6 +19,8 @@ internal sealed class DownloadCell : FollowingCell
     private UIListContentView? _head;
     private UIButton? _button;
     private UIStackView? _progress;
+    private UIStackView? _top;
+    private NSLayoutConstraint? _headAcross;
     private IReadOnlyList<ShelfMenuItem>? _menu;
 
     // UIKit makes the cells of a registered class.
@@ -50,6 +52,12 @@ internal sealed class DownloadCell : FollowingCell
         }
 
         _head!.Configuration = content;
+
+        // Beside the button the name would have hardly any room with the largest texts, so the button stands below.
+        var largest = Styles.HasLargestTexts;
+        _top!.Axis = largest ? UILayoutConstraintAxis.Vertical : UILayoutConstraintAxis.Horizontal;
+        _top.Alignment = largest ? UIStackViewAlignment.Leading : UIStackViewAlignment.Center;
+        _headAcross!.Active = largest;
         _button!.Hidden = !row.HasAction;
         _button.Configuration = TitleRow.Button(row.ActionText);
         _button.AccessibilityLabel = row.ActionLabel;
@@ -101,8 +109,9 @@ internal sealed class DownloadCell : FollowingCell
         var texts = new UIStackView([_amount, _percent]) { Spacing = 8 };
         _progress = new UIStackView([_bar, texts]) { Axis = UILayoutConstraintAxis.Vertical, Spacing = 8 };
 
-        var top = new UIStackView([_head, _button]) { Alignment = UIStackViewAlignment.Center, Spacing = 8 };
-        var all = new UIStackView([top, _progress])
+        _top = new UIStackView([_head, _button]) { Spacing = 8 };
+        _headAcross = _head.WidthAnchor.ConstraintEqualTo(_top.WidthAnchor);
+        var all = new UIStackView([_top, _progress])
         {
             Axis = UILayoutConstraintAxis.Vertical,
             Spacing = 12,

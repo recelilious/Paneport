@@ -34,4 +34,11 @@ public sealed record GraphicsSettings
     /// device layer hold.
     /// </summary>
     public HeatPreset? HeatPreset { get; init; }
+
+    /// <summary>
+    /// Gets the shape of the monitor that the game sees. With another shape than the screen's, the picture
+    /// stands in the middle of it with black beside it. C-0008 section 5 lets this optional member change
+    /// the schema alone (docs/design/compat-db.md).
+    /// </summary>
+    public AspectRatio? AspectRatio { get; init; }
 }

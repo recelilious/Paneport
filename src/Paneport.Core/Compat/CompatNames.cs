@@ -40,6 +40,12 @@ internal static class CompatNames
         (MetalFxMode.Off, "off"),
         (MetalFxMode.Spatial, "spatial"));
 
+    public static JsonNames<AspectRatio> AspectRatio { get; } = new(
+        (Compat.AspectRatio.Screen, "screen"),
+        (Compat.AspectRatio.Ratio16x9, "16:9"),
+        (Compat.AspectRatio.Ratio16x10, "16:10"),
+        (Compat.AspectRatio.Ratio4x3, "4:3"));
+
     public static JsonNames<HeatPreset> HeatPreset { get; } = new(
         (Heat.HeatPreset.Saving, "saving"),
         (Heat.HeatPreset.Balanced, "balanced"),

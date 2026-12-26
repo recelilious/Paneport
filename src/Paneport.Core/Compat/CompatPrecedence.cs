@@ -99,6 +99,8 @@ public static class CompatPrecedence
                 ?? user.Graphics?.MetalFx ?? bundled?.Graphics?.MetalFx ?? MetalFxMode.Off,
             FrameRateCap = device?.Graphics?.FrameRateCap
                 ?? user.Graphics?.FrameRateCap ?? bundled?.Graphics?.FrameRateCap,
+            AspectRatio = device?.Graphics?.AspectRatio
+                ?? user.Graphics?.AspectRatio ?? bundled?.Graphics?.AspectRatio ?? AspectRatio.Screen,
 
             // No reviewed entry states a heat preset.
             HeatPreset = device?.Graphics?.HeatPreset ?? user.Graphics?.HeatPreset,

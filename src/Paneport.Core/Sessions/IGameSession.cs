@@ -59,9 +59,10 @@ public interface IGameScreen
     double RefreshRate { get; }
 
     /// <summary>
-    /// Gets the size of the game screen in the screen's own pixels, which MetalFX upscales to, or
-    /// <see cref="ScreenPixels.Unknown"/> when there is no screen to ask. The game's monitor has this size
-    /// at a render scale of 1.
+    /// Gets the size of the game screen in the screen's own pixels, or <see cref="ScreenPixels.Unknown"/>
+    /// when there is no screen to ask. The game's picture takes the part of it that its shape allows
+    /// (<see cref="PictureArea"/>), which is what MetalFX upscales to and what the game's monitor has at a
+    /// render scale of 1.
     /// </summary>
     ScreenPixels Pixels { get; }
 
@@ -77,7 +78,8 @@ public interface IGameScreen
     /// Shows the game screen and attaches its layer to the host, before the session starts.
     /// </summary>
     /// <param name="graphics">
-    /// The title's graphics settings, whose render scale sets the size of the monitor that the game sees
+    /// The title's graphics settings, whose shape places the game's picture on the screen
+    /// (<see cref="PictureArea"/>) and whose render scale sets the size of the monitor that the game sees
     /// (<see cref="GameGraphics.HostScale"/>).
     /// </param>
     /// <param name="touch">

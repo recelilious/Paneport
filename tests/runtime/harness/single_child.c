@@ -47,6 +47,7 @@
 #include "paneport/session.h"
 #include "paneport/steam.h"
 #include "paneport/testing.h"
+#include "paneport/threads.h"
 #include "port_names.h"
 #include "run_result.h"
 #include "second_process.h"
@@ -72,6 +73,12 @@
 
 // The longest line that the child writes for a log line, with its prefix and its line feed.
 #define PP_CHILD_LINE_SIZE 1024U
+
+// How a program's last line starts (tests/win32/checks/test_output.h).
+#define PP_CHILD_RESULT_PREFIX "result: "
+
+// How many threads of the child are looked through for the wineserver's.
+#define PP_CHILD_THREADS_MAX 512U
 
 // How long a wait for something that the host's event thread notes runs the main loop between two
 // looks at it, in nanoseconds: 10 ms. The main thread looks at what arrived, at the deadline and at
@@ -275,6 +282,10 @@ typedef struct child_t {
     // threads.
     bool wineserver_class_seen;
     bool guest_class_seen;
+    // The processor time of the wineserver's thread before the launch, and when a program last
+    // printed its result; 0 where the thread did not run.
+    uint64_t wineserver_start_ns;
+    uint64_t wineserver_result_ns;
     // How many processes counted as ended although the runtime never reported their end.
     uint32_t unreported;
     // The case's log folder, for the list of images, and whether the list was written again
@@ -717,6 +728,40 @@ static void note_runtime_line(child_t *child, const char *text) {
     }
 }
 
+// The processor time of the wineserver's thread, or 0 when the host does not find it.
+static uint64_t read_wineserver_time(void) {
+    pp_thread_time_t *threads = calloc(PP_CHILD_THREADS_MAX, sizeof *threads);
+    if (threads == NULL) {
+        return 0U;
+    }
+    threads[0].struct_size = (uint32_t)sizeof threads[0];
+    uint32_t count = 0U;
+    if (pp_threads_read_times(threads, PP_CHILD_THREADS_MAX, &count) != PP_OK) {
+        count = 0U;
+    }
+    uint64_t time = 0U;
+    for (uint32_t i = 0U; i < count && i < PP_CHILD_THREADS_MAX; i++) {
+        if (threads[i].group == PP_THREAD_GROUP_WINESERVER) {
+            time = threads[i].cpu_ns;
+        }
+    }
+    free(threads);
+    return time;
+}
+
+// Reads the wineserver's time when a program prints its result, which is its last line. At the
+// program's end it would be too late: the server ends right after its last process, and its
+// thread's time goes with it.
+static void note_result(child_t *child, const char *text) {
+    if (strncmp(text, PP_CHILD_RESULT_PREFIX, sizeof PP_CHILD_RESULT_PREFIX - 1U) != 0) {
+        return;
+    }
+    const uint64_t time = read_wineserver_time();
+    (void)pthread_mutex_lock(&child->mutex);
+    child->wineserver_result_ns = time;
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // The program's output goes to standard output, which the parent compares; everything else goes
 // to standard error, the run's error output, where the host's own lines are marked.
 static void on_log(const pp_log_line_t *line, void *user_data) {
@@ -740,6 +785,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         note_tier(child, text);
         note_frames(child, text);
         note_stop_line(child, text);
+        note_result(child, text);
         if (child->input_wanted && (!child->input_transcript_only ||
                                     strncmp(text, PP_INPUT_TRANSCRIPT_PREFIX,
                                             sizeof PP_INPUT_TRANSCRIPT_PREFIX - 1U) == 0)) {
@@ -3059,7 +3105,9 @@ static double seconds_between(const struct timeval *before, const struct timeval
 // that the host counted in that time, and judges nothing. The processor time is that of every
 // thread of the harness's child: the program's, the translator's, the wineserver's, the graphics
 // layer's and the harness's own. A case without a display says it too, so that one with sound,
-// input or timers shows whether it stands idle.
+// input or timers shows whether it stands idle. The wineserver's part has a line of its own: its
+// thread serves every call that a program makes of it, so a program's cost is not in its own
+// threads alone. The line is missing after a program that printed no result.
 static void report_cost(run_t *run, const cost_t *before, uint64_t presents_before) {
     const cost_t after = read_cost();
     const double wall_seconds = (double)(after.at.tv_sec - before->at.tv_sec) +
@@ -3070,6 +3118,16 @@ static void report_cost(run_t *run, const cost_t *before, uint64_t presents_befo
                               wall_seconds, presents_counted(run) - presents_before, summary,
                               sizeof summary);
     write_line(s_diagnostics, "paneport harness: ", summary);
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const uint64_t start_ns = run->child->wineserver_start_ns;
+    const uint64_t result_ns = run->child->wineserver_result_ns;
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    if (result_ns > start_ns) {
+        (void)snprintf(summary, sizeof summary,
+                       "processor time of the wineserver's thread in it %.2f s, up to the result",
+                       (double)(result_ns - start_ns) / 1.0e9);
+        write_line(s_diagnostics, "paneport harness: ", summary);
+    }
 }
 
 // A program case: the session starts, the program runs in it with its output captured, and the
@@ -3109,6 +3167,10 @@ static void run_program(run_t *run) {
     }
     const uint64_t presents_before = presents_counted(run);
     (void)expect(run, "pp_frames_set_cap", pp_frames_set_cap(test->frame_rate_cap), PP_OK);
+    const uint64_t wineserver_start_ns = read_wineserver_time();
+    (void)pthread_mutex_lock(&run->child->mutex);
+    run->child->wineserver_start_ns = wineserver_start_ns;
+    (void)pthread_mutex_unlock(&run->child->mutex);
     const cost_t cost_before = read_cost();
     status = launch_case(run, arguments);
     const uint64_t process = run->process;

@@ -229,6 +229,34 @@ public sealed class GameGraphicsViewModelTests : IDisposable
         Assert.False(page.IsChanged);
     }
 
+    // S8.4.7: a chosen shape is the player's own, the screen's too, which so goes before a reviewed one.
+    [Fact]
+    public async Task AChosenShapeOfThePictureIsSaved()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        var page = await OpenAsync(id, 120);
+        Assert.Equal(["Fill the screen", "16:9", "16:10", "4:3"], page.AspectRatios.Select(choice => choice.Name));
+        var beside = "Black beside the picture";
+        Assert.Equal(["", beside, beside, beside], page.AspectRatios.Select(choice => choice.Description));
+        Assert.Equal(AspectRatio.Screen, page.SelectedAspectRatio!.Shape);
+
+        page.SelectedAspectRatio = page.AspectRatios[1];
+        await page.Saved;
+
+        Assert.Equal(
+            new GraphicsSettings { AspectRatio = AspectRatio.Ratio16x9 },
+            (await _workspace.Compat.LoadAsync(id, Token)).Device.Entry!.Graphics);
+        Assert.Equal(AspectRatio.Ratio16x9, (await OpenAsync(id, 120)).SelectedAspectRatio!.Shape);
+        Assert.True(page.IsChanged);
+
+        page.SelectedAspectRatio = page.AspectRatios[0];
+        await page.Saved;
+
+        Assert.Equal(
+            new GraphicsSettings { AspectRatio = AspectRatio.Screen },
+            (await _workspace.Compat.LoadAsync(id, Token)).Device.Entry!.Graphics);
+    }
+
     private async Task<GameGraphicsViewModel> OpenAsync(TitleId id, double refreshRate)
     {
         var page = new GameGraphicsViewModel(id, "Orchard", _workspace.Compat, refreshRate, _log);

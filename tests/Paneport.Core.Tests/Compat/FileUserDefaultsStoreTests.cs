@@ -47,6 +47,7 @@ public sealed class FileUserDefaultsStoreTests : IDisposable
                 MetalFx = MetalFxMode.Spatial,
                 FrameRateCap = 30,
                 HeatPreset = HeatPreset.Saving,
+                AspectRatio = AspectRatio.Ratio16x10,
             },
             Prefix = PrefixMode.Isolated,
             TouchLayout = "standard",

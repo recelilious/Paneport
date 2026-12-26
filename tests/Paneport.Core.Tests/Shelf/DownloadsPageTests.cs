@@ -338,6 +338,48 @@ public sealed class DownloadsPageTests
         Assert.Equal(0, fixture.Library.Listeners);
     }
 
+    // The alert can still be on its way out, and its button tapped, when the page has taken its question away.
+    [Fact]
+    public async Task AYesToAQuestionThatWasTakenAwayCancelsNothing()
+    {
+        var (fixture, page) = await ShowAsync();
+        fixture.Publish([], Download(InstallStatus.Downloading));
+        await ExecuteAsync(Cancel(Item(page)));
+        var question = page.Question!;
+        fixture.Publish([]);
+
+        await ((IAsyncRelayCommand)question.Yes).ExecuteAsync(null);
+
+        Assert.DoesNotContain($"cancel {Id}", fixture.Library.Calls);
+    }
+
+    // iOS may say only after the download began whether it goes on without the app.
+    [Fact]
+    public async Task TheFooterOfTheRunningDownloadFollowsALaterAnswer()
+    {
+        var (fixture, page) = await ShowAsync();
+        fixture.Publish([], Download(InstallStatus.Downloading));
+        Assert.Equal("", Assert.Single(page.Groups).Footer);
+
+        fixture.Library.Publish(
+            SteamSamples.State([], Download(InstallStatus.Downloading)) with { RunsInBackground = true });
+        fixture.Run();
+
+        Assert.Equal(DownloadTexts.RunsWithoutTheApp, Assert.Single(page.Groups).Footer);
+    }
+
+    [Fact]
+    public async Task ARefusedUpdateShowsInTheAlert()
+    {
+        var (fixture, page) = await ShowAsync();
+        fixture.Publish([SteamSamples.Installed(Id, Name) with { IsUpdatePending = true }]);
+        fixture.Library.InstallAnswer = new InstallAnswer(false, "No room.");
+
+        await Item(page).RunCommand.ExecuteAsync(null);
+
+        Assert.Equal(("Not updated", "No room."), (page.RefusalTitle, page.Refusal));
+    }
+
     [Theory]
     [InlineData(false, "Not downloaded")]
     [InlineData(true, "Not updated")]
@@ -391,6 +433,21 @@ public sealed class DownloadsPageTests
         Assert.Contains("sync", fixture.Library.Calls);
     }
 
+    // Steam refused the logon, or another client took the session: nothing connects again by itself.
+    [Theory]
+    [InlineData(true, "Made up.", 1)]
+    [InlineData(true, null, 0)]
+    [InlineData(false, "Made up.", 0)]
+    public async Task PullingTheListDownConnectsAgainAfterASessionThatEnded(bool saved, string? problem, int resumes)
+    {
+        var (fixture, page) = await ShowAsync();
+        fixture.Fakes.Steam.Status = fixture.Fakes.Steam.Status with { SignInSaved = saved, Problem = problem };
+
+        await page.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal(resumes, fixture.Fakes.Steam.ResumeCalls);
+    }
+
     [Fact]
     public async Task ASignedInPlayerWithoutADownloadIsSentToTheSearch()
     {
@@ -408,6 +465,21 @@ public sealed class DownloadsPageTests
 
         Assert.Equal(FrameTabKind.Search, fixture.Frame.SelectedTab);
         Assert.Equal(ShelfScope.NotDownloaded, fixture.Frame.Search.Scope);
+    }
+
+    [Theory]
+    [InlineData(SteamSessionState.Connecting)]
+    [InlineData(SteamSessionState.Offline)]
+    public async Task APlayerWithAKeptSignInIsNotAskedToSignInAgain(SteamSessionState state)
+    {
+        var (fixture, page) = await ShowAsync();
+
+        fixture.Fakes.Steam.Status = fixture.Fakes.Steam.Status with { State = state, SignInSaved = true };
+        fixture.Run();
+
+        Assert.Equal(SteamSignInState.SignedOut, fixture.Fakes.Steam.SignInState);
+        Assert.Equal(DownloadTexts.HowToDownload, page.Empty!.Detail);
+        Assert.Equal("Find games", Assert.Single(page.Empty.Buttons).Text);
     }
 
     [Fact]

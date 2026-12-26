@@ -109,6 +109,7 @@ internal static partial class TitleEntryRules
             CheckNamed(graphics.MetalFx, CompatNames.MetalFx, "$.graphics.metalFx", problems);
             CheckRange(graphics.FrameRateCap, IntRange.FrameRateCap, "$.graphics.frameRateCap", problems);
             CheckNamed(graphics.HeatPreset, CompatNames.HeatPreset, "$.graphics.heatPreset", problems);
+            CheckNamed(graphics.AspectRatio, CompatNames.AspectRatio, "$.graphics.aspectRatio", problems);
         }
 
         CheckNamed(entry.Prefix, CompatNames.Prefix, "$.prefix", problems);

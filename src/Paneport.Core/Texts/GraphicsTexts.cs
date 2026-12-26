@@ -61,6 +61,20 @@ public static class GraphicsTexts
         "The preset chosen in Settings",
         "用“设置”里选的那一档");
 
+    /// <summary>The heading over the shapes of the picture.</summary>
+    public static string AspectRatioHeading => UiLanguage.Pick("Aspect ratio", "画面比例");
+
+    /// <summary>When another shape than the screen's helps.</summary>
+    public static string AspectRatioExplained => UiLanguage.Pick(
+        "For a game that looks stretched sideways. The game gets a screen of this shape, with black beside it.",
+        "适合画面被横向拉宽的游戏。游戏会得到这个比例的屏幕，两侧留黑边。");
+
+    /// <summary>The shape of the screen.</summary>
+    public static string FillScreen => UiLanguage.Pick("Fill the screen", "铺满屏幕");
+
+    /// <summary>What a shape that is not the screen's leaves beside the picture.</summary>
+    public static string BlackBeside => UiLanguage.Pick("Black beside the picture", "两侧留黑边");
+
     /// <summary>The button that takes the player's changes back.</summary>
     public static string Reset => UiLanguage.Pick("Use the recommended settings", "改回推荐设定");
 

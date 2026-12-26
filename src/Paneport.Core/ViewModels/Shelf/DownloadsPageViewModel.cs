@@ -248,11 +248,11 @@ public sealed partial class DownloadsPageViewModel : PageViewModel, IRefusalSour
             return;
         }
 
-        var signedIn = _services.Steam.SignInState == SteamSignInState.SignedIn;
-        var detail = signedIn ? DownloadTexts.HowToDownload : DownloadTexts.SignInToDownload;
-        var button = signedIn
-            ? new ShelfMenuItem(DownloadTexts.FindGames, FindGamesCommand)
-            : new ShelfMenuItem(LibraryTexts.SignInToSteam, SignInCommand);
+        var needsSignIn = _catalog.NeedsSignIn;
+        var detail = needsSignIn ? DownloadTexts.SignInToDownload : DownloadTexts.HowToDownload;
+        var button = needsSignIn
+            ? new ShelfMenuItem(LibraryTexts.SignInToSteam, SignInCommand)
+            : new ShelfMenuItem(DownloadTexts.FindGames, FindGamesCommand);
         var title = DownloadTexts.NothingDownloads;
         if (Empty is null || Empty.Title != title || Empty.Detail != detail || Empty.Buttons[0].Text != button.Text)
         {

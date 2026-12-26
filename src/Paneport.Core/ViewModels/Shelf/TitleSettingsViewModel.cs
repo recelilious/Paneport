@@ -26,18 +26,22 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     private readonly SettingRowViewModel _limit = new(GraphicsTexts.FrameRateLimit);
     private readonly SettingRowViewModel _whenHot = new(TitlePageTexts.FrameRateWhenHot);
     private readonly SettingRowViewModel _upscaling = new(GraphicsTexts.Upscaling);
+    private readonly SettingRowViewModel _shape = new(GraphicsTexts.AspectRatioHeading);
 
     internal TitleSettingsViewModel(TitleId id, string name, CompatDatabase compat, double refreshRate, ILog log)
     {
         _graphics = new GameGraphicsViewModel(id, name, compat, refreshRate, log);
         _graphics.PropertyChanged += OnGraphicsChanged;
-        Rows = [_resolution, _limit, _whenHot, _upscaling];
+        Rows = [_resolution, _limit, _whenHot, _upscaling, _shape];
     }
 
     /// <summary>Gets the heading over the rows.</summary>
     public string Header { get; } = TitlePageTexts.Settings;
 
-    /// <summary>Gets the rows: the resolution, the frame rate limit, the frame rate when hot and the upscaling.</summary>
+    /// <summary>
+    /// Gets the rows: the resolution, the frame rate limit, the frame rate when hot, the upscaling and the
+    /// aspect ratio.
+    /// </summary>
     public IReadOnlyList<SettingRowViewModel> Rows { get; }
 
     /// <summary>Gets the note under the rows.</summary>
@@ -104,6 +108,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             RenderScale = user.RenderScale is null ? reviewed.RenderScale : null,
             MetalFx = user.MetalFx is null ? reviewed.MetalFx : null,
             FrameRateCap = user.FrameRateCap is null ? reviewed.FrameRateCap : null,
+            AspectRatio = user.AspectRatio is null ? reviewed.AspectRatio : null,
         };
         var rate = _graphics.RefreshRate;
 
@@ -158,8 +163,18 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             (graphics, value) => graphics with { MetalFx = value },
             mode => mode == MetalFxMode.Spatial ? TitlePageTexts.SharperHelps : string.Empty);
 
+        ShowRow(
+            _shape,
+            own.AspectRatio,
+            recommended.AspectRatio,
+            user.AspectRatio ?? AspectRatio.Screen,
+            Enum.GetValues<AspectRatio>(),
+            GameGraphicsViewModel.ShapeName,
+            (graphics, value) => graphics with { AspectRatio = value },
+            GameGraphicsViewModel.ShapeDetail);
+
         var owned = (own.RenderScale is null ? 0 : 1) + (own.FrameRateCap is null ? 0 : 1)
-            + (own.HeatPreset is null ? 0 : 1) + (own.MetalFx is null ? 0 : 1);
+            + (own.HeatPreset is null ? 0 : 1) + (own.MetalFx is null ? 0 : 1) + (own.AspectRatio is null ? 0 : 1);
         CanReset = owned > 0 && _graphics.CanChange;
         Note = _graphics.Problem.Length > 0
             ? _graphics.Problem

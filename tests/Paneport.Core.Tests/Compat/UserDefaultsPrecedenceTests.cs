@@ -53,6 +53,11 @@ public sealed class UserDefaultsPrecedenceTests
             "Off"),
         ["frameRateCap"] = Graphics(
             wins => new() { FrameRateCap = wins ? 30 : 60 }, effective => $"{effective.FrameRateCap}", "30", string.Empty),
+        ["aspectRatio"] = Graphics(
+            wins => new() { AspectRatio = wins ? AspectRatio.Ratio4x3 : AspectRatio.Ratio16x9 },
+            effective => $"{effective.AspectRatio}",
+            "Ratio4x3",
+            "Screen"),
         ["touchLayout"] = new(
             Compatibility: false,
             (entry, wins) => entry with { TouchLayout = wins ? "winner" : "other" },
@@ -106,6 +111,22 @@ public sealed class UserDefaultsPrecedenceTests
             user ? field.User(UserDefaults.Empty, winner == "user") : null);
 
         Assert.Equal(winner is null ? field.Unset : field.Winning, field.Read(effective));
+    }
+
+    // A default that the user chose counts also where it is the app's own value, and one never changed does not.
+    [Theory]
+    [InlineData(null, AspectRatio.Ratio16x9)]
+    [InlineData(AspectRatio.Screen, AspectRatio.Screen)]
+    [InlineData(AspectRatio.Ratio4x3, AspectRatio.Ratio4x3)]
+    public void OnlyADefaultThatWasChosenGoesBeforeTheReviewedShape(AspectRatio? chosen, AspectRatio expected)
+    {
+        var effective = CompatPrecedence.Merge(
+            TestEntries.SteamId,
+            TestEntries.Steam() with { Graphics = new() { AspectRatio = AspectRatio.Ratio16x9 } },
+            null,
+            new UserDefaults { Graphics = new() { AspectRatio = chosen } });
+
+        Assert.Equal(expected, effective.AspectRatio);
     }
 
     // No reviewed entry states a heat preset, so there are two layers to combine.

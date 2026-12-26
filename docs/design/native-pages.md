@@ -69,7 +69,7 @@ Since stage S8.5.5 these are the pages of the app, in both flavors. The Avalonia
 - An added program's line starts with "From a file" (从文件添加), then a middle dot and the rest.
 - **When it was played last** is said by the calendar of the phone: "Played today", "Played yesterday", "Played on Sunday" up to six days back, then the day and the month, with the year when it is another one.
 - The row never says that a title cannot start. Its page says it, with the reason, and so does the start itself.
-- Start runs the start of the title. Until the app itself shows these pages it opens the title's page.
+- Start opens the title's page, which starts the title by itself (section 11).
 - Download, Update, Resume and Try again ask the library at once. When it refuses, its sentence is shown in an alert, headed "Not downloaded" (没能下载) or "Not updated" (没能更新), and the row stays as it is.
 
 **Covers.** The view of covers has the same groups and headers as the list, as a grid of tiles without a card: the cover (3:4), the name and the line, one line each and without "From a file", for which a tile has no room, in as many columns as fit at 104 pt or more, and in fewer with the accessibility text sizes. A download shows a thin bar at the foot of its cover. A tap opens the title's page, and a context menu offers the row's action where there is one; for a percentage its entry is what a screen reader says for it.
@@ -207,7 +207,6 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 | Not on the phone | Download, with the size. Grey when Steam's list does not offer it | None, or why it is grey |
 | Has an update | Update. Grey while a session of it runs | That it has to be updated first |
 | Starts now, or its files are being checked | Start, grey, with the waiting sign | What happens now |
-| The preparation is missing (C-0006) | Prepare to play (开始前的准备) | That it comes first. Once it is done, the button is Start again |
 | Needs Steam's own software, which is not there | Download, with the size, and then the percentage | What it is for |
 | Needs Steam's own software, and nobody is signed in | Sign in to Steam | Says so |
 | The check of its files came to nothing | Check again | Why |
@@ -218,7 +217,8 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 - When the files of a Steam game were never checked, the page has them checked, once each time it is opened. "Check again" shows only after that.
 - **In plain words.** The page never names a marker or a field of the compatibility database. An added program that shows a Steam marker gets one sentence: it needs Steam or this could not be ruled out, and such a game starts only when it is downloaded from the player's Steam library. The technical reasons, the way a title starts and the notes of a report show while the developer mode is on (section 15).
 - **The declaration** (C-0008 section 5). When it is the only thing that an added program lacks, Start is offered, and a tap asks with the whole text of the declaration. The yes saves it and starts the program, and a no changes nothing. A switch in the section "Program" shows it and takes it back.
-- Until S8.5.5 Start runs today's launch as it is. The page of the preparation comes then.
+- **A tap on Start on the shelf** opens this page too, and the page starts the title by itself: a question, a refusal and what goes on have their place here. When the files of a Steam game have to be checked first, it waits for that, and it starts nothing when the player has left the page by then.
+- When the preparation is missing (C-0006), a sheet comes over the page and gets the phone ready (section 20).
 
 **Settings.**
 

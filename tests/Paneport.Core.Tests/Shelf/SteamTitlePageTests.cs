@@ -105,9 +105,9 @@ public sealed partial class SteamTitlePageTests : IDisposable
     }
 
     [Theory]
-    [InlineData("jit", TitleAction.Prepare, true, false)]
-    [InlineData("live", TitleAction.Start, false, true)]
-    public async Task ALaunchShowsOnTheButton(string state, TitleAction action, bool canAct, bool busy)
+    [InlineData("jit", true, false)]
+    [InlineData("live", false, true)]
+    public async Task ALaunchShowsOnTheButton(string state, bool canAct, bool busy)
     {
         await DirectAsync();
         var page = await OpenAsync();
@@ -125,7 +125,9 @@ public sealed partial class SteamTitlePageTests : IDisposable
         }
 
         _games.Dispatcher.RunPending();
-        Assert.Equal((action, canAct, busy, _games.Controller.Message), (page.Action, page.CanAct, page.IsBusy, page.Line));
+        Assert.Equal(
+            (TitleAction.Start, canAct, busy, _games.Controller.Message),
+            (page.Action, page.CanAct, page.IsBusy, page.Line));
 
         _games.Prefixes.Gate.SetResult();
         await launch;
@@ -429,6 +431,59 @@ public sealed partial class SteamTitlePageTests : IDisposable
         await page.OpenCheck;
 
         Assert.Empty(_classification.Calls);
+    }
+
+    // The player tapped Start on the shelf, which opens the page of the title.
+    [Fact]
+    public async Task AStartOnTheShelfStartsTheGameOnItsPage()
+    {
+        await DirectAsync();
+
+        var page = await OpenAsync(fromStart: true);
+        await page.StartFromTheShelf;
+        _games.Dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
+        Assert.Equal((TitleAction.Start, false), (page.Action, page.CanAct));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStartOnTheShelfWaitsForTheCheckOfTheFiles(bool leaves)
+    {
+        _fixture.Library.Publish(SteamSamples.State([Installed]));
+        _classification.OnClassify = async _ =>
+        {
+            await _games.Files.DirectAsync(Id);
+            await _games.PrepareDirectAsync(Id);
+        };
+        var check = _classification.Hold();
+        var page = await OpenAsync(fromStart: true);
+        Assert.True(page.IsBusy);
+        Assert.Empty(_games.Session.Calls);
+
+        if (leaves)
+        {
+            page.NotifyHidden();
+        }
+
+        check.SetResult();
+        await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.Equal(leaves ? GameLaunchPhase.Idle : GameLaunchPhase.Running, _games.Controller.Phase);
+    }
+
+    [Fact]
+    public async Task AStartOnTheShelfOfATitleThatCannotStartOnlyShowsWhy()
+    {
+        await DockAsync();
+
+        var page = await OpenAsync(fromStart: true);
+        await page.StartFromTheShelf;
+
+        Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);
+        Assert.NotEqual(TitleAction.Start, page.Action);
     }
 
     [Theory]

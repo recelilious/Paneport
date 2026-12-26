@@ -269,10 +269,10 @@ public static class LaunchTexts
     /// <summary>While the Windows session starts.</summary>
     public static string StartingWindows => UiLanguage.Pick("Starting the Windows session.", "正在启动 Windows。");
 
-    /// <summary>The preparation is not finished.</summary>
+    /// <summary>The host found the preparation unfinished although it had looked done, which a relaunch cures.</summary>
     public static string JitNotReady => UiLanguage.Pick(
-        "JIT is not ready. Enable JIT, then start the game again.",
-        "开始前的准备还没完成。做完准备，再开始游戏。");
+        "JIT is not ready after all. Close Paneport, open it again, then start the game.",
+        "准备没有成功。关掉 Paneport 再打开，重新开始游戏。");
 
     /// <summary>A session already ran.</summary>
     public static string SessionAlreadyRan => UiLanguage.Pick(

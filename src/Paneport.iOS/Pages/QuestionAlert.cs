@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using System.Windows.Input;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
 
@@ -51,18 +50,22 @@ internal sealed class QuestionAlert(UIViewController page, TitlePageViewModel mo
         }
 
         var alert = UIAlertController.Create(question.Title, question.Text, UIAlertControllerStyle.Alert);
-        alert.AddAction(UIAlertAction.Create(question.NoText, UIAlertActionStyle.Cancel, _ => Answer(question.No)));
+        alert.AddAction(UIAlertAction.Create(question.NoText, UIAlertActionStyle.Cancel, _ => Answer(yes: false)));
         var style = question.IsDestructive ? UIAlertActionStyle.Destructive : UIAlertActionStyle.Default;
-        alert.AddAction(UIAlertAction.Create(question.YesText, style, _ => Answer(question.Yes)));
+        alert.AddAction(UIAlertAction.Create(question.YesText, style, _ => Answer(yes: true)));
         _alert = alert;
         _asked = question;
         _shown = false;
         Presenting.Topmost(root).PresentViewController(alert, true, () => _shown = true);
     }
 
-    private void Answer(ICommand command)
+    // What a tap on one of the two buttons does. The walk calls it too, because it cannot tap them.
+    public void Answer(bool yes)
     {
-        _alert = null;
-        command.Run();
+        if (_asked is { } question)
+        {
+            _alert = null;
+            (yes ? question.Yes : question.No).Run();
+        }
     }
 }

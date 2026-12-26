@@ -5,6 +5,7 @@ using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
+using Paneport.Core.Storage;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
@@ -184,6 +185,39 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Null(page.Question);
     }
 
+    [Fact]
+    public async Task AProgramWhoseEntryCannotBeReadOffersNoStart()
+    {
+        var id = await DeclaredAsync();
+        BreakEntry(id);
+
+        var page = await OpenAsync(id);
+
+        Assert.Equal((false, CommonTexts.PageNotLoaded), (page.CanAct, page.Settings!.Note));
+    }
+
+    // An exception that leaves a command of the page would end the app.
+    [Theory]
+    [InlineData("start")]
+    [InlineData("take back")]
+    [InlineData("another program")]
+    public async Task AnEntryThatBreaksUnderTheOpenPageLetsNothingOutOfATap(string tap)
+    {
+        var id = await DeclaredAsync();
+        _games.Workspace.AddProgram(id, "other.exe");
+        var page = await OpenAsync(id);
+        BreakEntry(id);
+
+        await (tap switch
+        {
+            "start" => page.ActCommand.ExecuteAsync(null),
+            "take back" => page.DeclareCommand.ExecuteAsync(false),
+            _ => ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Program.Menu[0][1].Command).ExecuteAsync(null),
+        });
+
+        Assert.NotEqual(string.Empty, page.Line);
+    }
+
     // A removal that waits for the importer's other work ends after the shelf has read the programs again.
     [Fact]
     public async Task AProgramWhoseRemovalEndsAfterTheReturnLeavesTheShelf()
@@ -235,6 +269,14 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Equal(("other.exe", false), (first.Program.Value, first.IsDeclared));
         await first.ActCommand.ExecuteAsync(null);
         Assert.NotNull(first.Question);
+    }
+
+    // A folder in place of the entry's file, which no read can open.
+    private void BreakEntry(TitleId id)
+    {
+        var file = Path.Combine(_games.Workspace.Storage.PathOf(StorageLayout.Compat), id + ".json");
+        File.Delete(file);
+        Directory.CreateDirectory(file);
     }
 
     // The frame over the real importer and launch flow.

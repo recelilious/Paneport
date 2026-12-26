@@ -134,15 +134,15 @@ internal sealed class AddedTitleSide : TitleSide
             return new(TitleAction.Prepare, TitlePageTexts.Prepare, CanAct: true) { Line = _model.Status };
         }
 
-        if (_model.CanLaunch)
-        {
-            return Start(canAct: true, _model.Status);
-        }
-
-        // Nothing is said before the title's entries are read.
+        // Nothing is said, and nothing starts, before the title's entries are read.
         if (_model.Entries is null)
         {
             return Start(canAct: false, string.Empty);
+        }
+
+        if (_model.CanLaunch)
+        {
+            return Start(canAct: true, _model.Status);
         }
 
         if (OnlyDeclarationMissing)

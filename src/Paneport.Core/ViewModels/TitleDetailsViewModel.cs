@@ -190,7 +190,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         if (!IsLaunchLive)
         {
             // The launch read the title's files again, and they may have changed since the page loaded.
-            await RefreshAsync(cancellationToken);
+            await RefreshAgainAsync(cancellationToken);
         }
     }
 
@@ -225,7 +225,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
                 result = exception.Message;
             }
 
-            await RefreshAsync(cancellationToken);
+            await RefreshAgainAsync(cancellationToken);
             await ListProgramsAsync(cancellationToken);
 
             // A removal that began before the change can end during any of these waits.
@@ -320,7 +320,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             result = exception.Message;
         }
 
-        await RefreshAsync(cancellationToken);
+        await RefreshAgainAsync(cancellationToken);
         if (!IsRemoved)
         {
             // Last, because the refresh shows what an earlier launch said, which was before the declaration.
@@ -368,6 +368,20 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         SelectedProgram = found.FirstOrDefault(program => program == _program);
         OffersPrograms = found.Any(program => program != _program);
         ChangeProgramCommand.NotifyCanExecuteChanged();
+    }
+
+    // After an action, whose own answer says what went wrong. A failure to read must not leave the
+    // command, because that would end the app.
+    private async Task RefreshAgainAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RefreshAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Log.Write(LogLevel.Warning, nameof(TitleDetailsViewModel), $"Reading a title again failed with {exception.GetType().Name}.");
+        }
     }
 
     private async Task RefreshAsync(CancellationToken cancellationToken)

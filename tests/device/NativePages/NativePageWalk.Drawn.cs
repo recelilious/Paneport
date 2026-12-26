@@ -48,6 +48,8 @@ internal sealed partial class NativePageWalk
     // The keyboard comes for a text field, the page makes room for it, and it goes with the page.
     private async Task TypeOnADrawnPageAsync()
     {
+        // The frame stays on the screen, and its guide is made before the keyboard comes, so it follows it both ways.
+        var keyboard = controller.View!.KeyboardLayoutGuide;
         await OpenAsync(
             new SignInViewModel(
                 services.Steam, services.SteamLibrary!.Dispatcher, frame.SelectedPages, services.Log),
@@ -62,6 +64,9 @@ internal sealed partial class NativePageWalk
                     + $"and the keyboard begins at {page.KeyboardLayoutGuide.LayoutFrame.Top} of {page.Bounds.Height}",
             "The page above the keyboard");
         await GoBackAsync("The settings without the keyboard");
+        await UntilAsync(
+            () => keyboard.LayoutFrame.Height > KeyboardHeight ? "the keyboard is still there" : null,
+            "The keyboard after the drawn page");
     }
 
     // A page that goes gives its memory back.
@@ -128,9 +133,21 @@ internal sealed partial class NativePageWalk
             return $"the page is at {taken} and not at {free}";
         }
 
-        return !ReferenceEquals(content.DataContext, page) ? "the page of another view model shows"
-            : page.IsLoading ? "the page still loads"
-            : content.GetVisualDescendants().OfType<TextBlock>().Any(text => text is
+        if (!ReferenceEquals(content.DataContext, page))
+        {
+            return "the page of another view model shows";
+        }
+
+        if (page.IsLoading || page.LoadError is not null)
+        {
+            return page.LoadError ?? "the page still loads";
+        }
+
+        // The page's own view: where no template fits, the name of the type stands there as a text.
+        var shown = content.FindControl<ContentControl>("Page")?.GetVisualDescendants().OfType<UserControl>()
+            .FirstOrDefault(found => ReferenceEquals(found.DataContext, page));
+        return shown is null ? "the page's own view is not there"
+            : shown.GetVisualDescendants().OfType<TextBlock>().Any(text => text is
             { IsEffectivelyVisible: true, Text.Length: > 0, Bounds.Height: > 0 })
                 ? null
                 : "the page has no text";

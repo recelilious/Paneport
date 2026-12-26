@@ -242,6 +242,10 @@ guard=
 
 clean_up() {
     [ -z "$guard" ] || kill "$guard" 2> /dev/null || true
+    if [ -n "${PANEPORT_KEEP_DEVICE:-}" ] && [ -n "$device" ] && [ -s "$state/verdict" ]; then
+        echo "$device" > "$PANEPORT_KEEP_DEVICE"
+        device=
+    fi
     # A simulator that stopped answering does not answer here either, and the end of it is not this child's.
     if [ -n "$device" ] && { [ -z "$supervised" ] || [ -s "$state/verdict" ]; }; then
         end_the_stopped

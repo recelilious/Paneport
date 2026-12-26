@@ -344,7 +344,7 @@ A phone on which nothing was set up yet shows a page over the whole frame, with 
 
 ## 19. The help
 
-A list of four questions with their answers: why the helper apps are needed, what to do when the preparation keeps failing, why a game may have closed by itself, and whether saved games can get lost. The settings open it, and so does the second step of the first start. The answer on the preparation says what the runs on the iPhone have shown: to open Paneport again alone is usually not enough.
+A list of four questions with their answers: why the helper apps are needed, what to do when the preparation keeps failing, why a game may have closed by itself, and whether saved games can get lost. The settings open it, and so does the second step of the first start. The answer on the preparation asks for a relaunch of Paneport and of nothing else: the runs on the iPhone of 2026-12-26 have shown that this is enough (see [jit.md](jit.md)). It adds the one thing that the player can look at when StikDebug cannot connect, which is LocalDevVPN.
 
 ## 20. Sources
 

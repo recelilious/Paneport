@@ -80,9 +80,10 @@ internal static partial class CompositionRoot
 
     // iOS picks the app's language from those that Info.plist names, and its own buttons use it. .NET takes
     // the phone's first language, which may be one that the app does not have, so the texts follow iOS's choice.
+    // But iOS takes English for a phone in Traditional Chinese, whose readers can read the Chinese texts.
     private static void FollowTheAppsLanguage()
     {
-        if (NSBundle.MainBundle.PreferredLocalizations is not [{ Length: > 0 } language, ..])
+        if (UiLanguage.IsChinese || NSBundle.MainBundle.PreferredLocalizations is not [{ Length: > 0 } language, ..])
         {
             return;
         }

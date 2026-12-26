@@ -97,8 +97,8 @@ internal sealed class ShelfController : UIViewController
 
     private void Draw()
     {
-        // The line comes with the first rows. A blank one keeps its place, because UIKit does not make the bar higher
-        // for a line that comes later, and pushes the title up instead.
+        // The line comes with the first rows. A blank one keeps its place, because UIKit puts the title too high,
+        // beside the buttons, when a line comes after the first layout, and leaves it there until the list is scrolled.
         var subtitle = _model.Subtitle.Length > 0 ? _model.Subtitle : " ";
         NavigationItem.Subtitle = subtitle;
         NavigationItem.LargeSubtitle = subtitle;

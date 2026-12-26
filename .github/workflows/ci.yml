@@ -98,47 +98,21 @@ jobs:
             -p:PaneportSimulator=true -p:PaneportCommit="$HEAD_SHA" -p:PaneportBuildNumber="$RUN_NUMBER" \
             -p:PaneportRunUrl="$RUN_URL"
 
-      # A trial that is no picture: the script without its pictures but these two, and with what UIKit says.
-      - name: Run the trial and the walk
-        if: contains(github.event.head_commit.message, '[trial]')
-        timeout-minutes: 20
+      # [trial] takes only the walk and one page. The colours say whether a page is drawn at all.
+      - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
+        timeout-minutes: 45
         shell: bash
         env:
-          SIMCTL_CHILD_OS_ACTIVITY_DT_MODE: enable
-        run: |
-          mkdir -p "$RUNNER_TEMP/pictures"
-          awk '
-            /^for look in light dark; do$/ { print "picture trial light zh"; print "picture walk light zh"; skip = 1 }
-            /^printf .*name pixels bytes$/ { skip = 0 }
-            !skip
-          ' eng/mac/take-native-pictures.sh |
-            sed -e 's/tail -n 40 "$work\/errors.txt"/(grep -iE "attempt|present|hierarchy|transition" "$work\/errors.txt" | cut -c1-400 | tail -n 60) || true/' \
-              > eng/mac/trial.sh
-          chmod +x eng/mac/trial.sh
-          eng/mac/trial.sh --budget 900 \
-            tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
-            "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
-
-      - name: Start a simulated iPhone with fewer services
-        if: contains(github.event.head_commit.message, '[slim]')
-        timeout-minutes: 16
-        continue-on-error: true
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/pictures"
-          eng/mac/slim.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
-            "$RUNNER_TEMP/device.txt" 2>&1 | tee "$RUNNER_TEMP/pictures/slim.txt"
-
-      - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
-        if: contains(github.event.head_commit.message, '[pictures]')
-        timeout-minutes: 47
-        shell: bash
+          PAGES: ${{ contains(github.event.head_commit.message, '[trial]') && 'walk,diagnostics' || 'walk' }}
         # The output also goes beside the pictures: GitHub loses the log of a job whose Mac hangs.
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"
-          eng/mac/take-native-pictures.sh --budget 1000 --pages walk,shelf,empty,title,title-added \
+          status=0
+          eng/mac/take-native-pictures.sh --budget 1000 --pages "$PAGES" \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
-            "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
+            "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt" || status=$?
+          perl -e 'alarm shift; exec @ARGV' 120 xcrun swift eng/mac/look.swift "$RUNNER_TEMP"/pictures/*.png || true
+          exit "$status"
 
       # A simulator that a failed or a cancelled step left behind keeps the Mac busy, and the next job waits.
       - name: End the simulators

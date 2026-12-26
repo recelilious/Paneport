@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
+using Paneport.Core;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
 using Paneport.Core.ViewModels.Shelf;
@@ -14,7 +15,11 @@ namespace Paneport.DeviceTest.NativePages;
 // the screen shows otherwise than the view models say (docs/design/native-pages.md section 8). A list whose rows
 // and changes do not match ends the app, because UIKit raises an exception for that.
 internal sealed partial class NativePageWalk(
-    FrameViewModel frame, FrameController controller, SampleSteamLibrary steam, Action<string> say)
+    AppServices services,
+    FrameViewModel frame,
+    FrameController controller,
+    SampleSteamLibrary steam,
+    Action<string> say)
 {
     private const int Smallest = 44;
     private const int MostDifferences = 3;
@@ -29,12 +34,12 @@ internal sealed partial class NativePageWalk(
         await UntilAsync(ShelfDiffers, "The shelf");
         await Task.Delay(500);
         await UntilAsync(HeadDiffers, "The head of the shelf");
-        await MeasureTheBarAsync();
         await WorkOnATitleAsync();
         await FollowADownloadAsync();
         await AddAProgramAsync();
         await RefuseAroundTheSheetAsync();
         await OpenTheDownloadsAsync();
+        await OpenDrawnPagesAsync();
         await ChangeTheViewAsync();
         await ChangeTheLibraryAsync();
         await RefuseAsync(frame.Shelf, "over the shelf");
@@ -264,8 +269,8 @@ internal sealed partial class NativePageWalk(
         Page() is not ShelfController ? "another page shows"
         : ListDiffers(frame.Shelf.Groups, frame.Shelf.View == ShelfView.Covers);
 
-    // The large title stands below the buttons of the bar. UIKit gives a line that comes under it after the first
-    // layout no room of its own, and pushes the title up beside the buttons.
+    // The large title stands below the buttons of the bar. UIKit puts it beside them when a line comes under it after
+    // the first layout: it began 41 points below the top of the bar then, and 61 with a line that was there before.
     private string? HeadDiffers()
     {
         var bar = Navigation().NavigationBar;

@@ -11,8 +11,8 @@ namespace Paneport.IOS.Pages;
 internal sealed class SettingCell : FollowingCell
 {
     // A stack gives texts that can wrap equal shares of its width, with a constraint of its own that Apple does not
-    // document (others found it with the priority 759). These are stronger, so that a value takes the width that it needs
-    // and stands at the end of the row. A long value, such as a file's name, wraps before the row's name does.
+    // document (others found it with the priority 759). These are stronger, so that a value takes the width that it
+    // needs and stands at the end of the row. A long value, such as a file's name, wraps before the row's name does.
     private const float NameKeepsItsWidth = 998;
     private const float ValueKeepsItsWidth = 997;
 

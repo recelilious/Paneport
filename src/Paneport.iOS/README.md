@@ -46,6 +46,7 @@ The iOS app head (C-0004 section 2): .NET for iOS on Mono (C-0010 section 1), bu
 | `KeychainItemStore.cs` | The secure items of the token store in the keychain. |
 | `BackupMarks.cs` | The backup marks of the storage folders. |
 | `DeviceInfo.cs` | The model identifier, the iOS version and build, and the thermal state. |
+| `NetworkWatch.cs` | Follows `NWPathMonitor` and logs the network path's status, kinds of interface, DNS, IPv4, IPv6 and Low Data Mode, at the start and at each change, never a name or an address ([steam-service.md](../../docs/design/steam-service.md) section 8). Not yet verified on device. |
 | `NativeBoundaryExceptions.cs` | The entry point of the managed exception record at the native boundary, which records what `ObjCRuntime.Runtime.MarshalManagedException` reports and leaves its mode as it is, and the key function that gives the recorder an `ObjCException`'s native handle ([managed-exception-record.md](../../docs/design/managed-exception-record.md) sections 3 and 4). |
 | `ContainerFolders.cs`, `ConsoleLog.cs` | The app container's root, and the log when the log file cannot be opened. |
 | `AppHead.props` | The build of the head, which the device test flavor in `tests/device` imports too: the target, the bundle identifier, the versions, the signing settings, the embedded host framework, the Wine runtime, the bundled `compat/ios-builds.json`, the build stamp and the references. |

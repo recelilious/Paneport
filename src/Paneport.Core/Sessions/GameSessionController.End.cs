@@ -25,6 +25,12 @@ public sealed partial class GameSessionController
     /// </summary>
     public GameEnd? End { get; private set; }
 
+    /// <summary>
+    /// Gets whether the game's own program runs or ran, once <see cref="Phase"/> is
+    /// <see cref="GameLaunchPhase.Running"/>. On the Dock path Steam prepares the game first.
+    /// </summary>
+    internal bool GameRan => _dockRun is not { } run || run.Tracker.TitleRan;
+
     // Asked before the stop, while a Dock launch still knows whether its title ran. The detail is what to say of an
     // end that is no failure.
     private GameEnd Judge()

@@ -383,7 +383,7 @@ One run of Paneport can hold one session (C-0005 section 2), so after a game the
 
 - After that the text says what to do now: close Paneport and open it again.
 - **Without a picture** Paneport cannot tell a game that showed nothing from one that draws in a way that it does not see (session-flow.md section 3.3). So it says that a game could not start only when it stopped within a minute with a code that is not 0. A game that ran longer did start, and one that ended soon and well only gets the sentence that no picture was seen.
-- **How long it was played** is the time from the start of the program to its end, without the time that the player spent outside the app, in whole minutes.
+- **How long it was played** is the time from the start of the game's own program to its end, without the time that the player spent outside the app, in whole minutes. The minutes in which Steam prepares a game do not count.
 - A cause can be found after the end (session-flow.md section 8). The text then changes on the page.
 - The cover stands above the text, and beside it on a phone that is held sideways, as it is after most games.
 

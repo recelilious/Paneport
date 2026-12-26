@@ -7,6 +7,8 @@ using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
+using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 
@@ -26,6 +28,9 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     private readonly Action<bool> _listener;
     private ShelfPreferences? _menuFor;
     private bool _sourceHidesAll;
+
+    // The one look at what the last run left, or null before the shelf has a row.
+    private Task? _lastRunLook;
 
     internal ShelfViewModel(
         ShelfCatalog catalog, AppServices services, IUiDispatcher dispatcher, Action showSearch, Func<PageViewModel> jitSetup)
@@ -113,7 +118,7 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
         await _catalog.LoadAsync(cancellationToken);
-        await LookForLastRunAsync(cancellationToken);
+        await (_lastRunLook ?? Task.CompletedTask);
     }
 
     /// <inheritdoc/>
@@ -138,26 +143,36 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
         && _services.Steam.Status is { State: not SteamSessionState.Offline } status
         && (status.SignInSaved != true || status.State == SteamSessionState.SigningOut);
 
-    // The stores give each of the two only once in a run, so the line comes with the first load alone.
-    private async Task LookForLastRunAsync(CancellationToken cancellationToken)
+    // The stores give each of the two only once, so the shelf looks once, and not before it has a row that the line
+    // can stand above. What an empty shelf did not tell is still there at a later start.
+    private async Task LookForLastRunAsync(GameServices games)
     {
-        if (_services.Games is not { } games)
-        {
-            return;
-        }
-
         void tell(string text) => LastRun = new LastRunViewModel(text, games, () => LastRun = null);
-        await LastRunViewModel.LookAsync(
-            games.Records,
-            _services.Diagnostics.CrashRecords,
-            () => tell(LastRunTexts.Crashed),
-            session => tell(LastRunViewModel.TextOf(session)),
-            cancellationToken);
+        try
+        {
+            await LastRunViewModel.LookAsync(
+                games.Records,
+                _services.Diagnostics.CrashRecords,
+                () => tell(LastRunTexts.Crashed),
+                session => tell(LastRunViewModel.TextOf(session)),
+                CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            Log.Write(LogLevel.Warning, nameof(ShelfViewModel), $"Looking for the last run failed with {exception.GetType().Name}.");
+        }
     }
 
     private void OnJitChanged(object? sender, EventArgs e) => ShowSubtitle();
 
-    partial void OnGroupsChanged(IReadOnlyList<ShelfGroup> value) => ShowSubtitle();
+    partial void OnGroupsChanged(IReadOnlyList<ShelfGroup> value)
+    {
+        ShowSubtitle();
+        if (value.Count > 0 && _services.Games is { } games)
+        {
+            _lastRunLook ??= LookForLastRunAsync(games);
+        }
+    }
 
     private void ShowSubtitle() => Subtitle = Groups.Count == 0 ? string.Empty : _services.Jit.Status?.State switch
     {

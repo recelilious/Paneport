@@ -3,7 +3,9 @@
 
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
+using Paneport.Core.Prefixes;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Tests.SteamLibraryPages;
@@ -212,6 +214,60 @@ public sealed class PreparationViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task TheGameWaitsUntilThePlayerIsBack()
+    {
+        await NeedJitAsync();
+        Page.MainButton!.Command.Execute(null);
+        _presence.Become(AppPresence.Background);
+
+        Become(JitState.Ready);
+        _games.Fakes.Memory.Sample();
+        _presence.Become(AppPresence.Inactive);
+        Assert.Equal(PreparationStep.Works, Page.Step);
+        Assert.False(Worked);
+        Assert.Empty(_games.Session.Calls);
+
+        _presence.Become(AppPresence.Active);
+        await UntilAsync(() => Controller.Phase == GameLaunchPhase.Running);
+        Assert.Null(_frame.Preparation);
+    }
+
+    [Fact]
+    public async Task TheSheetIsGoneBeforeTheGamesProgramStarts()
+    {
+        await NeedJitAsync();
+        bool? gone = null;
+        _games.Session.DuringLaunch = () => gone = _frame.Preparation is null;
+
+        Become(JitState.Ready);
+        await UntilAsync(() => Controller.Phase == GameLaunchPhase.Running);
+
+        Assert.True(gone);
+    }
+
+    [Theory]
+    [InlineData(GameLaunchPhase.Refused)]
+    [InlineData(GameLaunchPhase.Failed)]
+    public async Task ALaunchThatComesToNothingEndsTheSheet(GameLaunchPhase phase)
+    {
+        await NeedJitAsync();
+        if (phase == GameLaunchPhase.Refused)
+        {
+            await _games.PrepareAsync(
+                Id, new SteamLaunchDecision(SteamLaunchVerdict.NotInstalled, [SteamLaunchReason.NotInstalled]));
+        }
+        else
+        {
+            _games.Prefixes.Outcome = PrefixInstallOutcome.NoTemplate;
+        }
+
+        Become(JitState.Ready);
+        await UntilAsync(() => Controller.Phase == phase && _frame.Preparation is null);
+
+        Assert.DoesNotContain("Start", _games.Session.Calls);
+    }
+
+    [Fact]
     public async Task ASaveThatFailsDoesNotHoldTheGameBack()
     {
         await NeedJitAsync();
@@ -240,6 +296,28 @@ public sealed class PreparationViewModelTests : IDisposable
         page.Later.Command.Execute(null);
         await UntilAsync(() => Controller.Phase == GameLaunchPhase.Idle);
 
+        Assert.Null(_frame.Preparation);
+        Assert.DoesNotContain("Start", _games.Session.Calls);
+    }
+
+    // The settings are the last thing that a launch reads.
+    [Fact]
+    public async Task LaterCountsUntilTheSessionStarts()
+    {
+        await NeedJitAsync();
+        var later = Page.Later.Command;
+        _games.Fakes.Settings.Loaded = () =>
+        {
+            if (Controller.Phase == GameLaunchPhase.Preparing)
+            {
+                later.Execute(null);
+            }
+        };
+
+        Become(JitState.Ready);
+        await UntilAsync(() => Controller.Phase is GameLaunchPhase.Idle or GameLaunchPhase.Running);
+
+        Assert.Equal(GameLaunchPhase.Idle, Controller.Phase);
         Assert.Null(_frame.Preparation);
         Assert.DoesNotContain("Start", _games.Session.Calls);
     }

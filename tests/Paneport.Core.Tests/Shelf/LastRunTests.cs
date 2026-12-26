@@ -21,7 +21,11 @@ public sealed class LastRunTests : IDisposable
     private readonly SteamGameFixture _games = new();
     private readonly ShelfFixture _fixture = new();
 
-    public LastRunTests() => _fixture.Fakes.Games = _games.Games;
+    public LastRunTests()
+    {
+        _fixture.Fakes.Games = _games.Games;
+        _fixture.Added.Add(ShelfFixture.Program("orchard", "Orchard"));
+    }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -64,6 +68,28 @@ public sealed class LastRunTests : IDisposable
 
         // The cut session counts as told by the same look.
         Assert.Null(await new SessionRecordStore(Folder, _fixture.Fakes.Log).TakeUnfinishedAsync(Token));
+    }
+
+    [Fact]
+    public async Task AnEmptyShelfTellsNothingAndTheLineComesWithTheFirstRow()
+    {
+        _fixture.Added.Clear();
+        _fixture.SignedIn();
+        Cut();
+
+        await _fixture.ShowAsync();
+        Assert.Empty(_fixture.Shelf.Groups);
+        Assert.Null(_fixture.Shelf.LastRun);
+
+        _fixture.Publish([SteamSamples.Installed(4_100_000_300, "Orchard")]);
+        await UntilTheLineShowsAsync();
+        Assert.StartsWith("The last game did not end properly.", _fixture.Shelf.LastRun!.Text, StringComparison.Ordinal);
+
+        // Once closed, it stays away also when the shelf changes.
+        _fixture.Shelf.LastRun.Dismiss.Command.Execute(null);
+        _fixture.Publish([]);
+        _fixture.Publish([SteamSamples.Installed(4_100_000_300, "Orchard")]);
+        Assert.Null(_fixture.Shelf.LastRun);
     }
 
     [Fact]
@@ -126,6 +152,16 @@ public sealed class LastRunTests : IDisposable
     }
 
     private string Folder => Path.Combine(_games.Workspace.Root, "sessions");
+
+    // The record is read on another thread.
+    private async Task UntilTheLineShowsAsync()
+    {
+        for (var tries = 0; _fixture.Shelf.LastRun is null; tries++)
+        {
+            Assert.True(tries < 1000, "The line never came.");
+            await Task.Delay(10, Token);
+        }
+    }
 
     // The record of an earlier run that stops while the app was in front.
     private string Cut(params string[] more)

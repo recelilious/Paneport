@@ -360,6 +360,8 @@ public sealed partial class GameSessionController : ObservableObject
                 return;
             }
 
+            // The last read can end at the moment in which the launch is given up.
+            cancellationToken.ThrowIfCancellationRequested();
             await StartAsync(ready.Config, ready.PrefixFolder);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !_startedSession)
@@ -973,6 +975,7 @@ public sealed partial class GameSessionController : ObservableObject
             return;
         }
 
+        _runningSince = _time.GetTimestamp();
         Set(GameLaunchPhase.Running, () => string.Empty);
         Started?.Invoke(this, config);
 
@@ -1189,7 +1192,7 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void FinishStop(Func<string> message)
     {
-        var kind = EndKind();
+        var end = Judge();
         var closeNow = false;
         var stopped = false;
         try
@@ -1228,7 +1231,9 @@ public sealed partial class GameSessionController : ObservableObject
         HideScreen();
         message = WithCause(message);
 
-        End = new(kind, kind != GameEndKind.Ended ? message() : closeNow ? DockTexts.CloseNow : null);
+        End = end.Kind != GameEndKind.Ended ? new(end.Kind, message())
+            : closeNow ? new(end.Kind, DockTexts.CloseNow)
+            : end;
         Set(GameLaunchPhase.Ended, message);
         Finished?.Invoke(this, EventArgs.Empty);
     }

@@ -253,7 +253,7 @@ The first page of the Downloads tab. `DownloadsPageViewModel` groups the downloa
 
 - A group without a row is not shown. A row that goes to another group stays the same row, so that UIKit moves it.
 - **Below the running download** one sentence says whether it goes on when the player leaves the app, or that iOS did not allow that. While neither is known there is none.
-- **What holds all downloads,** such as a game that runs, is the grey line under the title of the page.
+- **While something holds all downloads,** such as a game that runs, the line of each one that waits says so.
 - **What is needed rarely** is behind a long press, and once more behind a swipe to the left: "Download next" and "Pause" for one that waits, and the cancel. A long swipe alone runs nothing. A known update has no such menu.
 - **Cancelling asks first** once something is written, and the question names the game, because the list holds several. Its other answer says "Keep downloading" for a download that runs or waits, and "Keep it" for a stopped one, with which nothing goes on.
 - A refused request shows in an alert, as on the shelf.

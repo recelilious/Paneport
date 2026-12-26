@@ -122,11 +122,10 @@ public sealed class DownloadsPageTests
                 Download(InstallStatus.Downloading),
                 SteamSamples.Download(Id + 1, "Paper Kite", InstallStatus.Queued))
             with
-        { RunsInBackground = runs, HoldReason = "A game is using Steam." });
+        { RunsInBackground = runs });
         fixture.Run();
 
         Assert.Equal([footer, ""], page.Groups.Select(group => group.Footer));
-        Assert.Equal("A game is using Steam.", page.Subtitle);
     }
 
     public static TheoryData<InstallStatus, long, long?, long, string?, bool, bool, string, ShelfAction> Lines => new()

@@ -64,7 +64,6 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => BarDiffers(0.89) ?? DownloadsDiffer(groups: 4), "The downloads after the progress");
         steam.Publish(start with
         {
-            HoldReason = "Made up.",
             Downloads =
             [
                 running with { Status = InstallStatus.Paused, BytesPerSecond = 0 },
@@ -72,10 +71,7 @@ internal sealed partial class NativePageWalk
                 .. waiting.Skip(1),
             ],
         });
-        await UntilAsync(
-            () => DownloadsDiffer(groups: 4)
-                ?? (Page()!.NavigationItem.LargeSubtitle == "Made up." ? null : "the title has no line under it"),
-            "The downloads after a pause");
+        await UntilAsync(() => DownloadsDiffer(groups: 4), "The downloads after a pause");
         steam.Publish(WithoutTheRunningDownload(start));
         await UntilAsync(() => DownloadsDiffer(groups: 3), "The downloads after one is ready");
         steam.Publish(start);

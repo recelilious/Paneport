@@ -43,10 +43,6 @@ public sealed partial class DownloadsPageViewModel : PageViewModel, IRefusalSour
     /// <inheritdoc/>
     public override string Header => DownloadTexts.Header;
 
-    /// <summary>Gets why all downloads wait, such as a running game, or an empty text.</summary>
-    [ObservableProperty]
-    public partial string Subtitle { get; private set; } = string.Empty;
-
     /// <summary>Gets the groups that hold rows. It is replaced only when rows or group texts change.</summary>
     [ObservableProperty]
     public partial IReadOnlyList<DownloadGroup> Groups { get; private set; } = [];
@@ -161,7 +157,6 @@ public sealed partial class DownloadsPageViewModel : PageViewModel, IRefusalSour
     {
         Refusal = _catalog.Refusal;
         var state = _steam.Library.State;
-        Subtitle = state.HoldReason ?? string.Empty;
 
         List<DownloadItemViewModel> running = [];
         List<DownloadItemViewModel> next = [];

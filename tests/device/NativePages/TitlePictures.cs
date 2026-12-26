@@ -12,7 +12,7 @@ namespace Paneport.DeviceTest.NativePages;
 internal static class TitlePictures
 {
     public static bool Has(string name) => name is "title" or "title-menu" or "title-question" or "title-get"
-        or "title-busy" or "title-added" or "add" or "add-program";
+        or "title-busy" or "title-added" or "title-developer" or "add" or "add-program";
 
     public static Task OpenAsync(string name, FrameViewModel frame, FrameController controller) => name switch
     {
@@ -21,6 +21,7 @@ internal static class TitlePictures
         "title-get" => OpenAsync(frame, SampleTitles.NotDownloaded),
         "title-busy" => OpenAsync(frame, SampleTitles.Downloading),
         "title-added" => OpenAsync(frame, SampleTitles.AddedName),
+        "title-developer" => OpenAtTheEndAsync(frame, controller),
         "title-question" => AskAsync(frame),
         "title-menu" => OpenTheMenuAsync(frame, controller),
         _ => OpenAsync(frame, SampleTitles.First),
@@ -48,6 +49,12 @@ internal static class TitlePictures
         await NativePageShow.UntilAsync(() => adding is { HasCandidate: true, IsBusy: false }, "The folder");
     }
 
+    private static async Task OpenAtTheEndAsync(FrameViewModel frame, FrameController controller)
+    {
+        await OpenAsync(frame, SampleTitles.First);
+        await SettingsPictures.ScrollToTheEndAsync(controller);
+    }
+
     // The last entry of the menu removes the title.
     private static async Task AskAsync(FrameViewModel frame)
     {
@@ -60,12 +67,22 @@ internal static class TitlePictures
     private static async Task OpenTheMenuAsync(FrameViewModel frame, FrameController controller)
     {
         await OpenAsync(frame, SampleTitles.First);
+        await OpenAMenuAsync(controller);
+    }
+
+    // The menu of the first row that has one.
+    public static async Task OpenAMenuAsync(FrameController controller)
+    {
         UIButton? button = null;
         await NativePageShow.UntilAsync(
             () => (button = MenuButtonIn(controller.View!)) is not null, "A setting's button");
         await Task.Delay(700);
         button!.PerformPrimaryAction();
     }
+
+    // UIKit leaves an open menu in the window when the page under it goes.
+    public static void CloseTheMenu(FrameController controller) =>
+        MenuButtonIn(controller.View!)?.ContextMenuInteraction?.DismissMenu();
 
     private static UIButton? MenuButtonIn(UIView view) =>
         view is UIButton { ShowsMenuAsPrimaryAction: true, Hidden: false } button && button.Window is not null

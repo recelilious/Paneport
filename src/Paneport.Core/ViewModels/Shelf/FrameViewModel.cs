@@ -20,7 +20,12 @@ public sealed partial class FrameViewModel : ObservableObject
     /// <param name="services">The services of the running app.</param>
     /// <param name="dispatcher">Brings changes from other threads to the UI thread.</param>
     /// <param name="time">The clock and the time zone of the words on the last play.</param>
-    public FrameViewModel(AppServices services, IUiDispatcher dispatcher, TimeProvider time)
+    /// <param name="developerPage">The page of the test programs, or null where the head has none.</param>
+    public FrameViewModel(
+        AppServices services,
+        IUiDispatcher dispatcher,
+        TimeProvider time,
+        Func<INavigator, PageViewModel>? developerPage = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(dispatcher);
@@ -28,33 +33,43 @@ public sealed partial class FrameViewModel : ObservableObject
         var log = _log = services.Log;
         PageViewModel jitSetup() =>
             new JitSetupViewModel(services.Jit, services.Diagnostics.Device, services.Diagnostics.Memory, log);
-        var catalog = new ShelfCatalog(services, dispatcher, time, () => SelectedPages, ShowDownloads, jitSetup);
+        var developer = new DeveloperMode(services.Settings, log);
+        var catalog = new ShelfCatalog(
+            services, dispatcher, time, () => SelectedPages, ShowDownloads, jitSetup, developer);
         Shelf = new ShelfViewModel(catalog, services, dispatcher, () => ShowSearch(ShelfScope.NotDownloaded), jitSetup);
         Search = new ShelfSearchViewModel(catalog, log);
         Strip = new DownloadStripViewModel(services.SteamLibrary, ShowDownloads);
 
         // A page gets its own tab's stack, which does not exist before the page.
-        PageStack? downloads = null;
         PageStack? settings = null;
-        var downloadsNavigator = new LateNavigator(() => downloads!);
         var settingsNavigator = new LateNavigator(() => settings!);
-        downloads = new PageStack(
+        var downloads = new PageStack(
             services.SteamLibrary is { } steam
-                ? new DownloadsViewModel(steam, downloadsNavigator, log, jitSetup)
+                ? new DownloadsPageViewModel(
+                    catalog, services, steam, dispatcher, () => ShowSearch(ShelfScope.NotDownloaded))
                 : new ComingSoonViewModel(() => DownloadTexts.Header, log),
             log);
+        var settingsPage = new SettingsViewModel(
+            services.Settings,
+            services.Steam,
+            services.Jit,
+            services.Diagnostics,
+            settingsNavigator,
+            log,
+            services.SteamLibrary,
+            services.About,
+            services.SaveExporter,
+            services.InputCheck);
         settings = new PageStack(
-            new SettingsViewModel(
-                services.Settings,
-                services.Steam,
-                services.Jit,
-                services.Diagnostics,
+            new SettingsPageViewModel(
+                settingsPage,
+                developer,
+                services.About.Notices,
+                () => new DeveloperPageViewModel(developer, services, settingsNavigator, developerPage),
                 settingsNavigator,
-                log,
-                services.SteamLibrary,
-                services.About,
-                services.SaveExporter,
-                services.InputCheck),
+                dispatcher,
+                time,
+                log),
             log);
         Tabs =
         [

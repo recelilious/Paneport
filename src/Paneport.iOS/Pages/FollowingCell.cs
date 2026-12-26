@@ -7,7 +7,7 @@ using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// A cell of the title's page. It follows what it shows only while it is displayed.
+// A cell that follows what it shows only while it is displayed.
 internal abstract class FollowingCell : UICollectionViewListCell
 {
     private readonly ModelFollower _follower;

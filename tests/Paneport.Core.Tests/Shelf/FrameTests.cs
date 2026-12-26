@@ -19,15 +19,15 @@ public sealed class FrameTests
 
         Assert.Equal(Enum.GetValues<FrameTabKind>(), tabs.Select(tab => tab.Kind));
         Assert.Equal(["Library", "Downloads", "Files", "Settings", "Search"], tabs.Select(tab => tab.Title));
-        Assert.IsType<DownloadsViewModel>(tabs[1].Pages.Top);
+        Assert.IsType<DownloadsPageViewModel>(tabs[1].Pages.Top);
         var files = Assert.IsType<ComingSoonViewModel>(tabs[2].Pages.Top);
         Assert.Equal(("Files", "This page comes later."), (files.Header, files.Text));
-        var settings = Assert.IsType<SettingsViewModel>(tabs[3].Pages.Top);
-        Assert.Null(settings.SelectedLocale);
+        var settings = Assert.IsType<SettingsPageViewModel>(tabs[3].Pages.Top);
+        Assert.Empty(settings.Groups);
 
         await fixture.SelectAsync(FrameTabKind.Settings);
 
-        Assert.NotNull(settings.SelectedLocale);
+        Assert.NotEmpty(settings.Groups);
     }
 
     [Fact]

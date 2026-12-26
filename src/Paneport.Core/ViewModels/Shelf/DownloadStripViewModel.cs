@@ -115,7 +115,8 @@ public sealed partial class DownloadStripViewModel : ObservableObject
         Name = string.IsNullOrWhiteSpace(shown.Name) ? LibraryTexts.SteamApp(shown.AppId) : shown.Name;
         Line = shown.IsFinishing ? DownloadTexts.CheckingFiles : shown.Status switch
         {
-            InstallStatus.Downloading => TimeLeft(shown) ?? (shown.IsUpdate ? ShelfTexts.Updating : DownloadTexts.Downloading),
+            InstallStatus.Downloading => DownloadRules.TimeLeft(shown)
+                ?? (shown.IsUpdate ? ShelfTexts.Updating : DownloadTexts.Downloading),
             InstallStatus.Queued => TitleTexts.Queued,
             InstallStatus.Paused => DownloadTexts.Paused,
             _ => shown.IsUpdate ? TitleTexts.UpdateFailed : TitleTexts.DownloadFailed,
@@ -132,25 +133,4 @@ public sealed partial class DownloadStripViewModel : ObservableObject
 
     private static SteamDownload? First(IReadOnlyList<SteamDownload> downloads, InstallStatus status) =>
         downloads.FirstOrDefault(download => download.Status == status);
-
-    // The missing bytes over the present speed, in whole minutes rounded up; null where there is no such time.
-    private static string? TimeLeft(SteamDownload download)
-    {
-        if (download.TotalBytes is not { } total || download.BytesPerSecond <= 0)
-        {
-            return null;
-        }
-
-        var seconds = Math.Max(total - download.WrittenBytes, 0) / (double)download.BytesPerSecond;
-        if (seconds < 60)
-        {
-            return ShelfTexts.LessThanAMinuteLeft;
-        }
-
-        var minutes = (int)Math.Min(Math.Ceiling(seconds / 60), int.MaxValue);
-        var (hours, rest) = Math.DivRem(minutes, 60);
-        return hours == 0 ? ShelfTexts.MinutesLeft(minutes)
-            : rest == 0 ? ShelfTexts.HoursLeft(hours)
-            : ShelfTexts.HoursAndMinutesLeft(hours, rest);
-    }
 }

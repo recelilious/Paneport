@@ -26,4 +26,7 @@ public enum ShelfAction
 
     /// <summary>The button shows the percentage and opens the Downloads tab.</summary>
     ShowDownload,
+
+    /// <summary>Pauses the download.</summary>
+    Pause,
 }

@@ -4,7 +4,7 @@
 /**
  * @file
  * The display group of the host interface (C-0005 section 2), which version 1.8 added: the app
- * hands the game view's CAMetalLayer to the host, and reports the view's size, scale and
+ * hands the game view's CAMetalLayer to the host, and reports the layer's size, scale and
  * refresh rate, so that the Wine fork's display driver and the graphics layers can present
  * into it. The host keeps the values and tells the fork through the bridge (paneport/wine_bridge.h,
  * get_display and set_display_handler).
@@ -39,8 +39,9 @@ enum {
 };
 
 /**
- * The size of the game view, as the app reads it from the screen. The host never reads the
- * layer, so these values are the only source of the display's size.
+ * The size of the layer in the game view, as the app lays it: the whole view, or a part of it for
+ * a game whose picture has another shape than the screen's. The host never reads the layer, so
+ * these values are the only source of the display's size.
  */
 typedef struct pp_display_size_t {
     /** sizeof(pp_display_size_t) in the caller. Must cover every member of this version. */
@@ -74,7 +75,7 @@ typedef struct pp_display_size_t {
  * address and the values, not size.
  *
  * @param layer A CAMetalLayer, as a pointer. Must not be NULL.
- * @param size The view's size. Must not be NULL; struct_size must cover every member of this
+ * @param size The layer's size. Must not be NULL; struct_size must cover every member of this
  *             version, reserved must be 0, every value must be finite, scale must be 0.5 to 8,
  *             refresh_rate 1 to 1000, and width and height must give 1 to
  *             PP_DISPLAY_MAX_PIXELS pixels.

@@ -68,9 +68,10 @@ internal sealed class GameDisplay
     public static double RefreshRateOf(RootViewController? root) =>
         root?.GameView.Window?.WindowScene?.Screen is { } screen ? (double)screen.MaximumFramesPerSecond : 0;
 
-    // The size of the game view in the screen's own pixels, which is the monitor's at a render scale of 1
-    // (Size), or an unknown one when the view is in no window. The view has the app's orientation at the
-    // time; DXMT turns the size when the monitor's orientation is the other one (graphics-dxmt.md section 5).
+    // The size of the game view in the screen's own pixels, of which the monitor at a render scale of 1
+    // has the picture's part (Size, PictureArea), or an unknown one when the view is in no window. The view
+    // has the app's orientation at the time; DXMT turns the size when the monitor's orientation is the
+    // other one (graphics-dxmt.md section 5).
     public static ScreenPixels PixelsOf(RootViewController? root)
     {
         if (root?.GameView is not { Window: not null } view)
@@ -82,9 +83,9 @@ internal sealed class GameDisplay
         return ScreenPixels.Of((double)view.Bounds.Width, (double)view.Bounds.Height, (double)view.ContentScaleFactor);
     }
 
-    // Shows the overlay over the game view and attaches the layer. The render scale of the graphics
-    // settings makes the monitor that the game sees smaller than the screen (Size). It throws when that
-    // fails, and the caller then calls Hide, as after a run.
+    // Shows the overlay over the game view and attaches the layer. The graphics settings give the layer the
+    // shape of the game's picture, and their render scale makes the monitor that the game sees smaller than
+    // that picture (Size). It throws when that fails, and the caller then calls Hide, as after a run.
     public void Show(Control overlay, GameGraphics graphics)
     {
         var root = _root();
@@ -100,7 +101,7 @@ internal sealed class GameDisplay
 
         // The view fills the screen already; this lays it out before its size is read.
         root.View?.LayoutIfNeeded();
-        _ = root.GameView.TakeLayer(this);
+        _ = root.GameView.TakeLayer(this, graphics.AspectRatio);
         _tookLayer = true;
         try
         {
@@ -215,17 +216,17 @@ internal sealed class GameDisplay
     internal static string OffMainLayoutLine(int gameView, int overlay) =>
         FormattableString.Invariant($"The display was laid out off the main thread {gameView} times for the game view and {overlay} times for the overlay.");
 
-    // The size that the host turns into the monitor of the game: the view's points, at the scale of the
-    // screen's pixels times the title's render scale. The layer stretches the smaller picture over the
-    // view, and a touch maps by its place in the view, so the scale touches neither (display-driver.md
-    // section 3).
+    // The size that the host turns into the monitor of the game: the picture's points, at the scale of the
+    // screen's pixels times the title's render scale. The layer stretches the smaller image over the
+    // picture, and a touch maps by its place in the picture, so the scale touches neither
+    // (display-driver.md section 3).
     private HostDisplaySize Size(RootViewController root)
     {
         var view = root.GameView;
-        var bounds = view.Bounds;
+        var picture = view.PictureFrame;
         return new HostDisplaySize(
-            (double)bounds.Width,
-            (double)bounds.Height,
+            (double)picture.Width,
+            (double)picture.Height,
             _graphics.HostScale((double)view.ContentScaleFactor),
             MonitorRefreshRate(root));
     }

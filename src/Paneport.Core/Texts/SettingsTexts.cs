@@ -172,9 +172,6 @@ public static class SettingsTexts
     /// <summary>The heading over the Steam account on the native page.</summary>
     public static string Account => UiLanguage.Pick("Account", "账号");
 
-    /// <summary>The heading over the settings that hold for every title.</summary>
-    public static string AllPrograms => UiLanguage.Pick("All games and programs", "所有游戏和程序");
-
     /// <summary>The name of the frame rate of Custom while the phone is cool.</summary>
     public static string CoolRate => UiLanguage.Pick("When cool", "不热时");
 

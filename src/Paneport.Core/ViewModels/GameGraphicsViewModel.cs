@@ -45,7 +45,8 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
     // The slowest limit that the page offers, in frames per second.
     private const int SlowestOffered = 24;
 
-    private static readonly double[] s_scales = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
+    // The render scales that the pages offer.
+    internal static readonly double[] s_scales = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
 
     private readonly TitleId _id;
     private readonly CompatDatabase _compat;
@@ -225,7 +226,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
 
             // A limit at the refresh rate or above it holds nothing back.
             var cap = settings.FrameRateCap is { } set && (_refreshRate == 0 || set < _refreshRate) ? set : 0;
-            FrameRates = WithCurrent([.. OfferedFrameRates().Select(FrameRateOf)], FrameRateOf(cap));
+            FrameRates = WithCurrent([.. OfferedFrameRates(_refreshRate).Select(FrameRateOf)], FrameRateOf(cap));
             SelectedFrameRate = FrameRates.First(option => option.Value == cap);
             // The title's own preset: null, the app's setting, also where the user's defaults name one.
             SelectedHeatPreset = HeatPresets.First(choice => choice.Preset == title.Device.Entry?.Graphics?.HeatPreset);
@@ -250,12 +251,12 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
         shape == AspectRatio.Screen ? string.Empty : GraphicsTexts.BlackBeside;
 
     // The limits that divide the refresh rate, so that each frame stays for the same number of refreshes.
-    private IEnumerable<int> OfferedFrameRates()
+    internal static IEnumerable<int> OfferedFrameRates(int refreshRate)
     {
         yield return 0;
-        for (var cap = _refreshRate / 2; cap >= SlowestOffered; cap--)
+        for (var cap = refreshRate / 2; cap >= SlowestOffered; cap--)
         {
-            if (GameGraphics.CapDivides(cap, _refreshRate))
+            if (GameGraphics.CapDivides(cap, refreshRate))
             {
                 yield return cap;
             }

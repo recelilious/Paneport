@@ -242,10 +242,10 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             .Select(item => (item.Text, item.Detail, item.IsChecked))
             .SequenceEqual(sections.Second.Select(item => (item.Text, item.Detail, item.IsChecked))));
 
-    private static string PercentOf(double scale) =>
+    internal static string PercentOf(double scale) =>
         string.Create(CultureInfo.InvariantCulture, $"{Math.Round(scale * 100, 1)}%");
 
-    private static string LimitOf(int cap, int refreshRate) =>
+    internal static string LimitOf(int cap, int refreshRate) =>
         cap == 0 ? GraphicsTexts.NoLimit
         : GameGraphics.CapDivides(cap, refreshRate) ? cap.ToString(CultureInfo.InvariantCulture)
         : GraphicsTexts.FrameRateNotUsed(cap);

@@ -491,19 +491,25 @@ public sealed class SessionEndTests : IDisposable
         Assert.Equal(end, Assert.Single(seen));
     }
 
+    // A program that draws with GDI alone reports no present either, so its time and its code decide.
     [Theory]
-    [InlineData(0)]
-    [InlineData(3)]
-    [InlineData(0xC0000005)]
-    public async Task AGameThatNeverShowedAPictureCouldNotStart(long code)
+    [InlineData(0, 59, GameEndKind.Ended, "Paneport saw no picture from it this time.")]
+    [InlineData(3, 59, GameEndKind.NotStarted, "The game ended with exit code 3.")]
+    [InlineData(0xC0000005, 59, GameEndKind.NotStarted, "The game crashed (exit code 0xC0000005).")]
+    [InlineData(0, 60, GameEndKind.Ended, null)]
+    [InlineData(3, 60, GameEndKind.Ended, null)]
+    [InlineData(0xC0000005, 60, GameEndKind.ClosedByItself, "The game crashed (exit code 0xC0000005).")]
+    public async Task WithoutAPictureItIsToldByItsTimeAndItsExitCode(
+        long code, int seconds, GameEndKind kind, string? detail)
     {
         // A present of before the session is none of its pictures.
         _frames.Present(10);
         await RunAsync();
+        _time.Advance(TimeSpan.FromSeconds(seconds));
 
         await EndAsync(code);
 
-        Assert.Equal(new GameEnd(GameEndKind.NotStarted, _controller.Message), _controller.End);
+        Assert.Equal(new GameEnd(kind, detail), _controller.End);
     }
 
     [Theory]

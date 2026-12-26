@@ -74,6 +74,7 @@ internal sealed class LastRunView : UICollectionReusableView
         if (isAnother)
         {
             (Superview as UICollectionView)?.CollectionViewLayout.InvalidateLayout();
+            UIAccessibility.PostNotification(UIAccessibilityPostNotification.LayoutChanged, _text);
         }
     }
 

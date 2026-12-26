@@ -365,7 +365,7 @@ A game can start only after the helper app has prepared the phone, once in each 
 | Failed | The host gave up, which only a new launch cures (C-0006 section 5) | "It did not work this time" (这次没准备好) | "Close Paneport", "More help" |
 
 - **It asks only until a preparation has worked once.** The app setting `preparationWorked` says so. From then on a start opens the helper app at once, and the sheet shows how it goes on. Recelilious chose this on 2026-12-26.
-- **The start goes on by itself.** When the phone is ready, the sheet asks for the launch of its title again, one time. It goes when the game's screen comes, or when the launch says something that the page below shows.
+- **The start goes on by itself.** When the phone is ready and the player is back in Paneport, the sheet asks for the launch of its title again, one time. It goes when the game's screen comes, or when the launch says something that the page below shows.
 - **"Not now", or a swipe down, forgets the title.** A preparation that is under way goes on in the host, and no game starts by itself afterwards. The next start finds the preparation where it is by then.
 - **The ten seconds** count only while the app is active, and begin anew when the player comes back to it: iOS stops the app while StikDebug is in front. A connection that comes later still counts.
 - **The help** opens on the sheet itself, as a page over the first one.
@@ -378,18 +378,19 @@ One run of Paneport can hold one session (C-0005 section 2), so after a game the
 
 | How it ended | Heading | Text |
 |---|---|---|
-| It ended, or the player quit it | "{Name} has ended" ({名字}已结束) | How long it was played |
+| It ended, or the player quit it | "{Name} has ended" ({名字}已结束) | How long it was played, or that Paneport saw no picture from it |
 | It crashed, or was stopped by something else | "{Name} closed by itself" ({名字}突然关了) | The cause, as far as it is known |
-| It never got as far as a picture | "{Name} could not start" ({名字}没能启动) | The cause, as far as it is known |
+| It stopped before a picture came | "{Name} could not start" ({名字}没能启动) | The cause, as far as it is known |
 
 - After that the text says what to do now: close Paneport and open it again.
+- **Without a picture** Paneport cannot tell a game that showed nothing from one that draws in a way that it does not see (session-flow.md section 3.3). So it says that a game could not start only when it stopped within a minute with a code that is not 0. A game that ran longer did start, and one that ended soon and well only gets the sentence that no picture was seen.
 - **How long it was played** is the time from the start of the program to its end, without the time that the player spent outside the app, in whole minutes.
 - A cause can be found after the end (session-flow.md section 8). The text then changes on the page.
 - The cover stands above the text, and beside it on a phone that is held sideways, as it is after most games.
 
 ## 22. The line about the last run
 
-When Paneport crashed the last time, or when iOS ended it during a game, a card above the first group of the shelf says so, in the list and over the covers. It scrolls with the rows.
+When Paneport crashed the last time, or when iOS ended it during a game, a card above the first group of the shelf says so, in the list and over the covers. It scrolls with the rows. An empty shelf has no such line: the shelf looks for what the last run left only once it has a row, so nothing is lost until then.
 
 - The rules are those of the old library page, in one place that both use: a crash of Paneport comes first, and a session counts as cut off when its record stops while the app was in front. Each is told once.
 - "Most likely the memory ran out" (多半是内存不够) stands there only when the last reading was at 90 % of the limit or more.

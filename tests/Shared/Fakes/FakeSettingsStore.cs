@@ -21,6 +21,9 @@ internal sealed class FakeSettingsStore : ISettingsStore
     // How many loads work before every further one fails.
     public int LoadsBeforeFailure { get; set; } = int.MaxValue;
 
+    // Runs at the end of each load that works, right before its caller goes on.
+    public Action? Loaded { get; set; }
+
     private int _loads;
 
     public TaskCompletionSource? SaveGate { get; set; }
@@ -38,6 +41,7 @@ internal sealed class FakeSettingsStore : ISettingsStore
             throw new IOException();
         }
 
+        Loaded?.Invoke();
         return Saved ?? AppSettings.Default;
     }
 

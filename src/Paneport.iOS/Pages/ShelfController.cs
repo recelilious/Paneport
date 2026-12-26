@@ -101,7 +101,9 @@ internal sealed class ShelfController : UIViewController
 
         _list.SetCovers(_model.View == ShelfView.Covers);
         _list.SetTrouble(_model.TroubleText);
-        _list.SetLastRun(_model.LastRun);
+
+        // Above rows only: an empty shelf has a page of its own there.
+        _list.SetLastRun(_model.Groups.Count > 0 ? _model.LastRun : null);
         if (!ReferenceEquals(_model.Groups, _groups))
         {
             _groups = _model.Groups;

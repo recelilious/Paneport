@@ -27,6 +27,11 @@ public static class GameEndTexts
         "To try again, close Paneport and open it again.",
         "想再试一次，要先关闭 Paneport 再打开。");
 
+    /// <summary>The program ended soon and well, and nothing of it was seen.</summary>
+    public static string NoPicture => UiLanguage.Pick(
+        "Paneport saw no picture from it this time.",
+        "这次 Paneport 没有看到它的画面。");
+
     /// <summary>The heading of an end.</summary>
     public static string HasEnded(string name) => UiLanguage.Pick($"{name} has ended", $"{name}已结束");
 

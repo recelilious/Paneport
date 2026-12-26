@@ -171,7 +171,8 @@ public sealed partial class PreparationViewModel : PageViewModel
 
     private void Follow()
     {
-        if (!_launched && _jit.Status is { State: JitState.Ready })
+        // A game takes the whole screen, so it waits until the player is back from the helper app.
+        if (!_launched && IsActive && _jit.Status is { State: JitState.Ready })
         {
             _launched = true;
             _ = StartGameAsync();

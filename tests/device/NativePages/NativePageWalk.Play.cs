@@ -130,11 +130,12 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => SheetIsLeft() ?? StartDiffers(), "The page after the failure");
     }
 
+    // The phone is ready before the sheet has come, which must not stay over the game.
     private async Task PlayAsync()
     {
         Phone.GoTo(JitState.NotDebugged);
         Start();
-        await UntilAsync(() => SheetDiffers(PreparationStep.Waits), "The sheet before the game");
+        await UntilAsync(() => frame.Preparation is null ? "there is none" : null, "The sheet before the game");
         Phone.GoTo(JitState.Ready);
         await UntilAsync(
             () => Launches.Phase != GameLaunchPhase.Running ? $"the launch is at {Launches.Phase}" : SheetIsLeft(),

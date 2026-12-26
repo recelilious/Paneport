@@ -35,7 +35,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 ## 3. The frame
 
 - **Tabs.** Library (书架), Downloads (下载), Files (文件), Settings (设置) and the search tab, whose place in the bar is iOS's choice. A tab whose page is not built yet shows a page that says so, in the test flavor only. The main app never shows such a tab.
-- **One stack for each tab.** `PageStack` holds the pages of a tab and is the `INavigator` that its pages get. UIKit owns the animation and the swipe back, and tells the stack what went away. While an alert or a sheet comes or goes, UIKit takes no change of the pages, so `PageNavigation` makes such a change again afterwards.
+- **One stack for each tab.** `PageStack` holds the pages of a tab and is the `INavigator` that its pages get. UIKit owns the animation and the swipe back, and tells the stack what went away. While another page still moves, or an alert or a sheet comes or goes, UIKit takes no change of the pages, so `PageNavigation` makes such a change again afterwards. A tap in that time is not lost.
 - **Who follows what.** Only the page that is on the screen follows its sources: the top page of the selected tab. A page that is covered, or whose tab is left, stops, and starts again when it returns. The first page of a tab loads when the tab is first shown. A controller follows its view model only while it is on the screen, and draws once for all the changes of one turn of the main loop.
 - **The download strip** sits above the tab bar while the shelf shows, as the tab bar's bottom accessory. Another tab, or a page over the shelf, hides it. It shows one download: the one that runs, or else the first that waits, or else the first that is paused, or else the first that failed. It holds the cover, the name, one line and the percentage. The line is the time left, or "Downloading" or "Updating" while there is none, "Checking the files", "Queued", "Paused", "Download failed" or "Update failed". A tap opens the Downloads tab. Without a download there is no strip.
 - **The time left** is the bytes that are missing over the present speed. It is shown in whole minutes, rounded up, and in hours and minutes from one hour on. Below one minute it says so, and without a speed there is no time.
@@ -255,7 +255,7 @@ The first page of the Downloads tab. `DownloadsPageViewModel` groups the downloa
 - **Below the running download** one sentence says whether it goes on when the player leaves the app, or that iOS did not allow that. While neither is known there is none.
 - **What holds all downloads,** such as a game that runs, is the grey line under the title of the page.
 - **What is needed rarely** is behind a long press, and once more behind a swipe to the left: "Download next" and "Pause" for one that waits, and the cancel. A long swipe alone runs nothing. A known update has no such menu.
-- **Cancelling asks first** once something is written, and the question names the game, because the list holds several.
+- **Cancelling asks first** once something is written, and the question names the game, because the list holds several. Its other answer says "Keep downloading" for a download that runs or waits, and "Keep it" for a stopped one, with which nothing goes on.
 - A refused request shows in an alert, as on the shelf.
 - A tap on a row opens the title's page on this tab. The percentage on that page then leads back to the list.
 - Pulling down reads the library again. An empty page can be pulled down too.
@@ -284,9 +284,9 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 ## 15. The developer mode
 
 - **Opening.** Seven taps on the version, each within three seconds of the last one. From the third tap on, the row says how many are left. Then an alert says what the mode is and asks. A yes adds the row at the end of the settings and brings it onto the screen, and a no changes nothing. A tap on the version while the mode is on says that it is on.
-- **Its page** has the switch that turns it off, the diagnostics, and the details of the preparation. The device test flavor adds a group with its test programs.
+- **Its page** has the switch that turns it off, the diagnostics, and the details of the preparation. A group with the test programs shows where the app's head has them, which is the device test flavor from S8.5.5 on. Until then that flavor opens the native pages from its own developer menu.
 - **Closing.** The switch asks first. Then the row goes, and the player is back in the settings. No record is deleted.
-- **On a title's page** a group "Developer" (开发者) shows while the mode is on: the app ID or the file that starts, the launch path, the reasons in the words of the compatibility database, and the notes of its report.
+- **On a title's page** a group "Developer" (开发者) shows while the mode is on: the app ID or the file that starts, the launch path, the reasons in the words of the compatibility database, and the notes of its latest report.
 - Whether it is on is the app setting `developerMode`.
 
 **The pages inside** stay Avalonia pages (C-0001 section 4). `HostedPageController` puts one onto the stack of its tab, with iOS's bar and the swipe back, in an `AvaloniaView` of its own beside the one over the game. A trial in the simulator on 2026-12-26 (iOS 27.0) showed how such a view behaves:

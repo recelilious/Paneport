@@ -122,8 +122,8 @@ pictures=$2
 # the pictures that are missing, in a new simulated iPhone. On any other Mac there is one attempt, because the end
 # of the simulator would take the other simulated iPhones with it.
 #
-# An attempt ends 100 s after its budget at the latest, and the end of the simulator takes 80 s at most. The
-# step's timeout-minutes in .github/workflows/ci.yml must stay 8 minutes above 2 * (budget + 100 + 80) s,
+# An attempt ends 100 s after its budget at the latest, and the end of the simulator takes 100 s at most. The
+# step's timeout-minutes in .github/workflows/ci.yml must stay 8 minutes above 2 * (budget + 100 + 100) s,
 # because the log of a step that the runner has to end is lost.
 margin=100
 child=
@@ -149,6 +149,31 @@ limited() {
     return "$status"
 }
 
+# end_the_stopped: ends the services that quiet-simulator.sh stopped. A stopped process does not end by itself, so
+# the shutdown would wait for it, and it would keep its memory.
+end_the_stopped() {
+    local pid
+    [ -s "$state/stopped.txt" ] || return 0
+    while IFS= read -r pid; do
+        kill -KILL "$pid" 2> /dev/null || true
+    done < "$state/stopped.txt"
+    rm -f "$state/stopped.txt"
+}
+
+# end_the_orphans: ends the services of iOS that outlive their simulated iPhone, which would keep the Mac busy and
+# its memory full. Their programs lie in the runtime and not in the folder of the simulated iPhone. The services of
+# every other one on this Mac go too, so only GitHub's runner gets this.
+end_the_orphans() {
+    local pid program count=0
+    limited 20 ps -axo pid=,comm= > "$state/processes.txt" 2> /dev/null || true
+    while read -r pid program; do
+        case "$program" in
+            */RuntimeRoot/*) kill -KILL "$pid" 2> /dev/null && count=$((count + 1)) ;;
+        esac
+    done < "$state/processes.txt"
+    say "$count services of iOS had outlived the simulated iPhone and are ended."
+}
+
 supervise() {
     local attempt status
     state=$(mktemp -d)
@@ -172,6 +197,8 @@ supervise() {
         status=0
         limited 75 pkill -9 -f 'com\.apple\.CoreSimulator\.CoreSimulatorService|CoreSimulator/Devices/' || status=$?
         say "the end of the simulator gave status $status."
+        end_the_stopped
+        end_the_orphans
         # launchd has to see that its service is gone.
         [ "$attempt" -eq 2 ] || read -r -t 5 -u 9 || true
     done
@@ -211,43 +238,23 @@ bounded() {
     perl -e 'alarm shift; exec @ARGV' "$@" 3>&-
 }
 
-# An app in a loop that never ends can take all the memory of the Mac. Then the whole job hangs, no limit ends it,
-# and its log is lost. So an app that takes this much is ended, and its main thread says what it was at.
+# An app in a loop that never ends can take all the memory of the Mac, and then no limit ends the job.
+# guard-app.sh ends an app that takes this much.
 most_megabytes=1500
-watcher=
-
-# stack_of <pid>: what the main thread of a process does, from a sample of one second.
-stack_of() {
-    rm -f "$work/stack.txt"
-    bounded 30 sample "$1" 1 -mayDie -file "$work/stack.txt" > /dev/null 2>&1 || true
-    [ -f "$work/stack.txt" ] || return 0
-    awk '/^Call graph:/ { shows = 1 } shows && ++lines <= 70 { print substr($0, 1, 220) }' "$work/stack.txt" |
-        sed "s|$HOME|~|g"
-}
-
-# app_processes: the processes of the app, each with its memory in kilobytes.
-app_processes() {
-    ps -axo pid=,rss=,comm= | awk -v end="/$executable" '
-        substr($3, length($3) - length(end) + 1) == end { print $1, $2 }'
-}
-
-watch_app() {
-    local pid kilobytes
-    while sleep 2; do
-        app_processes | while read -r pid kilobytes; do
-            [ "$kilobytes" -gt "$((most_megabytes * 1024))" ] || continue
-            echo "$kilobytes" > "$work/ran-away"
-            say "the app took $((kilobytes / 1024)) MB, so it is ended. Its main thread:"
-            stack_of "$pid"
-            kill -9 "$pid" 2> /dev/null || true
-        done || true
-    done
-}
+here=$(cd "$(dirname "$0")" && pwd)
+guard=
+quieter=
 
 clean_up() {
-    [ -z "$watcher" ] || kill "$watcher" 2> /dev/null || true
+    [ -z "$guard" ] || kill "$guard" 2> /dev/null || true
+    [ -z "$quieter" ] || kill "$quieter" 2> /dev/null || true
+    if [ -n "${PANEPORT_KEEP_DEVICE:-}" ] && [ -n "$device" ] && [ -s "$state/verdict" ]; then
+        echo "$device" > "$PANEPORT_KEEP_DEVICE"
+        device=
+    fi
     # A simulator that stopped answering does not answer here either, and the end of it is not this child's.
     if [ -n "$device" ] && { [ -z "$supervised" ] || [ -s "$state/verdict" ]; }; then
+        end_the_stopped
         bounded 40 xcrun simctl shutdown "$device" > /dev/null 2>&1 || true
         # What a shutdown that did not answer left behind.
         bounded 10 pkill -9 -f "CoreSimulator/Devices/$device" || true
@@ -271,6 +278,14 @@ bundle=$(capped 60 plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist"
 executable=$(capped 60 plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")
 
 # --- The simulated iPhone -----------------------------------------------------------------------
+
+# quiet: stops the services of iOS that no page needs, which take all of a small Mac, for as long as this script
+# runs (quiet-simulator.sh).
+quiet() {
+    [ -z "$quieter" ] || return 0
+    "$here/quiet-simulator.sh" "$device" "$state/stopped.txt" &
+    quieter=$!
+}
 
 # Makes a simulated iPhone, boots it and gives it the app, as eng/mac/walk-pages.sh does; why each
 # step is there stands in that script.
@@ -310,6 +325,7 @@ make_device() {
         gone "no simulated iPhone could be made."
     capped 600 xcrun simctl bootstatus "$device" -b > /dev/null || gone "the simulated iPhone did not start."
     say "the simulator is up after $SECONDS s."
+    quiet
     capped 300 xcrun simctl install "$device" "$app" || gone "the app could not be installed."
     say "the app is installed after $SECONDS s."
 }
@@ -326,6 +342,7 @@ if [ -n "$device_file" ]; then
 else
     make_device
 fi
+quiet
 capped 60 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 \
     --cellularBars 4 --wifiBars 3 || say "the status bar keeps the simulator's own values."
 
@@ -345,8 +362,8 @@ find_signal() {
     [ -z "$container" ] || signal="$container/Library/Caches/Paneport/native-page.txt"
 }
 
-# wait_for <line> <seconds>: the app's line that begins so. A failed line, or the end of a runaway app, ends the
-# wait at once.
+# wait_for <line> <seconds>: the app's line that begins so. A failed line, or an app that the guard ended, ends
+# the wait at once.
 wait_for() {
     local end=$((SECONDS + $2))
     [ "$end" -le "$budget" ] || end=$budget
@@ -361,6 +378,10 @@ wait_for() {
     done
     return 1
 }
+
+# The size of the texts that the app gets, or empty for the phone's own. It goes to the app alone: when the phone's own
+# size changes, iOS draws its screens anew, and in a quiet simulator no app started after that (run 51986667551).
+text_size=
 
 # launch <light|dark> <zh|en> <pages> <seconds>: starts the app afresh with these pages, commas between them.
 launch() {
@@ -377,8 +398,10 @@ launch() {
     : > "$work/app.txt"
     : > "$work/errors.txt"
     : > "$work/launched"
-    capped "$4" xcrun simctl launch --stdout="$work/app.txt" --stderr="$work/errors.txt" "$device" "$bundle" \
-        --native-page "$3" -AppleLanguages "($language)" -AppleLocale "$locale" > /dev/null
+    set -- "$4" --native-page "$3" -AppleLanguages "($language)" -AppleLocale "$locale"
+    [ -z "$text_size" ] || set -- "$@" -UIPreferredContentSizeCategoryName "$text_size"
+    capped "$1" xcrun simctl launch --stdout="$work/app.txt" --stderr="$work/errors.txt" "$device" "$bundle" \
+        "${@:2}" > /dev/null
 }
 
 # shown <page> <light|dark> <zh|en> <seconds>: waits until the app says that the page is on the screen in
@@ -429,10 +452,9 @@ explain() {
         at_fault=page
     else
         say "there is no crash report. The load of the machine: $(capped 10 sysctl -n vm.loadavg 2> /dev/null || true)"
-        app_processes | while read -r pid kilobytes; do
-            say "the app still runs with $((kilobytes / 1024)) MB. Its main thread:"
-            stack_of "$pid"
-        done || true
+        # iOS has not started an app that does not run, so what its home screen does says more.
+        "$here/guard-app.sh" --show "$executable" || "$here/guard-app.sh" --show SpringBoard || true
+        "$here/guard-app.sh" --show kbd || true
     fi
 }
 
@@ -461,6 +483,7 @@ picture() {
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||
         gone "$file is on the screen, and the simulator gives no picture of it."
     echo "$file" >> "$state/taken"
+    case "$1" in *walk) cat "$signal" ;; esac
     say "$file: $(grep '^ready ' "$signal" | tail -n 1)"
     rm -f "$signal"
 }
@@ -509,8 +532,8 @@ pictures() {
 # --- The pictures ---------------------------------------------------------------------------------
 
 : > "$work/begun"
-watch_app &
-watcher=$!
+"$here/guard-app.sh" "$executable" "$most_megabytes" "$work/ran-away" &
+guard=$!
 # A simulator is slow right after its first boot, so the first launch gets more time and no picture.
 if ! { launch light zh shelf 180 && shown shelf light zh 180; }; then
     say "the first launch did not show its page; what the app left:"
@@ -520,14 +543,14 @@ if ! { launch light zh shelf 180 && shown shelf light zh 180; }; then
 fi
 say "the first page is there after $SECONDS s."
 
+# The picture of a walk is the page to which it comes back.
+# shellcheck disable=SC2086
+pictures light zh '' $walks
 # shellcheck disable=SC2086 # The names are words.
 pictures light zh '' $upright_pages $landscape_pages
 # shellcheck disable=SC2086
 pictures dark en '' $upright_pages
-# The picture of a walk is the page to which it comes back.
-# shellcheck disable=SC2086
-pictures light zh '' $walks
-capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
+text_size=UICTContentSizeCategoryAccessibilityL
 pictures light zh -large-text shelf title add-program downloads settings defaults first-start sign-in input-check \
     prepare game-end last-run files folder
 

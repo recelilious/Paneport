@@ -234,7 +234,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         var held = graphics.FrameRateCap is { } cap && !GameGraphics.HoldsNothingBack(cap, _refreshRate)
             && GameGraphics.CapDivides(cap, _refreshRate) ? cap : 0;
         var heatNote = UiLanguage.Sentences(
-            SettingsTexts.HeatExplained, held > 0 ? TitlePageTexts.RateIsFixed(held) : string.Empty);
+            DefaultsTexts.HeatExplained, held > 0 ? TitlePageTexts.RateIsFixed(held) : string.Empty);
 
         Show(
         [

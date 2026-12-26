@@ -34,7 +34,9 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
         _question = new QuestionAlert(this, model);
 
         NavigationItem.LargeTitleDisplayMode = UINavigationItemLargeTitleDisplayMode.Never;
+        // With its name, the way back from the advanced settings would push their heading out of the middle.
         NavigationItem.BackButtonTitle = model.Header;
+        NavigationItem.BackButtonDisplayMode = UINavigationItemBackButtonDisplayMode.Minimal;
         _more = new UIBarButtonItem(UIImage.GetSystemImage("ellipsis"), (UIMenu?)null)
         {
             AccessibilityLabel = model.MenuLabel,

@@ -69,7 +69,7 @@ public readonly record struct HostInputEvent(
     public static HostInputEvent MouseMove(int x, int y, ulong timeNs = 0) => new(HostInputKind.MouseMove, timeNs, X: x, Y: y);
 
     /// <summary>Makes an absolute pointer position.</summary>
-    /// <param name="x">0 at the left edge of the game view to 65535 at the right edge.</param>
+    /// <param name="x">0 at the left edge of the game's picture to 65535 at the right edge.</param>
     /// <param name="y">0 at the top edge to 65535 at the bottom edge.</param>
     /// <param name="timeNs">When it happened, or 0.</param>
     /// <returns>The event.</returns>
@@ -95,8 +95,8 @@ public readonly record struct HostInputEvent(
     /// <summary>Makes a touch event.</summary>
     /// <param name="finger">The number of the finger.</param>
     /// <param name="phase">The phase of the touch.</param>
-    /// <param name="x">0 to 65535 across the game view.</param>
-    /// <param name="y">0 to 65535 down the game view.</param>
+    /// <param name="x">0 to 65535 across the game's picture.</param>
+    /// <param name="y">0 to 65535 down the game's picture.</param>
     /// <param name="timeNs">When it happened, or 0.</param>
     /// <returns>The event.</returns>
     public static HostInputEvent Touch(uint finger, HostTouchPhase phase, int x, int y, ulong timeNs = 0) =>

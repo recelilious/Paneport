@@ -5,6 +5,7 @@ using CoreAnimation;
 using CoreGraphics;
 using Foundation;
 using Metal;
+using Paneport.Core.Compat;
 using Paneport.IOS;
 using UIKit;
 
@@ -53,12 +54,12 @@ internal static class HostedLayerCheck
             return "backing layer: the game view's own layer is a CAMetalLayer, which the guest's threads would change";
         }
 
-        if (!hosted.Frame.Equals(view.Bounds))
+        var scale = (double)view.ContentScaleFactor;
+        if (!GameView.SameFrame(hosted.Frame, view.Bounds, scale))
         {
             return $"frame: the hosted layer's frame {hosted.Frame} differs from the view's bounds {view.Bounds}";
         }
 
-        var scale = (double)view.ContentScaleFactor;
         var layerScale = (double)hosted.ContentsScale;
         if (layerScale != scale)
         {
@@ -81,6 +82,11 @@ internal static class HostedLayerCheck
         if (RunUnrelatedViewCase(root, hosted, view, print) is { } unrelated)
         {
             return unrelated;
+        }
+
+        if (RunShapedPictureCase(root, hosted, view) is { } shaped)
+        {
+            return shaped;
         }
 
         // Informational: the same sequence on the backing layer, whose delegate is the game view. It shows
@@ -134,6 +140,60 @@ internal static class HostedLayerCheck
         {
             probe.RemoveFromSuperview();
         }
+    }
+
+    // A game whose picture has another shape (S8.4.7): the layer lies over a 16:9 picture in the middle
+    // of the view, on whole pixels and at the view's scale, a commit from another thread still lays out
+    // nothing, and the returned layer covers the view again. The simulator's screen may be upright, which
+    // puts the bars above and below.
+    private static string? RunShapedPictureCase(RootViewController root, CAMetalLayer hosted, GameView view)
+    {
+        var scale = (double)view.ContentScaleFactor;
+        var owner = new object();
+        _ = view.TakeLayer(owner, AspectRatio.Ratio16x9);
+        try
+        {
+            SettleLayout(root, view);
+            var frame = hosted.Frame;
+            var bounds = view.Bounds;
+            var left = (double)(frame.X - bounds.X) * scale;
+            var top = (double)(frame.Y - bounds.Y) * scale;
+            var width = (double)frame.Width * scale;
+            var height = (double)frame.Height * scale;
+            var right = ((double)bounds.Width * scale) - left - width;
+            var bottom = ((double)bounds.Height * scale) - top - height;
+
+            // The bars of the two sides differ by one pixel at most, and the shape is off by less than a
+            // pixel of the shortened side.
+            if (!GameView.SameFrame(frame, view.PictureFrame, scale)
+                || new[] { left, top, width, height }.Any(value => Math.Abs(value - Math.Round(value)) > 0.01)
+                || Math.Abs(left - right) > 1.01
+                || Math.Abs(top - bottom) > 1.01
+                || Math.Abs((width * 9) - (height * 16)) > 16.5
+                || (double)hosted.ContentsScale != scale)
+            {
+                return $"16:9 picture: the hosted layer's frame {frame} at scale {hosted.ContentsScale} is not a picture of that shape in the middle of the view's bounds {bounds}";
+            }
+
+            var before = view.OffMainLayoutCount;
+            if (ReplayOffMain(hosted, view) is { } replay)
+            {
+                return $"16:9 picture: the replay failed: {replay}";
+            }
+
+            if (view.OffMainLayoutCount != before)
+            {
+                return $"16:9 picture: the game view was laid out {view.OffMainLayoutCount - before} times off the main thread";
+            }
+        }
+        finally
+        {
+            view.ReturnLayer(owner);
+        }
+
+        return GameView.SameFrame(hosted.Frame, view.Bounds, scale)
+            ? null
+            : $"16:9 picture: after the layer was returned its frame {hosted.Frame} differs from the view's bounds {view.Bounds}";
     }
 
     // Lays out everything in the window that needs it, on the main thread.

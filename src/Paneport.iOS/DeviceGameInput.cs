@@ -110,11 +110,12 @@ internal sealed class DeviceGameInput
         root.SetPointerLockWanted(false);
     }
 
-    // Where the game's picture stands in the view, which a touch counts from.
+    // Where the game's picture stands in the view, which a touch counts from. The display takes the layer
+    // before the input starts, so the view knows the picture's shape.
     private static PadRect PictureOf(GameView view)
     {
-        var bounds = view.Bounds;
-        return new PadRect((double)bounds.X, (double)bounds.Y, (double)bounds.Width, (double)bounds.Height);
+        var picture = view.PictureFrame;
+        return new PadRect((double)picture.X, (double)picture.Y, (double)picture.Width, (double)picture.Height);
     }
 
     private void OnViewSizeChanged(object? sender, EventArgs e)

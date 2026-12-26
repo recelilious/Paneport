@@ -81,7 +81,7 @@ public readonly record struct InputEvent
     public static InputEvent MouseMove(int dx, int dy) => new() { Kind = InputEventKind.MouseMove, X = dx, Y = dy };
 
     /// <summary>Makes an absolute pointer position.</summary>
-    /// <param name="x">From 0 at the left edge of the game view to 65535 at the right edge.</param>
+    /// <param name="x">From 0 at the left edge of the game's picture to 65535 at the right edge.</param>
     /// <param name="y">From 0 at the top edge to 65535 at the bottom edge.</param>
     /// <returns>The event.</returns>
     public static InputEvent MousePosition(int x, int y) => new() { Kind = InputEventKind.MousePosition, X = x, Y = y };

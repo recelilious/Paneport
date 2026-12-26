@@ -52,12 +52,13 @@ Every row of C-0008 section 2, and of section 4 for the reports, maps to a claus
 | `graphics.renderScale` | number greater than 0 and at most 1; default 1 | The same |
 | `graphics.metalFx` | `off` or `spatial`; default `off` | The same names |
 | `graphics.frameRateCap` | integer from 1 to 2147483647 | The same. That it divides the display's refresh rate is for the session to check, which knows the display: `GameSessionConfig.Create` passes a cap that divides it to DXMT and drops one that does not (section 10). |
-| `graphics.heatPreset` | `saving`, `balanced`, `performance` or `custom` (C-0008 1.3); only in the device layer, so a `not` under `allOf` refuses a reviewed file that states it | The same names. The reader refuses it in the bundled layer (`BundledLayer`). |
+| `graphics.heatPreset` | `saving`, `balanced`, `performance` or `custom` (C-0008 1.3); only in the user's defaults and the device layer, so a `not` under `allOf` refuses a reviewed file that states it | The same names. The reader refuses it in the bundled layer (`BundledLayer`). |
+| `play.display`, `play.controls`, `play.touch`, `play.locale` | `$defs/play`, each optional: `full` or `side`; `auto`, `onScreen`, `controller` or `touchOnly`; `direct`, `trackpad` or `off`; one of the app's languages (C-0008 1.4) | The same names. `touch` is `TouchMouseMode`, `locale` a tag of `LocaleOption` in its exact case. |
 | `environment` | object whose keys are the `properties` listed, none so far; default `{}` | `CompatLists.EnvironmentKeys`; values are strings without U+0000 |
 | `helperPolicy.blockedExecutables` | unique items of `$defs/relativePath`; default `[]` | The same |
 | `helperPolicy.helperExecutables` (not in C-0008's table; see below) | unique items of `$defs/relativePath`; default `[]` | The same |
 | `prefix` | `shared` or `isolated`; default `shared` | The same names |
-| `touchLayout` (not in C-0008's table; see below) | `$defs/layoutName`: lowercase ASCII letters and digits joined by single hyphens, at most 64 characters; default `standard` | The same form and length (`TitleEntryRules.MaxLayoutNameLength`); the list of layouts is not checked |
+| `touchLayout` | `$defs/layoutName`: lowercase ASCII letters and digits joined by single hyphens, at most 64 characters; default `standard` | The same form and length (`TitleEntryRules.MaxLayoutNameLength`); the list of layouts is not checked |
 | `rating` | `$defs/rating`, the six ratings of section 3; default `untested` | The same names. The compatibility check computes it (section 2.2). |
 | `reports` | array of `$defs/report`; default `[]` | The same |
 | `reports[].date` | `YYYY-MM-DD` pattern, `format: date` | A calendar date |

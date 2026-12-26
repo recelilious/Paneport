@@ -63,6 +63,9 @@ internal sealed class TitleDocument
     [JsonPropertyName("touchLayout")]
     public string? TouchLayout { get; set; }
 
+    [JsonPropertyName("play")]
+    public PlayDocument? Play { get; set; }
+
     [JsonPropertyName("rating")]
     public string? Rating { get; set; }
 
@@ -121,6 +124,21 @@ internal sealed class TitleDocument
 
         [JsonPropertyName("heatPreset")]
         public string? HeatPreset { get; set; }
+    }
+
+    internal sealed class PlayDocument
+    {
+        [JsonPropertyName("display")]
+        public string? Display { get; set; }
+
+        [JsonPropertyName("controls")]
+        public string? Controls { get; set; }
+
+        [JsonPropertyName("touch")]
+        public string? Touch { get; set; }
+
+        [JsonPropertyName("locale")]
+        public string? Locale { get; set; }
     }
 
     internal sealed class HelperPolicyDocument

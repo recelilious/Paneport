@@ -1,0 +1,1 @@
+{"program": "poll_waits.exe", "arguments": ["none", "10"], "modes": ["pool"], "timeout_seconds": 120, "exit_code": 0, "expected": "poll_waits.txt"}

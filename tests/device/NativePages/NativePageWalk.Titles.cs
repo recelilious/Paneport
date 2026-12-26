@@ -157,7 +157,9 @@ internal sealed partial class NativePageWalk
     private static string? QuestionDiffers(UIAlertController alert, TitleQuestion? question) =>
         question is null || alert.Title != question.Title ? "another question shows"
         : alert.Message != question.Text ? "the question has another text"
-        : !alert.Actions.Select(action => action.Title).SequenceEqual([question.NoText, question.YesText])
+        : !alert.Actions.Select(action => action.Title).SequenceEqual(question.OtherText is { } other
+            ? [question.NoText, other, question.YesText]
+            : [question.NoText, question.YesText])
             ? "the question has other buttons"
         : null;
 

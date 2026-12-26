@@ -5,6 +5,7 @@ using Paneport.Core;
 using Paneport.Core.About;
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Files;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
@@ -105,6 +106,11 @@ internal sealed class FakeServices
     // The exporter of the Game saves section; none by default, as in a head without prefixes.
     public ISaveExporter? SaveExporter { get; set; }
 
+    // The file manager and iOS's pages for it; without both there is no Files tab.
+    public FileManager? Files { get; set; }
+
+    public IFilePages? FilePages { get; set; }
+
     // What the Input check page reads; none by default, as in a head without input.
     public IInputCheckSource? InputCheck { get; set; }
 
@@ -131,5 +137,5 @@ internal sealed class FakeServices
             : null);
 
     public AppServices ToAppServices() =>
-        new(Host, ImportedTitles ?? Library, Steam, Settings, UserDefaults, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About, SaveExporter = SaveExporter, InputCheck = InputCheck, LastUsed = LastUsed };
+        new(Host, ImportedTitles ?? Library, Steam, Settings, UserDefaults, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About, SaveExporter = SaveExporter, InputCheck = InputCheck, LastUsed = LastUsed, Files = Files, FilePages = FilePages };
 }

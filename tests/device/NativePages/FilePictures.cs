@@ -1,0 +1,78 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Texts;
+using Paneport.Core.ViewModels.Shelf;
+using Paneport.IOS.Pages;
+using UIKit;
+
+namespace Paneport.DeviceTest.NativePages;
+
+// Opens what the pictures of the file manager show (docs/design/native-pages.md section 24).
+internal static class FilePictures
+{
+    public const string Walk = "files-walk";
+
+    public static bool Has(string name) => name is Walk or "files" or "folder" or "folder-select" or "folder-paste"
+        or "folder-menu" or "folder-question" or "folder-empty";
+
+    public static async Task OpenAsync(string name, FrameViewModel frame, FrameController controller)
+    {
+        await frame.SelectAsync(FrameTabKind.Files);
+        var places = (FilePlacesPageViewModel)frame.SelectedPages.Top;
+        await NativePageShow.UntilAsync(() => places.Groups.Count > 0, "The places");
+        if (name == "files")
+        {
+            return;
+        }
+
+        var page = await OpenImportedAsync(frame, places);
+        switch (name)
+        {
+            case "folder-select":
+                page.ToggleSelectCommand.Execute(null);
+                await Task.Delay(500);
+                Entry(page, SampleFiles.Text).OpenCommand.Run();
+                Entry(page, SampleFiles.Picture).OpenCommand.Run();
+                break;
+            case "folder-paste":
+                Item(page, SampleFiles.Picture, FileTexts.Copy).Command.Run();
+                await OpenFolderAsync(frame, page, SampleFiles.Folder);
+                break;
+            case "folder-empty":
+                await OpenFolderAsync(frame, page, SampleFiles.Folder);
+                break;
+            case "folder-menu":
+                await TitlePictures.OpenAMenuAsync(await SettingsPictures.ListAsync(controller));
+                break;
+            case "folder-question":
+                await Task.Delay(700);
+                Item(page, SampleFiles.Text, FileTexts.Delete).Command.Run();
+                await NativePageShow.UntilAsync(() => page.Question is not null, "The question");
+                break;
+        }
+    }
+
+    public static FileEntryViewModel Entry(FolderPageViewModel page, string name) =>
+        page.Entries.First(entry => entry.Name == name);
+
+    public static ShelfMenuItem Item(FolderPageViewModel page, string name, string text) =>
+        Entry(page, name).Menu.SelectMany(section => section).First(item => item.Text == text);
+
+    private static async Task<FolderPageViewModel> OpenImportedAsync(
+        FrameViewModel frame, FilePlacesPageViewModel places)
+    {
+        places.Groups[0].Rows.Cast<PlainRowViewModel>().First(row => row.Name == FileTexts.Imported).Command!.Run();
+        await NativePageShow.UntilAsync(
+            () => frame.SelectedPages.Top is FolderPageViewModel { Entries.Count: > 0 }, "Imported");
+        return (FolderPageViewModel)frame.SelectedPages.Top;
+    }
+
+    private static async Task OpenFolderAsync(FrameViewModel frame, FolderPageViewModel page, string name)
+    {
+        await Task.Delay(700);
+        Entry(page, name).OpenCommand.Run();
+        await NativePageShow.UntilAsync(
+            () => frame.SelectedPages.Top is FolderPageViewModel { IsLoading: false } top && top != page, name);
+    }
+}

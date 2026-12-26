@@ -39,11 +39,14 @@ internal static class SampleServices
         }
 
         var diagnostics = running.Diagnostics;
+        ILibraryService library = empty
+            ? new SampleLibraryService([])
+            : new ImportedLibrary(games.Compat, games.Importer, running.Log);
+        var files = SampleFiles.Create(
+            Path.Combine(folder, "container"), library, games.Importer, steam, running.Log);
         return new AppServices(
             host: phone,
-            library: empty
-                ? new SampleLibraryService([])
-                : new ImportedLibrary(games.Compat, games.Importer, running.Log),
+            library: library,
             steam: new SampleSteamService(
                 signedIn: !empty || StartPictures.IsSignedIn(page), hasLooked: page != StartPictures.Walk),
             settings: settings,
@@ -61,6 +64,8 @@ internal static class SampleServices
             jit: jit)
         {
             Games = games,
+            Files = files,
+            FilePages = SampleFiles.Pages(),
             LastUsed = new SampleLastUsedStore(SampleTitles.Uses(now)),
             SteamLibrary = new SteamLibraryServices(steam, dispatcher, games.Compat, phone)
             {

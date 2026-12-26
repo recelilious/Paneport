@@ -105,9 +105,9 @@ public sealed partial class SteamTitlePageTests : IDisposable
     }
 
     [Theory]
-    [InlineData("jit", true, false)]
-    [InlineData("live", false, true)]
-    public async Task ALaunchShowsOnTheButton(string state, bool canAct, bool busy)
+    [InlineData("jit", TitleAction.Prepare, true, false)]
+    [InlineData("live", TitleAction.Start, false, true)]
+    public async Task ALaunchShowsOnTheButton(string state, TitleAction action, bool canAct, bool busy)
     {
         await DirectAsync();
         var page = await OpenAsync();
@@ -125,9 +125,7 @@ public sealed partial class SteamTitlePageTests : IDisposable
         }
 
         _games.Dispatcher.RunPending();
-        Assert.Equal(
-            (TitleAction.Start, canAct, busy, _games.Controller.Message),
-            (page.Action, page.CanAct, page.IsBusy, page.Line));
+        Assert.Equal((action, canAct, busy, _games.Controller.Message), (page.Action, page.CanAct, page.IsBusy, page.Line));
 
         _games.Prefixes.Gate.SetResult();
         await launch;
@@ -431,86 +429,6 @@ public sealed partial class SteamTitlePageTests : IDisposable
         await page.OpenCheck;
 
         Assert.Empty(_classification.Calls);
-    }
-
-    // The player tapped Start on the shelf, which opens the page of the title.
-    [Theory]
-    [InlineData("stays", true)]
-    [InlineData("leaves", false)]
-    [InlineData("comes back", false)]
-    [InlineData("is asked", false)]
-    [InlineData("is elsewhere", false)]
-    public async Task AStartOnTheShelfWaitsForTheCheckAndIsGivenUpByAnythingElse(string player, bool starts)
-    {
-        _fixture.Library.Publish(SteamSamples.State([Installed]));
-        _classification.OnClassify = async _ =>
-        {
-            await _games.Files.DirectAsync(Id);
-            await _games.PrepareDirectAsync(Id);
-        };
-        var check = _classification.Hold();
-        var page = await OpenAsync(mayStart: () => player != "is elsewhere");
-        Assert.True(page.IsBusy);
-        Assert.Empty(_games.Session.Calls);
-
-        switch (player)
-        {
-            case "leaves":
-                page.NotifyHidden();
-                break;
-            case "comes back":
-                page.NotifyHidden();
-                page.NotifyShown();
-                break;
-            case "is asked":
-                page.Menu[^1].Single().Command.Execute(null);
-                Assert.NotNull(page.Question);
-                break;
-            default:
-                break;
-        }
-
-        check.SetResult();
-        await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
-
-        Assert.Equal(starts ? GameLaunchPhase.Running : GameLaunchPhase.Idle, _games.Controller.Phase);
-    }
-
-    [Fact]
-    public async Task AStartOnTheShelfWaitsForACheckThatRunsAlready()
-    {
-        _fixture.Library.Publish(SteamSamples.State([Installed]));
-        _classification.SetScanning(Id, true);
-        var page = await OpenAsync(mayStart: () => true);
-        Assert.True(page.IsBusy);
-        Assert.Empty(_classification.Calls);
-
-        // As the classifier ends a check: its result is there first, and the page reads the entries again.
-        await DirectAsync();
-        _classification.SetLatest(Id, new SteamScan(Id, "content", new ClassificationResult(
-            new DrmClassification { SteamApi = false, SteamStub = false }, [], null)));
-        _classification.SetScanning(Id, false);
-        _classification.Raise(Id);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (!page.StartFromTheShelf.IsCompleted)
-        {
-            _fixture.Dispatcher.RunPending();
-            await Task.Delay(5, timeout.Token);
-        }
-
-        Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
-    }
-
-    [Fact]
-    public async Task AStartOnTheShelfOfATitleThatCannotStartOnlyShowsWhy()
-    {
-        await DockAsync();
-
-        var page = await OpenAsync(mayStart: () => true);
-        await page.StartFromTheShelf;
-
-        Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);
-        Assert.NotEqual(TitleAction.Start, page.Action);
     }
 
     [Theory]

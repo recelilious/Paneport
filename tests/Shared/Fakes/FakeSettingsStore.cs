@@ -18,14 +18,6 @@ internal sealed class FakeSettingsStore : ISettingsStore
 
     public TaskCompletionSource? LoadGate { get; set; }
 
-    // How many loads work before every further one fails.
-    public int LoadsBeforeFailure { get; set; } = int.MaxValue;
-
-    // Runs at the end of each load that works, right before its caller goes on.
-    public Action? Loaded { get; set; }
-
-    private int _loads;
-
     public TaskCompletionSource? SaveGate { get; set; }
 
     public async Task<AppSettings> LoadAsync(CancellationToken cancellationToken)
@@ -36,12 +28,6 @@ internal sealed class FakeSettingsStore : ISettingsStore
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        if (++_loads > LoadsBeforeFailure)
-        {
-            throw new IOException();
-        }
-
-        Loaded?.Invoke();
         return Saved ?? AppSettings.Default;
     }
 

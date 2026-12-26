@@ -19,10 +19,6 @@ internal static class PageControllers
         DownloadsPageViewModel downloads => new DownloadsController(downloads, log),
         RowsPageViewModel rows => new RowsPageController(rows, isFirst: rows is SettingsPageViewModel),
         LicenseTextViewModel license => new LicenseTextController(license),
-        SignInViewModel signIn => new SignInController(signIn),
-        InputCheckViewModel check => new InputCheckController(check),
-        FirstStartViewModel firstStart => new FirstStartController(firstStart),
-        PreparationViewModel preparation => new PreparationController(preparation),
         ComingSoonViewModel => new PlainPageController(page),
         _ => new HostedPageController(page),
     };

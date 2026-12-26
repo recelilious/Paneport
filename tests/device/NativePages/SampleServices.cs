@@ -3,9 +3,7 @@
 
 using Paneport.Core;
 using Paneport.Core.About;
-using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
-using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
 
@@ -17,56 +15,39 @@ internal static class SampleServices
 {
     public static AppServices For(AppServices running, string page, string folder, IUiDispatcher dispatcher)
     {
-        var empty = page == "empty" || StartPictures.IsOnANewPhone(page);
-        var phone = new SamplePhone(running.Host);
-        var now = phone.GetUtcNow();
+        var empty = page == "empty";
+        var now = TimeProvider.System.GetUtcNow();
         var steam = new SampleSteamLibrary(empty ? SteamLibraryState.Empty
             : page == "downloads-empty" ? SampleTitles.NothingToDownload(now)
             : SampleTitles.Steam(now));
         var settings = new SampleSettingsStore(AppSettings.Default with
         {
-            ShelfView = page is "covers" or "last-run-covers" ? ShelfView.Covers : ShelfView.List,
+            ShelfView = page == "covers" ? ShelfView.Covers : ShelfView.List,
             DeveloperMode = SettingsPictures.NeedsTheDeveloperMode(page),
-            FirstStart = StartPictures.ProgressOf(page),
         });
-        var jit = new JitFlow(phone, phone, running.Jit.VerifiedBuilds, "com.example.sample", 1, phone, running.Log);
-        var games = SampleGames.Create(running, phone, jit, folder, settings, dispatcher);
-        if (PlayPictures.HasACutGame(page))
-        {
-            SampleGames.LeaveACutRecord(folder, now);
-        }
-
-        var diagnostics = running.Diagnostics;
+        var games = SampleGames.Create(running, folder, settings, dispatcher);
         return new AppServices(
-            host: phone,
+            host: running.Host,
             library: empty
                 ? new SampleLibraryService([])
                 : new ImportedLibrary(games.Compat, games.Importer, running.Log),
-            steam: new SampleSteamService(
-                signedIn: !empty || StartPictures.IsSignedIn(page), hasLooked: page != StartPictures.Walk),
+            steam: new SampleSteamService(signedIn: !empty),
             settings: settings,
             tokens: running.Tokens,
             log: running.Log,
-            diagnostics: new DiagnosticsSources(
-                new MemoryMonitor(phone, diagnostics.Device, phone, running.Log),
-                diagnostics.Device,
-                diagnostics.Build,
-                diagnostics.Entitlements,
-                crashRecords: null,
-                diagnostics.Storage,
-                diagnostics.CrashChaining),
-            jit: jit)
+            diagnostics: running.Diagnostics,
+            jit: running.Jit)
         {
             Games = games,
             LastUsed = new SampleLastUsedStore(SampleTitles.Uses(now)),
-            SteamLibrary = new SteamLibraryServices(steam, dispatcher, games.Compat, phone)
+            SteamLibrary = new SteamLibraryServices(steam, dispatcher, games.Compat, TimeProvider.System)
             {
                 Classification = new SampleRuntime(),
                 Games = games,
             },
             About = running.About with { Notices = new SampleNotices() },
             SaveExporter = running.SaveExporter,
-            InputCheck = new SampleInputCheck(),
+            InputCheck = running.InputCheck,
         };
     }
 }

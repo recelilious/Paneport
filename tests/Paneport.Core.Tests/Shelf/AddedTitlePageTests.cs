@@ -74,19 +74,17 @@ public sealed class AddedTitlePageTests : IDisposable
     }
 
     [Fact]
-    public async Task WhileThePreparationIsMissingTheButtonStartsAgain()
+    public async Task APreparationThatIsMissingIsOfferedOnTheButtonAndThenTheStart()
     {
         var id = await DeclaredAsync();
         _games.JitOff();
         var page = await OpenAsync(id);
 
-        // The frame's sheet lies over the page then, and gets the phone ready.
         await page.ActCommand.ExecuteAsync(null);
-        Assert.Equal((TitleAction.Start, true, _games.Controller.Message), (page.Action, page.CanAct, page.Line));
+        Assert.Equal((TitleAction.Prepare, true, _games.Controller.Message), (page.Action, page.CanAct, page.Line));
 
         await page.ActCommand.ExecuteAsync(null);
-        Assert.Equal(GameLaunchPhase.NeedsJit, _games.Controller.Phase);
-        Assert.Empty(_navigator.Pushed);
+        Assert.IsType<ComingSoonViewModel>(Assert.Single(_navigator.Pushed));
         page.NotifyHidden();
         _games.JitOn();
         page.NotifyShown();
@@ -363,7 +361,7 @@ public sealed class AddedTitlePageTests : IDisposable
         var title = new Title(
             id, Name, installed ? InstallState.Installed : InstallState.NotInstalled, LaunchPath.Unclassified);
         var side = new AddedTitleSide(new TitleDetailsViewModel(
-            new TitleViewModel(title), log, games, _navigator));
+            new TitleViewModel(title), log, games, _navigator, () => new ComingSoonViewModel(() => "Preparation", log)));
         CompatDatabase? compat = games?.Compat;
         var settings = compat is null
             ? null

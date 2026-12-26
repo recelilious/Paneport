@@ -18,9 +18,11 @@ public sealed class FrameTests
         var tabs = fixture.Frame.Tabs;
 
         Assert.Equal(Enum.GetValues<FrameTabKind>(), tabs.Select(tab => tab.Kind));
-        Assert.Equal(["Library", "Downloads", "Settings", "Search"], tabs.Select(tab => tab.Title));
+        Assert.Equal(["Library", "Downloads", "Files", "Settings", "Search"], tabs.Select(tab => tab.Title));
         Assert.IsType<DownloadsPageViewModel>(tabs[1].Pages.Top);
-        var settings = Assert.IsType<SettingsPageViewModel>(tabs[2].Pages.Top);
+        var files = Assert.IsType<ComingSoonViewModel>(tabs[2].Pages.Top);
+        Assert.Equal(("Files", "This page comes later."), (files.Header, files.Text));
+        var settings = Assert.IsType<SettingsPageViewModel>(tabs[3].Pages.Top);
         Assert.Empty(settings.Groups);
 
         await fixture.SelectAsync(FrameTabKind.Settings);
@@ -38,8 +40,7 @@ public sealed class FrameTests
         await fixture.ShowAsync();
 
         Assert.Equal(["Orchard"], fixture.OnDevice);
-        var downloads = Assert.IsType<ComingSoonViewModel>(fixture.Frame.Tabs[1].Pages.Top);
-        Assert.Equal(("Downloads", "This page comes later."), (downloads.Header, downloads.Text));
+        Assert.IsType<ComingSoonViewModel>(fixture.Frame.Tabs[1].Pages.Top);
         Assert.False(fixture.Frame.Strip.HasDownload);
         Assert.Empty(fixture.Shelf.AddItems);
     }
@@ -59,7 +60,7 @@ public sealed class FrameTests
         Assert.False(frame.ShowsStrip);
         frame.SelectedPages.GoBackFrom(frame.SelectedPages.Top);
         Assert.True(frame.ShowsStrip);
-        await fixture.SelectAsync(FrameTabKind.Settings);
+        await fixture.SelectAsync(FrameTabKind.Files);
         Assert.False(frame.ShowsStrip);
 
         Assert.Equal(3, changes);
@@ -75,7 +76,7 @@ public sealed class FrameTests
         var library = fixture.Frame.SelectedPages;
         Assert.Equal(0, fixture.Fakes.Time.ActiveTimers);
 
-        await fixture.SelectAsync(FrameTabKind.Settings);
+        await fixture.SelectAsync(FrameTabKind.Files);
         await fixture.SelectAsync(FrameTabKind.Library);
 
         Assert.Equal(2, library.Pages.Count);

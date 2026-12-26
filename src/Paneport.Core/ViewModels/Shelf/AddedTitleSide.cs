@@ -72,6 +72,11 @@ internal sealed class AddedTitleSide : TitleSide
 
     public override Task ActAsync(CancellationToken cancellationToken)
     {
+        if (_model.NeedsJit)
+        {
+            return _model.OpenJitSetupCommand.ExecuteAsync(null);
+        }
+
         if (!_model.CanLaunch && OnlyDeclarationMissing)
         {
             _asksToStart = true;
@@ -132,6 +137,11 @@ internal sealed class AddedTitleSide : TitleSide
         if (_model.IsChangingProgram)
         {
             return Start(canAct: false, TitleTexts.CheckingProgram) with { IsBusy = true };
+        }
+
+        if (_model.NeedsJit)
+        {
+            return new(TitleAction.Prepare, TitlePageTexts.Prepare, CanAct: true) { Line = _model.Status };
         }
 
         // Nothing is said, and nothing starts, before the title's entries are read.

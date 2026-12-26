@@ -174,7 +174,7 @@ internal static partial class CompositionRoot
 
         developerPage = navigator =>
         {
-            lateNavigator.Pages = navigator;
+            lateNavigator.Shell = navigator;
             return new DeveloperMenuViewModel(
                 navigator,
                 [
@@ -186,6 +186,20 @@ internal static partial class CompositionRoot
                         "Block cache",
                         "Keeps the code that FEX translated for the console's next session, to measure what a second start saves (L6). Off at each launch of the app. Not yet verified on device.",
                         () => blockCache.CreatePage(log)),
+                    new DeveloperEntry(
+                        "Native pages",
+                        "Opens the new pages of the app, over the data of this run.",
+                        () => new DeveloperToolViewModel(
+                            "Native pages",
+                            "Opens the new pages of the app, over the data of this run. Each tab's first page has a Close button.",
+                            [
+                                new DeveloperAction("Open", _ =>
+                                {
+                                    NativePagesScreen.Open(services);
+                                    return Task.FromResult("Opened.");
+                                }),
+                            ],
+                            log)),
                     new DeveloperEntry(
                         "Interface conformance",
                         "Compares every struct of the host interface between the host and Paneport.Interop (C-0005 section 5).",

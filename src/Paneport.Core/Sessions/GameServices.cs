@@ -4,7 +4,6 @@
 using Paneport.Core.Compat;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
-using Paneport.Core.Security;
 
 namespace Paneport.Core.Sessions;
 
@@ -53,22 +52,8 @@ public sealed class GameServices
     /// <summary>Gets what makes the redactor of an export, with the values only the head knows.</summary>
     public required Func<PersonalDataRedactor> CreateRedactor { get; init; }
 
-    /// <summary>
-    /// Gets what reads the name of the saved Steam account, which an export leaves out; null where no sign-in is
-    /// kept.
-    /// </summary>
-    public Func<CancellationToken, Task<SavedAccountName>>? ReadAccountName { get; init; }
-
     /// <summary>Gets what an export holds besides a session's record; nothing but the earlier records when the head gives none.</summary>
     public ExportContext Export { get; init; } = new();
-
-    /// <summary>Ends the app, so that the user can open it again and start a game.</summary>
-    public void CloseApp()
-    {
-        // The record may still wait for last lines that a session whose stop failed never brings.
-        Monitor.Dispose();
-        Exit.EndApp();
-    }
 
     /// <summary>
     /// Exports the latest session's record, with what the app knows besides it, and offers the file to the
@@ -83,11 +68,6 @@ public sealed class GameServices
         {
             // The redactor is made before the first wait: the head asks UIKit for the device's name.
             var redactor = CreateRedactor();
-            if (ReadAccountName is { } read && (await read(cancellationToken)).Name is { } account)
-            {
-                redactor = redactor.With(account);
-            }
-
             var now = Export.Time.GetUtcNow();
             var added = await Export.LinesAsync(Records, latest, now, redactor, cancellationToken);
             var export = await Records.ExportAsync(latest, now, redactor, added, cancellationToken);

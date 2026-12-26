@@ -4,7 +4,6 @@
 using Avalonia.Controls;
 using Avalonia.iOS;
 using Avalonia.VisualTree;
-using Paneport.Core.Sessions;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS;
@@ -49,13 +48,11 @@ internal sealed partial class NativePageWalk
     // The keyboard comes for a text field, the page makes room for it, and it goes with the page.
     private async Task TypeOnADrawnPageAsync()
     {
-        await OpenAsync(SteamGate(), "A drawn page with a text field");
-        if (Drawn() is not { } drawn)
-        {
-            return;
-        }
-
-        var page = Page()!.View!;
+        await OpenAsync(
+            new SignInViewModel(
+                services.Steam, services.SteamLibrary!.Dispatcher, frame.SelectedPages, services.Log),
+            "A drawn page with a text field");
+        var (page, drawn) = (Page()!.View!, Drawn()!);
         var height = drawn.Frame.Height;
         ((Control)drawn.Content!).GetVisualDescendants().OfType<TextBox>().First().Focus();
         await UntilAsync(
@@ -101,18 +98,6 @@ internal sealed partial class NativePageWalk
     }
 
     private DiagnosticsViewModel Diagnostics() => new(services.Host, services.Diagnostics, services.Log);
-
-    // The developer's pages are the ones that Avalonia goes on drawing, and this one asks for an account.
-    private SteamGateViewModel SteamGate() => new(
-        services.Steam,
-        new SampleGateSteps(),
-        "Made up.",
-        services.Diagnostics.Build,
-        services.Diagnostics.Device,
-        memory: null,
-        new PersonalDataRedactor([]),
-        services.SteamLibrary!.Dispatcher,
-        services.Log);
 
     private async Task OpenAsync(PageViewModel page, string what)
     {

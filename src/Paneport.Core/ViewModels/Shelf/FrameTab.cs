@@ -13,6 +13,7 @@ public sealed record FrameTab(FrameTabKind Kind, PageStack Pages)
     {
         FrameTabKind.Library => LibraryTexts.Header,
         FrameTabKind.Downloads => DownloadTexts.Header,
+        FrameTabKind.Files => ShelfTexts.Files,
         FrameTabKind.Settings => SettingsTexts.Header,
         _ => ShelfTexts.Search,
     };

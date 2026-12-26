@@ -56,17 +56,10 @@ internal sealed class ShelfController : UIViewController
         base.ViewDidLoad();
         View!.BackgroundColor = UIColor.SystemGroupedBackground;
         _list.Frame = View.Bounds;
-        _list.SetMargin(SystemMinimumLayoutMargins.Leading);
         View.AddSubview(_list);
         RegisterForTraitChanges(
             [typeof(UITraitPreferredContentSizeCategory)],
             static (environment, _) => (environment as ShelfController)?._list.TextSizeChanged());
-    }
-
-    public override void ViewLayoutMarginsDidChange()
-    {
-        base.ViewLayoutMarginsDidChange();
-        _list.SetMargin(SystemMinimumLayoutMargins.Leading);
     }
 
     public override void ViewWillAppear(bool animated)
@@ -108,9 +101,6 @@ internal sealed class ShelfController : UIViewController
 
         _list.SetCovers(_model.View == ShelfView.Covers);
         _list.SetTrouble(_model.TroubleText);
-
-        // Above rows only: an empty shelf has a page of its own there.
-        _list.SetLastRun(_model.Groups.Count > 0 ? _model.LastRun : null);
         if (!ReferenceEquals(_model.Groups, _groups))
         {
             _groups = _model.Groups;

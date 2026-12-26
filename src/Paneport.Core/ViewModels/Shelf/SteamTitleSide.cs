@@ -34,7 +34,10 @@ internal sealed class SteamTitleSide : TitleSide
     public override TitleState Read()
     {
         var state = Button();
-        var size = _model.HeldDownload?.TotalBytes ?? _model.HeldTitle?.Size;
+        // An update's total is only what it writes, not the size of the game.
+        var size = _model.IsOnDevice
+            ? _model.HeldTitle?.Size
+            : _model.HeldDownload?.TotalBytes ?? _model.HeldTitle?.Size;
         return state with
         {
             // The answer to the latest request stands until the next one.
@@ -58,12 +61,16 @@ internal sealed class SteamTitleSide : TitleSide
             case TitleAction.ShowDownload:
                 _showDownloads();
                 return Task.CompletedTask;
+            // The page's own command does not last as long as a download or a check, during which the
+            // button can change to one that must work. Execute, unlike a dropped task, still throws.
             case TitleAction.GetSteamSoftware:
-                return _model.DownloadDockCommand.ExecuteAsync(null);
+                _model.DownloadDockCommand.Execute(null);
+                return Task.CompletedTask;
             case TitleAction.Prepare:
                 return _model.OpenJitSetupCommand.ExecuteAsync(null);
             case TitleAction.CheckAgain:
-                return _model.CheckAgainCommand.ExecuteAsync(null);
+                _model.CheckAgainCommand.Execute(null);
+                return Task.CompletedTask;
             case TitleAction.SignIn:
                 return _signIn(cancellationToken);
             case TitleAction.Start:
@@ -150,11 +157,14 @@ internal sealed class SteamTitleSide : TitleSide
 
         if (_model.ShowsCheckAgain)
         {
-            return new(TitleAction.CheckAgain, TitleTexts.CheckAgain, _model.CanCheckAgain) { Line = _model.LaunchText };
+            return new(TitleAction.CheckAgain, TitleTexts.CheckAgain, _model.CanCheckAgain) { Line = WhyNot() };
         }
 
         return _model.DockRefused == DockRefusal.NotSignedIn
-            ? new(TitleAction.SignIn, LibraryTexts.SignInToSteam, CanAct: true) { Line = _model.LaunchText }
+            ? new(TitleAction.SignIn, LibraryTexts.SignInToSteam, CanAct: true)
+            {
+                Line = Lines(_model.LaunchText, _model.LaunchStatus),
+            }
             : Start(canAct: false, WhyNot());
     }
 
@@ -194,7 +204,7 @@ internal sealed class SteamTitleSide : TitleSide
     private TitleState Start(bool canAct, string line) =>
         new(TitleAction.Start, ShelfTexts.Start, canAct) { ActionLabel = ShelfTexts.StartOf(Name), Line = line };
 
-    // The line under a Start that cannot be tapped.
+    // The line under a button that says why the title does not start.
     private string WhyNot()
     {
         if (_model.HasOutcome)
@@ -206,9 +216,20 @@ internal sealed class SteamTitleSide : TitleSide
         }
 
         // A title that would start directly says why this head cannot start it, not that it starts.
-        if (_model is { Decision.Verdict: SteamLaunchVerdict.Direct, ShowsPlay: false })
+        if (_model is
+            {
+                Decision.Verdict: SteamLaunchVerdict.Direct or SteamLaunchVerdict.NotClassified,
+                ShowsPlay: false,
+                LaunchReasons.Length: > 0,
+            })
         {
             return _model.LaunchReasons;
+        }
+
+        // Once the session is used, that the game ran says more than that another one is busy.
+        if (_model.ShowsPlay && _steam.Games?.Controller is { IsBusy: true, SessionUsed: false })
+        {
+            return TitlePageTexts.AnotherIsStarting;
         }
 
         return _model.LaunchStatus.Length > 0 ? _model.LaunchStatus : _model.LaunchText;

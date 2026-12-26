@@ -76,10 +76,11 @@ public static class LibraryTexts
         "\"Export the last session\" holds more.",
         "更多内容在“导出上次运行”里。");
 
-    /// <summary>The line while Steam cannot be reached.</summary>
-    public static string CannotReachSteam => UiLanguage.Pick(
-        "Paneport cannot reach Steam. The list may be out of date.",
-        "Paneport 连不上 Steam。列表可能不是最新的。");
+    /// <summary>Said of the account while Steam cannot be reached.</summary>
+    public static string SteamOutOfReach => UiLanguage.Pick("Paneport cannot reach Steam.", "Paneport 连不上 Steam。");
+
+    /// <summary>The line of a list of games while Steam cannot be reached.</summary>
+    public static string CannotReachSteam => UiLanguage.Sentences(SteamOutOfReach, ListMayBeOld);
 
     /// <summary>The line while Paneport connects.</summary>
     public static string ConnectingToSteam => UiLanguage.Pick("Connecting to Steam", "正在连接 Steam");

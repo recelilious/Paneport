@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CoreGraphics;
 using Foundation;
 using Paneport.Core.Library;
 using Paneport.Core.ViewModels.Shelf;
@@ -44,10 +45,27 @@ internal sealed partial class NativePageWalk
                 $"{request} {row.AppId}", () => button.SendActionForControlEvents(UIControlEvent.TouchUpInside));
         }
 
-        // The entries that a long press and a swipe show.
+        // The entries that a long press and a swipe show. No finger presses here, but the list can be asked for them.
+        await UntilAsync(
+            () => MenuDiffers(DownloadGroupKind.Next, offered: true)
+                ?? MenuDiffers(DownloadGroupKind.Updates, offered: false),
+            "The menus of the downloads");
         var waiting = GroupOf(DownloadGroupKind.Next).Rows[^1];
         await AskedAsync($"front {waiting.AppId}", waiting.Menu[0].Command.Run);
         await AskedAsync($"pause {waiting.AppId}", waiting.Menu[1].Command.Run);
+    }
+
+    // Whether a long press on the last row of a group would open a menu.
+    private string? MenuDiffers(DownloadGroupKind kind, bool offered)
+    {
+        var group = GroupOf(kind);
+        var (section, row) = (Downloads().Groups.ToList().IndexOf(group), group.Rows.Count - 1);
+        var list = ScrollTheListTo(section, row);
+        var menu = list.Delegate!.GetContextMenuConfiguration(
+            list, [NSIndexPath.FromRowSection(row, section)], CGPoint.Empty);
+        return (menu is not null) == offered ? null
+            : offered ? $"a row of {kind} has no menu"
+            : $"a row of {kind} has a menu";
     }
 
     // The bar moves, a download stops and the next one runs, one is ready, and all of it comes back.

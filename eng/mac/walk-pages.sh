@@ -593,32 +593,6 @@ kill_listed() {
     return 0
 }
 
-# Ends the services that quiet-simulator.sh stopped, whose numbers are in the folder. A stopped process does not end
-# by itself, so the shutdown would wait for it, and it would keep its memory.
-end_the_stopped() {
-    [ -s "$1/stopped.txt" ] || return 0
-    kill_listed "$1/stopped.txt"
-    rm -f "$1/stopped.txt"
-}
-
-# Ends the services of iOS that outlive their simulated iPhone, which would keep the Mac busy and its memory full.
-# Their programs lie in the runtime and not in the folder of the simulated iPhone, so end_simulator does not find
-# them there. The services of every other one on this Mac go too, so only GitHub's runner gets this. The ps has a
-# bound of 20 s, and 9 more when it is ended; the rest is the shell's own.
-end_the_orphans() {
-    local pid
-    local program
-    local count=0
-    : > "$work/processes.txt"
-    bounded "ps the services" 20 "$work/processes.txt" /dev/null ps -axo pid=,comm= || true
-    while read -r pid program; do
-        case "$program" in
-            */RuntimeRoot/*) kill -9 "$pid" 2> /dev/null && count=$((count + 1)) ;;
-        esac
-    done < "$work/processes.txt"
-    say "$count services of iOS had outlived the simulated iPhone and are ended."
-}
-
 # Ends what attempt <number> left of the simulator: the host processes of its simulated iPhone, whose
 # identifier the attempt wrote to the supervisor's folder when it made the device, and the simulator
 # service, com.apple.CoreSimulator.CoreSimulatorService, which launchd starts again for the next
@@ -631,7 +605,7 @@ end_the_orphans() {
 # it had one of its own; in the three jobs of 2026-12-21 where the look answered, the second attempt
 # passed (157035255603, 156809511271 and 156825110627).
 # Worst case: pause_check 4, the pgrep 84, the kills 1, and 5 s for launchd to see the service gone:
-# 94 s, counted as 100. On GitHub's runner the services that outlived it take up to 29 s more.
+# 94 s, counted as 100.
 end_simulator() {
     local device=
     local pattern='com\.apple\.CoreSimulator\.CoreSimulatorService'
@@ -647,11 +621,7 @@ end_simulator() {
     [ -z "$device" ] || pattern="$pattern|CoreSimulator/Devices/$device"
     : > "$work/pids.txt"
     bounded "pgrep the simulator's processes" 75 "$work/pids.txt" /dev/null pgrep -f "$pattern" || true
-    end_the_stopped "$work"
     kill_listed "$work/pids.txt"
-    if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
-        end_the_orphans
-    fi
     kill_grace=$saved_grace
     if [ "$ended" -eq 0 ]; then
         say "no process of the simulator was found to end; the next attempt runs anyway."
@@ -810,8 +780,6 @@ fi
 pause_check
 launch_pid=
 device=
-guard_pid=
-quiet_pid=
 # Set when the watchdog fired, so that clean_up takes short bounds.
 hurried=
 watchdog_fired() {
@@ -942,8 +910,6 @@ clean_up() {
     # once with the builtin kill: left alone it would keep the step's output open.
     [ -z "$bounded_pid" ] || kill -KILL "$bounded_pid" 2> /dev/null || true
     bounded_pid=
-    [ -z "$guard_pid" ] || kill "$guard_pid" 2> /dev/null || true
-    [ -z "$quiet_pid" ] || kill "$quiet_pid" 2> /dev/null || true
     if [ -n "$launch_pid" ] && kill -0 "$launch_pid" 2> /dev/null; then
         stop_process "$launch_pid" "$((bound / 4 + 1))" || true
     fi
@@ -951,7 +917,6 @@ clean_up() {
         local shutdown_status=0
         local delete_status=0
         phase="cleaning up"
-        end_the_stopped "${PANEPORT_WALK_STATE:-$work}"
         bounded "simctl shutdown" "$bound" /dev/null /dev/null xcrun simctl shutdown "$device" || shutdown_status=$?
         bounded "simctl delete" "$bound" /dev/null /dev/null xcrun simctl delete "$device" || delete_status=$?
         if [ "$shutdown_status" -eq 124 ] || [ "$delete_status" -eq 124 ]; then
@@ -1383,7 +1348,6 @@ recover_simulator() {
     recover_reason=
     clock
     say "$stamp UTC: the simulator stopped answering; shutting it down, booting it again and installing the app again (at most $recovery_worst s)."
-    end_the_stopped "${PANEPORT_WALK_STATE:-$work}"
     run_bounded "simctl shutdown (recovery)" 40 /dev/null /dev/null xcrun simctl shutdown "$device" || status=$?
     # Another status than 124 usually says that the device was not booted, which is no failure here.
     [ "$status" -ne 124 ] || end_device_processes
@@ -1458,11 +1422,6 @@ if [ "$status" -ne 0 ]; then
     fail "The simulated iPhone did not boot (status $status)."
 fi
 say "the simulated iPhone booted in $((SECONDS - started)) s."
-
-# Stops the services of iOS that no page needs, which take all of a small Mac, for as long as the walk runs. It has
-# bounds of its own and is never waited for.
-"$(dirname "$0")/quiet-simulator.sh" "$device" "${PANEPORT_WALK_STATE:-$work}/stopped.txt" 9>&- &
-quiet_pid=$!
 started=$SECONDS
 status=0
 # A good install takes 72 to 160 s. Only a bound that ends it (124) is taken for a wedged simulator,
@@ -1481,12 +1440,6 @@ if [ "$status" -eq 124 ]; then
 fi
 [ "$status" -eq 0 ] || fail "The app could not be installed (status $status)."
 say "the app was installed in $((SECONDS - started)) s."
-
-# An app in a loop that never ends can take all the memory of the Mac, and then no limit ends the job. The guard
-# ends an app that takes this many megabytes, so its launch ends early and is reported as any other that does. No
-# page needs a third of it. It has bounds of its own and is never waited for.
-"$(dirname "$0")/guard-app.sh" "$executable" 1500 "$work/ran-away.txt" 9>&- &
-guard_pid=$!
 
 # The file of the walk's lines in the app's data container (tests/device/PageWalk.cs). The container
 # stays the same for each launch of this install, but the simulator may make it only at the first
@@ -2213,10 +2166,6 @@ explain() {
         say "the walk wrote no line."
     fi
     show_heartbeat 2 15
-    if [ -f "$work/ran-away.txt" ]; then
-        say "the app was ended because it took $(cat "$work/ran-away.txt") MB; the lines of guard-app above say what it was at."
-        rm -f "$work/ran-away.txt"
-    fi
     say "the end of the app's output:"
     tail -n 120 "$output" | scrub
     if [ -n "$lookup_cap" ] && [ -z "$container" ]; then

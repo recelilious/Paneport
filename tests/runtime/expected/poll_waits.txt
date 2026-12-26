@@ -1,0 +1,4 @@
+~ poll_waits: 4 threads, (new-timer|one-timer|sleep|none)
+~ poll_waits: [0-9]+ rounds in [0-9]+ ms
+= poll_waits: every wait ends as it must: pass
+= result: pass

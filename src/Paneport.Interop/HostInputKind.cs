@@ -22,7 +22,7 @@ public enum HostInputKind : uint
     /// <summary>The mouse moved by <c>X</c> and <c>Y</c> counts (<c>PP_INPUT_MOUSE_MOVE</c>), right and down positive.</summary>
     MouseMove = 3,
 
-    /// <summary>The pointer is at <c>X</c> and <c>Y</c>, from 0 to 65535 across the game view (<c>PP_INPUT_MOUSE_POSITION</c>).</summary>
+    /// <summary>The pointer is at <c>X</c> and <c>Y</c>, from 0 to 65535 across the game's picture (<c>PP_INPUT_MOUSE_POSITION</c>).</summary>
     MousePosition = 4,
 
     /// <summary>A mouse button (<c>PP_INPUT_MOUSE_BUTTON</c>): <c>Code</c> is 1 to 5, <c>State</c> 1 for down.</summary>

@@ -72,6 +72,30 @@ SPDX-License-Identifier: MIT
         </ListBox>
       </StackPanel>
 
+      <StackPanel Spacing="6">
+        <TextBlock Classes="section" Text="{x:Static t:GraphicsTexts.AspectRatioHeading}" />
+        <TextBlock Classes="secondary" TextWrapping="Wrap"
+                   Text="{x:Static t:GraphicsTexts.AspectRatioExplained}" />
+        <ListBox x:Name="AspectRatioChoice" MaxWidth="420" HorizontalAlignment="Left" IsEnabled="{Binding CanChange}"
+                 ItemsSource="{Binding AspectRatios}" SelectedItem="{Binding SelectedAspectRatio}">
+          <!-- Four items, none of them virtualized, for the reason that the Settings page gives. -->
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:AspectRatioChoice">
+              <StackPanel>
+                <TextBlock Classes="name" Text="{Binding Name}" />
+                <TextBlock Classes="secondary" Text="{Binding Description}" TextWrapping="Wrap"
+                           IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </StackPanel>
+
       <WrapPanel>
         <Button x:Name="Reset" Classes="touch" Content="{x:Static t:GraphicsTexts.Reset}" Command="{Binding ResetCommand}" />
       </WrapPanel>

@@ -17,7 +17,7 @@ public static unsafe class HostDisplay
     /// never touches it. Main thread only.
     /// </summary>
     /// <param name="layer">The <c>CAMetalLayer</c>, as a pointer. Not 0.</param>
-    /// <param name="size">The view's size.</param>
+    /// <param name="size">The layer's size.</param>
     /// <exception cref="HostException">
     /// The layer is 0, the size is outside the limits of <see cref="HostDisplaySize"/> or not finite,
     /// a layer is attached already (<see cref="HostStatus.Busy"/>), the host is not running, or the

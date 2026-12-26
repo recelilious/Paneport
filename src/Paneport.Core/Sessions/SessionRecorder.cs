@@ -3,6 +3,7 @@
 
 using System.Text;
 using System.Text.Json;
+using Paneport.Core.Compat;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -474,6 +475,7 @@ public sealed class SessionRecorder : IDisposable
         writer.WriteStartObject("graphics");
         writer.WriteNumber("renderScale", header.Graphics.RenderScale);
         writer.WriteString("metalFx", NameOf(header.Graphics.MetalFx));
+        writer.WriteString("aspectRatio", CompatNames.AspectRatio.NameOf(header.Graphics.AspectRatio));
         writer.WriteString("heatPreset", HeatPresetNames.NameOf(header.HeatPreset));
         if (header.Graphics.FrameRateCap is { } cap)
         {

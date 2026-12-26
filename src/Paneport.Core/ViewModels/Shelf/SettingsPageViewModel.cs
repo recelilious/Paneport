@@ -10,6 +10,7 @@ using Paneport.Core.Hosting;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
+using Paneport.Core.Steam;
 
 namespace Paneport.Core.ViewModels.Shelf;
 
@@ -211,9 +212,20 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
 
         if (_page.HasSteamLibrary)
         {
-            _steam.Value = _page.SteamAccountText;
+            // A kept sign-in that connects, or has no network, is not signed out and needs no new sign-in.
+            var status = _page.SteamStatus;
+            var waits = !_page.IsSignedIn && status is
+            {
+                SignInSaved: true,
+                State: not (SteamSessionState.SignedOut or SteamSessionState.SigningOut),
+            };
+            var offline = waits && status.State == SteamSessionState.Offline;
+
+            // That Steam cannot be reached is a whole sentence, which stands below the name and wraps at words.
+            _steam.Value = offline ? string.Empty : waits ? LibraryTexts.ConnectingToSteam : _page.SteamAccountText;
+            _steam.Detail = offline ? LibraryTexts.SteamOutOfReach : string.Empty;
             List<RowViewModel> account = [_steam];
-            if (!_page.IsSignedIn)
+            if (!_page.IsSignedIn && !waits)
             {
                 account.Add(_signIn);
             }

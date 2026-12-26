@@ -271,7 +271,7 @@ internal sealed partial class NativePageWalk
 
     private static nfloat LineHeight(UIView view) => LabelsIn(Missing(view)).First().Font.LineHeight;
 
-    private static UIView Missing(UIView view) => AllIn<UIContentUnavailableView>(view).First();
+    private static UIContentUnavailableView Missing(UIView view) => AllIn<UIContentUnavailableView>(view).First();
 
     private static string? OutOfReach(UIView view)
     {

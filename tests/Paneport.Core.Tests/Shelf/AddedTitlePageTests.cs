@@ -183,7 +183,7 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Equal("Developer", page.FactsHeader);
         Assert.Equal(["File that starts", "Launch path", "Reasons"], page.Facts.Select(fact => fact.Name));
         Assert.All(page.Facts, fact => Assert.Equal(RowKind.Fact, fact.Kind));
-        Assert.Equal(("game.exe", "Cannot start"), (page.Facts[0].Detail, page.Facts[1].Value));
+        Assert.Equal(("game.exe", "Cannot start"), (page.Facts[0].Value, page.Facts[1].Value));
         Assert.Contains("steam", page.Facts[2].Detail, StringComparison.OrdinalIgnoreCase);
         Assert.NotEqual(page.Line, page.Facts[2].Detail);
     }

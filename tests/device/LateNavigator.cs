@@ -12,5 +12,5 @@ internal sealed class LateNavigator : INavigator
     public INavigator? Pages { get; set; }
 
     public Task PushAsync(PageViewModel page, CancellationToken cancellationToken) =>
-        Shell?.PushAsync(page, cancellationToken) ?? Task.CompletedTask;
+        Pages?.PushAsync(page, cancellationToken) ?? Task.CompletedTask;
 }

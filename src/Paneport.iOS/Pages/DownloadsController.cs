@@ -67,7 +67,6 @@ internal sealed class DownloadsController : UIViewController
 
     private void Draw()
     {
-        NavigationItem.SetLine(_model.Subtitle);
         if (!ReferenceEquals(_model.Groups, _groups))
         {
             _groups = _model.Groups;

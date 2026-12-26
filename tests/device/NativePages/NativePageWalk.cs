@@ -105,7 +105,7 @@ internal sealed partial class NativePageWalk(
         // A result opens while the field is in use, and the results are still there on the way back.
         TapRow(0, 0);
         await UntilAsync(() => PagesDiffer(2), "The page of a result");
-        Navigation().PopViewController(true);
+        await PopAsync();
         await UntilAsync(() => PagesDiffer(1) ?? ResultsDiffer(any: true), "The results after the way back");
         Type(search.SearchBar, SampleTitles.MissingText);
         await UntilAsync(() => ResultsDiffer(any: false), "The search without a result");
@@ -226,6 +226,14 @@ internal sealed partial class NativePageWalk(
     private UINavigationController Navigation() =>
         controller.SelectedTab?.ViewController as UINavigationController
         ?? throw new InvalidOperationException("The tab has no pages.");
+
+    // As the back button does it. UIKit takes no way back while a page still moves.
+    private async Task PopAsync()
+    {
+        await NativePageShow.UntilAsync(
+            () => Navigation().GetTransitionCoordinator() is null, "The end of a page's way in");
+        Navigation().PopViewController(true);
+    }
 
     // The page on the screen, or null while it comes.
     private UIViewController? Page() =>

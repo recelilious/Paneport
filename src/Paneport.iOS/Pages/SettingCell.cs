@@ -66,6 +66,7 @@ internal sealed class SettingCell : FollowingCell
         _fixed.AttributedText = Styles.Value(row.Value, alignment, UIColor.SecondaryLabel);
         var configuration = button.Configuration!;
         configuration.AttributedTitle = Styles.Value(row.Value, alignment);
+        configuration.TitleLineBreakMode = Styles.WrapOf(row.Value);
 
         // No inset at the end, so that the arrows stand level with the ends of the other rows, and none at the start
         // while the value stands below the name.

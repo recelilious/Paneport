@@ -342,7 +342,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
 
         // LGPL-2.1 section 6 asks for a prominent notice, so it is never left out.
         string[] paragraphs = [about.LicenseText, about.LgplText, $"{about.SourceText} {about.SourceLink}"];
-        var footer = string.Join('\n', about.OpenProblem is { } problem ? [.. paragraphs, problem] : paragraphs);
+        var footer = string.Join("\n\n", about.OpenProblem is { } problem ? [.. paragraphs, problem] : paragraphs);
         return new("about", AboutTexts.Heading, rows, footer);
     }
 }

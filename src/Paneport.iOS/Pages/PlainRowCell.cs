@@ -46,6 +46,7 @@ internal sealed class PlainRowCell : FollowingCell
         content.TextProperties.Color = row.Kind == RowKind.Destructive ? UIColor.SystemRed : UIColor.Label;
         content.SecondaryText = below.Length > 0 ? below : null;
         content.SecondaryTextProperties.Color = UIColor.SecondaryLabel;
+        content.SecondaryTextProperties.LineBreakMode = Styles.WrapOf(row.Value);
         ContentConfiguration = content;
         Accessories = [.. AccessoriesOf(row, both && !Styles.HasLargestTexts ? row.Value : string.Empty)];
 

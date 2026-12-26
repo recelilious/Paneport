@@ -50,19 +50,19 @@ internal static class Styles
         item.LargeSubtitle = shown;
     }
 
-    // A value that may be the name of a file. iOS puts a hyphen into a long word that wraps, which would look like a
-    // part of the name.
+    // The name of a file wraps at any letter. iOS puts a hyphen into a word that is longer than its line, which would
+    // look like a part of the name, and a button does so whatever its text says about hyphens.
+    public static UILineBreakMode WrapOf(string value) => value.Contains('.', StringComparison.Ordinal)
+        ? UILineBreakMode.CharacterWrap
+        : UILineBreakMode.WordWrap;
+
+    // A value that may be the name of a file.
     public static NSAttributedString Value(string text, UITextAlignment alignment, UIColor? color = null) =>
         new(text, new UIStringAttributes
         {
             Font = Font(UIFontTextStyle.Body),
             ForegroundColor = color,
-            ParagraphStyle = new NSMutableParagraphStyle
-            {
-                Alignment = alignment,
-                HyphenationFactor = 0,
-                UsesDefaultHyphenation = false,
-            },
+            ParagraphStyle = new NSMutableParagraphStyle { Alignment = alignment, LineBreakMode = WrapOf(text) },
         });
 
     public static NSAttributedString ButtonTitle(string title, UIFont font) =>

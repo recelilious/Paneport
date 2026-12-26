@@ -62,14 +62,12 @@ internal sealed partial class NativePageWalk
         var rows = Group("licenses").Rows;
         Tap(rows[0]);
         await UntilAsync(() => LicenseDiffers(rows[0].Name), "The text of a license");
-        await NativePageShow.UntilAsync(
-            () => Navigation().GetTransitionCoordinator() is null, "The end of the text's way in");
-        Navigation().PopViewController(true);
+        await PopAsync();
         list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(1, 0));
         await UntilAsync(() => LicenseDiffers(rows[1].Name), "The text of the next license");
-        Navigation().PopViewController(true);
+        await PopAsync();
         await UntilAsync(() => RowsDiffer(pages: 2), "The licenses after the texts");
-        Navigation().PopViewController(true);
+        await PopAsync();
         await UntilAsync(() => RowsDiffer(pages: 1), "The settings after the licenses");
     }
 
@@ -126,11 +124,13 @@ internal sealed partial class NativePageWalk
     private async Task LookAtATitleAsync()
     {
         TapTab(FrameTabKind.Library);
+        await UntilAsync(
+            () => TabDiffers(FrameTabKind.Library, strip: true) ?? ShelfDiffers(), "The shelf before the title");
         TapRow(0, 0);
         await UntilAsync(
             () => TitleDiffers() ?? (TitlePage().Facts.Count > 0 ? null : "the page says nothing more"),
             "The page of a title in the developer mode");
-        Navigation().PopViewController(true);
+        await PopAsync();
         await UntilAsync(() => PagesDiffer(1) ?? ShelfDiffers(), "The shelf in the developer mode");
         TapTab(FrameTabKind.Settings);
         await UntilAsync(() => RowsDiffer(pages: 1), "The settings after the title");
@@ -147,7 +147,7 @@ internal sealed partial class NativePageWalk
             Tap(row);
             await UntilAsync(
                 () => PagesDiffer(3) ?? DrawnPageDiffers(frame.SelectedPages.Top), $"The page of \"{row.Name}\"");
-            Navigation().PopViewController(true);
+            await PopAsync();
             await UntilAsync(() => RowsDiffer(pages: 2), $"The developer mode after \"{row.Name}\"");
         }
 

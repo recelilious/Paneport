@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-26T07:00Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-26T07:56Z |
 
 Back to the [design index](README.md).
 
@@ -253,7 +253,7 @@ The first page of the Downloads tab. `DownloadsPageViewModel` groups the downloa
 
 - A group without a row is not shown. A row that goes to another group stays the same row, so that UIKit moves it.
 - **Below the running download** one sentence says whether it goes on when the player leaves the app, or that iOS did not allow that. While neither is known there is none.
-- **What holds all downloads,** such as a game that runs, is the grey line under the title of the page.
+- **While something holds all downloads,** such as a game that runs, the line of each one that waits says so.
 - **What is needed rarely** is behind a long press, and once more behind a swipe to the left: "Download next" and "Pause" for one that waits, and the cancel. A long swipe alone runs nothing. A known update has no such menu.
 - **Cancelling asks first** once something is written, and the question names the game, because the list holds several. Its other answer says "Keep downloading" for a download that runs or waits, and "Keep it" for a stopped one, with which nothing goes on.
 - A refused request shows in an alert, as on the shelf.
@@ -276,7 +276,7 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 
 - **One list for every page of this kind.** `RowsPageViewModel` holds groups of rows, and `RowsPageController` shows them: a fact, a way to a page, a button, a menu, a stepper or a switch, each with iOS's own control. The licenses and the developer mode are such pages too.
 - An entry of a menu that needs an explanation has it in its second line.
-- A value stands at the end of its row, or below the name where there is no room. A name of a file that wraps ends its lines where the row ends, and iOS adds no hyphen to it, because that would look like a part of the name.
+- A value stands at the end of its row, or below the name where there is no room. A name of a file that wraps is cut at any letter, so that iOS adds no hyphen to it, which would look like a part of the name.
 - **The licenses** are a list of the components, and a tap opens the text, which can be selected. The notice that LGPL 2.1 section 6 asks for stands below the group "About", so that it shows without a tap.
 - The state of JIT is no setting. It moved to the developer mode, and a title's page leads to the preparation when it is missing.
 - The sign-in and the check of controller and touch open the pages that Avalonia draws. Both become native before the app shows these pages to a player (S8.5.5).

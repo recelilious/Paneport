@@ -28,7 +28,7 @@ internal sealed partial class NativePageWalk
             () => settings.CanReset ? "a value is still the title's own" : TitleDiffers(), "The page after the reset");
         await AskToRemoveAsync(yes: false);
         await UntilAsync(TitleDiffers, "The page after the no");
-        Navigation().PopViewController(true);
+        await PopAsync();
         await UntilAsync(() => PagesDiffer(1) ?? StripDiffers(true) ?? ShelfDiffers(), "The shelf after the way back");
     }
 
@@ -44,7 +44,7 @@ internal sealed partial class NativePageWalk
         TapTab(FrameTabKind.Library);
         await UntilAsync(
             () => TabDiffers(FrameTabKind.Library, strip: false) ?? TitleDiffers(), "The page after the downloads");
-        Navigation().PopViewController(true);
+        await PopAsync();
         await UntilAsync(() => PagesDiffer(1) ?? StripDiffers(true) ?? ShelfDiffers(), "The shelf after the page");
     }
 

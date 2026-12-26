@@ -107,7 +107,7 @@ internal sealed partial class NativePageWalk
 
     private async Task GoBackAsync(string what)
     {
-        Navigation().PopViewController(true);
+        await PopAsync();
         await UntilAsync(() => RowsDiffer(pages: 1), what);
     }
 

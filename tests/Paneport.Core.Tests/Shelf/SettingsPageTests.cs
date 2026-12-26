@@ -59,7 +59,7 @@ public sealed class SettingsPageTests
         Assert.Equal("Settings", page.Header);
         Assert.Equal(["account", "programs", "input", "saves", "about"], page.Groups.Select(group => group.Key));
         Assert.Equal(["Steam", "Sign in to Steam"], Names(page, "account"));
-        Assert.Equal(["Frame rate and heat", "Locale", "Touches on the game"], Names(page, "programs"));
+        Assert.Equal(["Frame rate when hot", "Program language", "Touches on the game"], Names(page, "programs"));
         Assert.Equal(["Check controller and touch"], Names(page, "input"));
         Assert.Equal(["Export saves"], Names(page, "saves"));
         Assert.Equal(["Version", "Open-source licenses", "Paneport license", "Open the source"], Names(page, "about"));
@@ -134,7 +134,7 @@ public sealed class SettingsPageTests
         Assert.Equal("Trackpad", touch.Value);
         Assert.Equal("Trackpad", Assert.Single(touch.Menu).Single(item => item.IsChecked).Text);
 
-        Choose(Row<SettingRowViewModel>(page, "Locale"), "Japanese (Japan)");
+        Choose(Row<SettingRowViewModel>(page, "Program language"), "Japanese (Japan)");
         Assert.Equal("ja-JP", fixture.Fakes.Settings.Saved.Locale);
     }
 
@@ -146,7 +146,7 @@ public sealed class SettingsPageTests
         var gate = fixture.Fakes.Settings.LoadGate = new TaskCompletionSource();
         var shown = fixture.Frame.SelectAsync(FrameTabKind.Settings);
         var page = Assert.IsType<SettingsPageViewModel>(fixture.Frame.SelectedPages.Top);
-        var heat = Row<SettingRowViewModel>(page, "Frame rate and heat");
+        var heat = Row<SettingRowViewModel>(page, "Frame rate when hot");
         Assert.Equal((string.Empty, false, 0), (heat.Value, heat.CanChange, heat.Menu.Count));
 
         gate.SetResult();
@@ -160,7 +160,7 @@ public sealed class SettingsPageTests
     {
         var fixture = new ShelfFixture();
         var page = await OpenAsync(fixture);
-        var heat = Row<SettingRowViewModel>(page, "Frame rate and heat");
+        var heat = Row<SettingRowViewModel>(page, "Frame rate when hot");
 
         Choose(heat, "Custom");
         var cool = Row<StepperRowViewModel>(page, "When cool");
@@ -181,10 +181,10 @@ public sealed class SettingsPageTests
     {
         var fixture = new ShelfFixture();
         var page = await OpenAsync(fixture);
-        Assert.StartsWith("Which frame rate cap", Group(page, "programs").Footer, StringComparison.Ordinal);
+        Assert.StartsWith("How high the frame rate", Group(page, "programs").Footer, StringComparison.Ordinal);
         fixture.Fakes.Settings.SaveFailure = new IOException();
 
-        Choose(Row<SettingRowViewModel>(page, "Locale"), "Japanese (Japan)");
+        Choose(Row<SettingRowViewModel>(page, "Program language"), "Japanese (Japan)");
 
         Assert.Equal("The settings could not be saved.", Group(page, "programs").Footer);
     }
@@ -199,7 +199,7 @@ public sealed class SettingsPageTests
         var page = await OpenAsync(fixture);
 
         Assert.NotNull(page.LoadError);
-        Assert.False(Row<SettingRowViewModel>(page, "Locale").CanChange);
+        Assert.False(Row<SettingRowViewModel>(page, "Program language").CanChange);
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public sealed class SettingsPageTests
     {
         var fixture = new ShelfFixture();
         var page = await OpenAsync(fixture);
-        var paragraphs = Group(page, "about").Footer.Split('\n');
+        var paragraphs = Group(page, "about").Footer.Split("\n\n");
         Assert.Equal(3, paragraphs.Length);
         Assert.Equal((AboutTexts.License, AboutTexts.Lgpl), (paragraphs[0], paragraphs[1]));
         Assert.StartsWith(AboutTexts.ReleaseSource + " https://", paragraphs[2], StringComparison.Ordinal);
@@ -234,7 +234,7 @@ public sealed class SettingsPageTests
 
         Plain(page, "Open the source").Command!.Execute(null);
 
-        Assert.Equal([.. paragraphs, AboutTexts.LinkNotOpened], Group(page, "about").Footer.Split('\n'));
+        Assert.Equal([.. paragraphs, AboutTexts.LinkNotOpened], Group(page, "about").Footer.Split("\n\n"));
     }
 
     [Fact]
@@ -244,7 +244,7 @@ public sealed class SettingsPageTests
         fixture.SignedIn();
         var page = await OpenAsync(fixture);
         var groups = page.Groups;
-        var menu = Row<SettingRowViewModel>(page, "Locale").Menu;
+        var menu = Row<SettingRowViewModel>(page, "Program language").Menu;
         var events = 0;
         page.PropertyChanged += (_, _) => events++;
         foreach (var row in groups.SelectMany(group => group.Rows))
@@ -256,7 +256,7 @@ public sealed class SettingsPageTests
         fixture.Run();
 
         Assert.Same(groups, page.Groups);
-        Assert.Same(menu, Row<SettingRowViewModel>(page, "Locale").Menu);
+        Assert.Same(menu, Row<SettingRowViewModel>(page, "Program language").Menu);
         Assert.Equal(0, events);
     }
 

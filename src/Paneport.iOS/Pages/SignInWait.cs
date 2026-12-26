@@ -25,7 +25,7 @@ internal sealed class SignInWait : UIStackView
 {
     private readonly SignInViewModel _model;
     private readonly UIContentUnavailableView _page =
-        new(UIContentUnavailableConfiguration.CreateEmptyConfiguration());
+        MissingContent.ViewOf(UIContentUnavailableConfiguration.CreateEmptyConfiguration());
 
     private readonly UIButton _useCode;
     private readonly UIButton _cancel;

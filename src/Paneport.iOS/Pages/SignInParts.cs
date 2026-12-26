@@ -72,7 +72,10 @@ internal sealed class SignInForm : UIStackView
     {
         _model = model;
         _name = SignInParts.Field(
-            SignInTexts.AccountName, UITextContentType.Username, UIReturnKeyType.Next, text => model.AccountName = text);
+            SignInTexts.AccountName,
+            UITextContentType.Username,
+            UIReturnKeyType.Next,
+            text => model.AccountName = text);
         var password = _password = SignInParts.Field(
             SignInTexts.Password, UITextContentType.Password, UIReturnKeyType.Go, text => model.Password = text);
         password.SecureTextEntry = true;
@@ -169,9 +172,14 @@ internal sealed class SignInQrCode : UIStackView
         _model = model;
         var note = Styles.Text(UIFontTextStyle.Body, UIColor.SecondaryLabel, UITextAlignment.Center);
         note.Text = model.QrNote;
+        var middle = new UIStackView([_code])
+        {
+            Axis = UILayoutConstraintAxis.Vertical,
+            Alignment = UIStackViewAlignment.Center,
+        };
         SignInParts.Arrange(
             this,
-            new UIStackView([_code]) { Axis = UILayoutConstraintAxis.Vertical, Alignment = UIStackViewAlignment.Center },
+            middle,
             note,
             WideButton.For(new(CommonTexts.Cancel, model.CancelCommand), isMain: false));
     }

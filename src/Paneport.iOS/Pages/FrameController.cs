@@ -7,7 +7,8 @@ using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// The frame of the native pages (native-pages.md section 3): the tabs, the download strip and the first start over them.
+// The frame of the native pages (native-pages.md section 3): the tabs, the download strip, and the first start over
+// them.
 internal sealed class FrameController : UITabBarController
 {
     private readonly FrameViewModel _frame;

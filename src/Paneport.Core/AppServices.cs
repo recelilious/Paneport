@@ -110,6 +110,15 @@ public sealed class AppServices
     /// </summary>
     public ILastUsedStore? LastUsed { get; init; }
 
+    private PlayedPrefixNotes? _prefixNotes;
+
+    /// <summary>
+    /// Gets what notes the Windows files of titles that were played before a start noted them, or null in a
+    /// head or a test that has no games or keeps no times of use.
+    /// </summary>
+    public PlayedPrefixNotes? PrefixNotes =>
+        _prefixNotes ??= Games is { } games && LastUsed is { } used ? new PlayedPrefixNotes(games.Compat, used, Log) : null;
+
     /// <summary>
     /// Gets what the pages need to show the Steam library, or null in a head or a test that has none.
     /// </summary>

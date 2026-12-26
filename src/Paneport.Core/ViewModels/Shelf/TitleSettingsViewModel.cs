@@ -35,13 +35,19 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     private readonly SettingRowViewModel _locale = new(SettingsTexts.LocaleHeading);
 
     internal TitleSettingsViewModel(
-        TitleId id, string name, CompatDatabase compat, double refreshRate, INavigator navigator, ILog log)
+        TitleId id,
+        string name,
+        CompatDatabase compat,
+        double refreshRate,
+        PlayedPrefixNotes? notes,
+        INavigator navigator,
+        ILog log)
     {
         _graphics = new GameGraphicsViewModel(id, name, compat, refreshRate, log);
         _graphics.PropertyChanged += OnGraphicsChanged;
         Rows = [_resolution, _limit, _whenHot, _upscaling, _shape, _touch, _locale];
         Advanced = new(DefaultsTexts.AdvancedSettings, RowKind.Page, new AsyncRelayCommand(
-            token => navigator.PushAsync(new TitleAdvancedViewModel(this, _graphics, log), token)));
+            token => navigator.PushAsync(new TitleAdvancedViewModel(this, _graphics, notes, log), token)));
     }
 
     /// <summary>Gets the heading over the rows.</summary>

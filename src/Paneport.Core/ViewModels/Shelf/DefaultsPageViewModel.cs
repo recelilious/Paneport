@@ -25,12 +25,17 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// A value that the user takes away is absent from the file afterwards, so that a reviewed one applies
 /// again. A row without the entry Automatic stores nothing for the app's own value.
 /// </para>
+/// <para>
+/// The default of the Windows files is stored only once every played title has its note of the files that it
+/// used (<see cref="PlayedPrefixNotes"/>), because the change would move a title without one.
+/// </para>
 /// </remarks>
 public sealed class DefaultsPageViewModel : RowsPageViewModel
 {
     private readonly IUserDefaultsStore _store;
     private readonly ISettingsStore _settings;
     private readonly int _refreshRate;
+    private readonly PlayedPrefixNotes? _notes;
 
     private readonly SettingRowViewModel _resolution = new(GraphicsTexts.Resolution);
     private readonly SettingRowViewModel _limit = new(GraphicsTexts.FrameRateLimit);
@@ -53,11 +58,12 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     private int _round;
 
     internal DefaultsPageViewModel(
-        IUserDefaultsStore store, ISettingsStore settings, double refreshRate, ILog log)
+        IUserDefaultsStore store, ISettingsStore settings, double refreshRate, PlayedPrefixNotes? notes, ILog log)
         : base(log)
     {
         _store = store;
         _settings = settings;
+        _notes = notes;
         _refreshRate = GameGraphics.RateIsKnown(refreshRate) ? (int)Math.Round(refreshRate) : 0;
         _coolRate = new(
             SettingsTexts.CoolRate, HeatPoints.Minimum, HeatPoints.Maximum, SettingsTexts.Rate,
@@ -131,6 +137,22 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         if (_read)
         {
             Save(() => _store.UpdateAsync(change, CancellationToken.None));
+        }
+    }
+
+    private void ChangeFiles(PrefixMode? mode)
+    {
+        if (_read)
+        {
+            Save(async () =>
+            {
+                if (_notes is not null && (await _notes.NoteAsync()).Count > 0)
+                {
+                    throw new IOException("A played title's Windows files were not noted.");
+                }
+
+                await _store.UpdateAsync(defaults => defaults with { Prefix = mode }, CancellationToken.None);
+            });
         }
     }
 
@@ -352,11 +374,11 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
                 Entry(
                     DefaultsTexts.Shared,
                     chosen == PrefixMode.Shared,
-                    () => ChangeDefaults(defaults => defaults with { Prefix = null })),
+                    () => ChangeFiles(null)),
                 Entry(
                     DefaultsTexts.ItsOwn,
                     chosen == PrefixMode.Isolated,
-                    () => ChangeDefaults(defaults => defaults with { Prefix = PrefixMode.Isolated }),
+                    () => ChangeFiles(PrefixMode.Isolated),
                     DefaultsTexts.ItsOwnExplained),
             ]);
     }

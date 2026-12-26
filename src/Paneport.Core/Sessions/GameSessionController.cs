@@ -758,7 +758,7 @@ public sealed partial class GameSessionController : ObservableObject
                 id,
                 entry => entry is not null
                     ? entry.Prefix is null ? entry with { Prefix = prefix } : null
-                    : NewEntry(id, title.Bundled.Entry) is { } made ? made with { Prefix = prefix } : null,
+                    : TitleEntry.NewForDevice(id, title.Bundled.Entry) is { } made ? made with { Prefix = prefix } : null,
                 cancellationToken);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -767,18 +767,6 @@ public sealed partial class GameSessionController : ObservableObject
             _log.Write(LogLevel.Warning, LogSource, $"Noting the title's prefix failed with {exception.GetType().Name}.");
         }
     }
-
-    // A Steam title may have no entry of its own yet; a local title always has one.
-    private static TitleEntry? NewEntry(TitleId id, TitleEntry? bundled) => id.SteamAppId is { } appId
-        ? new TitleEntry
-        {
-            Id = new TitleEntryId
-            {
-                SteamAppId = appId,
-                Slug = bundled?.Id.Slug ?? string.Create(CultureInfo.InvariantCulture, $"steam-{appId}"),
-            },
-        }
-        : null;
 
     // The language that a title's session hands to Wine (C-0005 section 2).
     private static string LocaleOf(EffectiveTitleSettings title) => title.Play.Locale ?? AppSettings.Default.Locale;

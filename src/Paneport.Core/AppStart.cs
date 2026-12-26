@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
 using Paneport.Core.Library;
@@ -12,8 +13,8 @@ namespace Paneport.Core;
 
 /// <summary>
 /// Starts the app's run once per process: the first sample of the memory timeline, the timer that
-/// samples it from then on, the first load of the pages, and the sweep of what an interrupted import left
-/// (docs/design/ios-app-head.md section 3).
+/// samples it from then on, the first load of the pages, the sweep of what an interrupted import left, and the
+/// notes of played titles' Windows files (docs/design/ios-app-head.md section 3).
 /// </summary>
 /// <remarks>
 /// A head calls <see cref="TryStart"/> on the UI thread once its view is on screen. A later
@@ -29,6 +30,7 @@ public sealed class AppStart
     private readonly IDockLibraryDrive? _dockDrive;
     private readonly GameImporter? _importer;
     private readonly Action? _firstLoad;
+    private readonly PlayedPrefixNotes? _prefixNotes;
     private readonly ILog? _log;
     private IDisposable? _timer;
 
@@ -56,6 +58,10 @@ public sealed class AppStart
     /// Loads the first page, such as <see cref="ShellViewModel.StartCommand"/>; null where the pages load
     /// by themselves once they show, which must then be after <see cref="TryStart"/>.
     /// </param>
+    /// <param name="prefixNotes">
+    /// Notes the Windows files of titles that were played before a start noted them; null where the head has
+    /// no games.
+    /// </param>
     public AppStart(
         MemoryMonitor memory,
         Func<Func<bool>, TimeSpan, IDisposable> runTimer,
@@ -63,7 +69,8 @@ public sealed class AppStart
         ILog? log = null,
         IDockLibraryDrive? dockDrive = null,
         GameImporter? importer = null,
-        Action? firstLoad = null)
+        Action? firstLoad = null,
+        PlayedPrefixNotes? prefixNotes = null)
     {
         ArgumentNullException.ThrowIfNull(memory);
         ArgumentNullException.ThrowIfNull(runTimer);
@@ -74,6 +81,7 @@ public sealed class AppStart
         _dockDrive = dockDrive;
         _importer = importer;
         _firstLoad = firstLoad;
+        _prefixNotes = prefixNotes;
     }
 
     /// <summary>Gets a value indicating whether the run has started.</summary>
@@ -94,6 +102,9 @@ public sealed class AppStart
         _timer = _runTimer(SampleMemory, MemoryMonitor.Interval);
         _firstLoad?.Invoke();
         _ = SweepImportsAsync();
+
+        // On a worker thread too; a page that needs the notes waits for them.
+        _ = _prefixNotes?.NoteAsync();
         return true;
     }
 

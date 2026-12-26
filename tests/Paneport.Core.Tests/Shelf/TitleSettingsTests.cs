@@ -367,7 +367,7 @@ public sealed class TitleSettingsTests : IDisposable
 
     private async Task<TitleSettingsViewModel> OpenAsync(int refreshRate = 120, TitleId? id = null)
     {
-        var page = new TitleSettingsViewModel(id ?? _id, "Orchard", _workspace.Compat, refreshRate, new FakeNavigator(), _log);
+        var page = new TitleSettingsViewModel(id ?? _id, "Orchard", _workspace.Compat, refreshRate, null, new FakeNavigator(), _log);
         await page.LoadAsync(Token);
         return page;
     }

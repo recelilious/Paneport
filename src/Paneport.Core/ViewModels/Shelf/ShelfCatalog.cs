@@ -276,7 +276,8 @@ internal sealed class ShelfCatalog
         var settings = compat is null
             ? null
             : new TitleSettingsViewModel(
-                id, name, compat, games?.Controller.ScreenRefreshRate ?? 0, navigator, _services.Log);
+                id, name, compat, games?.Controller.ScreenRefreshRate ?? 0, _services.PrefixNotes, navigator,
+                _services.Log);
         return navigator.PushAsync(
             new TitlePageViewModel(
                 id, name, side, settings, _developer, navigator, _services.Log, starts ? IsInFront : null),

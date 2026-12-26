@@ -4,6 +4,7 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 
 namespace Paneport.Core.ViewModels.Shelf;
@@ -15,26 +16,37 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// <remarks>
 /// It shares the state and the saves of the title's page. For these fields a reviewed value goes before the
 /// user's default (C-0008 section 1), and a title that has been started keeps its Windows files unless the
-/// user changes them after the page has said what that does to the saves (C-0008 section 5).
+/// user changes them after the page has said what that does to the saves (C-0008 section 5). The page shows its
+/// rows only after the notes of played titles are written (<see cref="PlayedPrefixNotes"/>), so that a title
+/// that was played before asks too; where its own note could not be written, its Windows files stay.
 /// </remarks>
 public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
 {
     private readonly TitleSettingsViewModel _settings;
     private readonly GameGraphicsViewModel _title;
+    private readonly PlayedPrefixNotes? _notes;
+    private readonly TitleId _id;
     private readonly SettingRowViewModel _programs = new(DefaultsTexts.HowProgramsRun);
     private readonly SettingRowViewModel _memory = new(DefaultsTexts.TranslationMemory);
     private readonly SettingRowViewModel _files = new(DefaultsTexts.WindowsFiles);
 
     // The Windows files that wait for the player's yes, or null.
     private PrefixMode? _asks;
+
+    // Whether the notes were looked at, and whether this title's could not be written.
+    private bool _looked;
+    private bool _unnoted;
     private bool _shown;
     private bool _shownBefore;
 
-    internal TitleAdvancedViewModel(TitleSettingsViewModel settings, GameGraphicsViewModel title, ILog log)
+    internal TitleAdvancedViewModel(
+        TitleSettingsViewModel settings, GameGraphicsViewModel title, PlayedPrefixNotes? notes, ILog log)
         : base(log)
     {
         _settings = settings;
         _title = title;
+        _notes = notes;
+        _id = title.Id;
     }
 
     /// <inheritdoc/>
@@ -54,7 +66,14 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
+        if (_notes is not null)
+        {
+            var failed = await _notes.NoteAsync().WaitAsync(cancellationToken);
+            _unnoted = failed.Contains(_id) || failed.Contains(PlayedPrefixNotes.Unknown);
+        }
+
         await _settings.LoadAsync(cancellationToken);
+        _looked = true;
         if (_title.LoadError is not null)
         {
             // The model logged what failed; this page says the same as it would.
@@ -112,7 +131,8 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
 
     private void Update()
     {
-        var title = _title.LoadError is null ? _title.Shown : null;
+        // Until the notes were looked at, what the title's page read may be from before them.
+        var title = _looked && _title.LoadError is null ? _title.Shown : null;
         if (title is null)
         {
             foreach (var row in (SettingRowViewModel[])[_programs, _memory, _files])
@@ -132,8 +152,8 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
 
         var recommended = _programs.Mark == SettingMark.Recommended || _memory.Mark == SettingMark.Recommended
             || _files.Mark == SettingMark.Recommended;
-        var footer = _title.Problem.Length > 0
-            ? _title.Problem
+        var footer = _title.Problem.Length > 0 ? _title.Problem
+            : _unnoted ? GraphicsTexts.SaveFailed
             : UiLanguage.Sentences(
                 DefaultsTexts.ChangeOnlyWhenItFails,
                 recommended ? TitlePageTexts.RecommendedExplained : string.Empty);
@@ -213,6 +233,7 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
             noted is null
                 ? [[First(reviewed is { } set ? textOf(set) : null, textOf(without), ticked: true, () => { })], choices]
                 : [choices]);
+        _files.CanChange &= !_unnoted;
     }
 
     private static SettingMark MarkOf(bool own, bool recommended) =>
@@ -244,6 +265,11 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
     private void ChooseFiles(PrefixMode mode)
     {
         var noted = _title.Shown?.Device.Entry?.Prefix;
+        if (_unnoted)
+        {
+            return;
+        }
+
         if (noted is null)
         {
             // A start that noted them meanwhile keeps them: the page then asks.

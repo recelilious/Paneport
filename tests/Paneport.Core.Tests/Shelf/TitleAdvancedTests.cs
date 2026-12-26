@@ -389,9 +389,9 @@ public sealed class TitleAdvancedTests : IDisposable
     // A title's page and the advanced page that its row opens.
     private async Task<TitleAdvancedViewModel> OpenAsync()
     {
-        _title = new TitleSettingsViewModel(_id, "Orchard", _workspace.Compat, 120, _navigator, _log);
+        _title = new TitleSettingsViewModel(_id, "Orchard", _workspace.Compat, 120, null, _navigator, _log);
         await _title.LoadAsync(Token);
-        var page = new TitleAdvancedViewModel(_title, _title.Graphics, _log);
+        var page = new TitleAdvancedViewModel(_title, _title.Graphics, null, _log);
         page.NotifyShown();
         await page.LoadAsync(Token);
         return page;

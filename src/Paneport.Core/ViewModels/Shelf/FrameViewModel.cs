@@ -81,7 +81,8 @@ public sealed partial class FrameViewModel : ObservableObject
                 services.About.Notices,
                 () => new DeveloperPageViewModel(developer, services, settingsNavigator, developerPage),
                 () => new DefaultsPageViewModel(
-                    services.UserDefaults, services.Settings, services.Games?.Controller.ScreenRefreshRate ?? 0, log),
+                    services.UserDefaults, services.Settings, services.Games?.Controller.ScreenRefreshRate ?? 0,
+                    services.PrefixNotes, log),
                 settingsNavigator,
                 dispatcher,
                 time,

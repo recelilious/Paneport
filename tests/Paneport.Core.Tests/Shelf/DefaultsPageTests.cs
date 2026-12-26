@@ -310,7 +310,7 @@ public sealed class DefaultsPageTests : IDisposable
     {
         var store = new FakeUserDefaultsStore();
         var gate = store.LoadGate = new TaskCompletionSource();
-        var page = new DefaultsPageViewModel(store, _settings, 120, _log);
+        var page = new DefaultsPageViewModel(store, _settings, 120, null, _log);
         page.NotifyShown();
         var loading = page.LoadAsync(Token);
         var row = Row(page, "Resolution");
@@ -379,7 +379,7 @@ public sealed class DefaultsPageTests : IDisposable
 
     private async Task<DefaultsPageViewModel> OpenAsync(int refreshRate = 120, IUserDefaultsStore? store = null)
     {
-        var page = new DefaultsPageViewModel(store ?? _store, _settings, refreshRate, _log);
+        var page = new DefaultsPageViewModel(store ?? _store, _settings, refreshRate, null, _log);
         await page.LoadAsync(Token);
         return page;
     }

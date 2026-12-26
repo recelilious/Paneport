@@ -14,7 +14,9 @@ using Microsoft.Win32.SafeHandles;
 using Paneport.Core.Gates;
 using Paneport.Core.Logging;
 using Paneport.Core.ViewModels;
+using Paneport.DeviceTest.NativePages;
 using Paneport.IOS;
+using Paneport.IOS.Pages;
 using Paneport.UI.Views;
 
 namespace Paneport.DeviceTest;
@@ -23,9 +25,10 @@ namespace Paneport.DeviceTest;
 // list, waits until each one is laid out, and reports what went wrong. It runs only when the launch
 // asks for it with the argument --page-walk, which no launch from the home screen can pass, and the
 // ios job asks for it in the iOS simulator (eng/mac/walk-pages.sh). Pages of gates are opened, not
-// started, except the Overlay gate's, which opening starts on a device too. A page is announced
-// before it opens, so that the last line names the page that ended the app. Each line goes to a file,
-// from which eng/mac/walk-pages.sh takes its verdict, while it can be written, and to standard output.
+// started, except the Overlay gate's, which opening starts on a device too. The menu's native pages
+// are opened over the app, checked and closed again. A page is announced before it opens, so that
+// the last line names the page that ended the app. Each line goes to a file, from which
+// eng/mac/walk-pages.sh takes its verdict, while it can be written, and to standard output.
 // A launch for the walk also runs a heartbeat (WalkHeartbeatThread: walk-heartbeat.txt, a line a second)
 // and marks its steps back to the menu and the menu's read of the build and the device in the same
 // file, for the next walk that gets stuck (WalkTrace). None of those lines is one that the runner reads
@@ -36,6 +39,9 @@ internal sealed class PageWalk
 {
     private const string Argument = "--page-walk";
     private const string PlantArgument = "--page-walk-plant=";
+
+    // The developer menu's page whose button opens the native pages.
+    private const string NativePagesHeader = "Native pages";
 
     // A page's load, and then its layout, may each take this long. It is generous, because a busy
     // runner is slow after the first boot of a new simulated iPhone. eng/mac/walk-pages.sh has the
@@ -61,6 +67,7 @@ internal sealed class PageWalk
     private bool _linesFileFailed;
     private bool _started;
     private bool _signalGateRecordPlanted;
+    private bool _openedNativePages;
     private int _pages;
     private int _failed;
 
@@ -141,6 +148,11 @@ internal sealed class PageWalk
                 {
                     await VisitAsync(shell, topLevel, section.Name, () => shell.OpenSectionCommand.ExecuteAsync(section.Section));
                 }
+
+                if (!_openedNativePages)
+                {
+                    throw new InvalidOperationException("The developer menu has no page that opens the native pages.");
+                }
             }
         }
         catch (Exception exception)
@@ -193,16 +205,7 @@ internal sealed class PageWalk
             failure = Describe(exception);
         }
 
-        if (failure is null)
-        {
-            Print($"ok {name}");
-        }
-        else
-        {
-            _failed++;
-            Print($"FAIL {name}: {failure}");
-        }
-
+        Report(name, failure);
         if (shell.CurrentPage is not DeveloperMenuViewModel menu || ReferenceEquals(menu, before))
         {
             return;
@@ -213,6 +216,11 @@ internal sealed class PageWalk
             var entryName = $"{name} > {entry.Title}";
             await VisitAsync(shell, topLevel, entryName, () => menu.OpenCommand.ExecuteAsync(entry));
             var isSignalGate = shell.CurrentPage is SignalGateViewModel;
+            if (shell.CurrentPage is DeveloperToolViewModel { Header: NativePagesHeader } pages)
+            {
+                await VisitNativePagesAsync($"{entryName}, opened", pages);
+            }
+
             GoBackTo(shell, menu, entryName, name);
             if (isSignalGate)
             {
@@ -220,6 +228,69 @@ internal sealed class PageWalk
                 GoBackTo(shell, menu, entryName, name);
             }
         }
+    }
+
+    private void Report(string name, string? failure)
+    {
+        if (failure is null)
+        {
+            Print($"ok {name}");
+        }
+        else
+        {
+            _failed++;
+            Print($"FAIL {name}: {failure}");
+        }
+    }
+
+    // Opens the native pages with the page's button, as a tester does. A game that starts from them shows
+    // in the app's own view, so under them that view has to know the screen's refresh rate and size.
+    private async Task VisitNativePagesAsync(string name, DeveloperToolViewModel page)
+    {
+        _openedNativePages = true;
+        _pages++;
+        Print($"opening {name}");
+        if (AppDelegate.Composition?.Screen is not { } screen)
+        {
+            Report(name, "there is no screen");
+            return;
+        }
+
+        string? failure;
+        try
+        {
+            await page.RunCommand.ExecuteAsync(page.Actions[0]).WaitAsync(s_stepLimit);
+            if (page.Result.StartsWith("FAIL:", StringComparison.Ordinal))
+            {
+                failure = OneLine(page.Result);
+            }
+            else if (!await WaitUntilAsync(() => Presenting.Topmost(screen)
+                is FrameController { IsBeingPresented: false, ViewIfLoaded.Window: not null }))
+            {
+                failure = "the native pages did not show";
+            }
+            else
+            {
+                // A view that a presentation covers leaves the window only when the presentation has ended.
+                await Task.Delay(s_stay);
+                var rate = GameDisplay.RefreshRateOf(screen);
+                failure = rate > 0 && GameDisplay.PixelsOf(screen).IsKnown
+                    ? null
+                    : "the app's view under the native pages has no refresh rate or no size";
+            }
+        }
+        catch (Exception exception)
+        {
+            failure = Describe(exception);
+        }
+
+        NativePagesScreen.Close?.Invoke();
+        if (!await WaitUntilAsync(() => screen.PresentedViewController is null))
+        {
+            failure ??= "the native pages did not close";
+        }
+
+        Report(name, failure);
     }
 
     // Goes back to the menu, with a line before and one after: the walk of PR #143 stopped here, in the

@@ -44,11 +44,14 @@ public sealed record TranslatorOption(string Key, string Variable, IReadOnlyList
 /// </remarks>
 public static class TranslatorOptions
 {
+    // The option that the pages set: whether FEX keeps x86's order of memory accesses.
+    internal const string TsoEnabled = "TSOEnabled";
+
     // The memory-ordering options that the research names as the main lever (x86_to_arm_translation.md,
     // KQ2). FEX's defaults are TSOEnabled 1, VectorTSOEnabled 0 and MemcpySetTSOEnabled 0.
     private static readonly TranslatorOption[] s_options =
     [
-        Flag("TSOEnabled"),
+        Flag(TsoEnabled),
         Flag("VectorTSOEnabled"),
         Flag("MemcpySetTSOEnabled"),
 

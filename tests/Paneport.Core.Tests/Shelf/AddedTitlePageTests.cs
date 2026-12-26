@@ -367,7 +367,7 @@ public sealed class AddedTitlePageTests : IDisposable
         CompatDatabase? compat = games?.Compat;
         var settings = compat is null
             ? null
-            : new TitleSettingsViewModel(id, Name, compat, 60, _navigator, log);
+            : new TitleSettingsViewModel(id, Name, compat, 60, null, _navigator, log);
         var developer = new DeveloperMode(_games.Fakes.Settings, log);
         var page = new TitlePageViewModel(id, Name, side, settings, developer, _navigator, log);
         page.NotifyShown();

@@ -144,6 +144,8 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
     [ObservableProperty]
     internal partial CompatTitle? Shown { get; private set; }
 
+    internal TitleId Id => _id;
+
     // The screen's refresh rate in whole Hz, or 0 when it is not known.
     internal int RefreshRate => _refreshRate;
 

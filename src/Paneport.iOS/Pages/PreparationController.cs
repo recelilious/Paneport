@@ -188,7 +188,7 @@ internal sealed class PreparationController : UIViewController
 
         _height.Value = height;
 
-        // A width alone, without a height, did nothing.
+        // A form sheet takes a size only with both numbers.
         PreferredContentSize = new CGSize(WidthOfTheSheet, height);
         return true;
     }

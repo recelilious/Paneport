@@ -25,16 +25,17 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// A value that the user takes away is absent from the file afterwards, so that a reviewed one applies
 /// again. A row without the entry Automatic stores nothing for the app's own value.
 /// </para>
+/// <para>
+/// The default of the Windows files is stored only once every played title has its note of the files that it
+/// used (<see cref="PlayedPrefixNotes"/>), because the change would move a title without one.
+/// </para>
 /// </remarks>
 public sealed class DefaultsPageViewModel : RowsPageViewModel
 {
-    private const string TsoKey = "TSOEnabled";
-
-    private static readonly int[] s_poolSizes = [256, 512, 896];
-
     private readonly IUserDefaultsStore _store;
     private readonly ISettingsStore _settings;
     private readonly int _refreshRate;
+    private readonly PlayedPrefixNotes? _notes;
 
     private readonly SettingRowViewModel _resolution = new(GraphicsTexts.Resolution);
     private readonly SettingRowViewModel _limit = new(GraphicsTexts.FrameRateLimit);
@@ -57,11 +58,12 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     private int _round;
 
     internal DefaultsPageViewModel(
-        IUserDefaultsStore store, ISettingsStore settings, double refreshRate, ILog log)
+        IUserDefaultsStore store, ISettingsStore settings, double refreshRate, PlayedPrefixNotes? notes, ILog log)
         : base(log)
     {
         _store = store;
         _settings = settings;
+        _notes = notes;
         _refreshRate = GameGraphics.RateIsKnown(refreshRate) ? (int)Math.Round(refreshRate) : 0;
         _coolRate = new(
             SettingsTexts.CoolRate, HeatPoints.Minimum, HeatPoints.Maximum, SettingsTexts.Rate,
@@ -138,6 +140,22 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         }
     }
 
+    private void ChangeFiles(PrefixMode? mode)
+    {
+        if (_read)
+        {
+            Save(async () =>
+            {
+                if (_notes is not null && (await _notes.NoteAsync()).Count > 0)
+                {
+                    throw new IOException("A played title's Windows files were not noted.");
+                }
+
+                await _store.UpdateAsync(defaults => defaults with { Prefix = mode }, CancellationToken.None);
+            });
+        }
+    }
+
     // The rows show the new numbers at once, so that a second tap on a stepper counts from the first.
     private void ChangePoints(Func<HeatPoints, HeatPoints> change)
     {
@@ -199,7 +217,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         ShowShape(graphics.AspectRatio);
         ShowTouch(play.Touch);
         ShowLocale(play.Locale);
-        ShowPrograms(_defaults.Translator?.GetValueOrDefault(TsoKey) == "0");
+        ShowPrograms(_defaults.Translator?.GetValueOrDefault(TranslatorOptions.TsoEnabled) == "0");
         ShowMemory(_defaults.JitPoolMiB);
         ShowFiles(_defaults.Prefix ?? PrefixMode.Shared);
         _coolRate.Number = _points.Normal;
@@ -340,7 +358,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
                     stored is null,
                     () => ChangeDefaults(defaults => defaults with { JitPoolMiB = null }),
                     DefaultsTexts.UsuallyRight),
-                .. WithCurrent(s_poolSizes, stored).Select(size => Entry(
+                .. WithCurrent(CompatLists.OfferedJitPoolSizes, stored).Select(size => Entry(
                     SizeOf(size),
                     stored == size,
                     () => ChangeDefaults(defaults => defaults with { JitPoolMiB = size }))),
@@ -356,11 +374,11 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
                 Entry(
                     DefaultsTexts.Shared,
                     chosen == PrefixMode.Shared,
-                    () => ChangeDefaults(defaults => defaults with { Prefix = null })),
+                    () => ChangeFiles(null)),
                 Entry(
                     DefaultsTexts.ItsOwn,
                     chosen == PrefixMode.Isolated,
-                    () => ChangeDefaults(defaults => defaults with { Prefix = PrefixMode.Isolated }),
+                    () => ChangeFiles(PrefixMode.Isolated),
                     DefaultsTexts.ItsOwnExplained),
             ]);
     }
@@ -378,7 +396,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     });
 
     private void ChangeTso(string? value) => ChangeDefaults(
-        defaults => defaults with { Translator = TranslatorOptions.With(defaults.Translator, TsoKey, value) });
+        defaults => defaults with { Translator = TranslatorOptions.With(defaults.Translator, TranslatorOptions.TsoEnabled, value) });
 
     // A row whose first entry, Automatic, takes the user's value away. The others are (value, text, second
     // line, ticked).

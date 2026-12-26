@@ -97,7 +97,7 @@ public sealed class SettingsPageTests
     [Theory]
     [InlineData(SteamSessionState.Connecting, "Connecting to Steam", "")]
     [InlineData(SteamSessionState.Reconnecting, "Connecting to Steam", "")]
-    [InlineData(SteamSessionState.Offline, "", "Paneport cannot reach Steam. The list may be out of date.")]
+    [InlineData(SteamSessionState.Offline, "", "Paneport cannot reach Steam.")]
     public async Task AKeptSignInOnItsWayAsksForNoNewOne(SteamSessionState state, string value, string detail)
     {
         var fixture = new ShelfFixture();

@@ -221,9 +221,9 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
             };
             var offline = waits && status.State == SteamSessionState.Offline;
 
-            // That Steam cannot be reached is two sentences, which stand below the name and wrap at words.
+            // That Steam cannot be reached is a whole sentence, which stands below the name and wraps at words.
             _steam.Value = offline ? string.Empty : waits ? LibraryTexts.ConnectingToSteam : _page.SteamAccountText;
-            _steam.Detail = offline ? LibraryTexts.CannotReachSteam : string.Empty;
+            _steam.Detail = offline ? LibraryTexts.SteamOutOfReach : string.Empty;
             List<RowViewModel> account = [_steam];
             if (!_page.IsSignedIn && !waits)
             {

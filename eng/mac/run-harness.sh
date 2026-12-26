@@ -971,6 +971,9 @@ runs_alone() {
         console | console_* | session_bundle_layout | shared_data) return 0 ;;
         threads | threads_multiblock_off | threads_block_cache | threads_repeated | x86_threads) return 0 ;;
         thread_waits | x86_thread_waits | timer_uses) return 0 ;;
+        # Its eleven threads keep every core busy for 15 s. Beside it the events of DirectInput came late,
+        # once by more than the 2 s that direct_input.exe gives them.
+        x86_lock_wake) return 0 ;;
     esac
     # Sound that must not run dry; a disk image, which one service of the system mounts, and which a
     # busy runner has refused; and a layer on the one GPU, whose frames some of these cases count.
@@ -1189,7 +1192,7 @@ slots_self_test() {
     local folder name status=0 case_folder="$repo/tests/runtime/cases"
     # A case or a member that got another name would share the machine in silence.
     for name in kill_d3d_device self_exit_stragglers dockhost_end_at_limit dockhost_end_in_load_blocks \
-        speed compile console_repeated shared_data x86_threads thread_waits audio_pattern \
+        speed compile console_repeated shared_data x86_threads thread_waits x86_lock_wake audio_pattern \
         file_lookup_bench d3d11_triangle; do
         if [ ! -f "$case_folder/$name.json" ] || ! runs_alone "$name"; then
             printf 'self-test: the case %s is gone, or would share the machine\n' "$name" >&2

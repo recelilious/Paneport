@@ -134,15 +134,15 @@ internal sealed class AddedTitleSide : TitleSide
             return new(TitleAction.Prepare, TitlePageTexts.Prepare, CanAct: true) { Line = _model.Status };
         }
 
-        if (_model.CanLaunch)
-        {
-            return Start(canAct: true, _model.Status);
-        }
-
-        // Nothing is said before the title's entries are read.
+        // Nothing is said, and nothing starts, before the title's entries are read.
         if (_model.Entries is null)
         {
             return Start(canAct: false, string.Empty);
+        }
+
+        if (_model.CanLaunch)
+        {
+            return Start(canAct: true, _model.Status);
         }
 
         if (OnlyDeclarationMissing)
@@ -152,7 +152,9 @@ internal sealed class AddedTitleSide : TitleSide
 
         if (!_model.CouldStart)
         {
-            return Start(canAct: false, _model.Status);
+            // This title's own launch was answered above, so a busy launch flow is at another's.
+            var waits = _model.Status.Length == 0 && _model.IsLaunchBusy;
+            return Start(canAct: false, waits ? TitlePageTexts.AnotherIsStarting : _model.Status);
         }
 
         var why = WhyRefused();

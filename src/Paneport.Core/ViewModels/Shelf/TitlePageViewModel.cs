@@ -139,6 +139,9 @@ public sealed partial class TitlePageViewModel : PageViewModel
     // The check that the first load started, which nothing else awaits; tests do.
     internal Task OpenCheck { get; private set; } = Task.CompletedTask;
 
+    // The reading that the latest return to the page started, which nothing else awaits; tests do.
+    internal Task Reload { get; private set; } = Task.CompletedTask;
+
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
@@ -168,10 +171,10 @@ public sealed partial class TitlePageViewModel : PageViewModel
         _side.Model.PropertyChanged += OnModelChanged;
         Update();
 
-        // The app's own settings may have changed on another tab.
+        // The app's own settings, or an added program, may have changed on another tab.
         if (_shownBefore)
         {
-            _ = ReloadSettingsAsync();
+            Reload = ReloadAsync();
         }
 
         _shownBefore = true;
@@ -189,11 +192,14 @@ public sealed partial class TitlePageViewModel : PageViewModel
         IReadOnlyList<IReadOnlyList<ShelfMenuItem>> left, IReadOnlyList<IReadOnlyList<ShelfMenuItem>> right) =>
         left.Count == right.Count && left.Zip(right).All(pair => pair.First.SequenceEqual(pair.Second));
 
-    private async Task ReloadSettingsAsync()
+    private async Task ReloadAsync()
     {
         try
         {
-            await (Settings?.LoadAsync(CancellationToken.None) ?? Task.CompletedTask);
+            // The page of a Steam game follows its sources by itself.
+            await Task.WhenAll(
+                Settings?.LoadAsync(CancellationToken.None) ?? Task.CompletedTask,
+                Id.Source == TitleSource.Local ? _side.Model.LoadAsync(CancellationToken.None) : Task.CompletedTask);
         }
         catch (Exception exception)
         {

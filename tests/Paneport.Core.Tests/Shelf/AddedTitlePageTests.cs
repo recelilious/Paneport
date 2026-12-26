@@ -5,6 +5,7 @@ using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
+using Paneport.Core.Storage;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
@@ -182,6 +183,148 @@ public sealed class AddedTitlePageTests : IDisposable
 
         Assert.Same(page, Assert.Single(_navigator.Left));
         Assert.Null(page.Question);
+    }
+
+    [Fact]
+    public async Task WhileAnotherTitleIsPreparedTheLineSaysWhyTheStartWaits()
+    {
+        var other = await _games.Workspace.ImportAsync("Meadow", "clean");
+        await _games.Workspace.Importer.DeclareNoCegAsync(other, true, Token);
+        var id = await DeclaredAsync();
+        var openBefore = await OpenAsync(id);
+        _games.Prefixes.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var launch = _games.Controller.LaunchAsync(other, Token);
+        await TitleDetailsViewModelTests.WaitForAsync(() => _games.Controller.Phase == GameLaunchPhase.Preparing);
+
+        var openedThen = await OpenAsync(id);
+
+        var waits = (TitleAction.Start, false, TitlePageTexts.AnotherIsStarting);
+        Assert.Equal(waits, (openBefore.Action, openBefore.CanAct, openBefore.Line));
+        Assert.Equal(waits, (openedThen.Action, openedThen.CanAct, openedThen.Line));
+
+        _games.Prefixes.Gate.SetResult();
+        await launch;
+
+        Assert.Equal((false, TitleTexts.SessionUsed), (openedThen.CanAct, openedThen.Line));
+    }
+
+    [Fact]
+    public async Task AProgramWhoseEntryCannotBeReadOffersNoStart()
+    {
+        var id = await DeclaredAsync();
+        BreakEntry(id);
+
+        var page = await OpenAsync(id);
+
+        Assert.Equal((false, CommonTexts.PageNotLoaded), (page.CanAct, page.Settings!.Note));
+    }
+
+    // An exception that leaves a command of the page would end the app.
+    [Theory]
+    [InlineData("start")]
+    [InlineData("take back")]
+    [InlineData("another program")]
+    public async Task AnEntryThatBreaksUnderTheOpenPageLetsNothingOutOfATap(string tap)
+    {
+        var id = await DeclaredAsync();
+        _games.Workspace.AddProgram(id, "other.exe");
+        var page = await OpenAsync(id);
+        BreakEntry(id);
+
+        await (tap switch
+        {
+            "start" => page.ActCommand.ExecuteAsync(null),
+            "take back" => page.DeclareCommand.ExecuteAsync(false),
+            _ => ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Program.Menu[0][1].Command).ExecuteAsync(null),
+        });
+
+        Assert.NotEqual(string.Empty, page.Line);
+    }
+
+    // A removal that waits for the importer's other work ends after the shelf has read the programs again.
+    [Fact]
+    public async Task AProgramWhoseRemovalEndsAfterTheReturnLeavesTheShelf()
+    {
+        await DeclaredAsync();
+        var fixture = await ShowFrameAsync();
+        var page = await TapAsync(fixture, FrameTabKind.Library);
+        using var busy = new TitleDetailsViewModelTests.BusyImporter(_games.Workspace);
+        var removal = RemoveAsync(page);
+
+        fixture.Frame.SelectedPages.GoBackFrom(page);
+        await fixture.Shelf.LoadAsync(Token);
+        Assert.Equal([Name], fixture.OnDevice);
+        await busy.EndAsync();
+        await removal;
+
+        await TitleDetailsViewModelTests.WaitForAsync(() => fixture.Shelf.Empty is not null);
+        Assert.Empty(fixture.OnDevice);
+    }
+
+    [Fact]
+    public async Task ASecondPageOfARemovedProgramClosesWhenItIsShownAgain()
+    {
+        await DeclaredAsync();
+        var fixture = await ShowFrameAsync();
+        var first = await TapAsync(fixture, FrameTabKind.Library);
+        var library = fixture.Frame.SelectedPages;
+        await RemoveAsync(await TapAsync(fixture, FrameTabKind.Search));
+
+        await fixture.SelectAsync(FrameTabKind.Library);
+        await first.Reload;
+
+        Assert.IsType<ShelfViewModel>(library.Top);
+    }
+
+    [Fact]
+    public async Task APageShownAgainFollowsAProgramThatWasChangedElsewhere()
+    {
+        var id = await DeclaredAsync();
+        _games.Workspace.AddProgram(id, "other.exe");
+        var fixture = await ShowFrameAsync();
+        var first = await TapAsync(fixture, FrameTabKind.Library);
+        var second = await TapAsync(fixture, FrameTabKind.Search);
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)second.Program.Menu[0][1].Command).ExecuteAsync(null);
+
+        await fixture.SelectAsync(FrameTabKind.Library);
+        await first.Reload;
+
+        Assert.Equal(("other.exe", false), (first.Program.Value, first.IsDeclared));
+        await first.ActCommand.ExecuteAsync(null);
+        Assert.NotNull(first.Question);
+    }
+
+    // A folder in place of the entry's file, which no read can open.
+    private void BreakEntry(TitleId id)
+    {
+        var file = Path.Combine(_games.Workspace.Storage.PathOf(StorageLayout.Compat), id + ".json");
+        File.Delete(file);
+        Directory.CreateDirectory(file);
+    }
+
+    // The frame over the real importer and launch flow.
+    private async Task<ShelfFixture> ShowFrameAsync()
+    {
+        var fixture = new ShelfFixture();
+        fixture.Fakes.Games = _games.Games;
+        fixture.Fakes.ImportedTitles = _games.Workspace.Library;
+        await fixture.ShowAsync();
+        return fixture;
+    }
+
+    // Opens the program's page from its row, which the tab's stack then holds.
+    private static async Task<TitlePageViewModel> TapAsync(ShelfFixture fixture, FrameTabKind tab)
+    {
+        await fixture.SelectAsync(tab);
+        await fixture.Row(Name).OpenCommand.ExecuteAsync(null);
+        return (TitlePageViewModel)fixture.Frame.SelectedPages.Top;
+    }
+
+    // Takes the menu's entry and says yes.
+    private static Task RemoveAsync(TitlePageViewModel page)
+    {
+        page.Menu.Single().Single().Command.Execute(null);
+        return ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
     }
 
     private async Task<TitleId> DeclaredAsync()

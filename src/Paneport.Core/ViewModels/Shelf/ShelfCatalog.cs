@@ -211,8 +211,17 @@ internal sealed class ShelfCatalog
     {
         var navigator = Navigator();
         var games = _services.Games;
-        var side = new AddedTitleSide(
-            new TitleDetailsViewModel(new TitleViewModel(title), _services.Log, games, navigator, _jitSetup));
+        var model = new TitleDetailsViewModel(new TitleViewModel(title), _services.Log, games, navigator, _jitSetup);
+
+        // A removal can end after the player went back, when the shelf has read the programs already.
+        model.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(TitleDetailsViewModel.IsRemoved) && _listeners is not null)
+            {
+                _ = LoadAsync(CancellationToken.None);
+            }
+        };
+        var side = new AddedTitleSide(model);
         return PushPageAsync(title.Id, title.Name, side, games?.Compat, games, navigator, cancellationToken);
     }
 

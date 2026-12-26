@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Collections.Concurrent;
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
@@ -327,6 +328,42 @@ public sealed class TitleDetailsViewModelTests
         Assert.True(details.CanLaunch);
     }
 
+    // Two readings of the page can overlap, and the one that began first can answer last.
+    [Theory]
+    [InlineData("entry")]
+    [InlineData("folder")]
+    public async Task AnOlderReadingNeverReplacesANewerOne(string changed)
+    {
+        using var fixture = new SteamGameFixture();
+        var (id, details) = await OpenAsync(fixture);
+        var held = new HeldContext();
+        var older = held.Start(() => details.LoadAsync(Token));
+        await held.AnswerAsync();
+        if (changed == "entry")
+        {
+            await fixture.Workspace.Importer.ChangeProgramAsync(id, "bin/orchard.exe", Token);
+        }
+        else
+        {
+            // The older reading has its entry, and now reads the folder.
+            held.RunOne();
+            await held.AnswerAsync();
+            fixture.Workspace.AddProgram(id, "late.exe");
+        }
+
+        await details.LoadAsync(Token);
+        await held.FinishAsync(older);
+
+        if (changed == "entry")
+        {
+            Assert.Equal(("bin/orchard.exe", false), (details.SelectedProgram, details.IsDeclared));
+        }
+        else
+        {
+            Assert.Contains("late.exe", details.Programs);
+        }
+    }
+
     // The title has a second program beside its main one.
     private static async Task<(TitleId Id, TitleDetailsViewModel Details)> OpenAsync(SteamGameFixture fixture)
     {
@@ -341,8 +378,54 @@ public sealed class TitleDetailsViewModelTests
         return (id, details);
     }
 
+    // Keeps what is to go on after a wait until the test lets it, as a UI thread that is busy does.
+    private sealed class HeldContext : SynchronizationContext
+    {
+        private readonly ConcurrentQueue<(SendOrPostCallback Call, object? State)> _held = new();
+
+        public override void Post(SendOrPostCallback d, object? state) => _held.Enqueue((d, state));
+
+        public Task Start(Func<Task> work)
+        {
+            var before = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                return work();
+            }
+            finally
+            {
+                SetSynchronizationContext(before);
+            }
+        }
+
+        // Until a wait has ended.
+        public Task AnswerAsync() => WaitForAsync(() => !_held.IsEmpty);
+
+        public void RunOne()
+        {
+            Assert.True(_held.TryDequeue(out var next));
+            _ = Start(() =>
+            {
+                next.Call(next.State);
+                return Task.CompletedTask;
+            });
+        }
+
+        public async Task FinishAsync(Task work)
+        {
+            while (!work.IsCompleted)
+            {
+                await AnswerAsync();
+                RunOne();
+            }
+
+            await work;
+        }
+    }
+
     // Keeps the importer at work on another folder, so that what is asked of it next waits its turn.
-    private sealed class BusyImporter : IDisposable
+    internal sealed class BusyImporter : IDisposable
     {
         private readonly ManualResetEventSlim _end = new();
         private readonly Task _look;
@@ -370,7 +453,7 @@ public sealed class TitleDetailsViewModelTests
         }
     }
 
-    private static async Task WaitForAsync(Func<bool> condition)
+    internal static async Task WaitForAsync(Func<bool> condition)
     {
         var until = DateTime.UtcNow.AddSeconds(10);
         while (!condition())

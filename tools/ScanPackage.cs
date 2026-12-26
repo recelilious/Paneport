@@ -21,8 +21,9 @@
 //   app-identifier-prefix, email and local-path. It reads every entry: a text file line by line, a
 //   property list as its keys, its string values and each key with its value, and any other file,
 //   such as a Mach-O file, an assembly or an image, as the strings in it, runs of at least 4
-//   printable characters in ASCII or UTF-8 and in UTF-16LE, cut into windows of 64 Ki characters. A
-//   device model identifier, such as iPhone18,1 in a compat/ snapshot, matches no rule. A hit shows
+//   printable characters, mostly 16 in machine code, in ASCII or UTF-8 and in UTF-16LE, cut into windows
+//   of 64 Ki characters. A device model identifier, such as iPhone18,1 in a compat/ snapshot, matches no
+//   rule. A hit shows
 //   its line, with the nearest "## " heading above it in a Markdown file, the key above it in a
 //   property list, or its byte offset in a binary file. A file whose matching would take more than
 //   a few times its size, or longer than a pattern's time limit, fails as unreadable-content.
@@ -54,6 +55,13 @@
 //   it. They are left out only when every method body lies inside its section and clear of those
 //   parts, of the metadata and of the start of each field's data; of any other assembly, and of one
 //   that cannot be read for any reason, every byte is read.
+//   In machine code, a run counts from 16 printable characters on, or from 4 on when a zero byte stands
+//   behind it, as behind a string of C: two instructions beside each other can have the shape of an
+//   e-mail address. Machine code is a section of a 64-bit little-endian Mach-O slice that is marked as
+//   instructions alone, and a section with code and no data of a PE file that is no managed assembly.
+//   It must lie inside its segment, its slice and the file, clear of every section of another kind, of
+//   the headers and of __LINKEDIT; anywhere else a run counts from 4 on. A hit there says that it is in
+//   machine code.
 // - Signatures: every code directory carries the ad-hoc flag and not the linker's
 //   (signature-not-ad-hoc, signature-linker-signed). With --entitlements, a Mach-O file without a
 //   code signature fails (unsigned), and the app's executable must carry exactly the declared
@@ -862,9 +870,10 @@ internal sealed class MachOFile(SignatureMap map)
 // LocateCodeDirectory) and only within that blob's length. The hashes are not recomputed, so the
 // slots of such a directory are taken at its word. Outside every signature, the tables of function
 // starts that a slice's own claim places, which MachO.ReadThin takes only when it holds together, are
-// left out too.
+// left out too, and machine code is a part of its own, which gives fewer strings (Strings).
 internal sealed class SignatureMap
 {
+    public const string MachineCode = "in machine code";
     public const string Identifier = "in a code directory's identifier";
     public const string TeamIdentifier = "in a code directory's team identifier";
     public const string CodeDirectory = "in a code directory";
@@ -882,6 +891,7 @@ internal sealed class SignatureMap
     private readonly List<(long Start, long End, string Name)> _blobs = [];
     private readonly List<(long Start, long End)> _hashes = [];
     private readonly List<(long Start, long End)> _tables = [];
+    private readonly List<(long Start, long End)> _code = [];
 
     public void AddSignature(long start, long end) => Add(_signatures, (start, end));
 
@@ -894,6 +904,9 @@ internal sealed class SignatureMap
     // A table of function starts, which lies outside every signature.
     public void AddTable(long start, long end) => Add(_tables, (start, end));
 
+    // A section that holds instructions alone, which lies outside every signature.
+    public void AddCode(long start, long end) => Add(_code, (start, end));
+
     // The pieces of a file of the given length whose strings are read, in order, each with whether it
     // lies in a code signature and the name of the part that it is, or null outside every part.
     // Neighbors that are alike are one piece, so that only a change of part cuts a string.
@@ -904,6 +917,7 @@ internal sealed class SignatureMap
             .. _signatures
                 .Concat(_hashes)
                 .Concat(_tables)
+                .Concat(_code)
                 .Concat(_texts.Select(part => (part.Start, part.End)))
                 .Concat(_blobs.Select(part => (part.Start, part.End)))
                 .SelectMany(range => new[] { range.Start, range.End })
@@ -950,7 +964,7 @@ internal sealed class SignatureMap
 
         if (!_signatures.Any(range => holds(range.Start, range.End)))
         {
-            return (false, true, null);
+            return (false, true, _code.Any(range => holds(range.Start, range.End)) ? MachineCode : null);
         }
 
         if (_texts.FirstOrDefault(part => holds(part.Start, part.End)) is { Name: { } text })
@@ -965,7 +979,7 @@ internal sealed class SignatureMap
 
     private void Add<T>(List<T> list, T item)
     {
-        if (_signatures.Count + _texts.Count + _blobs.Count + _hashes.Count + _tables.Count >= MaxParts)
+        if (_signatures.Count + _texts.Count + _blobs.Count + _hashes.Count + _tables.Count + _code.Count >= MaxParts)
         {
             throw new InvalidDataException("the code signatures have more parts than this reader reads");
         }
@@ -1485,6 +1499,49 @@ internal static class ManagedAssembly
     }
 }
 
+// The machine code of a program file of Windows that is no managed assembly, whose code sections
+// hold its metadata too and which ManagedAssembly reads.
+internal static class WindowsProgram
+{
+    // The pieces of the file, as SignatureMap gives them. A section with code and no data is machine code,
+    // up to its size in memory, when it lies inside the file, clear of the headers and of every other
+    // section. A file whose headers cannot be read has none.
+    public static IEnumerable<(int Start, int End, bool Signed, string? Part)> Pieces(byte[] bytes)
+    {
+        var map = new SignatureMap();
+        try
+        {
+            var headers = new PEHeaders(new MemoryStream(bytes, writable: false));
+            if (headers.PEHeader is { CorHeaderTableDirectory: { RelativeVirtualAddress: 0, Size: 0 } } header)
+            {
+                static (long Start, long End) range(SectionHeader section) =>
+                    (section.PointerToRawData, section.PointerToRawData + (long)section.SizeOfRawData);
+                const SectionCharacteristics Contents = SectionCharacteristics.ContainsCode
+                    | SectionCharacteristics.ContainsInitializedData | SectionCharacteristics.ContainsUninitializedData;
+                static bool code(SectionHeader section) =>
+                    (section.SectionCharacteristics & Contents) == SectionCharacteristics.ContainsCode;
+                (long Start, long End)[] others =
+                    [(0, header.SizeOfHeaders), .. headers.SectionHeaders.Where(section => !code(section)).Select(range)];
+                foreach (var section in headers.SectionHeaders.Where(code))
+                {
+                    var start = (long)section.PointerToRawData;
+                    var end = start + Math.Min(section.VirtualSize, section.SizeOfRawData);
+                    if (start < end && end <= bytes.Length && !others.Any(other => start < other.End && end > other.Start))
+                    {
+                        map.AddCode(start, end);
+                    }
+                }
+            }
+        }
+        catch (Exception error) when (error is BadImageFormatException or InvalidDataException)
+        {
+            map = new SignatureMap();
+        }
+
+        return map.Pieces(bytes.Length);
+    }
+}
+
 // The content rules over one file: its text line by line, its property list trees, or the strings
 // in it, each hit kept once per file, rule and hash, where it was first found. A line goes to the
 // rules in windows of at most 64 Ki characters that overlap by 256, so that no pattern meets an
@@ -1511,7 +1568,8 @@ internal sealed class ContentScan(string entry, string allowPath, long length)
     // A file's text, or the strings in it. A Mach-O file, a binary property list and a PE file are
     // binary, whatever their first bytes look like; any other file is text when it decodes as the
     // repository scan decodes text. A string inside a code signature is reported as the signature's,
-    // with the part of it that holds the string, and the hash values in it give no strings.
+    // with the part of it that holds the string, and the hash values in it give no strings. Machine
+    // code gives only long ones and those that a zero byte ends, since short ones come up in it by chance.
     public void Bytes(byte[] bytes, SignatureMap map, bool markdown) =>
         Guard(() =>
         {
@@ -1525,12 +1583,13 @@ internal sealed class ContentScan(string entry, string allowPath, long length)
             }
 
             var signed = $"{entry} (code signature)";
-            var pieces = bytes.AsSpan().StartsWith("MZ"u8) && ManagedAssembly.Pieces(bytes) is { } managed
-                ? managed
+            var pieces = bytes.AsSpan().StartsWith("MZ"u8)
+                ? ManagedAssembly.Pieces(bytes) ?? WindowsProgram.Pieces(bytes)
                 : map.Pieces(bytes.Length);
             foreach (var (start, end, inSignature, part) in pieces)
             {
-                foreach (var (offset, run) in Strings.Of(bytes, start, end))
+                var shortest = part == SignatureMap.MachineCode ? Strings.ShortestInCode : Strings.MinimumRun;
+                foreach (var (offset, run) in Strings.Of(bytes, start, end, shortest))
                 {
                     if (Match(run) is { } hits)
                     {
@@ -1711,16 +1770,27 @@ internal static class Strings
 {
     public const int MinimumRun = 4;
 
+    // In machine code, for a run that no zero byte ends. By an estimate, a package whose code is all new
+    // holds one run or more of at least 4 characters that has the shape of an address by chance, and one of
+    // at least 16 in less than a hundredth of the packages (release-engineering.md section 9.4).
+    public const int ShortestInCode = 16;
+
     // A window of UTF-8 ends at the start of a character, and the next one starts up to 4 bytes for
     // each character of the overlap before that end.
     private const int Utf8Overlap = ContentScan.Overlap * 4;
 
     // The strings between the two offsets, as of a file of those bytes alone, with their offsets in
-    // the whole file.
-    public static IEnumerable<(long Offset, string Text)> Of(byte[] bytes, int from, int to) =>
-        Utf8(bytes, from, to).Concat(Utf16(bytes, from, to)).Concat(Utf16(bytes, from + 1, to));
+    // the whole file: runs of at least the given number of characters, or of the usual one when a zero
+    // byte, in UTF-16 a zero unit, stands behind them, as behind a string of C.
+    public static IEnumerable<(long Offset, string Text)> Of(byte[] bytes, int from, int to, int shortest) =>
+        Utf8(bytes, from, to, shortest)
+            .Concat(Utf16(bytes, from, to, shortest))
+            .Concat(Utf16(bytes, from + 1, to, shortest));
 
-    private static IEnumerable<(long Offset, string Text)> Utf8(byte[] bytes, int first, int last)
+    private static bool Counts(int characters, int shortest, bool endsInZero) =>
+        characters >= (endsInZero ? MinimumRun : shortest);
+
+    private static IEnumerable<(long Offset, string Text)> Utf8(byte[] bytes, int first, int last, int shortest)
     {
         var start = first;
         var characters = 0;
@@ -1735,7 +1805,7 @@ internal static class Strings
                 continue;
             }
 
-            if (characters >= MinimumRun)
+            if (Counts(characters, shortest, index < bytes.Length && bytes[index] == 0))
             {
                 foreach (var window in Utf8Windows(bytes, start, index))
                 {
@@ -1772,7 +1842,7 @@ internal static class Strings
         }
     }
 
-    private static IEnumerable<(long Offset, string Text)> Utf16(byte[] bytes, int alignment, int last)
+    private static IEnumerable<(long Offset, string Text)> Utf16(byte[] bytes, int alignment, int last, int shortest)
     {
         var start = alignment;
         var characters = 0;
@@ -1787,7 +1857,9 @@ internal static class Strings
                 continue;
             }
 
-            for (var first = 0; characters >= MinimumRun; first += ContentScan.Window - ContentScan.Overlap)
+            var counts = Counts(
+                characters, shortest, index + 1 < bytes.Length && bytes[index] == 0 && bytes[index + 1] == 0);
+            for (var first = 0; counts; first += ContentScan.Window - ContentScan.Overlap)
             {
                 var count = Math.Min(ContentScan.Window, characters - first);
                 yield return (start + (2L * first), Encoding.Unicode.GetString(bytes, start + (2 * first), 2 * count));
@@ -2438,6 +2510,9 @@ internal sealed class Signature(long fileLength)
 // LC_LINKER_OPTIMIZATION_HINT, LC_ATOM_INFO and any other command with the high bit set and 16 bytes
 // long, such as LC_DYLD_EXPORTS_TRIE and LC_DYLD_CHAINED_FIXUPS), and the command is 16 bytes long
 // (ReadThin, AddOtherLinkEditRanges).
+// The 72 bytes of an LC_SEGMENT_64 are followed by its sections, 80 bytes each, whose number is at byte
+// 64: a section's size is at byte 40, its file offset at byte 48 and its flags at byte 64. The low byte of
+// the flags is the section's type, and the high bit says that it holds instructions alone (AddSections).
 // Mach-O headers are little-endian on arm64; fat headers and signature blobs are big-endian.
 // Offsets are long, so that no sum of the file's numbers overflows.
 internal static class MachO
@@ -2463,6 +2538,9 @@ internal static class MachO
     private const uint Segment64Command = 0x19;
     private const uint SymbolTableCommandSize = 24;
     private const uint Segment64CommandSize = 72;
+    private const int SectionSize = 80;
+    private const uint SectionTypeMask = 0xFF;
+    private const uint OnlyInstructions = 0x80000000;
     private const int SymbolSize = 16;
     private const int SymbolTypeField = 4;
     private const int SymbolSectionField = 5;
@@ -2525,11 +2603,23 @@ internal static class MachO
             throw new InvalidDataException("the fat file has more slices than this reader reads");
         }
 
+        // What a slice says of its own bytes is checked against that slice alone, so no other may share them.
+        var slices = new List<(long Start, long End)>();
         for (var index = 0; index < count; index++)
         {
             var slice = BinaryPrimitives.ReadUInt32BigEndian(Slice(bytes, 8 + (index * 20) + 8, 4));
-            var size = BinaryPrimitives.ReadUInt32BigEndian(Slice(bytes, 8 + (index * 20) + 12, 4));
-            ReadThin(bytes, slice, slice + (long)size, signature);
+            var end = slice + (long)BinaryPrimitives.ReadUInt32BigEndian(Slice(bytes, 8 + (index * 20) + 12, 4));
+            if (slices.Any(other => slice < other.End && end > other.Start))
+            {
+                throw new InvalidDataException("two slices of the fat file overlap");
+            }
+
+            slices.Add((slice, end));
+        }
+
+        foreach (var (start, end) in slices)
+        {
+            ReadThin(bytes, start, end, signature);
         }
     }
 
@@ -2549,9 +2639,12 @@ internal static class MachO
 
         // What the claim about the table of function starts is checked against, each as a range of
         // file offsets: the table, __LINKEDIT, the code signature, the symbol table and its strings.
+        // Then the sections with instructions alone, and the others.
         var starts = new List<(long Start, long End)>();
         var linkEdits = new List<(long Start, long End)>();
         var occupied = new List<(long Start, long End)>();
+        var code = new List<(long Start, long End)>();
+        var data = new List<(long Start, long End)>();
         for (var index = 0L; index < commands; index++)
         {
             var command = BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, offset, 4));
@@ -2605,6 +2698,8 @@ internal static class MachO
                         linkEdits.Add((from, from + (long)fileSize));
                     }
                 }
+
+                AddSections(bytes, start, offset, size, code, data);
             }
             else if (command == FunctionStartsCommand && size == LinkEditDataCommandSize)
             {
@@ -2637,9 +2732,60 @@ internal static class MachO
             }
         }
 
+        // Machine code is taken at the file's word in the same way: a section with instructions alone
+        // ends inside the slice and the file, and is clear of the header and the load commands, of every
+        // section of another kind, of __LINKEDIT and of every table that a load command places, so that
+        // only instructions are read as such.
+        data.Add((start, offset));
+        foreach (var (from, to) in code)
+        {
+            if (to <= Math.Min(sliceEnd, bytes.Length)
+                && !data.Concat(linkEdits).Concat(occupied).Concat(starts).Any(other => from < other.End && to > other.Start))
+            {
+                signature.Map.AddCode(from, to);
+            }
+        }
+
         if (signature.CodeDirectoryFlags.Count == codeDirectories)
         {
             signature.UnsignedSlices++;
+        }
+    }
+
+    // The sections of an LC_SEGMENT_64 that hold bytes of the file, each as a range of file offsets: a
+    // regular section or one of symbol stubs that is marked as instructions alone and lies inside its
+    // segment is code, and every other is data. A section that is filled with zeros (types 0x1, 0xC and
+    // 0x12) has no bytes in the file.
+    private static void AddSections(
+        byte[] bytes, long start, long command, uint size, List<(long Start, long End)> code, List<(long Start, long End)> data)
+    {
+        var count = BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, command + 64, 4));
+        if (size < Segment64CommandSize + (count * (long)SectionSize))
+        {
+            throw new InvalidDataException("a load command is too short");
+        }
+
+        var limit = (ulong)bytes.Length;
+        var segmentStart = BinaryPrimitives.ReadUInt64LittleEndian(Slice(bytes, command + 40, 8));
+        var segmentSize = BinaryPrimitives.ReadUInt64LittleEndian(Slice(bytes, command + 48, 8));
+        for (var index = 0L; index < count; index++)
+        {
+            var section = Slice(bytes, command + Segment64CommandSize + (index * SectionSize), SectionSize);
+            var flags = BinaryPrimitives.ReadUInt32LittleEndian(section[64..]);
+            var type = flags & SectionTypeMask;
+            var length = BinaryPrimitives.ReadUInt64LittleEndian(section[40..]);
+            if (type is 0x1 or 0xC or 0x12 || length == 0)
+            {
+                continue;
+            }
+
+            // Unsigned, and each checked against the file, so that no sum wraps.
+            var at = (ulong)BinaryPrimitives.ReadUInt32LittleEndian(section[48..]);
+            var inside = length <= limit && segmentStart <= limit && segmentSize <= limit
+                && at >= segmentStart && at + length <= segmentStart + segmentSize;
+            var from = start + (long)at;
+            var isCode = (flags & OnlyInstructions) != 0 && type is 0x0 or 0x8 && inside;
+            (isCode ? code : data).Add((from, from + (long)Math.Min(length, limit)));
         }
     }
 
@@ -3352,6 +3498,7 @@ internal static class SelfTest
         CheckSignatureStrings();
         CheckEntitlements();
         CheckSymbols();
+        CheckMachineCode();
         CheckExclusions();
         CheckBuildPaths();
         CheckRuns();
@@ -4305,6 +4452,117 @@ internal static class SelfTest
                     WithFunctionStarts(gaps, extra: 4, order: FunctionStartsOrder.Last),
                     MachO(Entitlements(string.Empty))))),
             path);
+    }
+
+    // Machine code, in which two instructions beside each other can have the shape of an address: a load
+    // of a byte and a shift did in the app of #280. Only a text of 16 characters or more, or one that a zero
+    // byte ends, counts there.
+    private static void CheckMachineCode()
+    {
+        const string Program = "wine/aarch64-windows/probe.dll";
+        const string Executable = $"{App}Paneport.iOS";
+        byte[] instructions = [0xE8, 0x5F, 0x40, 0x39, 0x2E, 0x4F, 0x79, 0xD3];
+        var address = Encoding.ASCII.GetBytes(Email);
+        byte[] text = [0, .. address, 0];
+        Finding[] found = [new Finding(Executable, "email")];
+        Finding[] foundInProgram = [new Finding($"{App}{Program}", "email")];
+        static byte[] file(uint skip = 0, uint extra = 0, uint segmentShort = 0, params TestSection[] sections) =>
+            WithSections(sections, skip, extra, segmentShort);
+        const int First = 32 + 72 + SectionHeader + 16;
+        static TestSection code(byte[] bytes) => new("__text", bytes, PureInstructions);
+        static TestSection data(byte[] bytes) => new("__const", bytes);
+
+        Expect("two instructions with the shape of an address pass",
+            Files(("Paneport.iOS", file(sections: [code(instructions)]))), []);
+        Expect("the same bytes in symbol stubs pass",
+            Files(("Paneport.iOS", file(sections: [new("__stubs", instructions, PureInstructions | 0x8)]))), []);
+        Expect("the same bytes in a framework pass", Files((Host, file(sections: [code(instructions)]))), []);
+        Expect("the same bytes in the second slice of a fat file pass",
+            Files(("Paneport.iOS", Fat(MachO(Entitlements(string.Empty)), file(sections: [code(instructions)])))), []);
+        Expect("the same bytes in a section of data fail",
+            Files(("Paneport.iOS", file(sections: [code([1, 2, 3, 4]), data(instructions)]))), found);
+        Expect("the same bytes in a section with some instructions fail",
+            Files(("Paneport.iOS", file(sections: [new("__text", instructions, 0x400)]))), found);
+        Expect("the same bytes in a section of strings that is marked as instructions fail",
+            Files(("Paneport.iOS", file(sections: [new("__cstring", instructions, PureInstructions | 0x2)]))), found);
+        ExpectHit("a whole address in machine code fails, and the hit says where it is",
+            Files(("Paneport.iOS", file(sections: [code(text)]))), Executable, "email", Email,
+            $"byte {First + 1}, in machine code");
+        Expect("an address in 15 characters passes when no zero byte ends it",
+            Files(("Paneport.iOS", file(sections: [code([0, .. "tester@ab.co.uk"u8, 1])]))), []);
+        Expect("an address in 16 characters fails",
+            Files(("Paneport.iOS", file(sections: [code([0, .. "tester@abc.co.uk"u8, 1])]))), found);
+        Expect("a short address that a zero byte ends fails",
+            Files(("Paneport.iOS", file(sections: [code([1, .. Encoding.ASCII.GetBytes(ShortEmail), 0])]))), found);
+        Expect("a short address in UTF-16 passes when only one zero byte ends it",
+            Files(("Paneport.iOS", file(sections: [code([1, 1, .. Encoding.Unicode.GetBytes(ShortEmail), 0, 1])]))), []);
+        Expect("a short address in UTF-16 that a zero unit ends fails",
+            Files(("Paneport.iOS", file(sections: [code([1, 1, .. Encoding.Unicode.GetBytes(ShortEmail), 0, 0])]))), found);
+        Expect("a long address in UTF-16 fails",
+            Files(("Paneport.iOS", file(sections: [code([1, 1, .. Encoding.Unicode.GetBytes(Email), 1, 1])]))), found);
+
+        // Real files have such sections, which have no bytes, at offset 0 and longer than the way to the code.
+        foreach (var type in new uint[] { 0x1, 0xC, 0x12 })
+        {
+            Expect($"machine code beside a section of type 0x{type:X} that is filled with zeros passes",
+                Files(("Paneport.iOS", file(sections: [code(instructions), new("__bss", [], type, 0x100000)]))), []);
+        }
+
+        // What the file says of its code counts only where it holds together.
+        Expect("machine code that overlaps a section of data is read",
+            Files(("Paneport.iOS", file(extra: 1, sections: [code(instructions), data([1, 2, 3, 4])]))), found);
+        Expect("machine code that overlaps the load commands is read",
+            Files(("Paneport.iOS", file(skip: 4, sections: [code(instructions)]))), found);
+        Expect("machine code that runs past the end of its segment is read",
+            Files(("Paneport.iOS", file(segmentShort: 1, sections: [code(instructions)]))), found);
+        Expect("machine code that runs into the code signature is read",
+            Files(("Paneport.iOS", file(extra: 4, sections: [code(instructions)]))), found);
+        Expect("machine code that starts before its segment is read",
+            Files(("Paneport.iOS", WithSections([code(instructions)], segmentStart: First + 1))), found);
+        Expect("machine code that lies in __LINKEDIT is read",
+            Files(("Paneport.iOS", WithSections([code(instructions)], linkEdit: true))), found);
+        Expect("machine code that is also called the table of function starts is read",
+            Files(("Paneport.iOS", WithSections([code(instructions)], functionStarts: true))), found);
+        Expect("machine code that is longer than the file is read",
+            Files(("Paneport.iOS", file(extra: 0x7FFFFFF0, sections: [code(instructions)]))), found);
+        Expect("machine code that runs past the end of its slice is read",
+            Files(("Paneport.iOS", FatOfSize(file(sections: [code(instructions)]), First + 7))), found);
+        // The code of the first slice is the whole second slice, whose data has the same bytes.
+        var inner = file(sections: [code([1, 2, 3, 4]), data(instructions)]);
+        Expect("a fat file with two slices that share bytes is unreadable, and is read",
+            Files(("Paneport.iOS", Nested(file(sections: [code(inner)]), First, inner.Length))),
+            [new Finding(Executable, Rules.UnreadableSignature), .. found]);
+        Expect("a segment whose command is too short for its sections is unreadable",
+            Files(("Paneport.iOS", WithSections([code(instructions)], count: 2))),
+            [new Finding(Executable, Rules.UnreadableSignature), .. found]);
+
+        // The program files of Windows, which hold most of the machine code of a package.
+        static byte[] program(int overlap = 0, uint cor = 0, params TestSection[] sections) =>
+            WindowsFile(sections, overlap, cor);
+        static TestSection windowsCode(byte[] bytes) => new(".text", bytes, 0x60000020);
+        static TestSection windowsData(byte[] bytes) => new(".rdata", bytes, 0x40000040);
+        Expect("two instructions with the shape of an address pass in a program file of Windows",
+            Files((Program, program(sections: [windowsCode(instructions), windowsData([1, 2, 3, 4])]))), []);
+        Expect("the same bytes in the data of a program file fail",
+            Files((Program, program(sections: [windowsCode([1, 2, 3, 4]), windowsData(instructions)]))), foundInProgram);
+        ExpectHit("a whole address in the code of a program file fails, and the hit says where it is",
+            Files((Program, program(sections: [windowsCode(text)]))), $"{App}{Program}", "email", Email,
+            $"byte {WindowsHeaders + 1}, in machine code");
+        Expect("code of a program file that overlaps its data is read",
+            Files((Program, program(1, sections: [windowsCode(instructions), windowsData([1, 2, 3, 4])]))), foundInProgram);
+        Expect("the same bytes in a section of a program file with code and data fail",
+            Files((Program, program(sections: [new(".text", instructions, 0x60000060)]))), foundInProgram);
+        Expect("code of a program file that overlaps its headers is read",
+            Files((Program, WindowsFile([windowsCode(instructions)], headersSize: WindowsHeaders + 1))), foundInProgram);
+        Expect("the bytes of a program file behind the size of its code in memory are read",
+            Files((Program, WindowsFile([windowsCode([1, 2, 3, 4, .. instructions])], memorySize: 4))), foundInProgram);
+        Expect("code past the end of a program file is read",
+            Files((Program, program(1, sections: [windowsCode(instructions)]))), foundInProgram);
+        Expect("the code of an assembly that cannot be read as one is read",
+            Files((Program, program(cor: 0x2008, sections: [windowsCode(instructions)]))), foundInProgram);
+        byte[] broken = program(sections: [windowsCode(instructions)]);
+        broken[WindowsHeader] = 0;
+        Expect("a program file whose headers cannot be read is read", Files((Program, broken)), foundInProgram);
     }
 
     // The exclusions of C-0009 section 4, by name.
@@ -5310,6 +5568,141 @@ internal static class SelfTest
                 _ => new[] { table, strings.ToArray(), superBlob },
             },
         ]);
+    }
+
+    // The mark of a section that holds instructions alone, with the one of some instructions that the linker
+    // sets beside it, and the bytes of a section's header in a Mach-O file.
+    private const uint PureInstructions = 0x80000400;
+    private const int SectionHeader = 80;
+
+    // Where the headers of a test file of Windows start after the DOS header, and where its sections do.
+    private const int WindowsHeader = 0x40;
+    private const int WindowsHeaders = 0x200;
+
+    // A section of a test file: its name, its bytes, its flags, and with a size one that has no bytes in the
+    // file, whose offset is 0.
+    private readonly record struct TestSection(string Name, byte[] Bytes, uint Flags = 0, ulong? Size = null);
+
+    // A thin 64-bit Mach-O file signed ad hoc, with a __TEXT segment that starts with the file and holds the
+    // given sections one after another behind the load commands. The first section's header claims skip bytes
+    // before its own and extra bytes behind them, the segment starts at the given byte and ends segmentShort
+    // bytes early, and with a count the command claims that many sections. With linkEdit, a __LINKEDIT
+    // segment holds all sections, and with functionStarts, LC_FUNCTION_STARTS names all of them.
+    private static byte[] WithSections(
+        TestSection[] sections, uint skip = 0, uint extra = 0, uint segmentShort = 0, uint? count = null,
+        uint segmentStart = 0, bool linkEdit = false, bool functionStarts = false)
+    {
+        const int Header = 32;
+        const int SignatureCommand = 16;
+        var superBlob = SuperBlob(AdHoc(Entitlements(string.Empty)));
+        var segment = new byte[72 + (sections.Length * SectionHeader)];
+        var other = new byte[linkEdit ? 72 : functionStarts ? 16 : 0];
+        var first = Header + segment.Length + SignatureCommand + other.Length;
+        var at = first;
+        Little(0x19, (uint)segment.Length).CopyTo(segment, 0);
+        Encoding.ASCII.GetBytes("__TEXT").CopyTo(segment, 8);
+        for (var index = 0; index < sections.Length; index++)
+        {
+            var header = segment.AsSpan(72 + (index * SectionHeader), SectionHeader);
+            var (before, behind) = index == 0 ? (skip, extra) : (0U, 0U);
+            Encoding.ASCII.GetBytes(sections[index].Name).CopyTo(header);
+            Encoding.ASCII.GetBytes("__TEXT").CopyTo(header[16..]);
+            BinaryPrimitives.WriteUInt64LittleEndian(
+                header[40..], sections[index].Size ?? (ulong)sections[index].Bytes.Length + before + behind);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[48..], sections[index].Size is null ? (uint)at - before : 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[64..], sections[index].Flags);
+            at += sections[index].Bytes.Length;
+        }
+
+        // The segment also covers what the first section claims behind the sections, so that one case tests
+        // one claim.
+        BinaryPrimitives.WriteUInt64LittleEndian(segment.AsSpan(40), segmentStart);
+        BinaryPrimitives.WriteUInt64LittleEndian(segment.AsSpan(48), (ulong)at + extra - segmentShort - segmentStart);
+        BinaryPrimitives.WriteUInt32LittleEndian(segment.AsSpan(64), count ?? (uint)sections.Length);
+        if (linkEdit)
+        {
+            Little(0x19, 72).CopyTo(other, 0);
+            Encoding.ASCII.GetBytes("__LINKEDIT").CopyTo(other, 8);
+            BinaryPrimitives.WriteUInt64LittleEndian(other.AsSpan(40), (ulong)first);
+            BinaryPrimitives.WriteUInt64LittleEndian(other.AsSpan(48), (ulong)(at - first));
+        }
+        else if (functionStarts)
+        {
+            Little(0x26, 16, (uint)first, (uint)(at - first)).CopyTo(other, 0);
+        }
+
+        var commands = segment.Length + SignatureCommand + other.Length;
+        return Concat(
+        [
+            Little(0xFEEDFACF, 0x0100000C, 0, 2, other.Length == 0 ? 2U : 3U, (uint)commands, 0, 0),
+            segment,
+            Little(0x1D, SignatureCommand, (uint)at, (uint)superBlob.Length),
+            other,
+            .. sections.Select(section => section.Bytes),
+            superBlob,
+        ]);
+    }
+
+    // A fat file of one slice, which its header says to have the given size.
+    private static byte[] FatOfSize(byte[] slice, uint size)
+    {
+        var file = Fat(slice);
+        BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(8 + 12), size);
+        return file;
+    }
+
+    // A fat file of two slices, of which the second is the part of the first at the given offset.
+    private static byte[] Nested(byte[] slice, int offset, int size)
+    {
+        var file = Fat(slice, []);
+        var start = BinaryPrimitives.ReadUInt32BigEndian(file.AsSpan(8 + 8));
+        BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(8 + 20 + 8), start + (uint)offset);
+        BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(8 + 20 + 12), (uint)size);
+        return file;
+    }
+
+    // A PE32+ file for arm64 with the given sections one after another behind its headers. The first section
+    // claims overlap bytes more than it has, and with a memorySize that size in memory. With cor, the header
+    // names a CLI header at that address, which makes the file an assembly.
+    private static byte[] WindowsFile(
+        TestSection[] sections, int overlap = 0, uint cor = 0, uint headersSize = WindowsHeaders, uint? memorySize = null)
+    {
+        const int OptionalHeader = 240;
+        const int Header = 40;
+        var headers = new byte[WindowsHeaders];
+        "MZ"u8.CopyTo(headers);
+        BinaryPrimitives.WriteUInt32LittleEndian(headers.AsSpan(0x3C), WindowsHeader);
+        "PE\0\0"u8.CopyTo(headers.AsSpan(WindowsHeader));
+        var file = headers.AsSpan(WindowsHeader + 4);
+        BinaryPrimitives.WriteUInt16LittleEndian(file, 0xAA64);
+        BinaryPrimitives.WriteUInt16LittleEndian(file[2..], (ushort)sections.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(file[16..], OptionalHeader);
+        BinaryPrimitives.WriteUInt16LittleEndian(file[18..], 0x2022);
+        var optional = file[20..];
+        BinaryPrimitives.WriteUInt16LittleEndian(optional, 0x20B);
+        BinaryPrimitives.WriteUInt32LittleEndian(optional[32..], 0x1000);
+        BinaryPrimitives.WriteUInt32LittleEndian(optional[36..], 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(optional[56..], 0x1000 * (uint)(sections.Length + 1));
+        BinaryPrimitives.WriteUInt32LittleEndian(optional[60..], headersSize);
+        BinaryPrimitives.WriteUInt16LittleEndian(optional[68..], 3);
+        BinaryPrimitives.WriteUInt32LittleEndian(optional[108..], 16);
+        BinaryPrimitives.WriteUInt32LittleEndian(optional[(112 + (14 * 8))..], cor);
+        BinaryPrimitives.WriteUInt32LittleEndian(optional[(116 + (14 * 8))..], cor == 0 ? 0U : 72U);
+        var at = WindowsHeaders;
+        for (var index = 0; index < sections.Length; index++)
+        {
+            var header = optional[(OptionalHeader + (index * Header))..];
+            var size = (uint)(sections[index].Bytes.Length + (index == 0 ? overlap : 0));
+            Encoding.ASCII.GetBytes(sections[index].Name).CopyTo(header);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[8..], index == 0 ? memorySize ?? size : size);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[12..], 0x1000 * (uint)(index + 1));
+            BinaryPrimitives.WriteUInt32LittleEndian(header[16..], size);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[20..], (uint)at);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[36..], sections[index].Flags);
+            at += sections[index].Bytes.Length;
+        }
+
+        return Concat([headers, .. sections.Select(section => section.Bytes)]);
     }
 
     // An entry of a symbol table as nlist_64 holds it: its type, the name that the strings hold for

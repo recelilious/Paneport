@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.5 |
-| Date | 2026-12-22 |
+| Version | 1.6 |
+| Date | 2026-12-26 |
 | Owner | recelilious |
 
 This contract defines how Paneport signs in to Steam, shows the user's library, downloads and updates games and launches them, and where the compliance boundary lies. The research behind it is in [steam_integration.md](../research/steam_integration.md) and [steam_launch_single_process.md](../research/steam_launch_single_process.md).
@@ -45,6 +45,7 @@ This contract defines how Paneport signs in to Steam, shows the user's library, 
 ## 4. Library, downloads and updates
 
 - The library lists owned apps that have Windows depots, built from the user's licenses and Steam's app information.
+- **Covers.** The app shows the cover of each Steam title in the library. The picture's file name comes from Steam's app information, and the file is loaded over https from Valve's public picture servers, with no account, token or cookie in the request. It is loaded when a row first shows it. The pictures lie in `Library/Caches/Paneport/covers/` (C-0004 section 4), 200 MB at most, where those that were not shown for the longest time go first; signing out of Steam deletes them all. They are shown only on the user's own device, and never enter the repository, a log, an export or a picture that CI keeps. A title without a cover, or one whose cover cannot be loaded, gets a plain one made from its name.
 - Downloads fetch depot manifests and content chunks from Valve's content servers, and check every chunk against the hash in its manifest.
 - Downloads resume after interruption. Before a download starts, the free space must cover the install size plus a safety margin.
 - A download the user starts continues in the background through `BGContinuedProcessingTask` (iOS 26 and later) and reports its progress. iOS may queue or expire that task, and the user can cancel it from its Live Activity, which runs the expiration handler. Closing the app in the app switcher always cancels it without notifying the app. The download therefore saves its resume state continuously as chunks complete, and resumes from that state the next time the app runs. Downloads the user did not start, such as automatic updates, run only while the app is open.
@@ -113,3 +114,4 @@ recelilious accepted the first two tiers below on 2026-10-28. This section recor
 | 1.3 | 2026-12-05 | Accepted by recelilious. Comes from stage M6.5 and from recelilious's decision of 2026-12-04. Section 5: for a title not obtained through Steam, the user may declare on the device that its main program has no CEG (C-0008 1.2). |
 | 1.4 | 2026-12-22 | Accepted by recelilious. Follows the direction that recelilious chose on 2026-12-21. Comes from stage M8.1. Section 6: no session runs `steam.exe` or `steamwebhelper.exe`; the Wine fork refuses both by file name in every session, as the launched program and as a child, the Dock host still never loads them, and a title that cannot run without them is not supported. The refusal comes with stage S8.1.6. |
 | 1.5 | 2026-12-22 | Accepted by recelilious. Comes from stage M8.2 and from recelilious's decision of 2026-12-22 on the sources of the Dock host's interface definitions. Section 6: one separate session may read OpenSteamClient/OpenSteamworks, at one commit and in its two MIT folders, and records facts only; whoever writes the Dock host or its design document works from that record and never opens the project; each fact counts only after the iPhone has confirmed it, first without a sign-in and without a token in the process. The list of sources that stay closed now also names that project, the forks of SteamRE/open-steamworks and the Steam helper of Valve's Proton. |
+| 1.6 | 2026-12-26 | Accepted by recelilious. Comes from the design of the interface that recelilious approved on 2026-12-23. Section 4: the app loads the covers of the library's Steam titles from Valve's public picture servers, without the account, and keeps them only in its cache. |

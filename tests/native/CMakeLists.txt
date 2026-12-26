@@ -359,8 +359,9 @@ paneport_native_test(test_thread_qos CASES
 # back.
 paneport_native_test(test_thread_times CASES
     names_and_priorities_pick_the_group planted_list_skips_an_ended_thread
-    failed_listing_is_reported entries_follow_struct_size invalid_arguments
-    real_threads_are_read no_port_is_left)
+    failed_listing_is_reported entries_follow_struct_size
+    only_listed_names_of_marked_threads_cross invalid_arguments real_threads_are_read
+    no_port_is_left)
 
 # The main-thread rule of the shipped builds, on the host that src/native/CMakeLists.txt builds
 # without the test exports and without PANEPORT_TEST_BUILD.

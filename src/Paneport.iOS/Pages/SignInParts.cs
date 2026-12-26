@@ -96,6 +96,9 @@ internal sealed class SignInForm : UIStackView
             WideButton.For(new(SignInTexts.UseQrCode, model.UseQrCodeCommand), isMain: false));
     }
 
+    // What went wrong, where something did.
+    public UILabel Problem => _error;
+
     // The view model empties the password when it was sent or may not be kept.
     public void Follow()
     {
@@ -103,6 +106,9 @@ internal sealed class SignInForm : UIStackView
         _password.Follow(_model.Password);
         _error.Follow(_model.ErrorText);
     }
+
+    // UIKit keeps a page that was left for a while, and the password must not stay in it.
+    public void Forget() => _password.Text = string.Empty;
 }
 
 // The code of Steam Guard, from an e-mail or from the Steam app.
@@ -140,7 +146,12 @@ internal sealed class SignInCode : UIStackView
             WideButton.For(new(CommonTexts.Cancel, model.CancelCommand), isMain: false));
     }
 
+    // What went wrong, where something did.
+    public UILabel Problem => _problem;
+
     public void Begin() => _code.BecomeFirstResponder();
+
+    public void Forget() => _code.Text = string.Empty;
 
     public void Follow()
     {

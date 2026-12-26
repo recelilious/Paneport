@@ -12,6 +12,7 @@ internal sealed class SteadyText : UIView
     private readonly UILabel _label;
     private readonly NSLayoutConstraint _least;
     private nfloat _width;
+    private nfloat _line;
 
     public SteadyText(UIFontTextStyle style, UIColor color)
     {
@@ -36,13 +37,18 @@ internal sealed class SteadyText : UIView
         set => _label.Text = value;
     }
 
+    // A cell that is used again for another row begins with no lines.
+    public void Begin() => _least.Constant = 0;
+
     public override void LayoutSubviews()
     {
         base.LayoutSubviews();
-        if (Bounds.Width != _width)
+        var line = _label.Font.LineHeight;
+        if (Bounds.Width != _width || line != _line)
         {
             _width = Bounds.Width;
-            _least.Constant = 0;
+            _line = line;
+            Begin();
         }
 
         if (_label.Frame.Height > _least.Constant)

@@ -16,12 +16,13 @@ namespace Paneport.DeviceTest.NativePages;
 // (docs/design/native-pages.md sections 16 to 19).
 internal static class StartPictures
 {
+    public const string Walk = "first-start-walk";
+
     public static bool Has(string name) => IsOnANewPhone(name) || name is "input-check" or "help";
 
     // The pages over a phone on which nothing was set up yet.
     public static bool IsOnANewPhone(string name) => name is "first-start" or "first-start-helpers"
-        or "first-start-ready" or "first-start-walk" or "sign-in" or "sign-in-approval" or "sign-in-code"
-        or "sign-in-qr";
+        or "first-start-ready" or Walk or "sign-in" or "sign-in-approval" or "sign-in-code" or "sign-in-qr";
 
     // The later steps are those of a player who signed in and left to install the helper apps.
     public static bool IsSignedIn(string name) => name is "first-start-helpers" or "first-start-ready";

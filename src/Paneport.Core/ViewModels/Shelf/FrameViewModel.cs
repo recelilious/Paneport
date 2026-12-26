@@ -232,6 +232,9 @@ public sealed partial class FrameViewModel : ObservableObject
 
     private void ShowFirstStart()
     {
+        // The sheet for adding belongs to the shelf, so the shelf has to be there below it.
+        Tabs[(int)FrameTabKind.Library].Pages.GoToRoot();
+        _ = SelectAsync(FrameTabKind.Library);
         PageStack? pages = null;
         pages = new PageStack(
             new FirstStartViewModel(
@@ -257,6 +260,8 @@ public sealed partial class FrameViewModel : ObservableObject
             return;
         }
 
+        // It ends at the shelf. A program that was added meanwhile opened its page there.
+        Tabs[(int)FrameTabKind.Library].Pages.GoToRoot();
         pages.Hide();
         FirstStart = null;
         _ = SaveFirstStartAsync(FirstStartProgress.Done);

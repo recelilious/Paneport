@@ -102,6 +102,33 @@ public sealed class FirstStartTests : IDisposable
     }
 
     [Fact]
+    public async Task ItComesOverTheShelfWhereverThePlayerWentMeanwhile()
+    {
+        await _fixture.ShowAsync();
+        await _fixture.Shelf.SignInCommand.ExecuteAsync(null);
+        await _fixture.SelectAsync(FrameTabKind.Settings);
+
+        NothingSaved();
+        _fixture.Run();
+
+        Assert.NotNull(_fixture.Frame.FirstStart);
+        Assert.Equal(FrameTabKind.Library, _fixture.Frame.SelectedTab);
+        Assert.Same(_fixture.Shelf, _fixture.Frame.SelectedPages.Top);
+    }
+
+    [Fact]
+    public async Task ProgramsThatCannotBeListedGiveNoFirstStart()
+    {
+        NothingSaved();
+        _fixture.Programs.Failure = new IOException("made up");
+
+        await _fixture.ShowAsync();
+
+        Assert.Null(_fixture.Frame.FirstStart);
+        Assert.Equal(0, _fixture.Fakes.Settings.SaveCount);
+    }
+
+    [Fact]
     public async Task ItIsDecidedOnlyOnce()
     {
         NothingSaved();
@@ -197,6 +224,36 @@ public sealed class FirstStartTests : IDisposable
         _fixture.Publish([SteamSamples.Installed(Id, "Alpha")]);
 
         Assert.Equal(FirstStartStepState.Done, page.Steps[0].State);
+
+        // A check mark says nothing to a screen reader.
+        Assert.Equal("Done. Sign in to Steam, or add a program from a file.", page.Steps[0].SpokenDetail);
+        Assert.Equal(page.Steps[1].Detail, page.Steps[1].SpokenDetail);
+    }
+
+    [Fact]
+    public async Task ItEndsAtTheShelfAlsoAfterAProgramWasAdded()
+    {
+        NothingSaved();
+        _fixture.Fakes.ImportedTitles = _games.Workspace.Library;
+        _games.Workspace.InImport("Orchard", "clean");
+        var page = await OpenAsync();
+        var library = _fixture.Frame.SelectedPages;
+        page.SecondButton!.Command.Execute(null);
+        var adding = _fixture.Shelf.Adding!;
+        await adding.ChooseCommand.ExecuteAsync(Assert.Single(adding.Folders));
+        var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        library.TopChanged += (_, _) => opened.TrySetResult();
+        await adding.ImportCommand.ExecuteAsync(null);
+        await opened.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Equal("Orchard", library.Top.Header);
+        AssertStep(page, "Done Current Open", "The helper apps are set up", "Why are they needed?");
+
+        page.MainButton.Command.Execute(null);
+        page.MainButton.Command.Execute(null);
+
+        Assert.Null(_fixture.Frame.FirstStart);
+        Assert.Same(_fixture.Shelf, library.Top);
+        Assert.Equal(["Orchard"], _fixture.OnDevice);
     }
 
     [Fact]

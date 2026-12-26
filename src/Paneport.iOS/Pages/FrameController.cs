@@ -54,10 +54,11 @@ internal sealed class FrameController : UITabBarController
         base.ViewDidDisappear(animated);
         _frameFollower.Stop();
         _stripFollower.Stop();
+        _firstStart.Show(null);
         _frame.Hide();
     }
 
-    private void ShowFirstStart() => _firstStart.Show(ViewIfLoaded?.Window?.RootViewController);
+    private void ShowFirstStart() => _firstStart.Show(ViewIfLoaded?.Window is null ? null : this);
 
     private void Draw()
     {

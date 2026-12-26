@@ -23,7 +23,6 @@ internal static class NativePageShow
     private const string FileName = "native-page.txt";
     private const string SamplesFolderName = "native-pages";
     private const string OnItsSide = "-landscape";
-    private const string WalkOfTheFirstStart = "first-start-walk";
 
     // How far the scrolled picture is moved, which brings a header under the bar.
     private const int Scrolled = 220;
@@ -175,7 +174,7 @@ internal static class NativePageShow
             await SettingsPictures.OpenAsync(name, services, frame, controller);
         }
 
-        if (name == WalkOfTheFirstStart)
+        if (name == StartPictures.Walk)
         {
             await new NativePageWalk(services, frame, controller, steam, Append).RunFirstStartAsync();
         }

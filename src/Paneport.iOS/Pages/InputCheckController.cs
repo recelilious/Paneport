@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Foundation;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using UIKit;
@@ -36,6 +37,9 @@ internal sealed class InputCheckController : UIViewController
         NavigationItem.LargeTitleDisplayMode = UINavigationItemLargeTitleDisplayMode.Never;
     }
 
+    // iOS gives a key to the first responder, and from there to what lies around it.
+    public override bool CanBecomeFirstResponder => true;
+
     public override void ViewDidLoad()
     {
         base.ViewDidLoad();
@@ -56,12 +60,51 @@ internal sealed class InputCheckController : UIViewController
         _follower.Start(_model);
     }
 
+    public override void ViewDidAppear(bool animated)
+    {
+        base.ViewDidAppear(animated);
+        BecomeFirstResponder();
+    }
+
     public override void ViewDidDisappear(bool animated)
     {
         base.ViewDidDisappear(animated);
         _follower.Stop();
         _padsFollower.Stop();
         _list.Disappear();
+    }
+
+    // While the page reads, a key ends here and does nothing else in the app, and so does a button that comes as one.
+    public override void PressesBegan(NSSet<UIPress> presses, UIPressesEvent evt)
+    {
+        if (!_model.HoldsKeys)
+        {
+            base.PressesBegan(presses, evt);
+        }
+    }
+
+    public override void PressesChanged(NSSet<UIPress> presses, UIPressesEvent evt)
+    {
+        if (!_model.HoldsKeys)
+        {
+            base.PressesChanged(presses, evt);
+        }
+    }
+
+    public override void PressesEnded(NSSet<UIPress> presses, UIPressesEvent evt)
+    {
+        if (!_model.HoldsKeys)
+        {
+            base.PressesEnded(presses, evt);
+        }
+    }
+
+    public override void PressesCancelled(NSSet<UIPress> presses, UIPressesEvent evt)
+    {
+        if (!_model.HoldsKeys)
+        {
+            base.PressesCancelled(presses, evt);
+        }
     }
 
     private void Draw()

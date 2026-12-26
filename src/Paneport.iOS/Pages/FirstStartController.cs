@@ -166,7 +166,7 @@ internal sealed class FirstStartStepView : UIStackView
         _name.TextColor = isCurrent ? UIColor.Label : UIColor.SecondaryLabel;
         _detail.Text = step.Detail;
         AccessibilityLabel = $"{step.Number}. {step.Name}";
-        AccessibilityValue = step.Detail;
+        AccessibilityValue = step.SpokenDetail;
         AccessibilityTraits = isCurrent ? UIAccessibilityTrait.Selected : UIAccessibilityTrait.StaticText;
     }
 }

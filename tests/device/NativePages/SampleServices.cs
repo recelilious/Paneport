@@ -32,7 +32,8 @@ internal static class SampleServices
             library: empty
                 ? new SampleLibraryService([])
                 : new ImportedLibrary(games.Compat, games.Importer, running.Log),
-            steam: new SampleSteamService(signedIn: !empty || StartPictures.IsSignedIn(page)),
+            steam: new SampleSteamService(
+                signedIn: !empty || StartPictures.IsSignedIn(page), hasLooked: page != StartPictures.Walk),
             settings: settings,
             tokens: running.Tokens,
             log: running.Log,

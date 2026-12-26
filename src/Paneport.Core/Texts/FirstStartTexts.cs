@@ -34,6 +34,9 @@ public static class FirstStartTexts
     /// <summary>What the third step says.</summary>
     public static string GameDetail => UiLanguage.Pick("Once it is downloaded, you can play.", "下载好就能玩。");
 
+    /// <summary>What a screen reader says of a step with a check mark.</summary>
+    public static string StepDone => UiLanguage.Pick("Done.", "已完成。");
+
     /// <summary>The button with which the player says that the second step is done.</summary>
     public static string HelpersReady => UiLanguage.Pick("The helper apps are set up", "助手应用已设好");
 

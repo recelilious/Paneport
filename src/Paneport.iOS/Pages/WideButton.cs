@@ -29,6 +29,7 @@ internal static class WideButton
     {
         var configuration = UIButtonConfiguration.PlainButtonConfiguration;
         configuration.Title = title;
+        configuration.ButtonSize = UIButtonConfigurationSize.Large;
         configuration.BaseForegroundColor = UIColor.Label;
         return configuration;
     }

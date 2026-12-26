@@ -48,6 +48,11 @@ internal sealed class InputCheckTextCell(NativeHandle handle) : InputCheckCell(h
 
     public void Show(InputCheckTextRow row)
     {
+        if (!ReferenceEquals(row, _row))
+        {
+            _text.Begin();
+        }
+
         _row = row;
         Arrange(_text);
         Follow(row);
@@ -66,6 +71,11 @@ internal sealed class PadCell(NativeHandle handle) : InputCheckCell(handle)
 
     public void Show(InputCheckPadViewModel pad)
     {
+        if (!ReferenceEquals(pad, _pad))
+        {
+            _words.Begin();
+        }
+
         _pad = pad;
         Arrange(_name, _drawing, _words);
         Follow(pad);
@@ -117,6 +127,11 @@ internal sealed class TouchArea : UIView, ITouchObserver
     {
         _reporter.Observer = this;
         MultipleTouchEnabled = true;
+
+        // VoiceOver leaves the fingers in it to the area.
+        IsAccessibilityElement = true;
+        AccessibilityLabel = InputCheckTexts.TouchHere;
+        AccessibilityTraits = UIAccessibilityTrait.AllowsDirectInteraction;
         BackgroundColor = UIColor.TertiarySystemFill;
         Layer.CornerRadius = 16;
         var hint = Styles.Text(UIFontTextStyle.Body, UIColor.SecondaryLabel, UITextAlignment.Center);

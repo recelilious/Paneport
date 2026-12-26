@@ -5,11 +5,13 @@ using Paneport.Core.Steam;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// A Steam session that is logged on, or signed out until a sample sign-in ends well.
-internal sealed class SampleSteamService(bool signedIn) : ISteamService
+// A Steam session that is logged on, or signed out until a sample sign-in ends well. hasLooked says whether it knows
+// already that no sign-in is saved.
+internal sealed class SampleSteamService(bool signedIn, bool hasLooked) : ISteamService
 {
     private readonly SignedOutSteamService _none = new();
     private bool _signedIn = signedIn;
+    private bool _hasLooked = hasLooked;
 
     public event EventHandler? StatusChanged;
 
@@ -32,7 +34,7 @@ internal sealed class SampleSteamService(bool signedIn) : ISteamService
 
     public SteamSessionStatus Status => _signedIn
         ? new SteamSessionStatus(SteamSessionState.LoggedOn, true, SteamTransport.WebSocket, null)
-        : new SteamSessionStatus(SteamSessionState.SignedOut, false, SteamTransport.None, null);
+        : new SteamSessionStatus(SteamSessionState.SignedOut, _hasLooked ? false : null, SteamTransport.None, null);
 
     public bool AllowsSignIn => true;
 
@@ -48,6 +50,12 @@ internal sealed class SampleSteamService(bool signedIn) : ISteamService
         Begin(new SignInProgress(SignInStage.ShowingQrCode, QrChallenge: "https://example.com/paneport-sample"));
 
     public Task SignOutAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public void FindNoSignIn()
+    {
+        _hasLooked = true;
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private SampleSignIn Begin(SignInProgress start) => SignIn = new SampleSignIn(start, () =>
     {

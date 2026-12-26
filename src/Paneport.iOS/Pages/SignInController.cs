@@ -25,6 +25,7 @@ internal sealed class SignInController : UIViewController
     };
 
     private Look? _look;
+    private string? _problem;
 
     public SignInController(SignInViewModel model)
     {
@@ -84,6 +85,8 @@ internal sealed class SignInController : UIViewController
     {
         base.ViewDidDisappear(animated);
         _follower.Stop();
+        _form.Forget();
+        _code.Forget();
     }
 
     private void Draw()
@@ -102,23 +105,39 @@ internal sealed class SignInController : UIViewController
         _form.Hidden = look != Look.Form;
         _code.Hidden = look != Look.Code;
         _qr.Hidden = look != Look.Qr;
-        if (look == _look)
-        {
-            return;
-        }
-
         var isFirst = _look is null;
+        var isNew = look != _look;
         _look = look;
-        if (look == Look.Code)
+        if (isNew && look == Look.Code)
         {
             _code.Begin();
         }
-        else if (!isFirst)
+        else if (isNew && !isFirst)
         {
-            // The keyboard belongs to a part that is gone, and VoiceOver would stay on it.
+            // The keyboard belongs to a part that is gone.
             View!.EndEditing(true);
+        }
+
+        TellVoiceOver(look, isNew && !isFirst);
+    }
+
+    // VoiceOver goes to what went wrong, or else away from a part that is gone. The field for a code takes it itself.
+    private void TellVoiceOver(Look look, bool isNew)
+    {
+        var problem = look == Look.Form ? _form.Problem : look == Look.Code ? _code.Problem : null;
+        var text = problem?.Text ?? string.Empty;
+        if (text.Length > 0 && text != _problem)
+        {
+            UIAccessibility.PostNotification(
+                isNew ? UIAccessibilityPostNotification.ScreenChanged : UIAccessibilityPostNotification.LayoutChanged,
+                problem!);
+        }
+        else if (isNew && look != Look.Code)
+        {
             UIAccessibility.PostNotification(UIAccessibilityPostNotification.ScreenChanged, null!);
         }
+
+        _problem = text;
     }
 
     // What needs no field: iOS's page for missing content, or for a wait.

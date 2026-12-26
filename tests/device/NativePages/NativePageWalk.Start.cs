@@ -18,8 +18,7 @@ internal sealed partial class NativePageWalk
 {
     public async Task RunFirstStartAsync()
     {
-        await UntilAsync(() => StepDiffers(1), "The first start");
-        await LookForInTheSettingsAsync(FirstStartProgress.Begun);
+        await BeginTheFirstStartAsync();
         await AddOverTheFirstStartAsync();
         await SignInAsync();
         await ReadTheHelpAsync();
@@ -31,16 +30,31 @@ internal sealed partial class NativePageWalk
         }
     }
 
+    // It comes once it is known that no sign-in is saved, and waits for a sheet that the player has opened by then.
+    private async Task BeginTheFirstStartAsync()
+    {
+        frame.Shelf.AddFromFileCommand.Execute(null);
+        await UntilAsync(
+            () => frame.FirstStart is null ? AddingDiffers() : "the first start did not wait for the service",
+            "The sheet before the first start");
+        ((SampleSteamService)services.Steam).FindNoSignIn();
+
+        // Long enough for the frame to look twice, so that a first start over the sheet would be there.
+        await Task.Delay(1200);
+        await UntilAsync(
+            () => frame.FirstStart is null ? "there is no first start" : AddingDiffers(),
+            "The first start that waits for the sheet");
+        frame.Shelf.CloseAddingCommand.Execute(null);
+        await UntilAsync(() => StepDiffers(1), "The first start");
+        await LookForInTheSettingsAsync(FirstStartProgress.Begun);
+    }
+
     // The sheet for adding is the shelf's, which stays below, and it comes over the first start.
     private async Task AddOverTheFirstStartAsync()
     {
         var cover = Cover();
         Press(ShelfTexts.AddFromFile);
-        await UntilAsync(
-            () => Sheet() is { TopViewController: AddProgramController { ViewIfLoaded.Window: not null } }
-                ? null
-                : "the sheet does not show",
-            "The sheet over the first start");
+        await UntilAsync(AddingDiffers, "The sheet over the first start");
         frame.Shelf.CloseAddingCommand.Execute(null);
         await UntilAsync(
             () => ReferenceEquals(Sheet(), cover) ? StepDiffers(1) : "the sheet still shows",
@@ -53,6 +67,14 @@ internal sealed partial class NativePageWalk
         string[] form = [SignInTexts.SignIn, SignInTexts.UseQrCode];
         Press(LibraryTexts.SignInToSteam);
         await UntilAsync(() => SignInDiffers([SignInTexts.PasswordNote], form), "The sign-in");
+        var left = Cover().TopViewController!.View!;
+        Write(Fields()[1], "sample");
+        Cover().PopViewController(true);
+        await UntilAsync(
+            () => HoldsAPassword(left) ? "the password is still in its field" : StepDiffers(1),
+            "The first start after a password that was not sent");
+        Press(LibraryTexts.SignInToSteam);
+        await UntilAsync(() => SignInDiffers([SignInTexts.PasswordNote], form), "The sign-in again");
         var attempt = EnterTheAccount();
         await UntilAsync(
             () => SignInDiffers([SignInTexts.Connecting], CommonTexts.Cancel), "The sign-in while it connects");
@@ -187,10 +209,17 @@ internal sealed partial class NativePageWalk
     // The page on top of the first start, when it is one of these and the pages below it are as many as they should be.
     private T? CoverPage<T>(int pages)
         where T : UIViewController =>
-        frame.FirstStart?.Pages.Count == pages && Cover().ViewControllers?.Length == pages
-            && Cover().TopViewController is T { ViewIfLoaded.Window: not null } page
+        frame.FirstStart?.Pages.Count == pages
+            && controller.PresentedViewController is PageNavigation { IsBeingDismissed: false } cover
+            && cover.ViewControllers?.Length == pages
+            && cover.TopViewController is T { ViewIfLoaded.Window: not null } page
                 ? page
                 : null;
+
+    private string? AddingDiffers() =>
+        Sheet() is { TopViewController: AddProgramController { ViewIfLoaded.Window: not null } }
+            ? null
+            : "the sheet does not show";
 
     private List<UITextField> Fields() => [.. AllIn<UITextField>(Cover().TopViewController!.View!)];
 
@@ -220,6 +249,8 @@ internal sealed partial class NativePageWalk
         return current != number ? $"it is at step {current}"
             : Page() is null ? "the shelf is not in the window any more"
             : page.NavigationItem.RightBarButtonItem?.Title != FirstStartTexts.Later ? "there is no way out"
+            : !AllIn<FirstStartStepView>(view).Select(step => step.AccessibilityValue)
+                .SequenceEqual(model.Steps.Select(step => step.SpokenDetail)) ? "VoiceOver hears something else"
             : TextsDiffer(view, [model.Header, model.Introduction, .. model.Steps.SelectMany(TextsOf)])
                 ?? TitlesDiffer(view, buttons)
                 ?? ButtonsDiffer(view);
@@ -230,7 +261,11 @@ internal sealed partial class NativePageWalk
     private string? SignInDiffers(string[] texts, params string[] buttons) =>
         CoverPage<SignInController>(2) is not { View: { } view } ? "the sign-in does not show"
         : TitlesDiffer(view, buttons) ?? TextsDiffer(view, texts) ?? ButtonsDiffer(view)
-            ?? (SignInPage().Password.Length > 0 ? "the password is still there" : null);
+            ?? (SignInPage().Password.Length > 0 || HoldsAPassword(view) ? "the password is still there" : null);
+
+    // Also in a part of the page that is hidden.
+    private static bool HoldsAPassword(UIView view) =>
+        view is UITextField { SecureTextEntry: true, Text.Length: > 0 } || view.Subviews.Any(HoldsAPassword);
 
     // The buttons that show, in their order, and no others.
     private static string? TitlesDiffer(UIView view, string[] wanted)
@@ -255,7 +290,8 @@ internal sealed partial class NativePageWalk
         var pads = page.LacksController
             ? [InputCheckViewModel.ConnectText]
             : page.Pads.SelectMany(pad => (string[])[pad.Title, pad.StateText]);
-        return AllIn<PadSymbol>(new PadView()).Any(symbol => symbol.LacksPicture) ? "iOS lacks a button's symbol"
+        return page.IsReading && Page() is { IsFirstResponder: false } ? "a key would go past the page"
+            : AllIn<PadSymbol>(new PadView()).Any(symbol => symbol.LacksPicture) ? "iOS lacks a button's symbol"
             : TextsDiffer(
                 view,
                 [

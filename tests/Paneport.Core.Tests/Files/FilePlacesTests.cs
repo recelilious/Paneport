@@ -116,6 +116,27 @@ public sealed class FilePlacesTests
         Assert.DoesNotContain(await manager.PlacesAsync(Token), place => place.Kind == FilePlaceKind.Exported);
     }
 
+    [Fact]
+    public async Task ANameThatEndsInAQuestionMarkIsWinesLinkOnlyWhereWineWrites()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("This system cannot make a name with a question mark.");
+        }
+
+        using var workspace = new FileWorkspace();
+        workspace.AddDrive();
+        Write(workspace.Drive, "folder/link?");
+        Write(workspace.Imported, "why?");
+        var manager = workspace.Manager();
+
+        var drive = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.DriveC, "folder"), Token);
+        var imported = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.Imported), Token);
+
+        Assert.Empty(drive.Items);
+        Assert.Equal(("why?", FileActions.None), (Assert.Single(imported.Items).Name, imported.Items[0].Allowed));
+    }
+
     [Theory]
     [InlineData("orchard.exe")]
     [InlineData("engine.dll")]
@@ -326,6 +347,19 @@ public sealed class FilePlacesTests
         var mark = workspace.Folders.RemovalMarkOf(App);
         Directory.CreateDirectory(Path.GetDirectoryName(mark)!);
         File.WriteAllText(mark, SteamFolder);
+        var manager = workspace.Manager();
+
+        var listing = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.SteamTitle), Token);
+
+        Assert.Equal(FileProblem.TitleBusy, listing.Unchangeable?.Problem);
+    }
+
+    [Fact]
+    public async Task ATitleWithADownloadOnTheDiskIsAtWorkBeforeTheLibraryHasReadIt()
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddSteamTitle();
+        Write(workspace.Folders.DownloadOf(App), "download.json");
         var manager = workspace.Manager();
 
         var listing = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.SteamTitle), Token);

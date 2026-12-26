@@ -59,7 +59,19 @@ public sealed partial class FileManager : IDisposable
     /// <param name="cancellationToken">Cancels the listing.</param>
     /// <returns>The titles by name, then each drive C, then Imported and Exported.</returns>
     public Task<IReadOnlyList<FilePlace>> PlacesAsync(CancellationToken cancellationToken) =>
-        Task.Run(() => ReadPlacesAsync(cancellationToken), cancellationToken);
+        Task.Run(
+            async () =>
+            {
+                try
+                {
+                    return await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    throw Failed("Listing the places", exception);
+                }
+            },
+            cancellationToken);
 
     /// <summary>Lists a folder.</summary>
     /// <param name="location">The folder.</param>
@@ -78,12 +90,17 @@ public sealed partial class FileManager : IDisposable
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    var refusal = Refusal(exception);
-                    _options.Log.Write(LogLevel.Warning, LogSource, $"Listing a folder failed with {exception.GetType().Name}.");
-                    throw new IOException(refusal.Text);
+                    throw Failed("Listing a folder", exception);
                 }
             },
             cancellationToken);
+    }
+
+    // What a listing throws: the sentence for the user, and in the log the type.
+    private IOException Failed(string what, Exception exception)
+    {
+        _options.Log.Write(LogLevel.Warning, LogSource, $"{what} failed with {exception.GetType().Name}.");
+        return new IOException(Refusal(exception).Text);
     }
 
     // A refusal for whatever stopped a work: an exception's message can hold a path, so only its type.
@@ -196,9 +213,11 @@ public sealed partial class FileManager : IDisposable
     }
 
     // Whether the Steam title of the place is being installed, updated, checked or removed: it has a
-    // download, also a paused or a failed one, or the mark of a removal that runs or did not finish.
+    // download, also a paused or a failed one and one that the library has not read yet at the app's
+    // start, or the mark of a removal that runs or did not finish.
     private bool IsBusy(FilePlace place) => place.AppIds.Any(appId =>
         _options.SteamLibrary?.State.Downloads.Any(download => download.AppId == appId) == true
+        || File.Exists(Path.Combine(_library.DownloadOf(appId), DownloadFolder.RecordName))
         || File.Exists(_library.RemovalMarkOf(appId)));
 
     private FileRefusal? Unchangeable(FilePlace place)
@@ -216,7 +235,10 @@ public sealed partial class FileManager : IDisposable
     {
         if (place.Kind != FilePlaceKind.SteamTitle)
         {
-            return new PlaceRules(place.Kind == FilePlaceKind.DriveC);
+            return new PlaceRules(place.Kind == FilePlaceKind.DriveC)
+            {
+                WineWrites = place.Kind is not (FilePlaceKind.Imported or FilePlaceKind.Exported),
+            };
         }
 
         var named = new List<string>();
@@ -267,11 +289,19 @@ public sealed partial class FileManager : IDisposable
     // Windows allows and has to be on the disk exactly so, and nothing on the way may be a link. A
     // name that could reach something else, or something of Valve's, finds nothing.
     private async Task<Found> FindAsync(
-        IReadOnlyList<FilePlace> places, FileLocation location, CancellationToken cancellationToken)
+        IReadOnlyList<FilePlace> places,
+        FileLocation location,
+        CancellationToken cancellationToken,
+        Dictionary<string, PlaceRules>? read = null)
     {
         var place = places.FirstOrDefault(candidate => candidate.Id == location.Place.Id)
             ?? throw new FileRefusedException(FileProblem.NotThere);
-        var rules = await RulesOfAsync(place, cancellationToken).ConfigureAwait(false);
+        if (read is null || !read.TryGetValue(place.Id, out var rules))
+        {
+            rules = await RulesOfAsync(place, cancellationToken).ConfigureAwait(false);
+            read?.Add(place.Id, rules);
+        }
+
         var entry = new DiskEntry(place.Name, place.Root, true, false, 0, default);
         var keys = new List<string>();
         var names = location.Path.Length == 0 ? [] : location.Path.Split('/');
@@ -305,7 +335,7 @@ public sealed partial class FileManager : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             string[] path = [.. folder.Path, PlaceRules.Key(entry.Name)];
-            if (!entry.IsLink && !folder.Rules.IsHidden(path))
+            if (!folder.Rules.IsLink(entry) && !folder.Rules.IsHidden(path))
             {
                 items.Add(ItemOf(folder.Location.Child(entry.Name), entry, path, folder.Rules, unchangeable, cancellationToken));
             }
@@ -338,7 +368,7 @@ public sealed partial class FileManager : IDisposable
             holdsProgram = node?.HoldsSteamProgram(rules) ?? rules.IsAboveSteamProgram(path);
             steam = node?.HoldsSteamFile(rules) ?? rules.IsAboveSteamFile(path);
             size = DiskEntry.Read(entry.FullPath)
-                .Count(child => !child.IsLink && !rules.IsHidden([.. path, PlaceRules.Key(child.Name)]));
+                .Count(child => !rules.IsLink(child) && !rules.IsHidden([.. path, PlaceRules.Key(child.Name)]));
         }
 
         var system = entry.IsFolder && (rules.IsSystemFolder(path) || rules.IsAboveHidden(path));

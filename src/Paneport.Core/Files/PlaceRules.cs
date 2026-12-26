@@ -6,8 +6,7 @@ using Paneport.Core.Dock;
 
 namespace Paneport.Core.Files;
 
-// An entry of a folder as the disk has it. A link is a symbolic link, a junction, or a file or folder
-// that Wine keeps for a link, whose name ends in a question mark (ClientFolderView).
+// An entry of a folder as the disk has it. A link is a symbolic link or a junction.
 internal sealed record DiskEntry(string Name, string FullPath, bool IsFolder, bool IsLink, long Size, DateTime Modified)
 {
     private static readonly EnumerationOptions s_everything = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
@@ -18,7 +17,7 @@ internal sealed record DiskEntry(string Name, string FullPath, bool IsFolder, bo
         var entries = new List<DiskEntry>();
         foreach (var info in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", s_everything))
         {
-            var isLink = info.LinkTarget is not null || info.Name.EndsWith('?');
+            var isLink = info.LinkTarget is not null;
             var isFolder = info is DirectoryInfo;
             var size = !isLink && info is FileInfo file ? file.Length : 0;
             entries.Add(new DiskEntry(info.Name, info.FullName, isFolder, isLink, size, info.LastWriteTimeUtc));
@@ -84,6 +83,12 @@ internal sealed class PlaceRules
     }
 
     internal bool IsDriveC { get; }
+
+    // Whether Windows programs write here. Wine keeps a link as a file or folder whose name ends in a
+    // question mark (ClientFolderView), so such a one counts as a link there.
+    internal bool WineWrites { get; init; } = true;
+
+    internal bool IsLink(DiskEntry entry) => entry.IsLink || (WineWrites && entry.Name.EndsWith('?'));
 
     internal bool Unknown { get; }
 
@@ -201,7 +206,7 @@ internal sealed class FileNode
         foreach (var child in DiskEntry.Read(entry.FullPath))
         {
             string[] childPath = [.. path, PlaceRules.Key(child.Name)];
-            if (child.IsLink || rules.IsHidden(childPath))
+            if (rules.IsLink(child) || rules.IsHidden(childPath))
             {
                 node.LeftOut = true;
                 continue;

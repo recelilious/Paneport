@@ -169,9 +169,10 @@ public sealed partial class FileManager
     {
         var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
         var sources = new List<Source>();
+        var rulesRead = new Dictionary<string, PlaceRules>(StringComparer.Ordinal);
         foreach (var item in request.Items)
         {
-            var found = await FindAsync(places, item, cancellationToken).ConfigureAwait(false);
+            var found = await FindAsync(places, item, cancellationToken, rulesRead).ConfigureAwait(false);
             if (found.Path.Length > 0)
             {
                 sources.Add(SourceOf(found, found.Entry, found.Path, cancellationToken));
@@ -182,7 +183,7 @@ public sealed partial class FileManager
                 foreach (var entry in DiskEntry.Read(found.Entry.FullPath))
                 {
                     string[] path = [PlaceRules.Key(entry.Name)];
-                    if (!entry.IsLink && !found.Rules.IsHidden(path))
+                    if (!found.Rules.IsLink(entry) && !found.Rules.IsHidden(path))
                     {
                         sources.Add(SourceOf(found, entry, path, cancellationToken));
                     }
@@ -326,7 +327,7 @@ public sealed partial class FileManager
         var isFolder = Directory.Exists(full);
         var name = Path.GetFileName(full);
         var entry = new DiskEntry(name, full, isFolder, false, isFolder ? 0 : new FileInfo(full).Length, default);
-        var rules = new PlaceRules(isDriveC: false);
+        var rules = new PlaceRules(isDriveC: false) { WineWrites = false };
         return new Source(FileNode.Of(entry, [PlaceRules.Key(name)], rules, cancellationToken), null, rules);
     }
 

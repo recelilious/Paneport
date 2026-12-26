@@ -436,6 +436,13 @@ public sealed partial class FileManager
                 return;
             }
 
+            // What was moved aside goes before the mark that says so, or a run that is ended here would be
+            // taken for unfinished, and half of a deleted folder would come back.
+            if (!SafeTree.IsLink(run))
+            {
+                SafeTree.DeleteTree(old);
+            }
+
             SafeTree.DeleteTree(run);
         }
         catch (Exception exception)

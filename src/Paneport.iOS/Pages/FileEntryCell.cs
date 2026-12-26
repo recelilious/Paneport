@@ -53,7 +53,13 @@ internal sealed class FileEntryCell : FollowingCell
 
         List<UICellAccessory> accessories =
         [
-            new UICellAccessoryMultiselect { DisplayedState = UICellAccessoryDisplayedState.WhenEditing },
+            // The app's color is that of its texts, white in the dark look, and iOS's tick is white by itself.
+            new UICellAccessoryMultiselect
+            {
+                DisplayedState = UICellAccessoryDisplayedState.WhenEditing,
+                TintColor = UIColor.SystemBackground,
+                BackgroundColor = UIColor.Label,
+            },
         ];
         if (entry.Menu.Count > 0)
         {

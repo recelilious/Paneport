@@ -141,7 +141,7 @@ The shelf's view, its source, the switch for tools, the developer mode and how f
     - The settings from their top and at their end, and with the question before the developer mode. The defaults from their top and at their end, and with an open menu. The list of the licenses, the text of one, the developer mode, and one of its pages that Avalonia draws.
     - The first start at each of its steps, the sign-in with its form, the wait for the approval, the field for a code and a QR code, the input check with much held at once, and the help.
     - The sheet that gets the phone ready as it asks, waits, finds nothing connected and has failed, the page after a game that ended and after one that closed by itself, and the line about the last run in the list and over the covers.
-    - The places of the file manager, a folder, empty, with two entries ticked, with something to put into it, with the menu of an entry open, and with the question before a deletion.
+    - The places of the file manager, a folder, empty, with two entries ticked, with something to put into it, with the menu of an entry open, with the question before a deletion, and with the one about a name that is there already.
   - The shelf, the first game's page, the sheet with a chosen folder, the downloads, the settings, the defaults, the first start, the sign-in, the input check, the sheet that gets the phone ready, the page after a game, the line about the last run, the places of the file manager and a folder also with a very large text size.
   - The shelf, the first game's page, the downloads, the settings, the defaults, the first start, the sign-in, the sheet that gets the phone ready, the page after a game and a folder also on a phone that lies on its side.
   - `--pages <names>` takes only the pictures of the named pages, for a change that touches no other. A name that no page has fails.
@@ -466,7 +466,7 @@ The tab Files (文件, the symbol `folder.fill`), between Downloads and Settings
 
 **The preview offers no way to hand a file on.** A file that Steam installed may be opened and is not offered for sharing (C-0004 section 4). QuickLook puts its share button into a bar of its own, so the page shows QuickLook's view as a child of a page without a navigation controller, under one button, "Done" (完成).
 
-**Copy and Move** put the entries on the desk, and a bar at the bottom of every folder says what they are, with Cancel (取消) and "Put here" (放到这里). The pages of the places show the bar without "Put here". After a copy the entries stay, so that they can go into a second folder. They leave after a move, after Cancel, and when they are no longer where they were.
+**Copy and Move** put the entries on the desk, and a bar of glass at the bottom of every folder says what they are, with Cancel (取消) and "Put here" (放到这里). The pages of the places show the bar without "Put here". After a copy the entries stay, so that they can go into a second folder. They leave after a move, after Cancel, and when they are no longer where they were.
 
 **One work at a time.** `FileDesk`, one for the frame, holds what is copied or moved, the running work and the refusal. From its plan to its end a work is the only one, so a second tap starts nothing. A work that takes half a second or longer shows what it does and how far it is in the bar, with Cancel, and another tap then says to wait. A work goes on when the player leaves the page or the tab.
 

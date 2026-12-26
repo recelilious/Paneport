@@ -84,7 +84,8 @@ internal sealed class FolderContents
             FooterMode = Note.Length > 0
                 ? UICollectionLayoutListFooterMode.Supplementary
                 : UICollectionLayoutListFooterMode.None,
-            BackgroundColor = UIColor.SystemGroupedBackground,
+            // UIKit draws this color over the whole list, also over what an empty folder says behind the rows.
+            BackgroundColor = UIColor.Clear,
         };
         var section = NSCollectionLayoutSection.GetSection(list, environment);
         var insets = section.ContentInsets;

@@ -25,8 +25,13 @@ internal sealed class FileBarView : UIView
 
     public FileBarView()
     {
-        this.MakeCard();
         TranslatesAutoresizingMaskIntoConstraints = false;
+        var glass = new UIVisualEffectView(UIGlassEffect.Create(UIGlassEffectStyle.Regular))
+        {
+            CornerConfiguration = UICornerConfiguration.CreateUniformCorners(UICornerRadius.CreateFixed(26)),
+            TranslatesAutoresizingMaskIntoConstraints = false,
+        };
+        AddSubview(glass);
         var bar = _bar;
         _cancel = UIButton.GetButton(UIButtonConfiguration.PlainButtonConfiguration, null);
         _cancel.TouchUpInside += (_, _) => bar.Value?.Cancel.Run();
@@ -54,9 +59,13 @@ internal sealed class FileBarView : UIView
             Axis = UILayoutConstraintAxis.Vertical,
             TranslatesAutoresizingMaskIntoConstraints = false,
         };
-        AddSubview(stack);
+        glass.ContentView.AddSubview(stack);
         NSLayoutConstraint.ActivateConstraints(
         [
+            glass.TopAnchor.ConstraintEqualTo(TopAnchor),
+            glass.BottomAnchor.ConstraintEqualTo(BottomAnchor),
+            glass.LeadingAnchor.ConstraintEqualTo(LeadingAnchor),
+            glass.TrailingAnchor.ConstraintEqualTo(TrailingAnchor),
             stack.TopAnchor.ConstraintEqualTo(TopAnchor, 8),
             stack.BottomAnchor.ConstraintEqualTo(BottomAnchor, -8),
             stack.LeadingAnchor.ConstraintEqualTo(LeadingAnchor, 16),

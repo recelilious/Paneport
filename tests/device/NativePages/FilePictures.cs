@@ -14,7 +14,7 @@ internal static class FilePictures
     public const string Walk = "files-walk";
 
     public static bool Has(string name) => name is Walk or "files" or "folder" or "folder-select" or "folder-paste"
-        or "folder-menu" or "folder-question" or "folder-empty";
+        or "folder-menu" or "folder-question" or "folder-empty" or "folder-conflict";
 
     public static async Task OpenAsync(string name, FrameViewModel frame, FrameController controller)
     {
@@ -49,6 +49,16 @@ internal static class FilePictures
                 await Task.Delay(700);
                 Item(page, SampleFiles.Text, FileTexts.Delete).Command.Run();
                 await NativePageShow.UntilAsync(() => page.Question is not null, "The question");
+                break;
+            case "folder-conflict":
+                Item(page, SampleFiles.Text, FileTexts.Copy).Command.Run();
+                await OpenFolderAsync(frame, page, SampleFiles.Folder);
+                var target = (FolderPageViewModel)frame.SelectedPages.Top;
+                await Task.Delay(700);
+                target.Bar!.Put!.Run();
+                await NativePageShow.UntilAsync(() => target.Entries.Count > 0, "The first copy");
+                target.Bar!.Put!.Run();
+                await NativePageShow.UntilAsync(() => target.Question is not null, "The question about the name");
                 break;
         }
     }

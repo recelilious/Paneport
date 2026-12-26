@@ -6,7 +6,7 @@
 
 Back to the [design index](README.md).
 
-This document records the rules of the file manager and its work on files, as `src/Paneport.Core/Files/` has them (stage S8.5.9). It applies C-0004 1.10 section 4, "File manager". Where this document and a contract differ, the [contracts](../contracts/README.md) win. There is no page yet: the pages, opening a text file and starting a program from a file come later.
+This document records the rules of the file manager and its work on files, as `src/Paneport.Core/Files/` has them (stage S8.5.9). It applies C-0004 1.10 section 4, "File manager". Where this document and a contract differ, the [contracts](../contracts/README.md) win. The pages over these rules are in [native-pages.md](native-pages.md) section 24; opening a text file and starting a program from a file come later.
 
 A mistake here deletes a player's saves. Where a rule left something open, the code takes the answer that deletes and replaces less.
 
@@ -61,7 +61,7 @@ A **run** takes the plan and the answer and checks everything again. It refuses 
 
 | Work | Rule |
 |---|---|
-| New folder | "New folder", then " 2", " 3" |
+| New folder | The name that the user types, which nothing in the folder has; offered is "New folder", then " 2", " 3" |
 | Rename | A name of Windows that nothing else in the folder has; the case of its own name may change |
 | Copy | Entries of one folder into a folder. Into its own folder, and for two entries of one name, the next free name, "name 2.ext" |
 | Move | Renames only. A folder cannot go into itself, nor be joined into a folder that holds it |

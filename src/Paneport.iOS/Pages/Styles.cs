@@ -41,6 +41,30 @@ internal static class Styles
         return constraint;
     }
 
+    // The line under a large title. A blank one keeps its place, because UIKit puts the title too high, beside the
+    // buttons, when a line comes after the first layout, and leaves it there until the list is scrolled.
+    public static void SetLine(this UINavigationItem item, string line)
+    {
+        var shown = line.Length > 0 ? line : " ";
+        item.Subtitle = shown;
+        item.LargeSubtitle = shown;
+    }
+
+    // A value that may be the name of a file. iOS puts a hyphen into a long word that wraps, which would look like a
+    // part of the name.
+    public static NSAttributedString Value(string text, UITextAlignment alignment, UIColor? color = null) =>
+        new(text, new UIStringAttributes
+        {
+            Font = Font(UIFontTextStyle.Body),
+            ForegroundColor = color,
+            ParagraphStyle = new NSMutableParagraphStyle
+            {
+                Alignment = alignment,
+                HyphenationFactor = 0,
+                UsesDefaultHyphenation = false,
+            },
+        });
+
     public static NSAttributedString ButtonTitle(string title, UIFont font) =>
         new(title, new UIStringAttributes { Font = font });
 }

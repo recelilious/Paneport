@@ -16,6 +16,9 @@ internal static class PageControllers
         ShelfViewModel shelf => new ShelfController(shelf, log),
         ShelfSearchViewModel search => new ShelfSearchController(search),
         TitlePageViewModel title => new TitlePageController(title),
+        DownloadsPageViewModel downloads => new DownloadsController(downloads, log),
+        RowsPageViewModel rows => new RowsPageController(rows, isFirst: rows is SettingsPageViewModel),
+        LicenseTextViewModel license => new LicenseTextController(license),
         ComingSoonViewModel => new PlainPageController(page),
         _ => new HostedPageController(page),
     };

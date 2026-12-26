@@ -7,26 +7,27 @@ using Foundation;
 using Paneport.Core.Display;
 using Paneport.Core.Logging;
 using Paneport.Core.Texts;
+using Paneport.IOS.Pages;
 using Paneport.UI.Views;
 using UIKit;
 
 namespace Paneport.IOS;
 
-// The root view controller (ios-app-head.md section 2, game-view-and-overlay.md section 2): a
-// full-screen GameView, hidden while the shell shows, under one full-screen OverlayView whose
-// content is a ScreenView with the shell or an overlay. Avalonia has no API for an app-supplied
-// root view controller, and its maintainers advise hosting AvaloniaView in one's own
-// (avalonia_ui_layer.md section 2.1). The shell's content keeps out of the safe area, which the
-// controller tracks, while the views themselves fill the screen. When the native host did not
-// start, or the shell's view cannot be built, a label shows the message instead of the shell, since
-// a device without a Mac shows no console (D1).
+// The root view controller (ios-app-head.md section 2, game-view-and-overlay.md section 2): the screen of
+// a game, with the native pages over it while no game shows. The screen is a full-screen GameView under
+// one full-screen OverlayView, whose content is a ScreenView with the overlay. Avalonia has no API for an
+// app-supplied root view controller, and its maintainers advise hosting AvaloniaView in one's own
+// (avalonia_ui_layer.md section 2.1). An overlay keeps out of the safe area, which the controller
+// tracks, while the views themselves fill the screen. When the native host did not start, or the
+// overlay's view cannot be built, a label shows the message instead of the pages, since a device without
+// a Mac shows no console (D1).
 internal sealed class RootViewController : UIViewController
 {
     private readonly AppComposition _composition;
     private ScreenView? _screen;
     private OverlayView? _overlayView;
+    private FrameOverGame? _pages;
     private RenderLoop? _renderLoop;
-    private bool _shellViewFailed;
     private bool _gameShown;
     private bool _landscapeOnly;
     private IDisposable? _gameAwake;
@@ -55,7 +56,7 @@ internal sealed class RootViewController : UIViewController
 
     public bool IsOverlayShown => _screen?.IsOverlayShown ?? false;
 
-    // The safe area in points, for overlays; the shell takes it as padding.
+    // The safe area in points, for overlays.
     public Thickness SafeAreaInsets { get; private set; }
 
     // True once a controller of a newer scene connection took over AppComposition.Screen.
@@ -75,7 +76,8 @@ internal sealed class RootViewController : UIViewController
             return;
         }
 
-        view.BackgroundColor = UIColor.Black;
+        // The ground of the pages, so that nothing flashes before they come. A game has black behind it.
+        view.BackgroundColor = UIColor.SystemGroupedBackground;
 
         // The pointer lock is a request that iOS may withdraw, and it grants it to an active scene only,
         // so the controller asks again when the lock state changes and when the scene becomes active
@@ -85,6 +87,7 @@ internal sealed class RootViewController : UIViewController
 
         GameView.Frame = view.Bounds;
         GameView.AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight;
+        GameView.Hidden = true;
         view.AddSubview(GameView);
 
         var previous = _composition.Screen;
@@ -94,7 +97,7 @@ internal sealed class RootViewController : UIViewController
             previous.MarkReplaced();
         }
 
-        if (_composition.Shell is not { } shell)
+        if (_composition.Frame is not { } frame)
         {
             AddFailureMessage(view, _composition.FailureMessage ?? StartTexts.CannotStart);
             return;
@@ -102,7 +105,7 @@ internal sealed class RootViewController : UIViewController
 
         try
         {
-            _screen = new ScreenView(new MainView { DataContext = shell });
+            _screen = new ScreenView();
             _overlayView = new OverlayView
             {
                 Frame = view.Bounds,
@@ -111,8 +114,15 @@ internal sealed class RootViewController : UIViewController
                 Reporter = TouchReporter,
             };
             view.AddSubview(_overlayView);
-            GameView.Hidden = true;
             UpdateSafeArea();
+            _pages = new FrameOverGame(this, () => new FrameController(frame, _composition.Log)
+            {
+                // FullScreen would take this controller's view out of the window, and the status bar would
+                // go on following it.
+                ModalPresentationStyle = UIModalPresentationStyle.OverFullScreen,
+                ModalPresentationCapturesStatusBarAppearance = true,
+                Orientations = GetSupportedInterfaceOrientations(),
+            });
         }
         catch (Exception exception)
         {
@@ -122,24 +132,23 @@ internal sealed class RootViewController : UIViewController
             _overlayView?.RemoveFromSuperview();
             _overlayView = null;
             _screen = null;
-            GameView.Hidden = false;
-            _shellViewFailed = true;
             var type = exception.GetType().Name;
-            _composition.Log.Write(LogLevel.Error, nameof(RootViewController), $"Building the shell's view failed with {type}.");
+            _composition.Log.Write(LogLevel.Error, nameof(RootViewController), $"Building the overlay's view failed with {type}.");
             AddFailureMessage(view, StartTexts.CouldNotStart(type));
         }
     }
 
-    // The run starts once the shell's view is on screen, so that the first load runs on the UI
-    // thread with Avalonia's synchronization context in place, and the memory timeline starts with
-    // it. AppStart starts it once per process: a controller of a scene that iOS connected again
-    // starts nothing.
+    // The run starts once this view is on screen, so that the first load runs on the UI thread with
+    // Avalonia's synchronization context in place, and the memory timeline starts with it. The pages come
+    // after that, because what the start cleans up goes before any page can start a game. AppStart starts
+    // the run once per process: a controller of a scene that iOS connected again starts nothing.
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
-        if (!_shellViewFailed)
+        if (_pages is { } pages && !IsOverlayShown)
         {
             _composition.Start?.TryStart();
+            pages.Show();
         }
     }
 
@@ -149,7 +158,7 @@ internal sealed class RootViewController : UIViewController
         UpdateSafeArea();
     }
 
-    // The shell fills the screen, as a game's view does.
+    // For a game, which fills the screen. The pages have the status bar.
     public override bool PrefersStatusBarHidden() => true;
 
     // Info.plist's orientations, and landscape only while a game is prepared and shows (SetLandscapeOnly).
@@ -191,6 +200,12 @@ internal sealed class RootViewController : UIViewController
         {
             _landscapeOnly = wanted;
             SetNeedsUpdateOfSupportedInterfaceOrientations();
+
+            // The pages are still there while a game is prepared, and iOS asks the topmost controller.
+            if (_pages?.Frame is { } frame)
+            {
+                frame.Orientations = GetSupportedInterfaceOrientations();
+            }
         }
 
         if (wanted && View?.Window?.WindowScene is { } scene)
@@ -218,8 +233,8 @@ internal sealed class RootViewController : UIViewController
         SetNeedsUpdateOfScreenEdgesDeferringSystemGestures();
     }
 
-    // Shows an overlay over the game view, which becomes visible. The shell goes away until
-    // HideOverlay. Returns false when there is no shell screen to host it.
+    // Shows an overlay over the game view, which becomes visible. The pages go away until HideOverlay.
+    // Returns false when there is no screen to host it.
     public bool ShowOverlay(Control overlay)
     {
         ArgumentNullException.ThrowIfNull(overlay);
@@ -230,10 +245,12 @@ internal sealed class RootViewController : UIViewController
 
         _screen.Overlay = overlay;
         GameView.Hidden = false;
+        View!.BackgroundColor = UIColor.Black;
+        _pages?.Hide();
         return true;
     }
 
-    // Removes the overlay and shows the shell, and hides the game view.
+    // Removes the overlay, hides the game view and brings the pages back.
     public void HideOverlay()
     {
         if (_screen is null)
@@ -243,6 +260,8 @@ internal sealed class RootViewController : UIViewController
 
         _screen.Overlay = null;
         GameView.Hidden = true;
+        View!.BackgroundColor = UIColor.SystemGroupedBackground;
+        _pages?.Show();
     }
 
     protected override void Dispose(bool disposing)
@@ -318,11 +337,6 @@ internal sealed class RootViewController : UIViewController
         }
 
         SafeAreaInsets = thickness;
-        if (_screen is not null)
-        {
-            _screen.SafeArea = thickness;
-        }
-
         SafeAreaChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -331,7 +345,7 @@ internal sealed class RootViewController : UIViewController
         var label = new UILabel
         {
             Text = message,
-            TextColor = UIColor.White,
+            TextColor = UIColor.Label,
             Lines = 0,
             TextAlignment = UITextAlignment.Center,
             TranslatesAutoresizingMaskIntoConstraints = false,

@@ -8,6 +8,7 @@ using Paneport.Core;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
+using Paneport.IOS;
 using Paneport.IOS.Pages;
 using UIKit;
 

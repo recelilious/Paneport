@@ -167,6 +167,8 @@ The table below says how the layers join.
 
 **A title keeps its prefix** (C-0008 section 5). Its saves lie in the prefix in which it ran. `GameSessionController` writes `prefix` into the device layer at the title's first start, where the device entry has none, and the device layer then wins over every other layer. A Steam title without a device entry gets one. A file that this build cannot read stays as it is, and a failed write is logged and noted at the next start. Removing a title deletes its entry, and the note with it.
 
+**Titles played before that note existed** get it without a start, from `PlayedPrefixNotes`. A title whose times of use hold a start (`ILastUsedStore`), and whose device entry is missing or has no `prefix`, gets the reviewed value, else `shared`. It does not get the user's default: no default could move a title before this version, so that is where its saves lie. Every other field stays, a Steam title without an entry gets one, and a file that this build cannot read stays as it is. A title with no record of a start gets nothing. The app's start writes these notes on a worker thread. The page of the defaults waits for them, or writes them, before it stores a change of the default `prefix`, and stores none while one cannot be written. A title's advanced page waits for them before it shows its rows. The log names their number and the type of a failure, and no title.
+
 | Field | How the layers merge |
 |---|---|
 | Scalars: `name`, `architecture`, `memoryEstimateMiB`, `jitPoolMiB`, `prefix`, `touchLayout` | The last layer in the field's order that has a value, else the schema default or none |

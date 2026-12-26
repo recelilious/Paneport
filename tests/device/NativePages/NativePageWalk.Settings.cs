@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
@@ -9,7 +10,8 @@ using UIKit;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// The walk's part on the settings and the developer mode (docs/design/native-pages.md sections 14 and 15).
+// The walk's part on the settings, the defaults and the developer mode (docs/design/native-pages.md sections 14, 15
+// and 23).
 internal sealed partial class NativePageWalk
 {
     private const int TapsOnTheVersion = 7;
@@ -18,7 +20,7 @@ internal sealed partial class NativePageWalk
     {
         TapTab(FrameTabKind.Settings);
         await UntilAsync(() => TabDiffers(FrameTabKind.Settings, strip: false) ?? RowsDiffer(pages: 1), "The settings");
-        await ChooseTheHeatAsync();
+        await WorkOnTheDefaultsAsync();
         await ReadTwoLicensesAsync();
         await AskToSignOutAsync();
         await TurnTheDeveloperModeOnAsync();
@@ -29,27 +31,112 @@ internal sealed partial class NativePageWalk
             () => TabDiffers(FrameTabKind.Library, strip: true) ?? ShelfDiffers(), "The shelf after the settings");
     }
 
+    // A default that is chosen shows on the page of a title that follows it, and the title's own settings are taken
+    // back there.
+    private async Task WorkOnTheDefaultsAsync()
+    {
+        Tap(Group("programs").Rows[0]);
+        await UntilAsync(() => RowsDiffer(pages: 2), "The defaults");
+        await ChooseTheHeatAsync();
+
+        var resolution = (SettingRowViewModel)Group("picture").Rows[0];
+        var chosen = resolution.Menu[1][^2];
+        chosen.Command.Run();
+        await UntilAsync(
+            () => resolution.Value == chosen.Text ? RowsDiffer(pages: 2) : $"the resolution is {resolution.Value}",
+            "The defaults with a resolution");
+        await LookAtATitleThatFollowsAsync(chosen.Text);
+
+        TapTab(FrameTabKind.Settings);
+        await UntilAsync(
+            () => TabDiffers(FrameTabKind.Settings, strip: false) ?? RowsDiffer(pages: 2), "The defaults once more");
+        var automatic = resolution.Menu[0][0];
+        automatic.Command.Run();
+        await UntilAsync(
+            () => resolution.Value == automatic.Text ? RowsDiffer(pages: 2) : $"the resolution is {resolution.Value}",
+            "The defaults without the resolution");
+        Navigation().PopViewController(true);
+        await UntilAsync(() => RowsDiffer(pages: 1), "The settings after the defaults");
+    }
+
+    private async Task LookAtATitleThatFollowsAsync(string resolution)
+    {
+        TapTab(FrameTabKind.Library);
+        await UntilAsync(
+            () => TabDiffers(FrameTabKind.Library, strip: true) ?? ShelfDiffers(), "The shelf before a default");
+        TapRow(0, 0);
+        await UntilAsync(
+            () => TitleDiffers() ?? (TitlePage().Settings!.Rows[0] is var row && row.Value == resolution
+                && row.Menu[0][0].Text == TitlePageTexts.UseDefault(resolution)
+                ? null
+                : "the title does not follow the default"),
+            "The title that follows the default");
+        await WorkOnTheAdvancedSettingsAsync();
+
+        // The page reads again what the advanced page saved.
+        await UntilAsync(
+            () => TitlePage().Settings!.CanReset ? TitleDiffers() : "no value is the title's own",
+            "The title after its advanced settings");
+        TapTheReset();
+        await UntilAsync(
+            () => TitlePage().Settings!.CanReset ? "a value is still the title's own" : TitleDiffers(),
+            "The title after the reset of both pages");
+        Navigation().PopViewController(true);
+        await UntilAsync(() => PagesDiffer(1) ?? ShelfDiffers(), "The shelf after a default");
+    }
+
+    // A title that has been started changes its Windows files only after a yes.
+    private async Task WorkOnTheAdvancedSettingsAsync()
+    {
+        // The row stands after those of the settings, in their section.
+        const int Section = 1;
+        var rows = TitlePage().Settings!.Rows.Count;
+        var list = ScrollTheListTo(Section, rows);
+        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(rows, Section));
+        await UntilAsync(() => RowsDiffer(pages: 3), "The advanced settings");
+
+        var programs = (SettingRowViewModel)Group("compatibility").Rows[0];
+        programs.Menu[1][^1].Command.Run();
+        await UntilAsync(
+            () => programs.Mark == SettingMark.Own ? RowsDiffer(pages: 3) : "the row has no mark",
+            "The advanced settings with a choice");
+
+        var files = (SettingRowViewModel)Group("compatibility").Rows[2];
+        var before = files.Value;
+        foreach (var yes in (bool[])[false, true])
+        {
+            files.Menu[0][^1].Command.Run();
+            await AnswerAsync(Rows(), yes);
+            await UntilAsync(
+                () => (files.Value != before) == yes ? RowsDiffer(pages: 3) : $"the row says {files.Value}",
+                $"The Windows files after the {(yes ? "yes" : "no")}");
+        }
+
+        Navigation().PopViewController(true);
+        await UntilAsync(TitleDiffers, "The title after the way back");
+    }
+
     // The last preset brings two rows with steppers, and a step on one of them is saved.
     private async Task ChooseTheHeatAsync()
     {
-        var heat = Group("programs").Rows.OfType<SettingRowViewModel>().First();
-        var count = Group("programs").Rows.Count;
+        var heat = (SettingRowViewModel)Group("picture").Rows[2];
+        var count = Group("picture").Rows.Count;
         heat.Menu[0][^1].Command.Run();
         await UntilAsync(
-            () => Group("programs").Rows.Count == count + 2 ? RowsDiffer(pages: 1) : "the two rows are not there",
-            "The settings with the own frame rates");
-        var row = Group("programs").Rows.OfType<StepperRowViewModel>().First();
+            () => Group("picture").Rows.Count == count + 2 ? RowsDiffer(pages: 2) : "the two rows are not there",
+            "The defaults with the own frame rates");
+        var row = Group("picture").Rows.OfType<StepperRowViewModel>().First();
         var before = row.Number;
         var stepper = Find<UIStepper>(CellOf(row));
         stepper.Value = before - 1;
         stepper.SendActionForControlEvents(UIControlEvent.ValueChanged);
         await UntilAsync(
-            () => row.Number == before - 1 ? RowsDiffer(pages: 1) : $"the number is {row.Number}",
-            "The settings after a step");
+            () => row.Number == before - 1 ? RowsDiffer(pages: 2) : $"the number is {row.Number}",
+            "The defaults after a step");
         heat.Menu[0][1].Command.Run();
         await UntilAsync(
-            () => Group("programs").Rows.Count == count ? RowsDiffer(pages: 1) : "the two rows are still there",
-            "The settings without the own frame rates");
+            () => Group("picture").Rows.Count == count ? RowsDiffer(pages: 2) : "the two rows are still there",
+            "The defaults without the own frame rates");
     }
 
     // UIKit leaves a page out while another one still moves, or takes it late by itself. The first text is asked for

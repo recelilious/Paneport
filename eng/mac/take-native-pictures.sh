@@ -386,7 +386,7 @@ listed() {
 # picture <page> <light|dark> <zh|en> <suffix>: takes the picture of the page that the app shows next.
 picture() {
     local file="$1-$2-$3$4" seconds=60
-    [ "$1" != walk ] || seconds=240
+    [ "$1" != walk ] || seconds=420
     shown "$1" "$2" "$3" "$seconds" || return 1
     sleep 1
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||

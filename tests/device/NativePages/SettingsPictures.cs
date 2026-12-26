@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
-using Paneport.Core.Hosting;
+using Paneport.Core;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;

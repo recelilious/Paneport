@@ -234,7 +234,7 @@ public sealed class SettingsPageTests
 
         Plain(page, "Open the source").Command!.Execute(null);
 
-        Assert.Equal([AboutTexts.LinkNotOpened, .. paragraphs], Group(page, "about").Footer.Split('\n'));
+        Assert.Equal([.. paragraphs, AboutTexts.LinkNotOpened], Group(page, "about").Footer.Split('\n'));
     }
 
     [Fact]

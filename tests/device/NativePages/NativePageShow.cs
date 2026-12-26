@@ -6,6 +6,7 @@ using CoreGraphics;
 using Foundation;
 using Paneport.Core;
 using Paneport.Core.Texts;
+using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
 using UIKit;
@@ -89,7 +90,10 @@ internal static class NativePageShow
         var dispatcher = new MainQueueDispatcher();
         var samples = Path.Combine(Path.GetDirectoryName(SignalFile)!, SamplesFolderName);
         var services = SampleServices.For(running, Upright(name), samples, dispatcher);
-        var frame = new FrameViewModel(services, dispatcher, TimeProvider.System);
+
+        // The picture of the developer mode has the row of the test programs, whose page no picture opens.
+        Func<INavigator, PageViewModel>? tests = name == "developer" ? _ => throw new NotSupportedException() : null;
+        var frame = new FrameViewModel(services, dispatcher, TimeProvider.System, tests);
         return new Shown(
             name,
             services,

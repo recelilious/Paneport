@@ -289,6 +289,12 @@ fi
 capped 60 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 \
     --cellularBars 4 --wifiBars 3 || say "the status bar keeps the simulator's own values."
 
+# A new iPhone explains typing by sliding in the place of its first keyboard.
+capped 60 xcrun simctl spawn "$device" defaults write com.apple.Preferences \
+    DidShowContinuousPathIntroduction -bool true || true
+capped 60 xcrun simctl spawn "$device" defaults write com.apple.keyboard.ContinuousPath \
+    KeyboardContinuousPathEnabled -bool false || true
+
 # --- A page ---------------------------------------------------------------------------------------
 
 signal=

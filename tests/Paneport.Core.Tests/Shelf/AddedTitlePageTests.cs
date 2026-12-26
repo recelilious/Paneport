@@ -186,6 +186,29 @@ public sealed class AddedTitlePageTests : IDisposable
     }
 
     [Fact]
+    public async Task WhileAnotherTitleIsPreparedTheLineSaysWhyTheStartWaits()
+    {
+        var other = await _games.Workspace.ImportAsync("Meadow", "clean");
+        await _games.Workspace.Importer.DeclareNoCegAsync(other, true, Token);
+        var id = await DeclaredAsync();
+        var openBefore = await OpenAsync(id);
+        _games.Prefixes.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var launch = _games.Controller.LaunchAsync(other, Token);
+        await TitleDetailsViewModelTests.WaitForAsync(() => _games.Controller.Phase == GameLaunchPhase.Preparing);
+
+        var openedThen = await OpenAsync(id);
+
+        var waits = (TitleAction.Start, false, TitlePageTexts.AnotherIsStarting);
+        Assert.Equal(waits, (openBefore.Action, openBefore.CanAct, openBefore.Line));
+        Assert.Equal(waits, (openedThen.Action, openedThen.CanAct, openedThen.Line));
+
+        _games.Prefixes.Gate.SetResult();
+        await launch;
+
+        Assert.Equal((false, TitleTexts.SessionUsed), (openedThen.CanAct, openedThen.Line));
+    }
+
+    [Fact]
     public async Task AProgramWhoseEntryCannotBeReadOffersNoStart()
     {
         var id = await DeclaredAsync();

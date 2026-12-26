@@ -151,6 +151,9 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     internal partial bool CouldStart { get; private set; }
 
+    // Whether a launch or a game of any title is under way.
+    internal bool IsLaunchBusy => _games?.Controller.IsBusy == true;
+
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {

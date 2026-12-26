@@ -98,8 +98,12 @@ internal sealed class ShelfController : UIViewController
     private void Draw()
     {
         var subtitle = _model.Subtitle.Length > 0 ? _model.Subtitle : null;
-        NavigationItem.Subtitle = subtitle;
-        NavigationItem.LargeSubtitle = subtitle;
+        if (subtitle != NavigationItem.Subtitle)
+        {
+            _list.StayAtTop();
+            NavigationItem.Subtitle = subtitle;
+            NavigationItem.LargeSubtitle = subtitle;
+        }
 
         if (!ReferenceEquals(_model.Menu, _menu))
         {

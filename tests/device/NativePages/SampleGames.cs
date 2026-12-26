@@ -92,7 +92,8 @@ internal static class SampleGames
     // Its folder holds two programs, and the player has not said yet that it has no copy protection.
     private static void SaveTheAddedProgram(GameImporter importer, string own)
     {
-        const string Program = "TinKettle.exe";
+        // Long, as some engines name their programs, so that the picture shows how it wraps.
+        const string Program = "TinKettleWorkshop-Win64-Shipping.exe";
         var folder = importer.InstallFolderOf(SampleTitles.AddedId);
         var bytes = AddProgram(folder, Program);
         AddProgram(folder, "Tools/PatternEditor.exe");

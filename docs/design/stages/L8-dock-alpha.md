@@ -40,6 +40,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.4 | Thermal governor and memory-limit use | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.5 | Launcher-service session under the helper policy | Small | In progress | `feat/m8-4-launcher-session` | 2026-12-23 |
 | S8.4.6 | Automatic frame-rate control | Small | In progress | [#274](https://github.com/recelilious/Paneport/pull/274) | 2026-12-26 |
+| S8.4.7 | Shape of the picture | Small | In progress | `feat/s8-4-7-picture-shape` | 2026-12-26 |
 | M8.5 | Native interface | Medium | In progress | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.1 | Texts in two languages | Small | Done | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.2 | Frame and shelf | Small | Done | `feat/m8-5-shelf` | 2026-12-25 |
@@ -662,6 +663,7 @@ Back to the [development plan](../development-plan.md).
 - `external/Paneport-dxmt` (fork changes on `paneport/M8.4`, submodule pointer moved on the stage branch) and `src/native/host/`: applying render scale, MetalFX spatial upscaling and the frame-rate cap from the compatibility entry.
 - `src/native/host/`: the translator-option plumbing from the session configuration (the `translator` allow-list), and the thermal and memory governor's use of the memory limit, including refusing a title whose `memoryEstimateMiB` exceeds the current budget.
 - `external/Paneport-wine` and `src/Paneport.Core/`: launcher-service sessions that run a launcher and the game as pseudo-processes under the helper policy (built on M8.1).
+- `src/Paneport.Core/`, `src/Paneport.UI/` and `src/Paneport.iOS/`: the shape of a game's picture as a setting of the title (S8.4.7).
 - `tests/runtime/` and `tests/win32/`: harness cases for the graphics settings, the translator options, the governor logic and the launcher-service session, plus the regression runs of the earlier Win32 and triangle tests.
 
 **Small stages.**
@@ -674,6 +676,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.4 | Thermal governor and memory-limit use | `src/native/host` | Policy tests on macOS: the governor reacts to injected thermal and memory-pressure events, reads the limit from `pp_memory_get_budget`, and refuses a title whose `memoryEstimateMiB` exceeds the current budget |
 | S8.4.5 | Launcher-service session under the helper policy | `external/Paneport-wine`, `src/Paneport.Core` | Harness: a launcher and a game run as two pseudo-processes, the helper policy is applied, and both reach the running state |
 | S8.4.6 | Automatic frame-rate control | `src/native/host`, `src/Paneport.Core`, `src/Paneport.UI`, `src/Paneport.iOS` | Tests on made-up times: each preset gives its cap for each thermal state, a rate that a game holds by itself is recognised and never our own cap, and a title's own preset goes before the app's. Native policy test: a hotter state counts at once and a cooler one after 60 s |
+| S8.4.7 | Shape of the picture | `src/Paneport.Core`, `src/Paneport.UI`, `src/Paneport.iOS` | Tests: the rectangle of each shape on the screen of the iPhone 17 Pro and on others, the reading and writing of `graphics.aspectRatio`, touches counted from the picture's origin, and the settings rows. The simulator walk lays the layer in 16:9. On the iPhone: a game that looked stretched looks right |
 
 **Verification.** The automated parts run without the iPhone. The `runtime` job runs the graphics-settings cases (render scale, spatial upscaling and the frame cap), the translator-option config tests, and the launcher-service harness case; the `native` job runs the governor policy tests on macOS; and the earlier Win32 and triangle regression tests run again. This stage creates those harness and policy tests. Pass criteria: the internal resolution and present cap match the compatibility entry; an out-of-allow-list translator key is rejected; the governor refuses an over-budget title and reacts to the injected events; the launcher-service case runs both pseudo-processes under the helper policy; and the earlier regressions still pass. The frame-rate, 720p playability, launcher-service in-game result, peak footprint against the limit, and Game Mode state are device checks, measured on recelilious's device and recorded in the L8 evidence record (C-0011 section 1, plan section 7.6); they are not run in CI.
 
@@ -832,6 +835,13 @@ Back to the [development plan](../development-plan.md).
   - **The macOS harness** prints the processor time of cases without a display too. In the last run before this change a window that mostly waits (`display_landscape`) used about 7 % of a core with its launch, and `input` with its polling thread as much, so neither shows the load. The cases with sound, DirectInput and a multimedia timer had no such line.
   - **Verification.** The tests of `Paneport.Core.Tests` pass on Windows, `Paneport.Interop.Tests` builds, and the six cases of `test_thread_times` that need no Mach call pass under ASan and UBSan in WSL. The other two, the interop tests, the harness and the iOS head need a Mac, so CI compiles and runs them first.
   - **Left.** A session on the iPhone that shows which thread the load is. When it is one of the game's own, the next step is a trace of its system calls in a test build. No test checks that the numbers start at 1 again in a second session of the same process.
+- **2026-12-26 (UTC), branch `feat/s8-4-7-picture-shape`, based on `feat/title-page-and-l7` at `25f7571b`: S8.4.7, the shape of a game's picture, approved by recelilious on 2026-12-26.** Claude Sonnet 5.6 wrote the changes.
+  - **Why.** The picture of the Disjunction demo was stretched sideways on the iPhone, while Gunbrella, made with the same engine, kept 16:9 ([record of 2026-12-26](../../evidence/2026-12-26-l7-steam.md#finding-the-picture-of-title-b-was-stretched)). The cause is not known, and this stage does not find it: it lets a title have a screen of another shape.
+  - **Done.** A row "Aspect ratio" (画面比例) in each game's settings on both pages, with "Fill the screen" (铺满屏幕), the default, 16:9, 16:10 and 4:3; `graphics.aspectRatio` in the title schema; one rectangle in whole pixels for the monitor that the game sees, the layer and MetalFX's target ([display-driver.md](../display-driver.md) section 3); direct touches counted from it ([input.md](../input.md) section 9); the shape in the session's record, export and report. Only app code: no fork, bridge or host interface changed.
+  - **Learned.** A layer's frame in thirds of a point does not come back to the last bit, so frames are compared with a tolerance (calculated, not run). A package from before this stage rejects a device file that names a shape, and an imported title then leaves its library ([compat-db.md](../compat-db.md) section 6). Before such a package is installed, the value is taken away with the first entry of the row's menu or with the page's reset; choosing "Fill the screen" stores it.
+  - **Verification.** The tests of `Paneport.Core.Tests`, `Paneport.UI.Tests` and `Paneport.Steam.Tests` and the self-test of the compatibility check pass on Windows. The iOS head was not compiled, because this computer has no iOS workload.
+  - **Not verified on a device.** Nothing of it ran on the iPhone or in a simulator: the walk's 16:9 layer, whether the demo looks right in 16:9, touches on the picture and beside it, the cursor and a window above the game's, and what the smaller picture does to frame rate and heat.
+  - **Left.** The run on the Macs and on the phone. `compat/titles/local-disjunction-demo.json` names no shape until the phone has shown one. The rows in the tables above are Done when they have passed.
 
 ## M8.5 Native interface
 
@@ -879,7 +889,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.7 | Frame rate by temperature | `src/Paneport.iOS` | S8.5.6; the control of M8.4 | View model tests, and M8.4's own measurements |
 | S8.5.8 | Game menu and on-screen controls | `src/Paneport.iOS` | S8.5.5; a trial of Apple's Touch Controller | A run on the iPhone |
 | S8.5.9 | File manager | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.2; the contract change for the file manager | Unit tests of every rule, in a folder of the test's own |
-| S8.5.10 | Controls beside the picture | `src/Paneport.iOS`, `src/native/host` | S8.5.8; a 16:9 picture that does not fill the screen | A run on the iPhone |
+| S8.5.10 | Controls beside the picture | `src/Paneport.iOS` | S8.5.8; a 16:9 picture that does not fill the screen | A run on the iPhone |
 
 **Order.** Until S8.5.5 is done, the main app keeps today's pages, and only the device test flavor opens the native ones, so no test of a game on the iPhone waits for this stage. recelilious looks at pictures of the pages after S8.5.2, S8.5.3, S8.5.4 and S8.5.5, each before the next one starts, and at the iPhone after S8.5.5, S8.5.8 and S8.5.10. S8.5.3 and S8.5.4 can run at the same time, and so can S8.5.6 and S8.5.9.
 

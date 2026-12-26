@@ -150,7 +150,7 @@ The shelf's view, its source and the switch for tools are app settings, in `sett
 | Pause, remove, add a program | The title's page, the sheet of ＋ | S8.5.3 |
 | "It has no Steam copy protection", and taking it back | Asked at the first start of an added program (C-0008 section 5), taken back on its page | S8.5.3 |
 | Why a title cannot start | One line under the main button | S8.5.3 |
-| Resolution, frame rate cap, frame rate when hot, sharper upscaling | The title's page | S8.5.3 |
+| Resolution, frame rate cap, frame rate when hot, sharper upscaling, aspect ratio | The title's page | S8.5.3, the aspect ratio S8.4.7 |
 | Cancel a download, download it next, updates | Downloads | S8.5.4 |
 | Account, sign-out, saves, licenses, version | Settings. The licenses stay reachable without the developer mode | S8.5.4 |
 | Input check | Settings | S8.5.4 |
@@ -179,7 +179,7 @@ One page for every title, a Steam game or an added program. It offers what Panep
 | Head | The cover, the name and one grey line: "From a file" (从文件添加), or "Steam" and, behind a middle dot, the size once it is known. Below it the rating, as a shape and words |
 | Main button | One filled button over the whole width, which says what a tap does now |
 | The line under it | Why the title cannot start, what the latest request answered, or how the last session ended. Without such a thing there is no line |
-| Settings | Resolution, frame rate limit, frame rate when hot and upscaling, one row each. Only for a title that is on the phone |
+| Settings | Resolution, frame rate limit, frame rate when hot, upscaling and aspect ratio, one row each. Only for a title that is on the phone |
 | Program | Only for an added program: which file starts, when its folder holds more than one, and the player's word that it has no Steam copy protection |
 | ⋯ | What is needed rarely: pause or cancel a download, and remove the title. Without an entry there is no button |
 

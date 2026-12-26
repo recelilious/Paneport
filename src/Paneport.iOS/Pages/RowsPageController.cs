@@ -8,7 +8,7 @@ namespace Paneport.IOS.Pages;
 
 // A page whose rows stand in groups: Settings, the licenses and the developer mode (native-pages.md section 14). It
 // shows the view model and runs its commands.
-internal sealed class RowsPageController : UIViewController, IAskingPage
+internal sealed class RowsPageController : UIViewController
 {
     private readonly RowsPageViewModel _model;
     private readonly ModelFollower _follower;
@@ -30,8 +30,6 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
             NavigationItem.LargeTitleDisplayMode = UINavigationItemLargeTitleDisplayMode.Never;
         }
     }
-
-    public void Answer(bool yes) => _question.Answer(yes);
 
     public override void ViewDidLoad()
     {

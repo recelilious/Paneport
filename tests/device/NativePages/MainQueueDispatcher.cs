@@ -4,7 +4,7 @@
 using CoreFoundation;
 using Paneport.Core.Hosting;
 
-namespace Paneport.IOS;
+namespace Paneport.DeviceTest.NativePages;
 
 // The view models' way to the UI thread, over the main queue.
 internal sealed class MainQueueDispatcher : IUiDispatcher

@@ -1,16 +1,11 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Windows.Input;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
 
 namespace Paneport.IOS.Pages;
-
-// A page that asks. The walk answers it as a tap on a button of the alert does, because it cannot tap one.
-internal interface IAskingPage
-{
-    void Answer(bool yes);
-}
 
 // What a page asks, as an alert over it; never two at once.
 internal sealed class QuestionAlert(UIViewController page, IQuestionSource model)
@@ -56,22 +51,18 @@ internal sealed class QuestionAlert(UIViewController page, IQuestionSource model
         }
 
         var alert = UIAlertController.Create(question.Title, question.Text, UIAlertControllerStyle.Alert);
-        alert.AddAction(UIAlertAction.Create(question.NoText, UIAlertActionStyle.Cancel, _ => Answer(yes: false)));
+        alert.AddAction(UIAlertAction.Create(question.NoText, UIAlertActionStyle.Cancel, _ => Answer(question.No)));
         var style = question.IsDestructive ? UIAlertActionStyle.Destructive : UIAlertActionStyle.Default;
-        alert.AddAction(UIAlertAction.Create(question.YesText, style, _ => Answer(yes: true)));
+        alert.AddAction(UIAlertAction.Create(question.YesText, style, _ => Answer(question.Yes)));
         _alert = alert;
         _asked = question;
         _shown = false;
         Presenting.Topmost(root).PresentViewController(alert, true, () => _shown = true);
     }
 
-    // What a tap on one of the two buttons does. The walk calls it too, because it cannot tap them.
-    public void Answer(bool yes)
+    private void Answer(ICommand command)
     {
-        if (_asked is { } question)
-        {
-            _alert = null;
-            (yes ? question.Yes : question.No).Run();
-        }
+        _alert = null;
+        command.Run();
     }
 }

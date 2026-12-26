@@ -24,6 +24,7 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     private readonly AppServices _services;
     private readonly IUiDispatcher _dispatcher;
     private readonly Action _showSearch;
+    private readonly Func<PageViewModel> _jitSetup;
     private readonly Action<bool> _listener;
     private ShelfPreferences? _menuFor;
     private bool _sourceHidesAll;
@@ -32,13 +33,14 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     private Task? _lastRunLook;
 
     internal ShelfViewModel(
-        ShelfCatalog catalog, AppServices services, IUiDispatcher dispatcher, Action showSearch)
+        ShelfCatalog catalog, AppServices services, IUiDispatcher dispatcher, Action showSearch, Func<PageViewModel> jitSetup)
         : base(services.Log)
     {
         _catalog = catalog;
         _services = services;
         _dispatcher = dispatcher;
         _showSearch = showSearch;
+        _jitSetup = jitSetup;
         _listener = OnCatalog;
         var add = new List<ShelfMenuItem>();
         if (services.SteamLibrary is not null)
@@ -403,7 +405,7 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
             return Task.CompletedTask;
         }
 
-        var adding = new ImportViewModel(games, _catalog.Navigator(), Log);
+        var adding = new ImportViewModel(games, _catalog.Navigator(), Log, _jitSetup);
         adding.PropertyChanged += OnAddingChanged;
         adding.NotifyShown();
         var load = adding.LoadAsync(cancellationToken);

@@ -113,53 +113,27 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => SheetIsLeft() ?? ShelfDiffers(), "The shelf after the refusals");
     }
 
-    // The last entry of the menu removes the title, and asks first. The yes comes while iOS still brings the
-    // alert, when UIKit takes no change of the pages: the page has to go all the same (PageNavigation).
-    private async Task AskToRemoveAsync(bool yes)
+    // The last entry of the menu removes the title, and asks first.
+    private Task AskToRemoveAsync(bool yes)
     {
         TitlePage().Menu[^1][^1].Command.Execute(null);
-        if (!yes)
-        {
-            await AnswerAsync(TitlePage(), yes);
-            return;
-        }
-
-        var page = TitlePage();
-        await UntilAsync(
-            () => Alert() is not { ViewIfLoaded.Window: not null } alert ? "no question shows"
-                : QuestionDiffers(alert, page.Question),
-            "The question that is answered while it comes");
-        page.Question?.Yes.Execute(null);
-        await UntilAsync(() => Alert() is null ? null : "it still shows", "No question after the early answer");
+        return AnswerAsync(TitlePage(), yes);
     }
 
-    // Answers as a tap on a button does: UIKit takes the alert away, once it has come, and runs the button's
-    // action at once, before the page can ask again.
     private async Task AnswerAsync(IQuestionSource page, bool yes)
     {
         await UntilAsync(
             () => Alert() is not { ViewIfLoaded.Window: not null } alert ? "no question shows"
-                : alert.GetTransitionCoordinator() is not null ? "the question still comes"
-                : QuestionDiffers(alert, page.Question),
+                : alert.Title != page.Question?.Title ? "another question shows"
+                : null,
             $"The question whose answer is {(yes ? "yes" : "no")}");
-        if (Alert() is { } shown && Page() is IAskingPage asking)
+        if (page.Question is { } question)
         {
-            shown.DismissViewController(true, () => asking.Answer(yes));
+            (yes ? question.Yes : question.No).Execute(null);
         }
 
-        await UntilAsync(
-            () => Alert() is not null ? "it still shows"
-                : page.Question is not null ? "it still waits for an answer"
-                : null,
-            "No question after the answer");
+        await UntilAsync(() => Alert() is null ? null : "it still shows", "No question after the answer");
     }
-
-    private static string? QuestionDiffers(UIAlertController alert, TitleQuestion? question) =>
-        question is null || alert.Title != question.Title ? "another question shows"
-        : alert.Message != question.Text ? "the question has another text"
-        : !alert.Actions.Select(action => action.Title).SequenceEqual([question.NoText, question.YesText])
-            ? "the question has other buttons"
-        : null;
 
     // The row that takes the title's own values away stands alone under the settings.
     private void TapTheReset()

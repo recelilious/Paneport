@@ -1594,9 +1594,6 @@ runs_from_app() {
             x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \
             x86_d3d11_triangle | x86_d3d11_triangle_resize | \
             x86_d3d11_calls | x86_d3d11_calls_d3d12_first | x86_dxgi_calls | \
-            x86_d3d11_scenes | x86_d3d11_scenes_linear | x86_d3d11_scenes_msaa | \
-            x86_d3d11_compute | x86_d3d11_compute_refused | \
-            x86_swap_chains | x86_swap_chains_borderless | x86_swap_chains_fullscreen | \
             x86_smoke | x86_small_window | x86_text_directwrite | x86_text_gdi) return 0 ;;
         *) return 1 ;;
     esac

@@ -29,7 +29,6 @@ using Paneport.Core.Steam;
 using Paneport.Core.Storage;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
-using Paneport.Core.ViewModels.Shelf;
 using Paneport.Interop;
 using Paneport.Steam;
 using Paneport.Steam.Dock;
@@ -44,7 +43,7 @@ namespace Paneport.IOS;
 // platform; Avalonia's platform, without its app delegate or scene delegate, and then the
 // dispatcher's entry point; the call that turns off Mono's crash chaining; then the native host,
 // whose interface version is checked before pp_init, which installs the signal dispatcher; and the
-// frame of the pages over the device's services.
+// shell over the device's services.
 // The device test flavor adds its developer menu through AddDeveloperMenu, which only its own
 // sources implement (tests/device).
 internal static partial class CompositionRoot
@@ -60,9 +59,6 @@ internal static partial class CompositionRoot
     // The hold that keeps the downloads waiting while a game runs; it lives as long as the app.
     private static GameDownloadHold? s_gameHold;
 
-    // What writes the changes of the phone's network into the log; it lives as long as the app.
-    private static NetworkWatch? s_networkWatch;
-
     public static AppComposition Compose()
     {
         FollowTheAppsLanguage();
@@ -75,7 +71,7 @@ internal static partial class CompositionRoot
         }
         catch (Exception exception)
         {
-            // A failure at launch shows its message in place of the pages rather than ending the
+            // A failure at launch shows its message in place of the shell rather than ending the
             // app before anything is on screen. Only the type is logged; the message can hold a path.
             log.Write(LogLevel.Error, LogSource, $"Startup failed with {exception.GetType().Name}.");
             return AppComposition.Failed(StartTexts.CouldNotStart(exception.GetType().Name), log);
@@ -129,7 +125,7 @@ internal static partial class CompositionRoot
         NativeBoundaryExceptions.Install(recorder);
 
         // Avalonia's platform starts without a lifetime: the root view controller hosts the
-        // overlay's AvaloniaView itself, so no app delegate or scene delegate of Avalonia's is used.
+        // shell's AvaloniaView itself, so no app delegate or scene delegate of Avalonia's is used.
         AppBuilder.Configure<App>().UseiOS().SetupWithoutStarting();
 
         // The dispatcher exists once the platform has started. Its filter sees the exceptions of
@@ -211,9 +207,6 @@ internal static partial class CompositionRoot
         var tokens = new SecureTokenStore(new KeychainItemStore(), log);
         // Valve's cached login state goes at launch, after a session and at sign-out (C-0007 section 3).
         var valveCache = new ValveClientCache(storage.PathOf(StorageLayout.Prefixes), log);
-        // The network's changes stand in the log beside what the Steam service says
-        // (steam-service.md section 8).
-        s_networkWatch = TryWatchNetwork(log);
         var steam = TryCreateSteam(storage, files, tokens, settings, compat, valveCache, log);
         // The classifier of installed Steam titles and what a launch of one asks (steam-classification.md
         // sections 6 and 9). It reads the app manifests and the install folders and writes only the
@@ -273,7 +266,6 @@ internal static partial class CompositionRoot
             ValveCache = valveCache,
             DockSteam = dockHandoff,
             LastUsed = lastUsed,
-            Presence = new DevicePresence(lifecycle),
 
             // The notices that the ios job and the release workflow put into the bundle's licenses
             // folder (release-engineering.md section 1); a build without them shows a message.
@@ -328,13 +320,19 @@ internal static partial class CompositionRoot
             steamLifecycle?.ResumedAtStart);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
-        var frame = new FrameViewModel(services, new MainQueueDispatcher(), TimeProvider.System, developerPage);
+        var shell = new ShellViewModel(services, developerPage);
         var run = new AppStart(
-            memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive, importer);
+            memory,
+            (tick, interval) => DispatcherTimer.Run(tick, interval),
+            valveCache,
+            log,
+            dockPath.Drive,
+            importer,
+            () => shell.StartCommand.Execute(null));
 
         // The library starts on a worker and the saved sign-in follows it; nothing here waits for either.
         _ = steamLifecycle?.StartAsync();
-        return AppComposition.Running(frame, run, prefixInstall, log, lifecycle);
+        return AppComposition.Running(shell, run, prefixInstall, log, lifecycle);
     }
 
     // The Steam service and the Steam library, which exist together or not at all.
@@ -440,8 +438,7 @@ internal static partial class CompositionRoot
             log,
             input: input,
             threadTimes: new DeviceThreadTimeSource(),
-            ownRates: parts.OwnRates,
-            graphicsMemory: new DeviceGraphicsMemory());
+            ownRates: parts.OwnRates);
 
         // A trip out of the app spoils no frame time and shows in the record (session-flow.md section 8).
         parts.Lifecycle.Deactivated += (_, _) => monitor.NotePresence(AppPresence.Inactive);
@@ -486,21 +483,6 @@ internal static partial class CompositionRoot
             DownloadsFolder = downloadsFolder,
             MachineIdentity = MachineIdentity.LoadOrCreateAsync(new KeychainItemStore(), CancellationToken.None).GetAwaiter().GetResult(),
         });
-
-    // Follows the phone's network. A failure is logged by its type, and the app runs on without the
-    // lines.
-    private static NetworkWatch? TryWatchNetwork(ILog log)
-    {
-        try
-        {
-            return new NetworkWatch(log);
-        }
-        catch (Exception exception)
-        {
-            log.Write(LogLevel.Warning, LogSource, $"Watching the network failed with {exception.GetType().Name}.");
-            return null;
-        }
-    }
 
     // Makes the Steam service and the Steam library, and registers the background task with iOS.
     // Any failure is logged by its type and leaves the app signed out, with no Steam library.

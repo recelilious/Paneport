@@ -197,13 +197,13 @@ internal sealed partial class NativePageWalk(
         list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(row, group));
     }
 
-    // The first button of a kind, or that of one title, which is brought onto the screen first.
-    private void TapButton(ShelfAction action, string? name = null)
+    // The first button of a kind, which is brought onto the screen first.
+    private void TapButton(ShelfAction action)
     {
         var groups = frame.SelectedTab == FrameTabKind.Search ? Results() : frame.Shelf.Groups;
         var (group, row) = groups
-            .SelectMany((group, index) => group.Rows.Select((row, place) => (Group: index, Place: place, Row: row)))
-            .Where(found => found.Row.Action == action && (name is null || found.Row.Name == name))
+            .SelectMany((group, index) => group.Rows.Select((row, place) => (Group: index, Place: place, row.Action)))
+            .Where(found => found.Action == action)
             .Select(found => (found.Group, found.Place))
             .First();
         var cell = ScrollTo(group, row).CellForItem(NSIndexPath.FromRowSection(row, group))

@@ -806,9 +806,7 @@ public sealed class PageRenders
         var height = landscape ? SteamPageKit.PhoneWidth : SteamPageKit.PhoneHeight;
         using var harness = SteamPageKit.Show(fakes, width, height);
         harness.Window.Content = null;
-        var screen = new Border { Child = harness.View, Padding = landscape ? s_landscapeSafeArea : s_portraitSafeArea };
-        screen.Classes.Add("shell");
-        harness.Window.Content = screen;
+        harness.Window.Content = new ScreenView(harness.View) { SafeArea = landscape ? s_landscapeSafeArea : s_portraitSafeArea };
         harness.Settle();
 
         await arrange(games, fakes, harness);

@@ -8,7 +8,7 @@ using UIKit;
 namespace Paneport.IOS.Pages;
 
 // The page of a title (native-pages.md section 11). It shows the view model and runs its commands.
-internal sealed class TitlePageController : UIViewController, IAskingPage
+internal sealed class TitlePageController : UIViewController
 {
     private readonly TitlePageViewModel _model;
     private readonly TitlePageContents _contents;
@@ -40,8 +40,6 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
             AccessibilityLabel = model.MenuLabel,
         };
     }
-
-    public void Answer(bool yes) => _question.Answer(yes);
 
     public override void ViewDidLoad()
     {

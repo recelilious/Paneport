@@ -21,17 +21,10 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
     private bool _waits;
 
     // below is the frame's controller, or null while it is not in a window, where a cover can only be taken away.
-    // isBack says that the frame has just come: a cover that lay over it went with it, and one that is wanted now,
-    // such as the page after a game, is simply there.
-    public void Show(UIViewController? below, bool isBack = false)
+    public void Show(UIViewController? below)
     {
         _below = below;
         var model = wanted();
-        if (isBack && _cover is { PresentingViewController: null })
-        {
-            _cover = null;
-        }
-
         if (_cover is not null && !ReferenceEquals(model, _shown))
         {
             // UIKit leaves out what is asked for while the cover still comes. One that goes is in the player's hand,
@@ -61,7 +54,7 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
 
         _shown = model;
         _cover = create(model);
-        below.PresentViewController(_cover, !isBack, null);
+        below.PresentViewController(_cover, true, null);
     }
 
     private void LookAgain()

@@ -62,7 +62,7 @@ downloads_pages="downloads downloads-end downloads-question downloads-empty"
 settings_pages="settings settings-end settings-menu settings-question licenses license developer diagnostics"
 start_pages="first-start first-start-helpers first-start-ready sign-in sign-in-approval sign-in-code sign-in-qr"
 start_pages="$start_pages input-check help"
-play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers"
+play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers sheet-trial"
 upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
@@ -242,6 +242,10 @@ watch_app() {
 
 clean_up() {
     [ -z "$watcher" ] || kill "$watcher" 2> /dev/null || true
+    if [ -n "${PANEPORT_KEEP_DEVICE:-}" ] && [ -n "$device" ] && [ -s "$state/verdict" ]; then
+        echo "$device" > "$PANEPORT_KEEP_DEVICE"
+        device=
+    fi
     # A simulator that stopped answering does not answer here either, and the end of it is not this child's.
     if [ -n "$device" ] && { [ -z "$supervised" ] || [ -s "$state/verdict" ]; }; then
         bounded 40 xcrun simctl shutdown "$device" > /dev/null 2>&1 || true
@@ -457,7 +461,7 @@ picture() {
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||
         gone "$file is on the screen, and the simulator gives no picture of it."
     echo "$file" >> "$state/taken"
-    case "$1" in *walk) cat "$signal" ;; esac
+    case "$1" in *walk | *trial) cat "$signal" ;; esac
     say "$file: $(grep '^ready ' "$signal" | tail -n 1)"
     rm -f "$signal"
 }

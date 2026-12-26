@@ -173,17 +173,10 @@ internal sealed class SteamKitConnection : ISteamConnection, IDisposable
         }
         catch (Exception exception)
         {
-            _log.Write(LogLevel.Warning, LogSource, $"Finding a server failed with {FailureKind(exception)}.");
+            _log.Write(LogLevel.Warning, LogSource, $"Finding a server failed with {exception.GetType().Name}.");
             Listener?.OnDisconnected(userInitiated: false);
         }
     }
-
-    // The types alone, the inner one's too: a request that passed its limit is a
-    // TaskCanceledException around a TimeoutException. A message can hold a host name or an
-    // address.
-    internal static string FailureKind(Exception exception) => exception.InnerException is { } inner
-        ? $"{exception.GetType().Name} ({inner.GetType().Name})"
-        : exception.GetType().Name;
 
     // SteamKit2's own pick, which skips the servers that it marked bad, unless that is a server Steam
     // asked to leave; then the first other server of the list.

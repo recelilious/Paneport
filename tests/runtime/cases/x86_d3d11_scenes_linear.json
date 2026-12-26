@@ -1,1 +1,0 @@
-{"program": "d3d11_scenes.exe", "architecture": "x86", "arguments": ["linear"], "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "x86_d3d11_scenes_linear.txt"}

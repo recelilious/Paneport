@@ -11,23 +11,5 @@
   "architecture": "x86_64",
   "drm": {
     "ceg": "no"
-  },
-  "graphicsApi": ["d3d11"],
-  "rating": "untested",
-  "reports": [
-    {
-      "date": "2026-12-26",
-      "device": "iPhone18,1",
-      "iosVersion": "27.4 (24D5036l)",
-      "paneportVersion": "864320c3dbcee66038610a3b397117619568113e",
-      "gameBuild": "15610049",
-      "rating": "playable",
-      "evidence": "docs/evidence/2026-12-26-l7-steam.md",
-      "fpsMedian": 80.0,
-      "fpsLow1": 75.9,
-      "peakMemoryMiB": 6941,
-      "thermalState": "fair",
-      "notes": "35 minutes of play with the on-screen gamepad, not a playthrough. The rates come from a measurement of ten minutes. For 48 s, from 4:28 into the session, the app took about 6,800 MiB; what the game showed then is not recorded."
-    }
-  ]
+  }
 }

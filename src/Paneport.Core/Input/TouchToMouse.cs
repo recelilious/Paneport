@@ -7,8 +7,9 @@ namespace Paneport.Core.Input;
 
 /// <summary>
 /// Turns the touches on the game view into mouse input (docs/design/input.md section 9). It looks
-/// only at touches that the game view owns, and talks to the <see cref="GameInputRouter"/>. Used
-/// from the main thread only.
+/// only at touches that the game view owns, and talks to the <see cref="GameInputRouter"/>. A position
+/// is counted over the game's picture, which may stand in the middle of the view with a bar on two sides.
+/// Used from the main thread only.
 /// </summary>
 public sealed class TouchToMouse : ITouchObserver
 {
@@ -35,8 +36,7 @@ public sealed class TouchToMouse : ITouchObserver
     private readonly Func<TimeSpan, Action, IDisposable> _runLater;
     private readonly List<Finger> _fingers = [];
     private TouchMouseMode _mode;
-    private double _width;
-    private double _height;
+    private PadRect _picture;
     private IDisposable? _longPress;
     private bool _leftHeld;
     private bool _consumed;
@@ -49,15 +49,13 @@ public sealed class TouchToMouse : ITouchObserver
 
     /// <summary>Creates the converter.</summary>
     /// <param name="router">Where the mouse input goes.</param>
-    /// <param name="viewWidth">The game view's width, in points.</param>
-    /// <param name="viewHeight">The game view's height, in points.</param>
+    /// <param name="picture">Where the game's picture stands in the game view, in points.</param>
     /// <param name="mode">The mode.</param>
     /// <param name="time">The clock, for the duration of a touch.</param>
     /// <param name="runLater">Runs an action on the UI thread after a delay; disposing what it returns cancels it.</param>
     public TouchToMouse(
         GameInputRouter router,
-        double viewWidth,
-        double viewHeight,
+        PadRect picture,
         TouchMouseMode mode,
         TimeProvider time,
         Func<TimeSpan, Action, IDisposable> runLater)
@@ -68,8 +66,7 @@ public sealed class TouchToMouse : ITouchObserver
         _router = router;
         _time = time;
         _runLater = runLater;
-        _width = viewWidth;
-        _height = viewHeight;
+        _picture = picture;
         _mode = mode;
     }
 
@@ -90,14 +87,9 @@ public sealed class TouchToMouse : ITouchObserver
         }
     }
 
-    /// <summary>Sets the size of the game view, for a rotation or a resize.</summary>
-    /// <param name="width">The width, in points.</param>
-    /// <param name="height">The height, in points.</param>
-    public void SetViewSize(double width, double height)
-    {
-        _width = width;
-        _height = height;
-    }
+    /// <summary>Sets where the game's picture stands in the game view, after a rotation or a resize.</summary>
+    /// <param name="picture">The picture, in points.</param>
+    public void SetPicture(PadRect picture) => _picture = picture;
 
     /// <summary>Drops the touches in flight and releases the button that they hold.</summary>
     public void ReleaseAll()
@@ -162,6 +154,13 @@ public sealed class TouchToMouse : ITouchObserver
     private void Begin(in TouchSample sample)
     {
         if (Find(sample.Id) is not null || _fingers.Count >= 2)
+        {
+            return;
+        }
+
+        // A thumb that misses a button beside the picture must not click at the picture's edge. A
+        // trackpad's motion is relative, so there a touch counts wherever it begins.
+        if (_mode == TouchMouseMode.Direct && IsOnBar(sample.X, sample.Y))
         {
             return;
         }
@@ -349,14 +348,23 @@ public sealed class TouchToMouse : ITouchObserver
         _router.MouseButton(button, false);
     }
 
+    // The view begins at 0, so a picture that begins further in has a bar on that side, and one on the
+    // other side, since it stands in the middle. Without bars no touch is on one.
+    private bool IsOnBar(double x, double y) =>
+        (_picture.Left > 0 && (x < _picture.Left || x >= _picture.Right))
+        || (_picture.Top > 0 && (y < _picture.Top || y >= _picture.Bottom));
+
+    // A drag that leaves the picture stays at its edge.
     private void Position(double x, double y)
     {
-        if (_width <= 0 || _height <= 0)
+        if (_picture.Width <= 0 || _picture.Height <= 0)
         {
             return;
         }
 
-        _router.MousePosition((float)Math.Clamp(x / _width, 0, 1), (float)Math.Clamp(y / _height, 0, 1));
+        _router.MousePosition(
+            (float)Math.Clamp((x - _picture.Left) / _picture.Width, 0, 1),
+            (float)Math.Clamp((y - _picture.Top) / _picture.Height, 0, 1));
     }
 
     private Finger? Find(long id)

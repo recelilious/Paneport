@@ -17,16 +17,15 @@ internal sealed class GameTouchInput : ITouchObserver
 
     public GameTouchInput(
         GameInputRouter router,
-        double viewWidth,
-        double viewHeight,
+        PadRect picture,
         TouchMouseMode mode,
         Func<TimeSpan, Action, IDisposable> runLater)
     {
         _router = router;
-        _touches = new TouchToMouse(router, viewWidth, viewHeight, mode, TimeProvider.System, runLater);
+        _touches = new TouchToMouse(router, picture, mode, TimeProvider.System, runLater);
     }
 
-    public void SetViewSize(double width, double height) => _touches.SetViewSize(width, height);
+    public void SetPicture(PadRect picture) => _touches.SetPicture(picture);
 
     public void ReleaseAll() => _touches.ReleaseAll();
 

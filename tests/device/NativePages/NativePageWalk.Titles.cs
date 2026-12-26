@@ -15,6 +15,7 @@ internal sealed partial class NativePageWalk
     private async Task WorkOnATitleAsync()
     {
         TapRow(0, 0);
+        await UntilAsync(ValuesDiffer, "The values on the title's page");
         await UntilAsync(TitleDiffers, "The title's page");
         var settings = TitlePage().Settings!;
         var limit = settings.Rows[1];
@@ -68,6 +69,8 @@ internal sealed partial class NativePageWalk
                 ? null
                 : "the page of another title shows"),
             "The page of the new program");
+        ScrollTheTitleTo(ListOf(Page()!.View!)!.NumberOfSections() - 1, 0);
+        await UntilAsync(ValuesDiffer, "The values on the page of the new program");
         foreach (var yes in (bool[])[false, true])
         {
             var control = Switch();
@@ -221,6 +224,35 @@ internal sealed partial class NativePageWalk
             .FirstOrDefault();
     }
 
+    // As the page is, without a scroll: each value stands at the end of its row and takes no more room than it needs.
+    private string? ValuesDiffer()
+    {
+        if (PagesDiffer(2) is { } difference)
+        {
+            return difference;
+        }
+
+        var cells = ListOf(Page()!.View!)?.VisibleCells.OfType<SettingCell>().ToList() ?? [];
+        return cells.Count == 0
+            ? "no setting shows"
+            : cells.Select(ValueDiffers).FirstOrDefault(found => found is not null);
+    }
+
+    private static string? ValueDiffers(SettingCell cell)
+    {
+        var content = cell.ContentView;
+        UIView value = ButtonsIn(content).FirstOrDefault() is { } button ? button : LabelsIn(content).Last();
+        var place = value.ConvertRectToView(value.Bounds, content);
+        var end = content.LayoutMarginsGuide.LayoutFrame.Right;
+        var needed = value is UIButton
+            ? Math.Max(value.IntrinsicContentSize.Width, Smallest)
+            : value.IntrinsicContentSize.Width;
+        return Math.Abs(place.Right - end) <= 1 && place.Width <= needed + 1
+            ? null
+            : $"the value of {LabelsIn(content).First().Text} is {place.Width} wide and needs {needed}, "
+                + $"and it ends at {place.Right} of {end}";
+    }
+
     private string? SheetDiffers()
     {
         if (frame.Shelf.Adding is not { } adding
@@ -289,4 +321,7 @@ internal sealed partial class NativePageWalk
 
     private static IEnumerable<UIButton> ButtonsIn(UIView view) =>
         view.Hidden ? [] : view is UIButton button ? [button] : view.Subviews.SelectMany(ButtonsIn);
+
+    private static IEnumerable<UILabel> LabelsIn(UIView view) =>
+        view.Hidden ? [] : view is UILabel label ? [label] : view.Subviews.SelectMany(LabelsIn);
 }

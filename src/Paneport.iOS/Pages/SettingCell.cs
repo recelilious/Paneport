@@ -10,6 +10,12 @@ namespace Paneport.IOS.Pages;
 // A row whose value is chosen from a menu: the name, then the mark and the value.
 internal sealed class SettingCell : FollowingCell
 {
+    // A stack gives texts that can wrap equal shares of its width, with a constraint of its own that Apple does not
+    // document (others found it with the priority 759). These are stronger, so that a value takes the width that it
+    // needs and stands at the end of the row. A long value, such as a file's name, wraps before the row's name does.
+    private const float NameKeepsItsWidth = 998;
+    private const float ValueKeepsItsWidth = 997;
+
     private readonly UILabel _name = Styles.Label(Styles.Font(UIFontTextStyle.Body), UIColor.Label);
     private readonly PillView _mark = new();
     private readonly UILabel _fixed = Styles.Label(Styles.Font(UIFontTextStyle.Body), UIColor.SecondaryLabel);
@@ -57,8 +63,16 @@ internal sealed class SettingCell : FollowingCell
         button.Hidden = !row.CanChange;
         _fixed.Hidden = row.CanChange;
         _fixed.Text = row.Value;
+        _fixed.TextAlignment = largest ? UITextAlignment.Natural : UITextAlignment.Right;
         var configuration = button.Configuration!;
         configuration.Title = row.Value;
+
+        // No inset at the end, so that the arrows stand level with the ends of the other rows, and none at the start
+        // while the value stands below the name.
+        configuration.ContentInsets = new NSDirectionalEdgeInsets(8, largest ? 0 : 8, 8, 0);
+        configuration.TitleAlignment = largest
+            ? UIButtonConfigurationTitleAlignment.Leading
+            : UIButtonConfigurationTitleAlignment.Trailing;
         button.Configuration = configuration;
         if (!ReferenceEquals(row.Menu, _menu))
         {
@@ -79,24 +93,23 @@ internal sealed class SettingCell : FollowingCell
     {
         IsAccessibilityElement = false;
         _name.Lines = 0;
+        _fixed.Lines = 0;
         _name.IsAccessibilityElement = false;
         _fixed.IsAccessibilityElement = false;
 
         var configuration = UIButtonConfiguration.PlainButtonConfiguration;
         configuration.BaseForegroundColor = UIColor.SecondaryLabel;
         configuration.Indicator = UIButtonConfigurationIndicator.Popup;
-
-        // No inset at the end, so that the arrows stand level with the ends of the other rows.
-        configuration.ContentInsets = new NSDirectionalEdgeInsets(8, 8, 8, 0);
         _value = UIButton.GetButton(configuration, null);
         _value.ShowsMenuAsPrimaryAction = true;
         _value.TranslatesAutoresizingMaskIntoConstraints = false;
 
-        // A long value, such as a file's name, wraps before the row's name does.
-        _name.SetContentCompressionResistancePriority(751, UILayoutConstraintAxis.Horizontal);
-        _value.SetContentCompressionResistancePriority(749, UILayoutConstraintAxis.Horizontal);
-        _value.SetContentHuggingPriority(751, UILayoutConstraintAxis.Horizontal);
-        _fixed.SetContentHuggingPriority(751, UILayoutConstraintAxis.Horizontal);
+        _name.SetContentCompressionResistancePriority(NameKeepsItsWidth, UILayoutConstraintAxis.Horizontal);
+        foreach (var value in (UIView[])[_value, _fixed])
+        {
+            value.SetContentCompressionResistancePriority(ValueKeepsItsWidth, UILayoutConstraintAxis.Horizontal);
+            value.SetContentHuggingPriority(ValueKeepsItsWidth, UILayoutConstraintAxis.Horizontal);
+        }
 
         _end = new UIStackView([_mark, _value, _fixed]) { Spacing = 8 };
         _all = new UIStackView([_name, _end])

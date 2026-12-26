@@ -46,9 +46,10 @@ public sealed class SteamServices : IDisposable
         var log = new RedactingLog(options.Log);
         _log = log;
         var machine = options.MachineIdentity is { } identity ? new InstallIdentityMachineInfo(identity) : null;
+        var connector = new SteamConnector(log, options.Time);
         var configuration = SteamConfiguration.Create(builder =>
         {
-            builder.WithHttpClientFactory(CreateHttpClient);
+            builder.WithHttpClientFactory(purpose => new HttpClient(CreateHttpHandler(purpose, connector)));
             builder.WithProtocolTypes(options.TcpOnly ? ProtocolTypes.Tcp : ProtocolTypes.Tcp | ProtocolTypes.WebSocket);
             if (machine is not null)
             {
@@ -147,9 +148,12 @@ public sealed class SteamServices : IDisposable
         }
     }
 
-    private static HttpClient CreateHttpClient(HttpClientPurpose purpose) => new(new SocketsHttpHandler
+    // The handler of one client of SteamKit2's. Its connections are the connector's, which logs
+    // what fails on the way.
+    internal static SocketsHttpHandler CreateHttpHandler(HttpClientPurpose purpose, SteamConnector connector) => new()
     {
         ConnectTimeout = s_httpConnectTimeout,
         AutomaticDecompression = DecompressionMethods.All,
-    });
+        ConnectCallback = (context, cancellationToken) => connector.ConnectAsync(purpose, context.DnsEndPoint, cancellationToken),
+    };
 }

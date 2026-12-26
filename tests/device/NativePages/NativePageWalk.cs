@@ -13,17 +13,26 @@ namespace Paneport.DeviceTest.NativePages;
 // Works the native pages as a player and the Steam library would, over invented titles, and says each thing that
 // the screen shows otherwise than the view models say (docs/design/native-pages.md section 8). A list whose rows
 // and changes do not match ends the app, because UIKit raises an exception for that.
-internal sealed class NativePageWalk(
+internal sealed partial class NativePageWalk(
     FrameViewModel frame, FrameController controller, SampleSteamLibrary steam, Action<string> say)
 {
     private const int Smallest = 44;
     private const int MostDifferences = 3;
+
+    // The height of iOS's bar without a large title.
+    private const int HeightOfTheButtons = 54;
+
     private int _differences;
 
     public async Task RunAsync()
     {
         await UntilAsync(ShelfDiffers, "The shelf");
-        await OpenATitleAsync();
+        await Task.Delay(500);
+        await UntilAsync(HeadDiffers, "The head of the shelf");
+        await WorkOnATitleAsync();
+        await FollowADownloadAsync();
+        await AddAProgramAsync();
+        await RefuseAroundTheSheetAsync();
         await OpenTheDownloadsAsync();
         await ChangeTheViewAsync();
         await ChangeTheLibraryAsync();
@@ -34,14 +43,6 @@ internal sealed class NativePageWalk(
         {
             throw Differs();
         }
-    }
-
-    private async Task OpenATitleAsync()
-    {
-        TapRow(0, 0);
-        await UntilAsync(() => PagesDiffer(2), "The title's page");
-        Navigation().PopViewController(true);
-        await UntilAsync(() => PagesDiffer(1) ?? ShelfDiffers(), "The shelf after the way back");
     }
 
     // The percentage of a download leads to the downloads, where the strip does not show.
@@ -134,16 +135,20 @@ internal sealed class NativePageWalk(
     }
 
     // The alert shows, also after the player closed an earlier one, and once only, although the page draws again.
-    private async Task RefuseAsync(IRefusalSource page, string where)
+    private async Task RefuseAsync(IRefusalSource page, string where, Action? meanwhile = null)
     {
         var start = steam.State;
         steam.Answer = InstallAnswer.Refused("Made up.");
         foreach (var time in (string[])["first", "second"])
         {
             TapButton(ShelfAction.Download);
+            meanwhile?.Invoke();
+            meanwhile = null;
             await Task.Delay(50);
             steam.Publish(start with { Titles = [.. start.Titles.Skip(1)] });
-            await UntilAsync(() => Alert() is null ? "no alert shows" : null, $"The {time} alert {where}");
+            await UntilAsync(
+                () => Alert() is { ViewIfLoaded.Window: not null } ? null : "no alert shows",
+                $"The {time} alert {where}");
             if (Alert() is { } alert)
             {
                 await alert.DismissViewControllerAsync(true);
@@ -242,6 +247,7 @@ internal sealed class NativePageWalk(
     private UIViewController? Page() =>
         Navigation().TopViewController is { } page && page.ViewIfLoaded?.Window is not null ? page : null;
 
+    // An alert that was asked for, whether it is on the screen yet or not.
     private UIAlertController? Alert() => Presenting.Topmost(controller) as UIAlertController;
 
     private ShelfList List() =>
@@ -262,8 +268,7 @@ internal sealed class NativePageWalk(
         frame.SelectedTab != kind ? $"the frame is at {frame.SelectedTab}"
         : !controller.Tabs[(int)kind].Equals(controller.SelectedTab) ? "the tab bar shows another tab"
         : Page() is null ? "its page is not there"
-        : controller.BottomAccessory is null == strip ? "the strip is not as it should be"
-        : null;
+        : StripDiffers(strip);
 
     private string? PagesDiffer(int count) =>
         frame.SelectedPages.Pages.Count != count ? $"there are {frame.SelectedPages.Pages.Count} pages"
@@ -277,6 +282,23 @@ internal sealed class NativePageWalk(
     private string? ShelfDiffers() =>
         Page() is not ShelfController ? "another page shows"
         : ListDiffers(frame.Shelf.Groups, frame.Shelf.View == ShelfView.Covers);
+
+    // The large title stands below the buttons of the bar. UIKit puts it beside them when a line comes under it after
+    // the first layout: it began 41 points below the top of the bar then, and 61 with a line that was there before.
+    private string? HeadDiffers()
+    {
+        var bar = Navigation().NavigationBar;
+        var title = LabelsIn(Navigation().View!)
+            .Where(label => label.Text == frame.Shelf.Header)
+            .MaxBy(label => (double)label.Font.PointSize);
+        if (title is null || Page()!.NavigationItem.LargeSubtitle != frame.Shelf.Subtitle)
+        {
+            return "the title and its line do not show";
+        }
+
+        var top = title.ConvertRectToView(title.Bounds, bar).Top;
+        return top >= HeightOfTheButtons ? null : $"the title begins at {top}, beside the buttons of the bar";
+    }
 
     private string? ResultsDiffer(bool any) =>
         Page() is not ShelfSearchController page ? "another page shows"

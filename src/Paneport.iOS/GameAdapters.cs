@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
+using Metal;
 using Paneport.Core.Compat;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
@@ -13,6 +14,7 @@ using Paneport.Core.Storage;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Interop;
+using Paneport.IOS.Pages;
 using Paneport.UI.Views;
 using UIKit;
 using UniformTypeIdentifiers;
@@ -20,8 +22,9 @@ using UniformTypeIdentifiers;
 namespace Paneport.IOS;
 
 // The device's side of stage M6.5 (docs/design/session-flow.md): the host's session calls, the game
-// screen, the present times, the end of the app, the document picker, the background time of a copy, the
-// share sheet and the free space. Not yet verified on device.
+// screen, the present times, the thread times, the graphics memory, the end of the app, the
+// document picker, the background time of a copy, the share sheet and the free space. Not yet
+// verified on device.
 
 // The session of a game over Paneport.Interop, with the bundle's runtime folder wine/.
 internal sealed class DeviceGameSession : IGameSession
@@ -337,6 +340,15 @@ internal sealed class DeviceThreadTimeSource : IThreadTimeSource
     };
 }
 
+// What Metal has allocated for the app: every resource of the system's graphics device, which is
+// asked for once and kept.
+internal sealed class DeviceGraphicsMemory : IGraphicsMemory
+{
+    private readonly Lazy<IMTLDevice?> _device = new(() => MTLDevice.SystemDefault);
+
+    public ulong? Read() => _device.Value is { } device ? (ulong)device.CurrentAllocatedSize : null;
+}
+
 // Decision D9: a button ends the app, and the user opens it again. iOS has no call for this, so the
 // process ends itself; what the app keeps is on disk by then, since each log line and each tick of a
 // session record is written as it comes.
@@ -373,9 +385,13 @@ internal sealed class DeviceFolderPicker : IFolderPicker
         picker.DidPickDocumentAtUrls += (_, chosen) =>
             picked.TrySetResult(chosen.Urls is [{ Path: { } } url, ..] ? new ScopedFolder(url) : null);
         picker.WasCancelled += (_, _) => picked.TrySetResult(null);
-        root.PresentViewController(picker, true, null);
+        Above(root).PresentViewController(picker, true, null);
         return picked.Task;
     }
+
+    // What lies over the app, such as a sheet or the native frame, would otherwise refuse the presentation.
+    internal static UIViewController Above(UIViewController root) =>
+        Presenting.Topmost(root.View?.Window?.RootViewController ?? root);
 
     private sealed class ScopedFolder : IPickedFolder
     {
@@ -439,7 +455,7 @@ internal sealed class DeviceFileShare : IFileShare
             popover.SourceView = view;
         }
 
-        root.PresentViewController(sheet, true, null);
+        DeviceFolderPicker.Above(root).PresentViewController(sheet, true, null);
         return closed.Task;
     }
 }

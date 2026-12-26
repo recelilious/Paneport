@@ -84,6 +84,25 @@ public sealed class PageStackTests
     }
 
     [Fact]
+    public async Task EachChangeOfTheTopIsToldOnceAndInTheNewState()
+    {
+        var stack = NewStack();
+        await stack.ShowAsync();
+        var tops = new List<string>();
+        stack.TopChanged += (_, _) => tops.Add(stack.Top.Header);
+
+        await stack.PushAsync(New("b"), Token);
+        stack.GoBackFrom(stack.Top);
+        await stack.PushAsync(New("c"), Token);
+        stack.NoteWentBackTo(stack.Pages[0]);
+        await stack.PushAsync(New("d"), Token);
+        stack.GoToRoot();
+        stack.GoToRoot();
+
+        Assert.Equal(["b", "a", "c", "a", "d", "a"], tops);
+    }
+
+    [Fact]
     public async Task APageThatGoesAwayBeforeItLoadedHasItsLoadCancelledWithoutAnException()
     {
         var stack = NewStack();

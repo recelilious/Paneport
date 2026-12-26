@@ -81,7 +81,7 @@ public sealed class ShelfPageTests
         Assert.IsType<SignInViewModel>(fixture.Frame.SelectedPages.Top);
         fixture.Frame.SelectedPages.GoToRoot();
         fixture.Shelf.AddFromFileCommand.Execute(null);
-        Assert.IsType<ImportViewModel>(fixture.Frame.SelectedPages.Top);
+        Assert.NotNull(fixture.Shelf.Adding);
     }
 
     [Fact]

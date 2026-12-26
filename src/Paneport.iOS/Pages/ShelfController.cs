@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using Foundation;
 using Paneport.Core.Logging;
 using Paneport.Core.Settings;
 using Paneport.Core.ViewModels.Shelf;
@@ -19,6 +18,7 @@ internal sealed class ShelfController : UIViewController
     private readonly UIRefreshControl _refresh = new();
     private readonly UIBarButtonItem _more;
     private readonly RefusalAlert _refusal;
+    private readonly AddingSheet _adding;
     private IReadOnlyList<IReadOnlyList<ShelfMenuItem>>? _menu;
     private IReadOnlyList<ShelfGroup>? _groups;
     private object? _missing;
@@ -29,6 +29,7 @@ internal sealed class ShelfController : UIViewController
         _log = log;
         _follower = new ModelFollower(Draw);
         _refusal = new RefusalAlert(this, model);
+        _adding = new AddingSheet(model, _refusal.Show);
 
         NavigationItem.Title = model.Header;
         NavigationItem.LargeTitle = model.Header;
@@ -77,6 +78,7 @@ internal sealed class ShelfController : UIViewController
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
+        _adding.Show(View?.Window?.RootViewController);
         _refusal.Show();
     }
 
@@ -85,18 +87,26 @@ internal sealed class ShelfController : UIViewController
         base.ViewDidDisappear(animated);
         _follower.Stop();
         _list.Disappear();
+
+        // A page that opens at the moment the sheet closes may cover the shelf before it has drawn.
+        if (_model.Adding is null)
+        {
+            _adding.Show(null);
+        }
     }
 
     private void Draw()
     {
-        var subtitle = _model.Subtitle.Length > 0 ? _model.Subtitle : null;
+        // The line comes with the first rows. A blank one keeps its place, because UIKit puts the title too high,
+        // beside the buttons, when a line comes after the first layout, and leaves it there until the list is scrolled.
+        var subtitle = _model.Subtitle.Length > 0 ? _model.Subtitle : " ";
         NavigationItem.Subtitle = subtitle;
         NavigationItem.LargeSubtitle = subtitle;
 
         if (!ReferenceEquals(_model.Menu, _menu))
         {
             _menu = _model.Menu;
-            _more.Menu = UIMenu.Create([.. _menu.Select(Section)]);
+            _more.Menu = MenuActions.Sections(_menu);
         }
 
         _list.SetCovers(_model.View == ShelfView.Covers);
@@ -108,6 +118,9 @@ internal sealed class ShelfController : UIViewController
         }
 
         DrawMissing();
+
+        // The sheet first: an alert that shows over a sheet goes away with it.
+        _adding.Show(ViewIfLoaded?.Window?.RootViewController);
         _refusal.Show();
     }
 
@@ -148,9 +161,4 @@ internal sealed class ShelfController : UIViewController
             _refresh.EndRefreshing();
         }
     }
-
-    // A section of the menu shows inside it, without a title.
-    private static UIMenu Section(IReadOnlyList<ShelfMenuItem> items) =>
-        UIMenu.Create(
-            string.Empty, null, (NSString?)null, UIMenuOptions.DisplayInline, [.. items.Select(MenuActions.For)]);
 }

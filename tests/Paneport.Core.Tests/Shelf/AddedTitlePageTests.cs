@@ -1,0 +1,356 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
+using Paneport.Core.Library;
+using Paneport.Core.Sessions;
+using Paneport.Core.Storage;
+using Paneport.Core.Tests.SteamLibraryPages;
+using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Core.Tests.Shelf;
+
+// The native page of an added program (docs/design/native-pages.md section 11), over the page model that keeps
+// the rules, a real import of synthetic files and the real launch flow.
+public sealed class AddedTitlePageTests : IDisposable
+{
+    private const string Name = "Orchard";
+
+    private readonly SteamGameFixture _games = new();
+    private readonly FakeNavigator _navigator = new();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public void Dispose() => _games.Dispose();
+
+    [Theory]
+    [InlineData("undeclared", TitleAction.Start, true)]
+    [InlineData("declared", TitleAction.Start, true)]
+    [InlineData("steam", TitleAction.Start, false)]
+    [InlineData("wrapper", TitleAction.Start, false)]
+    [InlineData("no program", TitleAction.Start, false)]
+    [InlineData("folder gone", TitleAction.Start, false)]
+    [InlineData("no games", TitleAction.Start, false)]
+    [InlineData("session used", TitleAction.Start, false)]
+    public async Task TheButtonAndItsLineSayWhetherTheProgramStarts(string state, TitleAction action, bool canAct)
+    {
+        var id = await _games.Workspace.ImportAsync(
+            Name, state switch { "steam" => "steam-api-file", "wrapper" => "wrapper", _ => "clean" });
+        var line = string.Empty;
+        switch (state)
+        {
+            case "declared":
+                await _games.Workspace.Importer.DeclareNoCegAsync(id, true, Token);
+                break;
+            case "steam" or "wrapper":
+                line = TitlePageTexts.NeedsSteam;
+                break;
+            case "no program":
+                await _games.Workspace.Device.UpdateAsync(id, entry => entry! with { Executable = null }, Token);
+                line = TitlePageTexts.ChooseProgramBelow;
+                break;
+            case "folder gone":
+                Directory.Delete(_games.Workspace.Importer.InstallFolderOf(id), recursive: true);
+                line = LaunchTexts.FolderMissing;
+                break;
+            case "no games":
+                line = TitleTexts.StartsNoGames;
+                break;
+            case "session used":
+                _games.Controller.LaunchSession.MarkUsed(SessionUser.Game);
+                line = TitleTexts.SessionUsed;
+                break;
+        }
+
+        var page = await OpenAsync(id, state == "no games" ? null : _games.Games, state != "folder gone");
+
+        Assert.Equal((action, canAct, line), (page.Action, page.CanAct, page.Line));
+        Assert.Equal((TitlePageTexts.FromFile, state is not ("folder gone" or "no games")), (page.SourceLine, page.HasSettings));
+    }
+
+    [Fact]
+    public async Task APreparationThatIsMissingIsOfferedOnTheButtonAndThenTheStart()
+    {
+        var id = await DeclaredAsync();
+        _games.JitOff();
+        var page = await OpenAsync(id);
+
+        await page.ActCommand.ExecuteAsync(null);
+        Assert.Equal((TitleAction.Prepare, true, _games.Controller.Message), (page.Action, page.CanAct, page.Line));
+
+        await page.ActCommand.ExecuteAsync(null);
+        Assert.IsType<ComingSoonViewModel>(Assert.Single(_navigator.Pushed));
+        page.NotifyHidden();
+        _games.JitOn();
+        page.NotifyShown();
+
+        Assert.Equal((TitleAction.Start, true, string.Empty), (page.Action, page.CanAct, page.Line));
+    }
+
+    [Fact]
+    public async Task WhileTheProgramRunsAndAfterItsEndTheLineSaysSo()
+    {
+        var page = await OpenAsync(await DeclaredAsync());
+
+        await page.ActCommand.ExecuteAsync(null);
+        Assert.Equal((true, _games.Controller.Message), (page.IsBusy, page.Line));
+
+        _games.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, 0, 0));
+        _games.Fakes.Host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+        _games.Dispatcher.RunPending();
+
+        Assert.False(page.CanAct);
+        Assert.Equal(LaunchTexts.GameEnded + Environment.NewLine + TitleTexts.SessionUsed, page.Line);
+    }
+
+    [Fact]
+    public async Task ATapOnStartAsksForTheDeclarationAndTheYesSavesItAndStarts()
+    {
+        var page = await OpenAsync(await _games.Workspace.ImportAsync(Name, "clean"));
+
+        await page.ActCommand.ExecuteAsync(null);
+        var question = page.Question!;
+        Assert.Equal(
+            (TitlePageTexts.DeclarationQuestion, TitleTexts.Declaration, TitlePageTexts.HasNoneStart, false),
+            (question.Title, question.Text, question.YesText, question.IsDestructive));
+        question.No.Execute(null);
+        Assert.Equal((null, false, GameLaunchPhase.Idle), (page.Question, page.IsDeclared, _games.Controller.Phase));
+
+        await page.ActCommand.ExecuteAsync(null);
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
+
+        Assert.Equal((null, true, GameLaunchPhase.Running), (page.Question, page.IsDeclared, _games.Controller.Phase));
+        Assert.Equal((false, true, false), (page.CanAct, page.IsBusy, page.CanDeclare));
+        Assert.Empty(page.Menu);
+    }
+
+    [Fact]
+    public async Task TheSwitchAsksBeforeItDeclaresAndTakesBackAtOnce()
+    {
+        var page = await OpenAsync(await _games.Workspace.ImportAsync(Name, "clean"));
+        var redrawn = 0;
+        page.PropertyChanged += (_, change) => redrawn += change.PropertyName == nameof(page.IsDeclared) ? 1 : 0;
+        Assert.Equal((true, true, true, false), (page.HasProgram, page.OffersDeclaration, page.CanDeclare, page.IsDeclared));
+
+        await page.DeclareCommand.ExecuteAsync(true);
+        Assert.Equal(TitlePageTexts.HasNone, page.Question!.YesText);
+        page.Question.No.Execute(null);
+        Assert.Equal((false, 1), (page.IsDeclared, redrawn));
+
+        await page.DeclareCommand.ExecuteAsync(true);
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
+        Assert.Equal((true, GameLaunchPhase.Idle), (page.IsDeclared, _games.Controller.Phase));
+
+        await page.DeclareCommand.ExecuteAsync(false);
+        Assert.Equal((null, false, true), (page.Question, page.IsDeclared, page.OffersDeclaration));
+    }
+
+    [Fact]
+    public async Task AnotherProgramCanBeChosenFromTheFolder()
+    {
+        var id = await _games.Workspace.ImportAsync(Name, "clean");
+        _games.Workspace.AddProgram(id, "bin/orchard.exe");
+        var page = await OpenAsync(id);
+        Assert.Equal((true, "game.exe", true), (page.OffersPrograms, page.Program.Value, page.Program.CanChange));
+        var menu = page.Program.Menu;
+        Assert.Equal(
+            [("game.exe", string.Empty, true), ("orchard.exe", "bin", false)],
+            menu.Single().Select(entry => (entry.Text, entry.Detail, entry.IsChecked)));
+        await page.LoadAsync(Token);
+        Assert.Same(menu, page.Program.Menu);
+
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)menu[0][1].Command).ExecuteAsync(null);
+
+        Assert.Equal("orchard.exe", page.Program.Value);
+        Assert.True(page.Program.Menu[0][1].IsChecked);
+        Assert.Equal(TitleTexts.ProgramChanged, page.Line);
+    }
+
+    [Fact]
+    public async Task ThePageLeavesOnceAfterTheProgramIsRemoved()
+    {
+        var page = await OpenAsync(await DeclaredAsync());
+        var entry = page.Menu.Single().Single();
+        Assert.Equal((TitlePageTexts.RemoveFromPhone, true), (entry.Text, entry.IsDestructive));
+
+        entry.Command.Execute(null);
+        Assert.Equal(TitlePageTexts.RemoveQuestion(Name), page.Question!.Title);
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question.Yes).ExecuteAsync(null);
+
+        Assert.Same(page, Assert.Single(_navigator.Left));
+        Assert.Null(page.Question);
+    }
+
+    [Fact]
+    public async Task WhileAnotherTitleIsPreparedTheLineSaysWhyTheStartWaits()
+    {
+        var other = await _games.Workspace.ImportAsync("Meadow", "clean");
+        await _games.Workspace.Importer.DeclareNoCegAsync(other, true, Token);
+        var id = await DeclaredAsync();
+        var openBefore = await OpenAsync(id);
+        _games.Prefixes.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var launch = _games.Controller.LaunchAsync(other, Token);
+        await TitleDetailsViewModelTests.WaitForAsync(() => _games.Controller.Phase == GameLaunchPhase.Preparing);
+
+        var openedThen = await OpenAsync(id);
+
+        var waits = (TitleAction.Start, false, TitlePageTexts.AnotherIsStarting);
+        Assert.Equal(waits, (openBefore.Action, openBefore.CanAct, openBefore.Line));
+        Assert.Equal(waits, (openedThen.Action, openedThen.CanAct, openedThen.Line));
+
+        _games.Prefixes.Gate.SetResult();
+        await launch;
+
+        Assert.Equal((false, TitleTexts.SessionUsed), (openedThen.CanAct, openedThen.Line));
+    }
+
+    [Fact]
+    public async Task AProgramWhoseEntryCannotBeReadOffersNoStart()
+    {
+        var id = await DeclaredAsync();
+        BreakEntry(id);
+
+        var page = await OpenAsync(id);
+
+        Assert.Equal((false, CommonTexts.PageNotLoaded), (page.CanAct, page.Settings!.Note));
+    }
+
+    // An exception that leaves a command of the page would end the app.
+    [Theory]
+    [InlineData("start")]
+    [InlineData("take back")]
+    [InlineData("another program")]
+    public async Task AnEntryThatBreaksUnderTheOpenPageLetsNothingOutOfATap(string tap)
+    {
+        var id = await DeclaredAsync();
+        _games.Workspace.AddProgram(id, "other.exe");
+        var page = await OpenAsync(id);
+        BreakEntry(id);
+
+        await (tap switch
+        {
+            "start" => page.ActCommand.ExecuteAsync(null),
+            "take back" => page.DeclareCommand.ExecuteAsync(false),
+            _ => ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Program.Menu[0][1].Command).ExecuteAsync(null),
+        });
+
+        Assert.NotEqual(string.Empty, page.Line);
+    }
+
+    // A removal that waits for the importer's other work ends after the shelf has read the programs again.
+    [Fact]
+    public async Task AProgramWhoseRemovalEndsAfterTheReturnLeavesTheShelf()
+    {
+        await DeclaredAsync();
+        var fixture = await ShowFrameAsync();
+        var page = await TapAsync(fixture, FrameTabKind.Library);
+        using var busy = new TitleDetailsViewModelTests.BusyImporter(_games.Workspace);
+        var removal = RemoveAsync(page);
+
+        fixture.Frame.SelectedPages.GoBackFrom(page);
+        await fixture.Shelf.LoadAsync(Token);
+        Assert.Equal([Name], fixture.OnDevice);
+        await busy.EndAsync();
+        await removal;
+
+        await TitleDetailsViewModelTests.WaitForAsync(() => fixture.Shelf.Empty is not null);
+        Assert.Empty(fixture.OnDevice);
+    }
+
+    [Fact]
+    public async Task ASecondPageOfARemovedProgramClosesWhenItIsShownAgain()
+    {
+        await DeclaredAsync();
+        var fixture = await ShowFrameAsync();
+        var first = await TapAsync(fixture, FrameTabKind.Library);
+        var library = fixture.Frame.SelectedPages;
+        await RemoveAsync(await TapAsync(fixture, FrameTabKind.Search));
+
+        await fixture.SelectAsync(FrameTabKind.Library);
+        await first.Reload;
+
+        Assert.IsType<ShelfViewModel>(library.Top);
+    }
+
+    [Fact]
+    public async Task APageShownAgainFollowsAProgramThatWasChangedElsewhere()
+    {
+        var id = await DeclaredAsync();
+        _games.Workspace.AddProgram(id, "other.exe");
+        var fixture = await ShowFrameAsync();
+        var first = await TapAsync(fixture, FrameTabKind.Library);
+        var second = await TapAsync(fixture, FrameTabKind.Search);
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)second.Program.Menu[0][1].Command).ExecuteAsync(null);
+
+        await fixture.SelectAsync(FrameTabKind.Library);
+        await first.Reload;
+
+        Assert.Equal(("other.exe", false), (first.Program.Value, first.IsDeclared));
+        await first.ActCommand.ExecuteAsync(null);
+        Assert.NotNull(first.Question);
+    }
+
+    // A folder in place of the entry's file, which no read can open.
+    private void BreakEntry(TitleId id)
+    {
+        var file = Path.Combine(_games.Workspace.Storage.PathOf(StorageLayout.Compat), id + ".json");
+        File.Delete(file);
+        Directory.CreateDirectory(file);
+    }
+
+    // The frame over the real importer and launch flow.
+    private async Task<ShelfFixture> ShowFrameAsync()
+    {
+        var fixture = new ShelfFixture();
+        fixture.Fakes.Games = _games.Games;
+        fixture.Fakes.ImportedTitles = _games.Workspace.Library;
+        await fixture.ShowAsync();
+        return fixture;
+    }
+
+    // Opens the program's page from its row, which the tab's stack then holds.
+    private static async Task<TitlePageViewModel> TapAsync(ShelfFixture fixture, FrameTabKind tab)
+    {
+        await fixture.SelectAsync(tab);
+        await fixture.Row(Name).OpenCommand.ExecuteAsync(null);
+        return (TitlePageViewModel)fixture.Frame.SelectedPages.Top;
+    }
+
+    // Takes the menu's entry and says yes.
+    private static Task RemoveAsync(TitlePageViewModel page)
+    {
+        page.Menu.Single().Single().Command.Execute(null);
+        return ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
+    }
+
+    private async Task<TitleId> DeclaredAsync()
+    {
+        var id = await _games.Workspace.ImportAsync(Name, "clean");
+        await _games.Workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        return id;
+    }
+
+    private Task<TitlePageViewModel> OpenAsync(TitleId id) => OpenAsync(id, _games.Games, installed: true);
+
+    // Shows the page as its stack does: shown first, then loaded.
+    private async Task<TitlePageViewModel> OpenAsync(TitleId id, GameServices? games, bool installed)
+    {
+        var log = _games.Fakes.Log;
+        var title = new Title(
+            id, Name, installed ? InstallState.Installed : InstallState.NotInstalled, LaunchPath.Unclassified);
+        var side = new AddedTitleSide(new TitleDetailsViewModel(
+            new TitleViewModel(title), log, games, _navigator, () => new ComingSoonViewModel(() => "Preparation", log)));
+        CompatDatabase? compat = games?.Compat;
+        var settings = compat is null
+            ? null
+            : new TitleSettingsViewModel(id, Name, compat, 60, _games.Fakes.Settings, log);
+        var page = new TitlePageViewModel(id, Name, side, settings, _navigator, log);
+        page.NotifyShown();
+        await page.LoadAsync(Token);
+        return page;
+    }
+}

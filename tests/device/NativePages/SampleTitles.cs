@@ -11,8 +11,25 @@ namespace Paneport.DeviceTest.NativePages;
 // on every day.
 internal static class SampleTitles
 {
-    private const uint FirstAppId = 4100000100;
+    // The first row, whose page the pictures and the walk open.
+    public const uint FirstAppId = 4100000100;
+
     private const long Gigabyte = 1_000_000_000;
+
+    // The program that was added from a file.
+    public static TitleId AddedId { get; } = TitleId.Local("tin-kettle");
+
+    // The titles whose pages the pictures show: one that can start, one that downloads, and one that could.
+    public static string First => Named("Paper Lantern Bay", "纸灯笼海湾");
+
+    public static string Downloading => Named("Glacier Postman", "冰川邮差");
+
+    public static string NotDownloaded => Named("Nine Paper Boats", "九只纸船");
+
+    public static string AddedName => Named("Tin Kettle Workshop", "锡壶小铺");
+
+    // The folder that waits to be added.
+    public static string WaitingFolder => Named("Kite Harbor", "风筝港");
 
     public static string FoundText => Named("moon", "月");
 
@@ -22,18 +39,18 @@ internal static class SampleTitles
     {
         List<SteamTitle> titles =
         [
-            Installed(0, Named("Paper Lantern Bay", "纸灯笼海湾"), 3),
+            Installed(0, First, 3),
             Installed(1, Named("Copper Orchard", "铜果园"), 2),
             Installed(2, Named("Salt Wind Courier", "盐风信使"), 1),
             Installed(3, Named("The Quiet Observatory", "寂静天文台"), 4),
             Installed(4, Named("Amber Ferryman", "琥珀摆渡人"), 6),
             Updatable(5, Named("Moss and Clockwork", "苔藓与发条"), 5),
-            Waiting(6, Named("Glacier Postman", "冰川邮差"), InstallState.Downloading(0.62), 4),
+            Waiting(6, Downloading, InstallState.Downloading(0.62), 4),
             Waiting(7, Named("Moon over Tin Roofs", "铁皮屋顶的月亮"), InstallState.Queued(0.15), 7),
             Waiting(8, Named("Wicker Moon", "柳编月亮"), InstallState.Queued(0), 2),
             Waiting(9, Named("Marigold Signal", "金盏信号"), InstallState.Paused(0.4), 9),
             Waiting(10, Named("Candle Meadow", "烛光原野"), InstallState.Failed(0.3), 8),
-            Waiting(11, Named("Nine Paper Boats", "九只纸船"), InstallState.NotInstalled, 12),
+            Waiting(11, NotDownloaded, InstallState.NotInstalled, 12),
             Waiting(12, Named("Umber Station", "赭石车站"), InstallState.NotInstalled, 5),
         ];
 
@@ -51,16 +68,6 @@ internal static class SampleTitles
         return new SteamLibraryState(titles, downloads) { SyncedAt = now };
     }
 
-    // One program added from a file.
-    public static IReadOnlyList<Title> Added() =>
-    [
-        new Title(
-            TitleId.Local("tin-kettle"),
-            Named("Tin Kettle Workshop", "锡壶小铺"),
-            InstallState.Installed,
-            LaunchPath.Direct),
-    ];
-
     public static Dictionary<TitleId, LastUse> Uses(DateTimeOffset now) => new()
     {
         [TitleId.Steam(FirstAppId)] = Played(now),
@@ -69,7 +76,7 @@ internal static class SampleTitles
         [TitleId.Steam(FirstAppId + 3)] = new LastUse(null, now.AddDays(-2)),
         [TitleId.Steam(FirstAppId + 4)] = Played(now.AddDays(-40)),
         [TitleId.Steam(FirstAppId + 5)] = Played(now.AddDays(-3)),
-        [TitleId.Local("tin-kettle")] = Played(now.AddDays(-5)),
+        [AddedId] = Played(now.AddDays(-5)),
     };
 
     private static LastUse Played(DateTimeOffset at) => new(at, null);

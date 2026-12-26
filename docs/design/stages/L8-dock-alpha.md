@@ -853,6 +853,20 @@ Back to the [development plan](../development-plan.md).
     - On Wine these are four calls to the wineserver per round. If the phone's four threads do the same, that explains why its load follows theirs.
   - **Open.** That the phone's four threads are the same ones: they are as equal and as constant, but the PC cannot show it. The name `Job Worker Thread` is not confirmed. The time that the game asks of its timer and the rounds per second on the phone were not read. What the load is worth in heat.
   - **Next.** A program for the macOS harness, with one case: four threads that run this round, against four that keep their timer and four that call `Sleep`. It shows what a round costs under Wine and FEX, and so what a repair can save, before any change of the Wine fork. About 100 lines, no fork and no package. A trace of system calls on the phone is not needed for it.
+- **2026-12-26 (UTC), branch `feat/m8-4-poll-waits`, on top of the entry above: what a wait of a millisecond costs.** `poll_waits.exe` has four threads wait for 1 ms again and again, in one of three ways or, as the baseline, not at all. The harness now also prints the wineserver's part of a run's processor time. Claude Opus 5.6 wrote it and Claude Sonnet 5.6 reviewed it; the review found that the server can be gone before its time is read, which is repaired. No fork changed.
+  - **Measured** in run [51939761721](https://github.com/recelilious/Paneport/actions/runs/51939761721) on a virtual Apple M1 with three cores, in pool mode, three runs of 30 seconds for each way, less the baseline. A run in single mode gave the same within the spread of about 5 % for the timers.
+
+    | Microseconds of processor time per round | The threads | The wineserver | Together | Rounds per second of a thread |
+    |---|---|---|---|---|
+    | A new timer each round | 89 | 55 | 144 | 552 |
+    | One timer, kept | 48 | 33 | 81 | 558 |
+    | `Sleep(1)` | 27 | 0 | 27 | 128 |
+
+  - **At 860 rounds per second in each of four threads** that is 495 ms per second for the new timer (305 and 190), 280 for the kept one (165 and 114) and 91 for `Sleep`.
+  - **It fits the phone.** The threads take 1.6 times the server's time here, and 1.7 to 1.9 times on the phone. At the price of the runner, the phone's load would be about 1100 to 1200 rounds per second in each thread. That the phone's four threads run this round stays likely, not proven.
+  - **What a repair could save at most,** if they do and the prices keep their ratio on the phone: in play, 280 of the four threads' 406 ms per second and all of the server's 218, together about 500 of 1282. If only the timer is kept, about 270. This is processor time; its worth in heat is not known.
+  - **`Sleep(1)` comes late.** A round of it took about 8 ms on the runner, and one of a timer 1.8. So a repair must not wait as `Sleep` does, or the game's workers find their work late. Whether the phone sleeps as late was not measured.
+  - **Next, for recelilious to decide: a change of the Wine fork.** Its Unix side of ntdll keeps the state of a timer that has no name, no callback and no period. Setting it and waiting for it alone then need no server, and closing it keeps the server's object for the next timer that is made. Every other use of the handle first gives the state to the server. Estimate from reading, nothing written: about 200 lines in `sync.c` and `server.c` of `dlls/ntdll/unix`, and a test program of about 120 lines for the other uses. The risk is in those: a duplicated handle, a wait for several objects, a cancelled or queried timer, a thread that ends in the wait. `poll_waits` shows the gain and that the rounds stay as frequent, and one session on the phone shows whether the four threads were these.
 
 ## M8.5 Native interface
 

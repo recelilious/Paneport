@@ -7,8 +7,8 @@ using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// The frame of the native pages (native-pages.md section 3): the tabs, the download strip, and the first start over
-// them.
+// The frame of the native pages (native-pages.md section 3): the tabs, the download strip, and what lies over them for
+// a while.
 internal sealed class FrameController : UITabBarController
 {
     private readonly FrameViewModel _frame;
@@ -18,7 +18,10 @@ internal sealed class FrameController : UITabBarController
     private readonly TabSelection _selection;
     private readonly ModelFollower _frameFollower;
     private readonly ModelFollower _stripFollower;
-    private readonly FirstStartCover _firstStart;
+    private readonly PreparationSheet _sheet;
+    private readonly FrameCover<PageStack> _firstStart;
+    private readonly FrameCover<PageStack> _preparation;
+    private readonly FrameCover<GameEndViewModel> _gameEnd;
     private bool _hasStrip;
 
     public FrameController(FrameViewModel frame, ILog log, Action<UIViewController>? firstPage = null)
@@ -26,7 +29,12 @@ internal sealed class FrameController : UITabBarController
         _frame = frame;
         _frameFollower = new ModelFollower(Draw);
         _stripFollower = new ModelFollower(Draw);
-        _firstStart = new FirstStartCover(frame, log);
+        _sheet = new PreparationSheet(frame, log);
+        _firstStart = new FrameCover<PageStack>(
+            () => frame.FirstStart, pages => FullCover.Of(new PageNavigation(pages, log, firstPage: null)));
+        _preparation = new FrameCover<PageStack>(() => frame.Preparation, _sheet.Create);
+        _gameEnd = new FrameCover<GameEndViewModel>(
+            () => frame.GameEnd, end => FullCover.Of(new GameEndController(end)));
         _strip = new DownloadStrip(frame.Strip);
         _accessory = new UITabAccessory(_strip);
         _tabs = [.. frame.Tabs.Select(tab => Create(tab, new PageNavigation(tab.Pages, log, firstPage)))];
@@ -47,7 +55,7 @@ internal sealed class FrameController : UITabBarController
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
-        ShowFirstStart();
+        ShowCovers(this);
     }
 
     public override void ViewDidDisappear(bool animated)
@@ -55,15 +63,21 @@ internal sealed class FrameController : UITabBarController
         base.ViewDidDisappear(animated);
         _frameFollower.Stop();
         _stripFollower.Stop();
-        _firstStart.Show(null);
+        ShowCovers(null);
         _frame.Hide();
     }
 
-    private void ShowFirstStart() => _firstStart.Show(ViewIfLoaded?.Window is null ? null : this);
+    // Only one shows at a time, and the others wait for it.
+    private void ShowCovers(UIViewController? below)
+    {
+        _gameEnd.Show(below);
+        _firstStart.Show(below);
+        _preparation.Show(below);
+    }
 
     private void Draw()
     {
-        ShowFirstStart();
+        ShowCovers(ViewIfLoaded?.Window is null ? null : this);
         var selected = _tabs[(int)_frame.SelectedTab];
         if (!selected.Equals(SelectedTab))
         {

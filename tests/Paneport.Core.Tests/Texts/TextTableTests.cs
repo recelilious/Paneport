@@ -144,6 +144,7 @@ public sealed class TextTableTests
             object[] values =
                 type == typeof(string) ? [$"<{at}>"]
                 : type == typeof(bool) ? [false, true]
+                : type == typeof(TimeSpan) ? [TimeSpan.FromMinutes(number), TimeSpan.Zero]
                 : type.IsEnum ? [.. Enum.GetValuesAsUnderlyingType(type).Cast<object>().Select(value => Enum.ToObject(type, value))]
                 : [Convert.ChangeType(number, type, CultureInfo.InvariantCulture), Convert.ChangeType(1, type, CultureInfo.InvariantCulture)];
             calls = [.. calls.SelectMany(call => values.Select(value => (object[])[.. call, value]))];

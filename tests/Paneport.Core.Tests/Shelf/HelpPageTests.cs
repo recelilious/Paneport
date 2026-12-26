@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.Tests.Shared;
 using Xunit;
@@ -35,6 +37,40 @@ public sealed class HelpPageTests
             rows.Select(answer => answer.Name));
         Assert.StartsWith("To play a Windows game", rows[0].Detail, StringComparison.Ordinal);
         Assert.EndsWith("You can export them in Settings.", rows[3].Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheReportStandsLastAndSaysWhatBecameOfIt()
+    {
+        using var games = new SteamGameFixture();
+        var fixture = new ShelfFixture();
+        fixture.Fakes.Games = games.Games;
+        var settings = await OpenAsync(fixture);
+        Plain(settings, "Help").Command!.Execute(null);
+        var page = Assert.IsType<HelpPageViewModel>(fixture.Frame.SelectedPages.Top);
+        var group = page.Groups[^1];
+        var row = Assert.IsType<PlainRowViewModel>(Assert.Single(group.Rows));
+        Assert.Equal(
+            ("Send a problem report", RowKind.Button, HelpTexts.ReportLeavesOut, string.Empty),
+            (row.Name, row.Kind, row.Detail, group.Footer));
+
+        await ((IAsyncRelayCommand)row.Command!).ExecuteAsync(null);
+
+        // Without a share sheet, as on this fixture, the file stays on the phone.
+        Assert.Equal(LaunchTexts.ExportNotShared, page.Groups[^1].Footer);
+        Assert.False(row.IsBusy);
+    }
+
+    [Fact]
+    public async Task WithoutGamesThereIsNoReport()
+    {
+        var fixture = new ShelfFixture();
+        var settings = await OpenAsync(fixture);
+
+        Plain(settings, "Help").Command!.Execute(null);
+
+        var page = Assert.IsType<HelpPageViewModel>(fixture.Frame.SelectedPages.Top);
+        Assert.Equal("saves", page.Groups[^1].Key);
     }
 
     [Fact]

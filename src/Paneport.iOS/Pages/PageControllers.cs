@@ -22,6 +22,7 @@ internal static class PageControllers
         SignInViewModel signIn => new SignInController(signIn),
         InputCheckViewModel check => new InputCheckController(check),
         FirstStartViewModel firstStart => new FirstStartController(firstStart),
+        PreparationViewModel preparation => new PreparationController(preparation),
         ComingSoonViewModel => new PlainPageController(page),
         _ => new HostedPageController(page),
     };

@@ -418,6 +418,23 @@ public sealed class GameSessionControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task ALaunchThatWaitsForJitIsForgottenAndNothingElseIs()
+    {
+        var id = await PlayableAsync();
+        _host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+        await _controller.LaunchAsync(id, Token);
+
+        _controller.ForgetWaitingLaunch();
+
+        Assert.Equal((GameLaunchPhase.Idle, string.Empty), (_controller.Phase, _controller.Message));
+
+        await _controller.LaunchAsync(await _workspace.ImportAsync("Marked", "steam-api-file"), Token);
+        var refused = _controller.Message;
+        _controller.ForgetWaitingLaunch();
+        Assert.Equal((GameLaunchPhase.Refused, refused), (_controller.Phase, _controller.Message));
+    }
+
+    [Fact]
     public async Task ALaunchCancelledWhileTheScreenTurnsGivesTheOrientationsBack()
     {
         var id = await PlayableAsync();

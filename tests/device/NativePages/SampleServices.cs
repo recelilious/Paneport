@@ -3,7 +3,9 @@
 
 using Paneport.Core;
 using Paneport.Core.About;
+using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
 
@@ -16,19 +18,27 @@ internal static class SampleServices
     public static AppServices For(AppServices running, string page, string folder, IUiDispatcher dispatcher)
     {
         var empty = page == "empty" || StartPictures.IsOnANewPhone(page);
-        var now = TimeProvider.System.GetUtcNow();
+        var phone = new SamplePhone(running.Host);
+        var now = phone.GetUtcNow();
         var steam = new SampleSteamLibrary(empty ? SteamLibraryState.Empty
             : page == "downloads-empty" ? SampleTitles.NothingToDownload(now)
             : SampleTitles.Steam(now));
         var settings = new SampleSettingsStore(AppSettings.Default with
         {
-            ShelfView = page == "covers" ? ShelfView.Covers : ShelfView.List,
+            ShelfView = page is "covers" or "last-run-covers" ? ShelfView.Covers : ShelfView.List,
             DeveloperMode = SettingsPictures.NeedsTheDeveloperMode(page),
             FirstStart = StartPictures.ProgressOf(page),
         });
-        var games = SampleGames.Create(running, folder, settings, dispatcher);
+        var jit = new JitFlow(phone, phone, running.Jit.VerifiedBuilds, "com.example.sample", 1, phone, running.Log);
+        var games = SampleGames.Create(running, phone, jit, folder, settings, dispatcher);
+        if (PlayPictures.HasACutGame(page))
+        {
+            SampleGames.LeaveACutRecord(folder, now);
+        }
+
+        var diagnostics = running.Diagnostics;
         return new AppServices(
-            host: running.Host,
+            host: phone,
             library: empty
                 ? new SampleLibraryService([])
                 : new ImportedLibrary(games.Compat, games.Importer, running.Log),
@@ -37,12 +47,19 @@ internal static class SampleServices
             settings: settings,
             tokens: running.Tokens,
             log: running.Log,
-            diagnostics: running.Diagnostics,
-            jit: running.Jit)
+            diagnostics: new DiagnosticsSources(
+                new MemoryMonitor(phone, diagnostics.Device, phone, running.Log),
+                diagnostics.Device,
+                diagnostics.Build,
+                diagnostics.Entitlements,
+                crashRecords: null,
+                diagnostics.Storage,
+                diagnostics.CrashChaining),
+            jit: jit)
         {
             Games = games,
             LastUsed = new SampleLastUsedStore(SampleTitles.Uses(now)),
-            SteamLibrary = new SteamLibraryServices(steam, dispatcher, games.Compat, TimeProvider.System)
+            SteamLibrary = new SteamLibraryServices(steam, dispatcher, games.Compat, phone)
             {
                 Classification = new SampleRuntime(),
                 Games = games,

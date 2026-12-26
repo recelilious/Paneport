@@ -127,7 +127,7 @@ The shelf's view, its source, the switch for tools, the developer mode and how f
 
 ## 8. Checks
 
-- **Unit tests** cover every rule of sections 3 to 5, 7, 11 to 15, 18 and 19 on Windows, with the fakes of `tests/Shared` and a clock that the test moves.
+- **Unit tests** cover every rule of sections 3 to 5, 7, 11 to 15 and 18 to 22 on Windows, with the fakes of `tests/Shared` and a clock that the test moves.
 - **The pictures** (C-0011 sections 1 and 4). After a walk that passed, `eng/mac/take-native-pictures.sh` takes a picture of each page in the simulated iPhone that the walk left up for it, so that no second one has to boot. With `--native-page <page>,<page>` the test flavor shows these pages over invented titles in place of the shell, one after the other. Once a page is on the screen, it writes the page, the language and the look to `native-page.txt` in its caches folder, or what failed. The script takes the picture only when that line names what it asked for. Then it removes the file, and the app shows the next page. A page that reports an error fails the job, and so does an app that ends early, also after its last page. A page that does not come while nothing says why gets a second try in a new launch.
   - Many pictures share a launch, because a launch takes 15 to 60 s on the runner, and a page after another one a few seconds.
   - **A simulator that stops answering.** A simulated iPhone takes all of GitHub's Mac, which has three cores and 7 GB. In about one job of four it stops answering, or the whole Mac does, and that says nothing of a page. So on GitHub's runner the script does its work in a child process, whose time it keeps itself. When that ends without a verdict on the pages, the script ends the simulator, and a second child takes only the pictures that are missing, in a new simulated iPhone. A page that failed is final and gets no try in another simulated iPhone. When the second child ends without a verdict too, the job fails. Its last line then names the pages that had failed, or the page that stopped both.
@@ -138,11 +138,13 @@ The shelf's view, its source, the switch for tools, the developer mode and how f
     - The downloads from their top and at their end, without any, and with the question before a cancel.
     - The settings from their top and at their end, with an open menu, and with the question before the developer mode. The list of the licenses, the text of one, the developer mode, and one of its pages that Avalonia draws.
     - The first start at each of its steps, the sign-in with its form, the wait for the approval, the field for a code and a QR code, the input check with much held at once, and the help.
-  - The shelf, the first game's page, the sheet with a chosen folder, the downloads, the settings, the first start, the sign-in and the input check also with a very large text size.
-  - The shelf, the first game's page, the downloads, the settings, the first start and the sign-in also on a phone that lies on its side.
+    - The sheet that gets the phone ready as it asks, waits, finds nothing connected and has failed, the page after a game that ended and after one that closed by itself, and the line about the last run in the list and over the covers.
+  - The shelf, the first game's page, the sheet with a chosen folder, the downloads, the settings, the first start, the sign-in, the input check, the sheet that gets the phone ready, the page after a game and the line about the last run also with a very large text size.
+  - The shelf, the first game's page, the downloads, the settings, the first start, the sign-in, the sheet that gets the phone ready and the page after a game also on a phone that lies on its side.
   - `--pages <names>` takes only the pictures of the named pages, for a change that touches no other. A name that no page has fails.
   - **The walk of the native pages** is the page `walk`, a launch of its own. The test flavor (`NativePageWalk.cs`) taps rows, buttons and tabs through UIKit, changes the view, types into the search, lets downloads run and end, refuses requests, and covers the page and comes back. It also opens the pages of titles, chooses a limit and resets it, answers questions with no and with yes, follows a download on its page, adds a program through the sheet, declares it and removes it. It takes the sheet away as iOS can, and waits for it to come back, and it has requests refused while the sheet comes and goes. On the downloads it taps each kind of button, moves and cancels downloads, and empties the list. In the settings it chooses the own frame rates and steps one of them, reads a license, taps the version seven times, answers with no and with yes, opens every page of the developer mode, and turns the mode off. It opens and leaves a page that Avalonia draws ten times and compares the memory after the third and the last time. After each step the list has to hold the rows that the view models hold, each in its own cell, with buttons of at least 44 pt, and a title's page and the sheet have to show the texts of their view models. The value of a setting has to end where its row ends and to take no more room than it needs, and the title of the shelf has to stand below the buttons of the bar once the line under it is there. A step that differs is named and fails the job. What only a finger can show stays with the iPhone: swipes, pulling down, and opening the menus.
   - **The walk of the first start** is the page `first-start-walk`, a launch of its own with a phone on which nothing was set up. It opens the shelf's sheet before it is known whether a sign-in is saved, and once more over the first start. It leaves the sign-in with a password in its field, which has to be empty then. The wait for the approval, the empty shelf and the input check while a game runs are also shown in the largest text that iOS offers, where no part may be cut off or out of reach. It signs in by the approval, by a code after a wrong one, and by a QR code that changes, with a cancel after each, then with a failure and at last with an account. The sample session goes where the walk sends it and asks nobody. Then it reads the help, goes through the last steps to the shelf, and looks into the settings file at the beginning and at the end. In the settings it opens the input check, with everything held at once, without a controller, and while a game has the input. The check has to be the first to get a key, and every button of a controller has to have a symbol in iOS.
+  - **The walk of a start and an end** is the page `play-walk`, a launch of its own, in which the last game was cut off. A phone of the samples (`SamplePhone.cs`) says how the helper app, the preparation and the game go, and puts the clock forward. The walk reads the line about the last run in both views, sends the report and closes the line. Then it starts the added program, answers the question about its copy protection, and leaves the sheet with "Not now". It goes on without the helper app, reads the help on the sheet, tries again, waits until nothing has connected, and swipes the sheet away while the preparation works, after which no game may start by itself. It starts once more after a preparation has worked, when the sheet may not ask, and lets it fail. At last the phone gets ready, the game starts by itself, runs for 42 minutes and ends, and the page after it closes the app. At each step the sheet has to be as tall as its page, and the line, the sheet and the page after the game are also shown in the largest text that iOS offers.
   - The `ios` job keeps them for 14 days as the artifact `native-page-pictures-<commit>-<attempt>`.
 - **On the iPhone** nothing of this has been seen yet. iOS 26 is seen only there, because the runner's simulators have iOS 27.
 
@@ -314,7 +316,7 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 
 - The fields tell iOS what they are for, so that it can offer a saved password, or a code that has just arrived. iOS corrects nothing in them. The password goes from the field to the view model with each letter. The field is empty as soon as the view model is, and when the page is left, because UIKit keeps a page for a while.
 - The fields lie on a card with a line between them, as a list has its rows. A touch anywhere in the row reaches the field.
-- The buttons of a wait are the page's own and not those of iOS's page for missing content, because iOS sets two of those only 36 points apart, and a finger needs 44.
+- The buttons of a wait are the page's own and not those of iOS's page for missing content, because iOS sets two plain ones there only 36 points apart, and a finger needs 44. A filled one and a plain one, as on an empty shelf, stand 50 points apart.
 - The button that leads back to the first start shows no name. "Welcome to Paneport" is so long that it pushed the title out of the middle.
 - The keyboard goes when the form does. The page scrolls above it.
 - VoiceOver goes to what went wrong when it appears, in the form and below the field for a code.
@@ -342,14 +344,59 @@ A phone on which nothing was set up yet shows a page over the whole frame, with 
 - **Who sees it.** After the shelf has loaded for the first time, the frame decides once. The page shows where nobody is signed in, no sign-in is saved, and nothing is on the phone or was added. While it is not known yet whether a sign-in is saved, the frame waits. A player may have gone on meanwhile: then the shelf comes back, and a sheet or an alert that is open stays until it is closed. Settings that cannot be read, or added programs that cannot be listed, bring no first start, because the phone may be set up.
 - **Leaving and coming back.** The app setting `firstStart` says `begun` once the page has shown, and `done` once it has ended. A player leaves Paneport to install the helper apps, and iOS may end it meanwhile. So a first start that has begun comes back at the next launch, whatever is on the phone by then.
 - **The way out.** "Not now" (以后再说) stands in the bar on every step and ends the first start for good.
-- **Above the shelf.** `FrameViewModel.FirstStart` is a stack of pages of its own, for the sign-in and the help. `FirstStartCover` presents it over the frame, and the shelf below stays in the window and goes on following the library. So the sheet that adds a program is the shelf's own and comes over the first start. The first start ends at the shelf, also when a program was added meanwhile.
+- **Above the shelf.** `FrameViewModel.FirstStart` is a stack of pages of its own, for the sign-in and the help. `FrameCover` presents it over the frame, and the shelf below stays in the window and goes on following the library. So the sheet that adds a program is the shelf's own and comes over the first start. The first start ends at the shelf, also when a program was added meanwhile.
 - When an account is signed out, the page goes back to step 1.
 
 ## 19. The help
 
 A list of four questions with their answers: why the helper apps are needed, what to do when the preparation keeps failing, why a game may have closed by itself, and whether saved games can get lost. The settings open it, and so does the second step of the first start. The answer on the preparation asks for a relaunch of Paneport and of nothing else: the runs on the iPhone of 2026-12-26 have shown that this is enough (see [jit.md](jit.md)). It adds the one thing that the player can look at when StikDebug cannot connect, which is LocalDevVPN.
 
-## 20. Sources
+## 20. Getting ready for a game
+
+A game can start only after the helper app has prepared the phone, once in each run of Paneport (C-0006). The launch checks the title first, so a game that cannot start says so before the helper app opens. When the preparation is all that is missing, a sheet comes over the page on which the player tapped, and the game starts by itself once the phone is ready.
+
+| Step | When | Heading | Buttons, besides "Not now" (以后再说) |
+|---|---|---|---|
+| Asks | The helper app was not asked for yet | "Get ready to play" (准备开玩) | "Continue" |
+| Waits | It was asked for, and nothing has connected | the same | |
+| Works | From the connection until the phone is ready | "Getting ready" (正在准备) | |
+| Not opened | iOS did not open StikDebug | "StikDebug did not open" (没能打开 StikDebug) | "Try again", "More help" |
+| Not connected | Paneport has been in front for ten seconds since then, and nothing has connected | "Not connected yet" (还没有连上) | "Try again", "More help" |
+| Failed | The host gave up, which only a new launch cures (C-0006 section 5) | "It did not work this time" (这次没准备好) | "Close Paneport", "More help" |
+
+- **It asks only until a preparation has worked once.** The app setting `preparationWorked` says so. From then on a start opens the helper app at once, and the sheet shows how it goes on. Recelilious chose this on 2026-12-26.
+- **The start goes on by itself.** When the phone is ready, the sheet asks for the launch of its title again, one time. It goes when the game's screen comes, or when the launch says something that the page below shows.
+- **"Not now", or a swipe down, forgets the title.** A preparation that is under way goes on in the host, and no game starts by itself afterwards. The next start finds the preparation where it is by then.
+- **The ten seconds** count only while the app is active, and begin anew when the player comes back to it: iOS stops the app while StikDebug is in front. A connection that comes later still counts.
+- **The help** opens on the sheet itself, as a page over the first one.
+- **How tall it is.** As tall as its page, so that nothing on it has to be scrolled, and as tall as the screen for the help. With large text it grows and then scrolls. On a phone that is held sideways it stands at the lower edge, 430 pt wide. While it waits, a sign of waiting stands in the place of the main button, so that nothing moves.
+- **Above the pages.** `FrameViewModel.Preparation` is a stack of pages of its own, as the first start is, and `FrameCover` presents it. It waits until an alert that still goes away is gone, such as the question about the copy protection.
+
+## 21. The page after a game
+
+One run of Paneport can hold one session (C-0005 section 2), so after a game there is no way back to the shelf, and the downloads wait. A page over the whole frame says how the game ended, and its one button closes the app.
+
+| How it ended | Heading | Text |
+|---|---|---|
+| It ended, or the player quit it | "{Name} has ended" ({名字}已结束) | How long it was played |
+| It crashed, or was stopped by something else | "{Name} closed by itself" ({名字}突然关了) | The cause, as far as it is known |
+| It never got as far as a picture | "{Name} could not start" ({名字}没能启动) | The cause, as far as it is known |
+
+- After that the text says what to do now: close Paneport and open it again.
+- **How long it was played** is the time from the start of the program to its end, without the time that the player spent outside the app, in whole minutes.
+- A cause can be found after the end (session-flow.md section 8). The text then changes on the page.
+- The cover stands above the text, and beside it on a phone that is held sideways, as it is after most games.
+
+## 22. The line about the last run
+
+When Paneport crashed the last time, or when iOS ended it during a game, a card above the first group of the shelf says so, in the list and over the covers. It scrolls with the rows.
+
+- The rules are those of the old library page, in one place that both use: a crash of Paneport comes first, and a session counts as cut off when its record stops while the app was in front. Each is told once.
+- "Most likely the memory ran out" (多半是内存不够) stands there only when the last reading was at 90 % of the limit or more.
+- "Send a problem report" (发一份问题报告) offers the record of the last session as the share sheet does, and the line then says what became of it. The cross takes the line away.
+- The help has the same report as its last row, for later and for other troubles.
+
+## 23. Sources
 
 - Apple's documentation of UIKit: `UITabBarController`, `UITab`, `UISearchTab`, `UITabAccessory`, `UISearchController`, `UICollectionView` with list layouts, `UIContentUnavailableConfiguration`, `UIButton.Configuration`, `UIMenu`, `UIRefreshControl`, `UITextContentType`, `UIView.gestureRecognizerShouldBegin(_:)`, and of Core Image: `CIQRCodeGenerator`, and the Human Interface Guidelines on tab bars, lists, searching, buttons and Liquid Glass.
 - The bindings of .NET for iOS (dotnet/macios, MIT), for the names of these types in C#.

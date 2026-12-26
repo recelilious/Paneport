@@ -5,7 +5,9 @@ using System.Security.Cryptography;
 using Paneport.Core;
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
 using Paneport.Core.Library;
+using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Storage;
@@ -13,13 +15,19 @@ using Paneport.Core.Storage;
 namespace Paneport.DeviceTest.NativePages;
 
 // Games over invented files in a folder that is made afresh at each launch: what the pages of a title read, save,
-// add and remove there is real, and nothing starts.
+// add and remove there is real, and a start goes to SampleRuntime, where nothing runs.
 internal static class SampleGames
 {
     private const long FreeBytes = 64_000_000_000;
+    private const string RecordsFolderName = "sessions";
 
     public static GameServices Create(
-        AppServices running, string folder, ISettingsStore settings, IUiDispatcher dispatcher)
+        AppServices running,
+        SamplePhone phone,
+        JitFlow jit,
+        string folder,
+        ISettingsStore settings,
+        IUiDispatcher dispatcher)
     {
         var games = running.Games ?? throw new InvalidOperationException("The app has no games.");
         if (Directory.Exists(folder))
@@ -41,30 +49,59 @@ internal static class SampleGames
         SaveTheSteamTitle(reviewed, own);
         SaveTheAddedProgram(importer, own);
         AddWaitingFolders(importer.ImportFolder);
+        var controller = new GameSessionController(
+            compat,
+            importer,
+            phone,
+            jit,
+            runtime,
+            runtime,
+            runtime,
+            settings,
+            Path.Combine(folder, "shaders"),
+            dispatcher,
+            phone,
+            running.Log);
+        var records = new SessionRecordStore(Path.Combine(folder, RecordsFolderName), running.Log);
         return new GameServices
         {
             Compat = compat,
             Importer = importer,
-            Controller = new GameSessionController(
-                compat,
-                importer,
-                running.Host,
-                running.Jit,
-                runtime,
-                runtime,
-                runtime,
-                settings,
-                Path.Combine(folder, "shaders"),
+            Controller = controller,
+            Monitor = new SessionMonitor(
+                controller,
+                new SampleFrames(),
+                new MemoryWatch(phone, running.Log),
+                phone,
+                running.Diagnostics.Device,
+                running.Diagnostics.Build,
+                [],
+                records,
                 dispatcher,
-                TimeProvider.System,
-                running.Log),
-            Monitor = games.Monitor,
-            Records = games.Records,
+                phone,
+                running.Log,
+                Timeout.InfiniteTimeSpan),
+            Records = records,
             Input = games.Input,
-            Exit = games.Exit,
+            Exit = phone,
             Picker = games.Picker,
             CreateRedactor = games.CreateRedactor,
         };
+    }
+
+    // The record of a game that iOS ended, most likely because the memory ran out: it stops while the app was in
+    // front, and nothing in it says how the game ended.
+    public static void LeaveACutRecord(string folder, DateTimeOffset now)
+    {
+        var records = Path.Combine(folder, RecordsFolderName);
+        Directory.CreateDirectory(records);
+        File.WriteAllLines(
+            Path.Combine(records, $"{now.AddDays(-1).UtcDateTime:yyyyMMdd'T'HHmmss'Z'}-{SampleTitles.AddedId}.jsonl"),
+            [
+                """{"type":"session","format":1}""",
+                """{"type":"app","s":0,"state":"active"}""",
+                """{"type":"memory","s":900,"footprintMiB":5900,"limitMiB":6144}""",
+            ]);
     }
 
     // It starts directly, with a resolution from its review and a limit that the player set.

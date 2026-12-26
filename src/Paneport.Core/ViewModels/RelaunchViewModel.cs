@@ -13,23 +13,19 @@ namespace Paneport.Core.ViewModels;
 /// </summary>
 public sealed partial class RelaunchViewModel : ObservableObject
 {
-    private readonly SessionMonitor _monitor;
-    private readonly IAppExit _exit;
+    private readonly Action _close;
 
     /// <summary>Creates the prompt.</summary>
     /// <param name="message">How the session ended.</param>
     /// <param name="notice">What else to tell of the session, or null.</param>
-    /// <param name="monitor">The session's record, which gets its end before the app ends.</param>
-    /// <param name="exit">Ends the app.</param>
-    public RelaunchViewModel(string message, string? notice, SessionMonitor monitor, IAppExit exit)
+    /// <param name="close">Ends the app (<see cref="GameServices.CloseApp"/>).</param>
+    public RelaunchViewModel(string message, string? notice, Action close)
     {
         ArgumentNullException.ThrowIfNull(message);
-        ArgumentNullException.ThrowIfNull(monitor);
-        ArgumentNullException.ThrowIfNull(exit);
+        ArgumentNullException.ThrowIfNull(close);
         Message = message;
         Notice = notice;
-        _monitor = monitor;
-        _exit = exit;
+        _close = close;
     }
 
     /// <summary>Gets how the session ended.</summary>
@@ -46,10 +42,5 @@ public sealed partial class RelaunchViewModel : ObservableObject
     public string Instruction { get; } = AboutTexts.Relaunch;
 
     [RelayCommand]
-    private void ClosePaneport()
-    {
-        // The record may still wait for last lines that a session whose stop failed never brings.
-        _monitor.Dispose();
-        _exit.EndApp();
-    }
+    private void ClosePaneport() => _close();
 }

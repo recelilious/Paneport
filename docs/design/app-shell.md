@@ -87,6 +87,7 @@ Rules that the types enforce:
 | Shelf shows tools | true or false | false | Whether the native shelf and its search list tools and soundtracks too |
 | Developer mode | true or false | false | Whether the native settings show the developer mode, and a title's page says how it starts ([native-pages.md](native-pages.md) section 15) |
 | First start | `begun` or `done`; nothing before it began | nothing | Whether the native first start shows again ([native-pages.md](native-pages.md) section 18) |
+| Preparation worked | true or false | false | Whether the sheet before a game opens StikDebug by itself, without asking first ([native-pages.md](native-pages.md) section 20) |
 
 These are all settings so far. A setting is saved as soon as the user changes it; there is no Save button. A newer change cancels a save that has not finished and saves in its place, which is not logged as a failure. The choices stay disabled until the page has loaded, because the loaded value would overwrite an earlier choice. Opening the Settings page again shows the value from the store. A page writes only its own settings, over what is saved at that moment (`ISettingsStore.UpdateAsync`), because another page may have changed the others since it loaded.
 

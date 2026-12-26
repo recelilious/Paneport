@@ -108,8 +108,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
 
         if (change.PropertyName == nameof(GameSessionController.Phase) && games.Controller.Phase == GameLaunchPhase.Ended)
         {
-            Relaunch = new RelaunchViewModel(
-                games.Controller.Message, games.Controller.Notice, games.Monitor, games.Exit);
+            Relaunch = new RelaunchViewModel(games.Controller.Message, games.Controller.Notice, games.CloseApp);
             _services.Log.Write(LogLevel.Information, nameof(ShellViewModel), "Showed the relaunch prompt.");
         }
         else if (change.PropertyName == nameof(GameSessionController.Notice) && Relaunch is { } relaunch)

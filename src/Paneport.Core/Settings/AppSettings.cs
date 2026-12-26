@@ -51,6 +51,9 @@ public sealed record AppSettings
     /// <summary>Gets whether the developer mode is on.</summary>
     public bool DeveloperMode { get; init; }
 
+    /// <summary>Gets whether the preparation before a game (JIT) has worked once on this phone.</summary>
+    public bool PreparationWorked { get; init; }
+
     /// <summary>Gets how far the first start is.</summary>
     public FirstStartProgress FirstStart { get; init; }
 

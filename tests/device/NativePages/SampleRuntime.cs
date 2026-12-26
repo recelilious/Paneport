@@ -8,7 +8,8 @@ using Paneport.Core.Storage;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// What a start needs, so that the pages offer one: the simulator has no Windows runtime, and nothing here runs.
+// What a start needs, so that the pages offer one: the simulator has no Windows runtime, and nothing here runs. A
+// started game goes on until SamplePhone says that it ended.
 // The screen has the refresh rate of the newer iPhones, so that the limits are the same on every simulator.
 internal sealed class SampleRuntime : IGameSession, IGameScreen, IPrefixInstaller, IBackupMarks, ISteamClassification
 {
@@ -30,9 +31,11 @@ internal sealed class SampleRuntime : IGameSession, IGameScreen, IPrefixInstalle
 
     public ScreenPixels Pixels => ScreenPixels.Unknown;
 
-    public void Start(GameSessionConfig config, string prefixFolder) => throw NothingStarts();
+    public void Start(GameSessionConfig config, string prefixFolder)
+    {
+    }
 
-    public Task<ulong> LaunchAsync(GameSessionConfig config) => throw NothingStarts();
+    public Task<ulong> LaunchAsync(GameSessionConfig config) => Task.FromResult(SamplePhone.Program);
 
     public void Terminate(ulong process)
     {
@@ -46,16 +49,16 @@ internal sealed class SampleRuntime : IGameSession, IGameScreen, IPrefixInstalle
     {
     }
 
-    public Task HoldLandscapeAsync(CancellationToken cancellationToken) => throw NothingStarts();
+    public Task HoldLandscapeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task ShowAsync(GameGraphics graphics) => throw NothingStarts();
+    public Task ShowAsync(GameGraphics graphics) => Task.CompletedTask;
 
     public void Hide()
     {
     }
 
     public Task<PrefixInstallResult> InstallAsync(string prefixName, CancellationToken cancellationToken) =>
-        throw NothingStarts();
+        Task.FromResult(new PrefixInstallResult(PrefixInstallOutcome.AlreadyCurrent, prefixName, 1, 1, null));
 
     public string PathOf(string prefixName) => prefixName;
 
@@ -71,6 +74,4 @@ internal sealed class SampleRuntime : IGameSession, IGameScreen, IPrefixInstalle
 
     public Task<SteamScan?> ClassifyAsync(uint appId, CancellationToken cancellationToken) =>
         Task.FromResult<SteamScan?>(null);
-
-    private static NotSupportedException NothingStarts() => new("The samples start nothing.");
 }

@@ -101,6 +101,7 @@ internal sealed class ShelfController : UIViewController
 
         _list.SetCovers(_model.View == ShelfView.Covers);
         _list.SetTrouble(_model.TroubleText);
+        _list.SetLastRun(_model.LastRun);
         if (!ReferenceEquals(_model.Groups, _groups))
         {
             _groups = _model.Groups;

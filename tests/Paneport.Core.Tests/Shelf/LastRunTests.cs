@@ -1,0 +1,164 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Diagnostics;
+using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
+using Paneport.Core.Tests.SteamLibraryPages;
+using Paneport.Core.ViewModels.Shelf;
+using Paneport.Tests.Fakes;
+using Paneport.Tests.Shared;
+using Xunit;
+
+namespace Paneport.Core.Tests.Shelf;
+
+/// <summary>The shelf's line about a last run that did not end well.</summary>
+public sealed class LastRunTests : IDisposable
+{
+    private const string Header = """{"type":"session","format":1,"startedUtc":"2026-12-23T10:00:00Z"}""";
+    private const string Active = """{"type":"app","s":0,"state":"active"}""";
+
+    private readonly SteamGameFixture _games = new();
+    private readonly ShelfFixture _fixture = new();
+
+    public LastRunTests() => _fixture.Fakes.Games = _games.Games;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public void Dispose() => _games.Dispose();
+
+    [Fact]
+    public async Task AnOrdinaryLastRunHasNoLine()
+    {
+        await _fixture.ShowAsync();
+
+        Assert.Null(_fixture.Shelf.LastRun);
+    }
+
+    [Theory]
+    [InlineData(5529, "The last game did not end properly.")]
+    [InlineData(5530, "The last game did not end properly. Most likely the memory ran out.")]
+    public async Task ACutSessionNamesTheMemoryOnlyNearTheLimit(int footprint, string text)
+    {
+        // 90 % of 6144 MiB is 5529.6.
+        Cut($$"""{"type":"memory","s":2,"footprintMiB":{{footprint}},"limitMiB":6144}""");
+
+        await _fixture.ShowAsync();
+
+        Assert.Equal(text, _fixture.Shelf.LastRun!.Text);
+    }
+
+    [Fact]
+    public async Task ACrashOfPaneportComesFirstAndIsToldOnce()
+    {
+        Cut();
+        var files = new FakeFileSystem();
+        files.SetContent("/caches/crash-record.bin", CrashRecordBytes.Build(signal: 11, test: false));
+        _fixture.Fakes.CrashRecords = new CrashRecordStore("/caches", files, _fixture.Fakes.Log);
+        await _fixture.Fakes.CrashRecords.ReadAtLaunchAsync(Token);
+
+        await _fixture.ShowAsync();
+
+        Assert.Equal("Paneport crashed the last time.", _fixture.Shelf.LastRun!.Text);
+        Assert.False(_fixture.Fakes.CrashRecords.NoticeDue);
+
+        // The cut session counts as told by the same look.
+        Assert.Null(await new SessionRecordStore(Folder, _fixture.Fakes.Log).TakeUnfinishedAsync(Token));
+    }
+
+    [Fact]
+    public async Task ARecordThatCannotBeReadIsLoggedAndShowsNoLine()
+    {
+        var path = Cut();
+        using var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        await _fixture.ShowAsync();
+
+        Assert.Null(_fixture.Shelf.LastRun);
+        Assert.Null(_fixture.Shelf.LoadError);
+        Assert.Contains(_games.Fakes.Log.Lines, line => line.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task TheCrossTakesTheLineAway()
+    {
+        Cut();
+        await _fixture.ShowAsync();
+        var dismiss = _fixture.Shelf.LastRun!.Dismiss;
+        Assert.Equal("Close this note", dismiss.Text);
+
+        dismiss.Command.Execute(null);
+
+        Assert.Null(_fixture.Shelf.LastRun);
+    }
+
+    [Fact]
+    public async Task TheReportRunsOnceAtATimeAndTheLineSaysWhatBecameOfIt()
+    {
+        Cut();
+        var share = new HeldShare();
+        _fixture.Fakes.Games = With(share);
+        await _fixture.ShowAsync();
+        var line = _fixture.Shelf.LastRun!;
+        Assert.Equal("Send a problem report", line.Report.Text);
+
+        line.Report.Command.Execute(null);
+        await share.Asked.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        Assert.False(line.Report.Command.CanExecute(null));
+        share.Closed.SetResult();
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)line.Report.Command).ExecutionTask!;
+
+        Assert.Equal(LaunchTexts.ExportReady, line.Text);
+    }
+
+    [Fact]
+    public async Task TheLineAndTheReportAreChineseForAChinesePlayer()
+    {
+        using var chinese = EnglishTexts.Chinese();
+        Cut("""{"type":"memory","s":2,"footprintMiB":6000,"limitMiB":6144}""");
+
+        await _fixture.ShowAsync();
+
+        var line = _fixture.Shelf.LastRun!;
+        Assert.Equal(
+            ("上次的游戏没有正常结束。多半是内存不够。", "发一份问题报告", "关掉这条提示"),
+            (line.Text, line.Report.Text, line.Dismiss.Text));
+    }
+
+    private string Folder => Path.Combine(_games.Workspace.Root, "sessions");
+
+    // The record of an earlier run that stops while the app was in front.
+    private string Cut(params string[] more)
+    {
+        Directory.CreateDirectory(Folder);
+        var path = Path.Combine(Folder, "20261223T100000Z-local-orchard" + SessionRecordStore.Extension);
+        File.WriteAllText(path, string.Join('\n', [Header, Active, .. more]));
+        return path;
+    }
+
+    private GameServices With(IFileShare share) => new()
+    {
+        Compat = _games.Games.Compat,
+        Importer = _games.Games.Importer,
+        Controller = _games.Games.Controller,
+        Monitor = _games.Games.Monitor,
+        Records = _games.Games.Records,
+        Input = _games.Games.Input,
+        Exit = _games.Games.Exit,
+        CreateRedactor = _games.Games.CreateRedactor,
+        Share = share,
+    };
+
+    private sealed class HeldShare : IFileShare
+    {
+        public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Closed { get; } = new();
+
+        public Task ShareAsync(string path)
+        {
+            Asked.SetResult();
+            return Closed.Task;
+        }
+    }
+}

@@ -11,7 +11,7 @@ namespace Paneport.Core.ViewModels.Shelf;
 
 /// <summary>
 /// The frame of the native pages (<c>docs/design/native-pages.md</c> section 3): the tabs with their
-/// pages, the download strip, the ways from one tab to another and the first start over them all.
+/// pages, the download strip, the ways from one tab to another, and what comes over them all for a while.
 /// Everything runs on the UI thread.
 /// </summary>
 public sealed partial class FrameViewModel : ObservableObject
@@ -19,6 +19,7 @@ public sealed partial class FrameViewModel : ObservableObject
     private readonly ILog _log;
     private readonly AppServices _services;
     private readonly IUiDispatcher _dispatcher;
+    private readonly TimeProvider _time;
     private readonly ShelfCatalog _catalog;
     private bool _shown;
     private EventHandler? _awaitsSignIn;
@@ -46,6 +47,7 @@ public sealed partial class FrameViewModel : ObservableObject
         var developer = new DeveloperMode(services.Settings, log);
         _services = services;
         _dispatcher = dispatcher;
+        _time = time;
         var catalog = _catalog = new ShelfCatalog(
             services, dispatcher, time, () => SelectedPages, ShowDownloads, jitSetup, developer);
         Shelf = new ShelfViewModel(catalog, services, dispatcher, () => ShowSearch(ShelfScope.NotDownloaded), jitSetup);
@@ -82,7 +84,8 @@ public sealed partial class FrameViewModel : ObservableObject
                 settingsNavigator,
                 dispatcher,
                 time,
-                log),
+                log,
+                services.Games),
             log);
         Tabs =
         [
@@ -93,6 +96,8 @@ public sealed partial class FrameViewModel : ObservableObject
             new(FrameTabKind.Search, new PageStack(Search, log)),
         ];
         Tabs[(int)FrameTabKind.Library].Pages.TopChanged += (_, _) => OnPropertyChanged(nameof(ShowsStrip));
+        FollowLaunches();
+        FollowGameEnd();
     }
 
     /// <summary>Gets the tabs, in the order of <see cref="FrameTabKind"/>.</summary>
@@ -137,7 +142,9 @@ public sealed partial class FrameViewModel : ObservableObject
 
         // The tab stays shown under the first start: the shelf's sheet for adding comes over both.
         var tab = SelectedPages.ShowAsync();
-        return FirstStart is { } firstStart ? Task.WhenAll(tab, firstStart.ShowAsync()) : tab;
+        var firstStart = FirstStart?.ShowAsync() ?? Task.CompletedTask;
+        var preparation = Preparation?.ShowAsync() ?? ShowPreparationAsync();
+        return Task.WhenAll(tab, firstStart, preparation);
     }
 
     /// <summary>Tells the frame that it left the screen.</summary>
@@ -147,6 +154,7 @@ public sealed partial class FrameViewModel : ObservableObject
         Strip.Hide();
         SelectedPages.Hide();
         FirstStart?.Hide();
+        Preparation?.Hide();
     }
 
     /// <summary>Selects a tab.</summary>

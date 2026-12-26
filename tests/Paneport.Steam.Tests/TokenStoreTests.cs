@@ -182,6 +182,31 @@ public sealed class TokenStoreTests : IDisposable
         Assert.Equal(false, _kit.Service.Status.SignInSaved);
     }
 
+    // A pull connects again after a session that ended with a problem. A sign-out clears the problem, so that a
+    // pull does not sign a player in again whose sign-in could not be deleted.
+    [Fact]
+    public async Task ASignOutLeavesNoProblemBehind()
+    {
+        var token = TestContext.Current.CancellationToken;
+        _kit.Store.SignIn = _kit.SampleSignIn();
+        var resume = _kit.Service.ResumeAsync(token);
+        await _kit.UntilRequested(FakeConnection.Connect, 1);
+        _kit.Connection.Listener.OnConnected();
+        await _kit.UntilRequested(FakeConnection.LogOn, 1);
+        _kit.Connection.Listener.OnLoggedOn(SteamResult.RateLimitExceeded);
+        await resume.WaitAsync(SteamTestKit.Patience, token);
+        Assert.NotNull(_kit.Service.Status.Problem);
+        _kit.Store.DeleteFailure = new IOException("A keychain that refuses.");
+
+        var signOut = _kit.Service.SignOutAsync(token);
+        await _kit.UntilRequested(FakeConnection.Disconnect, 1);
+        _kit.Connection.Listener.OnDisconnected(userInitiated: true);
+        await Assert.ThrowsAsync<IOException>(() => signOut.WaitAsync(SteamTestKit.Patience, token));
+
+        Assert.Equal(SteamSessionState.SignedOut, _kit.Service.Status.State);
+        Assert.Null(_kit.Service.Status.Problem);
+    }
+
     // A fresh token that Steam refuses is not the saved one: the store keeps the saved sign-in,
     // which may be another account's.
     [Fact]

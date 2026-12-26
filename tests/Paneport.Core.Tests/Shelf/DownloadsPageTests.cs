@@ -391,6 +391,21 @@ public sealed class DownloadsPageTests
         Assert.Contains("sync", fixture.Library.Calls);
     }
 
+    // Steam refused the logon, or another client took the session: nothing connects again by itself.
+    [Theory]
+    [InlineData(true, "Made up.", 1)]
+    [InlineData(true, null, 0)]
+    [InlineData(false, "Made up.", 0)]
+    public async Task PullingTheListDownConnectsAgainAfterASessionThatEnded(bool saved, string? problem, int resumes)
+    {
+        var (fixture, page) = await ShowAsync();
+        fixture.Fakes.Steam.Status = fixture.Fakes.Steam.Status with { SignInSaved = saved, Problem = problem };
+
+        await page.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal(resumes, fixture.Fakes.Steam.ResumeCalls);
+    }
+
     [Fact]
     public async Task ASignedInPlayerWithoutADownloadIsSentToTheSearch()
     {

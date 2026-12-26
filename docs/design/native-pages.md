@@ -79,7 +79,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 - **⋯** holds the view, list or covers; the source, all, Steam or from a file; and "Show tools and soundtracks too", which is off at first.
 - The view, the source and that switch are kept in the app's settings.
 
-**Trouble with Steam.** The shelf works without a connection, so trouble stands below the second group, or below the first when there is no second one: "Paneport cannot reach Steam. The list may be out of date." The same place says when Steam gave no information for some apps. Pulling the page down reads the library again, or connects again.
+**Trouble with Steam.** The shelf works without a connection, so trouble stands below the second group, or below the first when there is no second one: "Paneport cannot reach Steam. The list may be out of date." The same place says when Steam gave no information for some apps. Pulling the page down reads the library again, or connects again, also after Steam refused the logon of a kept sign-in or another client took the session, which nothing else does before the next start of the app.
 
 **Added programs that cannot be read** hide no Steam game. The place for trouble says so, or the empty shelf does, and pulling down reads them again.
 
@@ -258,7 +258,7 @@ The first page of the Downloads tab. `DownloadsPageViewModel` groups the downloa
 - **Cancelling asks first** once something is written, and the question names the game, because the list holds several. Its other answer says "Keep downloading" for a download that runs or waits, and "Keep it" for a stopped one, with which nothing goes on.
 - A refused request shows in an alert, as on the shelf.
 - A tap on a row opens the title's page on this tab. The percentage on that page then leads back to the list.
-- Pulling down reads the library again. An empty page can be pulled down too.
+- Pulling down reads the library again, or connects again as on the shelf (section 4). An empty page can be pulled down too.
 - **Without a row** iOS's page for missing content says so. Its button leads to the search among the titles that are not on the phone, or to the sign-in while no sign-in is kept. A player whose connection is on its way or lost is not asked to sign in again, as on the shelf.
 
 ## 14. The settings

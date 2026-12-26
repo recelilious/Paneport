@@ -290,7 +290,11 @@ internal sealed class ShelfCatalog
 
         try
         {
-            if (_services.Steam.Status.State == SteamSessionState.Offline)
+            // Nothing else connects again after a session that ended with a problem, as after a refused logon or
+            // when another client took it. A sign-out leaves no problem, so a kept sign-in that could not be deleted
+            // stays unused.
+            if (_services.Steam.Status is { State: SteamSessionState.Offline }
+                or { State: SteamSessionState.SignedOut, SignInSaved: true, Problem: not null })
             {
                 _ = await _services.Steam.ResumeAsync(CancellationToken.None);
             }

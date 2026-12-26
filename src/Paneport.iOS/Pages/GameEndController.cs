@@ -98,7 +98,15 @@ internal sealed class GameEndController : UIViewController
     }
 
     // The cause of an end can come after the page.
-    private void Draw() => _text.Text = _model.Text;
+    private void Draw()
+    {
+        var isAnother = _text.Text is { Length: > 0 } before && before != _model.Text;
+        _text.Text = _model.Text;
+        if (isAnother)
+        {
+            UIAccessibility.PostNotification(UIAccessibilityPostNotification.LayoutChanged, _text);
+        }
+    }
 
     private void SetTheHeadingsFont() => _heading.Font = Styles.Bold(UIFontTextStyle.Title1);
 

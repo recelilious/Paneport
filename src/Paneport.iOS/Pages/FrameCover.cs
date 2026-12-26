@@ -12,7 +12,7 @@ namespace Paneport.IOS.Pages;
 internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIViewController> create)
     where TModel : class
 {
-    // How long to wait before it looks again whether a sheet or an alert is gone.
+    // How long to wait before it looks again whether a sheet or an alert is gone, or the cover has come.
     private const long LookAgainNanoseconds = 500_000_000;
 
     private UIViewController? _cover;
@@ -27,12 +27,16 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
         var model = wanted();
         if (_cover is not null && !ReferenceEquals(model, _shown))
         {
-            // The player may have taken it away already.
-            if (_cover is { IsBeingDismissed: false, PresentingViewController: { } presenting })
+            // UIKit leaves out what is asked for while the cover still comes. One that goes is in the player's hand,
+            // who may also let it come back.
+            if (_cover.IsBeingPresented || _cover.IsBeingDismissed)
             {
-                presenting.DismissViewController(true, null);
+                LookAgain();
+                return;
             }
 
+            // Without a presenter the player has taken it away.
+            _cover.PresentingViewController?.DismissViewController(true, null);
             _cover = null;
         }
 

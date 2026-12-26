@@ -67,7 +67,7 @@ internal static class TitlePictures
     private static async Task OpenTheMenuAsync(FrameViewModel frame, FrameController controller)
     {
         await OpenAsync(frame, SampleTitles.First);
-        await OpenAMenuAsync(controller.View!);
+        await OpenAMenuAsync(await SettingsPictures.ListAsync(controller));
     }
 
     // The menu of the first row that has one.

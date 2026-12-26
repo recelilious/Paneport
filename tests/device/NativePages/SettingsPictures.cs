@@ -82,7 +82,7 @@ internal static class SettingsPictures
         }
     }
 
-    private static async Task ScrollToTheEndAsync(FrameController controller)
+    public static async Task ScrollToTheEndAsync(FrameController controller)
     {
         var list = await ListAsync(controller);
         var section = list.NumberOfSections() - 1;
@@ -92,14 +92,13 @@ internal static class SettingsPictures
             false);
     }
 
-    // The list of rows on the screen. UIKit's tab follows the view model a turn of the main loop later, so the shelf may
-    // still show when this is asked for.
-    private static async Task<RowsList> ListAsync(FrameController controller)
+    // The list of the page over the shelf, or on another tab. UIKit's pages follow the view model a turn of the main
+    // loop later, so the shelf may still show when this is asked for.
+    public static async Task<UICollectionView> ListAsync(FrameController controller)
     {
-        RowsList? list = null;
+        UICollectionView? list = null;
         await NativePageShow.UntilAsync(
-            () => (list = ListIn(controller.SelectedTab?.ViewController)) is { } found && found.NumberOfSections() > 0,
-            "The list");
+            () => (list = ListIn(controller.SelectedTab?.ViewController))?.NumberOfSections() > 0, "The list");
         await Task.Delay(700);
         list!.LayoutIfNeeded();
         return list;
@@ -115,11 +114,12 @@ internal static class SettingsPictures
         return frame.SelectedPages.Top;
     }
 
-    private static RowsList? ListIn(UIViewController? tab) =>
-        (tab as UINavigationController)?.TopViewController?.ViewIfLoaded is { Window: not null } view
+    private static UICollectionView? ListIn(UIViewController? tab) =>
+        (tab as UINavigationController)?.TopViewController
+            is not ShelfController and { ViewIfLoaded: { Window: not null } view }
             ? ListIn(view)
             : null;
 
-    private static RowsList? ListIn(UIView view) =>
-        view as RowsList ?? view.Subviews.Select(ListIn).FirstOrDefault(found => found is not null);
+    private static UICollectionView? ListIn(UIView view) =>
+        view as UICollectionView ?? view.Subviews.Select(ListIn).FirstOrDefault(found => found is not null);
 }

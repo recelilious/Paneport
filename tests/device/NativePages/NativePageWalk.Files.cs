@@ -81,7 +81,7 @@ internal sealed partial class NativePageWalk
         TapEntry(1);
         await UntilAsync(
             () => page.Entries.Count(entry => entry.IsTicked) != 2 ? "not two are ticked"
-                : ListOf(Page()!.View!)!.GetIndexPathsForSelectedItems().Length != 2 ? "not two show a tick"
+                : ListOf(Page()!.View!)!.GetIndexPathsForSelectedItems()?.Length != 2 ? "not two show a tick"
                 : ((FolderController)Page()!).Bar is not { Hidden: false } ? "there is no bar"
                 : null,
             "Two ticked entries");

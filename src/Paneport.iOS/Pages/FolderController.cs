@@ -183,7 +183,7 @@ internal sealed class FolderController : UIViewController, IAskingPage
     // UIKit's ticks are its selection, which follows the view model. Selecting from code calls no delegate.
     private void SyncTicks()
     {
-        var selected = _list!.GetIndexPathsForSelectedItems().Select(path => (int)path.Row).ToHashSet();
+        var selected = (_list!.GetIndexPathsForSelectedItems() ?? []).Select(path => (int)path.Row).ToHashSet();
         for (var row = 0; row < _contents.Entries.Count; row++)
         {
             var ticked = _contents.Entries[row].IsTicked;

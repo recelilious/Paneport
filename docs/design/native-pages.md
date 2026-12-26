@@ -252,6 +252,7 @@ The first page of the Downloads tab. `DownloadsPageViewModel` groups the downloa
 | Updates (可以更新) | Titles on the phone with a known update that is in no other group | "Update available" | Update |
 
 - A group without a row is not shown. A row that goes to another group stays the same row, so that UIKit moves it.
+- With the largest text sizes the button of a row stands below the name and the line.
 - **Below the running download** one sentence says whether it goes on when the player leaves the app, or that iOS did not allow that. While neither is known there is none.
 - **While something holds all downloads,** such as a game that runs, the line of each one that waits says so.
 - **What is needed rarely** is behind a long press, and once more behind a swipe to the left: "Download next" and "Pause" for one that waits, and the cancel. A long swipe alone runs nothing. A known update has no such menu.

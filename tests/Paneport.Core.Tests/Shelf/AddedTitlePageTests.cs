@@ -184,6 +184,84 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Null(page.Question);
     }
 
+    // A removal that waits for the importer's other work ends after the shelf has read the programs again.
+    [Fact]
+    public async Task AProgramWhoseRemovalEndsAfterTheReturnLeavesTheShelf()
+    {
+        await DeclaredAsync();
+        var fixture = await ShowFrameAsync();
+        var page = await TapAsync(fixture, FrameTabKind.Library);
+        using var busy = new TitleDetailsViewModelTests.BusyImporter(_games.Workspace);
+        var removal = RemoveAsync(page);
+
+        fixture.Frame.SelectedPages.GoBackFrom(page);
+        await fixture.Shelf.LoadAsync(Token);
+        Assert.Equal([Name], fixture.OnDevice);
+        await busy.EndAsync();
+        await removal;
+
+        await TitleDetailsViewModelTests.WaitForAsync(() => fixture.Shelf.Empty is not null);
+        Assert.Empty(fixture.OnDevice);
+    }
+
+    [Fact]
+    public async Task ASecondPageOfARemovedProgramClosesWhenItIsShownAgain()
+    {
+        await DeclaredAsync();
+        var fixture = await ShowFrameAsync();
+        var first = await TapAsync(fixture, FrameTabKind.Library);
+        var library = fixture.Frame.SelectedPages;
+        await RemoveAsync(await TapAsync(fixture, FrameTabKind.Search));
+
+        await fixture.SelectAsync(FrameTabKind.Library);
+        await first.Reload;
+
+        Assert.IsType<ShelfViewModel>(library.Top);
+    }
+
+    [Fact]
+    public async Task APageShownAgainFollowsAProgramThatWasChangedElsewhere()
+    {
+        var id = await DeclaredAsync();
+        _games.Workspace.AddProgram(id, "other.exe");
+        var fixture = await ShowFrameAsync();
+        var first = await TapAsync(fixture, FrameTabKind.Library);
+        var second = await TapAsync(fixture, FrameTabKind.Search);
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)second.Program.Menu[0][1].Command).ExecuteAsync(null);
+
+        await fixture.SelectAsync(FrameTabKind.Library);
+        await first.Reload;
+
+        Assert.Equal(("other.exe", false), (first.Program.Value, first.IsDeclared));
+        await first.ActCommand.ExecuteAsync(null);
+        Assert.NotNull(first.Question);
+    }
+
+    // The frame over the real importer and launch flow.
+    private async Task<ShelfFixture> ShowFrameAsync()
+    {
+        var fixture = new ShelfFixture();
+        fixture.Fakes.Games = _games.Games;
+        fixture.Fakes.ImportedTitles = _games.Workspace.Library;
+        await fixture.ShowAsync();
+        return fixture;
+    }
+
+    // Opens the program's page from its row, which the tab's stack then holds.
+    private static async Task<TitlePageViewModel> TapAsync(ShelfFixture fixture, FrameTabKind tab)
+    {
+        await fixture.SelectAsync(tab);
+        await fixture.Row(Name).OpenCommand.ExecuteAsync(null);
+        return (TitlePageViewModel)fixture.Frame.SelectedPages.Top;
+    }
+
+    // Takes the menu's entry and says yes.
+    private static Task RemoveAsync(TitlePageViewModel page)
+    {
+        page.Menu.Single().Single().Command.Execute(null);
+        return ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
+    }
+
     private async Task<TitleId> DeclaredAsync()
     {
         var id = await _games.Workspace.ImportAsync(Name, "clean");

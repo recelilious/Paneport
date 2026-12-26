@@ -29,6 +29,12 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     // What the launch flow said last, as Status showed it.
     private string _launchStatus = string.Empty;
 
+    // Readings of the entry and of the folder can overlap, as when the page is shown again. Each takes a
+    // number as it begins, and an answer that comes after a later one's is dropped.
+    private long _readings;
+    private long _entryShown;
+    private long _programsShown;
+
     /// <summary>Creates the page.</summary>
     /// <param name="title">The title.</param>
     /// <param name="log">The log.</param>
@@ -335,6 +341,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             return;
         }
 
+        var reading = ++_readings;
         IReadOnlyList<string> found;
         try
         {
@@ -346,11 +353,12 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             found = [];
         }
 
-        if (IsRemoved)
+        if (IsRemoved || reading < _programsShown)
         {
             return;
         }
 
+        _programsShown = reading;
         Programs.Clear();
         foreach (var program in found)
         {
@@ -369,7 +377,17 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             return;
         }
 
+        var reading = ++_readings;
         var title = await _games!.Compat.LoadAsync(Title.Title.Id, cancellationToken);
+        if (IsRemoved || reading < _entryShown)
+        {
+            return;
+        }
+
+        _entryShown = reading;
+
+        // An added program always has its entry, so a page that finds none shows a removed one.
+        IsRemoved |= title.Device.Status == TitleEntryStatus.Missing;
         if (IsRemoved)
         {
             return;

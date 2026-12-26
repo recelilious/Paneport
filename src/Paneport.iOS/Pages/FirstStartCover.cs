@@ -48,16 +48,22 @@ internal sealed class FirstStartCover(FrameViewModel frame, ILog log)
         }
 
         _pages = pages;
-        _cover = new PageNavigation(pages, log, firstPage: null)
+        _cover = Create(pages, log);
+        below.PresentViewController(_cover, true, null);
+    }
+
+    private static PageNavigation Create(PageStack pages, ILog log)
+    {
+        var cover = new PageNavigation(pages, log, firstPage: null)
         {
             ModalPresentationStyle = UIModalPresentationStyle.OverFullScreen,
             ModalTransitionStyle = UIModalTransitionStyle.CrossDissolve,
         };
-        var view = _cover.View!;
+        var view = cover.View!;
         view.AccessibilityViewIsModal = true;
         view.BackgroundColor = UIColor.SystemGroupedBackground;
         view.TintColor = UIColor.Label;
-        below.PresentViewController(_cover, true, null);
+        return cover;
     }
 
     private void LookAgain()

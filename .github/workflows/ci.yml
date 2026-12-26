@@ -39,15 +39,14 @@ jobs:
           dotnet format whitespace src/Paneport.iOS/Pages --folder --verify-no-changes
           dotnet format whitespace tests/device/NativePages --folder --verify-no-changes
 
-      # Warnings are listed and not errors here, so that one run shows them all.
+      # Every warning is an error on the Mac. Here they are listed first, so that one run shows them all.
       - name: Compile the iOS head and the test flavor against the reference assemblies
         if: ${{ !cancelled() }}
-        # The Mac takes a warning of the compiler for an error.
         run: |
           set -o pipefail
           dotnet build eng/native-types/TypeCheck.csproj -c Release \
             -p:TreatWarningsAsErrors=false -p:MSBuildTreatWarningsAsErrors=false | tee "$RUNNER_TEMP/types.txt"
-          ! grep -E 'Pages/.* warning CS' "$RUNNER_TEMP/types.txt"
+          ! grep -E ' warning [A-Z]+[0-9]+:' "$RUNNER_TEMP/types.txt"
 
       # As the ios job of a pull request does it for both projects: whitespace, style and analyzers.
       - name: Check the formatting and the style as the ios job does

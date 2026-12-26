@@ -10,7 +10,7 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L7 | Steam library and downloads | Large | In progress | `docs/l7-dusk-city`, `docs/l7-second-title` | 2026-12-26 |
+| L7 | Steam library and downloads | Large | Accepted | [#278](https://github.com/recelilious/Paneport/pull/278) | 2026-12-26 |
 | S7.0.1 | Desktop download check | Small | Done | `fix/steam-own-licenses` | 2026-12-24 |
 | S7.0.2 | Save backup notice and export | Small | Done | `feat/s7-0-2-save-export` | 2026-12-17 |
 | S7.0.3 | Compatibility entries for the test titles | Small | Done | `feat/l7-titles`, `feat/l7-title-b`, `docs/l7-second-title` | 2026-12-26 |
@@ -155,8 +155,13 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
 
 **Session log.**
 
+- **2026-12-26 (UTC), branch `docs/l7-second-title` ([#278](https://github.com/recelilious/Paneport/pull/278)): the gate passed, and recelilious accepted L7.**
+  - **Plan edit.** None.
+  - **The gate.** recelilious signed in with their own account, downloaded Dusk City on the phone and played it, and the free demo of Disjunction, a 32-bit game without relocations, loaded and ran ([record](../../evidence/2026-12-26-l7-steam.md)). So the phase 3 gate is Pass.
+  - **The acceptance.** With the four results before them, recelilious was asked whether the third phase counts as passed, and answered that it does. So L7 is Accepted (plan section 2.4).
+  - **What the acceptance leaves open.** They were told of both parts. The picture of Disjunction is stretched, and a setting for the shape of the picture is being designed. These steps are outside the gate and have not run on the phone: a bigger download in the background and after a forced close (7 and 8), the export of saves (14), the optional steps (15 to 17) and the sign-out (18). A failure in one is recorded and fixed.
 - **2026-12-26 (UTC), branch `docs/l7-second-title`: title B on the phone, and its entry.** recelilious ran step 13 with the package of `f57d8a37`, which holds no entry for the title. The [record](../../evidence/2026-12-26-l7-steam.md) has the values.
-  - **Result.** The demo of Disjunction, imported, read "Direct". It reached its main menu after a few seconds, with sound and working buttons, and did not freeze in a session of 2:55. It ran as a 32-bit program at its preferred base in the guest window. The median was 60.0 fps, the 1% low 54.6, and the peak footprint 2,155 MiB. G4 is met by these readings, and with it all four criteria. S7.0.3 is Done: `compat/titles/local-disjunction-demo.json` has the hash, a memory estimate of 1,403 MiB and the report. The verdict of the gate and the acceptance of L7 stay with recelilious.
+  - **Result.** The demo of Disjunction, imported, read "Direct". It reached its main menu after a few seconds, with sound and working buttons, and did not freeze in a session of 2:55. It ran as a 32-bit program at its preferred base in the guest window. The median was 60.0 fps, the 1% low 54.6, and the peak footprint 2,155 MiB. G4 is met by these readings, and with it all four criteria. S7.0.3 is Done: `compat/titles/local-disjunction-demo.json` has the hash, a memory estimate of 1,403 MiB and the report. The verdict of the gate and the acceptance of L7 stayed with recelilious, who gave both that day (entry above).
   - **Learned.** A 32-bit game runs on the phone, not only the test program. The picture was stretched sideways, while Gunbrella, of the same engine, showed in its own shape. The export shows a layer of 2622x1206 pixels, a swap chain that the game changed itself and, at 2:19, DXMT asking for a display mode of that size. The cause is not known.
   - **Left.** The shape of the picture; recelilious suggests a setting. Steps 7 and 8 with a bigger download, and steps 14 to 18. The new entry is not yet in a package: not yet verified on device.
 - **2026-12-26 (UTC), branch `docs/l7-second-title`: S7.0.3, title B is chosen.**

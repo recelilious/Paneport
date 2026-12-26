@@ -77,21 +77,20 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => RowsDiffer(pages: 1), "The settings after no sign-out");
     }
 
-    // The seventh tap asks. A no leaves everything as it is, and the row that a yes brings is on the screen.
+    // The taps before the seventh say how many are left, for three seconds. The seventh asks. A no leaves everything as
+    // it is, and the row that a yes brings is on the screen.
     private async Task TurnTheDeveloperModeOnAsync()
     {
         var count = Rows().Groups.Count;
+        var version = (PlainRowViewModel)Group("about").Rows[0];
+        TapOnTheVersion(TapsOnTheVersion - 1);
+        await UntilAsync(() => RowsDiffer(pages: 1), "The number of taps that are left");
+        await UntilAsync(
+            () => version.Detail.Length == 0 ? RowsDiffer(pages: 1) : "the number is still there",
+            "The version without the number");
         foreach (var yes in (bool[])[false, true])
         {
-            for (var tap = 1; tap <= TapsOnTheVersion; tap++)
-            {
-                Tap(Group("about").Rows[0]);
-                if (tap == TapsOnTheVersion - 1)
-                {
-                    await UntilAsync(() => RowsDiffer(pages: 1), "The number of taps that are left");
-                }
-            }
-
+            TapOnTheVersion(TapsOnTheVersion);
             await AnswerAsync(Rows(), yes);
             await UntilAsync(
                 () => Rows().Groups.Count != (yes ? count + 1 : count) ? $"there are {Rows().Groups.Count} groups"
@@ -101,6 +100,15 @@ internal sealed partial class NativePageWalk
         }
 
         await UntilAsync(() => RowsDiffer(pages: 1), "The settings with the developer mode");
+    }
+
+    // Without a wait between two taps, because a slow Mac would take longer than the three seconds.
+    private void TapOnTheVersion(int times)
+    {
+        for (var tap = 0; tap < times; tap++)
+        {
+            Tap(Group("about").Rows[0]);
+        }
     }
 
     // While the mode is on, the page of a title says more.
@@ -211,7 +219,8 @@ internal sealed partial class NativePageWalk
 
         var groups = Rows().Groups;
         return PlacesDiffer(view, [.. groups.Select(group => group.Rows.Select(row => row.Name).ToList())])
-            ?? TextsDiffer(view, groups.SelectMany(TextsOf));
+            ?? TextsDiffer(view, groups.SelectMany(TextsOf))
+            ?? ButtonsDiffer(view);
     }
 
     private static IEnumerable<string> TextsOf(RowGroup group) =>

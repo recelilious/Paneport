@@ -76,7 +76,7 @@ internal sealed class RowsListContents
 
     public UICollectionViewCell CreateCell(UICollectionView collection, NSIndexPath indexPath, NSObject identifier)
     {
-        var row = _rows[identifier.ToString()];
+        var row = _rows[identifier.ToString()!];
         var cell = (UICollectionViewCell)collection.DequeueReusableCell(row.GetType().Name, indexPath);
         switch (row)
         {

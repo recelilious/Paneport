@@ -214,11 +214,16 @@ internal sealed partial class NativePageWalk
         }
 
         wanted.AddRange([page.Facts.Count > 0 ? page.FactsHeader : string.Empty, .. page.Facts.SelectMany(TextsOf)]);
-        return TextsDiffer(view, wanted) ?? ButtonsIn(view)
-            .Where(button => button.Bounds.Width < Smallest || button.Bounds.Height < Smallest)
-            .Select(button => $"a button is {button.Bounds.Width} by {button.Bounds.Height}")
-            .FirstOrDefault();
+        return TextsDiffer(view, wanted) ?? ButtonsDiffer(view);
     }
+
+    // Each button on the screen is large enough for a finger. The sign at the end of a row that opens a page may be a
+    // button that takes no touch.
+    private static string? ButtonsDiffer(UIView view) => ButtonsIn(view)
+        .Where(button => button.UserInteractionEnabled
+            && (button.Bounds.Width < Smallest || button.Bounds.Height < Smallest))
+        .Select(button => $"a button is {button.Bounds.Width} by {button.Bounds.Height}")
+        .FirstOrDefault();
 
     // As the page is, without a scroll: each value stands at the end of its row and takes no more room than it needs.
     private string? ValuesDiffer()
@@ -319,8 +324,11 @@ internal sealed partial class NativePageWalk
     private static UICollectionView? ListOf(UIView view) =>
         view as UICollectionView ?? view.Subviews.Select(ListOf).FirstOrDefault(found => found is not null);
 
+    // The parts of iOS's stepper are its own.
     private static IEnumerable<UIButton> ButtonsIn(UIView view) =>
-        view.Hidden ? [] : view is UIButton button ? [button] : view.Subviews.SelectMany(ButtonsIn);
+        view.Hidden || view is UIStepper ? []
+        : view is UIButton button ? [button]
+        : view.Subviews.SelectMany(ButtonsIn);
 
     private static IEnumerable<UILabel> LabelsIn(UIView view) =>
         view.Hidden ? [] : view is UILabel label ? [label] : view.Subviews.SelectMany(LabelsIn);

@@ -19,6 +19,7 @@ internal sealed class DownloadCell : FollowingCell
     private UIListContentView? _head;
     private UIButton? _button;
     private UIStackView? _progress;
+    private IReadOnlyList<ShelfMenuItem>? _menu;
 
     // UIKit makes the cells of a registered class.
     public DownloadCell(NativeHandle handle)
@@ -60,6 +61,22 @@ internal sealed class DownloadCell : FollowingCell
         // The row, with what its bar says, and its button are two things for VoiceOver.
         _head.AccessibilityLabel = row.Name;
         _head.AccessibilityValue = row.ShowsProgress ? $"{row.PercentText}, {row.Line}" : row.Line;
+        if (!ReferenceEquals(row.Menu, _menu))
+        {
+            // VoiceOver offers what the others find behind a long press or a swipe.
+            _menu = row.Menu;
+            _head.AccessibilityCustomActions = [.. _menu.Select(ActionFor)];
+        }
+    }
+
+    private static UIAccessibilityCustomAction ActionFor(ShelfMenuItem item)
+    {
+        UIAccessibilityCustomActionHandler run = _ =>
+        {
+            item.Command.Run();
+            return true;
+        };
+        return new UIAccessibilityCustomAction(item.Text, run);
     }
 
     private void Build(UIListContentConfiguration content)

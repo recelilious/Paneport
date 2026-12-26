@@ -71,12 +71,23 @@ internal sealed class NativePageWalk(
         for (var percent = 63; percent < 100; percent++)
         {
             var written = running.TotalBytes!.Value * percent / 100;
-            steam.Publish(start with { Downloads = [running with { WrittenBytes = written }, .. waiting] });
+            var install = InstallState.Downloading(percent / 100d);
+            steam.Publish(start with
+            {
+                Titles =
+                [
+                    .. start.Titles.Select(title => title.AppId == running.AppId ? title with { Install = install } : title),
+                ],
+                Downloads = [running with { WrittenBytes = written }, .. waiting],
+            });
         }
 
-        await UntilAsync(ShelfDiffers, "The shelf after the progress");
+        await UntilAsync(
+            () => RowOf(running.AppId)?.ActionText != "99%" ? "the row is not at 99%" : ShelfDiffers(),
+            "The shelf after the progress");
         steam.Publish(WithoutTheRunningDownload(start));
-        await UntilAsync(ShelfDiffers, "The shelf after a download");
+        await UntilAsync(
+            () => IsOnThePhone(running.AppId) ? ShelfDiffers() : "the title is not on the phone", "The shelf after a download");
         steam.Publish(start with
         {
             Titles = [.. start.Titles.Where(title => title.IsInstalled)],
@@ -150,15 +161,17 @@ internal sealed class NativePageWalk(
     // Something else fills the screen, as a game does, and the library goes on meanwhile.
     private async Task LeaveAndReturnAsync()
     {
-        var start = steam.State;
+        var (start, running) = (steam.State, steam.State.Downloads[0].AppId);
         using var other = new UIViewController { ModalPresentationStyle = UIModalPresentationStyle.FullScreen };
         controller.PresentViewController(other, true, null);
         await UntilAsync(() => controller.View!.Window is null ? null : "the frame still shows", "The cover");
         steam.Publish(WithoutTheRunningDownload(start));
         controller.DismissViewController(true, null);
-        await UntilAsync(ShelfDiffers, "The shelf after the return");
+        await UntilAsync(
+            () => IsOnThePhone(running) ? ShelfDiffers() : "the title is not on the phone", "The shelf after the return");
         steam.Publish(start);
-        await UntilAsync(ShelfDiffers, "The shelf at the end");
+        await UntilAsync(
+            () => IsOnThePhone(running) ? "the title is still on the phone" : ShelfDiffers(), "The shelf at the end");
     }
 
     private static SteamLibraryState WithoutTheRunningDownload(SteamLibraryState state)
@@ -237,6 +250,13 @@ internal sealed class NativePageWalk(
 
     private IReadOnlyList<ShelfGroup> Results() =>
         frame.Search.Results.Count > 0 ? [new ShelfGroup(string.Empty, frame.Search.Results)] : [];
+
+    // A change of the library reaches the view models only with the main queue's next turn, so whoever waits for
+    // its rows first asks for what it changed. Until then the page agrees with the old state.
+    private ShelfRowViewModel? RowOf(uint appId) =>
+        frame.Shelf.Groups.SelectMany(group => group.Rows).FirstOrDefault(row => row.Id.SteamAppId == appId);
+
+    private bool IsOnThePhone(uint appId) => frame.Shelf.Groups[0].Rows.Any(row => row.Id.SteamAppId == appId);
 
     private string? TabDiffers(FrameTabKind kind, bool strip) =>
         frame.SelectedTab != kind ? $"the frame is at {frame.SelectedTab}"

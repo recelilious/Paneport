@@ -16,6 +16,10 @@ internal sealed class PreparationController : UIViewController
     private const int Above = 32;
     private const int Below = 12;
 
+    // On a phone that is held sideways, where a sheet would be as wide as the screen. The navigation takes this from
+    // the page on top of it, so the help gets it too.
+    private const int WidthOfTheSheet = 430;
+
     // The height of a wide button, so that nothing moves when the sign of waiting takes its place.
     private const int HeightOfAButton = 50;
 
@@ -40,6 +44,7 @@ internal sealed class PreparationController : UIViewController
         // The heading stands on the page, and the bar is there only for the help, whose way back shows no text.
         NavigationItem.BackButtonTitle = model.Header;
         NavigationItem.BackButtonDisplayMode = UINavigationItemBackButtonDisplayMode.Minimal;
+        PreferredContentSize = new CGSize(WidthOfTheSheet, 0);
     }
 
     public override void ViewDidLoad()
@@ -85,8 +90,9 @@ internal sealed class PreparationController : UIViewController
     public override void ViewWillDisappear(bool animated)
     {
         base.ViewWillDisappear(animated);
-        if (NavigationController is { } pages && !Equals(pages.TopViewController, this))
+        if (NavigationController is { TopViewController: { } help } pages && !Equals(help, this))
         {
+            help.PreferredContentSize = PreferredContentSize;
             pages.SetNavigationBarHidden(false, animated);
             SetDetents(UISheetPresentationControllerDetent.CreateLargeDetent());
         }

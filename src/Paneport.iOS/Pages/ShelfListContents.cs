@@ -25,6 +25,9 @@ internal sealed class ShelfListContents(bool headers)
 
     public bool Covers { get; set; }
 
+    // How far the covers stand from the edges of the screen, as the cards of the list do.
+    public nfloat Margin { get; set; } = 16;
+
     // The sentence after the last group, or an empty text.
     public string Trouble { get; set; } = string.Empty;
 
@@ -127,8 +130,7 @@ internal sealed class ShelfListContents(bool headers)
     // As many columns as fit at the smallest width of a tile, and fewer with the largest texts.
     private NSCollectionLayoutSection GridSection(bool hasFooter, INSCollectionLayoutEnvironment environment)
     {
-        const int Margin = 16;
-        var available = (double)environment.Container.EffectiveContentSize.Width - (2 * Margin);
+        var available = (double)(environment.Container.EffectiveContentSize.Width - (2 * Margin));
         var smallest = Styles.HasLargestTexts ? 160 : 104;
         var columns = Math.Max(1, (int)((available + ColumnSpacing) / (smallest + ColumnSpacing)));
         var width = Math.Max(1, Math.Floor((available - (ColumnSpacing * (columns - 1))) / columns));

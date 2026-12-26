@@ -9,6 +9,11 @@ namespace Paneport.IOS.Pages;
 // The few things that more than one page builds the same way.
 internal static class Styles
 {
+    // What stands on a ground in the color of the texts. On a sheet of glass iOS makes the colors of its own palette
+    // vibrant, which left a faint title on such a button, or none. Black and white stay as they are.
+    public static UIColor OnTheColorOfTexts { get; } = UIColor.FromDynamicProvider(static traits =>
+        traits.UserInterfaceStyle == UIUserInterfaceStyle.Dark ? UIColor.Black : UIColor.White);
+
     public static bool HasLargestTexts =>
         UIApplication.SharedApplication.GetPreferredContentSizeCategory().IsAccessibilityCategory();
 

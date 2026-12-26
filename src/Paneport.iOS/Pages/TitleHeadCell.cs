@@ -135,7 +135,7 @@ internal sealed class TitleHeadCell : FollowingCell
         else
         {
             configuration.BaseBackgroundColor = UIColor.Label;
-            configuration.BaseForegroundColor = UIColor.SystemBackground;
+            configuration.BaseForegroundColor = Styles.OnTheColorOfTexts;
         }
 
         button.Configuration = configuration;

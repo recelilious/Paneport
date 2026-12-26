@@ -276,7 +276,7 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 
 - **One list for every page of this kind.** `RowsPageViewModel` holds groups of rows, and `RowsPageController` shows them: a fact, a way to a page, a button, a menu, a stepper or a switch, each with iOS's own control. The licenses and the developer mode are such pages too.
 - An entry of a menu that needs an explanation has it in its second line.
-- A value stands at the end of its row, or below the name where there is no room. A name of a file that wraps ends its lines where the row ends, and iOS adds no hyphen to it, because that would look like a part of the name.
+- A value stands at the end of its row, or below the name where there is no room. A name of a file that wraps is cut at any letter, so that iOS adds no hyphen to it, which would look like a part of the name.
 - **The licenses** are a list of the components, and a tap opens the text, which can be selected. The notice that LGPL 2.1 section 6 asks for stands below the group "About", so that it shows without a tap.
 - The state of JIT is no setting. It moved to the developer mode, and a title's page leads to the preparation when it is missing.
 - The sign-in and the check of controller and touch open the pages that Avalonia draws. Both become native before the app shows these pages to a player (S8.5.5).

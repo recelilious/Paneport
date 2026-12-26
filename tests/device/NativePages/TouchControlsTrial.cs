@@ -149,9 +149,9 @@ internal sealed class TouchControlsTrial : UIViewController, IMTKViewDelegate
 
     private static void AddPad(TCTouchController controls, CGPoint center, CGSize drawn)
     {
-        var part = new CGSize(drawn.Width / 3, drawn.Height / 3);
-        TCControlContents Part(TCControlContentsDpadDirection direction) => TCControlContents.CreateDirectionPadContents(
-            TCControlLabel.DirectionPad, part, TCControlContentsDpadElementStyle.Circle, direction, controls);
+        var size = new CGSize(drawn.Width / 3, drawn.Height / 3);
+        TCControlContents contentsOf(TCControlContentsDpadDirection direction) => TCControlContents.CreateDirectionPadContents(
+            TCControlLabel.DirectionPad, size, TCControlContentsDpadElementStyle.Circle, direction, controls);
         using var descriptor = new TCDirectionPadDescriptor
         {
             CompositeLabel = TCControlLabel.DirectionPad,
@@ -160,10 +160,10 @@ internal sealed class TouchControlsTrial : UIViewController, IMTKViewDelegate
             Offset = center,
             Size = drawn,
             Radial = true,
-            UpContents = Part(TCControlContentsDpadDirection.Up),
-            DownContents = Part(TCControlContentsDpadDirection.Down),
-            LeftContents = Part(TCControlContentsDpadDirection.Left),
-            RightContents = Part(TCControlContentsDpadDirection.Right),
+            UpContents = contentsOf(TCControlContentsDpadDirection.Up),
+            DownContents = contentsOf(TCControlContentsDpadDirection.Down),
+            LeftContents = contentsOf(TCControlContentsDpadDirection.Left),
+            RightContents = contentsOf(TCControlContentsDpadDirection.Right),
         };
         _ = controls.AddDirectionPad(descriptor);
     }

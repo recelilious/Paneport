@@ -430,7 +430,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
         Finish();
     }
 
-    /// <summary>Takes the position of the pointer across the game view.</summary>
+    /// <summary>Takes the position of the pointer across the game's picture.</summary>
     /// <param name="x">From 0 at the left edge to 1 at the right edge; others are clamped.</param>
     /// <param name="y">From 0 at the top edge to 1 at the bottom edge; others are clamped.</param>
     public void MousePosition(float x, float y)

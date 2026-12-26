@@ -1,0 +1,201 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Security.Cryptography;
+using Paneport.Core.Downloads;
+using Paneport.Core.Files;
+using Paneport.Core.Library;
+using Paneport.Core.Storage;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Core.Tests.Files;
+
+// A container in a temporary folder with a Steam title, an added title, a shared prefix and the two
+// folders of Documents, all with invented names. Not a test.
+internal sealed class FileWorkspace : IDisposable
+{
+    public const uint App = 4100000100;
+    public const uint Depot = 4100000101;
+    public const ulong Manifest = 77;
+    public const string SteamFolder = "Orchard Game";
+
+    // What the manifest of the Steam title names; the other files of its folder are the user's.
+    public static readonly string[] Named =
+        ["orchard.exe", "engine.dll", "filter.sys", "data/pack.dat", "data/notes.txt", "bin/x64/core.dll"];
+
+    public FileWorkspace()
+    {
+        Container = Path.Combine(Path.GetTempPath(), "paneport-files-" + Guid.NewGuid().ToString("N"));
+        foreach (var folder in StorageLayout.Folders)
+        {
+            Directory.CreateDirectory(StorageLayout.PathOf(Container, folder));
+        }
+
+        Outside = Path.Combine(Container + "-outside");
+        Directory.CreateDirectory(Outside);
+    }
+
+    public string Container { get; }
+
+    // A folder outside the container, for imports and for what a link points to.
+    public string Outside { get; }
+
+    public FakeSteamLibrary Steam { get; } = new();
+
+    public FakeBackupMarks Marks { get; } = new();
+
+    public RecordingLog Log { get; } = new();
+
+    public bool GameRuns { get; set; }
+
+    public long? FreeBytes { get; set; } = long.MaxValue / 2;
+
+    public List<uint> Classified { get; } = [];
+
+    public List<Title> AddedTitles { get; } = [];
+
+    public LibraryFolders Folders => new(PathOf(StorageLayout.Library), PathOf(StorageLayout.Downloads));
+
+    public string PathOf(StorageFolder folder) => StorageLayout.PathOf(Container, folder);
+
+    public string Game => Folders.InstallFolderOf(SteamFolder);
+
+    public string Drive => Path.Combine(PathOf(StorageLayout.Prefixes), "shared", "drive_c");
+
+    public string Imported => PathOf(StorageLayout.Import);
+
+    public string Exported => PathOf(StorageLayout.Saves);
+
+    public string Staging => Path.Combine(PathOf(StorageLayout.Caches), "files");
+
+    public FileManager Manager() => new(new FileManagerOptions
+    {
+        ContainerRoot = Container,
+        Storage = new StorageBootstrap(Container, new PhysicalFileSystem(), Marks, Log),
+        AddedTitles = new FakeLibraryService(AddedTitles),
+        AddedFolderOf = id => Path.Combine(PathOf(StorageLayout.Library), id.ToString()),
+        SteamLibrary = Steam,
+        GameRuns = () => GameRuns,
+        ClassifyAgain = appId =>
+        {
+            Classified.Add(appId);
+            return Task.CompletedTask;
+        },
+        FreeBytes = _ => FreeBytes,
+        Log = Log,
+    });
+
+    // A file below a folder, with its folders. The content is the path when none is given.
+    public static string Write(string root, string relative, string? content = null)
+    {
+        var path = At(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content ?? relative);
+        return path;
+    }
+
+    public static string At(string root, string relative) =>
+        Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+
+    // The installed Steam title: its app manifest, the manifest of its depot as the app writes it, its
+    // named files, and two files of the user's.
+    public void AddSteamTitle(bool withDepotManifest = true)
+    {
+        foreach (var name in Named)
+        {
+            Write(Game, name);
+        }
+
+        Write(Game, "data/save.sav");
+        Write(Game, "mods/extra.dll");
+        var manifest = new AppManifest(
+            App, "Orchard", SteamFolder, 1, "english", false, DateTimeOffset.UnixEpoch, 1,
+            [new AppManifestDepot(Depot, Manifest, 1)]);
+        Write(Folders.SteamApps, Path.GetFileName(Folders.AppManifestOf(App)), AppManifestText.Write(manifest));
+        if (withDepotManifest)
+        {
+            // Named with backslashes, as SteamKit2 gives names on Windows.
+            var data = new DepotManifestData(
+                Depot, Manifest, [.. Named.Select(name => new ManifestFile(name.Replace('/', '\\'), 1, false, []))]);
+            var folder = Folders.InstalledManifestsOf(App);
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(
+                Path.Combine(folder, DownloadFolder.ManifestNameOf(new DepotVersion(App, Depot, Manifest))),
+                ManifestFileFormat.Write(data));
+        }
+    }
+
+    public string AddAddedTitle(string slug = "lantern", string name = "Lantern")
+    {
+        var id = TitleId.Local(slug);
+        AddedTitles.Add(new Title(id, name, InstallState.Installed, LaunchPath.Direct));
+        var folder = Path.Combine(PathOf(StorageLayout.Library), id.ToString());
+        Write(folder, "lantern.exe");
+        return folder;
+    }
+
+    // Drive C of a prefix with Windows' folders, the user's, and Valve's client with its data folders.
+    public string AddDrive(string prefix = "shared")
+    {
+        var drive = Path.Combine(PathOf(StorageLayout.Prefixes), prefix, "drive_c");
+        Write(drive, "windows/system32/kernel.dll");
+        Write(drive, "users/paneport/Documents/slot.sav");
+        Write(drive, "users/paneport/AppData/Local/Orchard/settings.ini");
+        Write(drive, "Program Files/Tool/tool.exe");
+        Write(drive, "Program Files (x86)/Other/other.txt");
+        Write(drive, "ProgramData/shared.txt");
+        foreach (var secret in Secrets)
+        {
+            Write(drive, secret);
+        }
+
+        return drive;
+    }
+
+    // Invented files where Valve's client keeps what it keeps.
+    public static readonly string[] Secrets =
+    [
+        "Program Files (x86)/Steam/config/kept-state.vdf",
+        "Program Files (x86)/Steam.paneport-staging/kept-staged.bin",
+        "ProgramData/Steam/kept-program.bin",
+        "users/paneport/AppData/Local/Steam/kept-local.vdf",
+        "users/paneport/AppData/LocalLow/Steam/kept-low.bin",
+        "users/other/AppData/Roaming/Steam/kept-roaming.bin",
+    ];
+
+    public static async Task<FilePlace> PlaceAsync(FileManager manager, FilePlaceKind kind) =>
+        (await manager.PlacesAsync(CancellationToken.None)).First(place => place.Kind == kind);
+
+    public static async Task<FileLocation> LocationAsync(FileManager manager, FilePlaceKind kind, string path = "") =>
+        new(await PlaceAsync(manager, kind), path);
+
+    public static async Task<FileItem> ItemAsync(FileManager manager, FilePlaceKind kind, string path)
+    {
+        var slash = path.LastIndexOf('/');
+        var folder = await LocationAsync(manager, kind, slash < 0 ? string.Empty : path[..slash]);
+        var listing = await manager.ListAsync(folder, CancellationToken.None);
+        return Assert.Single(listing.Items, item => item.Name == path[(slash + 1)..]);
+    }
+
+    // Every file and folder below a folder with the hash of its content, so that two equal lists are
+    // two equal trees.
+    public static IReadOnlyList<string> Describe(string root) => !Directory.Exists(root) ? [] :
+    [
+        .. Directory.EnumerateFileSystemEntries(root, "*", new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+        })
+            .Select(path => Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/')
+                + (File.Exists(path) ? " " + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))[..16] : "/"))
+            .Order(StringComparer.Ordinal),
+    ];
+
+    // Deletes the two folders of this workspace and no more: a link in them goes as a link.
+    public void Dispose()
+    {
+        SafeTree.DeleteTree(Container);
+        SafeTree.DeleteTree(Outside);
+    }
+}

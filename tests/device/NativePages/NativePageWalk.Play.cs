@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CoreGraphics;
 using Foundation;
 using Paneport.Core.Jit;
 using Paneport.Core.Sessions;
@@ -84,6 +85,7 @@ internal sealed partial class NativePageWalk
                 ? "the help does not show"
                 : Cover().NavigationBarHidden ? "there is no way back"
                 : Cover().View!.Bounds.Height <= height ? "the sheet did not grow"
+                : Cover().PreferredContentSize.Width != 430 ? "it would have another width on its side"
                 : TextsDiffer(view, ((RowsPageViewModel)frame.Preparation!.Top).Groups.SelectMany(TextsOf)),
             "The help on the sheet");
         Cover().PopViewController(true);
@@ -218,15 +220,31 @@ internal sealed partial class NativePageWalk
             : TitlesDiffer(view, buttons)
                 ?? TextsDiffer(view, [model.Heading, model.Text])
                 ?? ButtonsDiffer(view)
-                ?? OutOfReach(view, LabelsIn(view));
+                ?? OutOfReach(view, LabelsIn(view))
+                ?? TitlesAreFaint(view);
     }
 
-    private string? EndDiffers() =>
-        frame.GameEnd is not { } end
-            || controller.PresentedViewController is not GameEndController { ViewIfLoaded: { Window: not null } view }
-            ? "the page does not show"
-            : TitlesDiffer(view, [end.Close.Text])
-                ?? TextsDiffer(view, [end.Heading, end.Text])
-                ?? ButtonsDiffer(view)
-                ?? OutOfReach(view, LabelsIn(view));
+    // The page stands in the middle of what the screen leaves free, and its texts take the width that there is.
+    private string? EndDiffers()
+    {
+        if (frame.GameEnd is not { } end
+            || controller.PresentedViewController is not GameEndController { ViewIfLoaded: { Window: not null } view })
+        {
+            return "the page does not show";
+        }
+
+        if ((TitlesDiffer(view, [end.Close.Text]) ?? TextsDiffer(view, [end.Heading, end.Text])) is { } difference)
+        {
+            return difference;
+        }
+
+        var free = view.SafeAreaLayoutGuide.LayoutFrame;
+        var page = AllIn<UIStackView>(view).First();
+        var place = page.ConvertRectToView(page.Bounds, view);
+        var heading = LabelsIn(view).First(label => label.Text == end.Heading);
+        return Math.Abs(place.GetMidY() - free.GetMidY()) > 1
+                ? $"the page is at {place}, and the screen leaves {free} free"
+            : heading.Bounds.Width < Math.Min(free.Width - 60, 400) ? $"the heading is {heading.Bounds.Width} wide"
+            : ButtonsDiffer(view) ?? OutOfReach(view, LabelsIn(view)) ?? TitlesAreFaint(view);
+    }
 }

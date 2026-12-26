@@ -42,6 +42,18 @@ internal sealed class ShelfList : UICollectionView
         Delegate = _cells;
     }
 
+    // iOS's own margin for this phone, which the cards of a grouped list have by themselves. The covers and the line
+    // about the last run take it too.
+    public void SetMargin(nfloat margin)
+    {
+        if (DirectionalLayoutMargins.Leading != margin || _contents.Margin != margin)
+        {
+            _contents.Margin = margin;
+            DirectionalLayoutMargins = new NSDirectionalEdgeInsets(0, margin, 0, margin);
+            CollectionViewLayout.InvalidateLayout();
+        }
+    }
+
     public void Appear() => _cells.ListenAll();
 
     public void Disappear() => _cells.RestAll();

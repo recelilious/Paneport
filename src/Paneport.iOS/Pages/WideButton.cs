@@ -21,7 +21,7 @@ internal static class WideButton
         configuration.CornerStyle = UIButtonConfigurationCornerStyle.Capsule;
         configuration.ButtonSize = UIButtonConfigurationSize.Large;
         configuration.BaseBackgroundColor = UIColor.Label;
-        configuration.BaseForegroundColor = UIColor.SystemBackground;
+        configuration.BaseForegroundColor = Styles.OnTheColorOfTexts;
         return configuration;
     }
 

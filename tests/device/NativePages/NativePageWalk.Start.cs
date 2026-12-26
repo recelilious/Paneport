@@ -335,14 +335,15 @@ internal sealed partial class NativePageWalk
                 .SequenceEqual(model.Steps.Select(step => step.SpokenDetail)) ? "VoiceOver hears something else"
             : TextsDiffer(view, [model.Header, model.Introduction, .. model.Steps.SelectMany(TextsOf)])
                 ?? TitlesDiffer(view, buttons)
-                ?? ButtonsDiffer(view);
+                ?? ButtonsDiffer(view)
+                ?? TitlesAreFaint(view);
     }
 
     private static string[] TextsOf(FirstStartStep step) => [step.Name, step.Detail];
 
     private string? SignInDiffers(string[] texts, params string[] buttons) =>
         CoverPage<SignInController>(frame.FirstStart, 2) is not { View: { } view } ? "the sign-in does not show"
-        : TitlesDiffer(view, buttons) ?? TextsDiffer(view, texts) ?? ButtonsDiffer(view)
+        : TitlesDiffer(view, buttons) ?? TextsDiffer(view, texts) ?? ButtonsDiffer(view) ?? TitlesAreFaint(view)
             ?? (SignInPage().Password.Length > 0 || HoldsAPassword(view) ? "the password is still there" : null);
 
     // Also in a part of the page that is hidden.

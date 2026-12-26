@@ -19,6 +19,7 @@ internal sealed class GameEndController : UIViewController
     private readonly UIStackView _page = new()
     {
         Spacing = 32,
+        Alignment = UIStackViewAlignment.Center,
         TranslatesAutoresizingMaskIntoConstraints = false,
     };
 
@@ -57,8 +58,16 @@ internal sealed class GameEndController : UIViewController
         texts.SetCustomSpacing(28, _text);
         _page.AddArrangedSubview(texts);
         _scroll.AddSubview(_page);
+
+        // Also when there is nothing to scroll, or the page would stand in the middle of the whole screen and not of
+        // what is free of it.
+        _scroll.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
         View!.AddSubview(_scroll);
         var (content, screen) = (_scroll.ContentLayoutGuide, _scroll.SafeAreaLayoutGuide);
+        var width = texts.WidthAnchor.ConstraintEqualTo(WidthOfTheTexts);
+        var height = content.HeightAnchor.ConstraintEqualTo(screen.HeightAnchor);
+        width.Priority = (float)UILayoutPriority.DefaultHigh;
+        height.Priority = (float)UILayoutPriority.DefaultLow;
         NSLayoutConstraint.ActivateConstraints(
         [
             _scroll.LeadingAnchor.ConstraintEqualTo(View.LeadingAnchor),
@@ -66,12 +75,14 @@ internal sealed class GameEndController : UIViewController
             _scroll.TopAnchor.ConstraintEqualTo(View.TopAnchor),
             _scroll.BottomAnchor.ConstraintEqualTo(View.BottomAnchor),
             texts.WidthAnchor.ConstraintLessThanOrEqualTo(WidthOfTheTexts),
+            width,
+            height,
 
             // In the middle of the screen, or as tall as it needs to be.
-            content.WidthAnchor.ConstraintEqualTo(_scroll.FrameLayoutGuide.WidthAnchor),
+            content.WidthAnchor.ConstraintEqualTo(screen.WidthAnchor),
             content.HeightAnchor.ConstraintGreaterThanOrEqualTo(screen.HeightAnchor),
-            _page.CenterXAnchor.ConstraintEqualTo(screen.CenterXAnchor),
-            _page.WidthAnchor.ConstraintLessThanOrEqualTo(screen.WidthAnchor, 1, -2 * Edge),
+            _page.CenterXAnchor.ConstraintEqualTo(content.CenterXAnchor),
+            _page.WidthAnchor.ConstraintLessThanOrEqualTo(content.WidthAnchor, 1, -2 * Edge),
             _page.CenterYAnchor.ConstraintEqualTo(content.CenterYAnchor),
             _page.TopAnchor.ConstraintGreaterThanOrEqualTo(content.TopAnchor, Edge),
         ]);
@@ -114,7 +125,6 @@ internal sealed class GameEndController : UIViewController
     {
         var isSideways = TraitCollection.VerticalSizeClass == UIUserInterfaceSizeClass.Compact;
         _page.Axis = isSideways ? UILayoutConstraintAxis.Horizontal : UILayoutConstraintAxis.Vertical;
-        _page.Alignment = isSideways ? UIStackViewAlignment.Center : UIStackViewAlignment.Fill;
         _heading.TextAlignment = isSideways ? UITextAlignment.Natural : UITextAlignment.Center;
         _text.TextAlignment = _heading.TextAlignment;
     }

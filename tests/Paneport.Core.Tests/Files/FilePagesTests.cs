@@ -14,7 +14,7 @@ using Xunit;
 namespace Paneport.Core.Tests.Files;
 
 /// <summary>The pages of the file manager over a real folder of the test's own.</summary>
-public sealed class FilePagesTests : IDisposable
+public sealed class FilePagesTests : IAsyncDisposable
 {
     private readonly FileWorkspace _workspace = new();
     private readonly ShelfFixture _fixture = new();
@@ -23,8 +23,17 @@ public sealed class FilePagesTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
+        // A page that came back reads its folder again, which holds files open for a moment.
+        if (_fixture.Fakes.Files is not null)
+        {
+            foreach (var page in _fixture.Frame.PagesOf(FrameTabKind.Files).Pages)
+            {
+                await (page is FolderPageViewModel folder ? folder.Reading : ((FileRowsPageViewModel)page).Reading);
+            }
+        }
+
         _managers.ForEach(manager => manager.Dispose());
         _workspace.Dispose();
     }
@@ -172,8 +181,8 @@ public sealed class FilePagesTests : IDisposable
 
         var work = InvokeAsync(page, "a.txt", "Delete");
         var question = await AskedAsync(page);
-        await InvokeAsync(page, "b.txt", "Delete");
-        await InvokeAsync(page, "a.txt", "Delete");
+        await SoonAsync(InvokeAsync(page, "b.txt", "Delete"));
+        await SoonAsync(InvokeAsync(page, "a.txt", "Delete"));
 
         Assert.Same(question, page.Question);
         Assert.Equal(string.Empty, page.Refusal);
@@ -307,6 +316,7 @@ public sealed class FilePagesTests : IDisposable
         var data = Top;
         await InvokeAsync(data, "notes.txt", "Move");
         _fixture.Frame.SelectedPages.GoBackFrom(data);
+        await page.Reading;
         await OpenAsync(page, "mods");
         var mods = Top;
 
@@ -441,7 +451,7 @@ public sealed class FilePagesTests : IDisposable
         Assert.Equal(("Copying", ""), (box.Bar?.Text, box.Bar?.PutText));
 
         // Another work is not started, and says why.
-        await RunAsync(box.AddItems[1].Command);
+        await SoonAsync(RunAsync(box.AddItems[1].Command));
         Assert.Equal((FileTexts.StillWorking, 0), (box.Refusal, _iOS.Picked));
         box.DismissRefusalCommand.Execute(null);
 
@@ -466,7 +476,7 @@ public sealed class FilePagesTests : IDisposable
         var copy = Assert.Single(_iOS.Shared[0]);
         Assert.True(File.Exists(Path.Combine(copy, "save.sav")));
         Assert.False(File.Exists(Path.Combine(copy, "notes.txt")));
-        await InvokeAsync(page, "data", "Share");
+        await SoonAsync(InvokeAsync(page, "data", "Share"));
         Assert.Single(_iOS.Shared);
 
         _iOS.ShareGate.SetResult();
@@ -598,6 +608,9 @@ public sealed class FilePagesTests : IDisposable
     private static Task PutAsync(FolderPageViewModel page) => RunAsync(page.Bar!.Put!);
 
     private static Task TapAsync(RowViewModel row) => RunAsync(((PlainRowViewModel)row).Command!);
+
+    // A tap that is to do nothing returns at once; one that asks would wait for ever.
+    private static Task SoonAsync(Task tap) => tap.WaitAsync(TimeSpan.FromSeconds(10), Token);
 
     private static async Task UntilAsync(Func<bool> met)
     {

@@ -65,7 +65,7 @@ settings_pages="$settings_pages diagnostics"
 start_pages="first-start first-start-helpers first-start-ready sign-in sign-in-approval sign-in-code sign-in-qr"
 start_pages="$start_pages input-check help"
 play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers"
-file_pages="files folder folder-select folder-paste folder-menu folder-question folder-empty"
+file_pages="files folder folder-select folder-paste folder-menu folder-question folder-empty folder-conflict"
 upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages $file_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"

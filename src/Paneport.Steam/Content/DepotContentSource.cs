@@ -337,8 +337,7 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
                 }
             }
 
-            SharedWaits.Fail(
-                entry.Ready,
+            entry.Ready.TrySetException(
                 exception is DepotContentException ? exception : new DepotContentException(DepotContentFailure.Offline, exception));
         }
     }
@@ -608,7 +607,7 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
         }
         else
         {
-            SharedWaits.Fail(done, exception);
+            done.TrySetException(exception);
         }
     }
 

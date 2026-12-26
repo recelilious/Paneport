@@ -15,6 +15,9 @@ public static class TitlePageTexts
     /// <summary>Where an added program comes from, in the grey line under its name.</summary>
     public static string FromFile => UiLanguage.Pick("From a file", "从文件添加");
 
+    /// <summary>The main button while the preparation before a game is missing.</summary>
+    public static string Prepare => UiLanguage.Pick("Prepare to play", "开始前的准备");
+
     /// <summary>What a screen reader says for the percentage on the main button.</summary>
     /// <param name="percent">How much of the download is done.</param>
     /// <returns>The text.</returns>
@@ -165,9 +168,6 @@ public static class TitlePageTexts
     public static string DeclarationExplained => UiLanguage.Pick(
         "Files cannot show it, so Paneport starts this program only while this is on. Turn it on only when you are sure.",
         "从文件看不出来，所以打开这一项，Paneport 才会启动它。确定没有才打开。");
-
-    /// <summary>The line under a Start that waits for the start of another title.</summary>
-    public static string AnotherIsStarting => UiLanguage.Pick("Another game is starting.", "另一个游戏正在启动。");
 
     /// <summary>The heading of the sheet that adds a program.</summary>
     public static string AddProgram => UiLanguage.Pick("Add a program", "添加程序");

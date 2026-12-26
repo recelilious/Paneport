@@ -7,7 +7,7 @@ using UIKit;
 
 namespace Paneport.IOS;
 
-// The game view: a full-screen view under the Avalonia view of the overlay, which holds one stock
+// The game view: a full-screen view under the Avalonia view of the shell, which holds one stock
 // CAMetalLayer as a sublayer of its own plain backing layer (game-view-and-overlay.md sections 2, 3
 // and 7). Nothing draws into it until an owner takes the layer. The view owns its side: the frame, the
 // scale and the events for a changed size; it never touches the layer's drawables. The hosted layer has

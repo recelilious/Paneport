@@ -44,33 +44,17 @@ public sealed partial class SteamTitlePageTests
         _fixture.Library.Publish(SteamSamples.State([Installed]));
     }
 
-    // Completes when the download of Steam's software ends. The page's command does not wait for it.
-    private Task SoftwareDownloadEnds()
-    {
-        var download = _games.Dock!.Services.Download;
-        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        download.Changed += (_, _) =>
-        {
-            if (!download.IsRunning)
-            {
-                ended.TrySetResult();
-            }
-        };
-        return ended.Task;
-    }
-
-    // Shows the page as its stack does: shown first, then loaded. mayStart is for a tap on Start on the shelf.
-    private async Task<TitlePageViewModel> OpenAsync(
-        bool starts = true, bool classifierFailed = false, Func<bool>? mayStart = null)
+    // Shows the page as its stack does: shown first, then loaded.
+    private async Task<TitlePageViewModel> OpenAsync(bool starts = true)
     {
         var services = new SteamLibraryServices(_fixture.Library, _fixture.Dispatcher, _games.Files.Database, _fixture.Time)
         {
-            Classification = classifierFailed ? null : _classification,
-            ClassificationFailed = classifierFailed,
+            Classification = _classification,
             Games = starts ? _games.Games : null,
         };
         var log = _fixture.Fakes.Log;
-        var model = new SteamTitleDetailsViewModel(Id, Name, services, log, _fixture.Navigator);
+        var model = new SteamTitleDetailsViewModel(
+            Id, Name, services, log, _fixture.Navigator, () => new ComingSoonViewModel(() => "Preparation", log));
         var side = new SteamTitleSide(
             model,
             services,
@@ -80,13 +64,10 @@ public sealed partial class SteamTitlePageTests
         var settings = new TitleSettingsViewModel(
             TitleId.Steam(Id), Name, _games.Files.Database, 60, _fixture.Fakes.Settings, log);
         var developer = new DeveloperMode(_fixture.Fakes.Settings, log);
-        var page = new TitlePageViewModel(
-            TitleId.Steam(Id), Name, side, settings, developer, _fixture.Navigator, log, mayStart);
+        var page = new TitlePageViewModel(TitleId.Steam(Id), Name, side, settings, developer, _fixture.Navigator, log);
         page.NotifyShown();
-
-        // Without a UI thread the read that showing started and the load's own read would run side by side.
-        await model.ShownRead.WaitAsync(TimeSpan.FromSeconds(10), Token);
         await page.LoadAsync(Token);
+        await model.ShownRead.WaitAsync(TimeSpan.FromSeconds(10), Token);
         _fixture.Dispatcher.RunPending();
         _games.Dispatcher.RunPending();
         return page;

@@ -21,6 +21,7 @@ internal sealed class ShelfCatalog
     private readonly AppServices _services;
     private readonly IUiDispatcher _dispatcher;
     private readonly TimeProvider _time;
+    private readonly Func<PageViewModel> _jitSetup;
     private readonly Action _showDownloads;
     private readonly DeveloperMode _developer;
     private readonly SteamFollower _follower;
@@ -39,6 +40,7 @@ internal sealed class ShelfCatalog
         TimeProvider time,
         Func<INavigator> navigator,
         Action showDownloads,
+        Func<PageViewModel> jitSetup,
         DeveloperMode developer)
     {
         _developer = developer;
@@ -47,6 +49,7 @@ internal sealed class ShelfCatalog
         _time = time;
         Navigator = navigator;
         _showDownloads = showDownloads;
+        _jitSetup = jitSetup;
         _follower = new SteamFollower(dispatcher, () => Refresh(arranged: false));
     }
 
@@ -195,27 +198,18 @@ internal sealed class ShelfCatalog
     public DateOnly DayOf(DateTimeOffset instant) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, _time.LocalTimeZone).DateTime);
 
-    public Task OpenAsync(ShelfRowViewModel row, CancellationToken cancellationToken) =>
-        OpenAsync(row, starts: false, cancellationToken);
-
-    // The page of a title, which starts it by itself for a player who tapped Start on the shelf.
-    private Task OpenAsync(ShelfRowViewModel row, bool starts, CancellationToken cancellationToken)
+    public Task OpenAsync(ShelfRowViewModel row, CancellationToken cancellationToken)
     {
         if (row.Local is { } local)
         {
-            return OpenAsync(local, starts, cancellationToken);
+            return OpenAsync(local, cancellationToken);
         }
 
-        return row.Id.SteamAppId is { } appId
-            ? OpenAsync(appId, row.Name, starts, cancellationToken)
-            : Task.CompletedTask;
+        return row.Id.SteamAppId is { } appId ? OpenAsync(appId, row.Name, cancellationToken) : Task.CompletedTask;
     }
 
     // The page of a Steam title.
-    public Task OpenAsync(uint appId, string name, CancellationToken cancellationToken) =>
-        OpenAsync(appId, name, starts: false, cancellationToken);
-
-    private Task OpenAsync(uint appId, string name, bool starts, CancellationToken cancellationToken)
+    public Task OpenAsync(uint appId, string name, CancellationToken cancellationToken)
     {
         if (_services.SteamLibrary is not { } steam)
         {
@@ -224,36 +218,23 @@ internal sealed class ShelfCatalog
 
         var navigator = Navigator();
         var log = _services.Log;
-        var model = new SteamTitleDetailsViewModel(appId, name, steam, log, navigator);
+        var model = new SteamTitleDetailsViewModel(appId, name, steam, log, navigator, _jitSetup);
         var side = new SteamTitleSide(
             model,
             steam,
             _showDownloads,
             token => navigator.PushAsync(new SignInViewModel(_services.Steam, _dispatcher, navigator, log), token));
-        return PushPageAsync(
-            TitleId.Steam(appId), name, side, steam.Compat, steam.Games, navigator, starts, cancellationToken);
+        return PushPageAsync(TitleId.Steam(appId), name, side, steam.Compat, steam.Games, navigator, cancellationToken);
     }
 
     // The page of an added program, which the sheet that adds one opens as well.
-    public Task OpenAsync(Title title, CancellationToken cancellationToken) =>
-        OpenAsync(title, starts: false, cancellationToken);
-
-    private Task OpenAsync(Title title, bool starts, CancellationToken cancellationToken)
+    public Task OpenAsync(Title title, CancellationToken cancellationToken)
     {
         var navigator = Navigator();
         var games = _services.Games;
-        var model = new TitleDetailsViewModel(new TitleViewModel(title), _services.Log, games, navigator);
-
-        // A removal can end after the player went back, when the shelf has read the programs already.
-        model.PropertyChanged += (_, change) =>
-        {
-            if (change.PropertyName == nameof(TitleDetailsViewModel.IsRemoved) && _listeners is not null)
-            {
-                _ = LoadAsync(CancellationToken.None);
-            }
-        };
-        var side = new AddedTitleSide(model);
-        return PushPageAsync(title.Id, title.Name, side, games?.Compat, games, navigator, starts, cancellationToken);
+        var side = new AddedTitleSide(
+            new TitleDetailsViewModel(new TitleViewModel(title), _services.Log, games, navigator, _jitSetup));
+        return PushPageAsync(title.Id, title.Name, side, games?.Compat, games, navigator, cancellationToken);
     }
 
     private Task PushPageAsync(
@@ -263,7 +244,6 @@ internal sealed class ShelfCatalog
         CompatDatabase? compat,
         GameServices? games,
         INavigator navigator,
-        bool starts,
         CancellationToken cancellationToken)
     {
         var settings = compat is null
@@ -271,21 +251,16 @@ internal sealed class ShelfCatalog
             : new TitleSettingsViewModel(
                 id, name, compat, games?.Controller.ScreenRefreshRate ?? 0, _services.Settings, _services.Log);
         return navigator.PushAsync(
-            new TitlePageViewModel(
-                id, name, side, settings, _developer, navigator, _services.Log, starts ? IsInFront : null),
-            cancellationToken);
+            new TitlePageViewModel(id, name, side, settings, _developer, navigator, _services.Log), cancellationToken);
     }
-
-    // A game that starts while the player is elsewhere would take the screen, or fail, unseen.
-    private bool IsInFront() => _services.Presence is not { Current: not AppPresence.Active };
 
     public async Task RunAsync(ShelfRowViewModel row, CancellationToken cancellationToken)
     {
         switch (row.Action)
         {
             case ShelfAction.Start:
-                // The title's page starts it, so that a question, a refusal and what goes on have their place.
-                await OpenAsync(row, starts: true, cancellationToken);
+                // Until the game starts from the row (stage S8.5.5), the title's page starts it.
+                await OpenAsync(row, cancellationToken);
                 break;
             case ShelfAction.ShowDownload:
                 _showDownloads();

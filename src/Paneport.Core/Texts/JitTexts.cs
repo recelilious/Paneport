@@ -177,8 +177,8 @@ public static class JitTexts
 
     /// <summary>What to do after a failure.</summary>
     public static string FailureAdvice => UiLanguage.Pick(
-        "Close Paneport in the app switcher, open it again and tap Enable JIT again.",
-        "在应用切换器里关掉 Paneport，再打开，重新点“启用 JIT”。");
+        "Close Paneport in the app switcher, open it again and tap Enable JIT again. If that does not help, close LocalDevVPN, StikDebug and Paneport, wait a moment, then turn LocalDevVPN on, open Paneport and tap Enable JIT.",
+        "在应用切换器里关掉 Paneport，再打开，重新点“启用 JIT”。还不行的话，把 LocalDevVPN、StikDebug 和 Paneport 都关掉，等一会儿，先打开 LocalDevVPN，再打开 Paneport，然后点“启用 JIT”。");
 
     /// <summary>An iOS build on which JIT was not verified.</summary>
     public static string BuildNotVerified(string version, string build) => UiLanguage.Pick(

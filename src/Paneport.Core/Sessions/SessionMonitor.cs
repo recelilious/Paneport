@@ -72,7 +72,6 @@ public sealed class SessionMonitor : IDisposable
     private readonly TimeSpan _period;
     private readonly IInputUse? _input;
     private readonly IThreadTimeSource? _threadTimes;
-    private readonly IGraphicsMemory? _graphicsMemory;
     // One for each session, whose threads it numbers.
     private ThreadTimeTally _tally = new();
 
@@ -92,7 +91,6 @@ public sealed class SessionMonitor : IDisposable
     private int _titleCap;
     private bool _framesFailed;
     private bool _threadsFailed;
-    private bool _graphicsFailed;
     private bool _limitFailed;
 
     // The session's heat caps and what it learns about the game's own rate; the caps that the host was
@@ -163,9 +161,6 @@ public sealed class SessionMonitor : IDisposable
     /// <param name="input">What reaches the game, for the record; null where nothing does.</param>
     /// <param name="threadTimes">The threads' processor times, for the record; null where none are read.</param>
     /// <param name="ownRates">Where a game's own rate is kept; null where it is not kept.</param>
-    /// <param name="graphicsMemory">
-    /// What Metal has allocated, for the record; null where it is not read.
-    /// </param>
     public SessionMonitor(
         GameSessionController controller,
         IFrameSource frames,
@@ -181,8 +176,7 @@ public sealed class SessionMonitor : IDisposable
         TimeSpan? period = null,
         IInputUse? input = null,
         IThreadTimeSource? threadTimes = null,
-        IOwnRateStore? ownRates = null,
-        IGraphicsMemory? graphicsMemory = null)
+        IOwnRateStore? ownRates = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         ArgumentNullException.ThrowIfNull(frames);
@@ -210,7 +204,6 @@ public sealed class SessionMonitor : IDisposable
         _input = input;
         _threadTimes = threadTimes;
         _ownRates = ownRates;
-        _graphicsMemory = graphicsMemory;
         _controller.PropertyChanged += OnControllerChanged;
     }
 
@@ -487,7 +480,6 @@ public sealed class SessionMonitor : IDisposable
         _ticks = 0;
         _framesFailed = false;
         _threadsFailed = false;
-        _graphicsFailed = false;
         _tally = new ThreadTimeTally();
         _limitFailed = false;
         Limit = default;
@@ -987,27 +979,7 @@ public sealed class SessionMonitor : IDisposable
     {
         if (_memory.Refresh() && _memory.Status is { } status)
         {
-            _recorder?.Memory(Seconds(), status, ReadGraphicsMemory());
-        }
-    }
-
-    // No reading may stop the record, whatever the source throws.
-    private ulong? ReadGraphicsMemory()
-    {
-        if (_graphicsMemory is null || _graphicsFailed)
-        {
-            return null;
-        }
-
-        try
-        {
-            return _graphicsMemory.Read();
-        }
-        catch (Exception exception)
-        {
-            _graphicsFailed = true;
-            _log.Write(LogLevel.Warning, LogSource, $"Reading the graphics memory failed with {exception.GetType().Name}.");
-            return null;
+            _recorder?.Memory(Seconds(), status);
         }
     }
 

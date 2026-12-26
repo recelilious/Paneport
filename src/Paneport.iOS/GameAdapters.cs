@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
-using Metal;
 using Paneport.Core.Compat;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
@@ -22,9 +21,8 @@ using UniformTypeIdentifiers;
 namespace Paneport.IOS;
 
 // The device's side of stage M6.5 (docs/design/session-flow.md): the host's session calls, the game
-// screen, the present times, the thread times, the graphics memory, the end of the app, the
-// document picker, the background time of a copy, the share sheet and the free space. Not yet
-// verified on device.
+// screen, the present times, the end of the app, the document picker, the background time of a copy, the
+// share sheet and the free space. Not yet verified on device.
 
 // The session of a game over Paneport.Interop, with the bundle's runtime folder wine/.
 internal sealed class DeviceGameSession : IGameSession
@@ -338,15 +336,6 @@ internal sealed class DeviceThreadTimeSource : IThreadTimeSource
         HostThreadGroup.Host => ThreadTimeGroup.Host,
         _ => ThreadTimeGroup.Other,
     };
-}
-
-// What Metal has allocated for the app: every resource of the system's graphics device, which is
-// asked for once and kept.
-internal sealed class DeviceGraphicsMemory : IGraphicsMemory
-{
-    private readonly Lazy<IMTLDevice?> _device = new(() => MTLDevice.SystemDefault);
-
-    public ulong? Read() => _device.Value is { } device ? (ulong)device.CurrentAllocatedSize : null;
 }
 
 // Decision D9: a button ends the app, and the user opens it again. iOS has no call for this, so the

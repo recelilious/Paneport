@@ -6,7 +6,7 @@ using UIKit;
 
 namespace Paneport.IOS;
 
-// The device test flavor's part of the scene delegate: the pages over invented titles in place of the app's own, for the pictures.
+// The device test flavor's part of the scene delegate: the native pages in place of the shell, for the pictures.
 internal sealed partial class SceneDelegate
 {
     static partial void ShowInstead(ref UIViewController? controller) => controller = NativePageShow.Create();

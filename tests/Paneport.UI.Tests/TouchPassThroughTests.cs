@@ -95,9 +95,7 @@ public sealed class TouchPassThroughTests
     [AvaloniaFact]
     public void TheOpaqueShellKeepsEveryPoint()
     {
-        var shell = new Border { Child = Content(out _, out _) };
-        shell.Classes.Add("shell");
-        using var root = EmbeddedRoot.Show(shell);
+        using var root = EmbeddedRoot.Show(new ScreenView(Content(out _, out _)));
 
         // From 1, because the compositor's hit test leaves out the top and left edge itself.
         var gaps = 0;
@@ -117,7 +115,7 @@ public sealed class TouchPassThroughTests
     [AvaloniaFact]
     public void AnOverlayOnlyKeepsItsControls()
     {
-        var screen = new ScreenView();
+        var screen = new ScreenView(new TextBlock { Text = "Shell" });
         using var root = EmbeddedRoot.Show(screen);
 
         screen.Overlay = Content(out _, out _);

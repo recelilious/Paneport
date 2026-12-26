@@ -31,9 +31,7 @@ public sealed class OverlayTransparencyTests
     public void TheShellStaysOpaqueThroughItsOwnBorder()
     {
         using var warnings = AvaloniaWarnings.Record();
-        var shell = new Border { Child = new TextBlock { Text = "Shell" } };
-        shell.Classes.Add("shell");
-        using var root = EmbeddedRoot.Show(shell);
+        using var root = EmbeddedRoot.Show(new ScreenView(new TextBlock { Text = "Shell" }));
 
         var border = ShellBorder(root);
         var brush = Assert.IsAssignableFrom<ISolidColorBrush>(border.Background);

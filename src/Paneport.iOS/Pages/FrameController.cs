@@ -24,39 +24,25 @@ internal sealed class FrameController : UITabBarController
     private readonly FrameCover<GameEndViewModel> _gameEnd;
     private bool _hasStrip;
 
-    public FrameController(FrameViewModel frame, ILog log)
+    public FrameController(FrameViewModel frame, ILog log, Action<UIViewController>? firstPage = null)
     {
         _frame = frame;
         _frameFollower = new ModelFollower(Draw);
         _stripFollower = new ModelFollower(Draw);
         _sheet = new PreparationSheet(frame, log);
         _firstStart = new FrameCover<PageStack>(
-            () => frame.FirstStart, pages => FullCover.Of(new PageNavigation(pages, log)));
+            () => frame.FirstStart, pages => FullCover.Of(new PageNavigation(pages, log, firstPage: null)));
         _preparation = new FrameCover<PageStack>(() => frame.Preparation, _sheet.Create);
         _gameEnd = new FrameCover<GameEndViewModel>(
             () => frame.GameEnd, end => FullCover.Of(new GameEndController(end)));
         _strip = new DownloadStrip(frame.Strip);
         _accessory = new UITabAccessory(_strip);
-        _tabs = [.. frame.Tabs.Select(tab => Create(tab, new PageNavigation(tab.Pages, log)))];
+        _tabs = [.. frame.Tabs.Select(tab => Create(tab, new PageNavigation(tab.Pages, log, firstPage)))];
         _selection = new TabSelection(frame, _tabs);
         View!.TintColor = UIColor.Label;
         Tabs = _tabs;
         Delegate = _selection;
     }
-
-    // What the screen below allows. iOS asks the topmost controller, and a game that is prepared turns the phone
-    // while the pages still show.
-    public UIInterfaceOrientationMask Orientations
-    {
-        get;
-        set
-        {
-            field = value;
-            SetNeedsUpdateOfSupportedInterfaceOrientations();
-        }
-    } = UIInterfaceOrientationMask.AllButUpsideDown;
-
-    public override UIInterfaceOrientationMask GetSupportedInterfaceOrientations() => Orientations;
 
     public override void ViewWillAppear(bool animated)
     {
@@ -69,18 +55,12 @@ internal sealed class FrameController : UITabBarController
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
-
-        ShowCovers(this, isBack: true);
+        ShowCovers(this);
     }
 
     public override void ViewDidDisappear(bool animated)
     {
         base.ViewDidDisappear(animated);
-        Leave();
-    }
-
-    public void Leave()
-    {
         _frameFollower.Stop();
         _stripFollower.Stop();
         ShowCovers(null);
@@ -88,11 +68,11 @@ internal sealed class FrameController : UITabBarController
     }
 
     // Only one shows at a time, and the others wait for it.
-    private void ShowCovers(UIViewController? below, bool isBack = false)
+    private void ShowCovers(UIViewController? below)
     {
-        _gameEnd.Show(below, isBack);
-        _firstStart.Show(below, isBack);
-        _preparation.Show(below, isBack);
+        _gameEnd.Show(below);
+        _firstStart.Show(below);
+        _preparation.Show(below);
     }
 
     private void Draw()

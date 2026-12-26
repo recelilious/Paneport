@@ -530,10 +530,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             return Task.CompletedTask;
         }
 
-        // Neither the outcome of an earlier launch nor an earlier answer heads the place any longer.
+        // The outcome of an earlier launch no longer heads the place.
         _launchVerdict = null;
-        AnswerText = string.Empty;
-        _answerFromCheck = false;
         return dock.Download.StartAsync();
     }
 

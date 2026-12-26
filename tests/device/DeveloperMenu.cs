@@ -174,7 +174,7 @@ internal static partial class CompositionRoot
 
         developerPage = navigator =>
         {
-            lateNavigator.Shell = navigator;
+            lateNavigator.Pages = navigator;
             return new DeveloperMenuViewModel(
                 navigator,
                 [

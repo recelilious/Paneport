@@ -15,7 +15,7 @@ using UIKit;
 namespace Paneport.DeviceTest.NativePages;
 
 // The pictures of the native pages: a launch with --native-page <name>,<name> shows these pages over invented
-// titles instead of the shell, one after the other. It says in Library/Caches/Paneport/native-page.txt when one is
+// titles instead of the app's own, one after the other. It says in Library/Caches/Paneport/native-page.txt when one is
 // ready to be taken, and shows the next one when that file is gone (docs/design/native-pages.md section 8). No
 // launch from the home screen can pass the argument.
 internal static class NativePageShow

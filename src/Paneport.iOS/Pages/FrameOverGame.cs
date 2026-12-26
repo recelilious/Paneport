@@ -33,6 +33,13 @@ internal sealed class FrameOverGame(UIViewController below, Func<FrameController
         Follow();
     }
 
+    // Another screen took this one's place, and nobody takes the frame away from a window that is gone.
+    public void Retire()
+    {
+        _isWanted = false;
+        _frame?.Leave();
+    }
+
     // UIKit leaves out a request that comes while something moves, and says so only in its log. So this looks again
     // until the screen is as it should be.
     private void Follow()
@@ -54,7 +61,7 @@ internal sealed class FrameOverGame(UIViewController below, Func<FrameController
 
             if (!_isWanted)
             {
-                below.DismissViewController(false, null);
+                below.DismissViewController(false, AskBelow);
             }
             else if (below.PresentedViewController is null)
             {
@@ -63,6 +70,16 @@ internal sealed class FrameOverGame(UIViewController below, Func<FrameController
         }
 
         LookAgain();
+    }
+
+    // iOS may have asked the frame what the screen of a game wants, while that was still on top.
+    private void AskBelow()
+    {
+        below.SetNeedsStatusBarAppearanceUpdate();
+        below.SetNeedsUpdateOfHomeIndicatorAutoHidden();
+        below.SetNeedsUpdateOfScreenEdgesDeferringSystemGestures();
+        below.SetNeedsUpdateOfPrefersPointerLocked();
+        below.SetNeedsUpdateOfSupportedInterfaceOrientations();
     }
 
     private void LookAgain()

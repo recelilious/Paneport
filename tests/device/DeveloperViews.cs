@@ -14,10 +14,10 @@ using Paneport.UI.Views;
 namespace Paneport.DeviceTest;
 
 // The views of the developer pages, built in code and matched to their view models by type, as
-// App.axaml matches the shell's pages (app-shell.md section 5); no view is looked up by name. Their
+// App.axaml matches the other pages (app-shell.md section 5); no view is looked up by name. Their
 // templates come from ViewTemplates and never match null: Avalonia's generic FuncDataTemplate
 // does, and the Settings page's locale box built the menu's view for null and ended the app. They
-// use the shell's styles: buttons of the class "title", texts of the classes "name" and
+// use the styles of Paneport.UI: buttons of the class "title", texts of the classes "name" and
 // "secondary".
 internal static class DeveloperViews
 {

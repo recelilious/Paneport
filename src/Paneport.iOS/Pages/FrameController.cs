@@ -70,13 +70,17 @@ internal sealed class FrameController : UITabBarController
     {
         base.ViewDidAppear(animated);
 
-        // What has to lie over the frame already, such as the page after a game, is simply there.
-        ShowCovers(this, animated: false);
+        ShowCovers(this, isBack: true);
     }
 
     public override void ViewDidDisappear(bool animated)
     {
         base.ViewDidDisappear(animated);
+        Leave();
+    }
+
+    public void Leave()
+    {
         _frameFollower.Stop();
         _stripFollower.Stop();
         ShowCovers(null);
@@ -84,11 +88,11 @@ internal sealed class FrameController : UITabBarController
     }
 
     // Only one shows at a time, and the others wait for it.
-    private void ShowCovers(UIViewController? below, bool animated = true)
+    private void ShowCovers(UIViewController? below, bool isBack = false)
     {
-        _gameEnd.Show(below, animated);
-        _firstStart.Show(below, animated);
-        _preparation.Show(below, animated);
+        _gameEnd.Show(below, isBack);
+        _firstStart.Show(below, isBack);
+        _preparation.Show(below, isBack);
     }
 
     private void Draw()

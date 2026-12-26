@@ -125,14 +125,18 @@ internal sealed class PageWalk
                 throw new TimeoutException("The first page did not show.");
             }
 
-            // Whether the first start shows is decided right after the shelf has loaded.
-            await Task.Delay(s_stay);
+            // Nothing is on a new simulated iPhone, so the first start covers the shelf, once the Steam service has
+            // said that no sign-in is kept. No launch before the walk ends it.
+            if (Frame.Shelf.Empty is not null && !await WaitUntilAsync(() => Frame.FirstStart is not null))
+            {
+                throw new TimeoutException("The first start did not show over an empty shelf.");
+            }
+
             RunHostedLayerCheck();
             CheckTheGamesScreen();
             if (_plant is not null)
             {
-                await LeaveTheFirstStartAsync();
-                var pages = Frame.SelectedPages;
+                var pages = Frame.FirstStart ?? Frame.SelectedPages;
                 var planted = PlantedPageViewModel.Create(_plant, pages, _log);
                 await VisitAsync(pages, planted.Header, () => pages.PushAsync(planted, CancellationToken.None));
                 if (pages.Top is DeveloperMenuViewModel menu)
@@ -180,8 +184,7 @@ internal sealed class PageWalk
         }
     }
 
-    // Nothing is on a new simulated iPhone, so the first start covers the shelf. Its way to the sign-in is the first
-    // button, and the help is the second one of its second step.
+    // The first start leads to the sign-in with its first button, and "Not now" ends it.
     private async Task VisitTheFirstStartAsync()
     {
         if (Frame.FirstStart is not { } pages)
@@ -193,18 +196,10 @@ internal sealed class PageWalk
         await VisitAsync(pages, start.Header, () => Task.CompletedTask, isOpen: true);
         await VisitAsync(pages, $"{start.Header} > {start.MainButton.Text}", () => ExecuteAsync(start.MainButton.Command));
         await GoBackToAsync(pages, start, "the sign-in");
-        await LeaveTheFirstStartAsync();
-    }
-
-    private static async Task LeaveTheFirstStartAsync()
-    {
-        if (Frame.FirstStart?.Pages[0] is FirstStartViewModel start)
+        await ExecuteAsync(start.Later.Command);
+        if (!await WaitUntilAsync(() => Shown?.PresentedViewController is null))
         {
-            await ExecuteAsync(start.Later.Command);
-            if (!await WaitUntilAsync(() => Shown?.PresentedViewController is null))
-            {
-                throw new TimeoutException("The first start did not go.");
-            }
+            throw new TimeoutException("The first start did not go.");
         }
     }
 
@@ -461,9 +456,7 @@ internal sealed class PageWalk
             return "the pages do not show";
         }
 
-        var navigation = (ReferenceEquals(pages, Frame.FirstStart)
-            ? Shown!.PresentedViewController
-            : Shown!.SelectedTab?.ViewController) as UINavigationController;
+        var navigation = NavigationOf(pages);
         if (navigation is not { TopViewController: { ViewIfLoaded: { Window: not null } view } controller }
             || navigation.ViewControllers?.Length != pages.Pages.Count
             || navigation.GetTransitionCoordinator() is not null)
@@ -476,9 +469,17 @@ internal sealed class PageWalk
             : null;
     }
 
+    // The controller of a stack of pages, or null while something else shows: UIKit hears of another tab a turn later.
+    private static UINavigationController? NavigationOf(PageStack pages) =>
+        ReferenceEquals(pages, Frame.FirstStart) ? Shown?.PresentedViewController as UINavigationController
+        : Shown is { SelectedTab: { } tab } shown
+            && ReferenceEquals(pages, Frame.Tabs[Array.FindIndex(shown.Tabs, made => made.Equals(tab))].Pages)
+            ? tab.ViewController as UINavigationController
+        : null;
+
     // Where Avalonia draws the page on top of a stack; null for a page of iOS's controls, and before it is drawn.
     private static ContentPresenter? PresenterOf(PageStack pages) =>
-        (Shown?.SelectedTab?.ViewController as UINavigationController)?.TopViewController is HostedPageController hosted
+        NavigationOf(pages)?.TopViewController is HostedPageController hosted
             ? hosted.ViewIfLoaded?.Subviews.OfType<AvaloniaView>().SingleOrDefault()?.Content is Control drawn
                 ? drawn.GetVisualDescendants().OfType<ContentPresenter>()
                     .FirstOrDefault(presenter => ReferenceEquals(presenter.Content, pages.Top))

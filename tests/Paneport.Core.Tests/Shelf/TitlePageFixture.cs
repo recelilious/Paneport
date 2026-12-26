@@ -81,8 +81,10 @@ public sealed partial class SteamTitlePageTests
             TitleId.Steam(Id), Name, _games.Files.Database, 60, _fixture.Fakes.Settings, log);
         var page = new TitlePageViewModel(TitleId.Steam(Id), Name, side, settings, _fixture.Navigator, log);
         page.NotifyShown();
-        await page.LoadAsync(Token);
+
+        // Without a UI thread the read that showing started and the load's own read would run side by side.
         await model.ShownRead.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        await page.LoadAsync(Token);
         _fixture.Dispatcher.RunPending();
         _games.Dispatcher.RunPending();
         return page;

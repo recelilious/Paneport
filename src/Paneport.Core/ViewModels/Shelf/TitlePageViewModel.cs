@@ -19,7 +19,11 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
     private readonly TitleSide _side;
     private readonly INavigator _navigator;
     private readonly DeveloperMode _developer;
-    private readonly bool _starts;
+    private readonly Func<bool>? _mayStart;
+
+    // While the start that the shelf asked for waits: completes when the title is not busy any more, or when the
+    // player has given it up.
+    private TaskCompletionSource? _waits;
     private bool _shownBefore;
     private bool _checked;
     private bool _left;
@@ -33,10 +37,10 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
         DeveloperMode developer,
         INavigator navigator,
         ILog log,
-        bool starts = false)
+        Func<bool>? mayStart = null)
         : base(log)
     {
-        _starts = starts;
+        _mayStart = mayStart;
         _side = side;
         _navigator = navigator;
         _developer = developer;
@@ -182,27 +186,44 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
         {
             _checked = true;
             OpenCheck = _side.CheckOnOpenAsync();
-            if (_starts)
+            if (_mayStart is not null && _shown)
             {
-                StartFromTheShelf = StartAfterAsync(OpenCheck);
+                StartFromTheShelf = StartAfterAsync(OpenCheck, _mayStart);
             }
         }
     }
 
-    // The files of a Steam game may have to be checked first, and the player may have left the page by then.
-    private async Task StartAfterAsync(Task check)
+    // The player tapped Start on the shelf. The files of a Steam game may have to be checked first. The start is given
+    // up when the player leaves the page meanwhile, or does or is asked something else.
+    private async Task StartAfterAsync(Task check, Func<bool> mayStart)
     {
+        var waits = _waits = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             await check;
-            if (_shown && Action == TitleAction.Start)
+
+            // Another check of these files may have run already.
+            if (IsBusy)
             {
+                await waits.Task;
+            }
+
+            if (_waits == waits && Question is null && Action == TitleAction.Start && mayStart())
+            {
+                _waits = null;
                 await ActAsync(CancellationToken.None);
             }
         }
         catch (Exception exception)
         {
             Log.Write(LogLevel.Warning, nameof(TitlePageViewModel), $"Starting from the shelf failed with {exception.GetType().Name}.");
+        }
+        finally
+        {
+            if (_waits == waits)
+            {
+                _waits = null;
+            }
         }
     }
 
@@ -227,6 +248,7 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
     protected override void OnHidden()
     {
         _shown = false;
+        GiveUpTheStart();
         _side.Model.PropertyChanged -= OnModelChanged;
         _side.Model.NotifyHidden();
     }
@@ -330,9 +352,26 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
         }
     }
 
+    partial void OnIsBusyChanged(bool value)
+    {
+        if (!value)
+        {
+            _waits?.TrySetResult();
+        }
+    }
+
+    private void GiveUpTheStart()
+    {
+        _waits?.TrySetResult();
+        _waits = null;
+    }
+
     [RelayCommand]
-    private Task ActAsync(CancellationToken cancellationToken) =>
-        CanAct ? _side.ActAsync(cancellationToken) : Task.CompletedTask;
+    private Task ActAsync(CancellationToken cancellationToken)
+    {
+        GiveUpTheStart();
+        return CanAct ? _side.ActAsync(cancellationToken) : Task.CompletedTask;
+    }
 
     [RelayCommand]
     private Task DeclareAsync(bool declared) => CanDeclare ? _side.DeclareAsync(declared) : Task.CompletedTask;

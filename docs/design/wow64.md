@@ -153,7 +153,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | The lines of the host's log about the program's address and its window | `main_image_line`, `x86_main_image_line` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
-The device test flavor carries fifteen of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
+The device test flavor carries fifteen of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others. `x86_smoke.exe` passed on the iPhone on 2026-12-26, the first 32-bit program there ([L7 brief](stages/L7-steam-library.md), session log); the others have not run on it yet.
 
 **32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
 

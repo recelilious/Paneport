@@ -8,7 +8,7 @@ using UIKit;
 namespace Paneport.IOS.Pages;
 
 // The downloads (native-pages.md section 13). It shows the view model and runs its commands.
-internal sealed class DownloadsController : UIViewController
+internal sealed class DownloadsController : UIViewController, IAskingPage
 {
     private readonly DownloadsPageViewModel _model;
     private readonly ModelFollower _follower;
@@ -29,6 +29,8 @@ internal sealed class DownloadsController : UIViewController
         NavigationItem.Title = model.Header;
         NavigationItem.LargeTitle = model.Header;
     }
+
+    public void Answer(bool yes) => _question.Answer(yes);
 
     public override void ViewDidLoad()
     {

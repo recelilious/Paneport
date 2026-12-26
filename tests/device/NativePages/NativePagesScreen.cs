@@ -13,6 +13,9 @@ namespace Paneport.DeviceTest.NativePages;
 // shows in the app's own view, so the pages go away when one starts.
 internal static class NativePagesScreen
 {
+    // Closes the open pages without the animation; null while none are open.
+    public static Action? Close { get; private set; }
+
     public static void Open(AppServices services)
     {
         var window = UIApplication.SharedApplication.ConnectedScenes
@@ -28,7 +31,12 @@ internal static class NativePagesScreen
             page.NavigationItem.LeftBarButtonItem = new UIBarButtonItem(
                 UIAction.Create("Close", null, null, _ => close(animated: true))))
         {
-            ModalPresentationStyle = UIModalPresentationStyle.FullScreen,
+            // FullScreen would take the app's view out of the window, and with it the screen's rate and
+            // size and the window scene that the request for landscape goes to.
+            ModalPresentationStyle = UIModalPresentationStyle.OverFullScreen,
+
+            // Without this the app's view, which hides the status bar, would go on deciding it.
+            ModalPresentationCapturesStatusBarAppearance = true,
         };
         Presenting.Topmost(root).PresentViewController(frame, true, null);
         if (launches is not null)
@@ -36,9 +44,12 @@ internal static class NativePagesScreen
             launches.Started += onStarted;
         }
 
+        Close = () => close(animated: false);
+
         void onStarted(object? sender, GameSessionConfig config) => close(animated: false);
         void close(bool animated)
         {
+            Close = null;
             if (launches is not null)
             {
                 launches.Started -= onStarted;

@@ -3,7 +3,8 @@
 
 # For the branch test/native-shelf alone, which is never merged: a type check of the iOS head on
 # Linux, and, when the commit's message says [pictures], one Mac job that builds the test flavor for
-# the simulator and takes the pictures of the pages.
+# the simulator and takes the pictures of the pages. With [page-walk] that job opens every page of the
+# running app instead, as the ios job of a pull request does.
 name: CI
 
 on:
@@ -54,7 +55,7 @@ jobs:
         run: dotnet format eng/native-types/TypeCheck.csproj --verify-no-changes --no-restore
 
   pictures:
-    if: contains(github.event.head_commit.message, '[pictures]') || contains(github.event.head_commit.message, '[trial]')
+    if: contains(github.event.head_commit.message, '[pictures]') || contains(github.event.head_commit.message, '[trial]') || contains(github.event.head_commit.message, '[page-walk]')
     needs: types
     runs-on: xcode-27
     timeout-minutes: 60
@@ -100,8 +101,19 @@ jobs:
             -p:PaneportSimulator=true -p:PaneportCommit="$HEAD_SHA" -p:PaneportBuildNumber="$RUN_NUMBER" \
             -p:PaneportRunUrl="$RUN_URL"
 
+      - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
+        if: contains(github.event.head_commit.message, '[page-walk]')
+        timeout-minutes: 40
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/pictures"
+          eng/mac/walk-pages.sh --budget 1620 --attempts 1 \
+            tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
+            2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
+
       # [trial] takes only the walk and one page. The colours say whether a page is drawn at all.
       - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
+        if: ${{ !contains(github.event.head_commit.message, '[page-walk]') }}
         timeout-minutes: 48
         shell: bash
         env:

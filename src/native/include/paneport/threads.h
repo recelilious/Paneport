@@ -10,8 +10,9 @@
  * readings itself. A thread that ends between two readings takes what it used since the last one
  * with it. A program's own names of its threads never cross the interface. The one name that does
  * is that of a guest or translator thread whose name is on the host's fixed list of the names that
- * the threads of Wine and DXMT give themselves, since version 1.26. A reading asks the system about
- * every thread, so it is meant to be made every couple of seconds, not every frame.
+ * the threads of Wine, of the libraries bundled with it and of DXMT give themselves, since version
+ * 1.26. A reading asks the system about every thread, so it is meant to be made every couple of
+ * seconds, not every frame.
  */
 
 #ifndef PP_THREADS_H

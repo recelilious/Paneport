@@ -220,8 +220,11 @@ static const named_t k_named[] = {
     {"audio_client_timer", true, "audio_client_timer"},
     {"dxmt-encode-thr", true, "dxmt-encode-thr"},
     {"dxmt-finish-thread", true, "dxmt-finish-thread"},
-    // The longest name of the list fits whole.
-    {"wine_wininet_collect_connections", true, "wine_wininet_collect_connections"},
+    {"wine_wginput_bridge", true, "wine_wginput_bridge"},
+    {"FAudio_AudioClientThread", true, "FAudio_AudioClientThread"},
+    {"FACT Thread", true, "FACT Thread"},
+    // The longest name of the list just fits.
+    {"wine_explorer_display_settings_restorer", true, "wine_explorer_display_settings_restorer"},
     {"wine_dinput_worker", false, ""},
     {"dxmt-encode-thr", false, ""},
     {"Wine_dinput_worker", true, ""},

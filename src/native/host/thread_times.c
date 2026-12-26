@@ -14,8 +14,9 @@ static bool begins_with(const char *text, const char *prefix) {
     return strncmp(text, prefix, strlen(prefix)) == 0;
 }
 
-// The names that the threads of Wine and DXMT give themselves: the only names that cross the
-// interface, because a program names its threads as it likes and such a name can hold anything.
+// The names that the threads of Wine, of the libraries bundled with it and of DXMT give themselves:
+// the only names that cross the interface, because a program names its threads as it likes and such
+// a name can hold anything.
 // DXMT cuts a name to 15 characters, so its two threads are on the list both ways.
 static const char *const k_listed_names[] = {
     "wine_dinput_worker",
@@ -41,6 +42,19 @@ static const char *const k_listed_names[] = {
     "wine_qz_async_reader_io",
     "wine_qz_graph_worker",
     "wine_nsi_notification",
+    "wine_wginput_bridge",
+    "wine_dmime_message",
+    "wine_dmsynth_sink_timing",
+    "wine_dmsynth_sink_render",
+    "wine_sechost_notify_service_status",
+    "wine_sechost_device_notify",
+    "wine_speech_recognition_session_worker",
+    "wine_explorer_display_settings_restorer",
+    "wined3d_cs",
+    "wined3d_budget_change_notification",
+    "dpwsockx",
+    "FAudio_AudioClientThread",
+    "FACT Thread",
     "dxmt-encode-thr",
     "dxmt-finish-thr",
     "dxmt-encode-thread",

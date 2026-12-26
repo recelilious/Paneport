@@ -48,6 +48,7 @@ public enum ThreadTimeGroup
 /// <param name="Thread">The thread's identifier, which is never used again while the process runs.</param>
 /// <param name="CpuNs">The time that the thread has used since it started, in nanoseconds.</param>
 /// <param name="Name">
-/// The name of a guest thread when it is one that the threads of Wine and DXMT give themselves; otherwise empty.
+/// The name of a guest thread when it is one that the threads of Wine, its bundled libraries and DXMT
+/// give themselves; otherwise empty.
 /// </param>
 public readonly record struct ThreadTime(ThreadTimeGroup Group, ulong Thread, ulong CpuNs, string Name = "");

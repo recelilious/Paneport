@@ -12,6 +12,7 @@ namespace Paneport.Interop;
 /// <param name="CpuNs">The user and system time of the thread since it started, in nanoseconds.</param>
 /// <param name="Name">
 /// The name of a guest or translator thread when it is on the host's fixed list of the names that the threads of
-/// Wine and DXMT give themselves, which version 1.26 added; otherwise empty. A program's own names never cross.
+/// Wine, its bundled libraries and DXMT give themselves, which version 1.26 added; otherwise empty. A program's own
+/// names never cross.
 /// </param>
 public readonly record struct HostThreadTime(HostThreadGroup Group, ulong Thread, ulong CpuNs, string Name);

@@ -45,7 +45,7 @@ public sealed class FileSettingsStoreTests
 
         await store.SaveAsync(German, TestContext.Current.CancellationToken);
 
-        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\",\n  \"heatPreset\": \"balanced\",\n  \"heatNormalRate\": 80,\n  \"heatHighRate\": 40,\n  \"shelfView\": \"list\",\n  \"shelfSource\": \"all\",\n  \"shelfShowsTools\": false,\n  \"developerMode\": false\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\",\n  \"heatPreset\": \"balanced\",\n  \"heatNormalRate\": 80,\n  \"heatHighRate\": 40,\n  \"shelfView\": \"list\",\n  \"shelfSource\": \"all\",\n  \"shelfShowsTools\": false,\n  \"developerMode\": false,\n  \"preparationWorked\": false\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
     }
 
     [Theory]
@@ -181,6 +181,34 @@ public sealed class FileSettingsStoreTests
     [InlineData(", \"developerMode\": \"true\"")]
     [InlineData(", \"developerMode\": null")]
     public async Task AMissingOrUnknownDeveloperModeIsOffAndKeepsTheFile(string members)
+    {
+        var files = new FakeFileSystem();
+        files.SetContent(FilePath, Encoding.UTF8.GetBytes("{\"version\": 1, \"locale\": \"de-DE\"" + members + "}"));
+        var log = new RecordingLog();
+        using var store = new FileSettingsStore(Folder, files, log);
+
+        Assert.Equal(German, await store.LoadAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(log.Lines);
+    }
+
+    [Fact]
+    public async Task ThatThePreparationWorkedRoundTrips()
+    {
+        var files = new FakeFileSystem();
+        using var store = new FileSettingsStore(Folder, files, new RecordingLog());
+        var settings = German with { PreparationWorked = true };
+
+        await store.SaveAsync(settings, TestContext.Current.CancellationToken);
+
+        Assert.Contains("\"preparationWorked\": true", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal(settings, await store.LoadAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(", \"preparationWorked\": \"true\"")]
+    [InlineData(", \"preparationWorked\": null")]
+    public async Task AMissingOrUnknownPreparationWorkedIsNotAndKeepsTheFile(string members)
     {
         var files = new FakeFileSystem();
         files.SetContent(FilePath, Encoding.UTF8.GetBytes("{\"version\": 1, \"locale\": \"de-DE\"" + members + "}"));

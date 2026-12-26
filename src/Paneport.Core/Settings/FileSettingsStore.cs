@@ -169,6 +169,7 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
             },
             ShelfShowsTools = settings.ShelfShowsTools,
             DeveloperMode = settings.DeveloperMode,
+            PreparationWorked = settings.PreparationWorked,
             FirstStart = settings.FirstStart switch
             {
                 FirstStartProgress.Begun => "begun",
@@ -212,6 +213,7 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
             },
             ShelfShowsTools = document.ShelfShowsTools ?? false,
             DeveloperMode = document.DeveloperMode ?? false,
+            PreparationWorked = document.PreparationWorked ?? false,
             FirstStart = document.FirstStart switch
             {
                 "begun" => FirstStartProgress.Begun,

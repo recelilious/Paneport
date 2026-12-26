@@ -390,6 +390,17 @@ public sealed partial class GameSessionController : ObservableObject
     }
 
     /// <summary>
+    /// Gives up a launch that waits for JIT. It does nothing in any other phase.
+    /// </summary>
+    public void ForgetWaitingLaunch()
+    {
+        if (Phase == GameLaunchPhase.NeedsJit)
+        {
+            Set(GameLaunchPhase.Idle, () => string.Empty);
+        }
+    }
+
+    /// <summary>
     /// Quits the running game, as the menu asks. On the Direct path it first asks the game to close and
     /// waits <see cref="CloseBound"/> for the session's programs to end. When the time is over, on a second
     /// call meanwhile, or when the game cannot be asked, it terminates the launched program if it still

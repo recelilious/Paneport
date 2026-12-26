@@ -51,6 +51,10 @@ internal sealed class SettingsDocument
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? DeveloperMode { get; set; }
 
+    [JsonPropertyName("preparationWorked")]
+    [JsonConverter(typeof(LenientBooleanConverter))]
+    public bool? PreparationWorked { get; set; }
+
     // Left out until the first start has begun.
     [JsonPropertyName("firstStart")]
     [JsonConverter(typeof(LenientStringConverter))]

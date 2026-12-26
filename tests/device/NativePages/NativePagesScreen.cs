@@ -26,8 +26,10 @@ internal static class NativePagesScreen
         var model = new FrameViewModel(services, new MainQueueDispatcher(), TimeProvider.System);
         var launches = services.Games?.Controller;
 
-        // Each tab's first page gets the way back, which the app's own frame has no need of.
-        var frame = new FrameController(model, services.Log, page =>
+        // Each tab's first page gets the way back, which the app's own frame has no need of. It closes this very frame,
+        // so the variable stands before the frame is made.
+        FrameController? frame = null;
+        frame = new FrameController(model, services.Log, page =>
             page.NavigationItem.LeftBarButtonItem = new UIBarButtonItem(
                 UIAction.Create("Close", null, null, _ => close(animated: true))))
         {
@@ -55,7 +57,15 @@ internal static class NativePagesScreen
                 launches.Started -= onStarted;
             }
 
-            root.DismissViewController(animated, null);
+            // Closing takes no page off its tab's stack, and a page that Avalonia draws gives its view back only when
+            // it leaves one.
+            root.DismissViewController(animated, () =>
+            {
+                foreach (var tab in frame?.Tabs ?? [])
+                {
+                    (tab.ViewController as UINavigationController)?.SetViewControllers([], false);
+                }
+            });
         }
     }
 }

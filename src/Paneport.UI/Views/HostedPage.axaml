@@ -1,0 +1,27 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Paneport.Core.ViewModels"
+             x:Class="Paneport.UI.Views.HostedPage"
+             x:DataType="vm:PageViewModel">
+  <Border Classes="shell">
+    <DockPanel>
+      <ProgressBar x:Name="Loading"
+                   DockPanel.Dock="Top"
+                   IsIndeterminate="True"
+                   IsVisible="{Binding IsLoading}" />
+      <TextBlock x:Name="LoadError"
+                 DockPanel.Dock="Top"
+                 Classes="error"
+                 Text="{Binding LoadError}"
+                 TextWrapping="Wrap"
+                 IsVisible="{Binding LoadError, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+      <!-- App.axaml's data templates pick the page's view. -->
+      <ContentControl x:Name="Page" Content="{Binding}" />
+    </DockPanel>
+  </Border>
+</UserControl>

@@ -43,9 +43,11 @@ internal sealed class FrameOverGame(UIViewController below, Func<FrameController
             return;
         }
 
-        if (_frame is not { } frame || !(frame.IsBeingPresented || frame.IsBeingDismissed))
+        var moves = _frame is { } frame && (frame.IsBeingPresented || frame.IsBeingDismissed);
+        if (!moves)
         {
-            if (_frame?.PresentingViewController is not null == _isWanted)
+            var shows = _frame?.PresentingViewController is not null;
+            if (shows == _isWanted)
             {
                 return;
             }

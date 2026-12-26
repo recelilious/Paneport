@@ -17,6 +17,7 @@ namespace Paneport.Core.Tests.Saves;
 public sealed class SaveExporterTests
 {
     private const string FirstName = "shared-20261115T120000Z";
+    private const string User = "drive_c/users/paneport/";
 
     [Fact]
     public async Task TheExportCopiesTheUserFolderFileByFile()
@@ -46,6 +47,47 @@ public sealed class SaveExporterTests
         Assert.False(Directory.Exists(Path.Combine(copy, "drive_c")));
         Assert.False(File.Exists(Path.Combine(copy, "user.reg")));
         Assert.Empty(workspace.StagingEntries());
+    }
+
+    [Theory]
+    [InlineData("AppData/Local/Steam")]
+    [InlineData("AppData/LocalLow/Steam")]
+    [InlineData("AppData/Roaming/Steam")]
+    [InlineData("appdata/local/STEAM")]
+    public async Task TheDataOfValvesClientStaysInThePrefix(string folder)
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.AddUserFiles("shared");
+        var saves = SaveWorkspace.Describe(workspace.UserFolderOf("shared"));
+
+        // The free space is enough for the saves alone: the files of the client do not count.
+        workspace.FreeBytes = SaveWorkspace.SizeOf(workspace.UserFolderOf("shared")) + SaveExporter.SpaceMargin;
+        workspace.Write("shared", User + folder + "/local.vdf", "a sign-in");
+        workspace.Write("shared", User + folder + "/htmlcache/Cookies", "another sign-in");
+
+        var result = await workspace.Exporter().ExportAsync(null, CancellationToken.None);
+
+        var copy = SaveWorkspace.Describe(Path.Combine(workspace.SavesFolder, FirstName));
+        Assert.Equal(SaveWorkspace.UserFileCount, result.Files);
+        Assert.DoesNotContain(copy, line => line.Contains("steam", StringComparison.OrdinalIgnoreCase));
+        Assert.All(saves, line => Assert.Contains(line, copy));
+        Assert.True(File.Exists(Path.Combine(workspace.UserFolderOf("shared"), folder, "local.vdf")));
+    }
+
+    [Fact]
+    public async Task AFolderWhoseNameOnlyBeginsLikeTheClientsIsExported()
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.Write("shared", User + "AppData/Local/Steamboat/save.dat", "a save");
+        workspace.Write("shared", User + "AppData/Local/Some Game/Steam/save.dat", "a save");
+        workspace.Write("shared", User + "Saved Games/Steam/save.dat", "a save");
+
+        var result = await workspace.Exporter().ExportAsync(null, CancellationToken.None);
+
+        Assert.Equal(3, result.Files);
+        Assert.Equal(
+            SaveWorkspace.Describe(workspace.UserFolderOf("shared")),
+            SaveWorkspace.Describe(Path.Combine(workspace.SavesFolder, FirstName)));
     }
 
     [Fact]

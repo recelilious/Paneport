@@ -22,4 +22,25 @@ public static class ValveCacheTable
         new("local.vdf", false, ValveCacheRoot.ClientFolder, string.Empty, "ConnectCache, encrypted session data"),
         new("local.vdf", false, ValveCacheRoot.WineUserFolder, "AppData/Local/Steam", "ConnectCache, encrypted session data"),
     ];
+
+    /// <summary>
+    /// Gets the data folders of Valve's client below a Wine user folder. They can hold more that signs in
+    /// than the files above, such as the cookies of the client's browser, so a copy of a user folder
+    /// leaves them out.
+    /// </summary>
+    public static IReadOnlyList<string> UserDataFolders { get; } =
+        ["AppData/Local/Steam", "AppData/LocalLow/Steam", "AppData/Roaming/Steam"];
+
+    /// <summary>
+    /// Returns whether a path is one of <see cref="UserDataFolders"/> or lies in one, in whatever case, as
+    /// Windows reads names.
+    /// </summary>
+    /// <param name="path">A path below a Wine user folder, with '/' between its names.</param>
+    public static bool IsUserData(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return UserDataFolders.Any(folder =>
+            path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)
+            && (path.Length == folder.Length || path[folder.Length] == '/'));
+    }
 }

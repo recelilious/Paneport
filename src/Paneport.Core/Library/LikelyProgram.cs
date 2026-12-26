@@ -45,7 +45,8 @@ internal static class LikelyProgram
 
         var depth = pool.Min(DepthOf);
         List<string> uppermost = [.. pool.Where(program => DepthOf(program) == depth)];
-        return uppermost.FirstOrDefault(namedLikeFolder) ?? uppermost[0];
+        return uppermost.FirstOrDefault(program => NameOf(program) == folder)
+            ?? uppermost.FirstOrDefault(namedLikeFolder) ?? uppermost[0];
     }
 
     private static int DepthOf(string program) => program.Count(sign => sign == '/');

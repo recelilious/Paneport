@@ -308,6 +308,11 @@ make_device() {
     say "a simulated $name with iOS $version; the SDK is $sdk."
     device=$(capped 120 xcrun simctl create "Paneport native pages" "$type" "$runtime") ||
         gone "no simulated iPhone could be made."
+if [ -s "${PANEPORT_OFF_LIST:-}" ]; then
+    place="$HOME/Library/Developer/CoreSimulator/Devices/$device/$(< "$PANEPORT_OFF_LIST.place")"
+    mkdir -p "${place%/*}"
+    cp "$PANEPORT_OFF_LIST" "$place"
+fi
     capped 600 xcrun simctl bootstatus "$device" -b > /dev/null || gone "the simulated iPhone did not start."
     say "the simulator is up after $SECONDS s."
     capped 300 xcrun simctl install "$device" "$app" || gone "the app could not be installed."

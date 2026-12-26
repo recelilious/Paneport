@@ -42,15 +42,13 @@ public sealed partial class FrameViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(time);
         var log = _log = services.Log;
-        PageViewModel jitSetup() =>
-            new JitSetupViewModel(services.Jit, services.Diagnostics.Device, services.Diagnostics.Memory, log);
         var developer = new DeveloperMode(services.Settings, log);
         _services = services;
         _dispatcher = dispatcher;
         _time = time;
         var catalog = _catalog = new ShelfCatalog(
-            services, dispatcher, time, () => SelectedPages, ShowDownloads, jitSetup, developer);
-        Shelf = new ShelfViewModel(catalog, services, dispatcher, () => ShowSearch(ShelfScope.NotDownloaded), jitSetup);
+            services, dispatcher, time, () => SelectedPages, ShowDownloads, developer);
+        Shelf = new ShelfViewModel(catalog, services, dispatcher, () => ShowSearch(ShelfScope.NotDownloaded));
         Search = new ShelfSearchViewModel(catalog, log);
         Strip = new DownloadStripViewModel(services.SteamLibrary, ShowDownloads);
         catalog.FirstLoaded += (_, _) => _ = DecideFirstStartAsync();

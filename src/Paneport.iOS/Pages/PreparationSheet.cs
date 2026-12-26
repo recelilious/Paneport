@@ -12,7 +12,7 @@ internal sealed class PreparationSheet(FrameViewModel frame, ILog log) : UIAdapt
 {
     public UIViewController Create(PageStack pages)
     {
-        var sheet = new PageNavigation(pages, log, firstPage: null)
+        var sheet = new PageNavigation(pages, log)
         {
             ModalPresentationStyle = UIModalPresentationStyle.PageSheet,
         };

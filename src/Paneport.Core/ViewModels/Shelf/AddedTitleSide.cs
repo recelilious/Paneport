@@ -72,11 +72,6 @@ internal sealed class AddedTitleSide : TitleSide
 
     public override Task ActAsync(CancellationToken cancellationToken)
     {
-        if (_model.NeedsJit)
-        {
-            return _model.OpenJitSetupCommand.ExecuteAsync(null);
-        }
-
         if (!_model.CanLaunch && OnlyDeclarationMissing)
         {
             _asksToStart = true;
@@ -139,20 +134,15 @@ internal sealed class AddedTitleSide : TitleSide
             return Start(canAct: false, TitleTexts.CheckingProgram) with { IsBusy = true };
         }
 
-        if (_model.NeedsJit)
+        // Nothing is said, and nothing starts, before the title's entries are read.
+        if (_model.Entries is null)
         {
-            return new(TitleAction.Prepare, TitlePageTexts.Prepare, CanAct: true) { Line = _model.Status };
+            return Start(canAct: false, string.Empty);
         }
 
         if (_model.CanLaunch)
         {
             return Start(canAct: true, _model.Status);
-        }
-
-        // Nothing is said before the title's entries are read.
-        if (_model.Entries is null)
-        {
-            return Start(canAct: false, string.Empty);
         }
 
         if (OnlyDeclarationMissing)
@@ -162,7 +152,9 @@ internal sealed class AddedTitleSide : TitleSide
 
         if (!_model.CouldStart)
         {
-            return Start(canAct: false, _model.Status);
+            // This title's own launch was answered above, so a busy launch flow is at another's.
+            var waits = _model.Status.Length == 0 && _model.IsLaunchBusy;
+            return Start(canAct: false, waits ? TitlePageTexts.AnotherIsStarting : _model.Status);
         }
 
         var why = WhyRefused();

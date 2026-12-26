@@ -1,108 +1,147 @@
 #!/bin/bash
-# A trial, never merged: a simulated iPhone without the services of iOS that no page needs. It says what simctl can do, finds
-# where a simulated iPhone keeps the services that are off, starts one without them, measures it and leaves it up.
-# Usage: slim.sh <app> <file for the identifier>
+# A trial, never merged: a simulated iPhone whose own list of switched-off services is there before its first boot.
+# It finds where `launchctl disable` keeps that list, gives the whole list to a second new iPhone, measures it, and leaves
+# it up with the app when a page shows in it.
+# Usage: slim2.sh <app> <file for the identifier>
 set -uo pipefail
 app=$1
 file=$2
 work=$(mktemp -d)
-# No call lasts longer than what is left of 13 minutes, so that the step ends by itself.
+limit=${LIMIT:-600}
+# No call lasts longer than what is left of the limit, so that the step ends by itself.
 bounded() {
-    local seconds=$1 left=$((780 - SECONDS))
+    local seconds=$1 left=$((limit - SECONDS))
     shift
     [ "$left" -gt 0 ] || { echo "trial: the time is over."; exit 0; }
     [ "$seconds" -lt "$left" ] || seconds=$left
     perl -e 'alarm shift; exec @ARGV' "$seconds" "$@"
 }
 note() { printf 'trial: %4s s: %s\n' "$SECONDS" "$*"; }
+# What a simulated iPhone runs are processes of the Mac, from the folder of its runtime or of its own data.
 load() {
-    note "$1: load$(sysctl -n vm.loadavg | tr -d '{}'), $(ps -A -o pid= | wc -l | tr -d ' ') processes, $(vm_stat |
+    note "$1: load$(sysctl -n vm.loadavg | tr -d '{}'), $(ps -axo comm= | grep -c -E 'RuntimeRoot|CoreSimulator/Devices') processes of it, $(
+        ps -axo rss=,comm= | grep -E 'RuntimeRoot|CoreSimulator/Devices' | awk '{ s += $1 } END { printf "%d MB", s / 1024 }'), $(vm_stat |
         awk '/Pages free/ { f = $3 } /occupied by compressor/ { c = $5 } END { printf "%d MB free, %d MB compressed", f / 64, c / 64 }')"
+}
+away() {
+    bounded 40 xcrun simctl shutdown "$1" > /dev/null 2>&1
+    bounded 10 pkill -9 -f "CoreSimulator/Devices/$1"
+    bounded 40 xcrun simctl delete "$1" > /dev/null 2>&1
 }
 bounded 20 dotnet build-server shutdown > /dev/null 2>&1
 bounded 10 sudo -n mdutil -a -i off > /dev/null 2>&1
-load "before the simulator"
-bounded 60 xcrun simctl help boot > "$work/help.txt" 2>&1
-sed 's/^/trial: help: /' "$work/help.txt"
+
+# The same iPhone as in take-native-pictures.sh.
+sdk=$(bounded 60 xcrun --sdk iphonesimulator --show-sdk-version)
 bounded 60 xcrun simctl list -j runtimes > "$work/runtimes.json"
-IFS='|' read -r runtime type root <<< "$(jq -r '
-    [.runtimes[] | select(.platform == "iOS" and .isAvailable)] | max_by(.version | split(".") | map(tonumber))
-    | [.identifier, (.supportedDeviceTypes[] | select(.name == "iPhone 18 Pro") | .identifier), .runtimeRoot]
-    | join("|")' "$work/runtimes.json")"
-note "runtime $runtime, type $type, root ${root:+found}"
+IFS='|' read -r runtime type root <<< "$(jq -r --arg sdk "$sdk" '
+    def number: split(".") | map(tonumber);
+    [.runtimes[] | select(.platform == "iOS" and .isAvailable) | select((.version | number) <= ($sdk | number))]
+    | max_by(.version | number)
+    | [.identifier, (.supportedDeviceTypes[] | select(.name == "iPhone 18 Pro") | .identifier), .runtimeRoot] | join("|")' \
+    "$work/runtimes.json")"
+note "runtime $runtime"
+
+# What no page of the app needs: services of accounts, clouds, assistants, health, photos, search and shops.
+off='siri|assistant|intelligence|modelmanager|modelcatalog|mlhostd|mlruntimed|mobileasset|assetsubscription|health|\.apsd|photo'
+off="$off|\.assetsd|mediaanalysis|mstreamd|medialibraryd|itunes|musicd|shazam|spotlight|\.searchd|hybridsearch|searchtool|fileindexer"
+off="$off|suggest|knowledge|parsec|proactive|relatived|recentsd|weather|news|stocks|tipsd|appstore|\.ams|promoted|adprivacy|adattribution"
+off="$off|merchant|financ|finhealth|\.passd|\.homed|homeevents|imagent|imautomatic|imtransfer|messagesescrow|facetimemessage"
+off="$off|calaccess|remind|maild|mailagent|exchangesync|contacts\.poster|avatarsd|stickersd|navd|geod|geoanalytics|destinationd|geocorrection"
+off="$off|mapssync|Maps\.push|routined|\.cloudd|cloudphoto|CloudSettings|icloud|\.bird|syncdefaults|protectedcloud|cloudkeychain|SecureBackup"
+off="$off|securityuploadd|ckdiscretionary|cksharing|biome|replicator|rtcreporting|feedback|diagnosticextensions|ScreenTime|UsageTracking"
+off="$off|family|Family|asktod|gamed|gamesaved|nano|companion|carkit|CarPlay|voicebank|speech|handwriting|translation|textunderstanding"
+off="$off|textcomposer|triald|jetpack|bookdata|sociallayer|StatusKit|peopled|rapportd|findmy|transparency|dataaccess|remotemanagement"
+off="$off|RemoteManagement|mdmd|mdmuserd|teslad|activityaward|activitysharing|fitcore|fitness|sleepd|sosd|safetycheck|sensorkit|tvremote"
+off="$off|videosubscriptions|\.wcd|generativeexp|GenerativeFunc|imageplayground|safarifetcher|SafariBookmarks|passwordbreach|webpushd|progressd"
+off="$off|followup|keychainsharing|storagedatad|revisiond|businessservices|coreidv|idcredd|toolkitd|callintelligence|textcontextd|synapse"
 ls "$root/System/Library/LaunchDaemons" "$root/System/Library/LaunchAgents" 2> /dev/null | grep '\.plist$' |
     sed 's/\.plist$//' | sort -u > "$work/all.txt"
-note "$(wc -l < "$work/all.txt" | tr -d ' ') services: $(tr '\n' ' ' < "$work/all.txt")"
+grep -E "$off" "$work/all.txt" > "$work/off.txt"
+note "$(wc -l < "$work/off.txt" | tr -d ' ') of $(wc -l < "$work/all.txt" | tr -d ' ') services go: $(tr '\n' ' ' < "$work/off.txt")"
 
-off='siri|assistant|intelligence|modelmanager|modelcatalog|mobileasset|duetexpert|health|\.apsd|photo|\.assetsd|mediaanalysis'
-off="$off|spotlight|\.searchd|searchparty|suggest|knowledge|parsec|proactive|weather|news|stocks|tipsd|itunes|appstore|\.ams"
-off="$off|promoted|adid|adprivacy|financ|\.passd|\.homed|homeenergy|imagent|imdpersistence|calaccess|remind|maild|mail"
-off="$off|navd|geod|geoanalytics|routine|\.cloud|\.bird|syncdefaults|biome|replicator|analytics|aggregat|rtcreporting|symptoms"
-off="$off|feedback|diagnostic|ScreenTime|UsageTracking|family|askpermission|gamed|gamecenter|nano|companion|carkit|voice|speech"
-off="$off|translation|textunderstanding|triald|moments|journal|watch|bookasset|podcast|sociallayer|statuskit|peopled|rapport"
-off="$off|findmy|transparency|dataaccess|remotemanagement"
-grep -E -i "$off" "$work/all.txt" > "$work/off.txt"
-note "$(wc -l < "$work/off.txt" | tr -d ' ') of them go: $(tr '\n' ' ' < "$work/off.txt")"
-
-way=file
-! grep -q -i 'disabledJob' "$work/help.txt" || way=flag
-note "the way: $way"
-
-place=
-if [ "$way" = file ]; then
-    a=$(bounded 120 xcrun simctl create "Paneport trial" "$type" "$runtime")
-    bounded 400 xcrun simctl bootstatus "$a" -b > /dev/null
-    load "the usual one is up (status $?)"
-    data="$HOME/Library/Developer/CoreSimulator/Devices/$a/data"
-    touch "$work/marker"
-    sleep 1
-    bounded 90 xcrun simctl spawn "$a" launchctl disable system/com.apple.healthd
-    note "launchctl disable gave status $?"
-    bounded 60 xcrun simctl spawn "$a" launchctl print-disabled system 2>&1 | head -12 | sed 's/^/trial: disabled: /'
-    find "$data" -newer "$work/marker" -type f -name '*.plist' -print0 2> /dev/null |
-        xargs -0 grep -l 'com.apple.healthd' 2> /dev/null | sed "s|^$data/||" > "$work/places.txt"
-    note "it stands in: $(tr '\n' ' ' < "$work/places.txt")"
-    place=$(grep -i launchd "$work/places.txt" | head -n 1)
-    [ -z "$place" ] || plutil -p "$data/$place" | head -8 | sed 's/^/trial: file: /'
-    load "the usual one, later"
-    note "the most processor time: $(ps -A -o time=,comm= | grep -v '^ *0:0[0-3]' | sort -r | head -45 |
-        awk '{ n = split($0, p, "/"); print $1 " " p[n] }' | tr '\n' ';')"
-    bounded 40 xcrun simctl shutdown "$a"
-    pkill -9 -f "CoreSimulator/Devices/$a"
-    bounded 40 xcrun simctl delete "$a"
-    for _ in 1 2 3 4 5 6 7 8 9; do
-        sysctl -n vm.loadavg | awk '{ exit !($2 > 8) }' || break
-        sleep 10
-    done
-    load "the usual one is gone"
+a=$(bounded 120 xcrun simctl create "Paneport trial" "$type" "$runtime")
+begun=$SECONDS
+bounded 300 xcrun simctl bootstatus "$a" -b > /dev/null
+load "the usual one is up (status $?) after $((SECONDS - begun)) s"
+home="$HOME/Library/Developer/CoreSimulator/Devices/$a"
+touch "$work/marker"
+sleep 1
+bounded 120 xcrun simctl spawn "$a" launchctl disable system/com.apple.healthd
+note "launchctl disable gave status $?"
+for _ in 1 2 3 4; do
+    sleep 2
+    find "$home" -newer "$work/marker" -type f -size -2000k -print0 2> /dev/null |
+        xargs -0 grep -l 'com.apple.healthd' 2> /dev/null | sed "s|^$home/||" > "$work/places.txt"
+    ! grep -q -i 'launchd.*plist$' "$work/places.txt" || break
+done
+note "it stands in: $(tr '\n' ' ' < "$work/places.txt" | cut -c1-1500)"
+place=$(grep -i 'launchd' "$work/places.txt" | grep -i 'plist$' | head -n 1)
+[ -n "$place" ] || place=$(grep -i 'disabled' "$work/places.txt" | head -n 1)
+if [ -n "$place" ]; then
+    ls -l "$home/$place" | awk '{ print "trial: file: " $1, $5 }'
+    plutil -convert xml1 -o "$work/place.xml" "$home/$place" && head -40 "$work/place.xml" | sed 's/^/trial: file: /'
 fi
+load "the usual one, later"
+away "$a"
+if [ ! -s "$work/place.xml" ]; then
+    note "no place was found, so there is no iPhone with fewer services."
+    exit 0
+fi
+
+# The whole list at the place of the one entry, in the form that launchd wrote.
+awk -v list="$work/off.txt" '
+    /<key>com\.apple\.healthd<\/key>/ {
+        getline value
+        while ((getline label < list) > 0) print "<key>" label "</key>" value
+        next
+    }
+    { print }' "$work/place.xml" > "$work/off.plist"
+plutil -lint "$work/off.plist" | sed "s|$work|work|"
+load "the usual one is gone"
 
 b=$(bounded 120 xcrun simctl create "Paneport trial, fewer services" "$type" "$runtime")
+home="$HOME/Library/Developer/CoreSimulator/Devices/$b"
+mkdir -p "$(dirname "$home/$place")"
+cp "$work/off.plist" "$home/$place"
 begun=$SECONDS
-if [ "$way" = flag ]; then
-    flags=()
-    while IFS= read -r label; do flags+=("--disabledJob=$label"); done < "$work/off.txt"
-    bounded 300 xcrun simctl boot "$b" "${flags[@]}"
-    note "simctl boot gave status $?"
-elif [ -n "$place" ]; then
-    target="$HOME/Library/Developer/CoreSimulator/Devices/$b/data/$place"
-    mkdir -p "$(dirname "$target")"
-    {
-        printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n'
-        sed 's|.*|<key>&</key><true/>|' "$work/off.txt"
-        printf '</dict></plist>\n'
-    } > "$target"
-    plutil -lint "$target" | sed "s|$HOME|~|"
-fi
 bounded 300 xcrun simctl bootstatus "$b" -b > /dev/null
 status=$?
 load "the one with fewer services is up (status $status) after $((SECONDS - begun)) s"
-[ "$status" -eq 0 ] || { pkill -9 -f "CoreSimulator/Devices/$b"; exit 0; }
+[ "$status" -eq 0 ] || { away "$b"; exit 0; }
+find "$app" -mindepth 1 \( -name '*.dylib' -o -name '*.framework' \) -prune -print | while IFS= read -r item; do
+    bounded 60 codesign --force --sign - --timestamp=none "$item" 2> /dev/null
+done
+bounded 60 codesign --force --sign - --timestamp=none "$app" 2> /dev/null
 begun=$SECONDS
 bounded 300 xcrun simctl install "$b" "$app"
 status=$?
 load "it has the app (status $status) after $((SECONDS - begun)) s more"
-[ "$status" -eq 0 ] || { pkill -9 -f "CoreSimulator/Devices/$b"; exit 0; }
-for _ in 1 2 3; do sleep 10; load "a while later"; done
-note "what runs in it: $(bounded 60 xcrun simctl spawn "$b" launchctl list 2> /dev/null | awk 'NR > 1 && $1 != "-" { print $3 }' | sort | tr '\n' ' ')"
-printf '%s\n' "$b" > "$file"
+[ "$status" -eq 0 ] || { away "$b"; exit 0; }
+note "what runs in it: $(bounded 60 xcrun simctl spawn "$b" launchctl list 2> /dev/null |
+    awk 'NR > 1 && $1 != "-" { print $3 }' | sort > "$work/runs.txt"; tr '\n' ' ' < "$work/runs.txt")"
+note "of those that are off, these run: $(grep -x -F -f "$work/off.txt" "$work/runs.txt" | tr '\n' ' ')"
+
+# A page has to show in it, or the pictures are taken the usual way.
+bundle=$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")
+begun=$SECONDS
+bounded 100 xcrun simctl launch "$b" "$bundle" --native-page shelf -AppleLanguages '(zh-Hans)' -AppleLocale zh_Hans_CN > /dev/null
+signal="$(bounded 60 xcrun simctl get_app_container "$b" "$bundle" data)/Library/Caches/Paneport/native-page.txt"
+shows=
+for _ in $(seq 1 60); do
+    if grep -q '^ready ' "$signal" 2> /dev/null; then
+        shows=yes
+        break
+    fi
+    sleep 1
+done
+load "the first page: ${shows:-no} after $((SECONDS - begun)) s"
+if [ -n "$shows" ]; then
+    printf '%s\n' "$b" > "$file"
+    # The next simulated iPhones of this job get the list too.
+    printf '%s\n' "$place" > "$PANEPORT_OFF_LIST.place"
+    cp "$work/off.plist" "$PANEPORT_OFF_LIST"
+else
+    cat "$signal" 2> /dev/null
+    away "$b"
+fi

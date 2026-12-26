@@ -1411,6 +1411,11 @@ run_bounded "simctl create" 120 "$work/device.txt" - xcrun simctl create "Panepo
 [ "$status" -ne 124 ] || fail_wedged "The simulated iPhone could not be created: simctl create did not end in 120 s (status 124), so the simulator stopped answering before the app was on it."
 [ "$status" -eq 0 ] || fail "The simulated iPhone could not be created (status $status)."
 device=$(cat "$work/device.txt")
+if [ -s "${PANEPORT_OFF_LIST:-}" ]; then
+    place="$HOME/Library/Developer/CoreSimulator/Devices/$device/$(< "$PANEPORT_OFF_LIST.place")"
+    mkdir -p "${place%/*}"
+    cp "$PANEPORT_OFF_LIST" "$place"
+fi
 # For the supervisor, which ends the device's host processes before a second attempt (end_simulator).
 [ -z "${PANEPORT_WALK_STATE:-}" ] || printf '%s\n' "$device" > "$PANEPORT_WALK_STATE/device-$attempt"
 status=0

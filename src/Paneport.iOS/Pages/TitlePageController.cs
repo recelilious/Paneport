@@ -41,6 +41,9 @@ internal sealed class TitlePageController : UIViewController
         };
     }
 
+    // Answers the question that the page asks, as a tap on a button of its alert does.
+    public void Answer(bool yes) => _question.Answer(yes);
+
     public override void ViewDidLoad()
     {
         base.ViewDidLoad();

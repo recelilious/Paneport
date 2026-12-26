@@ -125,16 +125,25 @@ internal sealed partial class NativePageWalk
         var page = TitlePage();
         await UntilAsync(
             () => Alert() is not { ViewIfLoaded.Window: not null } alert ? "no question shows"
-                : alert.Title != page.Question?.Title ? "another question shows"
-                : null,
+                : QuestionDiffers(alert, page.Question),
             $"The question whose answer is {(yes ? "yes" : "no")}");
-        if (page.Question is { } question)
+
+        // As a tap on a button does it: UIKit takes the alert away, and then runs the button's action.
+        if (Alert() is { } shown && Page() is TitlePageController asking)
         {
-            (yes ? question.Yes : question.No).Execute(null);
+            await shown.DismissViewControllerAsync(true);
+            asking.Answer(yes);
         }
 
         await UntilAsync(() => Alert() is null ? null : "it still shows", "No question after the answer");
     }
+
+    private static string? QuestionDiffers(UIAlertController alert, TitleQuestion? question) =>
+        question is null || alert.Title != question.Title ? "another question shows"
+        : alert.Message != question.Text ? "the question has another text"
+        : !alert.Actions.Select(action => action.Title).SequenceEqual([question.NoText, question.YesText])
+            ? "the question has other buttons"
+        : null;
 
     // The row that takes the title's own values away stands alone under the settings.
     private void TapTheReset()

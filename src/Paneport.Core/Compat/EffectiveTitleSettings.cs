@@ -85,6 +85,9 @@ public sealed record EffectiveTitleSettings
     /// </summary>
     public HeatPreset? HeatPreset { get; init; }
 
+    /// <summary>Gets the shape of the monitor that the game sees.</summary>
+    public required AspectRatio AspectRatio { get; init; }
+
     /// <summary>Gets the environment variables for the game.</summary>
     public required IReadOnlyDictionary<string, string> Environment { get; init; }
 

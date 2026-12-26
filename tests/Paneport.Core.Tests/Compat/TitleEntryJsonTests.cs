@@ -78,6 +78,7 @@ public sealed class TitleEntryJsonTests
         { "render-scale-above-one.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.graphics.renderScale" },
         { "frame-rate-cap-zero.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.graphics.frameRateCap" },
         { "bad-metal-fx.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.graphics.metalFx" },
+        { "bad-aspect-ratio.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.graphics.aspectRatio" },
         {
             "blocked-parent-path.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.helperPolicy.blockedExecutables[0]"
         },

@@ -10,10 +10,10 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L7 | Steam library and downloads | Large | In progress | `docs/l7-dusk-city` | 2026-12-26 |
+| L7 | Steam library and downloads | Large | In progress | `docs/l7-dusk-city`, `docs/l7-second-title` | 2026-12-26 |
 | S7.0.1 | Desktop download check | Small | Done | `fix/steam-own-licenses` | 2026-12-24 |
 | S7.0.2 | Save backup notice and export | Small | Done | `feat/s7-0-2-save-export` | 2026-12-17 |
-| S7.0.3 | Compatibility entries for the test titles | Small | In progress | `feat/l7-titles`, `feat/l7-title-b` | 2026-12-26 |
+| S7.0.3 | Compatibility entries for the test titles | Small | Done | `feat/l7-titles`, `feat/l7-title-b`, `docs/l7-second-title` | 2026-12-26 |
 | S7.0.4 | 32-bit Direct3D 11 path | Small | Done | [#236](https://github.com/recelilious/Paneport/pull/236), `test/suspended-threads`, `fix/exit-locks` | 2026-12-24 |
 | M7.1 | Sign-in, library and downloads | Medium | Done | `feat/m7-1-library-and-downloads`, `feat/m7-1-pages` | 2026-12-17 |
 | S7.1.1 | Library sync | Small | Done | | |
@@ -155,6 +155,10 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
 
 **Session log.**
 
+- **2026-12-26 (UTC), branch `docs/l7-second-title`: title B on the phone, and its entry.** recelilious ran step 13 with the package of `f57d8a37`, which holds no entry for the title. The [record](../../evidence/2026-12-26-l7-steam.md) has the values.
+  - **Result.** The demo of Disjunction, imported, read "Direct". It reached its main menu after a few seconds, with sound and working buttons, and did not freeze in a session of 2:55. It ran as a 32-bit program at its preferred base in the guest window. The median was 60.0 fps, the 1% low 54.6, and the peak footprint 2,155 MiB. G4 is met by these readings, and with it all four criteria. S7.0.3 is Done: `compat/titles/local-disjunction-demo.json` has the hash, a memory estimate of 1,403 MiB and the report. The verdict of the gate and the acceptance of L7 stay with recelilious.
+  - **Learned.** A 32-bit game runs on the phone, not only the test program. The picture was stretched sideways, while Gunbrella, of the same engine, showed in its own shape. The export shows a layer of 2622x1206 pixels, a swap chain that the game changed itself and, at 2:19, DXMT asking for a display mode of that size. The cause is not known.
+  - **Left.** The shape of the picture; recelilious suggests a setting. Steps 7 and 8 with a bigger download, and steps 14 to 18. The new entry is not yet in a package: not yet verified on device.
 - **2026-12-26 (UTC), branch `docs/l7-second-title`: S7.0.3, title B is chosen.**
   - **Decision** (recelilious, 2026-12-26): the free demo of Disjunction from GOG, version 1.0.2, brought in as a copy.
   - **Known before the test.** GOG's public list names 13 files, about 376 MB, and no Steam file among them. PCGamingWiki lists the game as a 32-bit program only, with Direct3D 11. It is made with GameMaker, like Gunbrella, so the engine is known and the 32-bit path is what is new.

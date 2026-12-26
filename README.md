@@ -12,8 +12,8 @@ SPDX-License-Identifier: MIT
 What is still missing:
 
 - **Heat.** In an earlier measurement the phone got hot after six minutes. The app then held the game at 30 frames per second, which halved its speed. Now the app lowers the frame rate in steps and never below the rate that a game holds by itself. What that does on a hot phone has not been seen yet.
-- **Steam.** On 2026-12-26 a first game from a Steam library ran on the phone. The sign-in and the download took place there too. It is Dusk City, a 64-bit game without DRM. It was played for 35 minutes, with a median of 80 frames per second in a measurement of ten minutes. The test of this stage also needs a 32-bit game or one with a fixed address, and none has been tried yet. A game that needs Steam's own software does not start yet.
-- **Other games.** Two games have been tried.
+- **Steam.** On 2026-12-26 a first game from a Steam library ran on the phone. The sign-in and the download took place there too. It is Dusk City, a 64-bit game without DRM. It was played for 35 minutes, with a median of 80 frames per second in a measurement of ten minutes. The test of this stage also needs a 32-bit game or one with a fixed address. The free demo of Disjunction, a copy from GOG, is both, and it ran for almost three minutes on the same day. Its picture was stretched sideways, and the cause is not known. Whether the test is passed is not decided yet. A game that needs Steam's own software does not start yet.
+- **Other games.** Three games have been tried, one of them a demo.
 
 CI checks every change. The [records](docs/evidence/README.md) hold what was tested on the phone, and the [development plan](docs/design/development-plan.md) tracks every stage.
 

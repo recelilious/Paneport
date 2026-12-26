@@ -32,7 +32,7 @@ The current verdict of each gate of C-0012 section 3, with its latest record: **
 | 0 | SteamKit2 on the device | Waived | [2026-12-06-l2-steamkit2-waiver.md](2026-12-06-l2-steamkit2-waiver.md) |
 | 1 | One triangle | Pass | [2026-12-20-l5-one-triangle.md](2026-12-20-l5-one-triangle.md) |
 | 2 | A 2D game | Pass | [2026-12-26-l6-2d-game.md](2026-12-26-l6-2d-game.md) |
-| 3 | Steam download | Not run | [2026-12-26-l7-steam.md](2026-12-26-l7-steam.md) (three of its four criteria passed) |
+| 3 | Steam download | Not run | [2026-12-26-l7-steam.md](2026-12-26-l7-steam.md) (all four criteria met by the readings; recelilious's decision is pending) |
 | 4 | Alpha with Dock | Not run | [2026-12-22-l8-dock-alpha.md](2026-12-22-l8-dock-alpha.md) (template) |
 | Before 2027-05-11 | Runtime migration | Not run | [2026-12-22-l10-coreclr.md](2026-12-22-l10-coreclr.md) (template) |
 
@@ -54,7 +54,7 @@ Every record has a row here. The commit that fills in a record gives its row the
 | [2026-12-20-l5-one-triangle.md](2026-12-20-l5-one-triangle.md) | L5 One triangle | One triangle | Pass by the gate's criteria, with six deviations that the record states: the triangle failed on three packages before it passed, and recelilious gave words and no picture; recelilious accepted this record and its deviations on 2026-12-21, so the gate counts; L5's own acceptance is still to come |
 | [2026-12-24-l6-2d-game.md](2026-12-24-l6-2d-game.md) | L6 2D game | A 2D game | Fail: the median was 59.8 fps, and the 1% low 29.4 fps instead of 45, because the phone got hot after 5:44 and Paneport then limits every game to 30 fps. Before that the 1% low was 57.6 fps. The gate was measured again on 2026-12-26 |
 | [2026-12-26-l6-2d-game.md](2026-12-26-l6-2d-game.md) | L6 2D game | A 2D game | Pass: median 60.0 fps, 1% low 58.3 fps, peak footprint 1711 of 8192 MiB, and the phone never hotter than "fair". recelilious accepted L6 with this run on 2026-12-26. A physical controller and the steps outside the gate are not verified on device |
-| [2026-12-26-l7-steam.md](2026-12-26-l7-steam.md) | L7 Steam library and downloads | Steam download | Pending: three of the four criteria passed on 2026-12-26 with Dusk City, a DRM-free game (sign-in, download, 35 minutes of play). The fourth, a fixed-base or 32-bit game, has not run |
+| [2026-12-26-l7-steam.md](2026-12-26-l7-steam.md) | L7 Steam library and downloads | Steam download | Pending: all four criteria are met by the readings of 2026-12-26, with Dusk City, a DRM-free game (sign-in, download, 35 minutes of play), and the free demo of Disjunction, a 32-bit, fixed-base game imported from GOG, whose picture was stretched. recelilious's decision is pending. Steps 7, 8 and 14 to 18 have not run |
 | [2026-12-22-l8-dock-alpha.md](2026-12-22-l8-dock-alpha.md) | L8 Dock alpha | Alpha with Dock | Template; the gate has not run |
 | [2026-12-22-l10-coreclr.md](2026-12-22-l10-coreclr.md) | L10 Runtime migration to CoreCLR | Runtime migration; Signal dispatcher on CoreCLR | Template; the gate has not run |
 

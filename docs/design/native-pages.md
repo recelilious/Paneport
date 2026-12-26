@@ -267,7 +267,7 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 
 | Group | Rows |
 |---|---|
-| Account (账号) | Whether Steam is signed in. "Sign in to Steam", or "Sign out of Steam", which asks first. Below them what went wrong with the last sign-out |
+| Account (账号) | Whether Steam is signed in, or that a kept sign-in connects to Steam or cannot reach it. "Sign in to Steam" while nobody is signed in and no kept sign-in is on its way. "Sign out of Steam", which asks first, while there is a sign-in to remove. Below them what went wrong with the last sign-out |
 | All games and programs (所有游戏和程序) | The frame rate when hot, with its presets, and under "Custom" two rows with steppers. The language that programs see. What a finger does on the picture. S8.5.6 turns this group into the page of the defaults |
 | Without a heading | "Check controller and touch" (检查手柄和触摸) opens its page |
 | Saves | The export, with its progress and a cancel while it runs. Below it that saves are not backed up |

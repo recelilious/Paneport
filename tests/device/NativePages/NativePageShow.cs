@@ -75,7 +75,7 @@ internal static class NativePageShow
             "Paneport"),
         FileName);
 
-    private static bool IsPage(string name) => TitlePictures.Has(name)
+    private static bool IsPage(string name) => TitlePictures.Has(name) || SettingsPictures.Has(name)
         || name is "shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk";
 
     private static Shown Make(string name)
@@ -87,6 +87,7 @@ internal static class NativePageShow
         var frame = new FrameViewModel(services, dispatcher, TimeProvider.System);
         return new Shown(
             name,
+            services,
             frame,
             new FrameController(frame, running.Log),
             (SampleSteamLibrary)services.SteamLibrary!.Library);
@@ -121,7 +122,7 @@ internal static class NativePageShow
 
     private static async Task ShowAsync(Shown page)
     {
-        var (name, frame, controller, steam) = page;
+        var (name, services, frame, controller, steam) = page;
         await UntilAsync(() => controller.ViewIfLoaded?.Window is not null, "The window");
         if (name is "search" or "nothing-found")
         {
@@ -154,9 +155,14 @@ internal static class NativePageShow
             await TitlePictures.OpenAsync(name, frame, controller);
         }
 
+        if (SettingsPictures.Has(name))
+        {
+            await SettingsPictures.OpenAsync(services, frame);
+        }
+
         if (name == "walk")
         {
-            await new NativePageWalk(frame, controller, steam, Append).RunAsync();
+            await new NativePageWalk(services, frame, controller, steam, Append).RunAsync();
         }
 
         await SayReadyAsync(name, controller.TraitCollection);
@@ -209,5 +215,9 @@ internal static class NativePageShow
     }
 
     private sealed record Shown(
-        string Name, FrameViewModel Frame, FrameController Controller, SampleSteamLibrary Steam);
+        string Name,
+        AppServices Services,
+        FrameViewModel Frame,
+        FrameController Controller,
+        SampleSteamLibrary Steam);
 }

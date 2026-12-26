@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
+using Paneport.Core;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
 using Paneport.Core.ViewModels.Shelf;
@@ -14,7 +15,11 @@ namespace Paneport.DeviceTest.NativePages;
 // the screen shows otherwise than the view models say (docs/design/native-pages.md section 8). A list whose rows
 // and changes do not match ends the app, because UIKit raises an exception for that.
 internal sealed partial class NativePageWalk(
-    FrameViewModel frame, FrameController controller, SampleSteamLibrary steam, Action<string> say)
+    AppServices services,
+    FrameViewModel frame,
+    FrameController controller,
+    SampleSteamLibrary steam,
+    Action<string> say)
 {
     private const int Smallest = 44;
     private const int MostDifferences = 3;
@@ -34,6 +39,7 @@ internal sealed partial class NativePageWalk(
         await AddAProgramAsync();
         await RefuseAroundTheSheetAsync();
         await OpenTheDownloadsAsync();
+        await OpenDrawnPagesAsync();
         await ChangeTheViewAsync();
         await ChangeTheLibraryAsync();
         await RefuseAsync(frame.Shelf, "over the shelf");

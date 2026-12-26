@@ -225,11 +225,11 @@ public sealed class ShelfRowTests
         var stack = fixture.Frame.SelectedPages;
 
         await fixture.Row(Name).OpenCommand.ExecuteAsync(null);
-        Assert.IsType<ViewModels.SteamTitleDetailsViewModel>(stack.Top);
+        Assert.Equal(Name, Assert.IsType<TitlePageViewModel>(stack.Top).Header);
         stack.GoToRoot();
         await fixture.Row("Orchard").RunCommand.ExecuteAsync(null);
 
-        var page = Assert.IsType<ViewModels.TitleDetailsViewModel>(stack.Top);
+        var page = Assert.IsType<TitlePageViewModel>(stack.Top);
         Assert.Equal("Orchard", page.Header);
     }
 

@@ -144,6 +144,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | No room for a window | `x86_no_window` |
 | Direct3D 11 through DXMT's i386 modules, with the layer's pixels read back | `x86_d3d11_triangle` |
 | What a 2D game draws, compared pixel by pixel, and what one of its draws costs | `x86_d3d11_draws`, `x86_d3d11_load`, `x86_d3d11_load_tso_off` |
+| What the engine of a 3D game draws, computes and presents, and the pipelines that Metal refuses | `x86_d3d11_scenes`, `x86_d3d11_scenes_linear`, `x86_d3d11_scenes_msaa`, `x86_d3d11_compute`, `x86_d3d11_compute_refused`, `x86_swap_chains`, `x86_swap_chains_fullscreen`, `x86_swap_chains_borderless` |
 | Saves and the registry over two sessions, and the region | `x86_saves_device`, `x86_region_japanese` |
 | A game that is asked to close with Alt+F4 | `x86_closing` |
 | A game that cannot run: a DLL or a function is missing, address 0 is read, or the .NET Framework is needed | `x86_missing_dll`, `x86_missing_function`, `x86_null_read`, `x86_dotnet_entry` |
@@ -152,7 +153,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | The lines of the host's log about the program's address and its window | `main_image_line`, `x86_main_image_line` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
-The device test flavor carries fifteen of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
+The device test flavor carries fifteen of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others. `x86_smoke.exe` passed on the iPhone on 2026-12-26, the first 32-bit program there ([L7 brief](stages/L7-steam-library.md), session log); the others have not run on it yet.
 
 **32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
 

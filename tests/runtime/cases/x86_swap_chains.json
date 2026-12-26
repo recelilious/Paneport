@@ -1,0 +1,1 @@
+{"program": "swap_chains.exe", "architecture": "x86", "arguments": ["made", "waitable", "presents", "sizes", "target", "device"], "graphics_checks": true, "modes": ["single", "pool"], "display": {"width": 874, "height": 402, "scale": 3, "refresh_rate": 120}, "ends_itself": true, "timeout_seconds": 300, "exit_code": 0, "expected": "x86_swap_chains.txt"}

@@ -1,0 +1,66 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.ComponentModel;
+using ObjCRuntime;
+using UIKit;
+
+namespace Paneport.IOS.Pages;
+
+// A cell of the title's page. It follows what it shows only while it is displayed.
+internal abstract class FollowingCell : UICollectionViewListCell
+{
+    private readonly ModelFollower _follower;
+    private INotifyPropertyChanged? _shown;
+    private bool _listening;
+
+    protected FollowingCell(NativeHandle handle)
+        : base(handle)
+    {
+        _follower = new ModelFollower(Render);
+    }
+
+    public void Listen()
+    {
+        _listening = true;
+        if (_shown is not null)
+        {
+            _follower.Start(_shown);
+        }
+    }
+
+    public void Rest()
+    {
+        _listening = false;
+        _follower.Stop();
+    }
+
+    public void Redraw()
+    {
+        if (_shown is not null)
+        {
+            Render();
+        }
+    }
+
+    public override void PrepareForReuse()
+    {
+        base.PrepareForReuse();
+        Rest();
+    }
+
+    protected void Follow(INotifyPropertyChanged model)
+    {
+        _shown = model;
+        if (_listening)
+        {
+            _follower.Start(model);
+        }
+        else
+        {
+            Render();
+        }
+    }
+
+    protected abstract void Render();
+}

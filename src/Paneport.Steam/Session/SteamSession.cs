@@ -801,7 +801,7 @@ internal sealed class SteamSession : IConnectionListener
     {
         foreach (var waiter in _connectWaiters)
         {
-            waiter.TrySetException(connectFailure);
+            SharedWaits.Fail(waiter, connectFailure);
         }
 
         _connectWaiters.Clear();

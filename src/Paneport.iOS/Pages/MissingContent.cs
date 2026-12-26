@@ -34,6 +34,11 @@ internal static class MissingContent
         return page;
     }
 
+    // The page as a view of its own. It scrolls, which iOS leaves off: with large text, or on a phone that is held
+    // sideways, it can be taller than its place.
+    public static UIContentUnavailableView ViewOf(UIContentUnavailableConfiguration page) =>
+        new(page) { ScrollEnabled = true };
+
     // The search's own look, with iOS's second sentence taken out: the page says one.
     public static UIContentUnavailableConfiguration NoResult(string text)
     {

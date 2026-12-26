@@ -83,6 +83,7 @@ internal sealed partial class NativePageWalk
         await UntilAsync(
             () => SignInDiffers([SignInTexts.ApproveInApp], SignInTexts.EnterCodeInstead, CommonTexts.Cancel),
             "The wait for the approval");
+        await EnlargeAsync(Cover().TopViewController!, "The wait for the approval");
         Press(SignInTexts.EnterCodeInstead);
         await UntilAsync(
             () => SignInDiffers([SignInTexts.AuthenticatorCode], SignInTexts.SendCode, CommonTexts.Cancel)
@@ -140,8 +141,9 @@ internal sealed partial class NativePageWalk
         await UntilAsync(
             () => controller.PresentedViewController is not null || frame.FirstStart is not null
                 ? "the first start still shows"
-                : TabDiffers(FrameTabKind.Library, strip: false),
+                : TabDiffers(FrameTabKind.Library, strip: false) ?? EmptyShelfDiffers(),
             "The shelf after the first start");
+        await EnlargeAsync(Page()!, "The shelf after the first start");
         await LookForInTheSettingsAsync(FirstStartProgress.Done);
     }
 
@@ -156,7 +158,9 @@ internal sealed partial class NativePageWalk
         await UntilAsync(InputDiffers, "The input check");
         StartPictures.Hold(input, InputPage());
         await UntilAsync(
-            () => InputPage().Pads.All(pad => pad.State.Buttons == PadButtons.None) ? "nothing is held" : InputDiffers(),
+            () => InputPage().Pads.All(pad => pad.State.Buttons == PadButtons.None)
+                ? "nothing is held"
+                : InputDiffers(),
             "The input check with much held");
         input.Send(InputEvent.GamepadGone(0));
         await UntilAsync(
@@ -170,6 +174,21 @@ internal sealed partial class NativePageWalk
             "The input check during a game");
         Navigation().PopViewController(true);
         await UntilAsync(() => RowsDiffer(pages: 1), "The settings after the input check");
+    }
+
+    // iOS's page for missing content in the largest text that iOS offers, which needs more than the screen: no part of
+    // it may be cut off, and each lies on the screen or in what scrolls. Then the text has its own size again.
+    private async Task EnlargeAsync(UIViewController page, string what)
+    {
+        var view = page.View!;
+        var (size, height) = (page.TraitCollection.PreferredContentSizeCategory, LineHeight(view));
+        page.TraitOverrides.PreferredContentSizeCategory =
+            UIContentSizeCategory.AccessibilityExtraExtraExtraLarge.GetConstant()!;
+        await UntilAsync(
+            () => LineHeight(view) <= height ? "the text did not grow" : OutOfReach(view), $"{what}, in large text");
+        page.TraitOverrides.PreferredContentSizeCategory = size;
+        await UntilAsync(
+            () => LineHeight(view) > height ? "the text is still large" : null, $"{what}, in the text's own size");
     }
 
     private async Task LookForInTheSettingsAsync(FirstStartProgress wanted)
@@ -228,6 +247,47 @@ internal sealed partial class NativePageWalk
 
     private UIImage? QrPicture() =>
         AllIn<QrCode>(Cover().TopViewController!.View!).SelectMany(AllIn<UIImageView>).FirstOrDefault()?.Image;
+
+    private string? EmptyShelfDiffers() =>
+        frame.Shelf.Empty is not { } empty ? "the shelf is not empty"
+        : TitlesDiffer(Page()!.View!, [.. empty.Buttons.Select(button => button.Text)])
+            ?? TextsDiffer(Page()!.View!, [empty.Title, empty.Detail])
+            ?? ButtonsDiffer(Page()!.View!);
+
+    private static nfloat LineHeight(UIView view) => LabelsIn(Missing(view)).First().Font.LineHeight;
+
+    private static UIView Missing(UIView view) => AllIn<UIContentUnavailableView>(view).First();
+
+    private static string? OutOfReach(UIView view)
+    {
+        view.LayoutIfNeeded();
+        foreach (var label in LabelsIn(Missing(view)).Concat(ButtonsIn(view).SelectMany(LabelsIn)))
+        {
+            var needed = label.SizeThatFits(new CGSize(label.Bounds.Width, nfloat.MaxValue)).Height;
+            if (label.Bounds.Height < needed - 1)
+            {
+                return $"\"{label.Text}\" is {label.Bounds.Height} high and needs {needed}";
+            }
+
+            var scroll = ScrollAround(label, view);
+            var place = label.ConvertRectToView(label.Bounds, scroll ?? view);
+            var room = scroll is null
+                ? view.SafeAreaLayoutGuide.LayoutFrame
+                : new CGRect(CGPoint.Empty, scroll.ContentSize);
+            if (!room.Inset(-1, -1).Contains(place))
+            {
+                return $"\"{label.Text}\" lies from {place.Top} to {place.Bottom}, and there is room from "
+                    + $"{room.Top} to {room.Bottom}";
+            }
+        }
+
+        return null;
+    }
+
+    private static UIScrollView? ScrollAround(UIView? part, UIView end) =>
+        part is null || part.Equals(end) ? null
+        : part is UIScrollView { ScrollEnabled: true } scroll ? scroll
+        : ScrollAround(part.Superview, end);
 
     private SignInViewModel SignInPage() => (SignInViewModel)frame.FirstStart!.Top;
 

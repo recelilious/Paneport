@@ -20,6 +20,12 @@ public enum FileWork
 
     /// <summary>Deleting entries for good.</summary>
     Delete,
+
+    /// <summary>Copying files from outside the app into a folder.</summary>
+    Import,
+
+    /// <summary>Handing entries to another app.</summary>
+    Share,
 }
 
 /// <summary>What to do with names that are there already.</summary>
@@ -94,10 +100,24 @@ public sealed class FilePlan
 /// <param name="Refusal">Why nothing was done, or null when the work is done.</param>
 /// <param name="Files">The files that the work took along.</param>
 /// <param name="Bytes">Their size in bytes.</param>
-public sealed record FileResult(FileRefusal? Refusal, int Files, long Bytes);
+public sealed record FileResult(FileRefusal? Refusal, int Files, long Bytes)
+{
+    /// <summary>Gets the paths of a share, to hand to iOS until <see cref="FileManager.ReleaseShareAsync"/>.</summary>
+    public IReadOnlyList<string> Paths { get; init; } = [];
+
+    // The staging folder that holds copies among the paths, or null.
+    internal string? SharedFolder { get; init; }
+}
 
 // What was asked for, which a run looks at again.
-internal sealed record FileRequest(FileWork Work, IReadOnlyList<FileLocation> Items, FileLocation? Target, string? Name);
+internal sealed record FileRequest(FileWork Work, IReadOnlyList<FileLocation> Items, FileLocation? Target, string? Name)
+{
+    // The paths outside the app that an import brings.
+    public IReadOnlyList<string> Outside { get; init; } = [];
+}
+
+// An entry that a share hands over: itself, or a copy without what has to stay.
+internal sealed record Shared(FileNode Node, PlaceRules Rules, bool Copy);
 
 // One rename into place. Top and Below say where the entry lies in the staging folder, for a work that
 // writes there first; From is where it lies now. Replaced is what has to make way.
@@ -123,6 +143,8 @@ internal sealed class Layout
 
     // The folders that a move joined into others, the deepest first, which go when they are empty.
     internal List<string> Emptied { get; } = [];
+
+    internal List<Shared> Shares { get; } = [];
 
     // The folder that a new folder makes.
     internal string? NewFolder { get; set; }

@@ -28,7 +28,12 @@ public sealed partial class FileManager
     // Marks a run whose renames could not all be taken back, so that what it still holds is not deleted.
     private const string KeepName = "keep";
 
+    private const string ShareName = "share";
+
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    // The run folders whose copies a share still hands out; only used under the gate.
+    private readonly HashSet<string> _shared = new(StringComparer.Ordinal);
 
     private string StagingFolder => Path.Combine(StorageLayout.PathOf(_container, StorageLayout.Caches), StagingFolderName);
 
@@ -50,6 +55,26 @@ public sealed partial class FileManager
         {
             return await Task.Run(() => RunCoreAsync(plan, answer, progress, cancellationToken), cancellationToken)
                 .ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Gives back the paths of a share, whose copies are then deleted.</summary>
+    /// <param name="result">What the run of the share gave.</param>
+    /// <returns>A task that completes once the copies are gone.</returns>
+    public async Task ReleaseShareAsync(FileResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (result.SharedFolder is { } folder && _shared.Remove(folder))
+            {
+                Clear(folder);
+            }
         }
         finally
         {
@@ -100,14 +125,17 @@ public sealed partial class FileManager
         {
             Sweep();
             layout = await CheckAgainAsync(plan, answer, cancellationToken).ConfigureAwait(false);
-            var writes = plan.Work == FileWork.Copy;
+            if (plan.Work == FileWork.Share)
+            {
+                var shared = HandOver(layout, run, progress, cancellationToken);
+                Done(plan.Work, layout);
+                return shared;
+            }
+
+            var writes = plan.Work is FileWork.Copy or FileWork.Import;
             if (writes)
             {
-                if (_options.FreeBytes(_container) is { } free && layout.Bytes + SpaceMargin > free)
-                {
-                    throw new FileRefusedException(FileProblem.NoSpace);
-                }
-
+                CheckSpace(layout.Bytes);
                 Stage(layout, run, progress, cancellationToken);
 
                 // A copy takes time, so everything is looked at once more before anything moves.
@@ -121,10 +149,7 @@ public sealed partial class FileManager
 
             cancellationToken.ThrowIfCancellationRequested();
             Commit(plan.Work, layout, run, writes ? null : progress, ref moved);
-            _options.Log.Write(
-                LogLevel.Information,
-                LogSource,
-                string.Create(CultureInfo.InvariantCulture, $"Done: {plan.Work} (files {layout.Files}, bytes {layout.Bytes})."));
+            Done(plan.Work, layout);
             return new FileResult(null, layout.Files, layout.Bytes);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -136,12 +161,75 @@ public sealed partial class FileManager
         }
         finally
         {
-            Clear(run);
+            if (!_shared.Contains(run))
+            {
+                Clear(run);
+            }
+
             if (moved && layout is not null)
             {
                 await AfterAsync(layout.Changed).ConfigureAwait(false);
             }
         }
+    }
+
+    private void Done(FileWork work, Layout layout) => _options.Log.Write(
+        LogLevel.Information,
+        LogSource,
+        string.Create(CultureInfo.InvariantCulture, $"Done: {work} (files {layout.Files}, bytes {layout.Bytes})."));
+
+    private void CheckSpace(long bytes)
+    {
+        if (_options.FreeBytes(_container) is { } free && bytes + SpaceMargin > free)
+        {
+            throw new FileRefusedException(FileProblem.NoSpace);
+        }
+    }
+
+    // Gives the paths of a share. Where a folder holds something that stays, the path is that of a copy
+    // without it, made in the run's folder, which is kept until the page gives it back.
+    private FileResult HandOver(Layout layout, string run, IProgress<FileProgress>? progress, CancellationToken cancellationToken)
+    {
+        CheckSpace(layout.Bytes);
+        var paths = new List<string>();
+        var copied = 0L;
+        for (var i = 0; i < layout.Shares.Count; i++)
+        {
+            var (node, rules, copy) = layout.Shares[i];
+            if (!copy)
+            {
+                paths.Add(node.FullPath);
+                continue;
+            }
+
+            var made = Path.Combine(run, ShareName, i.ToString(CultureInfo.InvariantCulture), node.Name);
+            foreach (var below in node.All())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var relative = Path.GetRelativePath(node.FullPath, below.FullPath);
+                var to = relative == "." ? made : Path.Combine(made, relative);
+                if (below.IsFolder)
+                {
+                    _files.CreateDirectory(to);
+                }
+                else if (!rules.IsSteamFile(below.Path))
+                {
+                    copied += _files.CopyFile(below.FullPath, to, cancellationToken);
+                    progress?.Report(new FileProgress(copied, Math.Max(layout.Bytes, copied)));
+                }
+            }
+
+            paths.Add(made);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var kept = layout.Shares.Any(share => share.Copy) ? run : null;
+        if (kept is not null)
+        {
+            _shared.Add(kept);
+        }
+
+        return new FileResult(null, layout.Files, layout.Bytes) { Paths = paths, SharedFolder = kept };
     }
 
     // Copies what comes in into the run's folder.
@@ -280,7 +368,7 @@ public sealed partial class FileManager
             return;
         }
 
-        foreach (var folder in Directory.GetDirectories(StagingFolder))
+        foreach (var folder in Directory.GetDirectories(StagingFolder).Where(folder => !_shared.Contains(folder)))
         {
             Clear(folder);
         }

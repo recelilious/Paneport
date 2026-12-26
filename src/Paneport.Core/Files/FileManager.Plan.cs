@@ -64,6 +64,27 @@ public sealed partial class FileManager
     public Task<FilePlan> PlanDeleteAsync(IReadOnlyList<FileLocation> items, CancellationToken cancellationToken) =>
         PlanAsync(new FileRequest(FileWork.Delete, OfOneFolder(items), null, null), cancellationToken);
 
+    /// <summary>Plans an import of files and folders from outside the app, which are copied.</summary>
+    /// <param name="paths">Their full paths.</param>
+    /// <param name="target">The folder that gets them.</param>
+    /// <param name="cancellationToken">Cancels the planning.</param>
+    /// <returns>The plan.</returns>
+    public Task<FilePlan> PlanImportAsync(
+        IReadOnlyList<string> paths, FileLocation target, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentOutOfRangeException.ThrowIfZero(paths.Count);
+        return PlanAsync(new FileRequest(FileWork.Import, [], target, null) { Outside = [.. paths] }, cancellationToken);
+    }
+
+    /// <summary>Plans to share entries of one folder. Running it gives the paths to hand to iOS.</summary>
+    /// <param name="items">The entries.</param>
+    /// <param name="cancellationToken">Cancels the planning.</param>
+    /// <returns>The plan.</returns>
+    public Task<FilePlan> PlanShareAsync(IReadOnlyList<FileLocation> items, CancellationToken cancellationToken) =>
+        PlanAsync(new FileRequest(FileWork.Share, OfOneFolder(items), null, null), cancellationToken);
+
     // Several entries of one work lie in one folder, so none of them holds another.
     private static List<FileLocation> OfOneFolder(IReadOnlyList<FileLocation> items)
     {
@@ -159,6 +180,11 @@ public sealed partial class FileManager
             }
         }
 
+        foreach (var path in request.Outside.Distinct(StringComparer.Ordinal))
+        {
+            sources.Add(SourceOutside(path, cancellationToken));
+        }
+
         var layout = new Layout();
         if (request.Work is FileWork.Rename or FileWork.Move or FileWork.Delete)
         {
@@ -170,6 +196,9 @@ public sealed partial class FileManager
 
         switch (request.Work)
         {
+            case FileWork.Share:
+                Share(sources, layout);
+                break;
             case FileWork.Delete:
                 Delete(sources, layout);
                 break;
@@ -203,6 +232,70 @@ public sealed partial class FileManager
     private static Source SourceOf(Found found, DiskEntry entry, string[] path, CancellationToken cancellationToken) =>
         new(FileNode.Of(entry, path, found.Rules, cancellationToken), found.Location.Place, found.Rules);
 
+    // A file or folder outside the app. Nothing of the app's own comes in by this way: it would pass by
+    // the rules of the places.
+    private Source SourceOutside(string path, CancellationToken cancellationToken)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (SafeTree.IsLink(full) || !(File.Exists(full) || Directory.Exists(full)))
+        {
+            throw new FileRefusedException(FileProblem.NotThere);
+        }
+
+        var real = RealPath(full);
+        var app = RealPath(_container);
+        if (IsInside(real, app) || IsInside(app, real))
+        {
+            throw new FileRefusedException(FileProblem.InsideApp);
+        }
+
+        var isFolder = Directory.Exists(full);
+        var name = Path.GetFileName(full);
+        var entry = new DiskEntry(name, full, isFolder, false, isFolder ? 0 : new FileInfo(full).Length, default);
+        var rules = new PlaceRules(isDriveC: false);
+        return new Source(FileNode.Of(entry, [PlaceRules.Key(name)], rules, cancellationToken), null, rules);
+    }
+
+    // The path with every link on the way followed, so that no link hides where it leads.
+    private static string RealPath(string path)
+    {
+        var real = Path.GetPathRoot(path)!;
+        foreach (var part in path[real.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            real = Path.Combine(real, part);
+            if (Directory.Exists(real) && new DirectoryInfo(real).ResolveLinkTarget(returnFinalTarget: true) is { } target)
+            {
+                real = RealPath(Path.TrimEndingDirectorySeparator(target.FullName));
+            }
+        }
+
+        return real;
+    }
+
+    private static void Share(List<Source> sources, Layout layout)
+    {
+        foreach (var (node, _, rules) in sources)
+        {
+            var files = node.All().Where(below => !below.IsFolder).ToList();
+            var shared = files.Where(below => !rules.IsSteamFile(below.Path)).ToList();
+            var held = shared.Count < files.Count;
+            if (!node.IsFolder && held)
+            {
+                throw new FileRefusedException(FileProblem.SteamNotShared);
+            }
+
+            if (held && shared.Count == 0)
+            {
+                throw new FileRefusedException(FileProblem.NothingToShare);
+            }
+
+            var copy = node.IsFolder && (held || node.LeftOut);
+            layout.Shares.Add(new Shared(node, rules, copy));
+            layout.Files += shared.Count;
+            layout.Bytes += copy ? shared.Sum(file => file.Size) : 0;
+        }
+    }
+
     private void CheckChangeable(FilePlace place)
     {
         if (Unchangeable(place) is { } refusal)
@@ -215,7 +308,7 @@ public sealed partial class FileManager
     private void CheckRemovable(Source source, Layout layout)
     {
         var (node, place, rules) = source;
-        CheckChangeable(place);
+        CheckChangeable(place!);
         if (rules.IsSteamProgram(node.Path))
         {
             throw new FileRefusedException(FileProblem.SteamProgram);
@@ -231,7 +324,7 @@ public sealed partial class FileManager
             throw new FileRefusedException(FileProblem.SystemFolder);
         }
 
-        layout.Changed.Add(place);
+        layout.Changed.Add(place!);
         layout.Steam |= node.IsFolder ? node.HoldsSteamFile(rules) : rules.IsSteamFile(node.Path);
         layout.Windows |= node.All().Any(below => rules.IsWindows(below.Path));
     }
@@ -251,7 +344,7 @@ public sealed partial class FileManager
         {
             Count(node, layout);
             layout.Gone.UnionWith(node.All().Where(below => !below.IsFolder)
-                .Select(below => place.Id + "/" + string.Join('/', below.Path)));
+                .Select(below => place!.Id + "/" + string.Join('/', below.Path)));
             layout.Steps.Add(new Step(0, string.Empty, node.FullPath, string.Empty, null));
         }
     }
@@ -493,7 +586,7 @@ public sealed partial class FileManager
     }
 
     // An entry with its place's rules.
-    private sealed record Source(FileNode Node, FilePlace Place, PlaceRules Rules);
+    private sealed record Source(FileNode Node, FilePlace? Place, PlaceRules Rules);
 
     // An entry on its way into a folder: where it goes, and what is there.
     private sealed record Arrival(FileNode Node, string[] Path, string To, DiskEntry? Existing, int Top, string Below);

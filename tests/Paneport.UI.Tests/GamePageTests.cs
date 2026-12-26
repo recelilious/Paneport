@@ -528,6 +528,10 @@ public sealed class GamePageTests
         Assert.Equal(0, presets.SelectedIndex);
         presets.SelectedIndex = 1;
         await model.Saved;
+        var shapes = Find<ListBox>(page, "AspectRatioChoice");
+        Assert.Equal(0, shapes.SelectedIndex);
+        shapes.SelectedIndex = 1;
+        await model.Saved;
         harness.Settle();
 
         var saved = await game.Workspace.Compat.LoadAsync(id, TestContext.Current.CancellationToken);
@@ -538,6 +542,7 @@ public sealed class GamePageTests
                 MetalFx = MetalFxMode.Spatial,
                 FrameRateCap = 60,
                 HeatPreset = HeatPreset.Saving,
+                AspectRatio = AspectRatio.Ratio16x9,
             },
             saved.Device.Entry!.Graphics);
         Assert.Equal(5, resolutions.SelectedIndex);
@@ -575,7 +580,7 @@ public sealed class GamePageTests
 
         var text = await File.ReadAllTextAsync(game.Share.Shared[0], TestContext.Current.CancellationToken);
         Assert.Contains("""
-            "graphics":{"renderScale":0.8,"metalFx":"off","heatPreset":"balanced"},"touchMode":"trackpad"
+            "graphics":{"renderScale":0.8,"metalFx":"off","aspectRatio":"screen","heatPreset":"balanced"},"touchMode":"trackpad"
             """, text, StringComparison.Ordinal);
         Assert.Empty(warnings.Entries);
     }

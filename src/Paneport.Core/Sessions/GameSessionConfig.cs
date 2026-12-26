@@ -165,7 +165,8 @@ public sealed record GameSessionConfig(
     /// </param>
     /// <param name="pixels">
     /// The size of the game screen in the screen's own pixels, or <see cref="ScreenPixels.Unknown"/>. MetalFX
-    /// upscales to it and is not applied without it. It has no default either, for the same reason.
+    /// upscales to the picture's part of it (<see cref="PictureArea"/>) and is not applied without it. It has
+    /// no default either, for the same reason.
     /// </param>
     /// <returns>The configuration, or the reason, for the user, why there is none.</returns>
     public static (GameSessionConfig? Config, string? Problem) Create(
@@ -218,7 +219,8 @@ public sealed record GameSessionConfig(
         // The cap is DXMT's own option, which DXMT reads from this variable (docs/design/graphics-dxmt.md
         // section 5). A cap that does not divide the refresh rate would make the frames uneven, so the
         // session leaves it out, as it does one that it cannot check.
-        var graphics = new GameGraphics(settings.RenderScale, settings.MetalFx, settings.FrameRateCap);
+        var graphics = new GameGraphics(
+            settings.RenderScale, settings.MetalFx, settings.FrameRateCap, settings.AspectRatio);
         if (graphics.FrameRateCap is { } cap)
         {
             if (GameGraphics.HoldsNothingBack(cap, refreshRate))
@@ -236,18 +238,19 @@ public sealed record GameSessionConfig(
             }
         }
 
-        // DXMT upscales the finished frame, whatever size the game gave it, to the screen's own pixels, so
-        // the size is the screen's and not the monitor's that the render scale makes. Without a size DXMT
-        // would double the frame, which is right for one render scale only.
+        // DXMT upscales the finished frame, whatever size the game gave it, to the pixels of the game's
+        // picture, so the size is the picture's and not the monitor's that the render scale makes. Without
+        // a size DXMT would double the frame, which is right for one render scale only.
         if (graphics.MetalFx == MetalFxMode.Spatial)
         {
             if (pixels.IsKnown)
             {
+                var picture = PictureArea.Fit(pixels, graphics.AspectRatio);
                 environment[DxmtUpscaling] = "1";
                 AddDxmtOption(
                     environment,
                     DxmtUpscaleSizeOption,
-                    string.Create(CultureInfo.InvariantCulture, $"{pixels.Width}x{pixels.Height}"));
+                    string.Create(CultureInfo.InvariantCulture, $"{picture.Width}x{picture.Height}"));
             }
             else
             {
@@ -417,7 +420,9 @@ public readonly record struct ScreenPixels(int Width, int Height)
 /// <param name="RenderScale">The render scale, greater than 0 and at most 1.</param>
 /// <param name="MetalFx">The MetalFX mode.</param>
 /// <param name="FrameRateCap">The frame rate cap, or null for none.</param>
-public sealed record GameGraphics(double RenderScale, MetalFxMode MetalFx, int? FrameRateCap)
+/// <param name="AspectRatio">The shape of the game's picture and of the monitor that it sees.</param>
+public sealed record GameGraphics(
+    double RenderScale, MetalFxMode MetalFx, int? FrameRateCap, AspectRatio AspectRatio = AspectRatio.Screen)
 {
     /// <summary>
     /// Gets the smallest scale that the host takes for the size of a display, as the host's display.c checks
@@ -461,9 +466,9 @@ public sealed record GameGraphics(double RenderScale, MetalFxMode MetalFx, int? 
 
     /// <summary>
     /// Makes the scale of the display's size, in pixels per point: the screen's scale times the render
-    /// scale, within the range that the host takes. The host turns the points of the game view into the
-    /// pixels of the monitor that the game sees, and the layer then stretches that picture over the
-    /// screen (docs/design/display-driver.md section 3).
+    /// scale, within the range that the host takes. The host turns the points of the game's picture into
+    /// the pixels of the monitor that the game sees, and the layer then stretches that monitor's image over
+    /// the picture (docs/design/display-driver.md section 3).
     /// </summary>
     /// <param name="screenScale">The screen's scale, the pixels per point of its own pixels.</param>
     /// <returns>The scale to hand to the host.</returns>

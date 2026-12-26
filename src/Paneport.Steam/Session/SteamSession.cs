@@ -205,6 +205,10 @@ internal sealed class SteamSession : IConnectionListener
             _offline = false;
             _restartDelay = null;
             _logOffs = 0;
+
+            // What went wrong last belonged to the sign-in that ends here; a pull connects again for one that is
+            // left over (native-pages.md section 4).
+            SetProblem(null);
             ResetLicenses();
             CancelWait();
             EndWaiters(SteamResult.Cancelled, new OperationCanceledException("The session signed off."));

@@ -24,12 +24,17 @@ public sealed record GraphicsOption(double Value, string Name);
 /// <param name="Description">The line under the name.</param>
 public sealed record HeatPresetChoice(HeatPreset? Preset, string Name, string Description);
 
+/// <summary>A shape of the game's picture that the page offers.</summary>
+/// <param name="Shape">The shape.</param>
+/// <param name="Name">What the page calls it.</param>
+/// <param name="Description">The line under the name, or empty for none.</param>
+public sealed record AspectRatioChoice(AspectRatio Shape, string Name, string Description);
+
 /// <summary>
 /// The page of one title's graphics settings: the resolution that the game draws at, the upscaling with
-/// MetalFX, the frame rate limit and the heat preset (S8.4.1, S8.4.2 and S8.4.6;
-/// docs/design/session-flow.md section 4). It shows
-/// the settings that the next launch uses and saves a change at once, as the player's own setting in the
-/// device layer (C-0008 section 1).
+/// MetalFX, the frame rate limit, the heat preset and the shape of the picture (S8.4.1, S8.4.2, S8.4.6
+/// and S8.4.7; docs/design/session-flow.md section 4). It shows the settings that the next launch uses and
+/// saves a change at once, as the player's own setting in the device layer (C-0008 section 1).
 /// </summary>
 /// <remarks>
 /// Each change writes only the setting that was changed, so that the reviewed value of another one stays
@@ -104,6 +109,16 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
     [ObservableProperty]
     public partial HeatPresetChoice? SelectedHeatPreset { get; set; }
 
+    /// <summary>Gets the shapes of the picture to choose from, the screen's first.</summary>
+    public IReadOnlyList<AspectRatioChoice> AspectRatios { get; } =
+    [
+        .. Enum.GetValues<AspectRatio>().Select(shape => new AspectRatioChoice(shape, ShapeName(shape), ShapeDetail(shape))),
+    ];
+
+    /// <summary>Gets or sets the chosen shape, null until the page has loaded. Setting it saves it.</summary>
+    [ObservableProperty]
+    public partial AspectRatioChoice? SelectedAspectRatio { get; set; }
+
     /// <summary>Gets whether the settings can be changed: they were read, and the title's record can be written.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ResetCommand))]
@@ -174,6 +189,14 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
         }
     }
 
+    partial void OnSelectedAspectRatioChanged(AspectRatioChoice? value)
+    {
+        if (!_showing && value is not null)
+        {
+            Change(graphics => graphics with { AspectRatio = value.Shape });
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(CanReset))]
     private async Task ResetAsync()
     {
@@ -204,6 +227,7 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
             FrameRates = WithCurrent([.. OfferedFrameRates().Select(FrameRateOf)], FrameRateOf(cap));
             SelectedFrameRate = FrameRates.First(option => option.Value == cap);
             SelectedHeatPreset = HeatPresets.First(choice => choice.Preset == settings.HeatPreset);
+            SelectedAspectRatio = AspectRatios.First(choice => choice.Shape == settings.AspectRatio);
         }
         finally
         {
@@ -215,6 +239,13 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
         Problem = writable ? string.Empty : GraphicsTexts.RecordUnreadable;
         Shown = title;
     }
+
+    // What a shape is called: its numbers are the same in every language.
+    internal static string ShapeName(AspectRatio shape) =>
+        shape == AspectRatio.Screen ? GraphicsTexts.FillScreen : CompatNames.AspectRatio.NameOf(shape);
+
+    internal static string ShapeDetail(AspectRatio shape) =>
+        shape == AspectRatio.Screen ? string.Empty : GraphicsTexts.BlackBeside;
 
     // The limits that divide the refresh rate, so that each frame stays for the same number of refreshes.
     private IEnumerable<int> OfferedFrameRates()

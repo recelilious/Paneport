@@ -21,7 +21,7 @@ public sealed class TouchToMouseTests
     {
         _scheduler = new ManualScheduler(_time);
         _router = new GameInputRouter(_sink, _time, _scheduler.Schedule) { IsActive = true, ShowsOnScreenGamepad = false };
-        _touch = new TouchToMouse(_router, 800, 400, TouchMouseMode.Direct, _time, _scheduler.Schedule);
+        _touch = new TouchToMouse(_router, new PadRect(0, 0, 800, 400), TouchMouseMode.Direct, _time, _scheduler.Schedule);
         _sink.Take();
     }
 
@@ -347,11 +347,102 @@ public sealed class TouchToMouseTests
     [Fact]
     public void ANewViewSizeChangesWhatAPointMeans()
     {
-        _touch.SetViewSize(400, 200);
+        _touch.SetPicture(new PadRect(0, 0, 400, 200));
 
         Send(1, TouchPhase.Began, 100, 100);
 
         Assert.Equal([InputEvent.MousePosition(16384, 32768)], _sink.Take());
+    }
+
+    // S8.4.7: a picture of another shape stands in the middle of the view, and a position counts over it.
+    [Theory]
+    [InlineData(400, 200, 32768, 32768)]
+    [InlineData(100, 0, 0, 0)]
+    [InlineData(699, 399, 65426, 65371)]
+    public void PositionsCountFromThePicturesOrigin(double x, double y, int expectedX, int expectedY)
+    {
+        _touch.SetPicture(new PadRect(100, 0, 600, 400));
+
+        Send(1, TouchPhase.Began, x, y);
+
+        Assert.Equal([InputEvent.MousePosition(expectedX, expectedY)], _sink.Take());
+    }
+
+    [Theory]
+    [InlineData(100, 0, 99, 200)]
+    [InlineData(100, 0, 700, 200)]
+    [InlineData(0, 50, 400, 49)]
+    [InlineData(0, 50, 400, 350)]
+    public void ATouchThatBeginsOnABarDoesNothingInDirectMode(double left, double top, double x, double y)
+    {
+        _touch.SetPicture(new PadRect(left, top, 800 - (2 * left), 400 - (2 * top)));
+
+        // It neither moves, clicks nor presses long, wherever it goes afterwards.
+        Send(1, TouchPhase.Began, x, y);
+        _scheduler.Advance(TimeSpan.FromSeconds(2));
+        Send(1, TouchPhase.Moved, 400, 200);
+        Assert.Empty(_sink.Events);
+
+        // Nor does it make a finger on the picture the second of two.
+        Send(2, TouchPhase.Began, 400, 200);
+        Send(2, TouchPhase.Ended, 400, 200);
+        Send(1, TouchPhase.Ended, 400, 200);
+        Assert.Equal(
+            [InputEvent.MouseButton(MouseButton.Left, true), InputEvent.MouseButton(MouseButton.Left, false)],
+            _sink.Take().Where(inputEvent => inputEvent.Kind == InputEventKind.MouseButton));
+    }
+
+    [Fact]
+    public void ADragThatLeavesThePictureStaysAtItsEdge()
+    {
+        _touch.SetPicture(new PadRect(100, 0, 600, 400));
+        Send(1, TouchPhase.Began, 400, 200);
+        _sink.Take();
+
+        Send(1, TouchPhase.Moved, 50, 200);
+        Assert.Equal(
+            [
+                InputEvent.MousePosition(32768, 32768),
+                InputEvent.MouseButton(MouseButton.Left, true),
+                InputEvent.MousePosition(0, 32768),
+            ],
+            _sink.Take());
+
+        Send(1, TouchPhase.Moved, 750, 200);
+        Send(1, TouchPhase.Ended, 750, 200);
+        Assert.Equal(
+            [
+                InputEvent.MousePosition(65535, 32768),
+                InputEvent.MousePosition(65535, 32768),
+                InputEvent.MouseButton(MouseButton.Left, false),
+            ],
+            _sink.Take());
+    }
+
+    [Fact]
+    public void ANewPictureUnderAFingerCountsFromItsNextMove()
+    {
+        Send(1, TouchPhase.Began, 400, 200);
+        Send(1, TouchPhase.Moved, 500, 200);
+        _sink.Take();
+
+        _touch.SetPicture(new PadRect(100, 0, 600, 400));
+        Send(1, TouchPhase.Moved, 250, 200);
+
+        Assert.Equal([InputEvent.MousePosition(16384, 32768)], _sink.Take());
+    }
+
+    // A trackpad's motion is relative, so where a touch begins does not matter.
+    [Fact]
+    public void ATrackpadTouchFromABarMovesThePointer()
+    {
+        _touch.SetPicture(new PadRect(100, 0, 600, 400));
+        _touch.Mode = TouchMouseMode.Trackpad;
+
+        Send(1, TouchPhase.Began, 50, 100);
+        Send(1, TouchPhase.Moved, 60, 104);
+
+        Assert.Equal([InputEvent.MouseMove(15, 6)], _sink.Take());
     }
 
     [Fact]

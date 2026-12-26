@@ -36,6 +36,7 @@ public sealed class CompatPrecedenceTests
         Assert.Equal(PadLayout.StandardName, settings.TouchLayout);
         Assert.Equal(1.0, settings.RenderScale);
         Assert.Equal(MetalFxMode.Off, settings.MetalFx);
+        Assert.Equal(AspectRatio.Screen, settings.AspectRatio);
         Assert.Null(settings.Drm);
         Assert.Equal(LaunchDecision.Unclassified, settings.Launch);
         Assert.Null(settings.Name);
@@ -216,6 +217,22 @@ public sealed class CompatPrecedenceTests
         Assert.Equal(MetalFxMode.Spatial, settings.MetalFx);
         Assert.Equal(30, settings.FrameRateCap);
         Assert.Null(settings.HeatPreset);
+    }
+
+    // The device's shape goes before the reviewed one, "screen" included, which a player chooses over a
+    // reviewed shape.
+    [Theory]
+    [InlineData(null, null, AspectRatio.Screen)]
+    [InlineData(AspectRatio.Ratio16x9, null, AspectRatio.Ratio16x9)]
+    [InlineData(AspectRatio.Ratio16x9, AspectRatio.Ratio4x3, AspectRatio.Ratio4x3)]
+    [InlineData(AspectRatio.Ratio16x9, AspectRatio.Screen, AspectRatio.Screen)]
+    [InlineData(null, AspectRatio.Ratio16x10, AspectRatio.Ratio16x10)]
+    public void TheDevicesShapeGoesBeforeTheReviewedOne(AspectRatio? reviewed, AspectRatio? own, AspectRatio expected)
+    {
+        var bundled = TestEntries.Steam() with { Graphics = new() { AspectRatio = reviewed } };
+        var device = TestEntries.Steam() with { Graphics = new() { AspectRatio = own } };
+
+        Assert.Equal(expected, CompatPrecedence.Merge(TestEntries.SteamId, bundled, device).AspectRatio);
     }
 
     [Fact]

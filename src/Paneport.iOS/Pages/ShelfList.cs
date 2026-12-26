@@ -27,6 +27,7 @@ internal sealed class ShelfList : UICollectionView
         AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight;
         BackgroundColor = UIColor.SystemGroupedBackground;
         RegisterClassForCell(typeof(ShelfListCell), ShelfListContents.ListCell);
+        RegisterClassForCell(typeof(ShelfTallCell), ShelfListContents.TallCell);
         RegisterClassForCell(typeof(ShelfCoverCell), ShelfListContents.CoverCell);
         RegisterClassForSupplementaryView(
             typeof(UICollectionViewListCell), UICollectionElementKindSectionKey.Header, ShelfListContents.Header);
@@ -97,16 +98,7 @@ internal sealed class ShelfList : UICollectionView
             return;
         }
 
-        var top = TopItem();
-        _cells.Forget();
-        _contents.Covers = covers;
-        CollectionViewLayout.InvalidateLayout();
-        _source.ApplySnapshotUsingReloadData(_source.Snapshot);
-        if (top is not null && _source.GetIndexPath(top) is { } path)
-        {
-            LayoutIfNeeded();
-            ScrollToItem(path, UICollectionViewScrollPosition.Top, false);
-        }
+        MakeCellsAnew(() => _contents.Covers = covers);
     }
 
     public void SetTrouble(string trouble)
@@ -143,7 +135,17 @@ internal sealed class ShelfList : UICollectionView
     // The fonts of the buttons and the sizes around them are set when a cell is drawn.
     public void TextSizeChanged()
     {
-        _cells.Redraw();
+        // The largest texts have rows of another class.
+        var largest = Styles.HasLargestTexts;
+        if (largest != _contents.LargestTexts)
+        {
+            MakeCellsAnew(() => _contents.LargestTexts = largest);
+        }
+        else
+        {
+            _cells.Redraw();
+        }
+
         LastRunLine()?.Draw();
         CollectionViewLayout.InvalidateLayout();
     }
@@ -153,6 +155,20 @@ internal sealed class ShelfList : UICollectionView
     {
         using var kind = new NSString(LastRunView.Kind);
         return GetVisibleSupplementaryViews(kind).OfType<LastRunView>().FirstOrDefault();
+    }
+
+    private void MakeCellsAnew(Action change)
+    {
+        var top = TopItem();
+        _cells.Forget();
+        change();
+        CollectionViewLayout.InvalidateLayout();
+        _source.ApplySnapshotUsingReloadData(_source.Snapshot);
+        if (top is not null && _source.GetIndexPath(top) is { } path)
+        {
+            LayoutIfNeeded();
+            ScrollToItem(path, UICollectionViewScrollPosition.Top, false);
+        }
     }
 
     // The first item that shows, or null while the list is at its top, where it stays by itself.

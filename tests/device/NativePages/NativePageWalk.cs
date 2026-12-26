@@ -345,8 +345,11 @@ internal sealed partial class NativePageWalk(
         return null;
     }
 
+    // A tall row without an action keeps its button, hidden.
     private static UIButton? ButtonIn(UIView view) =>
-        view as UIButton ?? view.Subviews.Select(ButtonIn).FirstOrDefault(found => found is not null);
+        view is UIButton { Hidden: false } button
+            ? button
+            : view.Subviews.Select(ButtonIn).FirstOrDefault(found => found is not null);
 
     // Waits until nothing differs any more, as the pages draw and move after their view models changed. What still
     // differs then is said, and the walk goes on, so that one run says more than its first trouble.

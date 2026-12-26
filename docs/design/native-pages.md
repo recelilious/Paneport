@@ -66,6 +66,7 @@ Since stage S8.5.5 these are the pages of the app, in both flavors. The Avalonia
 | Cannot be downloaded | The reason that the library gives | Nothing |
 | An added program whose folder is gone; it stays in the first group | "Its files are missing" (文件不见了) | Nothing |
 
+- With the largest text sizes, what stands at the end of a row stands below the name and the line instead.
 - An added program's line starts with "From a file" (从文件添加), then a middle dot and the rest.
 - **When it was played last** is said by the calendar of the phone: "Played today", "Played yesterday", "Played on Sunday" up to six days back, then the day and the month, with the year when it is another one.
 - The row never says that a title cannot start. Its page says it, with the reason, and so does the start itself.

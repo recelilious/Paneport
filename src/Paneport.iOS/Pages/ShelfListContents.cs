@@ -12,6 +12,7 @@ namespace Paneport.IOS.Pages;
 internal sealed class ShelfListContents(bool headers)
 {
     public const string ListCell = "row";
+    public const string TallCell = "tall row";
     public const string CoverCell = "tile";
     public const string Header = "header";
     public const string Footer = "footer";
@@ -25,6 +26,9 @@ internal sealed class ShelfListContents(bool headers)
 
     public bool Covers { get; set; }
 
+    // Whether the rows of the list are the tall ones, for the largest texts.
+    public bool LargestTexts { get; set; } = Styles.HasLargestTexts;
+
     // How far the covers stand from the edges of the screen, as the cards of the list do.
     public nfloat Margin { get; set; } = 16;
 
@@ -36,7 +40,8 @@ internal sealed class ShelfListContents(bool headers)
 
     public UICollectionViewCell CreateCell(UICollectionView collection, NSIndexPath indexPath, NSObject identifier)
     {
-        var cell = (UICollectionViewCell)collection.DequeueReusableCell(Covers ? CoverCell : ListCell, indexPath);
+        var kind = Covers ? CoverCell : LargestTexts ? TallCell : ListCell;
+        var cell = (UICollectionViewCell)collection.DequeueReusableCell(kind, indexPath);
         if (cell is IShelfCell shelf && identifier.ToString() is { } key && Rows.TryGetValue(key, out var row))
         {
             shelf.Binding.Show(row);

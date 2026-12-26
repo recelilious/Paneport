@@ -118,8 +118,8 @@ pictures=$2
 # the pictures that are missing, in a new simulated iPhone. On any other Mac there is one attempt, because the end
 # of the simulator would take the other simulated iPhones with it.
 #
-# An attempt ends 100 s after its budget at the latest, and the end of the simulator takes 80 s at most. The
-# step's timeout-minutes in .github/workflows/ci.yml must stay 8 minutes above 2 * (budget + 100 + 80) s,
+# An attempt ends 100 s after its budget at the latest, and the end of the simulator takes 100 s at most. The
+# step's timeout-minutes in .github/workflows/ci.yml must stay 8 minutes above 2 * (budget + 100 + 100) s,
 # because the log of a step that the runner has to end is lost.
 margin=100
 child=
@@ -156,6 +156,20 @@ end_the_stopped() {
     rm -f "$state/stopped.txt"
 }
 
+# end_the_orphans: ends the services of iOS that outlive their simulated iPhone, which would keep the Mac busy and
+# its memory full. Their programs lie in the runtime and not in the folder of the simulated iPhone. The services of
+# every other one on this Mac go too, so only GitHub's runner gets this.
+end_the_orphans() {
+    local pid program count=0
+    limited 20 ps -axo pid=,comm= > "$state/processes.txt" 2> /dev/null || true
+    while read -r pid program; do
+        case "$program" in
+            */RuntimeRoot/*) kill -KILL "$pid" 2> /dev/null && count=$((count + 1)) ;;
+        esac
+    done < "$state/processes.txt"
+    say "$count services of iOS had outlived the simulated iPhone and are ended."
+}
+
 supervise() {
     local attempt status
     state=$(mktemp -d)
@@ -180,6 +194,7 @@ supervise() {
         limited 75 pkill -9 -f 'com\.apple\.CoreSimulator\.CoreSimulatorService|CoreSimulator/Devices/' || status=$?
         say "the end of the simulator gave status $status."
         end_the_stopped
+        end_the_orphans
         # launchd has to see that its service is gone.
         [ "$attempt" -eq 2 ] || read -r -t 5 -u 9 || true
     done

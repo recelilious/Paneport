@@ -601,6 +601,24 @@ end_the_stopped() {
     rm -f "$1/stopped.txt"
 }
 
+# Ends the services of iOS that outlive their simulated iPhone, which would keep the Mac busy and its memory full.
+# Their programs lie in the runtime and not in the folder of the simulated iPhone, so end_simulator does not find
+# them there. The services of every other one on this Mac go too, so only GitHub's runner gets this. The ps has a
+# bound of 20 s, and 9 more when it is ended; the rest is the shell's own.
+end_the_orphans() {
+    local pid
+    local program
+    local count=0
+    : > "$work/processes.txt"
+    bounded "ps the services" 20 "$work/processes.txt" /dev/null ps -axo pid=,comm= || true
+    while read -r pid program; do
+        case "$program" in
+            */RuntimeRoot/*) kill -9 "$pid" 2> /dev/null && count=$((count + 1)) ;;
+        esac
+    done < "$work/processes.txt"
+    say "$count services of iOS had outlived the simulated iPhone and are ended."
+}
+
 # Ends what attempt <number> left of the simulator: the host processes of its simulated iPhone, whose
 # identifier the attempt wrote to the supervisor's folder when it made the device, and the simulator
 # service, com.apple.CoreSimulator.CoreSimulatorService, which launchd starts again for the next
@@ -613,7 +631,7 @@ end_the_stopped() {
 # it had one of its own; in the three jobs of 2026-12-21 where the look answered, the second attempt
 # passed (157035255603, 156809511271 and 156825110627).
 # Worst case: pause_check 4, the pgrep 84, the kills 1, and 5 s for launchd to see the service gone:
-# 94 s, counted as 100.
+# 94 s, counted as 100. On GitHub's runner the services that outlived it take up to 29 s more.
 end_simulator() {
     local device=
     local pattern='com\.apple\.CoreSimulator\.CoreSimulatorService'
@@ -631,6 +649,9 @@ end_simulator() {
     bounded "pgrep the simulator's processes" 75 "$work/pids.txt" /dev/null pgrep -f "$pattern" || true
     end_the_stopped "$work"
     kill_listed "$work/pids.txt"
+    if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+        end_the_orphans
+    fi
     kill_grace=$saved_grace
     if [ "$ended" -eq 0 ]; then
         say "no process of the simulator was found to end; the next attempt runs anyway."

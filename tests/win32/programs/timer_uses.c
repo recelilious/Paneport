@@ -160,6 +160,38 @@ static void check_duplicate_set(void) { check_duplicate(0U); }
 
 static void check_duplicate_expired(void) { check_duplicate(2U * SHORT); }
 
+// A manual-reset timer releases every wait, also those through a copy that is made afterwards.
+static void check_duplicate_manual(void) {
+    HANDLE timer = new_timer(true, 1U);
+    HANDLE other = NULL;
+    must(expires(timer));
+    HANDLE process = GetCurrentProcess();
+    must(DuplicateHandle(process, timer, process, &other, 0U, FALSE, DUPLICATE_SAME_ACCESS) !=
+         FALSE);
+    must(expires(other));
+    must(expires(other));
+    must(expires(timer));
+    must(CloseHandle(timer) != FALSE);
+    must(CloseHandle(other) != FALSE);
+}
+
+// The two low bits of a handle are the program's to use, and name the same timer. The event takes
+// the place that the closed timer had, and must not be mistaken for it.
+static void check_low_bits(void) {
+    HANDLE timer = new_timer(false, 0U);
+    HANDLE marked = (HANDLE)((ULONG_PTR)timer | 1U); // NOLINT(performance-no-int-to-ptr)
+    must(set_timer(marked, 1U));
+    must(expires(timer));
+    must(set_timer(timer, 1U));
+    must(expires(marked));
+    must(CloseHandle(marked) != FALSE);
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    must(CloseHandle(event) != FALSE);
+    timer = new_timer(false, 1U);
+    must(expires(timer));
+    must(CloseHandle(timer) != FALSE);
+}
+
 static void check_cancel(void) {
     HANDLE timer = new_timer(false, SHORT);
     must(CancelWaitableTimer(timer) != FALSE);
@@ -184,12 +216,12 @@ static void check_two_waiters(void) {
 
 // This thread sets the timer that another one waits for, to a sooner time.
 static void check_set_by_other(void) {
-    struct waiter owner = {NULL, 2U * LIMIT, 2U * LIMIT, NULL, 0U, 0U};
+    struct waiter owner = {NULL, LATER, LIMIT, NULL, 0U, 0U};
     HANDLE thread = start_waiter(&owner);
     must(set_timer(owner.timer, 1U));
     end_waiter(&owner, thread);
     must(owner.result == WAIT_OBJECT_0);
-    must(owner.waited < LIMIT);
+    must(owner.waited < LATER / 2U);
     must(CloseHandle(owner.timer) != FALSE);
 }
 
@@ -305,6 +337,8 @@ static const struct {
     {"a new timer has nothing of a closed one", check_closed},
     {"a duplicate of a set timer expires", check_duplicate_set},
     {"a duplicate of an expired timer is signaled", check_duplicate_expired},
+    {"a duplicate of a manual-reset timer stays signaled", check_duplicate_manual},
+    {"a handle with its low bits set names the same timer", check_low_bits},
     {"a cancelled timer stays quiet", check_cancel},
     {"of two threads that wait, one is released", check_two_waiters},
     {"another thread sets the timer that one waits for", check_set_by_other},

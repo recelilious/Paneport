@@ -118,7 +118,7 @@ Trials in the simulator on 2026-12-24 taught six things about these controls:
 
 - The start of a session writes the first time. The end of an install or of an import writes the second; an update writes none. A title that was on the phone before the file existed has neither until it is started.
 - `LastUsedRecorder` writes them for as long as the app runs, whichever page is shown. It counts a Steam title as arrived when the library showed it as not installed and now shows it as installed. The library begins empty and then reads the disk, so its first list is no arrival.
-- Removing an added program removes its entry. A Steam game that is removed keeps its entry, so that the line on its last play is still right when it comes back. Signing out of Steam forgets the Steam games that are not on the phone, as the library forgets its list.
+- Removing an added program removes its entry. A Steam game that is removed keeps its entry, so that the line on its last play is still right when it comes back. Signing out of Steam, or a logon of another account, forgets the Steam games that are not on the phone, as the library forgets its list.
 - The file is written in one step, as the settings are. A file that cannot be read counts as empty.
 - The times never go into a log, a record or an export.
 

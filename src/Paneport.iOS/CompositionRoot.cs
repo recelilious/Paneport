@@ -249,7 +249,7 @@ internal static partial class CompositionRoot
 
         // It writes those times whichever page is shown. The events of its sources hold it, and it listens
         // before the library starts, whose first list is no arrival.
-        _ = new LastUsedRecorder(lastUsed, steam.Library, games.Controller);
+        _ = new LastUsedRecorder(lastUsed, steam.Library, games.Controller, steam.Services?.Service);
         var services = new AppServices(
             host: host,
             library: new ImportedLibrary(compat, importer, log),

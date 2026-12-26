@@ -136,7 +136,7 @@ The shelf's view, its source and the switch for tools are app settings, in `sett
     - The sheet that adds a program, before and after a folder was chosen.
   - The shelf, the first game's page and the sheet with a chosen folder also with a very large text size.
   - `--pages <names>` takes only the pictures of the named pages, for a change that touches no other. A name that no page has fails.
-  - **The walk of the native pages** is the page `walk`, a launch of its own. The test flavor (`NativePageWalk.cs`) taps rows, buttons and tabs through UIKit, changes the view, types into the search, lets downloads run and end, refuses requests, and covers the page and comes back. It also opens the pages of titles, chooses a limit and resets it, answers questions with no and with yes, follows a download on its page, adds a program through the sheet, declares it and removes it, and has requests refused while the sheet comes and goes. After each step the list has to hold the rows that the view models hold, each in its own cell, with buttons of at least 44 pt, and a title's page and the sheet have to show the texts of their view models. A step that differs is named and fails the job. What only a finger can show stays with the iPhone: swipes, pulling down, and opening the menus.
+  - **The walk of the native pages** is the page `walk`, a launch of its own. The test flavor (`NativePageWalk.cs`) taps rows, buttons and tabs through UIKit, changes the view, types into the search, lets downloads run and end, refuses requests, and covers the page and comes back. It also opens the pages of titles, chooses a limit and resets it, answers questions with no and with yes, follows a download on its page, adds a program through the sheet, declares it and removes it. It takes the sheet away as iOS can, and waits for it to come back, and it has requests refused while the sheet comes and goes. After each step the list has to hold the rows that the view models hold, each in its own cell, with buttons of at least 44 pt, and a title's page and the sheet have to show the texts of their view models. A step that differs is named and fails the job. What only a finger can show stays with the iPhone: swipes, pulling down, and opening the menus.
   - The `ios` job keeps them for 14 days as the artifact `native-page-pictures-<commit>-<attempt>`.
 - **On the iPhone** nothing of this has been seen yet. iOS 26 is seen only there, because the runner's simulators have iOS 27.
 
@@ -233,7 +233,7 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 3. **The tick** in the bar adds it. While the files are copied, a bar shows how far it is, with "Cancel the copy" below it, and neither a swipe nor the cross closes the sheet, because nothing else would show that the copy goes on.
 4. At the end the sheet closes, the shelf reads its programs again, and the new program's page opens.
 
-What went wrong stands in the sheet, and the player can choose another folder.
+What went wrong stands in the sheet, and the player can choose another folder. When iOS takes the sheet away by itself, as two quick taps in its picker can make it do, the sheet comes back with what was chosen.
 
 ## 13. Sources
 

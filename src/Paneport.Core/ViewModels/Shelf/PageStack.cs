@@ -12,7 +12,7 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// </summary>
 /// <remarks>
 /// UIKit owns the animation and the swipe back: it follows <see cref="Pushed"/> and <see cref="WentBack"/>,
-/// and calls <see cref="NoteWentBackTo"/> after the player went back. The first page loads when the stack
+/// and calls <see cref="NoteGone"/> after the player went back. The first page loads when the stack
 /// is first shown, a pushed page at once, and a page that goes away has its load cancelled.
 /// </remarks>
 [SuppressMessage("Naming", "CA1711", Justification = "It is the stack of one tab's pages.")]
@@ -76,21 +76,17 @@ public sealed class PageStack : INavigator
         ArgumentNullException.ThrowIfNull(page);
         if (_entries.Count > 1 && ReferenceEquals(Top, page))
         {
-            CutAfter(_entries.Count - 2);
+            TakeAway([_entries[^1]]);
             WentBack?.Invoke(this, Top);
         }
     }
 
     /// <summary>Takes away what UIKit has already popped, by a swipe or the back button.</summary>
-    /// <param name="page">The page that UIKit shows now.</param>
-    public void NoteWentBackTo(PageViewModel page)
+    /// <param name="pages">The pages that went. One that was opened since then stays, also on top of them.</param>
+    public void NoteGone(IReadOnlyCollection<PageViewModel> pages)
     {
-        ArgumentNullException.ThrowIfNull(page);
-        var index = _entries.FindIndex(entry => ReferenceEquals(entry.Page, page));
-        if (index >= 0 && index < _entries.Count - 1)
-        {
-            CutAfter(index);
-        }
+        ArgumentNullException.ThrowIfNull(pages);
+        TakeAway([.. _entries.Skip(1).Where(entry => pages.Contains(entry.Page))]);
     }
 
     /// <summary>Goes back to the tab's first page.</summary>
@@ -98,7 +94,7 @@ public sealed class PageStack : INavigator
     {
         if (_entries.Count > 1)
         {
-            CutAfter(0);
+            TakeAway(_entries[1..]);
             WentBack?.Invoke(this, Top);
         }
     }
@@ -128,18 +124,23 @@ public sealed class PageStack : INavigator
         }
     }
 
-    private void CutAfter(int index)
+    private void TakeAway(List<Entry> gone)
     {
-        if (_shown)
+        var takesTop = gone.Contains(_entries[^1]);
+        if (takesTop && _shown)
         {
             Top.NotifyHidden();
         }
 
-        var gone = _entries[(index + 1)..];
-        _entries.RemoveRange(index + 1, gone.Count);
+        _entries.RemoveAll(gone.Contains);
         foreach (var entry in gone)
         {
             entry.Load?.Cancel();
+        }
+
+        if (!takesTop)
+        {
+            return;
         }
 
         if (_shown)

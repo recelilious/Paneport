@@ -19,7 +19,7 @@ internal sealed partial class NativePageWalk
         TapTab(FrameTabKind.Settings);
         await UntilAsync(() => TabDiffers(FrameTabKind.Settings, strip: false) ?? RowsDiffer(pages: 1), "The settings");
         await ChooseTheHeatAsync();
-        await ReadALicenseAsync();
+        await ReadTwoLicensesAsync();
         await AskToSignOutAsync();
         await TurnTheDeveloperModeOnAsync();
         await LookAtATitleAsync();
@@ -52,23 +52,34 @@ internal sealed partial class NativePageWalk
             "The settings without the own frame rates");
     }
 
-    private async Task ReadALicenseAsync()
+    // UIKit takes no page while another one still moves. The first text is asked for while the list comes, and the
+    // second one while the first goes away.
+    private async Task ReadTwoLicensesAsync()
     {
         Tap(Group("about").Rows.OfType<PlainRowViewModel>().First(row => row.Kind == RowKind.Page));
         await UntilAsync(() => RowsDiffer(pages: 2), "The licenses");
-        Tap(((RowsPageViewModel)frame.SelectedPages.Top).Groups[0].Rows[0]);
-        await UntilAsync(
-            () => PagesDiffer(3) ?? (frame.SelectedPages.Top is LicenseTextViewModel { Paragraphs: [var first, ..] }
-                && Page() is LicenseTextController { View: { } view }
-                && Find<UITextView>(view).Text!.Contains(first, StringComparison.Ordinal)
-                    ? null
-                    : "the text does not show"),
-            "The text of a license");
+        var list = ListOf(Page()!.View!)!;
+        var rows = Group("licenses").Rows;
+        Tap(rows[0]);
+        await UntilAsync(() => LicenseDiffers(rows[0].Name), "The text of a license");
+        await NativePageShow.UntilAsync(
+            () => Navigation().GetTransitionCoordinator() is null, "The end of the text's way in");
         Navigation().PopViewController(true);
-        await UntilAsync(() => RowsDiffer(pages: 2), "The licenses after a text");
+        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(1, 0));
+        await UntilAsync(() => LicenseDiffers(rows[1].Name), "The text of the next license");
+        Navigation().PopViewController(true);
+        await UntilAsync(() => RowsDiffer(pages: 2), "The licenses after the texts");
         Navigation().PopViewController(true);
         await UntilAsync(() => RowsDiffer(pages: 1), "The settings after the licenses");
     }
+
+    private string? LicenseDiffers(string name) =>
+        PagesDiffer(3) ?? (frame.SelectedPages.Top is LicenseTextViewModel { Paragraphs: [var first, ..] }
+            && Page() is LicenseTextController { View: { } view } page
+            && page.NavigationItem.Title == name
+            && Find<UITextView>(view).Text!.Contains(first, StringComparison.Ordinal)
+                ? null
+                : $"the text of \"{name}\" does not show");
 
     private async Task AskToSignOutAsync()
     {

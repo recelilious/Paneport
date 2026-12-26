@@ -81,7 +81,7 @@ public sealed class FrameTests
 
         Assert.Equal(2, library.Pages.Count);
         Assert.Equal(0, fixture.Fakes.Time.ActiveTimers);
-        library.NoteWentBackTo(library.Pages[0]);
+        library.NoteGone([library.Top]);
         Assert.Equal(1, fixture.Fakes.Time.ActiveTimers);
     }
 }

@@ -318,7 +318,7 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 
 ## 17. The input check
 
-`InputCheckViewModel` keeps the rules of [input.md](input.md) section 11: when it reads, and that nothing is kept or logged. `InputCheckController` shows a list in groups as the settings do: what the page is for, each controller, the keyboard, the mouse, and an area for the fingers.
+`InputCheckViewModel` keeps the rules of [input.md](input.md) section 11: when it reads, and that nothing is kept or logged. `InputCheckController` has the title of the row that opens it, "Check controller and touch", and shows a list in groups as the settings do: what the page is for, each controller, the keyboard, the mouse, and an area for the fingers.
 
 - **A controller** is drawn with iOS's own symbols for its buttons, filled while they are held. A dot shows where each stick is, and a bar how far each trigger is pulled. The same stands below in words, which VoiceOver reads. Without a controller the group says how to connect one.
 - **Values that change many times a second** are drawn once for each turn of the main loop. A line of text keeps the most lines that it had, so that the page below it does not jump.

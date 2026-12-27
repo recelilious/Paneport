@@ -121,7 +121,8 @@ public sealed partial class FileManager
         }
 
         // The deletions can take long, and nothing has to wait for them.
-        if (over.Count > 0 || apps.Count > 0 || (Directory.Exists(ShareFolder) && Directory.EnumerateFileSystemEntries(ShareFolder).Any()))
+        var shares = LeftShares();
+        if (over.Count > 0 || apps.Count > 0 || shares.Length > 0)
         {
             Cleared = Task.Run(async () =>
             {
@@ -130,9 +131,30 @@ public sealed partial class FileManager
                     run.Clear();
                 }
 
-                DeleteShare(ShareFolder);
+                foreach (var share in shares)
+                {
+                    DeleteShare(share);
+                }
+
                 await ClassifyAgainAsync(apps).ConfigureAwait(false);
             });
+        }
+    }
+
+    // The copies that the shares of an earlier run of the app left. A share that begins while they are deleted has
+    // its copies beside them, which stay.
+    private string[] LeftShares()
+    {
+        try
+        {
+            return SafeTree.IsLink(ShareFolder) ? [ShareFolder]
+                : Directory.Exists(ShareFolder) ? Directory.GetFileSystemEntries(ShareFolder)
+                : [];
+        }
+        catch (Exception exception)
+        {
+            _options.Log.Write(LogLevel.Warning, LogSource, $"Looking for the copies of shares failed with {exception.GetType().Name}.");
+            return [];
         }
     }
 

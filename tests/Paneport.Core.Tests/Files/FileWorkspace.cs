@@ -253,15 +253,46 @@ internal static class DiskOfTheTest
         File.Delete(probe);
         return tells;
     }
+
+    // Shuts a folder until the result is disposed. The test skips where the app can read every folder.
+    public static IDisposable Shut(string folder)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("This system has no simple way to shut a folder.");
+        }
+        else if (Environment.IsPrivilegedProcess)
+        {
+            Assert.Skip("This user can read every folder.");
+        }
+        else
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.None);
+        }
+
+        return new ShutFolder(folder);
+    }
+
+    private sealed class ShutFolder(string folder) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+    }
 }
 
 // The physical operations, failing the renames with the numbers that a test gives, counted from 1, and
-// running a hook at each copy and rename. The first rename of a run is that of its journal, and the
+// running a hook at each copy, rename and deletion. The first rename of a run is that of its journal, and the
 // last one marks it as done. Another journal in the place of the first counts as a rename too.
 internal sealed class FailingOps(
     int[]? failMoves = null,
     Action<int>? beforeCopy = null,
-    Action<int>? beforeMove = null) : IFileOps
+    Action<int>? beforeMove = null,
+    Action? beforeDelete = null) : IFileOps
 {
     private readonly PhysicalFileOps _inner = new();
 
@@ -297,11 +328,13 @@ internal sealed class FailingOps(
 
     public void DeleteFile(string path)
     {
+        beforeDelete?.Invoke();
         _inner.DeleteFile(path);
     }
 
     public void DeleteFolder(string path)
     {
+        beforeDelete?.Invoke();
         _inner.DeleteFolder(path);
     }
 

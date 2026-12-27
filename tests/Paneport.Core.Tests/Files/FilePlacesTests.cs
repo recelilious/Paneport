@@ -420,31 +420,13 @@ public sealed class FilePlacesTests
         using var workspace = new FileWorkspace();
         Write(workspace.Imported, "open/a");
         Write(workspace.Imported, "shut/a");
-        if (OperatingSystem.IsWindows())
-        {
-            Assert.Skip("This system has no simple way to shut a folder.");
-            return;
-        }
+        using var shut = DiskOfTheTest.Shut(At(workspace.Imported, "shut"));
+        var manager = workspace.Manager();
 
-        File.SetUnixFileMode(At(workspace.Imported, "shut"), UnixFileMode.None);
-        try
-        {
-            if (Environment.IsPrivilegedProcess)
-            {
-                Assert.Skip("This user can read every folder.");
-            }
+        var listing = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.Imported), Token);
 
-            var manager = workspace.Manager();
-
-            var listing = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.Imported), Token);
-
-            Assert.Equal(["open", "shut"], listing.Items.Select(item => item.Name));
-            Assert.Equal((0L, FileActions.None), (listing.Items[1].Size, listing.Items[1].Allowed));
-        }
-        finally
-        {
-            File.SetUnixFileMode(At(workspace.Imported, "shut"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
+        Assert.Equal(["open", "shut"], listing.Items.Select(item => item.Name));
+        Assert.Equal((0L, FileActions.None), (listing.Items[1].Size, listing.Items[1].Allowed));
     }
 
     [Theory]

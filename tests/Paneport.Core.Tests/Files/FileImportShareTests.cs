@@ -184,19 +184,38 @@ public sealed class FileImportShareTests
         Assert.True(File.Exists(At(workspace.Game, "data/pack.dat")));
     }
 
+    // The deletions of what an earlier run of the app left go on after the start, while the player may share already.
     [Fact]
-    public async Task ACopyThatAnEarlierRunOfTheAppLeftGoesBeforeTheNextWork()
+    public async Task TheStartDeletesTheCopiesOfAnEarlierRunAndNoneOfItsOwn()
     {
         using var workspace = new FileWorkspace();
         workspace.AddSteamTitle();
-        var path = Assert.Single((await ShareAsync(workspace.Manager(), Steam, "data")).Paths);
-        var next = workspace.Manager();
+        var earlier = Assert.Single((await ShareAsync(workspace.Manager(), Steam, "data")).Paths);
+        Write(workspace.Runs, "00000001/new/0");
+        using var goOn = new ManualResetEventSlim();
+        using var manager = workspace.Manager(new FailingOps(beforeDelete: () => goOn.Wait(TimeSpan.FromSeconds(20))));
 
-        await next.RunAsync(
-            await next.PlanNewFolderAsync(await LocationAsync(next, Imported), null, Token), FileAnswer.None, null, Token);
+        var own = Assert.Single((await ShareAsync(manager, Steam, "data")).Paths);
+        goOn.Set();
+        await manager.Cleared;
 
-        Assert.False(File.Exists(path));
-        Assert.Empty(workspace.StagingEntries());
+        Assert.False(Directory.Exists(earlier));
+        Assert.Equal(["save.sav"], Directory.EnumerateFileSystemEntries(own).Select(Path.GetFileName));
+        Assert.Empty(Describe(workspace.Runs));
+    }
+
+    [Fact]
+    public async Task CopiesThatCannotBeListedHoldNothingUp()
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Imported, "a");
+        Directory.CreateDirectory(workspace.Shares);
+        using var shut = DiskOfTheTest.Shut(workspace.Shares);
+        using var manager = workspace.Manager();
+
+        await manager.RecoverAsync();
+
+        Assert.Single((await manager.ListAsync(await LocationAsync(manager, Imported), Token)).Items);
     }
 
     [Fact]

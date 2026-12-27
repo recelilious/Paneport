@@ -46,8 +46,8 @@ Back to the [development plan](../development-plan.md).
 | S8.5.2 | Frame and shelf | Small | Done | `feat/m8-5-shelf` | 2026-12-25 |
 | S8.5.3 | A program's page, and adding one | Small | Done | `feat/m8-5-title-page` | 2026-12-26 |
 | S8.5.4 | Downloads, settings and the developer mode | Small | Done | [#279](https://github.com/recelilious/Paneport/pull/279) | 2026-12-26 |
-| S8.5.5 | Starting and ending a program | Small | Done but for the run on the iPhone | `feat/m8-5-defaults` | 2026-12-27 |
-| S8.5.6 | Defaults for all programs | Small | Done but for the run on the iPhone | `feat/m8-5-defaults` | 2026-12-27 |
+| S8.5.5 | Starting and ending a program | Small | In progress: only the run on the iPhone is left | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
+| S8.5.6 | Defaults for all programs | Small | Done | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
 | S8.5.7 | Frame rate by temperature | Small | Planned | | |
 | S8.5.8 | Game menu and on-screen controls | Small | Planned | | |
 | S8.5.9 | File manager | Small | Planned | | |

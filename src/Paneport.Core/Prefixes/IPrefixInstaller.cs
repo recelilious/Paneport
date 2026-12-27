@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
+using Paneport.Core.Library;
+
 namespace Paneport.Core.Prefixes;
 
 /// <summary>
@@ -35,4 +38,14 @@ public static class PrefixNames
     /// the installer, so this is the name that it gives.
     /// </summary>
     public const string Shared = "shared";
+
+    /// <summary>Gets the name of the prefix in which a title runs.</summary>
+    /// <param name="id">The title.</param>
+    /// <param name="mode">Whether it runs in the shared one or in one of its own.</param>
+    /// <returns>The prefix's folder name below the prefixes folder.</returns>
+    public static string Of(TitleId id, PrefixMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return mode == PrefixMode.Isolated ? id.ToString() : Shared;
+    }
 }

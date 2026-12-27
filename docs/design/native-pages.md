@@ -117,15 +117,15 @@ Trials in the simulator on 2026-12-24 and 2026-12-25 taught six things about the
 
 ## 7. What the app remembers
 
-`last-used.json` lies beside the app's settings, in the settings folder of C-0004 section 4, as the games' own rates do. For each title it holds its identity, when a session of it last started, and when it came onto the phone, and nothing else.
+`last-used.json` lies beside the app's settings, in the settings folder of C-0004 section 4, as the games' own rates do. For each title it holds its identity, when a session of it last started, and when it came onto the phone, or, for an added program that was removed, the Windows files in which it ran, and nothing else.
 
 - The start of a session writes the first time. The end of an install or of an import writes the second; an update writes none. A title that was on the phone before the file existed has neither until it is started.
 - `LastUsedRecorder` writes them for as long as the app runs, whichever page is shown. It counts a Steam title as arrived when the library showed it as not installed and now shows it as installed. The library begins empty and then reads the disk, so its first list is no arrival.
-- Removing an added program removes its entry. A Steam game that is removed keeps its entry, so that the line on its last play is still right when it comes back. Signing out of Steam, or a logon of another account, forgets the Steam games that are not on the phone, as the library forgets its list.
-- The file is written in one step, as the settings are. A file that cannot be read counts as empty.
+- Removing an added program removes its times. Where it was started, its entry keeps the Windows files in which it ran (`prefix`, with the names of a title's file), because its saves stay in them. The same program gets them again when it comes back ([compat-db.md](compat-db.md) section 4), and the entry then holds its times alone. A Steam game that is removed keeps its entry, so that the line on its last play is still right when it comes back. Signing out of Steam, or a logon of another account, forgets the Steam games that are not on the phone, as the library forgets its list.
+- The file is written in one step, as the settings are. A file that cannot be read counts as empty, and the store says so to those who need to know what was played.
 - The times never go into a log, a record or an export.
 
-The shelf's view, its source, the switch for tools, the developer mode and how far the first start is are app settings, in `settings.json`. The pages of all tabs live side by side, so a page writes only its own fields over the saved settings, and never a whole copy that it holds. While the file cannot be read, nothing is written. A file whose content is not valid counts as the defaults, as it does at a load, and is replaced.
+The shelf's view, its source, the switch for tools, the developer mode, whether a preparation has worked once, how far the first start is and whether the titles from before have the notes of their Windows files are app settings, in `settings.json`. The pages of all tabs live side by side, so a page writes only its own fields over the saved settings, and never a whole copy that it holds. While the file cannot be read, nothing is written. A file whose content is not valid counts as the defaults, as it does at a load, and is replaced.
 
 ## 8. Checks
 

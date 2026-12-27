@@ -763,7 +763,7 @@ public sealed partial class GameSessionController : ObservableObject
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // The game starts anyway; the next start notes it.
+            // The game starts anyway. The app's next start notes it, by the folder in which it ran (PlayedPrefixNotes).
             _log.Write(LogLevel.Warning, LogSource, $"Noting the title's prefix failed with {exception.GetType().Name}.");
         }
     }

@@ -42,8 +42,16 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
                 return;
             }
 
-            // Without a presenter the player has taken it away.
-            _cover.PresentingViewController?.DismissViewController(true, null);
+            // UIKit can leave this out too, such as while a page of the cover still goes back, so it is asked again
+            // until the cover has gone.
+            if (_cover.PresentingViewController is { } presenter)
+            {
+                presenter.DismissViewController(true, null);
+                LookAgain();
+                return;
+            }
+
+            // It has gone, or the player has taken it away.
             _cover = null;
         }
 

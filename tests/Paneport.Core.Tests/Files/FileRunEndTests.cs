@@ -105,7 +105,10 @@ public sealed class FileRunEndTests
                 using var archive = ZipFile.Open(At(workspace.Imported, "pack.zip"), ZipArchiveMode.Create);
                 foreach (var name in (string[])["pack/a", "pack/sub/b"])
                 {
-                    using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+                    // The archive is one of the files that are compared, so it is the same in every round.
+                    var entry = archive.CreateEntry(name);
+                    entry.LastWriteTime = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+                    using var writer = new StreamWriter(entry.Open());
                     writer.Write(name);
                 }
             },
@@ -132,7 +135,14 @@ public sealed class FileRunEndTests
         var (before, after, changes) = await WholeAsync(work);
         Assert.NotEqual(before, after);
         var wrong = new ConcurrentBag<string>();
-        await Parallel.ForEachAsync(Enumerable.Range(1, changes), Token, async (end, cancellationToken) =>
+
+        // Half of the machine, because other tests run beside this one and some of them watch the clock.
+        var options = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2),
+            CancellationToken = Token,
+        };
+        await Parallel.ForEachAsync(Enumerable.Range(1, changes), options, async (end, cancellationToken) =>
         {
             // The app ends again at each change that the recovery makes. The last round is one that it survives.
             var endedAgain = true;

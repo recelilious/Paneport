@@ -171,7 +171,7 @@ public sealed class FileImportShareTests
         var result = await ShareAsync(manager, Steam, "data");
 
         var path = Assert.Single(result.Paths);
-        Assert.StartsWith(workspace.Staging, path, StringComparison.Ordinal);
+        Assert.StartsWith(workspace.Shares, path, StringComparison.Ordinal);
         Assert.Equal("data", Path.GetFileName(path));
         Assert.Equal(["save.sav"], Directory.EnumerateFileSystemEntries(path).Select(Path.GetFileName));
 

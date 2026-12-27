@@ -3,6 +3,7 @@
 
 using Paneport.Core.Dock;
 using Paneport.Core.Logging;
+using Paneport.Core.Tests.Files;
 using Paneport.Core.Tests.Library;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
@@ -142,6 +143,28 @@ public sealed class AppStartTests
             Assert.True(DateTime.UtcNow < until, "The leftover was not deleted in time.");
             await Task.Delay(10, TestContext.Current.CancellationToken);
         }
+    }
+
+    // docs/design/file-manager.md section 4: what a work on files left goes back at the start, whoever asks for it.
+    [Fact]
+    public async Task TheStartPutsRightWhatAWorkOnFilesLeft()
+    {
+        using var workspace = new FileWorkspace();
+        FileWorkspace.Write(workspace.Runs, "00000001/new/0");
+        using var files = workspace.Manager();
+        var fakes = new FakeServices();
+        var start = new AppStart(fakes.Memory, (tick, interval) => new FakeTimer(tick, interval), files: files);
+
+        Assert.True(start.TryStart());
+
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (workspace.StagingEntries().Count > 0)
+        {
+            Assert.True(DateTime.UtcNow < until, "The leftover was not deleted in time.");
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        await files.Cleared;
     }
 
     private static AppStart Start(

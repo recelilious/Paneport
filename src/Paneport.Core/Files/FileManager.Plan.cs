@@ -117,7 +117,7 @@ public sealed partial class FileManager
     private static string ParentOf(string path) => path[..Math.Max(path.LastIndexOf('/'), 0)];
 
     // "name 2.ext", "name 3.ext" and so on: the first that is free.
-    private static string FreeName(string name, bool isFolder, HashSet<string> taken)
+    internal static string FreeName(string name, bool isFolder, HashSet<string> taken)
     {
         var extension = isFolder ? string.Empty : Path.GetExtension(name);
         if (extension.Length == name.Length)
@@ -132,16 +132,23 @@ public sealed partial class FileManager
             candidate = string.Create(CultureInfo.InvariantCulture, $"{stem} {number}{extension}");
         }
 
-        return InstallPath.IsFolderName(candidate) ? candidate : throw new FileRefusedException(FileProblem.BadName);
+        return candidate;
     }
 
-    private static HashSet<string> NamesIn(string folder) =>
+    internal static HashSet<string> NamesIn(string folder) =>
         new(DiskEntry.Read(folder).Select(entry => PlaceRules.Key(entry.Name)), StringComparer.Ordinal);
+
+    private static string AllowedFreeName(string name, bool isFolder, HashSet<string> taken)
+    {
+        var free = FreeName(name, isFolder, taken);
+        return InstallPath.IsFolderName(free) ? free : throw new FileRefusedException(FileProblem.BadName);
+    }
 
     private Task<FilePlan> PlanAsync(FileRequest request, CancellationToken cancellationToken) =>
         Task.Run(
             async () =>
             {
+                await RecoverAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
                 var (keep, keepRefusal) = await TryAnalyzeAsync(request, FileAnswer.KeepBoth, cancellationToken).ConfigureAwait(false);
                 var (replace, replaceRefusal) = await TryAnalyzeAsync(request, FileAnswer.Replace, cancellationToken).ConfigureAwait(false);
                 var refusal = keep is null && replace is null ? keepRefusal : null;
@@ -278,7 +285,7 @@ public sealed partial class FileManager
             throw new FileRefusedException(FileProblem.Reserved);
         }
 
-        var name = FreeName(wanted, isFolder: true, NamesIn(folder.Entry.FullPath));
+        var name = AllowedFreeName(wanted, isFolder: true, NamesIn(folder.Entry.FullPath));
         string[] root = [.. folder.Path, PlaceRules.Key(name)];
         foreach (var item in contents.Items)
         {
@@ -477,7 +484,7 @@ public sealed partial class FileManager
         }
 
         var taken = NamesIn(target.Entry.FullPath);
-        var name = wanted ?? FreeName(FileTexts.NewFolder, isFolder: true, taken);
+        var name = wanted ?? AllowedFreeName(FileTexts.NewFolder, isFolder: true, taken);
         string[] path = [.. target.Path, PlaceRules.Key(name)];
 
         // Before the look for the name, so that the answer never says whether Valve's folder is there.
@@ -562,18 +569,18 @@ public sealed partial class FileManager
             if (here || brought.Contains(key))
             {
                 // A copy beside itself, and two entries of one name that come together.
-                name = FreeName(name, node.IsFolder, taken);
+                name = AllowedFreeName(name, node.IsFolder, taken);
             }
             else if (taken.Contains(key))
             {
                 layout.NamesThere.Add(name);
                 if (answer == FileAnswer.Replace)
                 {
-                    existing = Only(there, key);
+                    existing = Only(there.Where(entry => PlaceRules.Key(entry.Name) == key));
                 }
                 else
                 {
-                    name = FreeName(name, node.IsFolder, taken);
+                    name = AllowedFreeName(name, node.IsFolder, taken);
                 }
             }
 
@@ -595,10 +602,11 @@ public sealed partial class FileManager
         }
     }
 
-    private static DiskEntry Only(IEnumerable<DiskEntry> entries, string key)
+    // The one entry that Windows finds under a name, or null. Of two, nothing says which one is meant.
+    private static DiskEntry? Only(IEnumerable<DiskEntry> ofOneName)
     {
-        var same = entries.Where(entry => PlaceRules.Key(entry.Name) == key).Take(2).ToList();
-        return same.Count == 1 ? same[0] : throw new FileRefusedException(FileProblem.SameNames);
+        var same = ofOneName.Take(2).ToList();
+        return same.Count < 2 ? same.FirstOrDefault() : throw new FileRefusedException(FileProblem.SameNames);
     }
 
     private static bool IsInside(string path, string folder) =>
@@ -638,17 +646,23 @@ public sealed partial class FileManager
             }
 
             layout.Joins = true;
-            var inside = DiskEntry.Read(existing.FullPath);
+            var inside = DiskEntry.Read(existing.FullPath).ToLookup(entry => PlaceRules.Key(entry.Name), StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var child in node.Children)
             {
+                // Two names that Windows takes for one would both go to the one place.
                 var key = child.Path[^1];
-                var other = inside.Any(entry => PlaceRules.Key(entry.Name) == key) ? Only(inside, key) : null;
+                if (!seen.Add(key))
+                {
+                    throw new FileRefusedException(FileProblem.SameNames);
+                }
+
                 Put(
                     new Arrival(
                         child,
                         [.. path, key],
                         Path.Combine(existing.FullPath, child.Name),
-                        other,
+                        Only(inside[key]),
                         top,
                         Path.Combine(below, child.Name)),
                     target,

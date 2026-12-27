@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Buffers;
 using System.Globalization;
-using System.Text;
 using Paneport.Core.Downloads;
 using Paneport.Core.Logging;
 using Paneport.Core.Storage;
@@ -10,32 +10,39 @@ using Paneport.Core.Storage;
 namespace Paneport.Core.Files;
 
 // The run of a work. Everything that is written goes into a folder of the run's own first; then it is
-// renamed into place entry by entry, and what it replaces is renamed into that folder before. When a
-// rename fails, all of them are taken back.
+// renamed into place entry by entry, and what it replaces is renamed into that folder before. A run whose
+// renames are not all done is taken back, at once when one fails, and at the app's next start when the
+// system ended the app (FileRun).
 public sealed partial class FileManager
 {
     /// <summary>The free space that a work that writes leaves besides what it writes.</summary>
     public const long SpaceMargin = 256L * 1024 * 1024;
 
-    private const string StagingFolderName = "files";
-    private const string NewName = "new";
-    private const string OldName = "old";
-    private const string FromSuffix = ".from";
+    private const string ShareFolderName = "files";
+    private const int PartBytes = 1024 * 1024;
 
-    // Marks a run whose renames are all done, so that nothing of it is put back.
-    private const string DoneName = "done";
+    private readonly SemaphoreSlim _oneRun = new(1, 1);
+    private readonly FileWorkGate _gate;
+    private readonly FileRuns _runs;
+    private readonly Lazy<Task> _recovery;
 
-    // Marks a run whose renames could not all be taken back, so that what it still holds is not deleted.
-    private const string KeepName = "keep";
-
-    private const string ShareName = "share";
-
-    private readonly SemaphoreSlim _gate = new(1, 1);
-
-    // The run folders whose copies a share still hands out; only used under the gate.
+    // The folders whose copies a share still hands out; only used while a run or a release has its turn.
     private readonly HashSet<string> _shared = new(StringComparer.Ordinal);
 
-    private string StagingFolder => Path.Combine(StorageLayout.PathOf(_container, StorageLayout.Caches), StagingFolderName);
+    // What the recovery left to delete, which nothing else waits for; tests do.
+    internal Task Cleared { get; private set; } = Task.CompletedTask;
+
+    private string RunsFolder => StorageLayout.PathOf(_container, StorageLayout.Files);
+
+    // The copies that a share hands out lie among the caches: they are lost without harm.
+    private string ShareFolder => Path.Combine(StorageLayout.PathOf(_container, StorageLayout.Caches), ShareFolderName);
+
+    /// <summary>
+    /// Puts right what an ended run of the app left: a work whose renames were not all done is taken back. It
+    /// happens once, at the first call, which the app makes at its start; everything else here waits for it.
+    /// </summary>
+    /// <returns>A task that completes when nothing is left to rename. It never fails.</returns>
+    public Task RecoverAsync() => _recovery.Value;
 
     /// <summary>
     /// Runs a plan, after checking everything again. One work runs at a time, on a worker thread.
@@ -50,15 +57,18 @@ public sealed partial class FileManager
         FilePlan plan, FileAnswer answer, IProgress<FileProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await RecoverAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _oneRun.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // A phone that nobody touches locks itself and suspends the app, in the middle of a copy too.
+            using var awake = _options.CopyHold?.Begin();
             return await Task.Run(() => RunCoreAsync(plan, answer, progress, cancellationToken), cancellationToken)
                 .ConfigureAwait(false);
         }
         finally
         {
-            _gate.Release();
+            _ = _oneRun.Release();
         }
     }
 
@@ -68,22 +78,63 @@ public sealed partial class FileManager
     public async Task ReleaseShareAsync(FileResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        await _gate.WaitAsync().ConfigureAwait(false);
+        await _oneRun.WaitAsync().ConfigureAwait(false);
         try
         {
             if (result.SharedFolder is { } folder && _shared.Remove(folder))
             {
-                Clear(folder);
+                await Task.Run(() => DeleteShare(folder)).ConfigureAwait(false);
             }
         }
         finally
         {
-            _gate.Release();
+            _ = _oneRun.Release();
         }
     }
 
     /// <summary>Releases the lock that keeps the works one at a time.</summary>
-    public void Dispose() => _gate.Dispose();
+    public void Dispose()
+    {
+        _oneRun.Dispose();
+        if (_options.Gate is null)
+        {
+            _gate.Dispose();
+        }
+    }
+
+    private static bool SameSteps(Layout one, Layout other) =>
+        one.Steps.Select(step => (step.To, step.Replaced)).SequenceEqual(other.Steps.Select(step => (step.To, step.Replaced)));
+
+    private void Recover()
+    {
+        IReadOnlyList<FileRun> over = [];
+        IReadOnlyCollection<uint> apps = [];
+        try
+        {
+            _files.CreateDirectory(RunsFolder);
+            _options.Storage.MarkAgain(StorageLayout.Files);
+            (over, apps) = _runs.Recover();
+        }
+        catch (Exception exception)
+        {
+            _options.Log.Write(LogLevel.Error, LogSource, $"Looking for ended runs failed with {exception.GetType().Name}.");
+        }
+
+        // The deletions can take long, and nothing has to wait for them.
+        if (over.Count > 0 || apps.Count > 0 || (Directory.Exists(ShareFolder) && Directory.EnumerateFileSystemEntries(ShareFolder).Any()))
+        {
+            Cleared = Task.Run(async () =>
+            {
+                foreach (var run in over)
+                {
+                    run.Clear();
+                }
+
+                DeleteShare(ShareFolder);
+                await ClassifyAgainAsync(apps).ConfigureAwait(false);
+            });
+        }
+    }
 
     // The layout of now, or a refusal when it is more than what the user saw in the plan.
     private async Task<Layout> CheckAgainAsync(FilePlan plan, FileAnswer answer, CancellationToken cancellationToken)
@@ -118,44 +169,60 @@ public sealed partial class FileManager
     private async Task<FileResult> RunCoreAsync(
         FilePlan plan, FileAnswer answer, IProgress<FileProgress>? progress, CancellationToken cancellationToken)
     {
-        var run = Path.Combine(StagingFolder, Guid.NewGuid().ToString("N"));
+        var writes = plan.Work is FileWork.Copy or FileWork.Import or FileWork.Unzip;
         Layout? layout = null;
-        var moved = false;
+        FileRun? run = null;
+        var renamed = 0;
         try
         {
-            Sweep();
-            layout = await CheckAgainAsync(plan, answer, cancellationToken).ConfigureAwait(false);
             if (plan.Work == FileWork.Share)
             {
-                var shared = HandOver(layout, run, progress, cancellationToken);
+                layout = await CheckAgainAsync(plan, answer, cancellationToken).ConfigureAwait(false);
+                var shared = HandOver(layout, progress, cancellationToken);
                 Done(plan.Work, layout);
                 return shared;
             }
 
-            var writes = plan.Work is FileWork.Copy or FileWork.Import or FileWork.Unzip;
             if (writes)
             {
-                CheckSpace(layout.Bytes);
-                if (plan.Work == FileWork.Unzip)
-                {
-                    Unpack(layout.Steps[0].From, plan.Request.Language, run, progress, cancellationToken);
-                }
-                else
-                {
-                    Stage(layout, run, progress, cancellationToken);
-                }
+                layout = await CheckAgainAsync(plan, answer, cancellationToken).ConfigureAwait(false);
+                run = _runs.New();
+                WriteNew(plan, layout, run, progress, cancellationToken);
+            }
 
-                // A copy takes time, so everything is looked at once more before anything moves.
-                var fresh = await CheckAgainAsync(plan, answer, cancellationToken).ConfigureAwait(false);
-                if (!fresh.Steps.Select(step => (step.To, step.Replaced))
-                    .SequenceEqual(layout.Steps.Select(step => (step.To, step.Replaced))))
+            // From this last look until the last rename, no game and no download may begin on these files.
+            using (await _gate.EnterAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var now = await CheckAgainAsync(plan, answer, cancellationToken).ConfigureAwait(false);
+                if (layout is not null && !SameSteps(layout, now))
                 {
                     throw new FileRefusedException(FileProblem.Changed);
                 }
+
+                layout ??= now;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (layout.NewFolder is { } made)
+                {
+                    _files.CreateDirectory(made);
+                    renamed = 1;
+                }
+                else
+                {
+                    var whole = writes ? layout.Bytes : plan.Work == FileWork.Delete ? layout.Files : layout.Steps.Count;
+                    tell(writes ? whole : 0, whole);
+                    run ??= _runs.New();
+                    run.Commit(JournalOf(plan.Work, layout, run), count =>
+                    {
+                        renamed = count;
+                        if (plan.Work is FileWork.Move or FileWork.Rename)
+                        {
+                            // A rename that makes way for another counts with it.
+                            tell(Math.Min(count, whole), whole);
+                        }
+                    });
+                }
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            Commit(plan.Work, layout, run, writes ? null : progress, ref moved);
             Done(plan.Work, layout);
             return new FileResult(null, layout.Files, layout.Bytes);
         }
@@ -168,16 +235,17 @@ public sealed partial class FileManager
         }
         finally
         {
-            if (!_shared.Contains(run))
-            {
-                Clear(run);
-            }
-
-            if (moved && layout is not null)
+            // Of a deletion, this is the long part.
+            var deleted = 0;
+            run?.Clear(plan.Work == FileWork.Delete ? () => tell(++deleted, Math.Max(deleted, layout?.Files ?? 0)) : null);
+            if (renamed > 0 && layout is not null)
             {
                 await AfterAsync(layout.Changed).ConfigureAwait(false);
             }
         }
+
+        // From the renames on a cancel is not taken any more, and the page shows none.
+        void tell(long done, long total) => progress?.Report(new FileProgress(done, total) { CanCancel = false });
     }
 
     private void Done(FileWork work, Layout layout) => _options.Log.Write(
@@ -194,283 +262,193 @@ public sealed partial class FileManager
     }
 
     // Gives the paths of a share. Where a folder holds something that stays, the path is that of a copy
-    // without it, made in the run's folder, which is kept until the page gives it back.
-    private FileResult HandOver(Layout layout, string run, IProgress<FileProgress>? progress, CancellationToken cancellationToken)
+    // without it, which is kept until the page gives it back.
+    private FileResult HandOver(Layout layout, IProgress<FileProgress>? progress, CancellationToken cancellationToken)
     {
+        if (!layout.Shares.Any(share => share.Copy))
+        {
+            return new FileResult(null, layout.Files, layout.Bytes) { Paths = [.. layout.Shares.Select(share => share.Node.FullPath)] };
+        }
+
         CheckSpace(layout.Bytes);
-        var paths = new List<string>();
-        var copied = 0L;
-        for (var i = 0; i < layout.Shares.Count; i++)
+        var folder = Path.Combine(ShareFolder, Guid.NewGuid().ToString("N"));
+        var handedOver = false;
+        try
         {
-            var (node, rules, copy) = layout.Shares[i];
-            if (!copy)
+            var paths = new List<string>();
+            var copied = 0L;
+            for (var i = 0; i < layout.Shares.Count; i++)
             {
-                paths.Add(node.FullPath);
-                continue;
+                var (node, rules, copy) = layout.Shares[i];
+                if (!copy)
+                {
+                    paths.Add(node.FullPath);
+                    continue;
+                }
+
+                var made = Path.Combine(folder, i.ToString(CultureInfo.InvariantCulture), node.Name);
+                copied = CopyTree(node, made, below => !rules.IsSteamFile(below.Path), copied, look);
+                paths.Add(made);
             }
 
-            var made = Path.Combine(run, ShareName, i.ToString(CultureInfo.InvariantCulture), node.Name);
-            foreach (var below in node.All())
+            cancellationToken.ThrowIfCancellationRequested();
+            handedOver = _shared.Add(folder);
+            return new FileResult(null, layout.Files, layout.Bytes) { Paths = paths, SharedFolder = folder };
+        }
+        finally
+        {
+            if (!handedOver)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var relative = Path.GetRelativePath(node.FullPath, below.FullPath);
-                var to = relative == "." ? made : Path.Combine(made, relative);
-                if (below.IsFolder)
-                {
-                    _files.CreateDirectory(to);
-                }
-                else if (!rules.IsSteamFile(below.Path))
-                {
-                    copied += _files.CopyFile(below.FullPath, to, cancellationToken);
-                    progress?.Report(new FileProgress(copied, Math.Max(layout.Bytes, copied)));
-                }
+                DeleteShare(folder);
             }
-
-            paths.Add(made);
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-        var kept = layout.Shares.Any(share => share.Copy) ? run : null;
-        if (kept is not null)
+        void look(long written)
         {
-            _shared.Add(kept);
-        }
-
-        return new FileResult(null, layout.Files, layout.Bytes) { Paths = paths, SharedFolder = kept };
-    }
-
-    // Copies what comes in into the run's folder.
-    private void Stage(Layout layout, string run, IProgress<FileProgress>? progress, CancellationToken cancellationToken)
-    {
-        var copied = 0L;
-        for (var top = 0; top < layout.Staged.Count; top++)
-        {
-            var node = layout.Staged[top];
-            var staged = Path.Combine(run, NewName, top.ToString(CultureInfo.InvariantCulture));
-            _files.CreateDirectory(Path.GetDirectoryName(staged)!);
-            foreach (var below in node.All())
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var relative = Path.GetRelativePath(node.FullPath, below.FullPath);
-                var to = relative == "." ? staged : Path.Combine(staged, relative);
-                if (below.IsFolder)
-                {
-                    _files.CreateDirectory(to);
-                }
-                else
-                {
-                    copied += _files.CopyFile(below.FullPath, to, cancellationToken);
-                    progress?.Report(new FileProgress(copied, Math.Max(layout.Bytes, copied)));
-                }
-            }
+            cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report(new FileProgress(written, Math.Max(layout.Bytes, written)));
         }
     }
 
-    // Unpacks an archive into the run's folder. It is read and checked again as it is now.
-    private void Unpack(
-        string archive, string? language, string run, IProgress<FileProgress>? progress, CancellationToken cancellationToken)
+    // Writes what comes in into the run's folder: copies, or the content of an archive, which is read and
+    // checked again as it is now.
+    private void WriteNew(
+        FilePlan plan, Layout layout, FileRun run, IProgress<FileProgress>? progress, CancellationToken cancellationToken)
     {
-        using var contents = ZipContents.Open(archive, language);
-        var total = contents.Bytes;
+        var total = layout.Bytes;
+        CheckSpace(total);
+        if (plan.Work != FileWork.Unzip)
+        {
+            var copied = 0L;
+            for (var top = 0; top < layout.Staged.Count; top++)
+            {
+                copied = CopyTree(layout.Staged[top], run.NewAt(top, string.Empty), static _ => true, copied, look);
+            }
+
+            return;
+        }
+
+        using var contents = ZipContents.Open(layout.Steps[0].From, plan.Request.Language);
+        total = contents.Bytes;
         CheckSpace(total);
         var skip = contents.TopFolder is null ? 0 : 1;
-        var staged = Path.Combine(run, NewName, "0");
-        _files.CreateDirectory(staged);
+        var root = run.NewAt(0, string.Empty);
+        _files.CreateDirectory(root);
         var written = 0L;
         foreach (var (parts, entry) in contents.Items)
         {
+            var to = Path.Combine([root, .. parts.Skip(skip)]);
+            _files.CreateDirectory(entry is null ? to : Path.GetDirectoryName(to)!);
+            if (entry is not null)
+            {
+                var before = written;
+                written += _files.CreateFile(to, output => ZipContents.Extract(entry, output, part => look(before + part)));
+            }
+        }
+
+        // Before each part of a file: a cancel, a game that starts and a title that goes to work end it at once.
+        void look(long done)
+        {
             cancellationToken.ThrowIfCancellationRequested();
-            var to = Path.Combine([staged, .. parts.Skip(skip)]);
-            if (entry is null)
+            foreach (var place in layout.Changed)
             {
-                _files.CreateDirectory(to);
+                CheckChangeable(place);
             }
-            else
-            {
-                _files.CreateDirectory(Path.GetDirectoryName(to)!);
-                written += ZipContents.Extract(entry, to, cancellationToken);
-                progress?.Report(new FileProgress(written, total));
-            }
+
+            progress?.Report(new FileProgress(done, Math.Max(total, done)));
         }
     }
 
-    // Renames everything into place. A cancel is not taken any more.
-    private void Commit(FileWork work, Layout layout, string run, IProgress<FileProgress>? progress, ref bool moved)
+    // Copies an entry with everything below it that may come along. look hears, before each part of a file, how
+    // many bytes are written with those of before, and ends the copy by throwing. It returns their number.
+    private long CopyTree(FileNode node, string to, Func<FileNode, bool> comes, long before, Action<long> look)
     {
-        if (layout.NewFolder is { } made)
+        _files.CreateDirectory(Path.GetDirectoryName(to)!);
+        foreach (var below in node.All())
         {
-            _files.CreateDirectory(made);
-            moved = true;
-            return;
-        }
-
-        var done = new List<(string From, string To)>();
-        var stashed = 0;
-        try
-        {
-            foreach (var step in layout.Steps)
+            var relative = Path.GetRelativePath(node.FullPath, below.FullPath);
+            var place = relative == "." ? to : Path.Combine(to, relative);
+            if (below.IsFolder)
             {
-                if (work == FileWork.Delete)
-                {
-                    Stash(step.From, run, stashed++, done);
-                }
-                else
-                {
-                    if (step.Replaced is not null)
-                    {
-                        Stash(step.Replaced, run, stashed++, done);
-                    }
-
-                    var from = work is FileWork.Rename or FileWork.Move
-                        ? step.From
-                        : Path.Combine(run, NewName, step.Top.ToString(CultureInfo.InvariantCulture), step.Below);
-                    Rename(from, step.To, done);
-                }
-
-                progress?.Report(new FileProgress(done.Count, layout.Steps.Count));
+                _files.CreateDirectory(place);
             }
-
-            if (stashed > 0)
+            else if (comes(below))
             {
-                File.WriteAllText(Path.Combine(run, DoneName), string.Empty);
+                var written = before;
+                before += CopyFile(below.FullPath, place, part => look(written + part));
             }
         }
-        catch
-        {
-            moved = done.Count > 0;
-            TakeBack(done, run);
-            throw;
-        }
 
-        moved = done.Count > 0;
-        foreach (var folder in layout.Emptied)
-        {
-            DeleteIfEmpty(folder);
-        }
+        return before;
     }
 
-    private void Rename(string from, string to, List<(string From, string To)> done)
+    private long CopyFile(string source, string destination, Action<long> look)
     {
-        _files.Move(from, to);
-        done.Add((from, to));
-    }
-
-    // Moves an entry out of the way, into the run's folder. Where it was is noted first, so that a run
-    // that the system ends in the middle can put it back.
-    private void Stash(string path, string run, int number, List<(string From, string To)> done)
-    {
-        var old = Path.Combine(run, OldName);
-        _files.CreateDirectory(old);
-        var kept = Path.Combine(old, number.ToString(CultureInfo.InvariantCulture));
-        File.WriteAllText(
-            kept + FromSuffix, Path.GetRelativePath(_container, path).Replace(Path.DirectorySeparatorChar, '/'), Encoding.UTF8);
-        Rename(path, kept, done);
-    }
-
-    private void TakeBack(List<(string From, string To)> done, string run)
-    {
-        for (var i = done.Count - 1; i >= 0; i--)
+        using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return _files.CreateFile(destination, output =>
         {
+            var part = ArrayPool<byte>.Shared.Rent(PartBytes);
             try
             {
-                _files.Move(done[i].To, done[i].From);
-            }
-            catch (Exception exception)
-            {
-                File.WriteAllText(Path.Combine(run, KeepName), string.Empty);
-                _options.Log.Write(LogLevel.Error, LogSource, $"Taking a rename back failed with {exception.GetType().Name}.");
-            }
-        }
-    }
-
-    private static void DeleteIfEmpty(string folder)
-    {
-        try
-        {
-            Directory.Delete(folder, recursive: false);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            // It holds something that stayed, such as a link, so it stays.
-        }
-    }
-
-    // What earlier runs left goes before the next work.
-    private void Sweep()
-    {
-        if (!IsOwnFolder(StagingFolder))
-        {
-            return;
-        }
-
-        foreach (var folder in Directory.GetDirectories(StagingFolder).Where(folder => !_shared.Contains(folder)))
-        {
-            Clear(folder);
-        }
-    }
-
-    // Deletes a run's folder. What a run that did not finish had moved out of the way goes back first,
-    // where its place is still free; a folder that holds something which cannot go back stays.
-    private void Clear(string run)
-    {
-        try
-        {
-            if (!Directory.Exists(run))
-            {
-                return;
-            }
-
-            var old = Path.Combine(run, OldName);
-            if (!SafeTree.IsLink(run) && !File.Exists(Path.Combine(run, DoneName)) && Directory.Exists(old))
-            {
-                foreach (var note in Directory.GetFiles(old, "*" + FromSuffix))
+                var copied = 0L;
+                int read;
+                do
                 {
-                    PutBack(note[..^FromSuffix.Length], File.ReadAllText(note, Encoding.UTF8));
+                    look(copied);
+                    read = input.Read(part, 0, PartBytes);
+                    output.Write(part, 0, read);
+                    copied += read;
                 }
+                while (read > 0);
+                return copied;
             }
-
-            // Of a run that could not take its renames back, what is still out of its place stays.
-            if (File.Exists(Path.Combine(run, KeepName)) && Directory.Exists(old)
-                && Directory.GetFileSystemEntries(old).Any(entry => !entry.EndsWith(FromSuffix, StringComparison.Ordinal)))
+            finally
             {
-                return;
+                ArrayPool<byte>.Shared.Return(part);
             }
+        });
+    }
 
-            // What was moved aside goes before the mark that says so, or a run that is ended here would be
-            // taken for unfinished, and half of a deleted folder would come back.
-            if (!SafeTree.IsLink(run))
+    // The renames of a work, in their order. What makes way goes aside right before what takes its place.
+    private static FileJournal JournalOf(FileWork work, Layout layout, FileRun run)
+    {
+        var journal = new FileJournal
+        {
+            Format = FileJournal.CurrentFormat,
+            Emptied = [.. layout.Emptied.Select(run.Relative)],
+            Apps = [.. layout.Changed.SelectMany(place => place.AppIds).Distinct()],
+        };
+        var aside = 0;
+        foreach (var step in layout.Steps)
+        {
+            if (work == FileWork.Delete)
             {
-                SafeTree.DeleteTree(old);
+                journal.Moves.Add(run.Aside(step.From, aside++));
+                continue;
             }
 
-            SafeTree.DeleteTree(run);
+            if (step.Replaced is { } old)
+            {
+                journal.Moves.Add(run.Aside(old, aside++));
+            }
+
+            journal.Moves.Add(run.MoveOf(
+                work is FileWork.Rename or FileWork.Move ? step.From : run.NewAt(step.Top, step.Below), step.To));
+        }
+
+        return journal;
+    }
+
+    private void DeleteShare(string folder)
+    {
+        try
+        {
+            FileRun.DeleteTree(_files, folder, null);
         }
         catch (Exception exception)
         {
-            _options.Log.Write(LogLevel.Warning, LogSource, $"A staging folder stays: {exception.GetType().Name}.");
+            _options.Log.Write(LogLevel.Warning, LogSource, $"The copies of a share stay: {exception.GetType().Name}.");
         }
-    }
-
-    private void PutBack(string kept, string relative)
-    {
-        var parts = relative.Split('/');
-        if (parts.Any(part => part is "" or "." or "..") || !(File.Exists(kept) || Directory.Exists(kept)))
-        {
-            return;
-        }
-
-        var place = Path.Combine([_container, .. parts]);
-        if (File.Exists(place) || Directory.Exists(place))
-        {
-            return;
-        }
-
-        if (!IsOwnFolder(Path.GetDirectoryName(place)!))
-        {
-            throw new IOException("Where the entry was is not there.");
-        }
-
-        _files.Move(kept, place);
     }
 
     // A changed title is classified again, and the folders that do not go into backups are marked again.
@@ -488,7 +466,12 @@ public sealed partial class FileManager
             }
         }
 
-        foreach (var appId in changed.SelectMany(place => place.AppIds).Distinct())
+        await ClassifyAgainAsync(changed.SelectMany(place => place.AppIds).Distinct()).ConfigureAwait(false);
+    }
+
+    private async Task ClassifyAgainAsync(IEnumerable<uint> apps)
+    {
+        foreach (var appId in apps)
         {
             try
             {

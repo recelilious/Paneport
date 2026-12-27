@@ -64,21 +64,22 @@ internal sealed class ZipContents : IDisposable
         }
     }
 
-    // Writes a file's data to a new file. The reader cuts an entry at the size that it states without a
-    // word, so the checksum says whether the data is what the archive states.
-    internal static long Extract(ZipArchiveEntry entry, string destination, CancellationToken cancellationToken)
+    // Writes a file's data. The reader cuts an entry at the size that it states without a word, so the
+    // checksum says whether the data is what the archive states. look hears before each part how much is
+    // written, and ends it by throwing.
+    internal static long Extract(ZipArchiveEntry entry, Stream output, Action<long> look)
     {
         var buffer = new byte[128 * 1024];
         var written = 0L;
         var checksum = new Crc32();
+        look(written);
         try
         {
             using var input = entry.Open();
-            using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             int read;
             while ((read = input.Read(buffer)) > 0)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                look(written);
                 written += read;
                 if (written > entry.Length)
                 {
@@ -88,8 +89,6 @@ internal sealed class ZipContents : IDisposable
                 checksum.Append(buffer.AsSpan(0, read));
                 output.Write(buffer, 0, read);
             }
-
-            output.Flush(flushToDisk: true);
         }
         catch (InvalidDataException)
         {

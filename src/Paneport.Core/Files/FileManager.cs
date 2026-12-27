@@ -46,7 +46,21 @@ public sealed partial class FileManager : IDisposable
 
         // The store's log lines carry app ids, which name titles, so it gets a log that drops them.
         _installed = new InstalledTitles(_library, _manifestFiles, new SilentLog());
+        _runs = new FileRuns(_container, RunsFolder, _files, options.Log);
+        _recovery = new Lazy<Task>(() => Task.Run(Recover));
+        _gate = options.Gate ?? new FileWorkGate();
+        _gate.Follow(RecoverAsync);
     }
+
+    /// <summary>Says whether a Windows session starts or runs, so that nothing is changed.</summary>
+    /// <param name="phase">The phase of the launch flow.</param>
+    /// <param name="holder">Who has the one session of this launch of the app (<see cref="LaunchSession.Holder"/>).</param>
+    /// <returns>
+    /// True while a game starts, runs or stops. Another holder's session counts from its preparation on, and
+    /// until the app closes, because nothing says when its programs have ended.
+    /// </returns>
+    public static bool IsSession(GameLaunchPhase phase, SessionUser? holder) =>
+        IsSessionPhase(phase) || holder is SessionUser.FirstTry or SessionUser.Console;
 
     /// <summary>Says whether a launch in this phase holds a game session, so that nothing is changed.</summary>
     /// <param name="phase">The launch's phase.</param>
@@ -59,19 +73,7 @@ public sealed partial class FileManager : IDisposable
     /// <param name="cancellationToken">Cancels the listing.</param>
     /// <returns>The titles by name, then each drive C, then Imported and Exported.</returns>
     public Task<IReadOnlyList<FilePlace>> PlacesAsync(CancellationToken cancellationToken) =>
-        Task.Run(
-            async () =>
-            {
-                try
-                {
-                    return await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    throw Failed("Listing the places", exception);
-                }
-            },
-            cancellationToken);
+        LookAsync("Listing the places", () => ReadPlacesAsync(cancellationToken), cancellationToken);
 
     /// <summary>Lists a folder.</summary>
     /// <param name="location">The folder.</param>
@@ -81,19 +83,7 @@ public sealed partial class FileManager : IDisposable
     public Task<FileListing> ListAsync(FileLocation location, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(location);
-        return Task.Run(
-            async () =>
-            {
-                try
-                {
-                    return await ListCoreAsync(location, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    throw Failed("Listing a folder", exception);
-                }
-            },
-            cancellationToken);
+        return LookAsync("Listing a folder", () => ListCoreAsync(location, cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -102,24 +92,18 @@ public sealed partial class FileManager : IDisposable
     /// <param name="cancellationToken">Cancels it.</param>
     /// <returns>The place, or null when the folder cannot be there, such as for a file of that name.</returns>
     public Task<FilePlace?> ImportedAsync(CancellationToken cancellationToken) =>
-        Task.Run(
+        LookAsync(
+            "Making a place",
             async () =>
             {
-                try
+                var root = StorageLayout.PathOf(_container, StorageLayout.Import);
+                if (!Directory.Exists(root) && !File.Exists(root) && IsOwnFolder(Path.GetDirectoryName(root)!))
                 {
-                    var root = StorageLayout.PathOf(_container, StorageLayout.Import);
-                    if (!Directory.Exists(root) && !File.Exists(root) && IsOwnFolder(Path.GetDirectoryName(root)!))
-                    {
-                        _files.CreateDirectory(root);
-                    }
+                    _files.CreateDirectory(root);
+                }
 
-                    var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
-                    return places.FirstOrDefault(place => place.Kind == FilePlaceKind.Imported);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    throw Failed("Making a place", exception);
-                }
+                var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
+                return places.FirstOrDefault(place => place.Kind == FilePlaceKind.Imported);
             },
             cancellationToken);
 
@@ -131,21 +115,15 @@ public sealed partial class FileManager : IDisposable
     public Task<string> PathOfAsync(FileLocation location, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(location);
-        return Task.Run(
+        return LookAsync(
+            "Finding a file",
             async () =>
             {
-                try
-                {
-                    var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
-                    var found = await FindAsync(places, location, cancellationToken).ConfigureAwait(false);
-                    return found.Entry.IsFolder
-                        ? throw new FileRefusedException(FileProblem.NotThere)
-                        : found.Entry.FullPath;
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    throw Failed("Finding a file", exception);
-                }
+                var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
+                var found = await FindAsync(places, location, cancellationToken).ConfigureAwait(false);
+                return found.Entry.IsFolder
+                    ? throw new FileRefusedException(FileProblem.NotThere)
+                    : found.Entry.FullPath;
             },
             cancellationToken);
     }
@@ -158,29 +136,35 @@ public sealed partial class FileManager : IDisposable
     public Task<string> NewFolderNameAsync(FileLocation folder, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(folder);
-        return Task.Run(
+        return LookAsync(
+            "Looking at a folder",
             async () =>
             {
-                try
-                {
-                    var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
-                    var found = await FindAsync(places, folder, cancellationToken).ConfigureAwait(false);
-                    return FreeName(FileTexts.NewFolder, isFolder: true, NamesIn(found.Entry.FullPath));
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    throw Failed("Looking at a folder", exception);
-                }
+                var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
+                var found = await FindAsync(places, folder, cancellationToken).ConfigureAwait(false);
+                return AllowedFreeName(FileTexts.NewFolder, isFolder: true, NamesIn(found.Entry.FullPath));
             },
             cancellationToken);
     }
 
-    // What a listing throws: the sentence for the user, and in the log the type.
-    private IOException Failed(string what, Exception exception)
-    {
-        _options.Log.Write(LogLevel.Warning, LogSource, $"{what} failed with {exception.GetType().Name}.");
-        return new IOException(Refusal(exception).Text);
-    }
+    // Looks at the files on a worker thread, once what an ended run left is put right. A failure gives the
+    // sentence for the user, and the log gets the type.
+    private Task<T> LookAsync<T>(string what, Func<Task<T>> look, CancellationToken cancellationToken) =>
+        Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await RecoverAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+                    return await look().ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    _options.Log.Write(LogLevel.Warning, LogSource, $"{what} failed with {exception.GetType().Name}.");
+                    throw new IOException(Refusal(exception).Text);
+                }
+            },
+            cancellationToken);
 
     // A refusal for whatever stopped a work: an exception's message can hold a path, so only its type.
     private static FileRefusal Refusal(Exception exception) => exception is FileRefusedException refused

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Files;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -1128,6 +1129,45 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
         Assert.Equal(PadLayout.StandardName, _session.Config!.TouchLayout);
         Assert.Empty(LayoutWarnings());
+    }
+
+    // docs/design/file-manager.md section 3: the phase tells the file manager of the launch, which then waits
+    // until nothing is being renamed.
+    [Fact]
+    public async Task ALaunchReadsNoFileBeforeTheFileManagerIsDoneWithItsRenames()
+    {
+        using var gate = new FileWorkGate();
+        var controller = new GameSessionController(
+            _workspace.Compat,
+            _workspace.Importer,
+            _host,
+            _jit,
+            _prefixes,
+            _session,
+            _session,
+            _settings,
+            Path.Combine(_workspace.Root, "shader-caches"),
+            _dispatcher,
+            TimeProvider.System,
+            _workspace.Log,
+            _steam,
+            files: gate);
+        _steam.Preparation = new SteamLaunchPreparation(
+            new SteamLaunchDecision(SteamLaunchVerdict.Direct, []), SteamTitle(), SteamInstallOf());
+        Task launch;
+        using (await gate.EnterAsync(Token))
+        {
+            launch = controller.LaunchAsync(TestEntries.SteamId, Token);
+            await Task.Delay(50, Token);
+
+            Assert.Equal(GameLaunchPhase.Checking, controller.Phase);
+            Assert.Equal(0, _steam.Prepares);
+        }
+
+        await launch;
+
+        Assert.Equal(1, _steam.Prepares);
+        Assert.Equal(GameLaunchPhase.Running, controller.Phase);
     }
 
     [Fact]

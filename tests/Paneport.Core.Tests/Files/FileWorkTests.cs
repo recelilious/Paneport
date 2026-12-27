@@ -570,11 +570,12 @@ public sealed class FileWorkTests
         Assert.Equal("old", File.ReadAllText(At(workspace.Drive, "f/a")));
     }
 
-    // A copy and a move over two files and with one new one, failing at each of their renames.
+    // A copy and a move over two files and with one new one, failing at each of their renames, those of the
+    // journal among them.
     public static TheoryData<FileWork, int> Failures()
     {
         var data = new TheoryData<FileWork, int>();
-        foreach (var rename in Enumerable.Range(1, 5))
+        foreach (var rename in Enumerable.Range(1, 7))
         {
             data.Add(FileWork.Copy, rename);
             data.Add(FileWork.Move, rename);
@@ -607,7 +608,7 @@ public sealed class FileWorkTests
     }
 
     [Fact]
-    public async Task TheRenamesOfThatRunAreFive()
+    public async Task TheRenamesOfThatRunAreFiveAndTwoOfItsJournal()
     {
         using var workspace = new FileWorkspace();
         Write(workspace.Imported, "mod/a");
@@ -620,13 +621,15 @@ public sealed class FileWorkTests
 
         await DoneAsync(manager, await PlanAsync(manager, FileWork.Move, Imported, "mod", Drive), FileAnswer.Replace);
 
-        Assert.Equal(5, ops.Moves);
+        Assert.Equal(7, ops.Moves);
     }
 
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
     public async Task ADeleteThatFailsHalfWayDeletesNothing(int failing)
     {
         using var workspace = new FileWorkspace();
@@ -647,75 +650,6 @@ public sealed class FileWorkTests
         Assert.Equal(FileProblem.Failed, result.Refusal?.Problem);
         Assert.Equal(before, Describe(workspace.Imported));
         Assert.Empty(workspace.StagingEntries());
-    }
-
-    [Fact]
-    public async Task WhatCannotBeTakenBackStaysInTheStagingFolder()
-    {
-        using var workspace = new FileWorkspace();
-        Write(workspace.Imported, "a", "new");
-        Write(workspace.Drive, "a", "the only old one");
-
-        // The old file goes aside and the new one into place; the next rename fails, and so does the
-        // taking back of the second.
-        Write(workspace.Imported, "b");
-        var manager = workspace.Manager(new FailingOps([3, 4]));
-        var plan = await manager.PlanCopyAsync(
-            [await LocationAsync(manager, Imported, "a"), await LocationAsync(manager, Imported, "b")],
-            await LocationAsync(manager, Drive),
-            Token);
-
-        Assert.NotNull((await RunAsync(manager, plan, FileAnswer.Replace)).Refusal);
-        await DoneAsync(workspace.Manager(), await PlanAsync(manager, FileWork.NewFolder, Imported, string.Empty));
-
-        var kept = Directory.GetFiles(workspace.Staging, "*", SearchOption.AllDirectories)
-            .Where(file => File.ReadAllText(file) == "the only old one");
-        Assert.Single(kept);
-    }
-
-    [Theory]
-    [InlineData(FileWork.Copy, 2)]
-    [InlineData(FileWork.Delete, 2)]
-    public async Task WhatARunThatTheSystemEndedHadMovedAsideGoesBack(FileWork work, int ends)
-    {
-        using var workspace = new FileWorkspace();
-        Write(workspace.Imported, "a", "new");
-        Write(workspace.Imported, "b", "new");
-        Write(workspace.Drive, "a", "old");
-        Write(workspace.Drive, "b", "old");
-
-        // The run stops in the middle of its renames, as when the system ends the app: the hook never
-        // returns, so nothing is taken back or cleared.
-        using var stopped = new ManualResetEventSlim();
-        using var never = new ManualResetEventSlim();
-        var manager = workspace.Manager(new FailingOps(beforeMove: number =>
-        {
-            if (number == ends)
-            {
-                stopped.Set();
-                never.Wait(TimeSpan.FromSeconds(30));
-                throw new IOException("Ended.");
-            }
-        }));
-        var items = new[]
-        {
-            await LocationAsync(manager, work == FileWork.Copy ? Imported : Drive, "a"),
-            await LocationAsync(manager, work == FileWork.Copy ? Imported : Drive, "b"),
-        };
-        var plan = work == FileWork.Copy
-            ? await manager.PlanCopyAsync(items, await LocationAsync(manager, Drive), Token)
-            : await manager.PlanDeleteAsync(items, Token);
-        var run = RunAsync(manager, plan, work == FileWork.Copy ? FileAnswer.Replace : FileAnswer.None);
-        Assert.True(stopped.Wait(TimeSpan.FromSeconds(20), Token));
-        Assert.False(File.Exists(At(workspace.Drive, "a")) && work == FileWork.Delete);
-
-        var next = workspace.Manager();
-        await DoneAsync(next, await PlanAsync(next, FileWork.NewFolder, Imported, string.Empty));
-
-        Assert.Equal("old", File.ReadAllText(At(workspace.Drive, "a")));
-        Assert.Equal("old", File.ReadAllText(At(workspace.Drive, "b")));
-        never.Set();
-        await run;
     }
 
     [Fact]
@@ -762,7 +696,8 @@ public sealed class FileWorkTests
 
         Assert.Null(result.Refusal);
         Assert.Empty(Describe(workspace.Imported));
-        Assert.Equal(new FileProgress(2, 2), seen[^1]);
+        Assert.Equal(new FileProgress(2, 2) { CanCancel = false }, seen[^1]);
+        Assert.DoesNotContain(seen, progress => progress.CanCancel);
     }
 
     [Theory]
@@ -813,15 +748,18 @@ public sealed class FileWorkTests
     {
         using var workspace = new FileWorkspace();
         Directory.CreateDirectory(workspace.Drive);
-        Write(workspace.Imported, "a");
-        var manager = workspace.Manager(new FailingOps(beforeCopy: _ => workspace.GameRuns = true));
-        var plan = await PlanAsync(manager, FileWork.Copy, Imported, "a", Drive);
+        Write(workspace.Imported, "f/a");
+        Write(workspace.Imported, "f/b");
+        var ops = new FailingOps(beforeCopy: _ => workspace.GameRuns = true);
+        var manager = workspace.Manager(ops);
+        var plan = await PlanAsync(manager, FileWork.Copy, Imported, "f", Drive);
+        Assert.Null(plan.Refusal);
 
-        var result = await RunAsync(manager, await PlanAsync(manager, FileWork.Copy, Imported, "a", Drive));
+        var result = await RunAsync(manager, plan);
 
         Assert.Equal(FileProblem.GameRuns, result.Refusal?.Problem);
-        Assert.False(File.Exists(At(workspace.Drive, "a")));
-        Assert.Null(plan.Refusal);
+        Assert.Equal(1, ops.Copies);
+        Assert.False(Directory.Exists(At(workspace.Drive, "f")));
     }
 
     [Theory]
@@ -852,7 +790,9 @@ public sealed class FileWorkTests
 
         await DoneAsync(manager, await PlanAsync(manager, FileWork.Copy, Steam, "data/save.sav", Drive));
         Assert.Empty(workspace.Classified);
-        Assert.Equal([workspace.PathOf(StorageLayout.Prefixes).Replace('\\', '/')], workspace.Marks.Marks.Keys);
+        Assert.Equal(
+            new[] { StorageLayout.Files, StorageLayout.Prefixes }.Select(folder => workspace.PathOf(folder).Replace('\\', '/')),
+            workspace.Marks.Marks.Keys);
 
         await DoneAsync(manager, await PlanAsync(manager, FileWork.Delete, Steam, "data/save.sav"));
 
@@ -861,8 +801,8 @@ public sealed class FileWorkTests
     }
 
     [Theory]
-    [InlineData(1, false)]
-    [InlineData(2, true)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
     public async Task AFailedWorkClassifiesOnlyWhenSomethingMoved(int failing, bool moved)
     {
         using var workspace = new FileWorkspace();

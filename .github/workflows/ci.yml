@@ -53,6 +53,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet format eng/native-types/TypeCheck.csproj --verify-no-changes --no-restore
 
+      # This disk tells the case of names, as the phone's does, and its user can shut a folder, which the
+      # workstation cannot.
+      - name: Run the tests of the file manager
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          dotnet test --project tests/Paneport.Core.Tests -- --filter-namespace 'Paneport.Core.Tests.Files' | tee "$RUNNER_TEMP/files.txt"
+          grep -c '^skipped' "$RUNNER_TEMP/files.txt" || true
+
   pictures:
     if: contains(github.event.head_commit.message, '[pictures]') || contains(github.event.head_commit.message, '[trial]')
     needs: types

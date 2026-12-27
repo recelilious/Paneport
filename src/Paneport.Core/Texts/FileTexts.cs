@@ -173,11 +173,17 @@ public static class FileTexts
         string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? "item" : "items")}"),
         string.Create(CultureInfo.InvariantCulture, $"{count} 项"));
 
+    /// <summary>The grey line of a folder that the app cannot look into.</summary>
+    public static string CannotBeRead => UiLanguage.Pick("Cannot be read", "读不到");
+
     /// <summary>The bar of entries that are to be copied.</summary>
     public static string CopyItems(int count) => UiLanguage.Pick("Copy " + Items(count), "拷贝 " + Items(count));
 
     /// <summary>The bar of entries that are to be moved.</summary>
     public static string MoveItems(int count) => UiLanguage.Pick("Move " + Items(count), "移动 " + Items(count));
+
+    /// <summary>What a work does while the player may still be asked about it.</summary>
+    public static string GettingReady => UiLanguage.Pick("Working", "正在处理");
 
     /// <summary>What a work that runs does.</summary>
     public static string Working(FileWork work) => work switch
@@ -188,7 +194,7 @@ public static class FileTexts
         FileWork.Import => UiLanguage.Pick("Importing", "正在导入"),
         FileWork.Unzip => UiLanguage.Pick("Unzipping", "正在解压"),
         FileWork.Share => UiLanguage.Pick("Getting ready to share", "正在准备共享"),
-        _ => UiLanguage.Pick("Working", "正在处理"),
+        _ => GettingReady,
     };
 
     /// <summary>What a work that runs does, and how far it is.</summary>

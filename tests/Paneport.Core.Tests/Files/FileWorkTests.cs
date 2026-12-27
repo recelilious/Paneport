@@ -425,6 +425,32 @@ public sealed class FileWorkTests
         Assert.Equal(before, Describe(workspace.Drive));
     }
 
+    // Windows finds one of the two under the name, and nothing says which one is meant.
+    [Theory]
+    [InlineData("Slot.sav", "slot.sav", "SLOT.sav")]
+    [InlineData("caf\u00e9.sav", "cafe\u0301.sav", "CAF\u00c9.sav")]
+    [InlineData("mod/Slot.sav", "mod/slot.sav", "mod/SLOT.sav")]
+    [InlineData("mod/caf\u00e9.sav", "mod/cafe\u0301.sav", "mod/CAF\u00c9.sav")]
+    public async Task OfTwoNamesThatWindowsTakesForOneNoneIsReplaced(string one, string other, string comes)
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Drive, one, "one");
+        if (File.Exists(At(workspace.Drive, other)))
+        {
+            Assert.Skip("This disk takes both names for one.");
+        }
+
+        Write(workspace.Drive, other, "other");
+        Write(workspace.Imported, comes, "new");
+        var before = Describe(workspace.Drive);
+        var manager = workspace.Manager();
+        var plan = await PlanAsync(manager, FileWork.Copy, Imported, comes.Split('/')[0], Drive);
+
+        Assert.Equal(FileProblem.SameNames, plan.ReplaceRefusal?.Problem);
+        Assert.Equal(FileProblem.SameNames, (await RunAsync(manager, plan, FileAnswer.Replace)).Refusal?.Problem);
+        Assert.Equal(before, Describe(workspace.Drive));
+    }
+
     // Where the Files app can put anything, the names are looked at before Windows programs see them.
     [Fact]
     public async Task AMoveOutOfImportedNeedsNamesThatWindowsTellsApart()

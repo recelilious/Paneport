@@ -83,6 +83,9 @@ public sealed record FileItem(
 {
     /// <summary>Gets whether it, or something in it, cannot go into Imported or Exported.</summary>
     public bool StaysInApp { get; init; }
+
+    /// <summary>Gets whether it is a folder that the app cannot look into, whose size says nothing.</summary>
+    public bool IsUnreadable { get; init; }
 }
 
 /// <summary>What a folder holds.</summary>

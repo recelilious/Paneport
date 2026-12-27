@@ -210,7 +210,7 @@ Otherwise only the device layer's classification and the user's declaration coun
 
 The Direct path needs `ceg` `no`, which a reviewed entry gives, or for a local title the user's declaration. A title whose reviewed classification blocks the Direct path keeps it blocked, whatever the device computes or declares.
 
-**A title with no entry** runs with the schema defaults and shows as `untested`; its launch decision is Unclassified until the classifier runs (C-0008 section 1).
+**A title with no bundled entry** runs without that layer and shows as `untested`; its launch decision is Unclassified until the classifier runs (C-0008 section 1).
 
 ## 5. The launch rule
 

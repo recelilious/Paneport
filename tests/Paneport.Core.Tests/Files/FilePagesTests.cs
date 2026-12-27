@@ -674,6 +674,47 @@ public sealed class FilePagesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AShareThatEndsAfterThePageWasLeftShowsNoSheet()
+    {
+        _workspace.AddSteamTitle();
+        using var copying = new SemaphoreSlim(0);
+        using var release = new SemaphoreSlim(0);
+        await PlacesAsync(new FailingOps(beforeCopy: _ =>
+        {
+            copying.Release();
+            release.Wait(TimeSpan.FromSeconds(30), Token);
+        }));
+        var page = await TitleAsync("Orchard");
+
+        var work = InvokeAsync(page, "data", "Share");
+        Assert.True(await copying.WaitAsync(TimeSpan.FromSeconds(30), Token));
+        await _fixture.SelectAsync(FrameTabKind.Library);
+        release.Release(100);
+        await work;
+
+        Assert.Empty(_iOS.Shared);
+        Assert.DoesNotContain(_workspace.StagingEntries(), entry => !entry.EndsWith('/'));
+    }
+
+    [Fact]
+    public async Task APlacesPageWhoseFirstReadFailedIsReadAgain()
+    {
+        var added = (FakeLibraryService)_workspace.Options().AddedTitles;
+        added.Failure = new IOException();
+        var page = await PlacesAsync(library: added);
+        await UntilAsync(() => page.Refusal.Length > 0);
+        Assert.Empty(page.Groups);
+
+        added.Failure = null;
+        page.DismissRefusalCommand.Execute(null);
+        await _fixture.SelectAsync(FrameTabKind.Library);
+        await _fixture.SelectAsync(FrameTabKind.Files);
+        await page.Reading;
+
+        Assert.NotEmpty(page.Groups);
+    }
+
+    [Fact]
     public async Task AnImportCopiesWhatWasPickedAndGivesItBack()
     {
         var page = await ImportedAsync();

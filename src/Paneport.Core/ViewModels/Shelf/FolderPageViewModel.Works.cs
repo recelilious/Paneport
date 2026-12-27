@@ -229,6 +229,12 @@ public sealed partial class FolderPageViewModel
 
         try
         {
+            // The sheet would come over whatever the player went to, so a page that is gone presents none.
+            if (!_shown)
+            {
+                return;
+            }
+
             await _desk.Pages.ShareAsync(result.Paths);
         }
         finally

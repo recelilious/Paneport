@@ -102,6 +102,9 @@ public abstract partial class FileRowsPageViewModel : RowsPageViewModel, IRefusa
         }
         catch (IOException exception)
         {
+            // Every return reads again, after a first reading that failed too.
+            _loaded = true;
+
             // The file manager's own sentence, which names no path.
             Desk.Refuse(exception.Message);
         }

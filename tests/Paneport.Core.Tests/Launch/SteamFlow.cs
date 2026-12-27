@@ -24,6 +24,9 @@ internal sealed class SteamFlow : IAsyncDisposable
     public const string DepotProgram = "bin\\game.exe";
     public const string EntryProgram = "bin/game.exe";
 
+    // The bytes of every chunk, and of a made-up program file.
+    public const int ChunkSize = 2048;
+
     private readonly List<SteamFlowRun> _runs = [];
 
     // A UI test gives the services that its shell shows, so that the pages and the parts share them.
@@ -57,15 +60,17 @@ internal sealed class SteamFlow : IAsyncDisposable
     public string InstallFolder => Folders.InstallFolderOf(Name);
 
     // The files of the title: the main program, a library and an archive, none with a Steam marker.
+    // Every chunk is as large as the others and belongs to one file. So the written bytes tell how many
+    // chunks are written, whichever the workers fetch first.
     public static SyntheticDepot Clean(ulong manifestId = 1) =>
         new SyntheticDepot(SyntheticDepot.DefaultDepotId, manifestId)
-            .AddFile(DepotProgram, Image(isDll: false))
-            .AddFile("bin\\engine.dll", Image(isDll: true))
-            .AddFile("data\\a.pak", 3000, seed: (int)manifestId);
+            .AddFile(DepotProgram, Image(isDll: false), ChunkSize)
+            .AddFile("bin\\engine.dll", Image(isDll: true), ChunkSize)
+            .AddFile("data\\a.pak", 3 * ChunkSize, seed: (int)manifestId, chunkSize: ChunkSize);
 
     // The next version of the title, which ships the Steam API library.
     public static SyntheticDepot WithSteamApi(ulong manifestId = 2) =>
-        Clean(manifestId).AddFile("bin\\plugins\\steam_api64.dll", Image(isDll: true));
+        Clean(manifestId).AddFile("bin\\plugins\\steam_api64.dll", Image(isDll: true), ChunkSize);
 
     // Offers a version of the title: its content on the servers and its app in the account's library.
     public void Offer(SyntheticDepot depot, uint build, uint appId = AppId, string name = Name)

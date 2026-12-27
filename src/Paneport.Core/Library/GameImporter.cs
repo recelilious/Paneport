@@ -8,6 +8,7 @@ using Paneport.Core.Classification;
 using Paneport.Core.Compat;
 using Paneport.Core.Heat;
 using Paneport.Core.Logging;
+using Paneport.Core.Prefixes;
 using Paneport.Core.Storage;
 
 namespace Paneport.Core.Library;
@@ -42,6 +43,7 @@ public sealed class GameImporter : IDisposable
 
     private readonly string _containerRoot;
     private readonly string _libraryFolder;
+    private readonly string _prefixesFolder;
     private readonly StorageBootstrap _storage;
     private readonly CompatDatabase _compat;
     private readonly Func<string, long?> _freeBytes;
@@ -77,6 +79,7 @@ public sealed class GameImporter : IDisposable
         ArgumentNullException.ThrowIfNull(log);
         _containerRoot = Path.GetFullPath(containerRoot);
         _libraryFolder = StorageLayout.PathOf(_containerRoot, StorageLayout.Library);
+        _prefixesFolder = StorageLayout.PathOf(_containerRoot, StorageLayout.Prefixes);
         _storage = storage;
         _compat = compat;
         _freeBytes = freeBytes;
@@ -97,6 +100,15 @@ public sealed class GameImporter : IDisposable
         CheckLocal(id);
         return Path.Combine(_libraryFolder, id.ToString());
     }
+
+    /// <summary>
+    /// Gets whether a title has Windows files of its own on the phone. A start makes them, and a removal leaves
+    /// them with the saves in them.
+    /// </summary>
+    /// <param name="id">The title, an added or a Steam one.</param>
+    /// <returns>Whether their folder is there.</returns>
+    public bool HasOwnWindowsFiles(TitleId id) =>
+        Directory.Exists(Path.Combine(_prefixesFolder, PrefixNames.Of(id, PrefixMode.Isolated)));
 
     // Whether the title is a copy that has not taken its place: one that runs, or one that the next
     // sweep deletes with its entry.
@@ -183,7 +195,11 @@ public sealed class GameImporter : IDisposable
             cancellationToken);
     }
 
-    /// <summary>Removes a title: its files, its device entry, the frame rate that it was found to hold and its times of use.</summary>
+    /// <summary>
+    /// Removes a title: its files, its device entry, the frame rate that it was found to hold and its times of use.
+    /// The saves in its Windows files stay, so an import of the same title gets the same ones again (C-0008
+    /// section 5).
+    /// </summary>
     /// <param name="id">A local title's identity.</param>
     /// <param name="cancellationToken">Cancels the removal before it starts.</param>
     /// <returns>A task that completes once the title is gone.</returns>
@@ -202,15 +218,16 @@ public sealed class GameImporter : IDisposable
                     Directory.Delete(folder, recursive: true);
                 }
 
+                // Before the entry goes, so that a removal that stops in between forgets nothing of the saves.
+                if (_lastUsed is not null)
+                {
+                    await _lastUsed.RemovedAsync(id, await PrefixItRanInAsync(id, _lastUsed).ConfigureAwait(false)).ConfigureAwait(false);
+                }
+
                 await _compat.Device.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
                 if (_ownRates is not null)
                 {
                     await _ownRates.RemoveAsync(id, cancellationToken).ConfigureAwait(false);
-                }
-
-                if (_lastUsed is not null)
-                {
-                    await _lastUsed.ForgetAsync([id]).ConfigureAwait(false);
                 }
 
                 _log.Write(LogLevel.Information, LogSource, "Removed an imported title.");
@@ -543,6 +560,7 @@ public sealed class GameImporter : IDisposable
                 Executable = new ExecutableSpec { Path = program },
                 Architecture = ArchitectureOf(classified.Machine),
                 Drm = classified.Drm,
+                Prefix = await KeptPrefixOfAsync(id).ConfigureAwait(false),
             };
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -569,6 +587,51 @@ public sealed class GameImporter : IDisposable
         {
             hold?.Dispose();
         }
+    }
+
+    // The Windows files in which a title ran that was removed before, or null for a title that never was here.
+    private async Task<PrefixMode?> KeptPrefixOfAsync(TitleId id)
+    {
+        if (_lastUsed is not null)
+        {
+            await _lastUsed.LoadAsync(CancellationToken.None).ConfigureAwait(false);
+            if (_lastUsed.Snapshot.GetValueOrDefault(id).Prefix is { } kept)
+            {
+                return kept;
+            }
+        }
+
+        return HasOwnWindowsFiles(id) ? PrefixMode.Isolated : null;
+    }
+
+    // The Windows files in which a title ran, or null where it never did. Where nothing can say that, because its
+    // entry or the times of use are damaged, it counts as one that ran.
+    private async Task<PrefixMode?> PrefixItRanInAsync(TitleId id, ILastUsedStore lastUsed)
+    {
+        TitleEntryResult? device = null;
+        try
+        {
+            device = await _compat.Device.LoadAsync(id, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The removal is the way out of a damaged entry, so it goes on.
+        }
+
+        if (device?.Entry?.Prefix is { } noted)
+        {
+            return noted;
+        }
+
+        if (HasOwnWindowsFiles(id))
+        {
+            return PrefixMode.Isolated;
+        }
+
+        await lastUsed.LoadAsync(CancellationToken.None).ConfigureAwait(false);
+        var neverRan = device is { Status: not TitleEntryStatus.Rejected }
+            && !lastUsed.ReadFailed && lastUsed.Snapshot.GetValueOrDefault(id).Played is null;
+        return neverRan ? null : PrefixMode.Shared;
     }
 
     private async Task<ClassificationResult> RefreshCoreAsync(TitleId id, CancellationToken cancellationToken)

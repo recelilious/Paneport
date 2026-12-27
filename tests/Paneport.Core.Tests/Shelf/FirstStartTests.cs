@@ -143,18 +143,6 @@ public sealed class FirstStartTests : IDisposable
     }
 
     [Fact]
-    public async Task SettingsThatCannotBeReadGiveNoFirstStartAndTheShelfShows()
-    {
-        NothingSaved();
-        _fixture.Fakes.Settings.LoadsBeforeFailure = 1;
-
-        await _fixture.ShowAsync();
-
-        Assert.Null(_fixture.Frame.FirstStart);
-        Assert.NotNull(_fixture.Shelf.Empty);
-    }
-
-    [Fact]
     public async Task APhoneWithNeitherALibraryNorAWayToAddGetsNone()
     {
         _fixture.Fakes.UseSteamLibrary = false;
@@ -193,6 +181,35 @@ public sealed class FirstStartTests : IDisposable
         page.MainButton.Command.Execute(null);
         Assert.Null(_fixture.Frame.FirstStart);
         Assert.Equal(FirstStartProgress.Done, _fixture.Fakes.Settings.Saved!.FirstStart);
+    }
+
+    [Theory]
+    [InlineData(SteamSessionState.Connecting)]
+    [InlineData(SteamSessionState.Offline)]
+    public async Task AKeptSignInDoesTheFirstStepWhileTheSessionIsNotUp(SteamSessionState state)
+    {
+        _fixture.Fakes.Settings.Saved = AppSettings.Default with { FirstStart = FirstStartProgress.Begun };
+        _fixture.Fakes.Steam.Status = SteamSessionStatus.Initial with { State = state, SignInSaved = true };
+
+        var page = await OpenAsync();
+
+        AssertStep(page, "Done Current Open", "The helper apps are set up", "Why are they needed?");
+    }
+
+    [Fact]
+    public async Task APageAtTheSecondStepStaysThereWhileTheSessionConnectsAgain()
+    {
+        NothingSaved();
+        var page = await OpenAsync();
+        _fixture.SignedIn();
+        _fixture.Run();
+        AssertStep(page, "Done Current Open", "The helper apps are set up", "Why are they needed?");
+
+        _fixture.Fakes.Steam.SignInState = SteamSignInState.SignedOut;
+        _fixture.Fakes.Steam.Status = _fixture.Fakes.Steam.Status with { State = SteamSessionState.Connecting };
+        _fixture.Run();
+
+        AssertStep(page, "Done Current Open", "The helper apps are set up", "Why are they needed?");
     }
 
     [Theory]

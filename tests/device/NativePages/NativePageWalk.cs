@@ -216,13 +216,10 @@ internal sealed partial class NativePageWalk(
     private void TapTab(FrameTabKind kind)
     {
         var previous = controller.SelectedTab;
-        var tab = controller.Tabs[IndexOf(kind)];
+        var tab = controller.Tabs[(int)kind];
         controller.SelectedTab = tab;
         controller.Delegate!.DidSelectTab(controller, tab, previous);
     }
-
-    private int IndexOf(FrameTabKind kind) =>
-        frame.Tabs.Select((tab, index) => (tab.Kind, Index: index)).First(found => found.Kind == kind).Index;
 
     private static void Type(UISearchBar bar, string text)
     {
@@ -266,7 +263,7 @@ internal sealed partial class NativePageWalk(
 
     private string? TabDiffers(FrameTabKind kind, bool strip) =>
         frame.SelectedTab != kind ? $"the frame is at {frame.SelectedTab}"
-        : !controller.Tabs[IndexOf(kind)].Equals(controller.SelectedTab) ? "the tab bar shows another tab"
+        : !controller.Tabs[(int)kind].Equals(controller.SelectedTab) ? "the tab bar shows another tab"
         : Page() is null ? "its page is not there"
         : StripDiffers(strip);
 

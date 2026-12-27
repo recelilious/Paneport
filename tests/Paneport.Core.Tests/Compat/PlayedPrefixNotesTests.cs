@@ -4,6 +4,7 @@
 using Paneport.Core.Compat;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
+using Paneport.Core.Settings;
 using Paneport.Core.Storage;
 using Paneport.Core.Tests.Library;
 using Paneport.Core.Texts;
@@ -30,7 +31,7 @@ public sealed class PlayedPrefixNotesTests : IDisposable
 
     public PlayedPrefixNotesTests()
     {
-        _notes = new(_workspace.Compat, _uses, _log);
+        _notes = NotesOf(_uses, _settings);
         _uses.Played(_id);
     }
 
@@ -40,26 +41,115 @@ public sealed class PlayedPrefixNotesTests : IDisposable
 
     private string FileOfTheTitle => Path.Combine(_workspace.Storage.PathOf(StorageLayout.Compat), $"{_id}.json");
 
+    private bool FirstPassIsDone
+    {
+        get => _settings.Saved?.PrefixesNoted == true;
+        set => _settings.Saved = AppSettings.Default with { PrefixesNoted = value };
+    }
+
     public void Dispose() => _workspace.Dispose();
 
-    // The user's default is not where the saves lie: no default could move a title before the note existed.
-    [Theory]
-    [InlineData(null, PrefixMode.Shared, "steam-4100000602")]
-    [InlineData(PrefixMode.Isolated, PrefixMode.Isolated, "orchard")]
-    public async Task APlayedTitleWithoutAnEntryGetsOne(PrefixMode? reviewed, PrefixMode noted, string slug)
+    // The real stores as they are on a phone after the update: the title has its entry from the classifier, and the
+    // build on which it was played kept no times.
+    [Fact]
+    public async Task ATitlePlayedBeforeTheTimesWereKeptStaysWithItsSaves()
     {
-        _workspace.UserDefaults.Saved = new() { Prefix = reviewed is null ? PrefixMode.Isolated : null };
-        if (reviewed is not null)
+        var folder = _workspace.Storage.PathOf(StorageLayout.Settings);
+        using var settings = new FileSettingsStore(folder, new PhysicalFileSystem(), _log);
+        using var uses = new FileLastUsedStore(folder, new PhysicalFileSystem(), TimeProvider.System, _log);
+        await SetOwnAsync(new() { Id = EntryId, Drm = new() { SteamApi = true, SteamStub = false, Ceg = CegStatus.Unknown } });
+
+        Assert.Empty(await NotesOf(uses, settings).NoteAsync());
+        _workspace.UserDefaults.Saved = new() { Prefix = PrefixMode.Isolated };
+
+        Assert.Equal(PrefixMode.Shared, (await _workspace.Compat.LoadAsync(_id, Token)).Effective.Prefix);
+        Assert.Equal((true, "orchard"), ((await EntryAsync())!.Drm!.SteamApi, (await EntryAsync())!.Id.Slug));
+        Assert.True((await settings.LoadAsync(Token)).PrefixesNoted);
+        Assert.Equal("Noted the Windows files of 1 titles.", Assert.Single(_log.Lines).Message);
+    }
+
+    [Fact]
+    public async Task ATitleThatComesAfterTheFirstPassFollowsTheDefaultUntilItsFirstStart()
+    {
+        _uses.Clear();
+        Assert.Empty(await _notes.NoteAsync());
+        Assert.True(FirstPassIsDone);
+        await SetOwnAsync(new() { Id = EntryId });
+
+        Assert.Empty(await _notes.NoteAsync());
+
+        Assert.Null((await EntryAsync())!.Prefix);
+        Assert.Empty(_log.Lines);
+    }
+
+    // The folder of its own says where the saves lie, and not the user's default or a reviewed value that came later.
+    [Theory]
+    [InlineData(false, false, PrefixMode.Shared)]
+    [InlineData(false, true, PrefixMode.Shared)]
+    [InlineData(true, false, PrefixMode.Isolated)]
+    [InlineData(true, true, PrefixMode.Isolated)]
+    public async Task APlayedTitleGetsTheFilesInWhichItRan(bool hasOwnFiles, bool firstPassIsDone, PrefixMode ranIn)
+    {
+        var other = hasOwnFiles ? PrefixMode.Shared : PrefixMode.Isolated;
+        FirstPassIsDone = firstPassIsDone;
+        _workspace.UserDefaults.Saved = new() { Prefix = other };
+        await ReviewAsync(other);
+        if (hasOwnFiles)
         {
-            await ReviewAsync(reviewed.Value);
+            MakeOwnFiles();
         }
 
         Assert.Empty(await _notes.NoteAsync());
 
+        Assert.Equal((ranIn, "orchard"), ((await EntryAsync())!.Prefix, (await EntryAsync())!.Id.Slug));
+    }
+
+    // Nobody knows whether it was ever started, so the review counts where there is one.
+    [Theory]
+    [InlineData(null, false, PrefixMode.Shared)]
+    [InlineData(PrefixMode.Isolated, false, PrefixMode.Isolated)]
+    [InlineData(PrefixMode.Shared, true, PrefixMode.Isolated)]
+    public async Task ATitleOfWhichOnlyAnEntryIsLeftIsNotedToo(PrefixMode? reviewed, bool hasOwnFiles, PrefixMode noted)
+    {
+        _uses.Clear();
+        await SetOwnAsync(new() { Id = EntryId });
+        if (reviewed is { } value)
+        {
+            await ReviewAsync(value);
+        }
+
+        if (hasOwnFiles)
+        {
+            MakeOwnFiles();
+        }
+
+        Assert.Empty(await _notes.NoteAsync());
+
+        Assert.Equal(noted, (await EntryAsync())!.Prefix);
+    }
+
+    [Fact]
+    public async Task APlayedTitleWithoutAnEntryGetsOne()
+    {
+        Assert.Empty(await _notes.NoteAsync());
+
         var entry = (await EntryAsync())!;
-        Assert.Equal((noted, slug), (entry.Prefix, entry.Id.Slug));
-        var line = Assert.Single(_log.Lines);
-        Assert.Equal("Noted the Windows files of 1 played titles.", line.Message);
+        Assert.Equal((PrefixMode.Shared, "steam-4100000602"), (entry.Prefix, entry.Id.Slug));
+    }
+
+    // The file of the times is damaged, so it may have held a start of any title.
+    [Fact]
+    public async Task WhereTheTimesCannotBeReadEveryTitleWithAnEntryIsNoted()
+    {
+        FirstPassIsDone = true;
+        var folder = _workspace.Storage.PathOf(StorageLayout.Settings);
+        await File.WriteAllTextAsync(Path.Combine(folder, FileLastUsedStore.FileName), "not the times", Token);
+        using var uses = new FileLastUsedStore(folder, new PhysicalFileSystem(), TimeProvider.System, _log);
+        await SetOwnAsync(new() { Id = EntryId });
+
+        Assert.Empty(await NotesOf(uses, _settings).NoteAsync());
+
+        Assert.Equal(PrefixMode.Shared, (await EntryAsync())!.Prefix);
     }
 
     [Fact]
@@ -119,21 +209,40 @@ public sealed class PlayedPrefixNotesTests : IDisposable
 
         Assert.Equal([_id], await _notes.NoteAsync());
 
+        Assert.False(FirstPassIsDone);
         var line = Assert.Single(_log.Lines);
         Assert.Equal(LogLevel.Warning, line.Level);
-        Assert.StartsWith("Noting the Windows files of 1 played titles failed with ", line.Message, StringComparison.Ordinal);
+        Assert.StartsWith("Noting the Windows files of 1 titles failed with ", line.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(AppId.ToString(System.Globalization.CultureInfo.InvariantCulture), line.Message, StringComparison.Ordinal);
         Directory.Delete(FileOfTheTitle + blocked);
         Assert.Empty(await _notes.NoteAsync());
         Assert.Equal(PrefixMode.Shared, (await EntryAsync())!.Prefix);
+        Assert.True(FirstPassIsDone);
+    }
+
+    // Without the mark the next pass would take a title for an old one that came after this pass.
+    [Fact]
+    public async Task ThatTheFirstPassIsDoneMustBeStored()
+    {
+        _settings.SaveFailure = new IOException();
+
+        Assert.Equal([PlayedPrefixNotes.Unknown], await _notes.NoteAsync());
+
+        _settings.SaveFailure = null;
+        Assert.Empty(await _notes.NoteAsync());
+        Assert.True(FirstPassIsDone);
     }
 
     [Fact]
-    public async Task TimesOfUseThatCannotBeReadCountAsAFailure()
+    public async Task EntriesThatCannotBeListedCountAsAFailure()
     {
-        _uses.Hold().SetException(new IOException());
+        await SetOwnAsync(new() { Id = EntryId });
+        using (new FileStream(FileOfTheTitle, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Equal([PlayedPrefixNotes.Unknown], await _notes.NoteAsync());
+        }
 
-        Assert.Equal([PlayedPrefixNotes.Unknown], await _notes.NoteAsync());
+        Assert.False(FirstPassIsDone);
     }
 
     [Fact]
@@ -255,6 +364,13 @@ public sealed class PlayedPrefixNotesTests : IDisposable
         return (title, page);
     }
 
+    private PlayedPrefixNotes NotesOf(ILastUsedStore uses, ISettingsStore settings) =>
+        new(_workspace.Compat, uses, settings, _workspace.Importer.HasOwnWindowsFiles, _log);
+
+    // What a start of the title in Windows files of its own leaves.
+    private void MakeOwnFiles() =>
+        Directory.CreateDirectory(Path.Combine(_workspace.Storage.PathOf(StorageLayout.Prefixes), _id.ToString()));
+
     private async Task<TitleEntry?> EntryAsync() => (await _workspace.Device.LoadAsync(_id, Token)).Entry;
 
     private Task SetOwnAsync(TitleEntry entry) => _workspace.Device.SaveAsync(entry, Token);
@@ -298,6 +414,8 @@ public sealed class PlayedPrefixNotesTests : IDisposable
         public IReadOnlyDictionary<TitleId, LastUse> Snapshot =>
             Gate.Task.IsCompletedSuccessfully ? _uses : new Dictionary<TitleId, LastUse>();
 
+        public bool ReadFailed => false;
+
         public TaskCompletionSource Hold() => Gate = new();
 
         public void Played(TitleId id) => _uses[id] = new(DateTimeOffset.UnixEpoch, null);
@@ -311,6 +429,8 @@ public sealed class PlayedPrefixNotesTests : IDisposable
         public Task PlayedAsync(TitleId id) => Task.CompletedTask;
 
         public Task ArrivedAsync(TitleId id) => Task.CompletedTask;
+
+        public Task RemovedAsync(TitleId id, PrefixMode? prefix) => Task.CompletedTask;
 
         public Task ForgetAsync(IReadOnlyCollection<TitleId> ids) => Task.CompletedTask;
     }

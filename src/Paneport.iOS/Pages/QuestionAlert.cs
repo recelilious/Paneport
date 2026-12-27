@@ -57,12 +57,6 @@ internal sealed class QuestionAlert(UIViewController page, IQuestionSource model
 
         var alert = UIAlertController.Create(question.Title, question.Text, UIAlertControllerStyle.Alert);
         alert.AddAction(UIAlertAction.Create(question.NoText, UIAlertActionStyle.Cancel, _ => Answer(yes: false)));
-        if (question.Other is not null)
-        {
-            alert.AddAction(
-                UIAlertAction.Create(question.OtherText!, UIAlertActionStyle.Default, _ => AnswerOther()));
-        }
-
         var style = question.IsDestructive ? UIAlertActionStyle.Destructive : UIAlertActionStyle.Default;
         alert.AddAction(UIAlertAction.Create(question.YesText, style, _ => Answer(yes: true)));
         _alert = alert;
@@ -71,17 +65,7 @@ internal sealed class QuestionAlert(UIViewController page, IQuestionSource model
         Presenting.Topmost(root).PresentViewController(alert, true, () => _shown = true);
     }
 
-    // What a tap on the third button does, where a question has one.
-    public void AnswerOther()
-    {
-        if (_asked?.Other is { } other)
-        {
-            _alert = null;
-            other.Run();
-        }
-    }
-
-    // What a tap on the other two buttons does. The walk calls these too, because it cannot tap them.
+    // What a tap on one of the two buttons does. The walk calls it too, because it cannot tap them.
     public void Answer(bool yes)
     {
         if (_asked is { } question)

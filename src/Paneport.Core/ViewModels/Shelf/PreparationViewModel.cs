@@ -109,15 +109,6 @@ public sealed partial class PreparationViewModel : PageViewModel
             presence.Changed += OnPresenceChanged;
         }
 
-        if (_opensByItself)
-        {
-            _opensByItself = false;
-            if (_jit.Status is { State: JitState.NotDebugged })
-            {
-                _ = AskAsync();
-            }
-        }
-
         Poll();
         Follow();
     }
@@ -171,6 +162,16 @@ public sealed partial class PreparationViewModel : PageViewModel
 
     private void Follow()
     {
+        // The helper app is opened by itself only for a player who looks at Paneport, and once.
+        if (_opensByItself && IsActive)
+        {
+            _opensByItself = false;
+            if (_jit.Status is { State: JitState.NotDebugged })
+            {
+                _ = AskAsync();
+            }
+        }
+
         // A game takes the whole screen, so it waits until the player is back from the helper app.
         if (!_launched && IsActive && _jit.Status is { State: JitState.Ready })
         {

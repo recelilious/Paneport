@@ -53,6 +53,11 @@ public static class TitlePageTexts
         "Its files are deleted, and so are saves inside its folder. Saves in the Windows files stay.",
         "它的文件会删掉，它文件夹里的存档也一起删掉。系统环境里的存档会保留。");
 
+    /// <summary>What goes with a title that is removed and has Windows files of its own.</summary>
+    public static string RemoveExplainedWithOwnFiles => UiLanguage.Pick(
+        "Its files are deleted, and so are saves inside its folder. Saves in the Windows files stay. Its own Windows files stay too, about 700 MB.",
+        "它的文件会删掉，它文件夹里的存档也一起删掉。系统环境里的存档会保留。它单独的那份系统环境也会留下，约 700 MB。");
+
     /// <summary>The button that removes the title.</summary>
     public static string Remove => UiLanguage.Pick("Remove", "删除");
 

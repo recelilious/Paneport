@@ -286,7 +286,8 @@ internal sealed class SteamTitleSide : TitleSide
     {
         if (_model.ConfirmsRemoval)
         {
-            return RemovalQuestion(Name, _model.RemoveCommand, _model.KeepTitleCommand);
+            var keepsOwnFiles = _steam.Games?.Importer.HasOwnWindowsFiles(TitleId.Steam(_model.AppId)) == true;
+            return RemovalQuestion(Name, keepsOwnFiles, _model.RemoveCommand, _model.KeepTitleCommand);
         }
 
         if (!_model.ConfirmsCancel || _model.HeldDownload is not { } download)

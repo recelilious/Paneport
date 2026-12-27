@@ -89,32 +89,19 @@ public sealed partial class FrameViewModel : ObservableObject
                 log,
                 services.Games),
             log);
-        List<FrameTab> tabs =
+        Tabs =
         [
             new(FrameTabKind.Library, new PageStack(Shelf, log)),
             new(FrameTabKind.Downloads, downloads),
             new(FrameTabKind.Settings, settings),
             new(FrameTabKind.Search, new PageStack(Search, log)),
         ];
-        if (services is { Files: { } files, FilePages: { } filePages })
-        {
-            var desk = new FileDesk(files, filePages, services.UserDefaults, dispatcher, time, log);
-            PageStack? browser = null;
-            browser = new PageStack(
-                new FilePlacesPageViewModel(desk, new LateNavigator(() => browser!), log), log);
-            tabs.Insert(2, new(FrameTabKind.Files, browser));
-        }
-
-        Tabs = tabs;
-        PagesOf(FrameTabKind.Library).TopChanged += (_, _) => OnPropertyChanged(nameof(ShowsStrip));
+        Tabs[(int)FrameTabKind.Library].Pages.TopChanged += (_, _) => OnPropertyChanged(nameof(ShowsStrip));
         FollowLaunches();
         FollowGameEnd();
     }
 
-    /// <summary>
-    /// Gets the tabs, in the order of <see cref="FrameTabKind"/>. A head without a file manager has no tab for it,
-    /// so a tab is found by its kind, never by its number.
-    /// </summary>
+    /// <summary>Gets the tabs, in the order of <see cref="FrameTabKind"/>.</summary>
     public IReadOnlyList<FrameTab> Tabs { get; }
 
     /// <summary>Gets the selected tab; UIKit follows it, and calls <see cref="SelectAsync"/> for the player's tap.</summary>
@@ -133,7 +120,7 @@ public sealed partial class FrameViewModel : ObservableObject
     public bool ShowsStrip => SelectedTab == FrameTabKind.Library && ReferenceEquals(SelectedPages.Top, Shelf);
 
     /// <summary>Gets the pages of the selected tab.</summary>
-    public PageStack SelectedPages => PagesOf(SelectedTab);
+    public PageStack SelectedPages => Tabs[(int)SelectedTab].Pages;
 
     /// <summary>Gets the shelf, the first page of the library tab.</summary>
     public ShelfViewModel Shelf { get; }
@@ -171,17 +158,12 @@ public sealed partial class FrameViewModel : ObservableObject
         Preparation?.Hide();
     }
 
-    /// <summary>Gets the pages of a tab.</summary>
-    /// <param name="kind">The tab, which the frame has.</param>
-    /// <returns>Its pages.</returns>
-    public PageStack PagesOf(FrameTabKind kind) => Tabs.First(tab => tab.Kind == kind).Pages;
-
     /// <summary>Selects a tab.</summary>
     /// <param name="tab">The tab.</param>
     /// <returns>A task that completes when its first page has loaded, where this is its first showing.</returns>
     public Task SelectAsync(FrameTabKind tab)
     {
-        if (tab == SelectedTab || Tabs.All(made => made.Kind != tab))
+        if (tab == SelectedTab)
         {
             return Task.CompletedTask;
         }
@@ -205,17 +187,7 @@ public sealed partial class FrameViewModel : ObservableObject
             return;
         }
 
-        FirstStartProgress progress;
-        try
-        {
-            progress = (await _services.Settings.LoadAsync(CancellationToken.None)).FirstStart;
-        }
-        catch (Exception exception)
-        {
-            _log.Write(LogLevel.Warning, nameof(FrameViewModel), $"Reading the settings failed with {exception.GetType().Name}.");
-            return;
-        }
-
+        var progress = (await _services.Settings.LoadAsync(CancellationToken.None)).FirstStart;
         if (progress == FirstStartProgress.Begun)
         {
             ShowFirstStart();
@@ -260,7 +232,7 @@ public sealed partial class FrameViewModel : ObservableObject
     private void ShowFirstStart()
     {
         // The sheet for adding belongs to the shelf, so the shelf has to be there below it.
-        PagesOf(FrameTabKind.Library).GoToRoot();
+        Tabs[(int)FrameTabKind.Library].Pages.GoToRoot();
         _ = SelectAsync(FrameTabKind.Library);
         PageStack? pages = null;
         pages = new PageStack(
@@ -288,7 +260,7 @@ public sealed partial class FrameViewModel : ObservableObject
         }
 
         // It ends at the shelf. A program that was added meanwhile opened its page there.
-        PagesOf(FrameTabKind.Library).GoToRoot();
+        Tabs[(int)FrameTabKind.Library].Pages.GoToRoot();
         pages.Hide();
         FirstStart = null;
         _ = SaveFirstStartAsync(FirstStartProgress.Done);
@@ -311,7 +283,7 @@ public sealed partial class FrameViewModel : ObservableObject
     // A percentage and the strip lead to the list of the downloads.
     private void ShowDownloads()
     {
-        PagesOf(FrameTabKind.Downloads).GoToRoot();
+        Tabs[(int)FrameTabKind.Downloads].Pages.GoToRoot();
         _ = SelectAsync(FrameTabKind.Downloads);
     }
 
@@ -319,7 +291,7 @@ public sealed partial class FrameViewModel : ObservableObject
     {
         Search.Text = string.Empty;
         Search.Scope = scope;
-        PagesOf(FrameTabKind.Search).GoToRoot();
+        Tabs[(int)FrameTabKind.Search].Pages.GoToRoot();
         _ = SelectAsync(FrameTabKind.Search);
     }
 

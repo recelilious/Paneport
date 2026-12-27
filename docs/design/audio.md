@@ -8,7 +8,7 @@ Back to the [design index](README.md).
 
 This document describes stage M6.2 (see the [L6 brief](stages/L6-2d-game.md)): how Windows programs play sound on the iPhone. Wine's `winecoreaudio.drv` is ported to the iOS RemoteIO unit in the Wine fork, the app owns the audio session and the interruptions, and the host passes the fork whether audio is active. Audio capture, MIDI, media decoding, layouts beyond stereo and background audio are out of its scope.
 
-On a device, only this is known: a first game played its sound on an iPhone on 2026-12-24 ([L6 record](../evidence/2026-12-24-l6-2d-game.md)). Everything else that only a device can show is **not yet verified on device** (C-0012 section 1 item 9).
+On a device, only this is known: three games played their sound on an iPhone, the first on 2026-12-24 ([L6 record](../evidence/2026-12-24-l6-2d-game.md)) and two on 2026-12-26, one of them a 32-bit program ([L7 record](../evidence/2026-12-26-l7-steam.md)). Everything else that only a device can show is **not yet verified on device** (C-0012 section 1 item 9).
 
 **Status.** Implemented in M6.2. The fork's part is on its branch `paneport/M6.2`. The `runtime` job runs the host's and the harness's tests and the cases of section 8, with the capture back end; the iOS driver is only built and linked there.
 

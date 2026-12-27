@@ -14,8 +14,6 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
     private readonly ModelFollower _follower;
     private readonly RowsList _list = new();
     private readonly QuestionAlert _question;
-    private readonly RefusalAlert? _refusal;
-    private readonly FileBarView? _bar;
     private IReadOnlyList<RowGroup>? _groups;
     private string? _error;
     private bool _asked;
@@ -26,14 +24,6 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
         _model = model;
         _follower = new ModelFollower(Draw);
         _question = new QuestionAlert(this, model);
-
-        // The places of the file manager can be refused, and say what is held or runs.
-        if (model is FileRowsPageViewModel places)
-        {
-            _refusal = new RefusalAlert(this, places);
-            _bar = new FileBarView();
-        }
-
         NavigationItem.Title = model.Header;
         if (!isFirst)
         {
@@ -49,17 +39,6 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
         View!.BackgroundColor = UIColor.SystemGroupedBackground;
         _list.Frame = View.Bounds;
         View.AddSubview(_list);
-        if (_bar is not null)
-        {
-            View.AddSubview(_bar);
-            NSLayoutConstraint.ActivateConstraints(
-            [
-                _bar.LeadingAnchor.ConstraintEqualTo(View.SafeAreaLayoutGuide.LeadingAnchor, 12),
-                _bar.TrailingAnchor.ConstraintEqualTo(View.SafeAreaLayoutGuide.TrailingAnchor, -12),
-                _bar.BottomAnchor.ConstraintEqualTo(View.SafeAreaLayoutGuide.BottomAnchor, -8),
-            ]);
-        }
-
         RegisterForTraitChanges(
             [typeof(UITraitPreferredContentSizeCategory)],
             static (environment, _) => (environment as RowsPageController)?._list.TextSizeChanged());
@@ -76,7 +55,6 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
     {
         base.ViewDidAppear(animated);
         _question.Show();
-        _refusal?.Show();
     }
 
     public override void ViewDidDisappear(bool animated)
@@ -84,19 +62,6 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
         base.ViewDidDisappear(animated);
         _follower.Stop();
         _list.Disappear();
-    }
-
-    // The rows have to be able to scroll above the bar.
-    public override void ViewDidLayoutSubviews()
-    {
-        base.ViewDidLayoutSubviews();
-        var under = _bar is { Hidden: false } ? _bar.Frame.Height + 16 : 0;
-        if (_list.ContentInset.Bottom != under)
-        {
-            var insets = new UIEdgeInsets(0, 0, under, 0);
-            _list.ContentInset = insets;
-            _list.VerticalScrollIndicatorInsets = insets;
-        }
     }
 
     private void Draw()
@@ -120,8 +85,5 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
 
         _asked = _model.Question is not null;
         _question.Show();
-        _bar?.Show((_model as FileRowsPageViewModel)?.Bar, []);
-        View?.SetNeedsLayout();
-        _refusal?.Show();
     }
 }

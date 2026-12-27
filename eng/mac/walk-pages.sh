@@ -16,7 +16,8 @@
 #               1 turns that off
 #   --keep-device
 #               after a walk that passed, leaves the simulated iPhone up with the app on it and writes
-#               its identifier to the file, for eng/mac/take-native-pictures.sh, which deletes it
+#               its identifier to the file, for eng/mac/take-native-pictures.sh, which deletes it; the
+#               numbers of the services that quiet-simulator.sh stopped go to <file>.stopped
 #
 # Its status is 0 when every page opened, 75 when the simulator or the runner stopped answering (in
 # the last attempt), and 1 for everything else: a page that failed, a planted page that did not fail
@@ -2291,6 +2292,16 @@ if [ "$outcome" = passed ]; then
     say "every page opened, in $((SECONDS - started)) s."
     if [ -n "$keep_device" ]; then
         printf '%s\n' "$device" > "$keep_device"
+        # The services that are stopped stay stopped, so their list goes with the simulated iPhone. Nothing adds to
+        # it once quiet-simulator.sh has ended.
+        if [ -n "$quiet_pid" ]; then
+            kill "$quiet_pid" 2> /dev/null || true
+            wait "$quiet_pid" 2> /dev/null || true
+            quiet_pid=
+        fi
+        rm -f "$keep_device.stopped"
+        stopped=${PANEPORT_WALK_STATE:-$work}/stopped.txt
+        [ ! -f "$stopped" ] || cp "$stopped" "$keep_device.stopped"
         say "the simulated iPhone stays up for the pictures."
         # clean_up deletes what device names.
         device=

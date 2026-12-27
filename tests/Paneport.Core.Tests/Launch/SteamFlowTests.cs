@@ -143,7 +143,7 @@ public sealed class SteamFlowTests : IAsyncDisposable
         await UntilAsync(() => first.Library.State.Titles.Count == 1, "the synced title");
         Assert.True((await first.Library.InstallAsync(AppId, Token)).IsAccepted);
         await hold.WhenEnteredAsync(1, Token);
-        await UntilAsync(() => first.Library.Queue.Snapshot().Any(view => view.Written >= 3000), "three written chunks");
+        await UntilAsync(() => first.Library.Queue.Snapshot().Any(view => view.Written >= 3 * SteamFlow.ChunkSize), "three written chunks");
         await RefusedAsync(first, SteamLaunchReason.NotInstalled);
         var started = _flow.Clock.GetUtcNow();
         await EndAsync(first);
@@ -157,8 +157,10 @@ public sealed class SteamFlowTests : IAsyncDisposable
         await page.LaunchCommand.ExecuteAsync(null);
 
         Assert.Equal(GameLaunchPhase.Running, second.Controller.Phase);
-        var chunks = SteamFlow.Clean().Manifest().Files.Sum(file => file.Chunks.Count);
-        Assert.InRange(_flow.Server.ChunkCalls - asked, 1, chunks - 3);
+        var chunks = SteamFlow.Clean().Manifest().Files.SelectMany(file => file.Chunks).ToList();
+        Assert.All(chunks, chunk => Assert.Equal(SteamFlow.ChunkSize, (int)chunk.UncompressedLength));
+        Assert.Equal(chunks.Count, chunks.DistinctBy(chunk => chunk.IdText).Count());
+        Assert.Equal(chunks.Count - 3, _flow.Server.ChunkCalls - asked);
 
         // The download began in the first run of the app and ended in this one.
         Assert.Equal(new DownloadTimes(started, started.AddHours(3)), second.Session.Config!.LastDownload);

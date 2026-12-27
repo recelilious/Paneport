@@ -17,8 +17,7 @@ public sealed class FrameTests
         await fixture.ShowAsync();
         var tabs = fixture.Frame.Tabs;
 
-        // Without a file manager there is no tab for it.
-        Assert.Equal(Enum.GetValues<FrameTabKind>().Where(kind => kind != FrameTabKind.Files), tabs.Select(tab => tab.Kind));
+        Assert.Equal(Enum.GetValues<FrameTabKind>(), tabs.Select(tab => tab.Kind));
         Assert.Equal(["Library", "Downloads", "Settings", "Search"], tabs.Select(tab => tab.Title));
         Assert.IsType<DownloadsPageViewModel>(tabs[1].Pages.Top);
         var settings = Assert.IsType<SettingsPageViewModel>(tabs[2].Pages.Top);

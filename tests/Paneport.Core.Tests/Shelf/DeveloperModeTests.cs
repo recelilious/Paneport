@@ -221,7 +221,7 @@ public sealed class DeveloperModeTests
         Plain(page, "Test programs").Command!.Execute(null);
 
         Assert.IsType<ComingSoonViewModel>(frame.SelectedPages.Top);
-        Assert.Same(frame.SelectedPages, frame.PagesOf(FrameTabKind.Settings));
+        Assert.Same(frame.SelectedPages, frame.Tabs[(int)FrameTabKind.Settings].Pages);
         Assert.NotNull(given);
     }
 

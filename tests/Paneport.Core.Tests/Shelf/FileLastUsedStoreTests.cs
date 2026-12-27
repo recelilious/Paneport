@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text;
+using Paneport.Core.Compat;
 using Paneport.Core.Library;
 using Paneport.Core.Tests.Library;
 using Paneport.Tests.Fakes;
@@ -124,11 +125,67 @@ public sealed class FileLastUsedStoreTests
         await store.LoadAsync(Token);
 
         Assert.Empty(store.Snapshot);
+        Assert.True(store.ReadFailed);
         Assert.Single(_log.Lines);
         await store.PlayedAsync(s_orchard);
         using var next = Open();
         await next.LoadAsync(Token);
         Assert.Equal([s_orchard], next.Snapshot.Keys);
+        Assert.False(next.ReadFailed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFileThatIsThereAndCannotBeReadIsSaidAndAMissingOneIsNot(bool isThere)
+    {
+        if (isThere)
+        {
+            using var first = Open();
+            await first.PlayedAsync(s_orchard);
+            _files.FailReads = true;
+        }
+
+        using var store = Open();
+        await store.LoadAsync(Token);
+
+        Assert.Empty(store.Snapshot);
+        Assert.Equal(isThere, store.ReadFailed);
+    }
+
+    // The saves in its Windows files stay, so what it ran in stays too, until it comes back.
+    [Fact]
+    public async Task ARemovedProgramLeavesTheWindowsFilesInWhichItRan()
+    {
+        using var store = Open();
+        await store.PlayedAsync(s_orchard);
+        await store.PlayedAsync(s_meadow);
+
+        await store.RemovedAsync(s_orchard, PrefixMode.Isolated);
+        await store.RemovedAsync(s_meadow, null);
+
+        Assert.Equal(
+            "{\n  \"version\": 1,\n  \"titles\": {\n    \"local-orchard\": {\n      \"prefix\": \"isolated\"\n    }\n  }\n}",
+            Encoding.UTF8.GetString(_files.Content(s_path)!));
+        using var next = Open();
+        await next.LoadAsync(Token);
+        Assert.Equal(new LastUse(null, null) { Prefix = PrefixMode.Isolated }, Assert.Single(next.Snapshot).Value);
+
+        await next.ArrivedAsync(s_orchard);
+        Assert.Equal(new LastUse(null, _time.GetUtcNow()), Assert.Single(next.Snapshot).Value);
+    }
+
+    [Fact]
+    public async Task ANameOfWindowsFilesThatThisBuildDoesNotKnowIsLeftOut()
+    {
+        _files.SetContent(s_path, Encoding.UTF8.GetBytes(
+            "{\"version\": 1, \"titles\": {\"local-meadow\": {\"prefix\": \"a newer one\"}, \"local-orchard\": {\"prefix\": 7}}}"));
+        using var store = Open();
+
+        await store.LoadAsync(Token);
+
+        Assert.All(store.Snapshot.Values, use => Assert.Null(use.Prefix));
+        Assert.Equal((2, false), (store.Snapshot.Count, store.ReadFailed));
     }
 
     [Fact]

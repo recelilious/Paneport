@@ -204,6 +204,11 @@ public static class LaunchTexts
         "The export of the last session is ready. Read it before you send it anywhere.",
         "上次运行的记录导出好了。发给别人之前先看一遍。");
 
+    /// <summary>The saved account name, which an export leaves out, could not be read.</summary>
+    public static string ExportNameUnreadable => UiLanguage.Pick(
+        "The report could not be made. Paneport cannot read the account name that it takes out first. Try again later.",
+        "没能生成报告：要先去掉的账户名读不出来。请过一会儿再试。");
+
     /// <summary>The export failed.</summary>
     public static string ExportFailed(string type) => UiLanguage.Pick(
         $"The export failed ({type}).",

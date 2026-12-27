@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text.Json.Serialization;
+using Paneport.Core.Settings;
 
 namespace Paneport.Core.Library;
 
-// One title's times in the file; a time that is not known is left out.
+// One title's times in the file, and the Windows files of a removed program; what is not known is left out.
 internal sealed class LastUsedEntry
 {
     [JsonPropertyName("played")]
@@ -15,4 +16,9 @@ internal sealed class LastUsedEntry
     [JsonPropertyName("arrived")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? Arrived { get; set; }
+
+    [JsonPropertyName("prefix")]
+    [JsonConverter(typeof(LenientStringConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Prefix { get; set; }
 }

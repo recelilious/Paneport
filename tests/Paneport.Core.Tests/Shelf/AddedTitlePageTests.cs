@@ -205,6 +205,27 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Null(page.Question);
     }
 
+    // Nothing in the app deletes them, so the question says that they stay.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheQuestionBeforeARemovalNamesWindowsFilesOfItsOwn(bool hasOwnFiles)
+    {
+        var id = await DeclaredAsync();
+        if (hasOwnFiles)
+        {
+            Directory.CreateDirectory(
+                Path.Combine(_games.Workspace.Storage.PathOf(StorageLayout.Prefixes), id.ToString()));
+        }
+
+        var page = await OpenAsync(id);
+        page.Menu.Single().Single().Command.Execute(null);
+
+        Assert.Equal(
+            hasOwnFiles ? TitlePageTexts.RemoveExplainedWithOwnFiles : TitlePageTexts.RemoveExplained,
+            page.Question!.Text);
+    }
+
     [Fact]
     public async Task WhileAnotherTitleIsPreparedTheLineSaysWhyTheStartWaits()
     {

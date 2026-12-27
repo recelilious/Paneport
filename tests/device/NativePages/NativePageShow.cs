@@ -79,7 +79,7 @@ internal static class NativePageShow
         FileName);
 
     private static bool IsPage(string name) => TitlePictures.Has(Upright(name)) || SettingsPictures.Has(Upright(name))
-        || StartPictures.Has(Upright(name)) || PlayPictures.Has(Upright(name)) || FilePictures.Has(Upright(name))
+        || StartPictures.Has(Upright(name)) || PlayPictures.Has(Upright(name))
         || Upright(name) is "shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk";
 
     // A page's name with this ending shows it on a phone that lies on its side.
@@ -196,15 +196,6 @@ internal static class NativePageShow
         else if (PlayPictures.Has(name))
         {
             await PlayPictures.OpenAsync(name, services, frame, controller);
-        }
-
-        if (name == FilePictures.Walk)
-        {
-            await new NativePageWalk(services, frame, controller, steam, Append).RunFilesAsync();
-        }
-        else if (FilePictures.Has(name))
-        {
-            await FilePictures.OpenAsync(name, frame, controller);
         }
 
         await SayReadyAsync(fullName, controller.TraitCollection);

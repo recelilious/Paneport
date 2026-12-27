@@ -763,7 +763,7 @@ public sealed partial class GameSessionController : ObservableObject
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // The game starts anyway; the next start notes it.
+            // The game starts anyway. The app's next start notes it, by the folder in which it ran (PlayedPrefixNotes).
             _log.Write(LogLevel.Warning, LogSource, $"Noting the title's prefix failed with {exception.GetType().Name}.");
         }
     }
@@ -1264,7 +1264,11 @@ public sealed partial class GameSessionController : ObservableObject
         HideScreen();
         message = WithCause(message);
 
+        // An end that counts as ended can have a cause too, and one that was known by now is in no notice. A
+        // game that the player quit has none to tell.
+        var cause = _playerStopped ? null : Cause?.Describe();
         End = end.Kind != GameEndKind.Ended ? new(end.Kind, message())
+            : cause is not null ? new(end.Kind, closeNow ? cause + Environment.NewLine + DockTexts.CloseNow : cause)
             : closeNow ? new(end.Kind, DockTexts.CloseNow)
             : end;
         Set(GameLaunchPhase.Ended, message);

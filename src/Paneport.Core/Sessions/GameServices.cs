@@ -83,9 +83,19 @@ public sealed class GameServices
         {
             // The redactor is made before the first wait: the head asks UIKit for the device's name.
             var redactor = CreateRedactor();
-            if (ReadAccountName is { } read && (await read(cancellationToken)).Name is { } account)
+            if (ReadAccountName is { } read)
             {
-                redactor = redactor.With(account);
+                // A report that may hold the account name is neither written nor shared.
+                var account = await read(cancellationToken);
+                if (account.State == SavedAccountNameState.Unreadable)
+                {
+                    return LaunchTexts.ExportNameUnreadable;
+                }
+
+                if (account.Name is { } name)
+                {
+                    redactor = redactor.With(name);
+                }
             }
 
             var now = Export.Time.GetUtcNow();

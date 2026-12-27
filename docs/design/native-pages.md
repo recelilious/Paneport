@@ -369,7 +369,7 @@ A phone on which nothing was set up yet shows a page over the whole frame, with 
 
 ## 19. The help
 
-A list of four questions with their answers: why the helper apps are needed, what to do when the preparation keeps failing, why a game may have closed by itself, and whether saved games can get lost. The settings open it, and so does the second step of the first start. The answer on the preparation asks for a relaunch of Paneport and of nothing else: the runs on the iPhone of 2026-12-26 have shown that this is enough (see [jit.md](jit.md)). It adds the one thing that the player can look at when StikDebug cannot connect, which is LocalDevVPN.
+A list of four questions with their answers: why the helper apps are needed, what to do when the preparation keeps failing, why a game may have closed by itself, and whether saved games can get lost. The settings open it, and so does the second step of the first start. Its last row sends a problem report, by the rules of section 22. The answer on the preparation asks for a relaunch of Paneport and of nothing else: the runs on the iPhone of 2026-12-26 have shown that this is enough (see [jit.md](jit.md)). It adds the one thing that the player can look at when StikDebug cannot connect, which is LocalDevVPN.
 
 ## 20. Getting ready for a game
 
@@ -418,6 +418,7 @@ When Paneport crashed the last time, or when iOS ended it during a game, a card 
 - "Send a problem report" (发一份问题报告) offers the record of the last session as the share sheet does, and the line then says what became of it. The cross takes the line away.
 - The line comes a moment after the rows. A shelf that is at its top then stays there: by itself UIKit keeps the rows in their place when something comes above them, and the title stood 40 pt too high, beside the buttons of the bar.
 - The help has the same report as its last row, for later and for other troubles.
+- While the saved account name, which a report leaves out, cannot be read, no report is written or shared, and the line or the row says to try again later.
 
 ## 23. The page of the defaults
 

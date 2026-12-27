@@ -11,9 +11,9 @@ using UniformTypeIdentifiers;
 
 namespace Paneport.IOS;
 
-// iOS's own pages of the file manager. A task completes only when its page has gone, so that the page below is
-// shown again before its view model goes on. A page that iOS did not show completes too, or the file manager's
-// pages would wait for ever.
+// iOS's own pages of the file manager. A task completes only when its page has gone, or for the share sheet when
+// the chosen activity is done, so that the page below is shown again before its view model goes on. A page that
+// iOS did not show completes too, or the file manager's pages would wait for ever.
 internal sealed class DeviceFilePages : IFilePages
 {
     private const long LookNanoseconds = 100_000_000;
@@ -26,14 +26,26 @@ internal sealed class DeviceFilePages : IFilePages
 
     public DeviceFilePages(Func<RootViewController?> root) => _root = root;
 
-    public Task<IPickedFiles?> PickAsync()
+    public async Task<IPickedFiles?> PickAsync()
+    {
+        if (await ChooseAsync() is not { } files)
+        {
+            return null;
+        }
+
+        // The security scope is held by now. Off the main thread, because a read can wait for a download.
+        await Task.Run(files.Read);
+        return files;
+    }
+
+    private Task<ScopedFiles?> ChooseAsync()
     {
         if (_root() is not { } root)
         {
-            return Task.FromResult<IPickedFiles?>(null);
+            return Task.FromResult<ScopedFiles?>(null);
         }
 
-        var picked = new TaskCompletionSource<IPickedFiles?>();
+        var picked = new TaskCompletionSource<ScopedFiles?>();
         var picker = new UIDocumentPickerViewController([UTTypes.Item, UTTypes.Folder], false)
         {
             AllowsMultipleSelection = true,
@@ -82,14 +94,21 @@ internal sealed class DeviceFilePages : IFilePages
             return Task.CompletedTask;
         }
 
+        // The activity goes on reading the files after the sheet has gone, until it says that it is done.
         var closed = new TaskCompletionSource();
-        var sheet = new UIActivityViewController([.. paths.Select(path => (NSObject)NSUrl.FromFilename(path))], null);
+        var sheet = new UIActivityViewController([.. paths.Select(path => (NSObject)NSUrl.FromFilename(path))], null)
+        {
+            CompletionWithItemsHandler = (_, _, _, _) => closed.TrySetResult(),
+
+            // Saving to Photos needs a usage text, and iOS ends an app that saves without one.
+            ExcludedActivityTypes = [UIActivityType.SaveToCameraRoll],
+        };
         if (sheet.PopoverPresentationController is { } popover)
         {
             popover.SourceView = view;
         }
 
-        Present(root, sheet, () => closed.TrySetResult());
+        Present(root, sheet, () => closed.TrySetResult(), onlyIfNeverShown: true);
         return closed.Task;
     }
 
@@ -107,8 +126,10 @@ internal sealed class DeviceFilePages : IFilePages
         return closed.Task;
     }
 
-    // Presents a page and says when it has gone, however it went.
-    private static void Present(RootViewController root, UIViewController page, Action gone)
+    // Presents a page and says when it has gone, however it went. With onlyIfNeverShown it says so only for a page
+    // that iOS did not show, where the page itself says when it is done.
+    private static void Present(
+        RootViewController root, UIViewController page, Action gone, bool onlyIfNeverShown = false)
     {
         DeviceFolderPicker.Above(root).PresentViewController(page, true, null);
         var looks = 0;
@@ -118,6 +139,10 @@ internal sealed class DeviceFilePages : IFilePages
             if (page.PresentingViewController is not null)
             {
                 shown = true;
+                if (onlyIfNeverShown)
+                {
+                    return;
+                }
             }
             else if (shown || ++looks >= LooksForAPage)
             {
@@ -134,14 +159,31 @@ internal sealed class DeviceFilePages : IFilePages
     private sealed class ScopedFiles : IPickedFiles
     {
         private readonly List<NSUrl> _open = [];
+        private readonly IReadOnlyList<NSUrl> _urls;
 
         public ScopedFiles(IReadOnlyList<NSUrl> urls)
         {
+            _urls = urls;
             _open.AddRange(urls.Where(url => url.StartAccessingSecurityScopedResource()));
             Paths = [.. urls.Select(url => url.Path!)];
         }
 
         public IReadOnlyList<string> Paths { get; }
+
+        // A coordinated read has a provider fetch what is only in the cloud. One that fails is left to the plan,
+        // which refuses what is not there.
+        public void Read()
+        {
+            using var coordinator = new NSFileCoordinator();
+            foreach (var url in _urls)
+            {
+                coordinator.CoordinateRead(
+                    url,
+                    default(NSFileCoordinatorReadingOptions),
+                    out _,
+                    static read => _ = File.Exists(read.Path));
+            }
+        }
 
         public void Dispose()
         {

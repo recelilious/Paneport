@@ -82,6 +82,9 @@ internal sealed class FolderController : UIViewController, IAskingPage
     public override void ViewWillAppear(bool animated)
     {
         base.ViewWillAppear(animated);
+
+        // A swipe back that was let go has shown the tab bar, although the list is still ticked.
+        TabBarController?.SetTabBarHidden(_model.IsSelecting, animated);
         _cells?.ListenAll();
         _follower.Start(_model);
     }

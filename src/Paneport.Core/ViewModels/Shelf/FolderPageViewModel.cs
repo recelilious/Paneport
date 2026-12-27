@@ -206,7 +206,9 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
         List<IReadOnlyList<ShelfMenuItem>> sections = [];
 
         // Unpacking makes a folder beside the archive, so it needs a folder that can be changed.
-        if (item.Kind == FileItemKind.Archive && _changeable && item.Allowed != FileActions.None)
+        // Only zip is read, although other archives have the same symbol.
+        if (item.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && item.Kind == FileItemKind.Archive
+            && _changeable && item.Allowed != FileActions.None)
         {
             sections.Add([entryOf(FileTexts.UnzipHere, () => _desk.WorkAsync(() => UnzipAsync(entry.Item)))]);
         }

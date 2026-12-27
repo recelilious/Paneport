@@ -529,6 +529,22 @@ public sealed class FilePagesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task OnlyAZipArchiveIsOfferedToBeUnpacked()
+    {
+        foreach (var name in new[] { "old.7z", "old.rar", "PACK.ZIP" })
+        {
+            FileWorkspace.Write(_workspace.Imported, name);
+        }
+
+        var page = await ImportedAsync();
+
+        Assert.Equal("Unzip here", MenuOf(page, "PACK.ZIP").First());
+        Assert.DoesNotContain("Unzip here", MenuOf(page, "old.7z"));
+        Assert.DoesNotContain("Unzip here", MenuOf(page, "old.rar"));
+        Assert.Equal(FileItemKind.Archive, Entry(page, "old.7z").Kind);
+    }
+
+    [Fact]
     public async Task ATapShowsAFileOnce()
     {
         var path = FileWorkspace.Write(_workspace.Imported, "a.txt");

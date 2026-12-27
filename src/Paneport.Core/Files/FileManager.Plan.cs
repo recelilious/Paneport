@@ -291,6 +291,11 @@ public sealed partial class FileManager
         {
             // Every folder on the way is checked too, which may have no entry of its own.
             string[] path = [.. root, .. item.Parts.Skip(top is null ? 0 : 1).Select(PlaceRules.Key)];
+            if (item.File is not null)
+            {
+                CheckConnection(path, rules);
+            }
+
             for (var length = root.Length; length <= path.Length; length++)
             {
                 if (rules.IsHidden(path[..length]))
@@ -479,10 +484,24 @@ public sealed partial class FileManager
                 throw new FileRefusedException(FileProblem.Reserved);
             }
 
+            if (!below.IsFolder)
+            {
+                CheckConnection(there, rules);
+            }
+
             if (rules.IsSteamProgram(there))
             {
                 throw new FileRefusedException(FileProblem.SteamProgram);
             }
+        }
+    }
+
+    // Whoever brings one of the files that decide how a game connects to Steam, and whatever it would replace.
+    private static void CheckConnection(string[] path, PlaceRules rules)
+    {
+        if (rules.IsSteamConnection(path))
+        {
+            throw new FileRefusedException(FileProblem.SteamConnection);
         }
     }
 
@@ -696,6 +715,7 @@ public sealed partial class FileManager
         }
         else
         {
+            CheckConnection(path, rules);
             if (rules.IsSteamProgram(path))
             {
                 layout.ProgramsInTheWay++;

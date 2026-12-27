@@ -42,6 +42,8 @@ Names are compared without case and without regard to the form of accents. A fol
 
 "A folder that could hold one" goes by the path, whether or not a Valve folder is there: `users/<name>`, `AppData` and its three folders stay as they are. Nothing may come to lie at a path of Valve's: a copy, move, import, rename or archive that would put something there is refused.
 
+**Three files come into the folder of a Steam title by no way at all:** `steam_appid.txt`, `steam_api.dll` and `steam_api64.dll`, which decide how a game connects to Steam (C-0004 section 4, C-0007 section 5). A copy, a move, an import, a new name or an archive that would put a file of such a name there is refused as a whole, also when it lies deep in a folder, when one is there already, and when it comes from another folder of the same title. What may be done with one that is there already, the table says. An added title may get them, as every other place may.
+
 A path that a manifest names as a program file stays Steam's when the file is missing, so nothing may take its name. The manifests are the installed ones and those of a download that is not finished, whose files may already be in the folder. When one of them is there and cannot be read, or no installed one is there, every file of the folder counts as named and every program file as Steam's.
 
 ## 3. When nothing changes
@@ -118,6 +120,7 @@ The whole archive is refused before anything is written for: an absolute path, a
 | Missing or damaged manifests | `WithoutTheManifestsOfATitleEveryProgramFileCountsAsSteams`, `ADamagedManifestCountsAsMissing`, `AFileInAnotherCaseThanTheManifestNamesItIsStillSteams` |
 | Each row of the table, for each work | `FileWorkTests.WhatStaysIsNotRenamedMovedOrDeleted`, `EverythingElseIsRenamedMovedAndDeletedAndAskingSaysWhoseItIs`, `WhatSteamInstalledDoesNotGoWhereOtherAppsSee`, `WhatSteamInstalledCanBeCopiedWithinTheApp` |
 | Program files of Steam are not replaced | `AProgramFileOfSteamIsNotReplacedAndThePlanSaysHowMany`, `AModCopiedOverAGameIsRefusedAsAWholeWhenItHoldsAProgramFileOfSteam`, `NothingTakesTheNameOfAMissingProgramFileOfSteam` |
+| The three files that decide how a game connects to Steam | `FileSteamConnectionTests`, each way in with each name |
 | Valve's folders | `ValvesFoldersAreNotListedNotCountedAndNotFound`, `ACopyOfADriveTakesEverythingButValves`, `NothingComesToLieWhereValveKeepsItsFiles`, `AJoinDoesNotBringAFileIntoValvesFolder`, `FileImportShareTests.AFolderAboveValvesIsSharedWithoutThem`, `FileUnzipTests.NothingIsUnpackedIntoValvesFolders` |
 | Names, replace, keep both | `ARenameTakesANameOfWindowsThatNothingElseHas`, `ReplaceJoinsFoldersAndReplacesTheFilesOfTheSameName`, `KeepBothGivesWhatComesInANameOfItsOwn`, `NamesThatAreThereNeedAnAnswer`, `OfTwoNamesThatWindowsTakesForOneNoneIsReplaced` |
 | Nothing unasked | `AFileThatAppearsAfterThePlanIsNotDeletedUnasked`, `AFileThatAppearsAfterThePlanIsNotReplacedUnasked` |

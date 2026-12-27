@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.4 |
-| Date | 2026-12-26 |
+| Version | 1.5 |
+| Date | 2026-12-27 |
 | Owner | recelilious |
 
 This contract defines where per-title settings and test results live, their format, and the rules for changing them.
@@ -28,7 +28,7 @@ This contract defines where per-title settings and test results live, their form
   | Every other field, which the user's defaults never hold | Schema defaults, the bundled entry, the device layer |
 
   There are two exceptions: a `drm` value set in the bundled entry wins over a computed one, and over the user's `ceg` declaration, while the device runs the reviewed program, and the device layer can never turn `launch` into `direct` for a title whose `drm` requires the Dock path (section 5). For a Steam title, the device runs the reviewed program when the device layer names no `executable.path` other than the bundled entry's; a path where the bundled entry names none is another program. For a `local-` title, it does when the device layer holds an entry for the title whose `exeSha256` values are all among the bundled entry's, whatever path that entry names. Otherwise only the computed classification and, for a `local-` title, the user's `ceg` declaration count, so the title takes the Dock path, or the app refuses to launch a `local-` title whose values do not satisfy the launch rule of section 5.
-- A title with no entry runs with the schema defaults and shows as `untested`.
+- A title with no bundled entry runs without that layer and shows as `untested`.
 
 ## 2. Fields
 
@@ -119,4 +119,5 @@ The data is released under the repository's MIT license, as recelilious decided 
 | 1.1 | 2026-11-01 | Accepted by recelilious. Section 1: a `drm` value set in the bundled entry wins over a computed one only while the device runs the reviewed program, because stage M6.4 found that a device `executable` such as a launcher, or a `local-` build whose hash the bundled entry does not list, could otherwise take the Direct path with the reviewed classification. |
 | 1.2 | 2026-12-05 | Accepted by recelilious. Comes from stage M6.5 and from recelilious's decision of 2026-12-04. Sections 1, 2 and 5: for a `local-` title the user may declare on the device that its main program has no CEG, as `ceg` `no`. Together with C-0007 1.3. |
 | 1.3 | 2026-12-24 | Accepted by recelilious. Comes from stages M8.1 and M8.4. Section 2: `memoryEstimateMiB` covers every program of the title's session, because all of them run in the app's one iOS process, so that the footprint cannot tell them apart, and the check before a launch (M6.3) needs the sum. `graphics` gets `heatPreset`, so that a title can have a heat preset of its own beside the app's default, as recelilious confirmed for the frame-rate control on 2026-12-24. |
-| 1.4 | 2026-12-26 | Accepted by recelilious. Comes from recelilious's decisions of 2026-12-22 and 2026-12-23 on the interface. Section 1: the user's defaults, one set of settings for all titles, become a layer of their own. For compatibility fields the bundled entry wins over them, for preferences they win over the bundled entry. Section 2: the fields `touchLayout`, which the schema has already, and `play`; `heatPreset` may also stand in the user's defaults. Section 5: when a change applies, and that a title that has been started keeps its prefix. |
+| 1.4 | 2026-12-26 | Accepted by recelilious. Comes from recelilious's decisions of 2026-12-22 to 2026-12-24 on the interface. Section 1: the user's defaults, one set of settings for all titles, become a layer of their own. For compatibility fields the bundled entry wins over them, for preferences they win over the bundled entry. Section 2: the fields `touchLayout`, which the schema has already, and `play`; `heatPreset` may also stand in the user's defaults. Section 5: when a change applies, and that a title that has been started keeps its prefix. |
+| 1.5 | 2026-12-27 | Accepted by recelilious. Comes from the review of the pull request that brought the three changes of 2026-12-26 (#280): this sentence no longer agreed with them. Section 1: a title with no bundled entry runs without that layer, so the user's defaults and its device entry count for it too. The row of 1.4 names the days of its decisions rightly. |

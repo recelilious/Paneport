@@ -151,20 +151,24 @@ public sealed class AppStartTests
     {
         using var workspace = new FileWorkspace();
         FileWorkspace.Write(workspace.Runs, "00000001/new/0");
+        var left = FileWorkspace.At(workspace.Runs, "00000001");
         using var files = workspace.Manager();
         var fakes = new FakeServices();
         var start = new AppStart(fakes.Memory, (tick, interval) => new FakeTimer(tick, interval), files: files);
 
         Assert.True(start.TryStart());
 
+        // Nobody else has asked for it yet, so the leftover goes only when the start did.
         var until = DateTime.UtcNow.AddSeconds(10);
-        while (workspace.StagingEntries().Count > 0)
+        while (Directory.Exists(left))
         {
             Assert.True(DateTime.UtcNow < until, "The leftover was not deleted in time.");
             await Task.Delay(10, TestContext.Current.CancellationToken);
         }
 
+        await files.RecoverAsync();
         await files.Cleared;
+        Assert.Empty(workspace.StagingEntries());
     }
 
     private static AppStart Start(

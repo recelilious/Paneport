@@ -6,7 +6,7 @@
 
 Back to the [design index](README.md).
 
-This document records the rules of the file manager and its work on files, as `src/Paneport.Core/Files/` has them (stage S8.5.9). It applies C-0004 1.10 section 4, "File manager". Where this document and a contract differ, the [contracts](../contracts/README.md) win. The pages over these rules are in [native-pages.md](native-pages.md) section 24; opening a text file and starting a program from a file come later.
+This document records the rules of the file manager and its work on files, as `src/Paneport.Core/Files/` has them (stage S8.5.9). It applies C-0004 1.11 section 4, "File manager". Where this document and a contract differ, the [contracts](../contracts/README.md) win. The pages over these rules are in [native-pages.md](native-pages.md) section 24; opening a text file and starting a program from a file come later.
 
 A mistake here deletes a player's saves. Where a rule left something open, the code takes the answer that deletes and replaces less.
 

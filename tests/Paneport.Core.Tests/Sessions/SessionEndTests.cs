@@ -491,6 +491,21 @@ public sealed class SessionEndTests : IDisposable
         Assert.Equal(end, Assert.Single(seen));
     }
 
+    // The cause of a code from 1 to 255, after a game that showed a picture: the page after the game has it.
+    [Fact]
+    public async Task ACauseKnownBeforeAnEndThatCountsAsEndedIsOnThePageOnce()
+    {
+        await RunAsync();
+        _frames.Present(10);
+        Lines("0024:err:mscoree:CLRRuntimeInfo_GetRuntimeHost Wine Mono is not installed");
+
+        await EndAsync(1);
+
+        var cause = new EndReason(EndCause.DotNet, null, 1).Describe();
+        Assert.Equal(new GameEnd(GameEndKind.Ended, cause), _controller.End);
+        Assert.Null(_controller.Notice);
+    }
+
     // A program that draws with GDI alone reports no present either, so its time and its code decide.
     [Theory]
     [InlineData(0, 59, GameEndKind.Ended, "Paneport saw no picture from it this time.")]

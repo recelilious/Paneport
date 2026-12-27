@@ -1264,7 +1264,11 @@ public sealed partial class GameSessionController : ObservableObject
         HideScreen();
         message = WithCause(message);
 
+        // An end that counts as ended can have a cause too, and one that was known by now is in no notice. A
+        // game that the player quit has none to tell.
+        var cause = _playerStopped ? null : Cause?.Describe();
         End = end.Kind != GameEndKind.Ended ? new(end.Kind, message())
+            : cause is not null ? new(end.Kind, closeNow ? cause + Environment.NewLine + DockTexts.CloseNow : cause)
             : closeNow ? new(end.Kind, DockTexts.CloseNow)
             : end;
         Set(GameLaunchPhase.Ended, message);

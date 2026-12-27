@@ -92,6 +92,9 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
     /// <inheritdoc/>
     public IRelayCommand DismissRefusalCommand => _desk.DismissRefusalCommand;
 
+    // For tests, which report to the running work.
+    internal FileDesk Desk => _desk;
+
     // The reading that the latest return or work started, which nothing else awaits; tests do.
     internal Task Reading { get; private set; } = Task.CompletedTask;
 
@@ -194,8 +197,8 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
         EmptyText = entries.Count == 0 ? FileTexts.EmptyFolder : null;
         AddItems = !_changeable ? [] :
         [
-            new(FileTexts.NewFolder, new AsyncRelayCommand(() => _desk.WorkAsync(NewFolderAsync))),
-            new(FileTexts.Import, new AsyncRelayCommand(() => _desk.WorkAsync(ImportAsync))),
+            new(FileTexts.NewFolder, new AsyncRelayCommand(() => _desk.WorkAsync(FileWork.NewFolder, NewFolderAsync))),
+            new(FileTexts.Import, new AsyncRelayCommand(() => _desk.WorkAsync(FileWork.Import, ImportAsync))),
         ];
         SetSelecting(IsSelecting && entries.Count > 0);
         ShowBar();
@@ -210,7 +213,8 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
         if (item.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && item.Kind == FileItemKind.Archive
             && _changeable && item.Allowed != FileActions.None)
         {
-            sections.Add([entryOf(FileTexts.UnzipHere, () => _desk.WorkAsync(() => UnzipAsync(entry.Item)))]);
+            sections.Add(
+                [entryOf(FileTexts.UnzipHere, () => _desk.WorkAsync(FileWork.Unzip, token => UnzipAsync(entry.Item, token)))]);
         }
 
         List<ShelfMenuItem> items = [];
@@ -226,12 +230,14 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
 
         if (item.Allowed.HasFlag(FileActions.Rename))
         {
-            items.Add(entryOf(FileTexts.Rename, () => _desk.WorkAsync(() => RenameAsync(entry.Item))));
+            items.Add(entryOf(
+                FileTexts.Rename, () => _desk.WorkAsync(FileWork.Rename, token => RenameAsync(entry.Item, token))));
         }
 
         if (item.Allowed.HasFlag(FileActions.Share))
         {
-            items.Add(entryOf(FileTexts.Share, () => _desk.WorkAsync(() => ShareAsync([entry.Item]))));
+            items.Add(entryOf(
+                FileTexts.Share, () => _desk.WorkAsync(FileWork.Share, token => ShareAsync([entry.Item], token))));
         }
 
         if (items.Count > 0)
@@ -245,7 +251,8 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
             [
                 new(
                     FileTexts.Delete,
-                    new AsyncRelayCommand(() => _desk.WorkAsync(() => DeleteAsync([entry.Item]))),
+                    new AsyncRelayCommand(
+                        () => _desk.WorkAsync(FileWork.Delete, token => DeleteAsync([entry.Item], token))),
                     IsDestructive: true),
             ]);
         }
@@ -291,7 +298,8 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
 
     private void ShowSelection()
     {
-        if (!IsSelecting)
+        // While a work shows itself its bar stands alone, so that its Cancel can be tapped.
+        if (!IsSelecting || _desk.RunText.Length > 0)
         {
             SelectionActions = [];
             return;
@@ -309,11 +317,14 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
         [
             action(FileTexts.Copy, FileActions.Copy, () => Hold(ticked, moves: false)),
             action(FileTexts.Move, FileActions.Move, () => Hold(ticked, moves: true)),
-            action(FileTexts.Share, FileActions.Share, () => _desk.WorkAsync(() => ShareAsync(ticked))),
+            action(
+                FileTexts.Share,
+                FileActions.Share,
+                () => _desk.WorkAsync(FileWork.Share, token => ShareAsync(ticked, token))),
             action(
                 FileTexts.Delete,
                 FileActions.Delete,
-                () => _desk.WorkAsync(() => DeleteAsync(ticked)),
+                () => _desk.WorkAsync(FileWork.Delete, token => DeleteAsync(ticked, token)),
                 destructive: true),
         ];
     }
@@ -332,6 +343,11 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
     private void OnDeskChanged(object? sender, PropertyChangedEventArgs e)
     {
         ShowBar();
+        if (e.PropertyName == nameof(FileDesk.RunText))
+        {
+            ShowSelection();
+        }
+
         if (e.PropertyName == nameof(FileDesk.Refusal))
         {
             OnPropertyChanged(nameof(Refusal));

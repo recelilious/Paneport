@@ -28,7 +28,7 @@ public sealed partial class FileDesk : ObservableObject
     private readonly TimeProvider _time;
     private readonly ILog _log;
     private TaskCompletionSource? _dismissed;
-    private Run? _run;
+    private Work? _work;
     private bool _busy;
     private bool _previews;
 
@@ -62,9 +62,16 @@ public sealed partial class FileDesk : ObservableObject
     [ObservableProperty]
     public partial string RunText { get; private set; } = string.Empty;
 
+    /// <summary>Gets whether the work that shows can still be cancelled.</summary>
+    [ObservableProperty]
+    public partial bool RunCancels { get; private set; } = true;
+
     /// <summary>Gets why the latest work was not done, or an empty text.</summary>
     [ObservableProperty]
     public partial string Refusal { get; private set; } = string.Empty;
+
+    // What the running work reports to, or null while nothing runs; tests report to it too.
+    internal IProgress<FileProgress>? Reporting { get; private set; }
 
     internal FileManager Manager { get; }
 
@@ -85,7 +92,7 @@ public sealed partial class FileDesk : ObservableObject
     {
         if (ReferenceEquals(Held, meant))
         {
-            ForgetHeld();
+            DropHeld();
         }
     }
 
@@ -101,7 +108,35 @@ public sealed partial class FileDesk : ObservableObject
     {
         Refuse(sentence);
         _dismissed = new TaskCompletionSource();
-        return _dismissed.Task;
+        return WhileAskingAsync(asTrue(_dismissed.Task));
+
+        static async Task<bool> asTrue(Task task)
+        {
+            await task;
+            return true;
+        }
+    }
+
+    // While the player is asked something nothing shows of the work, and the half second counts anew afterwards.
+    internal async Task<T> WhileAskingAsync<T>(Task<T> answer)
+    {
+        var work = _work;
+        if (work is not null)
+        {
+            Rest(work);
+        }
+
+        try
+        {
+            return await answer;
+        }
+        finally
+        {
+            if (work is not null && ReferenceEquals(_work, work))
+            {
+                Count(work);
+            }
+        }
     }
 
     internal void GiveUpWaiting()
@@ -110,9 +145,9 @@ public sealed partial class FileDesk : ObservableObject
         _dismissed = null;
     }
 
-    // Does a work from its plan to its end. While one is under way, another tap starts nothing: a quick second one
-    // goes unsaid, and one during a work that shows is told to wait.
-    internal async Task WorkAsync(Func<Task> work)
+    // Does a work from its plan to its end; the token ends both. While one is under way, another tap starts nothing:
+    // a quick second one goes unsaid, and one during a work that shows is told to wait.
+    internal async Task WorkAsync(FileWork kind, Func<CancellationToken, Task> run)
     {
         if (_busy)
         {
@@ -125,9 +160,12 @@ public sealed partial class FileDesk : ObservableObject
         }
 
         _busy = true;
+        using var work = new Work(kind);
+        _work = work;
         try
         {
-            await work();
+            Count(work);
+            await run(work.Cancel.Token);
         }
         catch (OperationCanceledException)
         {
@@ -140,23 +178,23 @@ public sealed partial class FileDesk : ObservableObject
         }
         finally
         {
+            Rest(work);
+            _work = null;
             _busy = false;
             await PruneAsync();
             Worked?.Invoke(this, EventArgs.Empty);
         }
     }
 
-    // Runs a plan. It gives the result of a work that was done, and null for one that was refused, which it says,
-    // or cancelled.
+    // Runs the plan of the work that is under way. It gives the result of a work that was done, and null for one
+    // that was refused, which it says, or cancelled. Afterwards nothing shows any more.
     internal async Task<FileResult?> RunAsync(FilePlan plan, FileAnswer answer)
     {
-        using var run = new Run(plan.Work);
-        _run = run;
-        using var timer = _time.CreateTimer(
-            _ => _dispatcher.Post(() => Show(run)), null, s_showsAfter, Timeout.InfiniteTimeSpan);
+        var work = _work!;
+        var reports = Reporting = new Reports(this, work);
         try
         {
-            var result = await Manager.RunAsync(plan, answer, new Reports(this, run), run.Cancel.Token);
+            var result = await Manager.RunAsync(plan, answer, reports, work.Cancel.Token);
             if (result.Refusal is { } refusal)
             {
                 Refuse(refusal.Text);
@@ -165,14 +203,14 @@ public sealed partial class FileDesk : ObservableObject
 
             return result;
         }
-        catch (OperationCanceledException) when (run.Cancel.IsCancellationRequested)
+        catch (OperationCanceledException) when (work.Cancel.IsCancellationRequested)
         {
             return null;
         }
         finally
         {
-            _run = null;
-            RunText = string.Empty;
+            Reporting = null;
+            Rest(work);
         }
     }
 
@@ -239,61 +277,107 @@ public sealed partial class FileDesk : ObservableObject
     }
 
     [RelayCommand]
-    private void CancelWork() => _run?.Cancel.Cancel();
+    private void CancelWork() => _work?.Cancel.Cancel();
 
+    // The bar of the held entries also stands while a work is under way that has not shown itself yet, so its
+    // Cancel ends that work too.
     [RelayCommand]
     private void ForgetHeld()
+    {
+        CancelWork();
+        DropHeld();
+    }
+
+    private void DropHeld()
     {
         HeldFrom = null;
         Held = [];
     }
 
-    private void Show(Run run)
+    // Begins the half second after which the work shows itself.
+    private void Count(Work work)
     {
-        if (ReferenceEquals(_run, run))
+        var round = ++work.Round;
+        work.Timer?.Dispose();
+        work.Timer = _time.CreateTimer(
+            _ => _dispatcher.Post(() => Show(work, round)), null, s_showsAfter, Timeout.InfiniteTimeSpan);
+    }
+
+    // The work shows nothing until it is counted again.
+    private void Rest(Work work)
+    {
+        work.Round++;
+        work.Timer?.Dispose();
+        work.Timer = null;
+        work.Shows = false;
+        RunText = string.Empty;
+        RunCancels = true;
+    }
+
+    private void Show(Work work, int round)
+    {
+        if (ReferenceEquals(_work, work) && work.Round == round)
         {
-            run.Shows = true;
-            Draw(run);
+            work.Shows = true;
+            Draw(work);
         }
     }
 
-    private void Draw(Run run)
+    private void Draw(Work work)
     {
-        if (ReferenceEquals(_run, run) && run.Shows)
+        if (ReferenceEquals(_work, work) && work.Shows)
         {
-            RunText = run.Percent < 0 ? FileTexts.Working(run.Work) : FileTexts.Working(run.Work, run.Percent);
+            RunCancels = work.Cancels;
+            RunText = work.Percent < 0 ? FileTexts.Working(work.Kind) : FileTexts.Working(work.Kind, work.Percent);
         }
     }
 
-    private sealed class Run(FileWork work) : IDisposable
+    private sealed class Work(FileWork kind) : IDisposable
     {
-        public FileWork Work { get; } = work;
+        public FileWork Kind { get; } = kind;
 
         public CancellationTokenSource Cancel { get; } = new();
+
+        public ITimer? Timer { get; set; }
+
+        public int Round { get; set; }
 
         public bool Shows { get; set; }
 
         public int Percent { get; set; } = -1;
 
-        // The latest percentage that was posted, which only the worker reads and writes.
+        public bool Cancels { get; set; } = true;
+
+        // What was posted last, which only the worker reads and writes.
         public int Posted { get; set; } = -1;
 
-        public void Dispose() => Cancel.Dispose();
+        public bool PostedTooLate { get; set; }
+
+        public void Dispose()
+        {
+            Timer?.Dispose();
+            Cancel.Dispose();
+        }
     }
 
-    // The file manager reports on its worker thread, for each file; only a new percentage is posted.
-    private sealed class Reports(FileDesk desk, Run run) : IProgress<FileProgress>
+    // The file manager reports on its worker thread, for each file; only news is posted: a new percentage, or
+    // that a cancel is not taken any more.
+    private sealed class Reports(FileDesk desk, Work work) : IProgress<FileProgress>
     {
         public void Report(FileProgress value)
         {
             var percent = value.Total > 0 ? (int)Math.Clamp(value.Done * 100d / value.Total, 0, 100) : -1;
-            if (percent != run.Posted)
+            var tooLate = !value.CanCancel && !work.PostedTooLate;
+            if (percent != work.Posted || tooLate)
             {
-                run.Posted = percent;
+                work.Posted = percent;
+                work.PostedTooLate |= tooLate;
+                var cancels = !work.PostedTooLate;
                 desk._dispatcher.Post(() =>
                 {
-                    run.Percent = percent;
-                    desk.Draw(run);
+                    work.Percent = percent;
+                    work.Cancels = cancels;
+                    desk.Draw(work);
                 });
             }
         }

@@ -6,6 +6,8 @@ using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
 using Paneport.Core.Files;
+using Paneport.Core.Library;
+
 using Paneport.Core.Tests.Shelf;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.Tests.Fakes;
@@ -19,6 +21,7 @@ public sealed class FilePagesTests : IAsyncDisposable
     private readonly FileWorkspace _workspace = new();
     private readonly ShelfFixture _fixture = new();
     private readonly FakeFilePages _iOS = new();
+    private readonly HeldLibrary _plans = new();
     private readonly List<FileManager> _managers = [];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -469,6 +472,134 @@ public sealed class FilePagesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task APlanThatTakesLongShowsAndItsCancelEndsIt()
+    {
+        var path = FileWorkspace.Write(_workspace.Imported, "a.txt");
+        var page = await ImportedAsync(library: _plans);
+        _plans.Hold();
+
+        var work = InvokeAsync(page, "a.txt", "Delete");
+        _fixture.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Equal(("Deleting", "Cancel"), (page.Bar?.Text, page.Bar?.CancelText));
+        page.Bar!.Cancel.Execute(null);
+        await SoonAsync(work);
+        _plans.Release();
+
+        Assert.True(File.Exists(path));
+        Assert.Equal((null, string.Empty, null), (page.Question, page.Refusal, page.Bar));
+    }
+
+    [Fact]
+    public async Task TheCancelOfTheHeldEntriesAlsoEndsTheirPlan()
+    {
+        var path = FileWorkspace.Write(_workspace.Imported, "a.txt");
+        Directory.CreateDirectory(Path.Combine(_workspace.Imported, "box"));
+        var page = await ImportedAsync(library: _plans);
+        await InvokeAsync(page, "a.txt", "Move");
+        await OpenAsync(page, "box");
+        var box = Top;
+        await box.Reading;
+        _plans.Hold();
+
+        var work = PutAsync(box);
+        Assert.Equal("Move 1 item", box.Bar?.Text);
+        box.Bar!.Cancel.Execute(null);
+        _plans.Release();
+        await SoonAsync(work);
+
+        Assert.True(File.Exists(path));
+        Assert.Null(box.Bar);
+        Assert.Equal(string.Empty, box.Refusal);
+    }
+
+    [Fact]
+    public async Task NothingShowsWhileAQuestionIsOpenAndTheHalfSecondCountsAnew()
+    {
+        FileWorkspace.Write(_workspace.Imported, "a.txt", "new");
+        FileWorkspace.Write(_workspace.Imported, "box/a.txt", "old");
+        using var copying = new SemaphoreSlim(0);
+        using var release = new SemaphoreSlim(0);
+        var page = await ImportedAsync(new FailingOps(beforeCopy: _ =>
+        {
+            copying.Release();
+            release.Wait(TimeSpan.FromSeconds(30), Token);
+        }));
+        await InvokeAsync(page, "a.txt", "Copy");
+        await OpenAsync(page, "box");
+        var box = Top;
+
+        var work = PutAsync(box);
+        var question = await AskedAsync(box);
+        _fixture.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal("Copy 1 item", box.Bar?.Text);
+        question.Yes.Execute(null);
+        Assert.True(await copying.WaitAsync(TimeSpan.FromSeconds(30), Token));
+        _fixture.Advance(TimeSpan.FromMilliseconds(499));
+        Assert.Equal("Copy 1 item", box.Bar?.Text);
+        _fixture.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal("Copying", box.Bar?.Text);
+
+        release.Release();
+        await work;
+    }
+
+    [Fact]
+    public async Task TheBarHasNoCancelOnceTheRunTakesNone()
+    {
+        FileWorkspace.Write(_workspace.Imported, "a.txt");
+        Directory.CreateDirectory(Path.Combine(_workspace.Imported, "box"));
+        using var copying = new SemaphoreSlim(0);
+        using var release = new SemaphoreSlim(0);
+        var page = await ImportedAsync(new FailingOps(beforeCopy: _ =>
+        {
+            copying.Release();
+            release.Wait(TimeSpan.FromSeconds(30), Token);
+        }));
+        await InvokeAsync(page, "a.txt", "Copy");
+        await OpenAsync(page, "box");
+        var box = Top;
+
+        var work = PutAsync(box);
+        Assert.True(await copying.WaitAsync(TimeSpan.FromSeconds(30), Token));
+        _fixture.Advance(TimeSpan.FromMilliseconds(500));
+        box.Desk.Reporting!.Report(new FileProgress(0, 2));
+        _fixture.Run();
+        Assert.Equal("Cancel", box.Bar?.CancelText);
+
+        // The same percentage as before is news when a cancel is not taken any more.
+        box.Desk.Reporting!.Report(new FileProgress(0, 2) { CanCancel = false });
+        _fixture.Run();
+        Assert.Equal(("Copying, 0%", string.Empty), (box.Bar?.Text, box.Bar?.CancelText));
+
+        release.Release();
+        await work;
+    }
+
+    [Fact]
+    public async Task AWorkOnTickedEntriesShowsItsBarWithoutTheirActions()
+    {
+        FileWorkspace.Write(_workspace.Imported, "a.txt");
+        var page = await ImportedAsync(library: _plans);
+        page.ToggleSelectCommand.Execute(null);
+        await TickAsync(page, "a.txt");
+        _plans.Hold();
+
+        var work = RunAsync(page.SelectionActions[3].Command);
+        _fixture.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Empty(page.SelectionActions);
+        Assert.Equal(("Deleting", "Cancel"), (page.Bar?.Text, page.Bar?.CancelText));
+        page.ToggleSelectCommand.Execute(null);
+        page.ToggleSelectCommand.Execute(null);
+        Assert.Empty(page.SelectionActions);
+        page.Bar!.Cancel.Execute(null);
+        await SoonAsync(work);
+        _plans.Release();
+
+        Assert.True(page.IsSelecting);
+        Assert.Equal(4, page.SelectionActions.Count);
+    }
+
+    [Fact]
     public async Task AShareHandsThePathsOverAndReleasesThemWhenThePageHasGone()
     {
         _workspace.AddSteamTitle();
@@ -599,6 +730,26 @@ public sealed class FilePagesTests : IAsyncDisposable
 
     private FolderPageViewModel Top => (FolderPageViewModel)_fixture.Frame.SelectedPages.Top;
 
+    // The workspace's file manager, with added programs that a test can hold back, so that a plan lasts.
+    private FileManager Manager(IFileOps? files, ILibraryService? library)
+    {
+        var options = _workspace.Options();
+        return library is null ? _workspace.Manager(files) : new FileManager(
+            new FileManagerOptions
+            {
+                ContainerRoot = options.ContainerRoot,
+                Storage = options.Storage,
+                AddedTitles = library,
+                AddedFolderOf = options.AddedFolderOf,
+                SteamLibrary = options.SteamLibrary,
+                GameRuns = options.GameRuns,
+                ClassifyAgain = options.ClassifyAgain,
+                FreeBytes = options.FreeBytes,
+                Log = options.Log,
+            },
+            files ?? new PhysicalFileOps());
+    }
+
     private static IEnumerable<string> Names(RowGroup group) => group.Rows.Select(row => row.Name);
 
     private static IEnumerable<string> MenuOf(FolderPageViewModel page, string name) =>
@@ -648,15 +799,35 @@ public sealed class FilePagesTests : IAsyncDisposable
         return page.Question!;
     }
 
+    private sealed class HeldLibrary : ILibraryService
+    {
+        private TaskCompletionSource? _gate;
+
+        public void Hold() => _gate = new TaskCompletionSource();
+
+        public void Release() => _gate?.TrySetResult();
+
+        public async Task<IReadOnlyList<Title>> GetTitlesAsync(CancellationToken cancellationToken)
+        {
+            if (_gate is { } gate)
+            {
+                await gate.Task.WaitAsync(cancellationToken);
+            }
+
+            return [];
+        }
+    }
+
     private static async Task<NameQuestion> NameAskedAsync(FolderPageViewModel page)
     {
         await UntilAsync(() => page.NameQuestion is not null);
         return page.NameQuestion!;
     }
 
-    private async Task<FilePlacesPageViewModel> PlacesAsync(IFileOps? files = null)
+    private async Task<FilePlacesPageViewModel> PlacesAsync(IFileOps? files = null, ILibraryService? library = null)
     {
-        var manager = _workspace.Manager(files);
+        var manager = Manager(files, library);
+
         _managers.Add(manager);
         _fixture.Fakes.Files = manager;
         _fixture.Fakes.FilePages = _iOS;
@@ -666,9 +837,10 @@ public sealed class FilePagesTests : IAsyncDisposable
         return (FilePlacesPageViewModel)_fixture.Frame.SelectedPages.Top;
     }
 
-    private async Task<FolderPageViewModel> ImportedAsync(IFileOps? files = null)
+    private async Task<FolderPageViewModel> ImportedAsync(IFileOps? files = null, ILibraryService? library = null)
     {
-        var places = await PlacesAsync(files);
+        var places = await PlacesAsync(files, library);
+
         await TapAsync(places.Groups[0].Rows.Single(row => row.Name == "Imported"));
         return Top;
     }

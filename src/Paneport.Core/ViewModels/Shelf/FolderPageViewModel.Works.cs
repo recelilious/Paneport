@@ -46,7 +46,7 @@ public sealed partial class FolderPageViewModel
             OtherText = other,
             Other = other is null ? null : give(Other),
         };
-        return answer.Task;
+        return _desk.WhileAskingAsync(answer.Task);
     }
 
     private Task<string?> AskNameAsync(string title, string text, int selected)
@@ -75,7 +75,7 @@ public sealed partial class FolderPageViewModel
             new RelayCommand<string>(give),
             FileTexts.Cancel,
             new RelayCommand(() => give(null)));
-        return answer.Task;
+        return _desk.WhileAskingAsync(answer.Task);
     }
 
     private void DropQuestions()
@@ -93,7 +93,12 @@ public sealed partial class FolderPageViewModel
     // Asks for a name until the plan takes it, the player gives up, or the refusal is not about the name. A name
     // that is the old one changes nothing.
     private async Task<FilePlan?> AskForPlanAsync(
-        string title, string first, int selected, string? unchanged, Func<string, Task<FilePlan>> plan)
+        string title,
+        string first,
+        int selected,
+        string? unchanged,
+        Func<string, Task<FilePlan>> plan,
+        CancellationToken token)
     {
         var typed = first;
         while (await AskNameAsync(title, typed, selected) is { } name)
@@ -104,6 +109,7 @@ public sealed partial class FolderPageViewModel
             }
 
             var planned = await plan(name);
+            token.ThrowIfCancellationRequested();
             if (planned.Refusal is not { } refusal)
             {
                 return planned;
@@ -124,12 +130,12 @@ public sealed partial class FolderPageViewModel
         return null;
     }
 
-    private async Task NewFolderAsync()
+    private async Task NewFolderAsync(CancellationToken token)
     {
         string name;
         try
         {
-            name = await _desk.Manager.NewFolderNameAsync(_folder, CancellationToken.None);
+            name = await _desk.Manager.NewFolderNameAsync(_folder, token);
         }
         catch (IOException exception)
         {
@@ -143,14 +149,15 @@ public sealed partial class FolderPageViewModel
             name,
             name.Length,
             null,
-            typed => _desk.Manager.PlanNewFolderAsync(_folder, typed, CancellationToken.None));
+            typed => _desk.Manager.PlanNewFolderAsync(_folder, typed, token),
+            token);
         if (plan is not null)
         {
             await _desk.RunAsync(plan, FileAnswer.None);
         }
     }
 
-    private async Task RenameAsync(FileItem item)
+    private async Task RenameAsync(FileItem item, CancellationToken token)
     {
         // The part before the extension is selected, which a folder has none of.
         var stem = item.Kind == FileItemKind.Folder ? item.Name : Path.GetFileNameWithoutExtension(item.Name);
@@ -159,7 +166,8 @@ public sealed partial class FolderPageViewModel
             item.Name,
             stem.Length == 0 ? item.Name.Length : stem.Length,
             item.Name,
-            typed => _desk.Manager.PlanRenameAsync(item.Location, typed, CancellationToken.None));
+            typed => _desk.Manager.PlanRenameAsync(item.Location, typed, token),
+            token);
         if (plan is null)
         {
             return;
@@ -178,10 +186,10 @@ public sealed partial class FolderPageViewModel
         await _desk.RunAsync(plan, FileAnswer.None);
     }
 
-    private async Task DeleteAsync(List<FileItem> items)
+    private async Task DeleteAsync(List<FileItem> items, CancellationToken token)
     {
-        var plan = await _desk.Manager.PlanDeleteAsync([.. items.Select(item => item.Location)], CancellationToken.None);
-        if (Refused(plan))
+        var plan = await _desk.Manager.PlanDeleteAsync([.. items.Select(item => item.Location)], token);
+        if (Refused(plan, token))
         {
             return;
         }
@@ -201,20 +209,20 @@ public sealed partial class FolderPageViewModel
         }
     }
 
-    private async Task UnzipAsync(FileItem archive)
+    private async Task UnzipAsync(FileItem archive, CancellationToken token)
     {
         var language = await _desk.ProgramLanguageAsync();
-        var plan = await _desk.Manager.PlanUnzipAsync(archive.Location, language, CancellationToken.None);
-        if (!Refused(plan))
+        var plan = await _desk.Manager.PlanUnzipAsync(archive.Location, language, token);
+        if (!Refused(plan, token))
         {
             await _desk.RunAsync(plan, FileAnswer.None);
         }
     }
 
-    private async Task ShareAsync(IReadOnlyList<FileItem> items)
+    private async Task ShareAsync(IReadOnlyList<FileItem> items, CancellationToken token)
     {
-        var plan = await _desk.Manager.PlanShareAsync([.. items.Select(item => item.Location)], CancellationToken.None);
-        if (Refused(plan) || await _desk.RunAsync(plan, FileAnswer.None) is not { } result)
+        var plan = await _desk.Manager.PlanShareAsync([.. items.Select(item => item.Location)], token);
+        if (Refused(plan, token) || await _desk.RunAsync(plan, FileAnswer.None) is not { } result)
         {
             return;
         }
@@ -231,19 +239,19 @@ public sealed partial class FolderPageViewModel
         SetSelecting(false);
     }
 
-    private async Task ImportAsync()
+    private async Task ImportAsync(CancellationToken token)
     {
-        using var picked = await _desk.Pages.PickAsync();
+        using var picked = await _desk.WhileAskingAsync(_desk.Pages.PickAsync());
         if (picked is null || picked.Paths.Count == 0)
         {
             return;
         }
 
-        var plan = await _desk.Manager.PlanImportAsync(picked.Paths, _folder, CancellationToken.None);
-        await TransferAsync(plan, []);
+        var plan = await _desk.Manager.PlanImportAsync(picked.Paths, _folder, token);
+        await TransferAsync(plan, [], token);
     }
 
-    private Task PutAsync() => _desk.WorkAsync(async () =>
+    private Task PutAsync() => _desk.WorkAsync(_desk.HeldMoves ? FileWork.Move : FileWork.Copy, async token =>
     {
         var held = _desk.Held;
         if (held.Count == 0)
@@ -254,18 +262,18 @@ public sealed partial class FolderPageViewModel
         var moves = _desk.HeldMoves;
         IReadOnlyList<FileLocation> items = [.. held.Select(item => item.Location)];
         var plan = moves
-            ? await _desk.Manager.PlanMoveAsync(items, _folder, CancellationToken.None)
-            : await _desk.Manager.PlanCopyAsync(items, _folder, CancellationToken.None);
-        if (await TransferAsync(plan, moves ? held : []) && moves)
+            ? await _desk.Manager.PlanMoveAsync(items, _folder, token)
+            : await _desk.Manager.PlanCopyAsync(items, _folder, token);
+        if (await TransferAsync(plan, moves ? held : [], token) && moves)
         {
             _desk.Forget(held);
         }
     });
 
     // Copy, move and import. The moved entries are those that a move takes from where they are.
-    private async Task<bool> TransferAsync(FilePlan plan, IReadOnlyList<FileItem> moved)
+    private async Task<bool> TransferAsync(FilePlan plan, IReadOnlyList<FileItem> moved, CancellationToken token)
     {
-        if (Refused(plan))
+        if (Refused(plan, token))
         {
             return false;
         }
@@ -326,8 +334,10 @@ public sealed partial class FolderPageViewModel
         };
     }
 
-    private bool Refused(FilePlan plan)
+    // A plan that was cancelled while it was made says nothing, whatever it holds.
+    private bool Refused(FilePlan plan, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         if (plan.Refusal is not { } refusal)
         {
             return false;

@@ -119,10 +119,11 @@ The whole archive is refused before anything is written for: an absolute path, a
 | Each row of the table, for each work | `FileWorkTests.WhatStaysIsNotRenamedMovedOrDeleted`, `EverythingElseIsRenamedMovedAndDeletedAndAskingSaysWhoseItIs`, `WhatSteamInstalledDoesNotGoWhereOtherAppsSee`, `WhatSteamInstalledCanBeCopiedWithinTheApp` |
 | Program files of Steam are not replaced | `AProgramFileOfSteamIsNotReplacedAndThePlanSaysHowMany`, `AModCopiedOverAGameIsRefusedAsAWholeWhenItHoldsAProgramFileOfSteam`, `NothingTakesTheNameOfAMissingProgramFileOfSteam` |
 | Valve's folders | `ValvesFoldersAreNotListedNotCountedAndNotFound`, `ACopyOfADriveTakesEverythingButValves`, `NothingComesToLieWhereValveKeepsItsFiles`, `AJoinDoesNotBringAFileIntoValvesFolder`, `FileImportShareTests.AFolderAboveValvesIsSharedWithoutThem`, `FileUnzipTests.NothingIsUnpackedIntoValvesFolders` |
-| Names, replace, keep both | `ARenameTakesANameOfWindowsThatNothingElseHas`, `ReplaceJoinsFoldersAndReplacesTheFilesOfTheSameName`, `KeepBothGivesWhatComesInANameOfItsOwn`, `NamesThatAreThereNeedAnAnswer` |
+| Names, replace, keep both | `ARenameTakesANameOfWindowsThatNothingElseHas`, `ReplaceJoinsFoldersAndReplacesTheFilesOfTheSameName`, `KeepBothGivesWhatComesInANameOfItsOwn`, `NamesThatAreThereNeedAnAnswer`, `OfTwoNamesThatWindowsTakesForOneNoneIsReplaced` |
 | Nothing unasked | `AFileThatAppearsAfterThePlanIsNotDeletedUnasked`, `AFileThatAppearsAfterThePlanIsNotReplacedUnasked` |
 | Whole or not at all | `FileRunEndTests`, below. `ARenameThatFailsLeavesTheTargetAndTheSourceAsTheyWere`, `ADeleteThatFailsHalfWayDeletesNothing`, `ACancelInTheMiddleOfACopyLeavesNothing`, `ACancelAfterTheRenamesBeganIsNotTaken` |
 | What stands in the way of the recovery, and who waits for whom | `FileRecoveryTests` |
+| What comes after the last look at the files, and a plan that is wrong | `FileRunTests` |
 | Game runs, title at work | `WhileAGameRunsOrATitleIsUpdatedNoWorkRuns`, `AGameThatStartsWhileFilesAreCopiedStopsTheCopy`, `CopyingOutOfATitleThatIsUpdatedStillWorks`, `FilePlacesTests.ATitleWithADownloadOnTheDiskIsAtWorkBeforeTheLibraryHasReadIt`, `AnAddedTitleThatIsBeingRemovedIsAtWork`, `AnotherUserOfTheOneSessionCountsAsAGame` |
 | An unfinished update | `FilePlacesTests.AnUnfinishedUpdateLeavesThePlayersFilesToThePlayer`, `OfAnUpdateThatCannotBeReadNothingIsKnown` |
 | Space, afterwards, log | `ACopyNeedsItsBytesAndTheMargin`, `AChangedTitleIsClassifiedAgainAndItsFolderMarkedAgain`, `AFailedWorkClassifiesOnlyWhenSomethingMoved`, `TheLogHoldsNoName` |

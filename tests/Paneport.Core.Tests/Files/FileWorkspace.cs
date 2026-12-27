@@ -292,6 +292,7 @@ internal sealed class FailingOps(
     int[]? failMoves = null,
     Action<int>? beforeCopy = null,
     Action<int>? beforeMove = null,
+    Action? afterCopy = null,
     Action? beforeDelete = null) : IFileOps
 {
     private readonly PhysicalFileOps _inner = new();
@@ -321,7 +322,9 @@ internal sealed class FailingOps(
         }
 
         beforeCopy?.Invoke(++Copies);
-        return _inner.CreateFile(path, write);
+        var written = _inner.CreateFile(path, write);
+        afterCopy?.Invoke();
+        return written;
     }
 
     public void CreateDirectory(string path) => _inner.CreateDirectory(path);

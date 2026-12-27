@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.IO.Compression;
 using Paneport.Core.Files;
 using Paneport.Core.Tests.Library;
 using Xunit;
@@ -128,6 +129,28 @@ public sealed class FileRecoveryTests
         Assert.Empty(workspace.StagingEntries());
     }
 
+    // The renames of the first run: the journal, "a" aside and in, and the mark, which fails; then what came does not
+    // go back. The second run puts another "a" over it, and the app ends before its mark.
+    [Fact]
+    public async Task OfTwoEndedRunsTheLaterOneIsTakenBackFirst()
+    {
+        using var workspace = new FileWorkspace();
+        FillBoth(workspace, "a");
+        Write(workspace.Imported, "box/a", "newer");
+        var before = Describe(workspace.Drive);
+        using (var manager = workspace.Manager(new FailingOps([4, 5], beforeMove: EndAt(9))))
+        {
+            Assert.NotNull((await CopyAsync(manager, "a", FileAnswer.Replace)).Refusal);
+            Assert.NotNull((await CopyAsync(manager, "box/a", FileAnswer.Replace)).Refusal);
+        }
+
+        Assert.Equal("newer", File.ReadAllText(At(workspace.Drive, "a")));
+        await StartAsync(workspace);
+
+        Assert.Equal(before, Describe(workspace.Drive));
+        Assert.Empty(workspace.StagingEntries());
+    }
+
     [Fact]
     public async Task WhatARunBroughtAndCouldNotTakeAwayGoesAtTheNextStart()
     {
@@ -246,26 +269,52 @@ public sealed class FileRecoveryTests
         Assert.Null((await run).Refusal);
     }
 
-    [Fact]
-    public async Task ALaunchThatPassedFirstStopsTheRenames()
+    [Theory]
+    [InlineData(FileWork.Move)]
+    [InlineData(FileWork.Copy)]
+    [InlineData(FileWork.Import)]
+    [InlineData(FileWork.Unzip)]
+    public async Task ALaunchThatPassedFirstStopsTheRenames(FileWork work)
     {
         using var workspace = new FileWorkspace();
-        Write(workspace.Imported, "a");
+        Directory.CreateDirectory(workspace.Imported);
+        using (var archive = ZipFile.Open(At(workspace.Imported, "a.zip"), ZipArchiveMode.Create))
+        {
+            using var writer = new StreamWriter(archive.CreateEntry("one").Open());
+            writer.Write("one");
+        }
+
         Directory.CreateDirectory(workspace.Drive);
-        using var manager = workspace.Manager();
-        var plan = await manager.PlanMoveAsync([await LocationAsync(manager, Imported, "a")], await LocationAsync(manager, Drive), Token);
+        var written = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var manager = workspace.Manager(new FailingOps(afterCopy: written.SetResult));
+        var item = await LocationAsync(manager, Imported, "a.zip");
+        var drive = await LocationAsync(manager, Drive);
+        var plan = await (work switch
+        {
+            FileWork.Move => manager.PlanMoveAsync([item], drive, Token),
+            FileWork.Copy => manager.PlanCopyAsync([item], drive, Token),
+            FileWork.Import => manager.PlanImportAsync([Write(workspace.Outside, "a")], drive, Token),
+            _ => manager.PlanUnzipAsync(item, null, Token),
+        });
+        var before = (Describe(workspace.Imported), Describe(workspace.Drive));
 
         // The run has everything but its turn at the gate when the launch says that it uses the files.
         Task<FileResult> run;
         using (await workspace.Gate.EnterAsync(Token))
         {
             run = manager.RunAsync(plan, FileAnswer.None, null, Token);
-            await Task.Delay(100, Token);
+            if (work != FileWork.Move)
+            {
+                await written.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            }
+
             workspace.GameRuns = true;
         }
 
         Assert.Equal(FileProblem.GameRuns, (await run).Refusal?.Problem);
-        Assert.True(File.Exists(At(workspace.Imported, "a")));
+        Assert.Equal(before.Item1, Describe(workspace.Imported));
+        Assert.Equal(before.Item2, Describe(workspace.Drive));
+        Assert.Empty(workspace.StagingEntries());
     }
 
     [Theory]

@@ -52,6 +52,16 @@ public static class StorageLayout
         BackupPolicy.Included,
         ExcludedBySystem: false);
 
+    /// <summary>
+    /// Gets the folder of what a running work of the file manager writes, and of what it moves aside to replace or
+    /// delete it.
+    /// </summary>
+    public static StorageFolder Files { get; } = new(
+        "Library/Application Support/Paneport/files",
+        "What a running work of the file manager writes and moves aside",
+        BackupPolicy.Excluded,
+        ExcludedBySystem: false);
+
     /// <summary>Gets the folder of shader caches, logs and crash records, which iOS may purge.</summary>
     public static StorageFolder Caches { get; } = new(
         "Library/Caches/Paneport",
@@ -75,7 +85,7 @@ public static class StorageLayout
 
     /// <summary>Gets every folder, in the order of C-0004 section 4.</summary>
     public static IReadOnlyList<StorageFolder> Folders { get; } =
-        [Prefixes, Library, Downloads, Runtime, Compat, Settings, Caches, Import, Saves];
+        [Prefixes, Library, Downloads, Runtime, Compat, Settings, Files, Caches, Import, Saves];
 
     /// <summary>Gets the full path of a folder inside a container.</summary>
     /// <param name="containerRoot">The app container's root folder.</param>

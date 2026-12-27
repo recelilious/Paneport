@@ -28,7 +28,7 @@ public sealed partial class FileEntryViewModel : ObservableObject
     [ObservableProperty]
     public partial FileItemKind Kind { get; private set; }
 
-    /// <summary>Gets the grey line: the number of entries of a folder, or the size.</summary>
+    /// <summary>Gets the grey line: the number of entries of a folder, that it cannot be read, or the size.</summary>
     [ObservableProperty]
     public partial string Line { get; private set; } = string.Empty;
 
@@ -46,7 +46,9 @@ public sealed partial class FileEntryViewModel : ObservableObject
     {
         Item = item;
         Kind = item.Kind;
-        Line = item.Kind == FileItemKind.Folder ? FileTexts.Items(item.Size) : LibraryText.Size(item.Size);
+        Line = item.IsUnreadable ? FileTexts.CannotBeRead
+            : item.Kind == FileItemKind.Folder ? FileTexts.Items(item.Size)
+            : LibraryText.Size(item.Size);
         Menu = menu;
     }
 }

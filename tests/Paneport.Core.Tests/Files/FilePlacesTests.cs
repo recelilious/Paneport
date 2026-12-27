@@ -426,7 +426,8 @@ public sealed class FilePlacesTests
         var listing = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.Imported), Token);
 
         Assert.Equal(["open", "shut"], listing.Items.Select(item => item.Name));
-        Assert.Equal((0L, FileActions.None), (listing.Items[1].Size, listing.Items[1].Allowed));
+        Assert.Equal([false, true], listing.Items.Select(item => item.IsUnreadable));
+        Assert.Equal(FileActions.None, listing.Items[1].Allowed);
     }
 
     [Theory]

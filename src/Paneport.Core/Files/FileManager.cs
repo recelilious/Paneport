@@ -508,6 +508,7 @@ public sealed partial class FileManager : IDisposable
         return new FileItem(location, entry.Name, KindOf(entry.Name, entry.IsFolder), size, new DateTimeOffset(entry.Modified, TimeSpan.Zero), owner, allowed)
         {
             StaysInApp = steam || program,
+            IsUnreadable = !readable,
         };
     }
 

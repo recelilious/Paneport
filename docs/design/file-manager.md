@@ -26,7 +26,7 @@ A link is a symbolic link or a junction. Where Windows programs write (the title
 
 ## 2. Entries
 
-Names are compared without case and without regard to the form of accents. A folder that cannot be read is listed without a number and without an action.
+Names are compared without case and without regard to the form of accents. A folder that cannot be read says so in place of its number, and has no action.
 
 | Entry | Copy | Rename, move, delete, replace | Share |
 |---|---|---|---|

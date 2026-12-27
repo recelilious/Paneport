@@ -458,7 +458,7 @@ The tab Files (文件, the symbol `folder.fill`), between Downloads and Settings
 
 **Places.** The first page lists "Program folders" (程序文件夹) with their number, "Drive C" (C 盘), "Imported" (导入的) and "Exported" (导出的), and in a second group "Own Windows files" (单独的系统环境) the drive of each title with a prefix of its own. A place that is not there has no row, except Imported, whose folder is made when it is opened. Below the last group stands that the Steam sign-in is not here. "Program folders" opens a page with one row for each title, with "Steam" or "From a file" (从文件添加).
 
-**A folder.** Folders come first, then files, each by name without case and with numbers by their value. Each row has a symbol by its kind, the name and one grey line: the number of items, or the size. The page that is shown, a folder or a page of places, is read again when it is shown again, after every work, when the app comes back to the front, and when a game or a download of a title begins or ends; not while a work is under way. Ticks and an open question stay. An empty folder says so, and a folder that is gone says that it is.
+**A folder.** Folders come first, then files, each by name without case and with numbers by their value. Each row has a symbol by its kind, the name and one grey line: the number of items, or the size. A folder that the app cannot look into says "Cannot be read" (读不到) there. The page that is shown, a folder or a page of places, is read again when it is shown again, after every work, when the app comes back to the front, and when a game or a download of a title begins or ends; not while a work is under way. Ticks and an open question stay. An empty folder says so, and a folder that is gone says that it is.
 
 | What | How |
 |---|---|

@@ -112,6 +112,17 @@ public sealed class FilePagesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AFolderThatCannotBeReadSaysSoAndNoNumber()
+    {
+        FileWorkspace.Write(_workspace.Imported, "box/a.txt");
+        var entry = (await ImportedAsync()).Entries.Single();
+
+        entry.Show(entry.Item with { Size = 0, IsUnreadable = true }, []);
+
+        Assert.Equal("Cannot be read", entry.Line);
+    }
+
+    [Fact]
     public async Task TheMenuOffersOnlyWhatTheEntryAllows()
     {
         _workspace.AddSteamTitle();

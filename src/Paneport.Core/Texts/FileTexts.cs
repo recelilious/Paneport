@@ -173,6 +173,9 @@ public static class FileTexts
         string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? "item" : "items")}"),
         string.Create(CultureInfo.InvariantCulture, $"{count} 项"));
 
+    /// <summary>The grey line of a folder that the app cannot look into.</summary>
+    public static string CannotBeRead => UiLanguage.Pick("Cannot be read", "读不到");
+
     /// <summary>The bar of entries that are to be copied.</summary>
     public static string CopyItems(int count) => UiLanguage.Pick("Copy " + Items(count), "拷贝 " + Items(count));
 

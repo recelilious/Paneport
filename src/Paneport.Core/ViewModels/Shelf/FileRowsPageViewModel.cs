@@ -56,7 +56,7 @@ public abstract partial class FileRowsPageViewModel : RowsPageViewModel, IRefusa
     protected override void OnShown()
     {
         Desk.PropertyChanged += OnDeskChanged;
-        Desk.Worked += OnWorked;
+        Desk.Stale += OnStale;
         Bar = FileBar.Of(Desk, null);
         OnPropertyChanged(nameof(Refusal));
         if (_loaded)
@@ -69,7 +69,7 @@ public abstract partial class FileRowsPageViewModel : RowsPageViewModel, IRefusa
     protected override void OnHidden()
     {
         Desk.PropertyChanged -= OnDeskChanged;
-        Desk.Worked -= OnWorked;
+        Desk.Stale -= OnStale;
     }
 
     private protected abstract IReadOnlyList<RowGroup> GroupsOf(IReadOnlyList<FilePlace> places);
@@ -110,7 +110,7 @@ public abstract partial class FileRowsPageViewModel : RowsPageViewModel, IRefusa
         }
     }
 
-    private void OnWorked(object? sender, EventArgs e) => Reading = ReadAsync(CancellationToken.None);
+    private void OnStale(object? sender, EventArgs e) => Reading = ReadAsync(CancellationToken.None);
 
     private void OnDeskChanged(object? sender, PropertyChangedEventArgs e)
     {

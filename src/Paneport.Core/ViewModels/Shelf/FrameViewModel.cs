@@ -99,6 +99,7 @@ public sealed partial class FrameViewModel : ObservableObject
         if (services is { Files: { } files, FilePages: { } filePages })
         {
             var desk = new FileDesk(files, filePages, services.UserDefaults, dispatcher, time, log);
+            desk.Watch(services.Presence, services.Games?.Controller, services.SteamLibrary);
             PageStack? browser = null;
             browser = new PageStack(
                 new FilePlacesPageViewModel(desk, new LateNavigator(() => browser!), log), log);

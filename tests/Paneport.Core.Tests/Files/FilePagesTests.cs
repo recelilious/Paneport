@@ -7,8 +7,9 @@ using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
 using Paneport.Core.Files;
 using Paneport.Core.Library;
-
+using Paneport.Core.Sessions;
 using Paneport.Core.Tests.Shelf;
+using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -802,6 +803,94 @@ public sealed class FilePagesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task APageReadsAgainWhenTheAppComesBackButNotDuringAWork()
+    {
+        var presence = new FakePresence();
+        _fixture.Fakes.Presence = presence;
+        var page = await ImportedAsync();
+        var path = FileWorkspace.Write(_workspace.Imported, "a.txt");
+
+        presence.Become(AppPresence.Background);
+        presence.Become(AppPresence.Active);
+        await page.Reading;
+        Assert.Equal(["a.txt"], page.Entries.Select(entry => entry.Name));
+
+        var work = InvokeAsync(page, "a.txt", "Delete");
+        var question = await AskedAsync(page);
+        var reading = page.Reading;
+        presence.Become(AppPresence.Background);
+        presence.Become(AppPresence.Active);
+        Assert.Same(reading, page.Reading);
+        Assert.Same(question, page.Question);
+        question.No.Execute(null);
+        await work;
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task ThePlacesReadAgainWhenTheAppComesBack()
+    {
+        var presence = new FakePresence();
+        _fixture.Fakes.Presence = presence;
+        var page = await PlacesAsync();
+        _workspace.AddDrive("local-lantern");
+
+        presence.Become(AppPresence.Background);
+        presence.Become(AppPresence.Active);
+        await page.Reading;
+
+        Assert.Equal(["places", "own"], page.Groups.Select(group => group.Key));
+    }
+
+    [Fact]
+    public async Task APageReadsAgainWhenADownloadBeginsOrEnds()
+    {
+        var page = await ImportedAsync();
+        FileWorkspace.Write(_workspace.Imported, "a.txt");
+        var title = SteamSamples.Owned(SteamSamples.FirstId, "Orchard");
+        SteamDownload download(double progress) =>
+            SteamSamples.Download(SteamSamples.FirstId, "Orchard", InstallStatus.Downloading, progress);
+
+        _fixture.Publish([title], download(0.1));
+        await page.Reading;
+        Assert.Single(page.Entries);
+
+        // Progress of the same download is not news.
+        var reading = page.Reading;
+        _fixture.Publish([title], download(0.2));
+        Assert.Same(reading, page.Reading);
+
+        FileWorkspace.Write(_workspace.Imported, "b.txt");
+        _fixture.Publish([title]);
+        await page.Reading;
+        Assert.Equal(2, page.Entries.Count);
+    }
+
+    [Fact]
+    public async Task APageReadsAgainWhenAGameBeginsOrEnds()
+    {
+        const uint Id = 4_100_000_200;
+        using var games = new SteamGameFixture();
+        await games.Files.DirectAsync(Id);
+        await games.PrepareDirectAsync(Id);
+        games.Prefixes.Gate = new TaskCompletionSource();
+        _fixture.Fakes.Games = games.Games;
+        var page = await ImportedAsync();
+        using var given = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        _workspace.GameRuns = true;
+        var launch = games.Controller.LaunchAsync(TitleId.Steam(Id), given.Token);
+        await page.Reading;
+        Assert.Equal(FileTexts.Refusal(FileProblem.GameRuns), page.Note);
+
+        _workspace.GameRuns = false;
+        await given.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => launch);
+        await page.Reading;
+        Assert.Equal(string.Empty, page.Note);
+    }
+
+    [Fact]
     public async Task ATapShowsAFileOnce()
     {
         var path = FileWorkspace.Write(_workspace.Imported, "a.txt");
@@ -941,6 +1030,19 @@ public sealed class FilePagesTests : IAsyncDisposable
             }
 
             return [];
+        }
+    }
+
+    private sealed class FakePresence : IAppPresence
+    {
+        public AppPresence Current { get; private set; }
+
+        public event EventHandler? Changed;
+
+        public void Become(AppPresence presence)
+        {
+            Current = presence;
+            Changed?.Invoke(this, EventArgs.Empty);
         }
     }
 

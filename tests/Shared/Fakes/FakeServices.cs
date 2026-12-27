@@ -117,6 +117,9 @@ internal sealed class FakeServices
     // What imports and runs games, for the tests of those pages; none by default.
     public GameServices? Games { get; set; }
 
+    // What says whether the app is in front; nothing by default, which counts as always active.
+    public IAppPresence? Presence { get; set; }
+
     // Stands in for Library where a test lists real imports.
     public ILibraryService? ImportedTitles { get; set; }
 
@@ -137,5 +140,5 @@ internal sealed class FakeServices
             : null);
 
     public AppServices ToAppServices() =>
-        new(Host, ImportedTitles ?? Library, Steam, Settings, UserDefaults, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About, SaveExporter = SaveExporter, InputCheck = InputCheck, LastUsed = LastUsed, Files = Files, FilePages = FilePages };
+        new(Host, ImportedTitles ?? Library, Steam, Settings, UserDefaults, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About, SaveExporter = SaveExporter, InputCheck = InputCheck, LastUsed = LastUsed, Files = Files, FilePages = FilePages, Presence = Presence };
 }

@@ -6,7 +6,9 @@ using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
 using Paneport.Core.Files;
 using Paneport.Core.Hosting;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 
 namespace Paneport.Core.ViewModels.Shelf;
@@ -48,8 +50,8 @@ public sealed partial class FileDesk : ObservableObject
         _log = log;
     }
 
-    // Raised after each work, however it ended.
-    internal event EventHandler? Worked;
+    // Raised after each work, however it ended, and when something else may have changed what a page shows.
+    internal event EventHandler? Stale;
 
     /// <summary>Gets the entries that are to be copied or moved.</summary>
     [ObservableProperty]
@@ -182,7 +184,68 @@ public sealed partial class FileDesk : ObservableObject
             _work = null;
             _busy = false;
             await PruneAsync();
-            Worked?.Invoke(this, EventArgs.Empty);
+            Stale?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    // Has the shown page read again when the app comes back to the front, where the Files app may have changed
+    // files, and when a game or a download of a title begins or ends, which changes what may be done. The desk
+    // lives as long as these do, so it never stops listening.
+    internal void Watch(IAppPresence? presence, GameSessionController? game, SteamLibraryServices? steam)
+    {
+        if (presence is not null)
+        {
+            var was = presence.Current;
+            presence.Changed += (_, _) =>
+            {
+                var back = was != AppPresence.Active && presence.Current == AppPresence.Active;
+                was = presence.Current;
+                if (back)
+                {
+                    ReadAgain();
+                }
+            };
+        }
+
+        if (game is not null)
+        {
+            var ran = FileManager.IsSessionPhase(game.Phase);
+            game.PropertyChanged += (_, change) =>
+            {
+                var runs = FileManager.IsSessionPhase(game.Phase);
+                if (change.PropertyName == nameof(GameSessionController.Phase) && runs != ran)
+                {
+                    ran = runs;
+                    ReadAgain();
+                }
+            };
+        }
+
+        if (steam is not null)
+        {
+            // The library changes many times during a download, and on any thread.
+            var downloading = downloadingIn(steam.Library);
+            steam.Library.Changed += (_, _) => _dispatcher.Post(() =>
+            {
+                var now = downloadingIn(steam.Library);
+                if (!now.SetEquals(downloading))
+                {
+                    downloading = now;
+                    ReadAgain();
+                }
+            });
+        }
+
+        static HashSet<uint> downloadingIn(ISteamLibrary library) =>
+            [.. library.State.Downloads.Select(download => download.AppId)];
+    }
+
+    // While a work is under way its end reads again.
+    private void ReadAgain()
+    {
+        if (!_busy)
+        {
+            Stale?.Invoke(this, EventArgs.Empty);
         }
     }
 

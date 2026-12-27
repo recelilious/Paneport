@@ -106,7 +106,7 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
     {
         _shown = true;
         _desk.PropertyChanged += OnDeskChanged;
-        _desk.Worked += OnWorked;
+        _desk.Stale += OnStale;
         ShowBar();
         OnPropertyChanged(nameof(Refusal));
         if (_loaded)
@@ -120,7 +120,7 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
     {
         _shown = false;
         _desk.PropertyChanged -= OnDeskChanged;
-        _desk.Worked -= OnWorked;
+        _desk.Stale -= OnStale;
         SetSelecting(false);
 
         // Nobody answers a question of a page that is gone, so it counts as cancelled.
@@ -338,7 +338,7 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
 
     private void ShowBar() => Bar = FileBar.Of(_desk, _loaded && _changeable ? _put : null);
 
-    private void OnWorked(object? sender, EventArgs e) => Reading = ReadAsync(CancellationToken.None);
+    private void OnStale(object? sender, EventArgs e) => Reading = ReadAsync(CancellationToken.None);
 
     private void OnDeskChanged(object? sender, PropertyChangedEventArgs e)
     {

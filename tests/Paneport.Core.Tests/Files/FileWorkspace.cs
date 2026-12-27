@@ -256,9 +256,12 @@ internal static class DiskOfTheTest
 }
 
 // The physical operations, failing the renames with the numbers that a test gives, counted from 1, and
-// running a hook before each copy and each rename. The first rename of a run is that of its journal, and the
-// last one marks it as done.
-internal sealed class FailingOps(int[]? failMoves = null, Action<int>? beforeCopy = null, Action<int>? beforeMove = null) : IFileOps
+// running a hook at each copy and rename. The first rename of a run is that of its journal, and the
+// last one marks it as done. Another journal in the place of the first counts as a rename too.
+internal sealed class FailingOps(
+    int[]? failMoves = null,
+    Action<int>? beforeCopy = null,
+    Action<int>? beforeMove = null) : IFileOps
 {
     private readonly PhysicalFileOps _inner = new();
 
@@ -268,30 +271,47 @@ internal sealed class FailingOps(int[]? failMoves = null, Action<int>? beforeCop
 
     public void Move(string source, string destination)
     {
+        Rename();
+        _inner.Move(source, destination);
+    }
+
+    public void Replace(string source, string destination)
+    {
+        Rename();
+        _inner.Replace(source, destination);
+    }
+
+    public long CreateFile(string path, Func<Stream, long> write)
+    {
+        // A run writes its journal as a draft, which is no copy.
+        if (Path.GetFileName(path) == "draft")
+        {
+            return _inner.CreateFile(path, write);
+        }
+
+        beforeCopy?.Invoke(++Copies);
+        return _inner.CreateFile(path, write);
+    }
+
+    public void CreateDirectory(string path) => _inner.CreateDirectory(path);
+
+    public void DeleteFile(string path)
+    {
+        _inner.DeleteFile(path);
+    }
+
+    public void DeleteFolder(string path)
+    {
+        _inner.DeleteFolder(path);
+    }
+
+    private void Rename()
+    {
         Moves++;
         beforeMove?.Invoke(Moves);
         if (failMoves?.Contains(Moves) == true)
         {
             throw new IOException("The entry could not be renamed.");
         }
-
-        _inner.Move(source, destination);
     }
-
-    public long CreateFile(string path, Func<Stream, long> write)
-    {
-        // A run writes its journal as a draft, which is no copy.
-        if (Path.GetFileName(path) != "draft")
-        {
-            beforeCopy?.Invoke(++Copies);
-        }
-
-        return _inner.CreateFile(path, write);
-    }
-
-    public void CreateDirectory(string path) => _inner.CreateDirectory(path);
-
-    public void DeleteFile(string path) => _inner.DeleteFile(path);
-
-    public void DeleteFolder(string path) => _inner.DeleteFolder(path);
 }

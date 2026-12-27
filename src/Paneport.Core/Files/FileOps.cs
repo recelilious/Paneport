@@ -12,6 +12,9 @@ internal interface IFileOps
     // Renames a file or a folder in one step. It fails when something is at the destination.
     void Move(string source, string destination);
 
+    // Renames a file over another one in one step. Only the journal of a run is replaced so.
+    void Replace(string source, string destination);
+
     // Makes a file at a path that is free from what write gives it, and flushes it to storage. A file that does
     // not become whole is deleted again. It returns what write returned.
     long CreateFile(string path, Func<Stream, long> write);
@@ -38,6 +41,8 @@ internal sealed class PhysicalFileOps : IFileOps
             File.Move(source, destination, overwrite: false);
         }
     }
+
+    public void Replace(string source, string destination) => File.Move(source, destination, overwrite: true);
 
     public long CreateFile(string path, Func<Stream, long> write)
     {

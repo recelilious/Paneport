@@ -291,6 +291,12 @@ public sealed class FileRunEndTests
             Marked |= Path.GetFileName(destination) == "done";
         }
 
+        public void Replace(string source, string destination)
+        {
+            Change();
+            _inner.Replace(source, destination);
+        }
+
         public long CreateFile(string path, Func<Stream, long> write)
         {
             Change(() => File.WriteAllText(path, "{"));

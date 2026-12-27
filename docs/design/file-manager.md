@@ -88,7 +88,7 @@ A copy, an import, an unzip and a share that makes a copy need the bytes and 256
 
 So one rename of that file makes a work count, and nothing that was moved aside is deleted before it.
 
-**There is one way back** (`FileRun`), for a rename that fails and for a run that the system ended. It goes through the journal from its end. A rename was done when its origin is gone. What came goes back to where it came from, and then the old entry to its place. When something else has that place by now, the old entry goes beside it under the next free name, and a folder that has gone is made again. A step that fails does not stop the others. When something could not go back, the folder stays with its journal, and the next start of the app tries again; otherwise the journal goes first, and then the folder.
+**There is one way back** (`FileRun`), for a rename that fails and for a run that the system ended. It goes through the journal from its end. A rename was done when its origin is gone. One that replaces something was not done, or is back already, when the old entry does not lie in `old/`: then the file at the place is the player's, also when the origin has gone because the player deleted the source of a move meanwhile. What came goes back to where it came from, and then the old entry to its place. When something else has that place by now, the old entry goes beside it under the next free name, and a folder that has gone is made again. A step that fails does not stop the others. When something could not go back, the folder stays, and a journal of only those steps takes the place of the first one, in one rename. The next start of the app tries them again, and what is back stays out of its reach. Otherwise the journal goes first, and then the folder.
 
 **The recovery** (`FileManager.RecoverAsync`) runs once, at the start of the app: every run that is not done is taken back, the latest first. The places, a listing, a plan, a run, a launch and the start of the Steam library wait for it. It only renames; what is left to delete, also the copies of a share, goes afterwards.
 
@@ -139,6 +139,7 @@ The tests use a container in a temporary folder with invented names. Tests that 
 - Two Steam apps can have one install folder. When the app manifest of one of them is damaged, nothing says that it is there, and its program files count as the user's.
 - The preview of iOS can let the user select a text or lift the subject of a picture, also in a file that Steam installed. What it offers there is not known (section 8).
 - Between the end of the app in the middle of a run and its next start, another app can change files in `Documents/`. What the ended run had brought there goes away again with such a change.
+- When a rename fails and what the run had brought cannot be taken away either, that stays at its place until the app's next start. Then it goes, with whatever a game wrote into it since, and the old file comes back.
 - The export of saves does not wait for a run. One that reads drive C in the moment of the renames can miss a file.
 - A move never copies and deletes. Every place lies on the app container's one volume.
 - Modification times are not kept by a copy.

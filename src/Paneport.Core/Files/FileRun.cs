@@ -192,6 +192,12 @@ internal sealed class FileRun
     private void Write(FileJournal journal)
     {
         var draft = Path.Combine(Folder, DraftName);
+        if (File.Exists(draft))
+        {
+            // The app ended while an earlier start wrote it.
+            _files.DeleteFile(draft);
+        }
+
         var bytes = journal.ToBytes();
         _ = _files.CreateFile(draft, output =>
         {
@@ -203,14 +209,21 @@ internal sealed class FileRun
             throw new IOException("The journal does not say what was written.");
         }
 
-        _files.Move(draft, Journal);
+        if (File.Exists(Journal))
+        {
+            _files.Replace(draft, Journal);
+        }
+        else
+        {
+            _files.Move(draft, Journal);
+        }
     }
 
     // Takes back what was done and then removes the journal. It returns false when something could not go back:
     // then the journal stays with the folder, and the next start of the app tries again.
     private bool Undo(FileJournal journal)
     {
-        var whole = true;
+        var open = new List<JournalMove>();
         var stuck = new HashSet<string>(StringComparer.Ordinal);
         for (var i = journal.Moves.Count - 1; i >= 0; i--)
         {
@@ -220,15 +233,16 @@ internal sealed class FileRun
                 if (stuck.Contains(move.From))
                 {
                     // What the run brought is still at the place.
-                    whole = false;
-                    continue;
+                    open.Add(move);
                 }
-
-                UndoOne(Full(move.From), Full(move.To));
+                else if (!IsOldEntryAtItsPlace(journal, i))
+                {
+                    UndoOne(Full(move.From), Full(move.To));
+                }
             }
             catch (Exception exception)
             {
-                whole = false;
+                open.Add(move);
                 _ = stuck.Add(move.To);
                 Say(LogLevel.Error, $"Taking a rename back failed with {exception.GetType().Name}.");
             }
@@ -236,25 +250,43 @@ internal sealed class FileRun
 
         try
         {
-            if (whole)
+            if (open.Count == 0)
             {
                 _files.DeleteFile(Journal);
+            }
+            else if (open.Count < journal.Moves.Count)
+            {
+                // The app goes on, and what is back is the player's: a later start must not take it for the run's.
+                open.Reverse();
+                Write(new FileJournal { Format = FileJournal.CurrentFormat, Moves = open, Apps = journal.Apps });
             }
         }
         catch (Exception exception)
         {
-            whole = false;
-            Say(LogLevel.Error, $"Removing a journal failed with {exception.GetType().Name}.");
+            Say(LogLevel.Error, $"Changing the journal of a run failed with {exception.GetType().Name}.");
+            return false;
         }
 
-        return whole;
+        return open.Count == 0;
     }
+
+    // Whether a rename that replaces something finds the old entry still at the place, or there again. Then nothing
+    // of the run is there, also when the rename's origin has gone: the player may have deleted the source of a move
+    // in the Files app before this start.
+    private bool IsOldEntryAtItsPlace(FileJournal journal, int number) =>
+        number > 0
+        && journal.Moves[number - 1] is var aside
+        && aside.From == journal.Moves[number].To
+        && IsAside(Full(aside.To))
+        && !Exists(Full(aside.To));
+
+    private bool IsAside(string to) => Path.GetDirectoryName(to) == Old;
 
     // A rename was done when its origin is gone. What was moved aside lies in the run's folder, which nothing
     // else changes, so there it was done when the entry is there, whatever is at its old place by now.
     private void UndoOne(string from, string to)
     {
-        var isAside = Path.GetDirectoryName(to) == Old;
+        var isAside = IsAside(to);
         if (!Exists(to) || (!isAside && IsStillAt(from, to)))
         {
             return;

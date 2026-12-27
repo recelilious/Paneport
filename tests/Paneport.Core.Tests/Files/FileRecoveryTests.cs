@@ -33,6 +33,29 @@ public sealed class FileRecoveryTests
         Assert.Equal("the player's", File.ReadAllText(At(workspace.Drive, "slot 2.sav")));
     }
 
+    // The renames: the journal, "a" aside and in, "b" aside and in. The app ends before one of those of "b", and
+    // the player deletes the source in the Files app before the next start.
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    public async Task AFileThatAMoveDidNotReachStaysWhenItsSourceHasGone(int end)
+    {
+        using var workspace = new FileWorkspace();
+        FillBoth(workspace, "mod/a", "mod/b", "mod/c");
+        var before = Describe(workspace.Drive);
+        using (var manager = workspace.Manager(new FailingOps(beforeMove: EndAt(end))))
+        {
+            Assert.NotNull((await MoveAsync(manager, "mod", FileAnswer.Replace)).Refusal);
+        }
+
+        Directory.Delete(At(workspace.Imported, "mod"), recursive: true);
+        await StartAsync(workspace);
+
+        Assert.Equal(before, Describe(workspace.Drive));
+        Assert.Equal("new", File.ReadAllText(Assert.Single(Directory.GetFiles(workspace.Imported, "*", SearchOption.AllDirectories))));
+        Assert.Empty(workspace.StagingEntries());
+    }
+
     [Fact]
     public async Task AFolderThatHasGoneIsMadeAgainForWhatGoesBack()
     {
@@ -79,6 +102,29 @@ public sealed class FileRecoveryTests
         await StartAsync(workspace);
 
         Assert.Equal(before, Describe(workspace.Drive));
+        Assert.Empty(workspace.StagingEntries());
+    }
+
+    // The renames: the journal, and "a", "b" and "c" each aside and in. The last one fails, and then the old "c" does
+    // not go back. The app goes on, and the player moves the folder once more. Where the journal of only that "c"
+    // cannot be written either, the next start does it, over what the first try left.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhatIsBackIsOutOfReachOfTheNextStart(bool journalFails)
+    {
+        using var workspace = new FileWorkspace();
+        FillBoth(workspace, "mod/a", "mod/b", "mod/c");
+        using var first = workspace.Manager(new FailingOps(journalFails ? [7, 8, 13] : [7, 8]));
+        Assert.NotNull((await MoveAsync(first, "mod", FileAnswer.Replace)).Refusal);
+        using var second = journalFails ? workspace.Manager(new FailingOps([1])) : first;
+        Assert.Null((await MoveAsync(second, "mod", FileAnswer.Replace)).Refusal);
+
+        await StartAsync(workspace);
+
+        Assert.All(["mod/a", "mod/b", "mod/c"], name => Assert.Equal("new", File.ReadAllText(At(workspace.Drive, name))));
+        Assert.Equal("the player's", File.ReadAllText(At(workspace.Drive, "mod/c 2")));
+        Assert.Empty(Describe(workspace.Imported));
         Assert.Empty(workspace.StagingEntries());
     }
 
@@ -270,9 +316,30 @@ public sealed class FileRecoveryTests
         Assert.Equal((1, 0), (hold.Taken, hold.Held));
     }
 
-    private static async Task<FileResult> CopyAsync(FileManager manager, string item, FileAnswer answer)
+    // Files that are both in Imported and in drive C.
+    private static void FillBoth(FileWorkspace workspace, params string[] names)
     {
-        var plan = await manager.PlanCopyAsync([await LocationAsync(manager, Imported, item)], await LocationAsync(manager, Drive), Token);
+        foreach (var name in names)
+        {
+            Write(workspace.Imported, name, "new");
+            Write(workspace.Drive, name, "the player's");
+        }
+    }
+
+    private static async Task<FileResult> CopyAsync(FileManager manager, string item, FileAnswer answer) =>
+        await RunAsync(
+            manager,
+            await manager.PlanCopyAsync([await LocationAsync(manager, Imported, item)], await LocationAsync(manager, Drive), Token),
+            answer);
+
+    private static async Task<FileResult> MoveAsync(FileManager manager, string item, FileAnswer answer) =>
+        await RunAsync(
+            manager,
+            await manager.PlanMoveAsync([await LocationAsync(manager, Imported, item)], await LocationAsync(manager, Drive), Token),
+            answer);
+
+    private static async Task<FileResult> RunAsync(FileManager manager, FilePlan plan, FileAnswer answer)
+    {
         Assert.Null(plan.Refusal);
         return await manager.RunAsync(plan, answer, null, Token);
     }

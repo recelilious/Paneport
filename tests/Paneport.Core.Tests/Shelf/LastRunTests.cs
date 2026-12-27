@@ -155,6 +155,27 @@ public sealed class LastRunTests : IDisposable
     }
 
     [Fact]
+    public async Task NoReportIsMadeWhileTheNameOfTheSavedAccountCannotBeRead()
+    {
+        Cut("""{"type":"note","s":1,"text":"Paneport asks for QuietFox_31"}""");
+        var share = new HeldShare();
+        share.Closed.SetResult();
+        _fixture.Fakes.Games = With(share, SavedAccountName.Unreadable);
+        await _fixture.ShowAsync();
+        var line = _fixture.Shelf.LastRun!;
+
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)line.Report.Command).ExecuteAsync(null);
+
+        Assert.Null(share.Text);
+        var exports = Path.Combine(Folder, "export");
+        Assert.True(!Directory.Exists(exports) || Directory.GetFiles(exports).Length == 0);
+        Assert.Equal(
+            "The report could not be made. Paneport cannot read the account name that it takes out first. "
+                + "Try again later.",
+            line.Text);
+    }
+
+    [Fact]
     public async Task TheLineAndTheReportAreChineseForAChinesePlayer()
     {
         using var chinese = EnglishTexts.Chinese();

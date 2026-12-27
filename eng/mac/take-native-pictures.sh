@@ -10,7 +10,9 @@
 #   <app>       the simulator build of tests/device, Paneport.DeviceTest.app
 #   <folder>    where the pictures go, one .png each
 #   --device    a file with the identifier of a simulated iPhone that is up and has the app, which
-#               eng/mac/walk-pages.sh --keep-device leaves; without it the script makes one of its own
+#               eng/mac/walk-pages.sh --keep-device leaves; without it the script makes one of its own.
+#               The script takes over <file>.stopped, the list of the services that are stopped in it,
+#               ends them at the end and removes that file
 #   --budget    how long one attempt may take, 1000 seconds by default
 #   --pages     only the pictures of these pages, by their names with commas between them
 #
@@ -335,6 +337,11 @@ if [ -n "$device_file" ]; then
             fail "$device_file names no simulated iPhone."
             ;;
     esac
+    # The services that the walk left stopped are this script's to end now.
+    if [ -f "$device_file.stopped" ]; then
+        cat "$device_file.stopped" >> "$state/stopped.txt"
+        rm -f "$device_file.stopped"
+    fi
 else
     make_device
 fi

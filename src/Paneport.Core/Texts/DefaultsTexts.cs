@@ -20,8 +20,8 @@ public static class DefaultsTexts
 
     /// <summary>The note under that row.</summary>
     public static string RowExplained => UiLanguage.Pick(
-        "New games and programs start with these. Each of them can also be changed on its own.",
-        "新加的游戏和程序都先用这一套，每一个也可以单独改。");
+        "All games and programs use these, from their next start. One that is changed on its own page keeps its own.",
+        "所有游戏和程序都用这一套，下次开始时生效。单独改过的，按它自己的来。");
 
     /// <summary>The heading over the settings of the picture.</summary>
     public static string Picture => UiLanguage.Pick("Picture", "画面");

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text.Json;
+using Paneport.Core.Compat;
 using Paneport.Core.Logging;
 using Paneport.Core.Settings;
 using Paneport.Core.Storage;
@@ -10,12 +11,14 @@ namespace Paneport.Core.Library;
 
 /// <summary>
 /// Keeps the times in <c>last-used.json</c> beside the app's settings, in the settings folder of C-0004
-/// section 4, with a title's identity and its two times and nothing else.
+/// section 4, with a title's identity and its two times, or the Windows files of a program that was removed, and
+/// nothing else.
 /// </summary>
 /// <remarks>
 /// The file is read once and then held in memory. A change shows in <see cref="Snapshot"/> at once, or
 /// when the reading ends where it has not yet, and is then written as <see cref="FileSettingsStore"/>
-/// writes. A file that cannot be read, or of a version that this build does not know, counts as empty.
+/// writes. A file that cannot be read, or of a version that this build does not know, counts as empty, and
+/// <see cref="ReadFailed"/> says so.
 /// No title and no time goes into the log.
 /// </remarks>
 public sealed class FileLastUsedStore : ILastUsedStore, IDisposable
@@ -34,6 +37,7 @@ public sealed class FileLastUsedStore : ILastUsedStore, IDisposable
     private readonly string _path;
     private readonly string _temporaryPath;
     private volatile Dictionary<TitleId, LastUse> _snapshot = [];
+    private volatile bool _readFailed;
     private TaskCompletionSource? _loaded;
 
     /// <summary>Opens the store.</summary>
@@ -59,6 +63,9 @@ public sealed class FileLastUsedStore : ILastUsedStore, IDisposable
 
     /// <inheritdoc />
     public IReadOnlyDictionary<TitleId, LastUse> Snapshot => _snapshot;
+
+    /// <inheritdoc />
+    public bool ReadFailed => _readFailed;
 
     /// <inheritdoc />
     public Task LoadAsync(CancellationToken cancellationToken)
@@ -98,7 +105,23 @@ public sealed class FileLastUsedStore : ILastUsedStore, IDisposable
         var now = _time.GetUtcNow();
         return ChangeAsync(titles =>
         {
-            titles[id] = titles.GetValueOrDefault(id) with { Arrived = now };
+            titles[id] = titles.GetValueOrDefault(id) with { Arrived = now, Prefix = null };
+            return true;
+        });
+    }
+
+    /// <inheritdoc />
+    public Task RemovedAsync(TitleId id, PrefixMode? prefix)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (prefix is null)
+        {
+            return ForgetAsync([id]);
+        }
+
+        return ChangeAsync(titles =>
+        {
+            titles[id] = new LastUse(null, null) { Prefix = prefix };
             return true;
         });
     }
@@ -150,7 +173,12 @@ public sealed class FileLastUsedStore : ILastUsedStore, IDisposable
             var titles = new SortedDictionary<string, LastUsedEntry>(StringComparer.Ordinal);
             foreach (var (id, use) in _snapshot)
             {
-                titles[id.ToString()] = new LastUsedEntry { Played = use.Played, Arrived = use.Arrived };
+                titles[id.ToString()] = new LastUsedEntry
+                {
+                    Played = use.Played,
+                    Arrived = use.Arrived,
+                    Prefix = use.Prefix is { } prefix ? CompatNames.Prefix.NameOf(prefix) : null,
+                };
             }
 
             var document = new LastUsedDocument { Version = LastUsedDocument.CurrentVersion, Titles = titles };
@@ -184,18 +212,20 @@ public sealed class FileLastUsedStore : ILastUsedStore, IDisposable
                     {
                         if (entry is not null && TitleId.TryParse(text, out var id))
                         {
-                            titles[id] = new LastUse(entry.Played, entry.Arrived);
+                            titles[id] = new LastUse(entry.Played, entry.Arrived) { Prefix = PrefixNamed(entry.Prefix) };
                         }
                     }
                 }
                 else
                 {
+                    _readFailed = true;
                     _log.Write(LogLevel.Warning, LogSource, "The last-used file could not be read; it counts as empty.");
                 }
             }
         }
         catch (Exception exception)
         {
+            _readFailed = true;
             _log.Write(LogLevel.Warning, LogSource, $"Reading the last-used file failed with {exception.GetType().Name}.");
         }
 
@@ -207,6 +237,10 @@ public sealed class FileLastUsedStore : ILastUsedStore, IDisposable
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    // A name that this build does not know is no reason to reject the file.
+    private static PrefixMode? PrefixNamed(string? name) =>
+        name is not null && CompatNames.Prefix.TryParse(name, out var prefix) ? prefix : null;
 
     private void RemoveTemporaryFile()
     {

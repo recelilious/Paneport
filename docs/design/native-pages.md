@@ -28,7 +28,7 @@ recelilious decided these points between 2026-12-22 and 2026-12-24, approved a m
 | Texts | `src/Paneport.Core/Texts/`: `ShelfTexts.cs`, `TitlePageTexts.cs`, `DownloadTexts.cs`, `SettingsTexts.cs`, `DefaultsTexts.cs`, `DeveloperTexts.cs`, `FirstStartTexts.cs`, `HelpTexts.cs`, `SignInTexts.cs`, `InputCheckTexts.cs`, `PreparationTexts.cs`, `GameEndTexts.cs`, `LastRunTexts.cs`, `FileTexts.cs` | The sentences| The sentences of these pages, in both languages |
 | Pages | `src/Paneport.iOS/Pages/` | UIKit controllers and views in C#, which show the view models and run their commands (C-0004 section 2) |
 | Pages that Avalonia draws | `src/Paneport.UI/Views/HostedPage.axaml`, `HostedPageController.cs` in `src/Paneport.iOS/Pages/` | The pages of the developer mode, each in a controller of the native frame (section 15) |
-| Samples and the walk | `tests/device/NativePages/`, `eng/mac/walk-pages.sh`, `eng/mac/take-native-pictures.sh` | Invented titles for the pictures, the entry of the developer menu, and the walk |
+| Samples and the walk | `tests/device/NativePages/`, `eng/mac/walk-pages.sh`, `eng/mac/take-native-pictures.sh` | Invented titles for the pictures, and the walk |
 
 Since stage S8.5.5 these are the pages of the app, in both flavors. The Avalonia pages of the player are left in the desktop head, which shows the view models without an iPhone.
 
@@ -117,15 +117,15 @@ Trials in the simulator on 2026-12-24 and 2026-12-25 taught six things about the
 
 ## 7. What the app remembers
 
-`last-used.json` lies beside the app's settings, in the settings folder of C-0004 section 4, as the games' own rates do. For each title it holds its identity, when a session of it last started, and when it came onto the phone, and nothing else.
+`last-used.json` lies beside the app's settings, in the settings folder of C-0004 section 4, as the games' own rates do. For each title it holds its identity, when a session of it last started, and when it came onto the phone, or, for an added program that was removed, the Windows files in which it ran, and nothing else.
 
 - The start of a session writes the first time. The end of an install or of an import writes the second; an update writes none. A title that was on the phone before the file existed has neither until it is started.
 - `LastUsedRecorder` writes them for as long as the app runs, whichever page is shown. It counts a Steam title as arrived when the library showed it as not installed and now shows it as installed. The library begins empty and then reads the disk, so its first list is no arrival.
-- Removing an added program removes its entry. A Steam game that is removed keeps its entry, so that the line on its last play is still right when it comes back. Signing out of Steam, or a logon of another account, forgets the Steam games that are not on the phone, as the library forgets its list.
-- The file is written in one step, as the settings are. A file that cannot be read counts as empty.
+- Removing an added program removes its times. Where it was started, its entry keeps the Windows files in which it ran (`prefix`, with the names of a title's file), because its saves stay in them. The same program gets them again when it comes back ([compat-db.md](compat-db.md) section 4), and the entry then holds its times alone. A Steam game that is removed keeps its entry, so that the line on its last play is still right when it comes back. Signing out of Steam, or a logon of another account, forgets the Steam games that are not on the phone, as the library forgets its list.
+- The file is written in one step, as the settings are. A file that cannot be read counts as empty, and the store says so to those who need to know what was played.
 - The times never go into a log, a record or an export.
 
-The shelf's view, its source, the switch for tools, the developer mode and how far the first start is are app settings, in `settings.json`. The pages of all tabs live side by side, so a page writes only its own fields over the saved settings, and never a whole copy that it holds. While the file cannot be read, nothing is written. A file whose content is not valid counts as the defaults, as it does at a load, and is replaced.
+The shelf's view, its source, the switch for tools, the developer mode, whether a preparation has worked once, how far the first start is and whether the titles from before have the notes of their Windows files are app settings, in `settings.json`. The pages of all tabs live side by side, so a page writes only its own fields over the saved settings, and never a whole copy that it holds. While the file cannot be read, nothing is written. A file whose content is not valid counts as the defaults, as it does at a load, and is replaced.
 
 ## 8. Checks
 
@@ -182,6 +182,7 @@ The shelf's view, its source, the switch for tools, the developer mode and how f
 ## 10. Open points
 
 - **Covers from Steam.** C-0007 section 4 says from where they are loaded, how they are kept, and that only the player's device shows them. They are not built yet.
+- **Windows files of a removed title.** A title with Windows files of its own leaves them on the phone, about 700 MB with its saves in them, and nothing in the app deletes them. The question before the removal says so. Whether the app should offer to delete them is recelilious's to decide.
 - **English names.** The mock-up is Chinese. "Library" stays the English name of the shelf, as in the app today.
 
 ## 11. The page of a title
@@ -250,7 +251,7 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 - The footer says to change these only when the program does not open or fails, and explains the mark "Recommended" where a row has it. The problem of a failed save stands there instead of both.
 - While the title's record cannot be written, no row can be opened.
 
-**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
+**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. For a title with Windows files of its own the question adds that they stay too, about 700 MB. The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
 
 **The strip.** The page covers the shelf, so the download strip is not shown above it. It belongs to the shelf alone (section 3).
 
@@ -320,8 +321,8 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 
 - It is laid out and drawn, also while the app's other view stays behind the frame.
 - It makes no room for the keyboard. So its lower edge follows iOS's guide for the keyboard, and a page with a text field ends above it.
-- iOS 26 and later also go back on a drag to the right anywhere in the content. On the check of controller and touch and on the sign-in, where a finger drags for the page's own sake, the controller turns that off while the page shows; the swipe from the edge and the back button stay. Not yet verified on device.
-- Only its disposal ends the top level that belongs to it. The controller does that when its page has left the stack, so the test flavor, which alone closes a frame, empties the stacks of its tabs when it does. After ten times in and out the app used 179 MB, and 173 MB after the third time.
+- iOS 26 and later also go back on a drag to the right anywhere in the content. On the check of controller and touch, where a finger drags for the page's own sake, the touch area refuses that gesture itself (`TouchArea` in `InputCheckCells.cs`). The sign-in has iOS's own behavior, and nobody has tried a drag along typed text on a device. Neither is verified on device.
+- Only its disposal ends the top level that belongs to it. The controller does that when its page has left the stack. The app keeps its one frame for its life.
 
 ## 16. The sign-in
 
@@ -359,19 +360,19 @@ A phone on which nothing was set up yet shows a page over the whole frame, with 
 
 | Step | Done when | Buttons |
 |---|---|---|
-| 1. Bring your games in (接入你的游戏) | An account is signed in, or a title is on the phone or was added | "Sign in to Steam", "Add a program from a file" |
+| 1. Bring your games in (接入你的游戏) | An account is signed in or its sign-in is kept, or a title is on the phone or was added | "Sign in to Steam", "Add a program from a file" |
 | 2. Set up the helper apps (装好助手应用) | The player says so, because iOS tells no app which others are installed | "The helper apps are set up", "Why are they needed?", which opens the help |
 | 3. Choose a game (选一个游戏) | | "Go to the library" |
 
-- **Who sees it.** After the shelf has loaded for the first time, the frame decides once. The page shows where nobody is signed in, no sign-in is saved, and nothing is on the phone or was added. While it is not known yet whether a sign-in is saved, the frame waits. A player may have gone on meanwhile: then the shelf comes back, and a sheet or an alert that is open stays until it is closed. Settings that cannot be read, or added programs that cannot be listed, bring no first start, because the phone may be set up.
+- **Who sees it.** After the shelf has loaded for the first time, the frame decides once. The page shows where nobody is signed in, no sign-in is saved, and nothing is on the phone or was added. While it is not known yet whether a sign-in is saved, the frame waits. A player may have gone on meanwhile: then the shelf comes back, and a sheet or an alert that is open stays until it is closed. Added programs that cannot be listed bring no first start, because the phone may be set up. Settings that cannot be read count as new, and "Not now" ends the first start.
 - **Leaving and coming back.** The app setting `firstStart` says `begun` once the page has shown, and `done` once it has ended. A player leaves Paneport to install the helper apps, and iOS may end it meanwhile. So a first start that has begun comes back at the next launch, whatever is on the phone by then.
 - **The way out.** "Not now" (以后再说) stands in the bar on every step and ends the first start for good.
 - **Above the shelf.** `FrameViewModel.FirstStart` is a stack of pages of its own, for the sign-in and the help. `FrameCover` presents it over the frame, and the shelf below stays in the window and goes on following the library. So the sheet that adds a program is the shelf's own and comes over the first start. The first start ends at the shelf, also when a program was added meanwhile.
-- When an account is signed out, the page goes back to step 1.
+- When an account is signed out, the page goes back to step 1. A kept sign-in that only connects, or cannot, keeps step 1 done.
 
 ## 19. The help
 
-A list of four questions with their answers: why the helper apps are needed, what to do when the preparation keeps failing, why a game may have closed by itself, and whether saved games can get lost. The settings open it, and so does the second step of the first start. The answer on the preparation asks for a relaunch of Paneport and of nothing else: the runs on the iPhone of 2026-12-26 have shown that this is enough (see [jit.md](jit.md)). It adds the one thing that the player can look at when StikDebug cannot connect, which is LocalDevVPN.
+A list of four questions with their answers: why the helper apps are needed, what to do when the preparation keeps failing, why a game may have closed by itself, and whether saved games can get lost. The settings open it, and so does the second step of the first start. Its last row sends a problem report, by the rules of section 22. The answer on the preparation asks for a relaunch of Paneport and of nothing else: the runs on the iPhone of 2026-12-26 have shown that this is enough (see [jit.md](jit.md)). It adds the one thing that the player can look at when StikDebug cannot connect, which is LocalDevVPN.
 
 ## 20. Getting ready for a game
 
@@ -386,7 +387,7 @@ A game can start only after the helper app has prepared the phone, once in each 
 | Not connected | Paneport has been in front for ten seconds since then, and nothing has connected | "Not connected yet" (还没有连上) | "Try again", "More help" |
 | Failed | The host gave up, which only a new launch cures (C-0006 section 5) | "It did not work this time" (这次没准备好) | "Close Paneport", "More help" |
 
-- **It asks only until a preparation has worked once.** The app setting `preparationWorked` says so. From then on a start opens the helper app at once, and the sheet shows how it goes on. Recelilious chose this on 2026-12-26.
+- **It asks only until a preparation has worked once.** The app setting `preparationWorked` says so. From then on a start opens the helper app at once, or when the player is back if Paneport is not in front, and the sheet shows how it goes on. Recelilious chose this on 2026-12-26.
 - **The start goes on by itself.** When the phone is ready and the player is back in Paneport, the sheet asks for the launch of its title again, one time. It goes when the game's screen comes, or when the launch says something that the page below shows.
 - **"Not now", or a swipe down, forgets the title.** A preparation that is under way goes on in the host, and no game starts by itself afterwards. The next start finds the preparation where it is by then.
 - **The ten seconds** count only while the app is active, and begin anew when the player comes back to it: iOS stops the app while StikDebug is in front. A connection that comes later still counts.
@@ -408,6 +409,7 @@ One run of Paneport can hold one session (C-0005 section 2), so after a game the
 - After that the text says what to do now: close Paneport and open it again.
 - **Without a picture** Paneport cannot tell a game that showed nothing from one that draws in a way that it does not see (session-flow.md section 3.3). So it says that a game could not start only when it stopped within a minute with a code that is not 0. A game that ran longer did start, and one that ended soon and well only gets the sentence that no picture was seen.
 - **How long it was played** is the time from the start of the game's own program to its end, without the time that the player spent outside the app, in whole minutes. The minutes in which Steam prepares a game do not count.
+- A cause that is known at the end stands in the place of how long it was played, also for a game that counts as ended: a .NET program that is missing its runtime ends with a code from 1 to 255. A game that the player quit names no cause.
 - A cause can be found after the end (session-flow.md section 8). The text then changes on the page.
 - The cover stands above the text, and beside it on a phone that is held sideways, as it is after most games.
 
@@ -420,6 +422,7 @@ When Paneport crashed the last time, or when iOS ended it during a game, a card 
 - "Send a problem report" (发一份问题报告) offers the record of the last session as the share sheet does, and the line then says what became of it. The cross takes the line away.
 - The line comes a moment after the rows. A shelf that is at its top then stays there: by itself UIKit keeps the rows in their place when something comes above them, and the title stood 40 pt too high, beside the buttons of the bar.
 - The help has the same report as its last row, for later and for other troubles.
+- While the saved account name, which a report leaves out, cannot be read, no report is written or shared, and the line or the row says to try again later.
 
 ## 23. The page of the defaults
 
@@ -445,7 +448,7 @@ The settings that every game and program starts with, and that each of them can 
 - **Automatic takes the user's value away**, so that it is absent from the file. Its second line says what that means: the recommended value for tested games, and the app's own, by name, for the others. A value that is chosen is stored also where it equals the app's own, because a default that was never touched gives way to a reviewed value and a chosen one does not.
 - **A row without that entry** has no reviewed value that a default could stand in the way of: no reviewed entry states a heat preset, and for the compatibility fields the reviewed value wins anyway. So the app's own value stores nothing there: "Safe" removes `TSOEnabled` from `translator`, "Automatic" removes `jitPoolMiB`, and "Shared" removes `prefix`. "Balanced" is stored like the other presets. "Faster" is `TSOEnabled` `0`, every other option of the translator stays, and a file that holds `1` shows as "Safe".
 - A value in the file that no entry offers, such as a memory of 300 MB, is shown and ticked as one more entry.
-- **Titles that were played before their Windows files were noted** get the note first: the reviewed value, else "Shared", never the default ([compat-db.md](compat-db.md) section 4). The app's start writes it. A change of the default of the Windows files, in either direction, is stored only once every played title has its note; while one cannot be written, the change is not stored and the page says that the save failed. A title's advanced settings show their rows only after the notes, so that such a title asks before its Windows files change, and while its own note cannot be written, that row cannot be opened and the footer says that the change could not be saved.
+- **Titles that were played before their Windows files were noted** get the note first: the files in which they ran, never the default ([compat-db.md](compat-db.md) section 4). The app's start writes it, the first time for every title that has an entry, because nobody knows which of those were played. A change of the default of the Windows files, in either direction, is stored only once no note is missing; while one cannot be written, the change is not stored and the page says that the save failed. A title's advanced settings show their rows only after the notes, so that such a title asks before its Windows files change, and while its own note cannot be written, that row cannot be opened and the footer says that the change could not be saved.
 - **Below the picture** stands what the heat preset is for, and, while a limit of the defaults holds the frame rate, that it holds however hot the phone gets. The heat row stays usable, because a title can have a limit of its own.
 - **Below "Advanced"** stands that the recommended values of tested games come first, that a program that has been started stays with its Windows files, and that a change here counts for every program without a setting of its own, from its next start.
 

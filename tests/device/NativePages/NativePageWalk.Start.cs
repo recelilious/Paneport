@@ -24,7 +24,9 @@ internal sealed partial class NativePageWalk
         await SignInAsync();
         await ReadTheHelpAsync();
         await EndTheFirstStartAsync();
+        await AskForACoverTooEarlyAsync();
         await CheckTheInputAsync();
+        await TryTheCoversAsync();
         if (_differences > 0)
         {
             throw Differs();
@@ -145,6 +147,33 @@ internal sealed partial class NativePageWalk
             "The shelf after the first start");
         await EnlargeAsync(Page()!, "The shelf after the first start");
         await LookForInTheSettingsAsync(FirstStartProgress.Done);
+    }
+
+    // At the start of the app the first start can be wanted while the frame itself still comes. iOS holds back what is
+    // asked for then and shows it later, and it has to go all the same once it is not wanted any more.
+    private async Task AskForACoverTooEarlyAsync()
+    {
+        object? wanted = new();
+        var cover = new FrameCover<object>(() => wanted, _ => FullCover.Of(new UIViewController()));
+        using var below = new UIViewController { ModalPresentationStyle = UIModalPresentationStyle.OverFullScreen };
+        controller.PresentViewController(below, true, null);
+        await UntilAsync(
+            () => below is { IsBeingPresented: true, ViewIfLoaded.Window: not null } ? null : "it does not come",
+            "A controller that comes");
+        cover.Show(below);
+        await UntilAsync(() => below.IsBeingPresented ? "it still comes" : null, "The controller");
+        cover.Show(below, isBack: true);
+        await UntilAsync(
+            () => below.PresentedViewController is { IsBeingPresented: false } ? null : "it does not show",
+            "The cover that was asked for too early");
+        wanted = null;
+        cover.Show(below);
+        await UntilAsync(
+            () => below.PresentedViewController is null ? null : "it still shows", "The controller without that cover");
+        controller.DismissViewController(true, null);
+        await UntilAsync(
+            () => controller.PresentedViewController is null ? null : "it still shows",
+            "The frame without that controller");
     }
 
     private async Task CheckTheInputAsync()

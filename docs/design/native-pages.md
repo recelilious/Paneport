@@ -25,7 +25,7 @@ recelilious decided these points between 2026-12-22 and 2026-12-24, approved a m
 | Part | Place | Holds |
 |---|---|---|
 | Rules | `src/Paneport.Core/ViewModels/`, `src/Paneport.Core/Library/` | Everything that Windows can test: the tabs and their stacks of pages, the shelf's groups, order, lines and buttons, the search, the strip, the page of a title with its button and its settings, the sheet that adds a program, the groups of the downloads, the rows of the settings and of the defaults, the advanced settings of a title, the developer mode, the steps of the first start, the way from a start to the game and what is said after it, and when each title was last used |
-| Texts | `src/Paneport.Core/Texts/`: `ShelfTexts.cs`, `TitlePageTexts.cs`, `DownloadTexts.cs`, `SettingsTexts.cs`, `DefaultsTexts.cs`, `DeveloperTexts.cs`, `FirstStartTexts.cs`, `HelpTexts.cs`, `SignInTexts.cs`, `InputCheckTexts.cs`, `PreparationTexts.cs`, `GameEndTexts.cs`, `LastRunTexts.cs`, `FileTexts.cs` | The sentences| The sentences of these pages, in both languages |
+| Texts | `src/Paneport.Core/Texts/`: `ShelfTexts.cs`, `TitlePageTexts.cs`, `DownloadTexts.cs`, `SettingsTexts.cs`, `DefaultsTexts.cs`, `DeveloperTexts.cs`, `FirstStartTexts.cs`, `HelpTexts.cs`, `SignInTexts.cs`, `InputCheckTexts.cs`, `PreparationTexts.cs`, `GameEndTexts.cs`, `LastRunTexts.cs`, `FileTexts.cs` | The sentences of these pages, in both languages |
 | Pages | `src/Paneport.iOS/Pages/` | UIKit controllers and views in C#, which show the view models and run their commands (C-0004 section 2) |
 | Pages that Avalonia draws | `src/Paneport.UI/Views/HostedPage.axaml`, `HostedPageController.cs` in `src/Paneport.iOS/Pages/` | The pages of the developer mode, each in a controller of the native frame (section 15) |
 | Samples and the walk | `tests/device/NativePages/`, `eng/mac/walk-pages.sh`, `eng/mac/take-native-pictures.sh` | Invented titles for the pictures, and the walk |
@@ -456,22 +456,22 @@ The settings that every game and program starts with, and that each of them can 
 
 The tab Files (文件, the symbol `folder.fill`), between Downloads and Settings. A head without a file manager has no such tab. What may be done with a file is decided by the rules of [file-manager.md](file-manager.md) alone: a page asks an entry what it allows, and a work's plan what it would do and why it is refused.
 
-**Places.** The first page lists "Program folders" (程序文件夹) with their number, "Drive C" (C 盘), "Imported" (导入的) and "Exported" (导出的), and in a second group "Own Windows files" (单独的系统环境) the drive of each title with a prefix of its own. A place that is not there has no row, except Imported, whose folder is made when it is opened. Below the last group stands that passwords and sign-ins are not here. "Program folders" opens a page with one row for each title, with "Steam" or "From a file" (从文件添加).
+**Places.** The first page lists "Program folders" (程序文件夹) with their number, "Drive C" (C 盘), "Imported" (导入的) and "Exported" (导出的), and in a second group "Own Windows files" (单独的系统环境) the drive of each title with a prefix of its own. A place that is not there has no row, except Imported, whose folder is made when it is opened. Below the last group stands that the Steam sign-in is not here. "Program folders" opens a page with one row for each title, with "Steam" or "From a file" (从文件添加).
 
-**A folder.** Folders come first, then files, each by name without case and with numbers by their value. Each row has a symbol by its kind, the name and one grey line: the number of items, or the size. The list is read again when the page is shown again and after every work. An empty folder says so, and a folder that is gone says that it is.
+**A folder.** Folders come first, then files, each by name without case and with numbers by their value. Each row has a symbol by its kind, the name and one grey line: the number of items, or the size. The page that is shown, a folder or a page of places, is read again when it is shown again, after every work, when the app comes back to the front, and when a game or a download of a title begins or ends; not while a work is under way. Ticks and an open question stay. An empty folder says so, and a folder that is gone says that it is.
 
 | What | How |
 |---|---|
 | A tap | Opens a folder as the next page, and a file in iOS's preview (`QLPreviewController`) |
-| The menu, on the ⋯ button and by a long press | "Unzip here" (解压到这里) for an archive, then Copy (拷贝), Move (移动), Rename (改名) and Share (共享), then Delete (删除) in red. What the entry does not allow is left out, and an entry without anything has no button |
+| The menu, on the ⋯ button and by a long press | "Unzip here" (解压到这里) for a `.zip` archive, then Copy (拷贝), Move (移动), Rename (改名) and Share (共享), then Delete (删除) in red. What the entry does not allow is left out, and an entry without anything has no button |
 | ＋ | New folder (新建文件夹) and "Import from the Files app" (从“文件”应用导入). Not there while nothing can be changed, and the reason stands below the list |
-| Select (选择) | The list is edited, with iOS's ticks, and the tab bar is hidden. A bar at the bottom offers Copy, Move, Share and Delete, each only when every ticked entry allows it |
+| Select (选择) | The list is edited, with iOS's ticks, and the tab bar is hidden. A bar at the bottom offers Copy, Move, Share and Delete, each only when every ticked entry allows it. While a work shows itself, its bar stands in their place |
 
 **The preview offers no way to hand a file on.** A file that Steam installed may be opened and is not offered for sharing (C-0004 section 4). QuickLook puts its share button into a bar of its own, so the page shows QuickLook's view as a child of a page without a navigation controller, under one button, "Done" (完成).
 
 **Copy and Move** put the entries on the desk, and a bar of glass at the bottom of every folder says what they are, with Cancel (取消) and "Put here" (放到这里). The pages of the places show the bar without "Put here". After a copy the entries stay, so that they can go into a second folder. They leave after a move, after Cancel, and when they are no longer where they were.
 
-**One work at a time.** `FileDesk`, one for the frame, holds what is copied or moved, the running work and the refusal. From its plan to its end a work is the only one, so a second tap starts nothing. A work that takes half a second or longer shows what it does and how far it is in the bar, with Cancel, and another tap then says to wait. A work goes on when the player leaves the page or the tab.
+**One work at a time.** `FileDesk`, one for the frame, holds what is copied or moved, the running work and the refusal. From its plan to its end a work is the only one, so a second tap starts nothing. A work that takes half a second or longer, its planning included, shows what it does and how far it is in the bar, with Cancel, and another tap then says to wait. While the player is asked something nothing shows, and the half second counts anew afterwards. Cancel ends the plan or the run without a word; the Cancel of the held entries does so too while a work is under way. Once a run takes no cancel, because it renames into place, the bar has none. A work goes on when the player leaves the page or the tab, but a share that ends then presents no sheet.
 
 **Asking first.**
 
@@ -479,11 +479,11 @@ The tab Files (文件, the symbol `folder.fill`), between Downloads and Settings
 |---|---|
 | A deletion | The name, or the number of items; how many files and bytes, and that it cannot be undone. Delete and Cancel |
 | Names that are there, for a copy, a move or an import | "Keep both" (两个都留), Replace (替换) and Cancel. A button whose refusal the plan names is left out, and the sentence of the refusal stands below. For folders, how many files Replace replaces |
-| A move or a new name of something of Windows' or Steam's | Says so, with Move or Rename and Cancel |
+| A move or a new name of something of Windows' or Steam's | Says that the files change, with Move or Rename and Cancel; for a move that meets a name that is there, in that alert |
 
-Files of Windows or of a title that Steam installed are named in the alert. A page that is left with a question open counts it as cancelled. A new name and the name of a new folder are asked for in an alert with a text field, with the part before the extension selected. A name that is not allowed is refused, and the alert comes again with what was typed. A refusal of any work shows as an alert.
+Files of Windows or of a title that Steam installed are named in the alert. A page that is left with a question open counts it as cancelled. A new name and the name of a new folder are asked for in an alert with a text field, with the part before the extension selected. A name that is not allowed is refused, and the alert comes again with what was typed. A refusal of any work shows as an alert; one that comes while an alert is up shows after it.
 
-**iOS's own pages** come through `IFilePages`: the document picker for files and folders, several at once, whose security scope is held until the import is done; the share sheet, after which the file manager takes its copies away; and the preview.
+**iOS's own pages** come through `IFilePages`: the document picker for files and folders, several at once, whose security scope is held until the import is done and whose picks are read through a file coordinator first; the share sheet, without "Save to Photos", after whose activity the file manager takes its copies away; and the preview.
 
 ## 25. Sources
 

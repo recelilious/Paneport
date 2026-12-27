@@ -384,7 +384,7 @@ A game can start only after the helper app has prepared the phone, once in each 
 | Not connected | Paneport has been in front for ten seconds since then, and nothing has connected | "Not connected yet" (还没有连上) | "Try again", "More help" |
 | Failed | The host gave up, which only a new launch cures (C-0006 section 5) | "It did not work this time" (这次没准备好) | "Close Paneport", "More help" |
 
-- **It asks only until a preparation has worked once.** The app setting `preparationWorked` says so. From then on a start opens the helper app at once, and the sheet shows how it goes on. Recelilious chose this on 2026-12-26.
+- **It asks only until a preparation has worked once.** The app setting `preparationWorked` says so. From then on a start opens the helper app at once, or when the player is back if Paneport is not in front, and the sheet shows how it goes on. Recelilious chose this on 2026-12-26.
 - **The start goes on by itself.** When the phone is ready and the player is back in Paneport, the sheet asks for the launch of its title again, one time. It goes when the game's screen comes, or when the launch says something that the page below shows.
 - **"Not now", or a swipe down, forgets the title.** A preparation that is under way goes on in the host, and no game starts by itself afterwards. The next start finds the preparation where it is by then.
 - **The ten seconds** count only while the app is active, and begin anew when the player comes back to it: iOS stops the app while StikDebug is in front. A connection that comes later still counts.

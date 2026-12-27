@@ -199,6 +199,25 @@ public sealed class PreparationViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task ItOpensTheHelperByItselfOnlyOnceThePlayerIsBack()
+    {
+        _games.Fakes.Settings.Saved = _games.Fakes.Settings.Saved! with { PreparationWorked = true };
+        _presence.Become(AppPresence.Background);
+
+        await NeedJitAsync();
+
+        Assert.Empty(Opener.Opened);
+        AssertStep(Page, PreparationStep.Waits, "Get ready to play", null, null);
+
+        _presence.Become(AppPresence.Active);
+        Assert.Single(Opener.Opened);
+
+        _presence.Become(AppPresence.Background);
+        _presence.Become(AppPresence.Active);
+        Assert.Single(Opener.Opened);
+    }
+
+    [Fact]
     public async Task TheGameStartsByItselfOnceAndTheSheetEnds()
     {
         await NeedJitAsync();

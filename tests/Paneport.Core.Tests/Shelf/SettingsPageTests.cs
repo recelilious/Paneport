@@ -167,7 +167,8 @@ public sealed class SettingsPageTests
         var group = Group(page, "programs");
         var row = Plain(page, "Defaults");
         Assert.Equal(
-            (string.Empty, "New games and programs start with these. Each of them can also be changed on its own."),
+            (string.Empty, "All games and programs use these, from their next start. "
+                + "One that is changed on its own page keeps its own."),
             (group.Header, group.Footer));
         Assert.Equal((RowKind.Page, "Picture, controls, language and compatibility"), (row.Kind, row.Detail));
 

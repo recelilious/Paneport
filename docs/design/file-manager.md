@@ -150,7 +150,7 @@ The tests use a container in a temporary folder with invented names. Tests that 
 - The case-sensitive volume of the phone, with two names that differ only in case.
 - That iOS keeps `Library/Application Support/` and `Documents/` on one volume for renames.
 - The recovery after iOS has ended the app in the middle of a run.
-- Whether a deletion can begin on a volume that is completely full, since the run first writes its journal.
+- Whether a deletion can begin on a volume that is completely full, since the run first makes its folders and writes its journal. If it cannot, the player cannot make space here.
 - Sharing the paths through iOS, with an app that goes on reading after the sheet has gone, and the import of paths that the document picker gives, of files that are only in the cloud too.
 - What the preview offers in a text, a PDF and a picture that Steam installed: selecting, lifting, dragging. Only if something can be handed on there does the preview of such a file need a page of the app's own.
 - The code pages of `CodePagesEncodingProvider` in the trimmed iOS build.

@@ -12,6 +12,7 @@ namespace Paneport.IOS.Pages;
 internal sealed class ShelfListContents(bool headers)
 {
     public const string ListCell = "row";
+    public const string TallCell = "tall row";
     public const string CoverCell = "tile";
     public const string Header = "header";
     public const string Footer = "footer";
@@ -25,12 +26,22 @@ internal sealed class ShelfListContents(bool headers)
 
     public bool Covers { get; set; }
 
+    // Whether the rows of the list are the tall ones, for the largest texts.
+    public bool LargestTexts { get; set; } = Styles.HasLargestTexts;
+
+    // How far the covers stand from the edges of the screen, as the cards of the list do.
+    public nfloat Margin { get; set; } = 16;
+
     // The sentence after the last group, or an empty text.
     public string Trouble { get; set; } = string.Empty;
 
+    // The line above the first group, or null.
+    public LastRunViewModel? LastRun { get; set; }
+
     public UICollectionViewCell CreateCell(UICollectionView collection, NSIndexPath indexPath, NSObject identifier)
     {
-        var cell = (UICollectionViewCell)collection.DequeueReusableCell(Covers ? CoverCell : ListCell, indexPath);
+        var kind = Covers ? CoverCell : LargestTexts ? TallCell : ListCell;
+        var cell = (UICollectionViewCell)collection.DequeueReusableCell(kind, indexPath);
         if (cell is IShelfCell shelf && identifier.ToString() is { } key && Rows.TryGetValue(key, out var row))
         {
             shelf.Binding.Show(row);
@@ -42,6 +53,17 @@ internal sealed class ShelfListContents(bool headers)
     public UICollectionReusableView CreateSupplement(UICollectionView collection, string kind, NSIndexPath indexPath)
     {
         using var key = new NSString(kind);
+        if (kind == LastRunView.Kind)
+        {
+            var line = (LastRunView)collection.DequeueReusableSupplementaryView(key, LastRunView.Kind, indexPath);
+            if (LastRun is { } run)
+            {
+                line.Show(run);
+            }
+
+            return line;
+        }
+
         var isHeader = kind == UICollectionElementKindSectionKey.Header.ToString();
         var view = (UICollectionViewListCell)collection.DequeueReusableSupplementaryView(
             key, isHeader ? Header : Footer, indexPath);
@@ -113,8 +135,7 @@ internal sealed class ShelfListContents(bool headers)
     // As many columns as fit at the smallest width of a tile, and fewer with the largest texts.
     private NSCollectionLayoutSection GridSection(bool hasFooter, INSCollectionLayoutEnvironment environment)
     {
-        const int Margin = 16;
-        var available = (double)environment.Container.EffectiveContentSize.Width - (2 * Margin);
+        var available = (double)(environment.Container.EffectiveContentSize.Width - (2 * Margin));
         var smallest = Styles.HasLargestTexts ? 160 : 104;
         var columns = Math.Max(1, (int)((available + ColumnSpacing) / (smallest + ColumnSpacing)));
         var width = Math.Max(1, Math.Floor((available - (ColumnSpacing * (columns - 1))) / columns));
@@ -141,6 +162,16 @@ internal sealed class ShelfListContents(bool headers)
 
         section.BoundarySupplementaryItems = [.. supplements];
         return section;
+    }
+
+    // The line belongs to the whole list, and scrolls with it.
+    public UICollectionViewCompositionalLayoutConfiguration CreateConfiguration()
+    {
+        using var kind = new NSString(LastRunView.Kind);
+        return new UICollectionViewCompositionalLayoutConfiguration
+        {
+            BoundarySupplementaryItems = LastRun is null ? [] : [Supplement(kind, NSRectAlignment.Top)],
+        };
     }
 
     private static NSCollectionLayoutBoundarySupplementaryItem Supplement(NSString kind, NSRectAlignment alignment) =>

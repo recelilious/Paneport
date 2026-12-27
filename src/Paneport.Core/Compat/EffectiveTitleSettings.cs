@@ -7,8 +7,9 @@ using Paneport.Core.Library;
 namespace Paneport.Core.Compat;
 
 /// <summary>
-/// The settings a title runs with: the schema defaults, then the bundled entry, then the device
-/// layer, with the exceptions of C-0008 section 1. <see cref="CompatPrecedence.Merge"/> makes them.
+/// The settings a title runs with: the schema defaults, the bundled entry, the user's defaults and the
+/// device layer, in the order of C-0008 section 1 for each field, with its exceptions.
+/// <see cref="CompatPrecedence.Merge"/> makes them.
 /// </summary>
 /// <remarks>
 /// Every field with a schema default holds a value. The others are null when no layer sets them,
@@ -81,12 +82,18 @@ public sealed record EffectiveTitleSettings
     public int? FrameRateCap { get; init; }
 
     /// <summary>
-    /// Gets the title's own heat preset, which the user chose, or null for the app's preset.
+    /// Gets the heat preset that the user chose, for this title or for all, or null for the app's own.
     /// </summary>
     public HeatPreset? HeatPreset { get; init; }
 
     /// <summary>Gets the shape of the monitor that the game sees.</summary>
     public required AspectRatio AspectRatio { get; init; }
+
+    /// <summary>
+    /// Gets how the title is shown and controlled, member by member; a member that no layer sets is null,
+    /// and the code that uses it decides what that means.
+    /// </summary>
+    public PlaySettings Play { get; init; } = new();
 
     /// <summary>Gets the environment variables for the game.</summary>
     public required IReadOnlyDictionary<string, string> Environment { get; init; }

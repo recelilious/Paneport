@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.About;
+using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -27,6 +28,7 @@ public sealed class AppServices
     /// <param name="library">The library of titles.</param>
     /// <param name="steam">The Steam service.</param>
     /// <param name="settings">The settings store.</param>
+    /// <param name="userDefaults">The user's defaults, the one store that the compatibility database reads too.</param>
     /// <param name="tokens">The token store.</param>
     /// <param name="log">The log.</param>
     /// <param name="diagnostics">What the Diagnostics page reads besides the host.</param>
@@ -36,6 +38,7 @@ public sealed class AppServices
         ILibraryService library,
         ISteamService steam,
         ISettingsStore settings,
+        IUserDefaultsStore userDefaults,
         ITokenStore tokens,
         ILog log,
         DiagnosticsSources diagnostics,
@@ -45,6 +48,7 @@ public sealed class AppServices
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(steam);
         ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(userDefaults);
         ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(diagnostics);
@@ -53,6 +57,7 @@ public sealed class AppServices
         Library = library;
         Steam = steam;
         Settings = settings;
+        UserDefaults = userDefaults;
         Tokens = tokens;
         Log = log;
         Diagnostics = diagnostics;
@@ -70,6 +75,9 @@ public sealed class AppServices
 
     /// <summary>Gets the settings store.</summary>
     public ISettingsStore Settings { get; }
+
+    /// <summary>Gets the store of the user's defaults for all titles.</summary>
+    public IUserDefaultsStore UserDefaults { get; }
 
     /// <summary>
     /// Gets the token store. No page uses it yet; Steam sign-in is its first user (M2.3).
@@ -91,10 +99,27 @@ public sealed class AppServices
     public GameServices? Games { get; init; }
 
     /// <summary>
+    /// Gets what says whether the app is in front, or null where nothing says it, which counts as always
+    /// active.
+    /// </summary>
+    public IAppPresence? Presence { get; init; }
+
+    /// <summary>
     /// Gets when each title was last used, by which the native shelf orders them, or null in a head or
     /// a test that keeps none.
     /// </summary>
     public ILastUsedStore? LastUsed { get; init; }
+
+    private PlayedPrefixNotes? _prefixNotes;
+
+    /// <summary>
+    /// Gets what notes the Windows files of titles that were played before a start noted them, or null in a
+    /// head or a test that has no games or keeps no times of use.
+    /// </summary>
+    public PlayedPrefixNotes? PrefixNotes =>
+        _prefixNotes ??= Games is { } games && LastUsed is { } used
+            ? new PlayedPrefixNotes(games.Compat, used, Settings, games.Importer.HasOwnWindowsFiles, Log)
+            : null;
 
     /// <summary>
     /// Gets what the pages need to show the Steam library, or null in a head or a test that has none.

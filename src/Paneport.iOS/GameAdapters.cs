@@ -189,12 +189,12 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
 
     public Task HoldLandscapeAsync(CancellationToken cancellationToken) => _landscape.HoldAsync(cancellationToken);
 
-    // The touch mode comes from the settings file, which is read before anything on screen changes. A
-    // failure after that undoes what was done, so that Hide has nothing left to reverse.
-    public async Task ShowAsync(GameGraphics graphics)
+    // The touch mode is the title's, or the user's default, which is read before anything on screen
+    // changes. A failure after that undoes what was done, so that Hide has nothing left to reverse.
+    public async Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null)
     {
         _graphics = graphics;
-        var mode = await _input.LoadModeAsync();
+        var mode = touch ?? await _input.LoadModeAsync();
         try
         {
             Show(mode);

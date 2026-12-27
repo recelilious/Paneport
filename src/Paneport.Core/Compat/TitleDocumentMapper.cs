@@ -14,7 +14,8 @@ internal static partial class TitleDocumentMapper
 {
     private const string DateFormat = "yyyy-MM-dd";
 
-    public static TitleEntry? FromDocument(TitleDocument document, List<CompatProblem> problems)
+    // needsId is false for the user's defaults, which belong to no title; their entry then has no Id.
+    public static TitleEntry? FromDocument(TitleDocument document, List<CompatProblem> problems, bool needsId = true)
     {
         if (document.SchemaVersion is null)
         {
@@ -26,13 +27,13 @@ internal static partial class TitleDocumentMapper
         }
 
         TitleEntryId? id = null;
-        if (document.Id is null)
-        {
-            problems.Add(Missing("$.id"));
-        }
-        else
+        if (document.Id is not null)
         {
             id = FromId(document.Id, problems);
+        }
+        else if (needsId)
+        {
+            problems.Add(Missing("$.id"));
         }
 
         ExecutableSpec? executable = null;
@@ -100,6 +101,15 @@ internal static partial class TitleDocumentMapper
                 : null,
             Prefix = FromName(document.Prefix, CompatNames.Prefix, "$.prefix", problems),
             TouchLayout = document.TouchLayout,
+            Play = document.Play is { } play
+                ? new PlaySettings
+                {
+                    Display = FromName(play.Display, CompatNames.Display, "$.play.display", problems),
+                    Controls = FromName(play.Controls, CompatNames.Controls, "$.play.controls", problems),
+                    Touch = FromName(play.Touch, CompatNames.Touch, "$.play.touch", problems),
+                    Locale = play.Locale,
+                }
+                : null,
             Rating = FromName(document.Rating, CompatNames.Rating, "$.rating", problems),
             Reports = FromReports(document.Reports, problems),
         };
@@ -110,12 +120,14 @@ internal static partial class TitleDocumentMapper
     public static TitleDocument ToDocument(TitleEntry entry) => new()
     {
         SchemaVersion = TitleEntryJson.SchemaVersion,
-        Id = new TitleDocument.IdDocument
-        {
-            SteamAppId = entry.Id.SteamAppId,
-            ExeSha256 = entry.Id.ExeSha256?.ToList(),
-            Slug = entry.Id.Slug,
-        },
+        Id = entry.Id is { } id
+            ? new TitleDocument.IdDocument
+            {
+                SteamAppId = id.SteamAppId,
+                ExeSha256 = id.ExeSha256?.ToList(),
+                Slug = id.Slug,
+            }
+            : null,
         Name = entry.Name,
         Executable = entry.Executable is { } executable
             ? new TitleDocument.ExecutableDocument
@@ -161,6 +173,15 @@ internal static partial class TitleDocumentMapper
             : null,
         Prefix = NameOf(entry.Prefix, CompatNames.Prefix),
         TouchLayout = entry.TouchLayout,
+        Play = entry.Play is { } play
+            ? new TitleDocument.PlayDocument
+            {
+                Display = NameOf(play.Display, CompatNames.Display),
+                Controls = NameOf(play.Controls, CompatNames.Controls),
+                Touch = NameOf(play.Touch, CompatNames.Touch),
+                Locale = play.Locale,
+            }
+            : null,
         Rating = NameOf(entry.Rating, CompatNames.Rating),
         Reports = entry.Reports?.Select(ToReport).ToList(),
     };

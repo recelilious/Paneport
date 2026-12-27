@@ -5,9 +5,9 @@ using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.About;
-using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 
@@ -32,14 +32,11 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
     private readonly PlainRowViewModel _steam;
     private readonly PlainRowViewModel _signIn;
     private readonly PlainRowViewModel _signOut;
-    private readonly SettingRowViewModel _heat = new(SettingsTexts.HeatHeading);
-    private readonly StepperRowViewModel _coolRate;
-    private readonly StepperRowViewModel _hotRate;
-    private readonly SettingRowViewModel _locale = new(SettingsTexts.LocaleHeading);
-    private readonly SettingRowViewModel _touch = new(SettingsTexts.TouchHeading);
+    private readonly PlainRowViewModel _defaults;
     private readonly PlainRowViewModel _checkInput;
     private readonly PlainRowViewModel _export;
     private readonly PlainRowViewModel _cancelExport;
+    private readonly PlainRowViewModel _help;
     private readonly PlainRowViewModel _version;
     private readonly PlainRowViewModel _licenses;
     private readonly PlainRowViewModel _ownLicense;
@@ -47,7 +44,6 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
     private readonly PlainRowViewModel _developerRow;
 
     private bool _shown;
-    private bool _read;
     private bool _asksTurnOn;
     private int _taps;
     private int _tapRound;
@@ -58,10 +54,12 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
         DeveloperMode developer,
         INoticeSource? notices,
         Func<PageViewModel> developerPage,
+        Func<PageViewModel> defaultsPage,
         INavigator navigator,
         IUiDispatcher dispatcher,
         TimeProvider time,
-        ILog log)
+        ILog log,
+        GameServices? games)
         : base(log)
     {
         _page = page;
@@ -72,15 +70,16 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
         _steam = new("Steam", RowKind.Fact);
         _signIn = new(LibraryTexts.SignInToSteam, RowKind.Page, page.SignInToSteamCommand);
         _signOut = new(SettingsTexts.SignOutOfSteam, RowKind.Destructive, page.AskSignOutCommand);
-        _coolRate = new(
-            SettingsTexts.CoolRate, HeatPoints.Minimum, HeatPoints.Maximum, SettingsTexts.Rate,
-            rate => page.CustomNormalRate = rate);
-        _hotRate = new(
-            SettingsTexts.HotRate, HeatPoints.Minimum, HeatPoints.Maximum, SettingsTexts.Rate,
-            rate => page.CustomHighRate = rate);
+        _defaults = new(DefaultsTexts.Header, RowKind.Page, new AsyncRelayCommand(
+            token => navigator.PushAsync(defaultsPage(), token)))
+        {
+            Detail = DefaultsTexts.RowDetail,
+        };
         _checkInput = new(SettingsTexts.CheckInput, RowKind.Page, page.OpenInputCheckCommand);
         _export = new(SaveTexts.Export, RowKind.Button, page.Saves.ExportCommand);
         _cancelExport = new(CommonTexts.Cancel, RowKind.Button, page.Saves.ExportCancelCommand);
+        _help = new(HelpTexts.Header, RowKind.Page, new AsyncRelayCommand(
+            token => navigator.PushAsync(new HelpPageViewModel(log, games), token)));
         _version = new(SettingsTexts.Version, RowKind.Fact, new RelayCommand(TapVersion));
         _licenses = new(LicenseTexts.Header, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(new LicensesPageViewModel(notices, navigator, log), token)));
@@ -104,7 +103,6 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
             throw new InvalidOperationException("The settings were not read.");
         }
 
-        _read = true;
         Update();
     }
 
@@ -216,9 +214,9 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
             };
             var offline = waits && status.State == SteamSessionState.Offline;
 
-            // That Steam cannot be reached is two sentences, which stand below the name and wrap at words.
+            // That Steam cannot be reached is a whole sentence, which stands below the name and wraps at words.
             _steam.Value = offline ? string.Empty : waits ? LibraryTexts.ConnectingToSteam : _page.SteamAccountText;
-            _steam.Detail = offline ? LibraryTexts.CannotReachSteam : string.Empty;
+            _steam.Detail = offline ? LibraryTexts.SteamOutOfReach : string.Empty;
             List<RowViewModel> account = [_steam];
             if (!_page.IsSignedIn && !waits)
             {
@@ -233,7 +231,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
             groups.Add(new("account", SettingsTexts.Account, account, _page.SignOutProblem));
         }
 
-        groups.Add(ProgramsGroup());
+        groups.Add(new("programs", string.Empty, [_defaults], DefaultsTexts.RowExplained));
 
         if (_page.OffersInputCheck)
         {
@@ -241,6 +239,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
         }
 
         groups.Add(SavesGroup());
+        groups.Add(new("help", string.Empty, [_help]));
         groups.Add(AboutGroup());
 
         if (_developer.IsOn)
@@ -269,62 +268,6 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
                 IsDestructive: false)
             : null;
         Show(groups, question);
-    }
-
-    private RowGroup ProgramsGroup()
-    {
-        ShowChoice(
-            _heat,
-            _page.HeatPresets,
-            _page.SelectedHeatPreset,
-            option => option.Name,
-            option => option.Description,
-            option => _page.SelectedHeatPreset = option);
-        ShowChoice(
-            _locale,
-            _page.Locales,
-            _page.SelectedLocale,
-            option => option.DisplayName,
-            _ => string.Empty,
-            option => _page.SelectedLocale = option);
-        ShowChoice(
-            _touch,
-            _page.TouchModes,
-            _page.SelectedTouchMode,
-            option => option.Name,
-            option => option.Description,
-            option => _page.SelectedTouchMode = option);
-        _coolRate.Number = _page.CustomNormalRate;
-        _coolRate.CanChange = _read;
-        _hotRate.Number = _page.CustomHighRate;
-        _hotRate.CanChange = _read;
-
-        IReadOnlyList<RowViewModel> rows = _page.IsCustomHeat
-            ? [_heat, _coolRate, _hotRate, _locale, _touch]
-            : [_heat, _locale, _touch];
-        return new("programs", SettingsTexts.AllPrograms, rows, _page.SaveError ?? SettingsTexts.HeatExplained);
-    }
-
-    private void ShowChoice<T>(
-        SettingRowViewModel row,
-        IReadOnlyList<T> options,
-        T? chosen,
-        Func<T, string> nameOf,
-        Func<T, string> detailOf,
-        Action<T> choose)
-        where T : class
-    {
-        row.Value = chosen is null ? string.Empty : nameOf(chosen);
-        row.CanChange = _read;
-        IReadOnlyList<IReadOnlyList<ShelfMenuItem>> menu = !_read ? [] :
-        [
-            [.. options.Select(option => new ShelfMenuItem(
-                nameOf(option), new RelayCommand(() => choose(option)), option.Equals(chosen), detailOf(option)))],
-        ];
-        if (!TitleSettingsViewModel.SameEntries(row.Menu, menu))
-        {
-            row.Menu = menu;
-        }
     }
 
     private RowGroup SavesGroup()

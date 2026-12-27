@@ -154,6 +154,9 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     // Whether a launch or a game of any title is under way.
     internal bool IsLaunchBusy => _games?.Controller.IsBusy == true;
 
+    // Whether a removal leaves Windows files of the title's own on the phone.
+    internal bool HasOwnWindowsFiles => _games?.Importer.HasOwnWindowsFiles(Title.Title.Id) == true;
+
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {

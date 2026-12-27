@@ -25,6 +25,6 @@ internal sealed class EmptyList(UICollectionView list, string symbol)
         var page = error is not null ? MissingContent.Of(error, symbol: symbol)
             : empty is not null ? MissingContent.Of(empty.Title, empty.Detail, symbol, empty.Buttons)
             : null;
-        list.BackgroundView = page is null ? null : new UIContentUnavailableView(page);
+        list.BackgroundView = page is null ? null : MissingContent.ViewOf(page);
     }
 }

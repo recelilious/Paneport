@@ -51,6 +51,18 @@ public sealed record AppSettings
     /// <summary>Gets whether the developer mode is on.</summary>
     public bool DeveloperMode { get; init; }
 
+    /// <summary>Gets whether the preparation before a game (JIT) has worked once on this phone.</summary>
+    public bool PreparationWorked { get; init; }
+
+    /// <summary>Gets how far the first start is.</summary>
+    public FirstStartProgress FirstStart { get; init; }
+
+    /// <summary>
+    /// Gets whether each title that was here before a start noted its Windows files has its note
+    /// (docs/design/compat-db.md section 4).
+    /// </summary>
+    public bool PrefixesNoted { get; init; }
+
     /// <summary>Gets the two points of the preset Custom, which only that preset uses.</summary>
     /// <exception cref="ArgumentException">The points are not valid.</exception>
     public HeatPoints CustomHeatPoints

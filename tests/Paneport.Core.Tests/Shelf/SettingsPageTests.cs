@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.About;
-using Paneport.Core.Heat;
-using Paneport.Core.Input;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 using Paneport.Core.ViewModels;
@@ -44,9 +42,6 @@ public sealed class SettingsPageTests
         }
     }
 
-    private static void Choose(SettingRowViewModel row, string text) =>
-        Assert.Single(row.Menu).Single(item => item.Text == text).Command.Execute(null);
-
     [Fact]
     public async Task TheGroupsStandInTheirOrderWithTheirRows()
     {
@@ -57,9 +52,9 @@ public sealed class SettingsPageTests
         var page = await OpenAsync(fixture);
 
         Assert.Equal("Settings", page.Header);
-        Assert.Equal(["account", "programs", "input", "saves", "about"], page.Groups.Select(group => group.Key));
+        Assert.Equal(["account", "programs", "input", "saves", "help", "about"], page.Groups.Select(group => group.Key));
         Assert.Equal(["Steam", "Sign in to Steam"], Names(page, "account"));
-        Assert.Equal(["Frame rate when hot", "Program language", "Touches on the game"], Names(page, "programs"));
+        Assert.Equal(["Defaults"], Names(page, "programs"));
         Assert.Equal(["Check controller and touch"], Names(page, "input"));
         Assert.Equal(["Export saves"], Names(page, "saves"));
         Assert.Equal(["Version", "Open-source licenses", "Paneport license", "Open the source"], Names(page, "about"));
@@ -75,7 +70,7 @@ public sealed class SettingsPageTests
 
         var page = await OpenAsync(fixture);
 
-        Assert.Equal(["programs", "saves", "about"], page.Groups.Select(group => group.Key));
+        Assert.Equal(["programs", "saves", "help", "about"], page.Groups.Select(group => group.Key));
         Assert.Empty(Group(page, "saves").Rows);
         Assert.Contains("are not backed up", Group(page, "saves").Footer, StringComparison.Ordinal);
         Assert.DoesNotContain("Open the source", Names(page, "about"));
@@ -97,7 +92,7 @@ public sealed class SettingsPageTests
     [Theory]
     [InlineData(SteamSessionState.Connecting, "Connecting to Steam", "")]
     [InlineData(SteamSessionState.Reconnecting, "Connecting to Steam", "")]
-    [InlineData(SteamSessionState.Offline, "", "Paneport cannot reach Steam. The list may be out of date.")]
+    [InlineData(SteamSessionState.Offline, "", "Paneport cannot reach Steam.")]
     public async Task AKeptSignInOnItsWayAsksForNoNewOne(SteamSessionState state, string value, string detail)
     {
         var fixture = new ShelfFixture();
@@ -165,74 +160,23 @@ public sealed class SettingsPageTests
     }
 
     [Fact]
-    public async Task AChoiceOfAMenuIsSavedAndTicked()
+    public async Task OneRowOpensThePageOfTheDefaults()
     {
         var fixture = new ShelfFixture();
         var page = await OpenAsync(fixture);
-        var touch = Row<SettingRowViewModel>(page, "Touches on the game");
-        Assert.Equal(("Direct", true), (touch.Value, touch.CanChange));
-        Assert.Equal(["Direct", "Trackpad", "Off"], Assert.Single(touch.Menu).Select(item => item.Text));
-        Assert.Equal("The finger moves the pointer", touch.Menu[0][1].Detail);
+        var group = Group(page, "programs");
+        var row = Plain(page, "Defaults");
+        Assert.Equal(
+            (string.Empty, "All games and programs use these, from their next start. "
+                + "One that is changed on its own page keeps its own."),
+            (group.Header, group.Footer));
+        Assert.Equal((RowKind.Page, "Picture, controls, language and compatibility"), (row.Kind, row.Detail));
 
-        Choose(touch, "Trackpad");
+        row.Command!.Execute(null);
 
-        Assert.Equal(TouchMouseMode.Trackpad, fixture.Fakes.Settings.Saved!.TouchMouseMode);
-        Assert.Equal("Trackpad", touch.Value);
-        Assert.Equal("Trackpad", Assert.Single(touch.Menu).Single(item => item.IsChecked).Text);
-
-        Choose(Row<SettingRowViewModel>(page, "Program language"), "Japanese (Japan)");
-        Assert.Equal("ja-JP", fixture.Fakes.Settings.Saved.Locale);
-    }
-
-    [Fact]
-    public async Task NothingCanBeChangedUntilTheSettingsAreRead()
-    {
-        var fixture = new ShelfFixture();
-        await fixture.ShowAsync();
-        var gate = fixture.Fakes.Settings.LoadGate = new TaskCompletionSource();
-        var shown = fixture.Frame.SelectAsync(FrameTabKind.Settings);
-        var page = Assert.IsType<SettingsPageViewModel>(fixture.Frame.SelectedPages.Top);
-        var heat = Row<SettingRowViewModel>(page, "Frame rate when hot");
-        Assert.Equal((string.Empty, false, 0), (heat.Value, heat.CanChange, heat.Menu.Count));
-
-        gate.SetResult();
-        await shown;
-
-        Assert.Equal(("Balanced", true, 1), (heat.Value, heat.CanChange, heat.Menu.Count));
-    }
-
-    [Fact]
-    public async Task CustomHasTwoSteppersThatGiveWayToEachOther()
-    {
-        var fixture = new ShelfFixture();
-        var page = await OpenAsync(fixture);
-        var heat = Row<SettingRowViewModel>(page, "Frame rate when hot");
-
-        Choose(heat, "Custom");
-        var cool = Row<StepperRowViewModel>(page, "When cool");
-        var hot = Row<StepperRowViewModel>(page, "When hot");
-        Assert.Equal((24, 120, "80 fps", "40 fps"), (cool.Minimum, cool.Maximum, cool.Value, hot.Value));
-        cool.Change(30);
-
-        Assert.Equal(("30 fps", "30 fps"), (cool.Value, hot.Value));
-        Assert.Equal(new HeatPoints(30, 30), fixture.Fakes.Settings.Saved!.CustomHeatPoints);
-        Choose(heat, "Balanced");
-        Assert.Equal(3, Group(page, "programs").Rows.Count);
-        Choose(heat, "Custom");
-        Assert.Same(cool, Row<StepperRowViewModel>(page, "When cool"));
-    }
-
-    [Fact]
-    public async Task AFailedSaveIsSaidUnderTheSettings()
-    {
-        var fixture = new ShelfFixture();
-        var page = await OpenAsync(fixture);
-        Assert.StartsWith("How high the frame rate", Group(page, "programs").Footer, StringComparison.Ordinal);
-        fixture.Fakes.Settings.SaveFailure = new IOException();
-
-        Choose(Row<SettingRowViewModel>(page, "Program language"), "Japanese (Japan)");
-
-        Assert.Equal("The settings could not be saved.", Group(page, "programs").Footer);
+        var opened = Assert.IsType<DefaultsPageViewModel>(fixture.Frame.SelectedPages.Top);
+        fixture.Run();
+        Assert.True(Row<SettingRowViewModel>(opened, "Resolution").CanChange);
     }
 
     [Fact]
@@ -245,7 +189,6 @@ public sealed class SettingsPageTests
         var page = await OpenAsync(fixture);
 
         Assert.NotNull(page.LoadError);
-        Assert.False(Row<SettingRowViewModel>(page, "Program language").CanChange);
     }
 
     [Fact]
@@ -290,7 +233,6 @@ public sealed class SettingsPageTests
         fixture.SignedIn();
         var page = await OpenAsync(fixture);
         var groups = page.Groups;
-        var menu = Row<SettingRowViewModel>(page, "Program language").Menu;
         var events = 0;
         page.PropertyChanged += (_, _) => events++;
         foreach (var row in groups.SelectMany(group => group.Rows))
@@ -302,7 +244,6 @@ public sealed class SettingsPageTests
         fixture.Run();
 
         Assert.Same(groups, page.Groups);
-        Assert.Same(menu, Row<SettingRowViewModel>(page, "Program language").Menu);
         Assert.Equal(0, events);
     }
 
@@ -351,6 +292,7 @@ public sealed class SettingsPageTests
         var page = await OpenAsync(fixture);
 
         Assert.Equal("账号", Group(page, "account").Header);
+        Assert.Equal("画面、操作、语言和兼容", Plain(page, "默认设定").Detail);
         Assert.Equal("版本", Group(page, "about").Rows[0].Name);
     }
 }

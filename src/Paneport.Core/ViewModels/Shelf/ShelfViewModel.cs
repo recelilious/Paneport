@@ -7,6 +7,8 @@ using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
+using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 
@@ -22,20 +24,21 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     private readonly AppServices _services;
     private readonly IUiDispatcher _dispatcher;
     private readonly Action _showSearch;
-    private readonly Func<PageViewModel> _jitSetup;
     private readonly Action<bool> _listener;
     private ShelfPreferences? _menuFor;
     private bool _sourceHidesAll;
 
+    // The one look at what the last run left, or null before the shelf has a row.
+    private Task? _lastRunLook;
+
     internal ShelfViewModel(
-        ShelfCatalog catalog, AppServices services, IUiDispatcher dispatcher, Action showSearch, Func<PageViewModel> jitSetup)
+        ShelfCatalog catalog, AppServices services, IUiDispatcher dispatcher, Action showSearch)
         : base(services.Log)
     {
         _catalog = catalog;
         _services = services;
         _dispatcher = dispatcher;
         _showSearch = showSearch;
-        _jitSetup = jitSetup;
         _listener = OnCatalog;
         var add = new List<ShelfMenuItem>();
         if (services.SteamLibrary is not null)
@@ -105,8 +108,16 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     /// <inheritdoc/>
     public string RefusalButton { get; } = ShelfTexts.Ok;
 
+    /// <summary>Gets the line about a last run that did not end well, or null.</summary>
+    [ObservableProperty]
+    public partial LastRunViewModel? LastRun { get; private set; }
+
     /// <inheritdoc/>
-    protected override Task OnLoadAsync(CancellationToken cancellationToken) => _catalog.LoadAsync(cancellationToken);
+    protected override async Task OnLoadAsync(CancellationToken cancellationToken)
+    {
+        await _catalog.LoadAsync(cancellationToken);
+        await (_lastRunLook ?? Task.CompletedTask);
+    }
 
     /// <inheritdoc/>
     protected override void OnShown()
@@ -123,9 +134,36 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
         _catalog.Detach(_listener);
     }
 
+    // The stores give each of the two only once, so the shelf looks once, and not before it has a row that the line
+    // can stand above. What an empty shelf did not tell is still there at a later start.
+    private async Task LookForLastRunAsync(GameServices games)
+    {
+        void tell(string text) => LastRun = new LastRunViewModel(text, games, () => LastRun = null);
+        try
+        {
+            await LastRunViewModel.LookAsync(
+                games.Records,
+                _services.Diagnostics.CrashRecords,
+                () => tell(LastRunTexts.Crashed),
+                session => tell(LastRunViewModel.TextOf(session)),
+                CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            Log.Write(LogLevel.Warning, nameof(ShelfViewModel), $"Looking for the last run failed with {exception.GetType().Name}.");
+        }
+    }
+
     private void OnJitChanged(object? sender, EventArgs e) => ShowSubtitle();
 
-    partial void OnGroupsChanged(IReadOnlyList<ShelfGroup> value) => ShowSubtitle();
+    partial void OnGroupsChanged(IReadOnlyList<ShelfGroup> value)
+    {
+        ShowSubtitle();
+        if (value.Count > 0 && _services.Games is { } games)
+        {
+            _lastRunLook ??= LookForLastRunAsync(games);
+        }
+    }
 
     private void ShowSubtitle() => Subtitle = Groups.Count == 0 ? string.Empty : _services.Jit.Status?.State switch
     {
@@ -358,7 +396,7 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
             return Task.CompletedTask;
         }
 
-        var adding = new ImportViewModel(games, _catalog.Navigator(), Log, _jitSetup);
+        var adding = new ImportViewModel(games, _catalog.Navigator(), Log);
         adding.PropertyChanged += OnAddingChanged;
         adding.NotifyShown();
         var load = adding.LoadAsync(cancellationToken);

@@ -63,6 +63,7 @@ public sealed class HostedPageTests
         var services = fakes.ToAppServices();
         return new SettingsViewModel(
             services.Settings,
+            services.UserDefaults,
             services.Steam,
             services.Jit,
             services.Diagnostics,

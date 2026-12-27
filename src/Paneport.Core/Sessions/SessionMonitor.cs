@@ -112,12 +112,15 @@ public sealed class SessionMonitor : IDisposable
     private RecordEnd? _recordEnd;
     private SessionRecorder? _recorder;
 
-    // The wait for a first picture: whether the presents before the session could be told from its own, how
-    // long the game has run with the app active, and since when it does so now.
+    // How long the program has run with the app active and since when it does so now, which the time played and
+    // the wait for a first picture go by; and whether the presents before the session could be told from its own.
     private bool _presentsKnown;
     private bool _lastReadFailed;
     private bool _missingPictureNoted;
     private TimeSpan _ranActive;
+
+    // How much of that time went by before the game's own program ran, or null as long as it has not.
+    private TimeSpan? _beforeGame;
     private long? _runningSince;
     private ITimer? _timer;
     private ITimer? _lastLinesTimer;
@@ -238,6 +241,13 @@ public sealed class SessionMonitor : IDisposable
     /// </summary>
     public bool IsPictureMissing { get; private set; }
 
+    /// <summary>
+    /// Gets how long the game of the session that ended last ran, without the time that the app was away and,
+    /// on the Dock path, without the time in which Steam prepared it; or null before a session has ended, and
+    /// when the game's own program never ran.
+    /// </summary>
+    public TimeSpan? PlayedFor { get; private set; }
+
     /// <summary>Gets the latest memory reading, or null.</summary>
     public MemoryStatus? Memory => _memory.Status;
 
@@ -319,7 +329,7 @@ public sealed class SessionMonitor : IDisposable
         {
             StopCountingTheRun();
         }
-        else if (IsRunning && _controller.Phase == GameLaunchPhase.Running && !_controller.IsDockPath)
+        else if (IsRunning && _controller.Phase == GameLaunchPhase.Running)
         {
             _runningSince = _time.GetTimestamp();
         }
@@ -424,6 +434,12 @@ public sealed class SessionMonitor : IDisposable
 
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
     {
+        // On the Dock path the start of the game's own program changes the message alone.
+        if (change.PropertyName == nameof(GameSessionController.Message))
+        {
+            NoteTheGame();
+        }
+
         if (change.PropertyName != nameof(GameSessionController.Phase))
         {
             return;
@@ -444,11 +460,12 @@ public sealed class SessionMonitor : IDisposable
                     NoteProgram();
                 }
 
-                if (!IsAway && !_controller.IsDockPath)
+                if (!IsAway)
                 {
                     _runningSince = _time.GetTimestamp();
                 }
 
+                NoteTheGame();
                 break;
             case GameLaunchPhase.Ended or GameLaunchPhase.Failed or GameLaunchPhase.NeedsJit when IsRunning:
                 End(_controller.RecordMessage);
@@ -509,6 +526,7 @@ public sealed class SessionMonitor : IDisposable
         _lastReadFailed = false;
         _missingPictureNoted = false;
         _ranActive = TimeSpan.Zero;
+        _beforeGame = null;
         _runningSince = null;
         IsPictureMissing = false;
         try
@@ -551,6 +569,8 @@ public sealed class SessionMonitor : IDisposable
     {
         _timer?.Dispose();
         _timer = null;
+        StopCountingTheRun();
+        PlayedFor = _ranActive - _beforeGame;
         ReadFrames();
         RecordMemory();
         JudgeFrames();
@@ -879,6 +899,14 @@ public sealed class SessionMonitor : IDisposable
             now.ControllerStates > start.ControllerStates ? now.Controller : null);
     }
 
+    private void NoteTheGame()
+    {
+        if (IsRunning && _controller is { Phase: GameLaunchPhase.Running, GameRan: true })
+        {
+            _beforeGame ??= _ranActive + (_runningSince is { } since ? _time.GetElapsedTime(since) : TimeSpan.Zero);
+        }
+    }
+
     private void StopCountingTheRun()
     {
         if (_runningSince is { } since)
@@ -898,7 +926,7 @@ public sealed class SessionMonitor : IDisposable
             return;
         }
 
-        if (_missingPictureNoted || _lastReadFailed || !_presentsKnown
+        if (_missingPictureNoted || _lastReadFailed || !_presentsKnown || _controller.IsDockPath
             || _controller.Phase != GameLaunchPhase.Running || _runningSince is not { } since
             || _ranActive + _time.GetElapsedTime(since) < PictureWait)
         {

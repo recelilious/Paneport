@@ -24,6 +24,9 @@ internal sealed partial class NativePageWalk(
     private const int Smallest = 44;
     private const int MostDifferences = 3;
 
+    // On the page of a title, after the head and the settings.
+    private const int SectionOfTheReset = 2;
+
     // The height of iOS's bar without a large title.
     private const int HeightOfTheButtons = 54;
 
@@ -197,13 +200,13 @@ internal sealed partial class NativePageWalk(
         list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(row, group));
     }
 
-    // The first button of a kind, which is brought onto the screen first.
-    private void TapButton(ShelfAction action)
+    // The first button of a kind, or that of one title, which is brought onto the screen first.
+    private void TapButton(ShelfAction action, string? name = null)
     {
         var groups = frame.SelectedTab == FrameTabKind.Search ? Results() : frame.Shelf.Groups;
         var (group, row) = groups
-            .SelectMany((group, index) => group.Rows.Select((row, place) => (Group: index, Place: place, row.Action)))
-            .Where(found => found.Action == action)
+            .SelectMany((group, index) => group.Rows.Select((row, place) => (Group: index, Place: place, Row: row)))
+            .Where(found => found.Row.Action == action && (name is null || found.Row.Name == name))
             .Select(found => (found.Group, found.Place))
             .First();
         var cell = ScrollTo(group, row).CellForItem(NSIndexPath.FromRowSection(row, group))
@@ -345,8 +348,11 @@ internal sealed partial class NativePageWalk(
         return null;
     }
 
+    // A tall row without an action keeps its button, hidden.
     private static UIButton? ButtonIn(UIView view) =>
-        view as UIButton ?? view.Subviews.Select(ButtonIn).FirstOrDefault(found => found is not null);
+        view is UIButton { Hidden: false } button
+            ? button
+            : view.Subviews.Select(ButtonIn).FirstOrDefault(found => found is not null);
 
     // Waits until nothing differs any more, as the pages draw and move after their view models changed. What still
     // differs then is said, and the walk goes on, so that one run says more than its first trouble.

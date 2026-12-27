@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Downloads;
 using Paneport.Core.Logging;
-using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 using Paneport.Core.Storage;
 
@@ -30,8 +30,8 @@ public sealed class SteamLibraryOptions
     /// <summary>Gets the Steam service, whose session decides when downloads may run.</summary>
     public required ISteamService Steam { get; init; }
 
-    /// <summary>Gets the settings, which hold the language of an install.</summary>
-    public required ISettingsStore Settings { get; init; }
+    /// <summary>Gets the compatibility database, whose effective settings give the language of an install.</summary>
+    public required CompatDatabase Compat { get; init; }
 
     /// <summary>
     /// Gets the free space of the volume that holds a path, or null when the system gives none. The

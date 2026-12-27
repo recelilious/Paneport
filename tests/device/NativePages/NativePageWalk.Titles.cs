@@ -22,7 +22,7 @@ internal sealed partial class NativePageWalk
         var before = limit.Value;
         limit.Menu.SelectMany(section => section).Last(value => !value.IsChecked).Command.Execute(null);
         await UntilAsync(
-            () => limit.Value == before ? "the limit is the old one" : TitleDiffers(), "The page after a choice");
+            () => limit.Value == before ? "the limit is the old one" : ResetDiffers(), "The page after a choice");
         TapTheReset();
         await UntilAsync(
             () => settings.CanReset ? "a value is still the title's own" : TitleDiffers(), "The page after the reset");
@@ -164,10 +164,15 @@ internal sealed partial class NativePageWalk
     // The row that takes the title's own values away stands alone under the settings.
     private void TapTheReset()
     {
-        const int Section = 2;
-        var list = ScrollTheListTo(Section, 0);
-        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(0, Section));
+        var list = ScrollTheListTo(SectionOfTheReset, 0);
+        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(0, SectionOfTheReset));
     }
+
+    // A row that goes still shows its text for a moment, so the list itself has to say that the reset is there.
+    private string? ResetDiffers() =>
+        !TitlePage().Settings!.CanReset ? "no value is the title's own"
+        : TitleDiffers()
+            ?? (ListOf(Page()!.View!)!.NumberOfSections() > SectionOfTheReset ? null : "the list has no reset");
 
     // The switch of the declaration is in the last row.
     private UISwitch Switch()
@@ -231,6 +236,7 @@ internal sealed partial class NativePageWalk
         {
             wanted.AddRange([settings.Header, settings.Note, settings.CanReset ? settings.ResetText : string.Empty]);
             wanted.AddRange(settings.Rows.SelectMany(row => (string[])[row.Name, row.Value, row.MarkText]));
+            wanted.Add(settings.Advanced.Name);
         }
 
         if (page.HasProgram)

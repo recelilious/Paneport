@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Heat;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
@@ -19,13 +20,13 @@ public sealed class SettingsViewModelTests
     public async Task ShowsTheSavedLocaleWithoutSavingIt()
     {
         var fakes = new FakeServices();
-        fakes.Settings.Saved = new AppSettings { Locale = "de-DE" };
+        fakes.UserDefaults.Saved = German;
 
         var settings = await LoadAsync(fakes);
 
         Assert.Equal("Settings", settings.Header);
         Assert.Equal("de-DE", settings.SelectedLocale?.Tag);
-        Assert.Equal(0, fakes.Settings.SaveCount);
+        Assert.Equal(0, fakes.UserDefaults.SaveCount);
     }
 
     [Fact]
@@ -37,8 +38,21 @@ public sealed class SettingsViewModelTests
         settings.SelectedLocale = LocaleOption.Find("fr-FR");
         await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
 
-        Assert.Equal("fr-FR", fakes.Settings.Saved?.Locale);
-        Assert.Equal(1, fakes.Settings.SaveCount);
+        Assert.Equal("fr-FR", fakes.UserDefaults.Saved.Play?.Locale);
+        Assert.Equal((1, 0), (fakes.UserDefaults.SaveCount, fakes.Settings.SaveCount));
+    }
+
+    // A value that nobody touched must give way to a reviewed one, so it is not written.
+    [Fact]
+    public async Task OnlyWhatTheUserChoseIsSaved()
+    {
+        var fakes = new FakeServices();
+        var settings = await LoadAsync(fakes);
+
+        settings.SelectedTouchMode = TouchModeOption.Find(TouchMouseMode.Off);
+        await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
+
+        Assert.Equal(new UserDefaults { Play = new() { Touch = TouchMouseMode.Off } }, fakes.UserDefaults.Saved);
     }
 
     // S0.3.5: a setting round-trips through the store, as when the user leaves the page and
@@ -64,14 +78,14 @@ public sealed class SettingsViewModelTests
 
         settings.SelectedLocale = LocaleOption.Find(AppSettings.Default.Locale);
 
-        Assert.Equal(0, fakes.Settings.SaveCount);
+        Assert.Equal(0, fakes.UserDefaults.SaveCount);
     }
 
     [Fact]
     public async Task AFailedSaveIsLoggedWithoutItsMessage()
     {
         var fakes = new FakeServices();
-        fakes.Settings.SaveFailure = new IOException("detail that must stay out of the log");
+        fakes.UserDefaults.SaveFailure = new IOException("detail that must stay out of the log");
         var settings = await LoadAsync(fakes);
 
         settings.SelectedLocale = LocaleOption.Find("pl-PL");
@@ -87,7 +101,7 @@ public sealed class SettingsViewModelTests
     public async Task AFailedSaveIsShownUntilASaveWorks()
     {
         var fakes = new FakeServices();
-        fakes.Settings.SaveFailure = new IOException("detail that must stay off the page");
+        fakes.UserDefaults.SaveFailure = new IOException("detail that must stay off the page");
         var settings = await LoadAsync(fakes);
         Assert.Null(settings.SaveError);
 
@@ -95,11 +109,11 @@ public sealed class SettingsViewModelTests
         await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
         Assert.Equal("The settings could not be saved.", settings.SaveError);
 
-        fakes.Settings.SaveFailure = null;
+        fakes.UserDefaults.SaveFailure = null;
         settings.SelectedLocale = LocaleOption.Find("it-IT");
         await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
         Assert.Null(settings.SaveError);
-        Assert.Equal("it-IT", fakes.Settings.Saved?.Locale);
+        Assert.Equal("it-IT", fakes.UserDefaults.Saved.Play?.Locale);
     }
 
     // While the page loads, what it shows is not yet the saved value, so a choice then would be
@@ -108,7 +122,7 @@ public sealed class SettingsViewModelTests
     public async Task AChoiceWhileThePageLoadsIsNotSaved()
     {
         var fakes = new FakeServices();
-        fakes.Settings.Saved = new AppSettings { Locale = "de-DE" };
+        fakes.UserDefaults.Saved = German;
         fakes.Settings.LoadGate = new TaskCompletionSource();
         var settings = fakes.ToSettingsViewModel(new FakeNavigator());
 
@@ -117,8 +131,8 @@ public sealed class SettingsViewModelTests
         fakes.Settings.LoadGate.SetResult();
         await loading;
 
-        Assert.Equal(0, fakes.Settings.SaveCount);
-        Assert.Equal("de-DE", fakes.Settings.Saved?.Locale);
+        Assert.Equal(0, fakes.UserDefaults.SaveCount);
+        Assert.Equal("de-DE", fakes.UserDefaults.Saved.Play?.Locale);
         Assert.Equal("de-DE", settings.SelectedLocale?.Tag);
     }
 
@@ -128,18 +142,18 @@ public sealed class SettingsViewModelTests
     {
         var fakes = new FakeServices();
         var settings = await LoadAsync(fakes);
-        fakes.Settings.SaveGate = new TaskCompletionSource();
+        fakes.UserDefaults.SaveGate = new TaskCompletionSource();
 
         settings.SelectedLocale = LocaleOption.Find("fr-FR");
         var firstSave = settings.SaveCommand.ExecutionTask ?? Task.CompletedTask;
         settings.SelectedLocale = LocaleOption.Find("it-IT");
         var secondSave = settings.SaveCommand.ExecutionTask ?? Task.CompletedTask;
-        fakes.Settings.SaveGate.SetResult();
+        fakes.UserDefaults.SaveGate.SetResult();
         await firstSave;
         await secondSave;
 
-        Assert.Equal("it-IT", fakes.Settings.Saved?.Locale);
-        Assert.Equal(1, fakes.Settings.SaveCount);
+        Assert.Equal("it-IT", fakes.UserDefaults.Saved.Play?.Locale);
+        Assert.Equal(1, fakes.UserDefaults.SaveCount);
         Assert.DoesNotContain(fakes.Log.Lines, line => line.Level == LogLevel.Error);
     }
 
@@ -147,7 +161,7 @@ public sealed class SettingsViewModelTests
     public async Task AnUnsupportedSavedLocaleLeavesNoChoiceMarked()
     {
         var fakes = new FakeServices();
-        fakes.Settings.Saved = new AppSettings { Locale = "xx-XX" };
+        fakes.UserDefaults.Saved = new() { Play = new() { Locale = "xx-XX" } };
 
         var settings = await LoadAsync(fakes);
 
@@ -227,12 +241,12 @@ public sealed class SettingsViewModelTests
     public async Task ShowsTheSavedTouchModeWithoutSavingIt()
     {
         var fakes = new FakeServices();
-        fakes.Settings.Saved = new AppSettings { Locale = "de-DE", TouchMouseMode = TouchMouseMode.Trackpad };
+        fakes.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Trackpad } };
 
         var settings = await LoadAsync(fakes);
 
         Assert.Equal(TouchMouseMode.Trackpad, settings.SelectedTouchMode?.Mode);
-        Assert.Equal(0, fakes.Settings.SaveCount);
+        Assert.Equal(0, fakes.UserDefaults.SaveCount);
     }
 
     [Theory]
@@ -241,15 +255,15 @@ public sealed class SettingsViewModelTests
     public async Task ChoosingATouchModeSavesItAndKeepsTheLocale(TouchMouseMode mode)
     {
         var fakes = new FakeServices();
-        fakes.Settings.Saved = new AppSettings { Locale = "de-DE" };
+        fakes.UserDefaults.Saved = German;
         var settings = await LoadAsync(fakes);
 
         settings.SelectedTouchMode = TouchModeOption.Find(mode);
         await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
 
-        Assert.Equal(mode, fakes.Settings.Saved?.TouchMouseMode);
-        Assert.Equal("de-DE", fakes.Settings.Saved?.Locale);
-        Assert.Equal(1, fakes.Settings.SaveCount);
+        Assert.Equal(mode, fakes.UserDefaults.Saved.Play?.Touch);
+        Assert.Equal("de-DE", fakes.UserDefaults.Saved.Play?.Locale);
+        Assert.Equal(1, fakes.UserDefaults.SaveCount);
         Assert.Equal(mode, (await LoadAsync(fakes)).SelectedTouchMode?.Mode);
     }
 
@@ -257,13 +271,13 @@ public sealed class SettingsViewModelTests
     public async Task ChangingTheLocaleKeepsTheSavedTouchMode()
     {
         var fakes = new FakeServices();
-        fakes.Settings.Saved = new AppSettings { Locale = "de-DE", TouchMouseMode = TouchMouseMode.Off };
+        fakes.UserDefaults.Saved = new() { Play = new() { Locale = "de-DE", Touch = TouchMouseMode.Off } };
         var settings = await LoadAsync(fakes);
 
         settings.SelectedLocale = LocaleOption.Find("fr-FR");
         await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
 
-        Assert.Equal(TouchMouseMode.Off, fakes.Settings.Saved?.TouchMouseMode);
+        Assert.Equal(TouchMouseMode.Off, fakes.UserDefaults.Saved.Play?.Touch);
     }
 
     [Fact]
@@ -272,9 +286,9 @@ public sealed class SettingsViewModelTests
         var fakes = new FakeServices();
         var settings = await LoadAsync(fakes);
         settings.SelectedTouchMode = TouchModeOption.Find(TouchMouseMode.Direct);
-        Assert.Equal(0, fakes.Settings.SaveCount);
+        Assert.Equal(0, fakes.UserDefaults.SaveCount);
 
-        fakes.Settings.Saved = new AppSettings { Locale = "de-DE", TouchMouseMode = TouchMouseMode.Trackpad };
+        fakes.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Trackpad } };
         fakes.Settings.LoadGate = new TaskCompletionSource();
         var loading = fakes.ToSettingsViewModel(new FakeNavigator());
         var load = loading.LoadAsync(TestContext.Current.CancellationToken);
@@ -282,7 +296,7 @@ public sealed class SettingsViewModelTests
         fakes.Settings.LoadGate.SetResult();
         await load;
 
-        Assert.Equal(0, fakes.Settings.SaveCount);
+        Assert.Equal(0, fakes.UserDefaults.SaveCount);
         Assert.Equal(TouchMouseMode.Trackpad, loading.SelectedTouchMode?.Mode);
     }
 
@@ -308,7 +322,7 @@ public sealed class SettingsViewModelTests
         await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
 
         Assert.True(settings.IsCustomHeat);
-        Assert.Equal(HeatPreset.Custom, fakes.Settings.Saved?.HeatPreset);
+        Assert.Equal(HeatPreset.Custom, fakes.UserDefaults.Saved.Graphics?.HeatPreset);
         Assert.Equal(HeatPreset.Custom, (await LoadAsync(fakes)).SelectedHeatPreset?.Preset);
     }
 
@@ -334,14 +348,17 @@ public sealed class SettingsViewModelTests
     public async Task ShowsTheSavedHeatSettingsWithoutSavingThem()
     {
         var fakes = new FakeServices();
-        fakes.Settings.Saved = new AppSettings { Locale = "de-DE", HeatPreset = HeatPreset.Saving, CustomHeatPoints = new HeatPoints(60, 24) };
+        fakes.UserDefaults.Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Saving } };
+        fakes.Settings.Saved = AppSettings.Default with { CustomHeatPoints = new HeatPoints(60, 24) };
 
         var settings = await LoadAsync(fakes);
 
         Assert.Equal(HeatPreset.Saving, settings.SelectedHeatPreset?.Preset);
         Assert.Equal((60, 24), (settings.CustomNormalRate, settings.CustomHighRate));
-        Assert.Equal(0, fakes.Settings.SaveCount);
+        Assert.Equal((0, 0), (fakes.Settings.SaveCount, fakes.UserDefaults.SaveCount));
     }
+
+    private static UserDefaults German => new() { Play = new() { Locale = "de-DE" } };
 
     private static async Task<SettingsViewModel> LoadAsync(FakeServices fakes)
     {

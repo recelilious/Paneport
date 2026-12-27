@@ -50,4 +50,18 @@ internal sealed class SettingsDocument
     [JsonPropertyName("developerMode")]
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? DeveloperMode { get; set; }
+
+    [JsonPropertyName("preparationWorked")]
+    [JsonConverter(typeof(LenientBooleanConverter))]
+    public bool? PreparationWorked { get; set; }
+
+    [JsonPropertyName("prefixesNoted")]
+    [JsonConverter(typeof(LenientBooleanConverter))]
+    public bool? PrefixesNoted { get; set; }
+
+    // Left out until the first start has begun.
+    [JsonPropertyName("firstStart")]
+    [JsonConverter(typeof(LenientStringConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FirstStart { get; set; }
 }

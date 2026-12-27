@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.6 |
-| Date | 2026-12-26 |
+| Version | 1.7 |
+| Date | 2026-12-27 |
 | Owner | recelilious |
 
 This contract defines how Paneport signs in to Steam, shows the user's library, downloads and updates games and launches them, and where the compliance boundary lies. The research behind it is in [steam_integration.md](../research/steam_integration.md) and [steam_launch_single_process.md](../research/steam_launch_single_process.md).
@@ -14,7 +14,7 @@ This contract defines how Paneport signs in to Steam, shows the user's library, 
 1. Valve's own code performs ownership checks and DRM checks. Paneport never bypasses, emulates or modifies any DRM (C-0001 section 7).
 2. The user's credentials go only to Valve's servers.
 3. Valve's binaries come only from Valve's servers, on the user's device. They are never committed or bundled (C-0003 section 8).
-4. Paneport writes game files only with content from Valve's depots, verified against the manifest, and never patches or alters them otherwise.
+4. Paneport writes game files only with content from Valve's depots, verified against the manifest, and never patches or alters them otherwise. The exception is what the user changes in the file manager, within the rules of C-0004 section 4.
 
 ## 2. Components
 
@@ -115,3 +115,4 @@ recelilious accepted the first two tiers below on 2026-10-28. This section recor
 | 1.4 | 2026-12-22 | Accepted by recelilious. Follows the direction that recelilious chose on 2026-12-21. Comes from stage M8.1. Section 6: no session runs `steam.exe` or `steamwebhelper.exe`; the Wine fork refuses both by file name in every session, as the launched program and as a child, the Dock host still never loads them, and a title that cannot run without them is not supported. The refusal comes with stage S8.1.6. |
 | 1.5 | 2026-12-22 | Accepted by recelilious. Comes from stage M8.2 and from recelilious's decision of 2026-12-22 on the sources of the Dock host's interface definitions. Section 6: one separate session may read OpenSteamClient/OpenSteamworks, at one commit and in its two MIT folders, and records facts only; whoever writes the Dock host or its design document works from that record and never opens the project; each fact counts only after the iPhone has confirmed it, first without a sign-in and without a token in the process. The list of sources that stay closed now also names that project, the forks of SteamRE/open-steamworks and the Steam helper of Valve's Proton. |
 | 1.6 | 2026-12-26 | Accepted by recelilious. Comes from the design of the interface that recelilious approved on 2026-12-23. Section 4: the app loads the covers of the library's Steam titles from Valve's public picture servers, without the account, and keeps them only in its cache. |
+| 1.7 | 2026-12-27 | Accepted by recelilious. Comes from the review of the pull request that brought the three changes of 2026-12-26 (#280): this sentence no longer agreed with them. Section 1: what the user changes in the file manager, within the rules of C-0004 section 4, is no change by Paneport. |

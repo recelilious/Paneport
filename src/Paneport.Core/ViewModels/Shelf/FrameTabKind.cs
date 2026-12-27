@@ -12,9 +12,6 @@ public enum FrameTabKind
     /// <summary>The downloads.</summary>
     Downloads,
 
-    /// <summary>The files.</summary>
-    Files,
-
     /// <summary>The settings.</summary>
     Settings,
 

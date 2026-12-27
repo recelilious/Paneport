@@ -151,8 +151,8 @@ public static class LaunchTexts
 
     /// <summary>The memory limit is far below the expected one.</summary>
     public static string LimitTooLow => UiLanguage.Pick(
-        "This is less than Paneport should get: open Diagnostics to see why.",
-        "这比 Paneport 应该拿到的少。打开 Diagnostics 页看原因。");
+        "This is less than Paneport should get. Most likely its permission to use more memory was lost when it was installed. Install Paneport again in another way.",
+        "这比 Paneport 应该拿到的少。多半是安装时丢了使用更多内存的权限，换个安装方式重新装一次。");
 
     /// <summary>Game Mode would give enough.</summary>
     public static string TurnOnGameMode => UiLanguage.Pick(
@@ -204,6 +204,11 @@ public static class LaunchTexts
         "The export of the last session is ready. Read it before you send it anywhere.",
         "上次运行的记录导出好了。发给别人之前先看一遍。");
 
+    /// <summary>The saved account name, which an export leaves out, could not be read.</summary>
+    public static string ExportNameUnreadable => UiLanguage.Pick(
+        "The report could not be made. Paneport cannot read the account name that it takes out first. Try again later.",
+        "没能生成报告：要先去掉的账户名读不出来。请过一会儿再试。");
+
     /// <summary>The export failed.</summary>
     public static string ExportFailed(string type) => UiLanguage.Pick(
         $"The export failed ({type}).",
@@ -245,13 +250,13 @@ public static class LaunchTexts
 
     /// <summary>The preparation was not done.</summary>
     public static string EnableJitFirst => UiLanguage.Pick(
-        "Enable JIT, then start the game again.",
+        "Finish getting ready, then start the game.",
         "先做完开始前的准备，再开始游戏。");
 
     /// <summary>The preparation gave too little memory for code.</summary>
     public static string PoolTooSmall => UiLanguage.Pick(
-        "JIT was enabled with a smaller code pool than this game needs. Close Paneport, open it again and enable JIT from this game's page.",
-        "这次准备时拿到的内存不够这个游戏用。关掉 Paneport 再打开，从这个游戏的页面重新做准备。");
+        "Paneport got less memory ready than this game needs. Close Paneport, open it again, then start this game first.",
+        "这次准备时拿到的内存不够这个游戏用。关掉 Paneport 再打开，然后先开始这个游戏。");
 
     /// <summary>While the Windows files are made.</summary>
     public static string PreparingWindowsFiles => UiLanguage.Pick("Preparing the Windows files.", "正在准备系统环境。");
@@ -269,10 +274,10 @@ public static class LaunchTexts
     /// <summary>While the Windows session starts.</summary>
     public static string StartingWindows => UiLanguage.Pick("Starting the Windows session.", "正在启动 Windows。");
 
-    /// <summary>The preparation is not finished.</summary>
+    /// <summary>The host found the preparation unfinished although it had looked done, which a relaunch cures.</summary>
     public static string JitNotReady => UiLanguage.Pick(
-        "JIT is not ready. Enable JIT, then start the game again.",
-        "开始前的准备还没完成。做完准备，再开始游戏。");
+        "Getting ready did not work. Close Paneport, open it again, then start the game.",
+        "准备没有成功。关掉 Paneport 再打开，重新开始游戏。");
 
     /// <summary>A session already ran.</summary>
     public static string SessionAlreadyRan => UiLanguage.Pick(

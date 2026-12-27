@@ -273,6 +273,60 @@ public sealed class FilePagesTests : IAsyncDisposable
         await work;
     }
 
+    // The page does not read again for what came in from outside, but the plan looks at the disk.
+    [Fact]
+    public async Task AJoinOfFoldersIsSaidAlsoWhenThePageDoesNotKnowTheFolder()
+    {
+        FileWorkspace.Write(_workspace.Imported, "data/x.txt", "new");
+        Directory.CreateDirectory(Path.Combine(_workspace.Imported, "box"));
+        var page = await ImportedAsync();
+        await InvokeAsync(page, "data", "Copy");
+        await OpenAsync(page, "box");
+        var box = Top;
+        await box.Reading;
+        FileWorkspace.Write(_workspace.Imported, "box/data/keep.txt", "old");
+
+        var work = PutAsync(box);
+        var question = await AskedAsync(box);
+
+        Assert.Equal(FileTexts.ReplaceJoins(0), question.Text);
+        question.No.Execute(null);
+        await work;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMoveOfAWindowsFileToANameThatIsThereSaysThatItChanges(bool replaceRefused)
+    {
+        _workspace.AddDrive();
+        var there = Path.Combine(_workspace.Imported, "kernel.dll");
+        if (replaceRefused)
+        {
+            Directory.CreateDirectory(there);
+        }
+        else
+        {
+            File.WriteAllText(there, "old");
+        }
+
+        var page = await DriveAsync();
+        await OpenAsync(page, "windows");
+        var windows = Top;
+        await OpenAsync(windows, "system32");
+        var system = Top;
+        await InvokeAsync(system, "kernel.dll", "Move");
+        var imported = await ImportedFromRootAsync();
+
+        var work = PutAsync(imported);
+        var question = await AskedAsync(imported);
+
+        Assert.StartsWith(FileTexts.WindowsFilesChange, question.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(FileTexts.WindowsFiles, question.Text, StringComparison.Ordinal);
+        question.No.Execute(null);
+        await work;
+    }
+
     [Fact]
     public async Task AReplaceThatThePlanRefusesHasNoButton()
     {
@@ -841,6 +895,17 @@ public sealed class FilePagesTests : IAsyncDisposable
     {
         var places = await PlacesAsync(files, library);
 
+        await TapAsync(places.Groups[0].Rows.Single(row => row.Name == "Imported"));
+        return Top;
+    }
+
+    // Imported again, from the first page of the tab.
+    private async Task<FolderPageViewModel> ImportedFromRootAsync()
+    {
+        var pages = _fixture.Frame.PagesOf(FrameTabKind.Files);
+        pages.GoToRoot();
+        var places = (FilePlacesPageViewModel)pages.Top;
+        await places.Reading;
         await TapAsync(places.Groups[0].Rows.Single(row => row.Name == "Imported"));
         return Top;
     }

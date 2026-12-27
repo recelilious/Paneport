@@ -308,13 +308,16 @@ public sealed partial class FolderPageViewModel
         var replaces = plan.ReplaceRefusal is null;
         var keeps = plan.KeepBothRefusal is null;
         var names = plan.NamesThere;
-        var joins = replaces && Entries.Any(entry =>
-            entry.Kind == FileItemKind.Folder && names.Contains(entry.Name, StringComparer.OrdinalIgnoreCase));
-        var text = UiLanguage.Sentences(
-            replaces
+        // A move says that the files change wherever they belong to Windows or Steam; a copy or an import only
+        // where it replaces such files, which are gone then.
+        var warning = plan.Work == FileWork.Move
+            ? Both(plan.BelongsToWindows, plan.BelongsToSteam, FileTexts.WindowsFilesChange, FileTexts.SteamFilesChange)
+            : replaces
                 ? Both(plan.BelongsToWindows, plan.BelongsToSteam, FileTexts.WindowsFiles, FileTexts.SteamFiles)
-                : string.Empty,
-            joins ? FileTexts.ReplaceJoins(plan.FilesReplaced)
+                : string.Empty;
+        var text = UiLanguage.Sentences(
+            warning,
+            replaces && plan.JoinsFolders ? FileTexts.ReplaceJoins(plan.FilesReplaced)
                 : replaces ? FileTexts.ReplacedIsGone(plan.FilesReplaced)
                 : string.Empty,
             plan.ReplaceRefusal?.Text ?? string.Empty,

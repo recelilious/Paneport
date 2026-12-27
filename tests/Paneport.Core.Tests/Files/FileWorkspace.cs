@@ -256,8 +256,8 @@ internal static class DiskOfTheTest
 }
 
 // The physical operations, failing the renames with the numbers that a test gives, counted from 1, and
-// running a hook before each file that is made and before each rename. The first rename of a run is that of its
-// journal, which is also the last file that it makes, and the last one marks it as done.
+// running a hook before each copy and each rename. The first rename of a run is that of its journal, and the
+// last one marks it as done.
 internal sealed class FailingOps(int[]? failMoves = null, Action<int>? beforeCopy = null, Action<int>? beforeMove = null) : IFileOps
 {
     private readonly PhysicalFileOps _inner = new();
@@ -280,7 +280,12 @@ internal sealed class FailingOps(int[]? failMoves = null, Action<int>? beforeCop
 
     public long CreateFile(string path, Func<Stream, long> write)
     {
-        beforeCopy?.Invoke(++Copies);
+        // A run writes its journal as a draft, which is no copy.
+        if (Path.GetFileName(path) != "draft")
+        {
+            beforeCopy?.Invoke(++Copies);
+        }
+
         return _inner.CreateFile(path, write);
     }
 

@@ -483,7 +483,7 @@ The tab Files (文件, the symbol `folder.fill`), between Downloads and Settings
 
 Files of Windows or of a title that Steam installed are named in the alert. A page that is left with a question open counts it as cancelled. A new name and the name of a new folder are asked for in an alert with a text field, with the part before the extension selected. A name that is not allowed is refused, and the alert comes again with what was typed. A refusal of any work shows as an alert; one that comes while an alert is up shows after it.
 
-**iOS's own pages** come through `IFilePages`: the document picker for files and folders, several at once, whose security scope is held until the import is done and whose picks are read through a file coordinator first; the share sheet, without "Save to Photos", after whose activity the file manager takes its copies away; and the preview.
+**iOS's own pages** come through `IFilePages`: the document picker for files and folders, several at once, whose security scope is held until the import is done; the share sheet, without the activity that saves to Photos; and the preview. What was picked is first read through a file coordinator, so that its keeper brings what is only in the cloud: the bar says "Importing" meanwhile, and its Cancel ends that too. The page goes on when the share sheet has gone, and the copies of the share stay until the chosen activity says that it is done, or until the app's next start.
 
 ## 25. Sources
 

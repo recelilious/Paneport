@@ -227,21 +227,16 @@ public sealed partial class FolderPageViewModel
             return;
         }
 
-        try
-        {
-            // The sheet would come over whatever the player went to, so a page that is gone presents none.
-            if (!_shown)
-            {
-                return;
-            }
-
-            await _desk.Pages.ShareAsync(result.Paths);
-        }
-        finally
+        // The sheet would come over whatever the player went to, so a page that is gone presents none.
+        if (!_shown)
         {
             await _desk.Manager.ReleaseShareAsync(result);
+            return;
         }
 
+        // An app can go on reading the files when the sheet has gone, and nothing here waits for it. Copies that
+        // are not given back go at the app's next start.
+        await _desk.Pages.ShareAsync(result.Paths, () => _ = _desk.Manager.ReleaseShareAsync(result));
         SetSelecting(false);
     }
 
@@ -253,6 +248,8 @@ public sealed partial class FolderPageViewModel
             return;
         }
 
+        // This can wait for a download, which the bar shows with its Cancel.
+        await picked.FetchAsync(token);
         var plan = await _desk.Manager.PlanImportAsync(picked.Paths, _folder, token);
         await TransferAsync(plan, [], token);
     }

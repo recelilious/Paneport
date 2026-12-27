@@ -12,8 +12,12 @@ public interface IFilePages
 
     /// <summary>Offers paths to other apps.</summary>
     /// <param name="paths">The full paths, as the file manager gave them.</param>
+    /// <param name="read">
+    /// Called on the UI thread, once, when no app reads the paths any more. That can be after the page has gone,
+    /// and it does not come where iOS does not say so.
+    /// </param>
     /// <returns>A task that completes when iOS's page has gone.</returns>
-    Task ShareAsync(IReadOnlyList<string> paths);
+    Task ShareAsync(IReadOnlyList<string> paths, Action read);
 
     /// <summary>
     /// Shows a file. The page offers no way to hand the file on, because not every file that can be shown
@@ -29,4 +33,12 @@ public interface IPickedFiles : IDisposable
 {
     /// <summary>Gets their full paths.</summary>
     IReadOnlyList<string> Paths { get; }
+
+    /// <summary>
+    /// Has whoever keeps the files bring what is only in the cloud, as far as it does so, and waits for it. What
+    /// is not there afterwards is left to the plan of the import.
+    /// </summary>
+    /// <param name="cancellationToken">Gives the wait up.</param>
+    /// <returns>A task that completes when the files are as near as they come.</returns>
+    Task FetchAsync(CancellationToken cancellationToken);
 }

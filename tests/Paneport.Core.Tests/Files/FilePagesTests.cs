@@ -686,6 +686,21 @@ public sealed class FilePagesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AShareKeepsItsCopiesAsLongAsAnotherAppReadsThemAndHoldsNoWorkUp()
+    {
+        _workspace.AddSteamTitle();
+        var page = await TitleAsync("Orchard");
+        _iOS.GoesOnReading = true;
+
+        await InvokeAsync(page, "data", "Share");
+        var copy = Assert.Single(_iOS.Shared[0]);
+        await InvokeAsync(page, "mods", "Share");
+
+        Assert.Equal(2, _iOS.Shared.Count);
+        Assert.True(File.Exists(Path.Combine(copy, "save.sav")));
+    }
+
+    [Fact]
     public async Task AShareHandsThePathsOverAndReleasesThemWhenThePageHasGone()
     {
         _workspace.AddSteamTitle();
@@ -702,7 +717,7 @@ public sealed class FilePagesTests : IAsyncDisposable
 
         _iOS.ShareGate.SetResult();
         await work;
-        Assert.False(Directory.Exists(copy));
+        await UntilAsync(() => !Directory.Exists(copy));
     }
 
     [Fact]
@@ -767,6 +782,26 @@ public sealed class FilePagesTests : IAsyncDisposable
         await work;
         Assert.Equal("old", File.ReadAllText(Path.Combine(_workspace.Imported, "map.png")));
         Assert.Equal(2, _iOS.PicksDisposed);
+    }
+
+    [Fact]
+    public async Task AnImportShowsThatItWaitsForTheCloudAndItsCancelEndsThat()
+    {
+        var page = await ImportedAsync();
+        _iOS.Picks = [FileWorkspace.Write(_workspace.Outside, "map.png")];
+        _iOS.FetchGate = new TaskCompletionSource();
+
+        var work = RunAsync(page.AddItems[1].Command);
+        await UntilAsync(() => _iOS.Picked == 1);
+        await SoonAsync(Task.Delay(50, Token));
+        _fixture.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Equal(("Importing", "Cancel"), (page.Bar?.Text, page.Bar?.CancelText));
+
+        page.Bar!.Cancel.Execute(null);
+        await work;
+
+        Assert.Empty(Directory.GetFileSystemEntries(_workspace.Imported));
+        Assert.Equal((1, string.Empty), (_iOS.PicksDisposed, page.Refusal));
     }
 
     [Fact]

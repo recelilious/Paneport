@@ -27,7 +27,7 @@ public sealed class FileRecoveryTests
         Assert.False(File.Exists(At(workspace.Drive, "slot.sav")));
         Write(workspace.Drive, "slot.sav", "a new game's");
 
-        await workspace.Manager().RecoverAsync();
+        await StartAsync(workspace);
 
         Assert.Equal("a new game's", File.ReadAllText(At(workspace.Drive, "slot.sav")));
         Assert.Equal("the player's", File.ReadAllText(At(workspace.Drive, "slot 2.sav")));
@@ -42,7 +42,7 @@ public sealed class FileRecoveryTests
         await EndCopyAsync(workspace, "mod", beforeMove: 3);
         Directory.Delete(At(workspace.Drive, "mod"), recursive: true);
 
-        await workspace.Manager().RecoverAsync();
+        await StartAsync(workspace);
 
         Assert.Equal("old", File.ReadAllText(At(workspace.Drive, "mod/one/a")));
     }
@@ -160,6 +160,7 @@ public sealed class FileRecoveryTests
 
         goOn.Set();
         await Task.WhenAll(waiting);
+        await manager.Cleared;
 
         Assert.Equal("old", File.ReadAllText(At(workspace.Drive, "a")));
         Assert.Equal("new", File.ReadAllText(At(workspace.Drive, "a 2")));
@@ -293,6 +294,7 @@ public sealed class FileRecoveryTests
         }
     };
 
+    // Starts the app, and waits also for what it deletes afterwards, before the folders of the test go.
     private static async Task StartAsync(FileWorkspace workspace)
     {
         using var manager = workspace.Manager();

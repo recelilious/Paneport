@@ -105,7 +105,10 @@ public sealed class FileRunEndTests
                 using var archive = ZipFile.Open(At(workspace.Imported, "pack.zip"), ZipArchiveMode.Create);
                 foreach (var name in (string[])["pack/a", "pack/sub/b"])
                 {
-                    using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+                    // The archive is one of the files that are compared, so it is the same in every round.
+                    var entry = archive.CreateEntry(name);
+                    entry.LastWriteTime = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+                    using var writer = new StreamWriter(entry.Open());
                     writer.Write(name);
                 }
             },

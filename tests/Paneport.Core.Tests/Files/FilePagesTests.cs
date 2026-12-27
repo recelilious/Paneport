@@ -654,6 +654,37 @@ public sealed class FilePagesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ALongCopySaysThePercentage()
+    {
+        FileWorkspace.Write(_workspace.Imported, "a.txt", "same");
+        FileWorkspace.Write(_workspace.Imported, "b.txt", "same");
+        Directory.CreateDirectory(Path.Combine(_workspace.Imported, "box"));
+        using var copying = new SemaphoreSlim(0);
+        using var release = new SemaphoreSlim(0);
+        var page = await ImportedAsync(new FailingOps(beforeCopy: copy =>
+        {
+            if (copy == 2)
+            {
+                copying.Release();
+                release.Wait(TimeSpan.FromSeconds(30), Token);
+            }
+        }));
+        page.ToggleSelectCommand.Execute(null);
+        await TickAsync(page, "a.txt", "b.txt");
+        await RunAsync(page.SelectionActions[0].Command);
+        await OpenAsync(page, "box");
+        var box = Top;
+
+        var work = PutAsync(box);
+        Assert.True(await copying.WaitAsync(TimeSpan.FromSeconds(30), Token));
+        _fixture.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Equal("Copying, 50%", box.Bar?.Text);
+
+        release.Release();
+        await work;
+    }
+
+    [Fact]
     public async Task AShareHandsThePathsOverAndReleasesThemWhenThePageHasGone()
     {
         _workspace.AddSteamTitle();

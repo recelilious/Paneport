@@ -179,6 +179,7 @@ The shelf's view, its source, the switch for tools, the developer mode, whether 
 ## 10. Open points
 
 - **Covers from Steam.** C-0007 section 4 says from where they are loaded, how they are kept, and that only the player's device shows them. They are not built yet.
+- **Windows files of a removed title.** A title with Windows files of its own leaves them on the phone, about 700 MB with its saves in them, and nothing in the app deletes them. The question before the removal says so. Whether the app should offer to delete them is recelilious's to decide.
 - **English names.** The mock-up is Chinese. "Library" stays the English name of the shelf, as in the app today.
 
 ## 11. The page of a title
@@ -247,7 +248,7 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 - The footer says to change these only when the program does not open or fails, and explains the mark "Recommended" where a row has it. The problem of a failed save stands there instead of both.
 - While the title's record cannot be written, no row can be opened.
 
-**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
+**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. For a title with Windows files of its own the question adds that they stay too, about 700 MB. The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
 
 **The strip.** The page covers the shelf, so the download strip is not shown above it. It belongs to the shelf alone (section 3).
 

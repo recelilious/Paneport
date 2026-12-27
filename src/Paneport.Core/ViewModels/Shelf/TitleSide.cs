@@ -85,10 +85,11 @@ internal abstract class TitleSide
         return text;
     }
 
-    protected static TitleQuestion RemovalQuestion(string name, ICommand yes, ICommand no) =>
+    // keepsOwnFiles is whether the title has Windows files of its own, which nothing in the app deletes.
+    protected static TitleQuestion RemovalQuestion(string name, bool keepsOwnFiles, ICommand yes, ICommand no) =>
         new(
             TitlePageTexts.RemoveQuestion(name),
-            TitlePageTexts.RemoveExplained,
+            keepsOwnFiles ? TitlePageTexts.RemoveExplainedWithOwnFiles : TitlePageTexts.RemoveExplained,
             TitlePageTexts.Remove,
             yes,
             CommonTexts.Cancel,

@@ -594,8 +594,9 @@ kill_listed() {
     return 0
 }
 
-# Ends the services that quiet-simulator.sh stopped, whose numbers are in the folder. A stopped process does not end
-# by itself, so the shutdown would wait for it, and it would keep its memory.
+# Ends the services that quiet-simulator.sh stopped, whose numbers are in the folder, and that outlived the simulated
+# iPhone. A stopped process does not end by itself, and it would keep its memory. Not before the shutdown
+# (quiet-simulator.sh).
 end_the_stopped() {
     [ -s "$1/stopped.txt" ] || return 0
     kill_listed "$1/stopped.txt"
@@ -952,8 +953,8 @@ clean_up() {
         local shutdown_status=0
         local delete_status=0
         phase="cleaning up"
-        end_the_stopped "${PANEPORT_WALK_STATE:-$work}"
         bounded "simctl shutdown" "$bound" /dev/null /dev/null xcrun simctl shutdown "$device" || shutdown_status=$?
+        end_the_stopped "${PANEPORT_WALK_STATE:-$work}"
         bounded "simctl delete" "$bound" /dev/null /dev/null xcrun simctl delete "$device" || delete_status=$?
         if [ "$shutdown_status" -eq 124 ] || [ "$delete_status" -eq 124 ]; then
             say "simctl shutdown or delete timed out."
@@ -1384,10 +1385,10 @@ recover_simulator() {
     recover_reason=
     clock
     say "$stamp UTC: the simulator stopped answering; shutting it down, booting it again and installing the app again (at most $recovery_worst s)."
-    end_the_stopped "${PANEPORT_WALK_STATE:-$work}"
     run_bounded "simctl shutdown (recovery)" 40 /dev/null /dev/null xcrun simctl shutdown "$device" || status=$?
     # Another status than 124 usually says that the device was not booted, which is no failure here.
     [ "$status" -ne 124 ] || end_device_processes
+    end_the_stopped "${PANEPORT_WALK_STATE:-$work}"
     status=0
     run_bounded "simctl bootstatus (recovery)" 240 "$work/boot.txt" = xcrun simctl bootstatus "$device" -b || status=$?
     if [ "$status" -ne 0 ]; then
@@ -1450,6 +1451,15 @@ run_bounded "simctl create" 120 "$work/device.txt" - xcrun simctl create "Panepo
 device=$(cat "$work/device.txt")
 # For the supervisor, which ends the device's host processes before a second attempt (end_simulator).
 [ -z "${PANEPORT_WALK_STATE:-}" ] || printf '%s\n' "$device" > "$PANEPORT_WALK_STATE/device-$attempt"
+# Stops the services of iOS that no page needs, which take all of a small Mac, for as long as the walk runs. It has
+# bounds of its own and is never waited for. In the first attempt it begins with the boot, so that they never take
+# the Mac. A second one waits until the simulated iPhone is up, in case its boot needs one of them.
+quiet() {
+    [ -z "$quiet_pid" ] || return 0
+    "$(dirname "$0")/quiet-simulator.sh" "$device" "${PANEPORT_WALK_STATE:-$work}/stopped.txt" 9>&- &
+    quiet_pid=$!
+}
+[ "$attempt" -ne 1 ] || quiet
 status=0
 phase="booting the simulated iPhone"
 run_bounded "simctl bootstatus" 600 "$work/boot.txt" = xcrun simctl bootstatus "$device" -b || status=$?
@@ -1459,11 +1469,8 @@ if [ "$status" -ne 0 ]; then
     fail "The simulated iPhone did not boot (status $status)."
 fi
 say "the simulated iPhone booted in $((SECONDS - started)) s."
-
-# Stops the services of iOS that no page needs, which take all of a small Mac, for as long as the walk runs. It has
-# bounds of its own and is never waited for.
-"$(dirname "$0")/quiet-simulator.sh" "$device" "${PANEPORT_WALK_STATE:-$work}/stopped.txt" 9>&- &
-quiet_pid=$!
+sed 's/^/walk-pages: boot: /' "$work/boot.txt" | tail -n 60
+quiet
 started=$SECONDS
 status=0
 # A good install takes 72 to 160 s. Only a bound that ends it (124) is taken for a wedged simulator,

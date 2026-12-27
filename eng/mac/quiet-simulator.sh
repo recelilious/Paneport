@@ -11,9 +11,12 @@
 #
 # The services are processes of the Mac, started by the launchd of the simulated iPhone, whose command line names
 # it. This script finds them there and stops the needless ones where they are (SIGSTOP). iOS does not start a
-# stopped one again, as it would one that ended. It looks every ten seconds, because some start later, for as long
-# as the script that started it lives, and adds the number of each process that it stopped to the file. A stopped
-# process does not end by itself, so its caller ends them before it shuts the simulated iPhone down.
+# stopped one again, as it would one that ended. It looks every two seconds while the simulated iPhone comes up,
+# and every ten seconds after that, because some start later, for as long as the script that started it lives. It
+# adds the number of each process that it stopped to the file.
+#
+# The shutdown of the simulated iPhone ends the stopped ones too, within seconds. Whoever ends them before it makes
+# iOS start them again, and the shutdown then took more than 40 s. So the caller ends only what is left after it.
 #
 # What goes on: everything that shows, installs or runs an app, types, plays a sound, reads a controller, notifies
 # or holds a key. That takes in what the keyboard may ask, such as language models and suggestions: with 15 more
@@ -249,5 +252,9 @@ while kill -0 "$PPID" 2> /dev/null; do
         load=$(sysctl -n vm.loadavg 2> /dev/null)
         echo "quiet-simulator: $new services that no page needs are stopped, $all in all. The load of the Mac: $load"
     fi
-    sleep 10
+    if [ "$SECONDS" -lt 180 ]; then
+        sleep 2
+    else
+        sleep 10
+    fi
 done

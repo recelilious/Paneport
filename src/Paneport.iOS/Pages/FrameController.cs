@@ -98,7 +98,8 @@ internal sealed class FrameController : UITabBarController
     private void Draw()
     {
         ShowCovers(ViewIfLoaded?.Window is null ? null : this);
-        var selected = _tabs[(int)_frame.SelectedTab];
+        // A head without a file manager has no tab for it, so a tab's number is not its kind.
+        var selected = _tabs[IndexOf(_frame.SelectedTab)];
         if (!selected.Equals(SelectedTab))
         {
             SelectedTab = selected;
@@ -117,6 +118,17 @@ internal sealed class FrameController : UITabBarController
         }
     }
 
+    private int IndexOf(FrameTabKind kind)
+    {
+        var index = 0;
+        while (_frame.Tabs[index].Kind != kind)
+        {
+            index++;
+        }
+
+        return index;
+    }
+
     private static UITab Create(FrameTab tab, PageNavigation pages)
     {
         if (tab.Kind == FrameTabKind.Search)
@@ -129,6 +141,7 @@ internal sealed class FrameController : UITabBarController
         {
             FrameTabKind.Library => "square.grid.2x2",
             FrameTabKind.Downloads => "arrow.down.circle",
+            FrameTabKind.Files => "folder.fill",
             _ => "gearshape",
         };
         return new UITab(tab.Title, UIImage.GetSystemImage(symbol), tab.Kind.ToString(), _ => pages);

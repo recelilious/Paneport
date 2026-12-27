@@ -19,10 +19,10 @@
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
 # (tests/device/NativePages). The script takes the picture and removes that file, and the app shows the next
-# page. The pages "walk", "first-start-walk" and "play-walk" work the pages first, as a player would, and fail
-# when a step shows something else than it should. A page that reports an error fails the script, and so does an
-# app that ends early or takes more memory than any page needs. A page that does not come while nothing says why
-# gets a second try. The simulated iPhone is deleted at the end, also the one that it was given. It never
+# page. The pages "walk", "first-start-walk", "play-walk" and "files-walk" work the pages first, as a player would,
+# and fail when a step shows something else than it should. A page that reports an error fails the script, and so
+# does an app that ends early or takes more memory than any page needs. A page that does not come while nothing
+# says why gets a second try. The simulated iPhone is deleted at the end, also the one that it was given. It never
 # downloads a runtime. Bash 3.2 (C-0010 section 1).
 #
 # The status is 0 when every picture is there, 1 when a page failed, and 75 when the simulator or the Mac
@@ -67,12 +67,13 @@ settings_pages="$settings_pages diagnostics"
 start_pages="first-start first-start-helpers first-start-ready sign-in sign-in-approval sign-in-code sign-in-qr"
 start_pages="$start_pages input-check help"
 play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers"
-upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages"
+file_pages="files folder folder-select folder-paste folder-menu folder-question folder-empty folder-conflict"
+upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages $file_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
 landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape"
-landscape_pages="$landscape_pages defaults-landscape"
-walks="walk first-start-walk play-walk"
+landscape_pages="$landscape_pages defaults-landscape folder-landscape"
+walks="walk first-start-walk play-walk files-walk"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1000
@@ -150,8 +151,8 @@ limited() {
     return "$status"
 }
 
-# end_the_stopped: ends the services that quiet-simulator.sh stopped. A stopped process does not end by itself, so
-# the shutdown would wait for it, and it would keep its memory.
+# end_the_stopped: ends the services that quiet-simulator.sh stopped and that outlived the simulated iPhone. A
+# stopped process does not end by itself, and it would keep its memory. Not before the shutdown (quiet-simulator.sh).
 end_the_stopped() {
     local pid
     [ -s "$state/stopped.txt" ] || return 0
@@ -249,12 +250,16 @@ quieter=
 clean_up() {
     [ -z "$guard" ] || kill "$guard" 2> /dev/null || true
     [ -z "$quieter" ] || kill "$quieter" 2> /dev/null || true
+    if [ -n "${PANEPORT_KEEP_DEVICE:-}" ] && [ -n "$device" ] && [ -s "$state/verdict" ]; then
+        echo "$device" > "$PANEPORT_KEEP_DEVICE"
+        device=
+    fi
     # A simulator that stopped answering does not answer here either, and the end of it is not this child's.
     if [ -n "$device" ] && { [ -z "$supervised" ] || [ -s "$state/verdict" ]; }; then
-        end_the_stopped
         bounded 40 xcrun simctl shutdown "$device" > /dev/null 2>&1 || true
         # What a shutdown that did not answer left behind.
         bounded 10 pkill -9 -f "CoreSimulator/Devices/$device" || true
+        end_the_stopped
         bounded 40 xcrun simctl delete "$device" > /dev/null 2>&1 || true
         device=
     fi
@@ -320,7 +325,14 @@ make_device() {
     say "a simulated $name with iOS $version; the SDK is $sdk."
     device=$(capped 120 xcrun simctl create "Paneport native pages" "$type" "$runtime") ||
         gone "no simulated iPhone could be made."
-    capped 600 xcrun simctl bootstatus "$device" -b > /dev/null || gone "the simulated iPhone did not start."
+    # From the boot on, so that the needless services never take the Mac. A second attempt waits until the simulated
+    # iPhone is up, in case its boot needs one of them.
+    [ "$attempt" -ne 1 ] || quiet
+    capped 600 xcrun simctl bootstatus "$device" -b > "$work/boot.txt" || {
+        sed 's/^/native-pictures: boot: /' "$work/boot.txt" | tail -n 60
+        gone "the simulated iPhone did not start."
+    }
+    sed 's/^/native-pictures: boot: /' "$work/boot.txt" | tail -n 60
     say "the simulator is up after $SECONDS s."
     quiet
     capped 300 xcrun simctl install "$device" "$app" || gone "the app could not be installed."
@@ -456,6 +468,7 @@ explain() {
         say "there is no crash report. The load of the machine: $(capped 10 sysctl -n vm.loadavg 2> /dev/null || true)"
         # iOS has not started an app that does not run, so what its home screen does says more.
         "$here/guard-app.sh" --show "$executable" || "$here/guard-app.sh" --show SpringBoard || true
+        "$here/guard-app.sh" --show kbd || true
     fi
 }
 
@@ -484,6 +497,7 @@ picture() {
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||
         gone "$file is on the screen, and the simulator gives no picture of it."
     echo "$file" >> "$state/taken"
+    case "$1" in *walk) cat "$signal" ;; esac
     say "$file: $(grep '^ready ' "$signal" | tail -n 1)"
     rm -f "$signal"
 }
@@ -543,16 +557,16 @@ if ! { launch light zh shelf 180 && shown shelf light zh 180; }; then
 fi
 say "the first page is there after $SECONDS s."
 
+# The picture of a walk is the page to which it comes back.
+# shellcheck disable=SC2086
+pictures light zh '' $walks
 # shellcheck disable=SC2086 # The names are words.
 pictures light zh '' $upright_pages $landscape_pages
 # shellcheck disable=SC2086
 pictures dark en '' $upright_pages
-# The picture of a walk is the page to which it comes back.
-# shellcheck disable=SC2086
-pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
 pictures light zh -large-text shelf title add-program downloads settings defaults first-start sign-in input-check \
-    prepare game-end last-run
+    prepare game-end last-run files folder
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

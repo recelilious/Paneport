@@ -74,9 +74,7 @@ internal sealed partial class NativePageWalk
         await WorkOnTheAdvancedSettingsAsync();
 
         // The page reads again what the advanced page saved.
-        await UntilAsync(
-            () => TitlePage().Settings!.CanReset ? TitleDiffers() : "no value is the title's own",
-            "The title after its advanced settings");
+        await UntilAsync(ResetDiffers, "The title after its advanced settings");
         TapTheReset();
         await UntilAsync(
             () => TitlePage().Settings!.CanReset ? "a value is still the title's own" : TitleDiffers(),

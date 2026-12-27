@@ -24,6 +24,9 @@ internal sealed partial class NativePageWalk(
     private const int Smallest = 44;
     private const int MostDifferences = 3;
 
+    // On the page of a title, after the head and the settings.
+    private const int SectionOfTheReset = 2;
+
     // The height of iOS's bar without a large title.
     private const int HeightOfTheButtons = 54;
 

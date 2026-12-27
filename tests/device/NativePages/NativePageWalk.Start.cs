@@ -26,6 +26,7 @@ internal sealed partial class NativePageWalk
         await EndTheFirstStartAsync();
         await AskForACoverTooEarlyAsync();
         await CheckTheInputAsync();
+        await TryTheCoversAsync();
         if (_differences > 0)
         {
             throw Differs();

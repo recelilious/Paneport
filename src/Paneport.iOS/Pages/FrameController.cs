@@ -23,6 +23,7 @@ internal sealed class FrameController : UITabBarController
     private readonly FrameCover<PageStack> _preparation;
     private readonly FrameCover<GameEndViewModel> _gameEnd;
     private bool _hasStrip;
+    private bool _appeared;
 
     public FrameController(FrameViewModel frame, ILog log)
     {
@@ -70,6 +71,7 @@ internal sealed class FrameController : UITabBarController
     {
         base.ViewDidAppear(animated);
 
+        _appeared = true;
         ShowCovers(this, isBack: true);
     }
 
@@ -81,6 +83,7 @@ internal sealed class FrameController : UITabBarController
 
     public void Leave()
     {
+        _appeared = false;
         _frameFollower.Stop();
         _stripFollower.Stop();
         _gameEnd.Leave();
@@ -90,10 +93,10 @@ internal sealed class FrameController : UITabBarController
     }
 
     // Only one shows at a time, and the others wait for it. While the frame itself still comes, iOS would hold one
-    // back, so ViewDidAppear asks for what is wanted by then.
+    // back, so nothing is asked for before ViewDidAppear, which shows what is wanted by then.
     private void ShowCovers(UIViewController? below, bool isBack = false)
     {
-        below = IsBeingPresented && !isBack ? null : below;
+        below = _appeared ? below : null;
         _gameEnd.Show(below, isBack);
         _firstStart.Show(below, isBack);
         _preparation.Show(below, isBack);

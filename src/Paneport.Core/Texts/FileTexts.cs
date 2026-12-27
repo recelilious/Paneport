@@ -35,7 +35,7 @@ public static class FileTexts
 
     /// <summary>Stands below the places.</summary>
     public static string NoSecretsHere => UiLanguage.Pick(
-        "Passwords and sign-ins are not here, and never show.", "密码和登录信息不在这里，也不会显示。");
+        "Your Steam sign-in is not here, and never shows.", "Steam 的登录信息不在这里，也不会显示。");
 
     /// <summary>The kind of an added title's folder.</summary>
     public static string FromAFile => UiLanguage.Pick("From a file", "从文件添加");
@@ -211,7 +211,9 @@ public static class FileTexts
     {
         FileProblem.NotThere => UiLanguage.Pick("It is not there any more.", "它已经不在了。"),
         FileProblem.GameRuns => UiLanguage.Pick("Nothing can be changed while a game runs.", "游戏运行时不能改文件。"),
-        FileProblem.TitleBusy => UiLanguage.Pick("This title is being updated.", "它正在更新，等更新完再改。"),
+        FileProblem.TitleBusy => UiLanguage.Pick(
+            "A download or a removal of this title is not finished. See to it on the title's page first.",
+            "它的下载或删除还没完成，先到它的页面处理好。"),
         FileProblem.PlaceItself => UiLanguage.Pick("This folder as a whole stays as it is.", "这个文件夹整个不能动。"),
         FileProblem.SteamProgram => UiLanguage.Pick(
             "Steam installed this program file, so it stays as it is.", "这是 Steam 装的程序文件，不能改。"),
@@ -243,6 +245,12 @@ public static class FileTexts
         FileProblem.Changed => UiLanguage.Pick("Something changed meanwhile. Try again.", "这中间有变化，请再试一次。"),
         FileProblem.NothingToShare => UiLanguage.Pick("There is nothing here that can be shared.", "这里没有可以分享的东西。"),
         FileProblem.InsideApp => UiLanguage.Pick("It is already inside Paneport.", "它本来就在 Paneport 里面。"),
+        FileProblem.NotDownloaded => UiLanguage.Pick(
+            "Some of it is only in the cloud. Download it in the Files app first.",
+            "里面有还在云端的文件，请先在“文件”应用里下载。"),
+        FileProblem.LinksStay => UiLanguage.Pick(
+            "This folder holds links, which cannot go there. Copy it instead.",
+            "这个文件夹里有链接，不能移到那里，可以改用拷贝。"),
         FileProblem.NotArchive => UiLanguage.Pick("This is not a zip archive that can be read.", "这不是能读的 zip 压缩包。"),
         FileProblem.ArchivePath => UiLanguage.Pick(
             "This archive holds a path that leaves its folder.", "这个压缩包里有跑到文件夹外面的路径。"),

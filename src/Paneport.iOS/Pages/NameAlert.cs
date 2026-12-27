@@ -71,8 +71,12 @@ internal sealed class NameAlert(UIViewController page, FolderPageViewModel model
             made.SmartDashesType = UITextSmartDashesType.No;
         });
         alert.AddAction(UIAlertAction.Create(question.CancelText, UIAlertActionStyle.Cancel, _ => Cancel()));
-        alert.AddAction(UIAlertAction.Create(
-            question.OkText, UIAlertActionStyle.Default, _ => Answer(field?.Text ?? question.Text)));
+        var ok = UIAlertAction.Create(
+            question.OkText, UIAlertActionStyle.Default, _ => Answer(field?.Text ?? question.Text));
+        alert.AddAction(ok);
+
+        // The return key takes the name.
+        alert.PreferredAction = ok;
         _alert = alert;
         _asked = question;
         _shown = false;

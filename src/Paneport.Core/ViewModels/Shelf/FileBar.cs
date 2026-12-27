@@ -7,7 +7,9 @@ namespace Paneport.Core.ViewModels.Shelf;
 
 /// <summary>The bar at the bottom of a page of the file manager: what is held, or what runs.</summary>
 /// <param name="Text">What it says.</param>
-/// <param name="CancelText">The button that takes the entries back, or ends the work.</param>
+/// <param name="CancelText">
+/// The button that takes the entries back, or ends the work, or an empty text once nothing can end it.
+/// </param>
 /// <param name="Cancel">What it does.</param>
 /// <param name="PutText">The button that puts the entries here, or an empty text where nothing can be put.</param>
 /// <param name="Put">What it does, or null.</param>
@@ -18,7 +20,8 @@ public sealed record FileBar(string Text, string CancelText, ICommand Cancel, st
     {
         if (desk.RunText.Length > 0)
         {
-            return new(desk.RunText, FileTexts.Cancel, desk.CancelWorkCommand, string.Empty, null);
+            var cancel = desk.RunCancels ? FileTexts.Cancel : string.Empty;
+            return new(desk.RunText, cancel, desk.CancelWorkCommand, string.Empty, null);
         }
 
         var count = desk.Held.Count;

@@ -78,7 +78,7 @@ A folder can hold several programs, and the user can choose the wrong one at the
 | Phase | What happens | Leads to |
 |---|---|---|
 | `Idle` | Nothing was asked yet | `Checking` |
-| `Checking` | The files of a local title are classified again, the title is loaded, the refusal rule is applied, the configuration is made (section 4), and the memory launch check of M6.3 runs with `memoryEstimateMiB` and `jitPoolMiB` | `Refused`, `NeedsJit`, `Preparing`, `Failed` |
+| `Checking` | The launch waits until the file manager renames nothing ([file-manager.md](file-manager.md) section 3), and none begins from then on. The files of a local title are classified again, the title is loaded, the refusal rule is applied, the configuration is made (section 4), and the memory launch check of M6.3 runs with `memoryEstimateMiB` and `jitPoolMiB` | `Refused`, `NeedsJit`, `Preparing`, `Failed` |
 | `Refused` | The page shows why | `Checking` |
 | `NeedsJit` | The JIT state is not `ready`; a sheet gets the phone ready (section 3.2) | `Checking`, and `Idle` once the state is `ready` or the player gives the launch up |
 | `Preparing` | The app turns to landscape (section 4.1), the title's prefix is made or brought up to date, and its shader cache folder made | `Starting`, `Failed` |

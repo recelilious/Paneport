@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
+using Paneport.Core.Files;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
@@ -31,16 +32,26 @@ internal sealed partial class NativePageWalk
         await AnswerNameAsync(NewName);
         await UntilAsync(() => Has(NewName) ?? FolderDiffers(), "The new name");
 
+        var size = FilePictures.Entry(Folder(), SampleFiles.Picture).Line;
         Run(SampleFiles.Picture, FileTexts.Copy);
         await OpenFolderAsync(NewName);
         await PutAsync();
         await UntilAsync(() => Has(SampleFiles.Picture) ?? FolderDiffers(), "The copy");
+
+        // Other bytes in the copy, so that it shows whether Replace brings the picture back.
+        await OverwriteAsync($"{NewName}/{SampleFiles.Picture}");
         await PutAsync();
         await AnswerCollisionAsync(keepBoth: true);
-        await UntilAsync(() => Count(2) ?? FolderDiffers(), "Both copies");
+        await UntilAsync(
+            () => Count(2) ?? (LineOfPicture() == size ? "the other bytes do not show" : FolderDiffers()),
+            "Both copies");
         await PutAsync();
         await AnswerCollisionAsync(keepBoth: false);
-        await UntilAsync(() => Count(2) ?? FolderDiffers(), "The replaced copy");
+        await UntilAsync(
+            () => Folder().Refusal.Length > 0 ? "the copy is refused"
+                : LineOfPicture() != size ? "the copy is not replaced"
+                : Count(2) ?? FolderDiffers(),
+            "The replaced copy");
 
         var second = Folder().Entries[0].Name == SampleFiles.Picture
             ? Folder().Entries[1].Name : Folder().Entries[0].Name;
@@ -94,6 +105,18 @@ internal sealed partial class NativePageWalk
     }
 
     private FolderPageViewModel Folder() => (FolderPageViewModel)frame.SelectedPages.Top;
+
+    private string LineOfPicture() => FilePictures.Entry(Folder(), SampleFiles.Picture).Line;
+
+    // Writes over a file below Imported, as another app would.
+    private async Task OverwriteAsync(string path)
+    {
+        var files = services.Files!;
+        var imported = (await files.PlacesAsync(CancellationToken.None))
+            .First(place => place.Kind == FilePlaceKind.Imported);
+        var file = await files.PathOfAsync(new FileLocation(imported, path), CancellationToken.None);
+        await File.WriteAllTextAsync(file, new string('x', 2048));
+    }
 
     private string? PlacesDiffer()
     {

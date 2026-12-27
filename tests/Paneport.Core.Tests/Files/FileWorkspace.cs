@@ -33,6 +33,7 @@ internal sealed class FileWorkspace : IDisposable
             Directory.CreateDirectory(StorageLayout.PathOf(Container, folder));
         }
 
+        Directory.CreateDirectory(Runs);
         Outside = Path.Combine(Container + "-outside");
         Directory.CreateDirectory(Outside);
     }
@@ -68,7 +69,16 @@ internal sealed class FileWorkspace : IDisposable
 
     public string Exported => PathOf(StorageLayout.Saves);
 
-    public string Staging => Path.Combine(PathOf(StorageLayout.Caches), "files");
+    // The folders of the runs, and those of the copies that a share hands out.
+    public string Runs => PathOf(StorageLayout.Files);
+
+    public string Shares => Path.Combine(PathOf(StorageLayout.Caches), "files");
+
+    public FileWorkGate Gate { get; } = new();
+
+    public ICopyHold? CopyHold { get; init; }
+
+    public TitleId? BeingRemoved { get; set; }
 
     internal FileManager Manager(IFileOps? files = null) => new(Options(), files ?? new PhysicalFileOps());
 
@@ -78,8 +88,11 @@ internal sealed class FileWorkspace : IDisposable
         Storage = new StorageBootstrap(Container, new PhysicalFileSystem(), Marks, Log),
         AddedTitles = new FakeLibraryService(AddedTitles),
         AddedFolderOf = id => Path.Combine(PathOf(StorageLayout.Library), id.ToString()),
+        IsBeingRemoved = id => id == BeingRemoved,
         SteamLibrary = Steam,
         GameRuns = () => GameRuns,
+        Gate = Gate,
+        CopyHold = CopyHold,
         ClassifyAgain = appId =>
         {
             Classified.Add(appId);
@@ -126,6 +139,30 @@ internal sealed class FileWorkspace : IDisposable
             File.WriteAllBytes(
                 Path.Combine(folder, DownloadFolder.ManifestNameOf(new DepotVersion(App, Depot, Manifest))),
                 ManifestFileFormat.Write(data));
+        }
+    }
+
+    // An update of the Steam title that is not finished: its record, and its manifest with the names that it
+    // brings, or without one where it has not come so far.
+    public void AddUpdate(params string[]? named)
+    {
+        var version = new DepotVersion(App, Depot, Manifest + 1);
+        var folder = Folders.DownloadOf(App);
+        Directory.CreateDirectory(folder);
+        var record = new DownloadRecord
+        {
+            AppId = App,
+            Name = "Orchard",
+            InstallFolder = SteamFolder,
+            Kind = DownloadKind.Update,
+            State = DownloadState.Paused,
+            Depots = [new DownloadDepot(version, 1)],
+        };
+        File.WriteAllBytes(Path.Combine(folder, DownloadFolder.RecordName), record.ToBytes());
+        if (named is not null)
+        {
+            var data = new DepotManifestData(Depot, version.ManifestId, [.. named.Select(name => new ManifestFile(name, 1, false, []))]);
+            File.WriteAllBytes(Path.Combine(folder, DownloadFolder.ManifestNameOf(version)), ManifestFileFormat.Write(data));
         }
     }
 
@@ -194,19 +231,33 @@ internal sealed class FileWorkspace : IDisposable
             .Order(StringComparer.Ordinal),
     ];
 
-    // What a run left in the staging folder.
-    public IReadOnlyList<string> StagingEntries() => Describe(Staging);
+    // What the runs and the shares left.
+    public IReadOnlyList<string> StagingEntries() => [.. Describe(Runs), .. Describe(Shares)];
 
     // Deletes the two folders of this workspace and no more: a link in them goes as a link.
     public void Dispose()
     {
+        Gate.Dispose();
         SafeTree.DeleteTree(Container);
         SafeTree.DeleteTree(Outside);
     }
 }
 
+// The files of a test's own on a disk that takes "a" and "A" for two names, as the phone's does.
+internal static class DiskOfTheTest
+{
+    public static bool TellsTheCaseOfNames(FileWorkspace workspace)
+    {
+        var probe = FileWorkspace.Write(workspace.Outside, "probe");
+        var tells = !File.Exists(FileWorkspace.At(workspace.Outside, "PROBE"));
+        File.Delete(probe);
+        return tells;
+    }
+}
+
 // The physical operations, failing the renames with the numbers that a test gives, counted from 1, and
-// running a hook before each copy.
+// running a hook before each copy and each rename. The first rename of a run is that of its journal, and the
+// last one marks it as done.
 internal sealed class FailingOps(int[]? failMoves = null, Action<int>? beforeCopy = null, Action<int>? beforeMove = null) : IFileOps
 {
     private readonly PhysicalFileOps _inner = new();
@@ -227,11 +278,20 @@ internal sealed class FailingOps(int[]? failMoves = null, Action<int>? beforeCop
         _inner.Move(source, destination);
     }
 
-    public long CopyFile(string source, string destination, CancellationToken cancellationToken)
+    public long CreateFile(string path, Func<Stream, long> write)
     {
-        beforeCopy?.Invoke(++Copies);
-        return _inner.CopyFile(source, destination, cancellationToken);
+        // A run writes its journal as a draft, which is no copy.
+        if (Path.GetFileName(path) != "draft")
+        {
+            beforeCopy?.Invoke(++Copies);
+        }
+
+        return _inner.CreateFile(path, write);
     }
 
     public void CreateDirectory(string path) => _inner.CreateDirectory(path);
+
+    public void DeleteFile(string path) => _inner.DeleteFile(path);
+
+    public void DeleteFolder(string path) => _inner.DeleteFolder(path);
 }

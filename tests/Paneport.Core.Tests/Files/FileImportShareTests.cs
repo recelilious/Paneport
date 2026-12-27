@@ -171,7 +171,7 @@ public sealed class FileImportShareTests
         var result = await ShareAsync(manager, Steam, "data");
 
         var path = Assert.Single(result.Paths);
-        Assert.StartsWith(workspace.Staging, path, StringComparison.Ordinal);
+        Assert.StartsWith(workspace.Shares, path, StringComparison.Ordinal);
         Assert.Equal("data", Path.GetFileName(path));
         Assert.Equal(["save.sav"], Directory.EnumerateFileSystemEntries(path).Select(Path.GetFileName));
 
@@ -235,6 +235,51 @@ public sealed class FileImportShareTests
         var manager = workspace.Manager();
 
         Assert.Null((await ShareAsync(manager, Imported, "a")).Refusal);
-        Assert.NotNull((await ShareAsync(manager, Steam, "data")).Refusal);
+        var shared = await ShareAsync(manager, Steam, "data");
+        Assert.Equal(["save.sav"], Directory.GetFiles(Assert.Single(shared.Paths)).Select(Path.GetFileName));
+        Assert.Equal(FileProblem.SteamNotShared, (await ShareAsync(manager, Steam, "data/pack.dat")).Refusal?.Problem);
+    }
+
+    [Theory]
+    [InlineData("data/save.sav", null)]
+    [InlineData("mods", null)]
+    [InlineData("data", FileProblem.NoSpace)]
+    public async Task OnlyAShareThatCopiesNeedsFreeSpace(string item, FileProblem? problem)
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddSteamTitle();
+        workspace.FreeBytes = 1;
+
+        Assert.Equal(problem, (await ShareAsync(workspace.Manager(), Steam, item)).Refusal?.Problem);
+    }
+
+    [Fact]
+    public async Task WhatAShareLeftGoesAtTheNextStart()
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddSteamTitle();
+        Assert.Null((await ShareAsync(workspace.Manager(), Steam, "data")).Refusal);
+        Assert.NotEmpty(Describe(workspace.Shares));
+
+        var next = workspace.Manager();
+        await next.RecoverAsync();
+        await next.Cleared;
+
+        Assert.Empty(Describe(workspace.Shares));
+    }
+
+    [Theory]
+    [InlineData("far.sav", ".far.sav.icloud")]
+    [InlineData("folder", "folder/.far.sav.icloud")]
+    public async Task WhatIsOnlyInTheCloudDoesNotComeInAsAStandIn(string picked, string standIn)
+    {
+        using var workspace = new FileWorkspace();
+        Directory.CreateDirectory(workspace.Drive);
+        Write(workspace.Outside, standIn);
+        var manager = workspace.Manager();
+
+        var plan = await manager.PlanImportAsync([At(workspace.Outside, picked)], await LocationAsync(manager, Drive), Token);
+
+        Assert.Equal(FileProblem.NotDownloaded, plan.Refusal?.Problem);
     }
 }

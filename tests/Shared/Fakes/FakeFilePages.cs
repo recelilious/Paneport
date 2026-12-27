@@ -22,6 +22,14 @@ internal sealed class FakeFilePages : IFilePages
 
     public TaskCompletionSource? ShareGate { get; set; }
 
+    // Whether an app still reads the shared files when the sheet has gone. It ends with a call of Read.
+    public bool GoesOnReading { get; set; }
+
+    public Action? Read { get; private set; }
+
+    // Holds a pick as long as what was picked comes from the cloud.
+    public TaskCompletionSource? FetchGate { get; set; }
+
     public TaskCompletionSource? PreviewGate { get; set; }
 
     public Task<IPickedFiles?> PickAsync()
@@ -30,10 +38,15 @@ internal sealed class FakeFilePages : IFilePages
         return Task.FromResult<IPickedFiles?>(Picks is { } paths ? new Chosen(this, paths) : null);
     }
 
-    public Task ShareAsync(IReadOnlyList<string> paths)
+    public async Task ShareAsync(IReadOnlyList<string> paths, Action read)
     {
         Shared.Add(paths);
-        return ShareGate?.Task ?? Task.CompletedTask;
+        Read = read;
+        await (ShareGate?.Task ?? Task.CompletedTask);
+        if (!GoesOnReading)
+        {
+            read();
+        }
     }
 
     public Task PreviewAsync(string path)
@@ -45,6 +58,9 @@ internal sealed class FakeFilePages : IFilePages
     private sealed class Chosen(FakeFilePages pages, IReadOnlyList<string> paths) : IPickedFiles
     {
         public IReadOnlyList<string> Paths => paths;
+
+        public Task FetchAsync(CancellationToken cancellationToken) =>
+            (pages.FetchGate?.Task ?? Task.CompletedTask).WaitAsync(cancellationToken);
 
         public void Dispose() => pages.PicksDisposed++;
     }

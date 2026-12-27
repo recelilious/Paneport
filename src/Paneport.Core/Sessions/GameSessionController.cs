@@ -5,6 +5,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Paneport.Core.Compat;
 using Paneport.Core.Dock;
+using Paneport.Core.Files;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -110,6 +111,7 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly ISteamLaunchSource? _steam;
     private readonly IValveClientCacheCleaner _valveCache;
     private readonly LaunchSession _launchSession;
+    private readonly FileWorkGate? _files;
     private readonly IFrameSource? _frames;
     private readonly IGameCloseRequest? _closer;
     private DockRun? _dockRun;
@@ -180,6 +182,7 @@ public sealed partial class GameSessionController : ObservableObject
     /// Asks a game to close before Quit ends it on the Direct path; null where nothing can ask.
     /// </param>
     /// <param name="ownRates">Where the games' own rates are kept; null where none are.</param>
+    /// <param name="files">What a launch passes before it reads or uses files; null where nothing else changes them.</param>
     public GameSessionController(
         CompatDatabase compat,
         GameImporter importer,
@@ -199,7 +202,8 @@ public sealed partial class GameSessionController : ObservableObject
         LaunchSession? launchSession = null,
         IFrameSource? frames = null,
         IGameCloseRequest? closer = null,
-        IOwnRateStore? ownRates = null)
+        IOwnRateStore? ownRates = null,
+        FileWorkGate? files = null)
     {
         ArgumentNullException.ThrowIfNull(compat);
         ArgumentNullException.ThrowIfNull(importer);
@@ -233,6 +237,7 @@ public sealed partial class GameSessionController : ObservableObject
         _frames = frames;
         _closer = closer;
         _ownRates = ownRates;
+        _files = files;
         SessionUsed = _launchSession.IsUsed;
         _launchSession.Changed += (_, _) =>
         {
@@ -355,6 +360,12 @@ public sealed partial class GameSessionController : ObservableObject
         Set(GameLaunchPhase.Checking, () => LaunchTexts.CheckingGame);
         try
         {
+            // The phase says from here on that the files are in use, so once this has passed, none of them moves.
+            if (_files is not null)
+            {
+                await _files.PassAsync(cancellationToken);
+            }
+
             if (await PrepareAsync(id, cancellationToken) is not { } ready)
             {
                 return;

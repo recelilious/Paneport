@@ -94,7 +94,11 @@ internal static class SampleFiles
     {
         public Task<IPickedFiles?> PickAsync() => Task.FromResult<IPickedFiles?>(null);
 
-        public Task ShareAsync(IReadOnlyList<string> paths) => Task.CompletedTask;
+        public Task ShareAsync(IReadOnlyList<string> paths, Action read)
+        {
+            read();
+            return Task.CompletedTask;
+        }
 
         public Task PreviewAsync(string path) => Task.CompletedTask;
     }

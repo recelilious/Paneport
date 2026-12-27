@@ -73,6 +73,17 @@ public static class StorageLayout
         BackupPolicy.UserChoice,
         ExcludedBySystem: false);
 
+    /// <summary>
+    /// Gets the folder of what a running work of the file manager writes and moves aside
+    /// (docs/design/file-manager.md section 4). The file manager makes and marks it itself, because the table
+    /// of C-0004 section 4 has no row for it.
+    /// </summary>
+    public static StorageFolder Files { get; } = new(
+        "Library/Application Support/Paneport/files",
+        "What a running work of the file manager writes and moves aside",
+        BackupPolicy.Excluded,
+        ExcludedBySystem: false);
+
     /// <summary>Gets every folder, in the order of C-0004 section 4.</summary>
     public static IReadOnlyList<StorageFolder> Folders { get; } =
         [Prefixes, Library, Downloads, Runtime, Compat, Settings, Caches, Import, Saves];

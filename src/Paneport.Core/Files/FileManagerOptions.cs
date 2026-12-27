@@ -22,11 +22,29 @@ public sealed class FileManagerOptions
     /// <summary>Gets the folder of an added title, as <see cref="GameImporter.InstallFolderOf"/> gives it.</summary>
     public required Func<TitleId, string> AddedFolderOf { get; init; }
 
+    /// <summary>
+    /// Gets whether an added title is being removed (<see cref="GameImporter.IsRemoving"/>), or null where none
+    /// is. It is asked on a worker thread.
+    /// </summary>
+    public Func<TitleId, bool>? IsBeingRemoved { get; init; }
+
     /// <summary>Gets the Steam library, whose downloads say which titles are at work; null where there is none.</summary>
     public ISteamLibrary? SteamLibrary { get; init; }
 
-    /// <summary>Gets whether a game session starts or runs. It may be asked on a worker thread.</summary>
+    /// <summary>
+    /// Gets whether a Windows session starts or runs (<see cref="FileManager.IsSession"/>). It is asked on a worker
+    /// thread.
+    /// </summary>
     public required Func<bool> GameRuns { get; init; }
+
+    /// <summary>
+    /// Gets what keeps the renames apart from a launch and from the start of the downloads, or null where nothing
+    /// else works on the files.
+    /// </summary>
+    public FileWorkGate? Gate { get; init; }
+
+    /// <summary>Gets what keeps the device at work during a run, or null where it needs no such thing.</summary>
+    public ICopyHold? CopyHold { get; init; }
 
     /// <summary>
     /// Gets what classifies a Steam title again after files in its folder changed, or null where

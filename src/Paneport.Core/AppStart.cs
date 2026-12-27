@@ -4,6 +4,7 @@
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
+using Paneport.Core.Files;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Steam;
@@ -13,8 +14,9 @@ namespace Paneport.Core;
 
 /// <summary>
 /// Starts the app's run once per process: the first sample of the memory timeline, the timer that
-/// samples it from then on, the first load of the pages, the sweep of what an interrupted import left, and the
-/// notes of played titles' Windows files (docs/design/ios-app-head.md section 3).
+/// samples it from then on, the first load of the pages, the sweep of what an interrupted import left, the
+/// recovery of what an ended run of the file manager left, and the notes of played titles' Windows files
+/// (docs/design/ios-app-head.md section 3).
 /// </summary>
 /// <remarks>
 /// A head calls <see cref="TryStart"/> on the UI thread once its view is on screen. A later
@@ -31,6 +33,7 @@ public sealed class AppStart
     private readonly GameImporter? _importer;
     private readonly Action? _firstLoad;
     private readonly PlayedPrefixNotes? _prefixNotes;
+    private readonly FileManager? _files;
     private readonly ILog? _log;
     private IDisposable? _timer;
 
@@ -62,6 +65,10 @@ public sealed class AppStart
     /// Notes the Windows files of titles that were played before a start noted them; null where the head has
     /// no games.
     /// </param>
+    /// <param name="files">
+    /// Puts right what a work on files left when the app ended in the middle of it; null where the head has no
+    /// file manager.
+    /// </param>
     public AppStart(
         MemoryMonitor memory,
         Func<Func<bool>, TimeSpan, IDisposable> runTimer,
@@ -70,7 +77,8 @@ public sealed class AppStart
         IDockLibraryDrive? dockDrive = null,
         GameImporter? importer = null,
         Action? firstLoad = null,
-        PlayedPrefixNotes? prefixNotes = null)
+        PlayedPrefixNotes? prefixNotes = null,
+        FileManager? files = null)
     {
         ArgumentNullException.ThrowIfNull(memory);
         ArgumentNullException.ThrowIfNull(runTimer);
@@ -82,6 +90,7 @@ public sealed class AppStart
         _importer = importer;
         _firstLoad = firstLoad;
         _prefixNotes = prefixNotes;
+        _files = files;
     }
 
     /// <summary>Gets a value indicating whether the run has started.</summary>
@@ -98,6 +107,9 @@ public sealed class AppStart
 
         CleanValveCache();
         _dockDrive?.RemoveAll();
+
+        // On a worker thread; whatever uses the files waits for it.
+        _ = _files?.RecoverAsync();
         _memory.Sample();
         _timer = _runTimer(SampleMemory, MemoryMonitor.Interval);
         _firstLoad?.Invoke();

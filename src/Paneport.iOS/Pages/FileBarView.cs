@@ -113,6 +113,7 @@ internal sealed class FileBarView : UIView
         cancel.Title = bar.CancelText;
         cancel.BaseForegroundColor = UIColor.Label;
         _cancel.Configuration = cancel;
+        _cancel.Hidden = bar.CancelText.Length == 0;
         _put.Hidden = bar.Put is null;
         var put = WideButton.Filled(bar.PutText);
         put.ButtonSize = UIButtonConfigurationSize.Medium;

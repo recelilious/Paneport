@@ -60,7 +60,7 @@ internal sealed class DeviceFilePages : IFilePages
         }
 
         // iOS may say what was chosen a moment after its picker has gone.
-        Present(root, picker, () =>
+        Present(root, picker, _ =>
         {
             if (answered)
             {
@@ -75,21 +75,51 @@ internal sealed class DeviceFilePages : IFilePages
         return picked.Task;
     }
 
-    public Task ShareAsync(IReadOnlyList<string> paths)
+    public Task ShareAsync(IReadOnlyList<string> paths, Action read)
     {
         if (_root() is not { View: { } view } root)
         {
+            read();
             return Task.CompletedTask;
         }
 
         var closed = new TaskCompletionSource();
-        var sheet = new UIActivityViewController([.. paths.Select(path => (NSObject)NSUrl.FromFilename(path))], null);
+        var gone = false;
+        var done = false;
+        void end()
+        {
+            if (gone && done)
+            {
+                gone = false;
+                read();
+            }
+        }
+
+        var sheet = new UIActivityViewController([.. paths.Select(path => (NSObject)NSUrl.FromFilename(path))], null)
+        {
+            // An activity can go on reading the files when the sheet has gone, and says when it is done. One that
+            // the user gave up says so too, and leaves the sheet open for another.
+            CompletionWithItemsHandler = (activity, completed, _, _) =>
+            {
+                done |= completed || activity is null;
+                end();
+            },
+
+            // Saving to Photos needs a usage text, and iOS ends an app that saves without one.
+            ExcludedActivityTypes = [UIActivityType.SaveToCameraRoll],
+        };
         if (sheet.PopoverPresentationController is { } popover)
         {
             popover.SourceView = view;
         }
 
-        Present(root, sheet, () => closed.TrySetResult());
+        Present(root, sheet, shown =>
+        {
+            gone = true;
+            done |= !shown;
+            closed.TrySetResult();
+            end();
+        });
         return closed.Task;
     }
 
@@ -103,12 +133,12 @@ internal sealed class DeviceFilePages : IFilePages
         }
 
         var closed = new TaskCompletionSource();
-        Present(root, new FilePreview(NSUrl.FromFilename(path)), () => closed.TrySetResult());
+        Present(root, new FilePreview(NSUrl.FromFilename(path)), _ => closed.TrySetResult());
         return closed.Task;
     }
 
-    // Presents a page and says when it has gone, however it went.
-    private static void Present(RootViewController root, UIViewController page, Action gone)
+    // Presents a page and says when it has gone, however it went, and whether iOS had shown it at all.
+    private static void Present(RootViewController root, UIViewController page, Action<bool> gone)
     {
         DeviceFolderPicker.Above(root).PresentViewController(page, true, null);
         var looks = 0;
@@ -121,7 +151,7 @@ internal sealed class DeviceFilePages : IFilePages
             }
             else if (shown || ++looks >= LooksForAPage)
             {
-                gone();
+                gone(shown);
                 return;
             }
 
@@ -134,14 +164,37 @@ internal sealed class DeviceFilePages : IFilePages
     private sealed class ScopedFiles : IPickedFiles
     {
         private readonly List<NSUrl> _open = [];
+        private readonly IReadOnlyList<NSUrl> _urls;
 
         public ScopedFiles(IReadOnlyList<NSUrl> urls)
         {
+            _urls = urls;
             _open.AddRange(urls.Where(url => url.StartAccessingSecurityScopedResource()));
             Paths = [.. urls.Select(url => url.Path!)];
         }
 
         public IReadOnlyList<string> Paths { get; }
+
+        // A coordinated read has a provider fetch what is only in the cloud, which it waits for. The security scope
+        // is held by now.
+        public Task FetchAsync(CancellationToken cancellationToken) => Task.Run(
+            () =>
+            {
+                using var coordinator = new NSFileCoordinator();
+                using var cancel = cancellationToken.Register(coordinator.Cancel);
+                foreach (var url in _urls)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    coordinator.CoordinateRead(
+                        url,
+                        default(NSFileCoordinatorReadingOptions),
+                        out _,
+                        static read => _ = File.Exists(read.Path));
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+            },
+            cancellationToken);
 
         public void Dispose()
         {

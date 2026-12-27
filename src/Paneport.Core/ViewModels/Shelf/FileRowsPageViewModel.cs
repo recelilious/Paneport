@@ -56,7 +56,7 @@ public abstract partial class FileRowsPageViewModel : RowsPageViewModel, IRefusa
     protected override void OnShown()
     {
         Desk.PropertyChanged += OnDeskChanged;
-        Desk.Worked += OnWorked;
+        Desk.Stale += OnStale;
         Bar = FileBar.Of(Desk, null);
         OnPropertyChanged(nameof(Refusal));
         if (_loaded)
@@ -69,7 +69,7 @@ public abstract partial class FileRowsPageViewModel : RowsPageViewModel, IRefusa
     protected override void OnHidden()
     {
         Desk.PropertyChanged -= OnDeskChanged;
-        Desk.Worked -= OnWorked;
+        Desk.Stale -= OnStale;
     }
 
     private protected abstract IReadOnlyList<RowGroup> GroupsOf(IReadOnlyList<FilePlace> places);
@@ -102,12 +102,15 @@ public abstract partial class FileRowsPageViewModel : RowsPageViewModel, IRefusa
         }
         catch (IOException exception)
         {
+            // Every return reads again, after a first reading that failed too.
+            _loaded = true;
+
             // The file manager's own sentence, which names no path.
             Desk.Refuse(exception.Message);
         }
     }
 
-    private void OnWorked(object? sender, EventArgs e) => Reading = ReadAsync(CancellationToken.None);
+    private void OnStale(object? sender, EventArgs e) => Reading = ReadAsync(CancellationToken.None);
 
     private void OnDeskChanged(object? sender, PropertyChangedEventArgs e)
     {

@@ -13,7 +13,7 @@
 #               eng/mac/walk-pages.sh --keep-device leaves; without it the script makes one of its own.
 #               The script takes over <file>.stopped, the list of the services that are stopped in it,
 #               ends them at the end and removes that file
-#   --budget    how long one attempt may take, 1000 seconds by default
+#   --budget    how long one attempt may take, 1300 seconds by default
 #   --pages     only the pictures of these pages, by their names with commas between them
 #
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
@@ -76,7 +76,7 @@ landscape_pages="$landscape_pages defaults-landscape folder-landscape"
 walks="walk first-start-walk play-walk files-walk"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
-budget=1000
+budget=1300
 device_file=
 pages=
 arguments=("$@")
@@ -325,14 +325,7 @@ make_device() {
     say "a simulated $name with iOS $version; the SDK is $sdk."
     device=$(capped 120 xcrun simctl create "Paneport native pages" "$type" "$runtime") ||
         gone "no simulated iPhone could be made."
-    # From the boot on, so that the needless services never take the Mac. A second attempt waits until the simulated
-    # iPhone is up, in case its boot needs one of them.
-    [ "$attempt" -ne 1 ] || quiet
-    capped 600 xcrun simctl bootstatus "$device" -b > "$work/boot.txt" || {
-        sed 's/^/native-pictures: boot: /' "$work/boot.txt" | tail -n 60
-        gone "the simulated iPhone did not start."
-    }
-    sed 's/^/native-pictures: boot: /' "$work/boot.txt" | tail -n 60
+    capped 600 xcrun simctl bootstatus "$device" -b > /dev/null || gone "the simulated iPhone did not start."
     say "the simulator is up after $SECONDS s."
     quiet
     capped 300 xcrun simctl install "$device" "$app" || gone "the app could not be installed."

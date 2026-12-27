@@ -74,6 +74,12 @@ public enum FileProblem
     /// <summary>An import of something that lies in the app already.</summary>
     InsideApp,
 
+    /// <summary>An import of something that is only in the cloud, in whole or in part.</summary>
+    NotDownloaded,
+
+    /// <summary>A move of a folder that holds links into Imported or Exported, which other apps see.</summary>
+    LinksStay,
+
     /// <summary>A file that is no readable zip archive.</summary>
     NotArchive,
 

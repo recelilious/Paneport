@@ -15,6 +15,9 @@ public interface IRefusalSource
     string RefusalTitle { get; }
 
     /// <summary>Gets the alert's button, which runs <see cref="DismissRefusalCommand"/>.</summary>
+    /// <remarks>
+    /// The alert passes the command the sentence that it showed, so that a page can keep a newer one.
+    /// </remarks>
     string RefusalButton { get; }
 
     /// <summary>Gets the command that forgets the refusal.</summary>

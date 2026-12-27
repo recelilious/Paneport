@@ -1451,15 +1451,6 @@ run_bounded "simctl create" 120 "$work/device.txt" - xcrun simctl create "Panepo
 device=$(cat "$work/device.txt")
 # For the supervisor, which ends the device's host processes before a second attempt (end_simulator).
 [ -z "${PANEPORT_WALK_STATE:-}" ] || printf '%s\n' "$device" > "$PANEPORT_WALK_STATE/device-$attempt"
-# Stops the services of iOS that no page needs, which take all of a small Mac, for as long as the walk runs. It has
-# bounds of its own and is never waited for. In the first attempt it begins with the boot, so that they never take
-# the Mac. A second one waits until the simulated iPhone is up, in case its boot needs one of them.
-quiet() {
-    [ -z "$quiet_pid" ] || return 0
-    "$(dirname "$0")/quiet-simulator.sh" "$device" "${PANEPORT_WALK_STATE:-$work}/stopped.txt" 9>&- &
-    quiet_pid=$!
-}
-[ "$attempt" -ne 1 ] || quiet
 status=0
 phase="booting the simulated iPhone"
 run_bounded "simctl bootstatus" 600 "$work/boot.txt" = xcrun simctl bootstatus "$device" -b || status=$?
@@ -1469,8 +1460,11 @@ if [ "$status" -ne 0 ]; then
     fail "The simulated iPhone did not boot (status $status)."
 fi
 say "the simulated iPhone booted in $((SECONDS - started)) s."
-sed 's/^/walk-pages: boot: /' "$work/boot.txt" | tail -n 60
-quiet
+
+# Stops the services of iOS that no page needs, which take all of a small Mac, for as long as the walk runs. It has
+# bounds of its own and is never waited for.
+"$(dirname "$0")/quiet-simulator.sh" "$device" "${PANEPORT_WALK_STATE:-$work}/stopped.txt" 9>&- &
+quiet_pid=$!
 started=$SECONDS
 status=0
 # A good install takes 72 to 160 s. Only a bound that ends it (124) is taken for a wedged simulator,

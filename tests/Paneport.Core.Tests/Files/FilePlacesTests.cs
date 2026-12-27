@@ -204,18 +204,11 @@ public sealed class FilePlacesTests
         Assert.Equal((Everything, FileOwner.Steam, true, 3L), (item.Allowed, item.Owner, item.StaysInApp, item.Size));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task WithoutTheManifestsOfATitleEveryProgramFileCountsAsSteams(bool busy)
+    [Fact]
+    public async Task WithoutTheManifestsOfATitleEveryProgramFileCountsAsSteams()
     {
         using var workspace = new FileWorkspace();
-        workspace.AddSteamTitle(withDepotManifest: busy);
-        if (busy)
-        {
-            workspace.Steam.Publish(Downloading(InstallStatus.Paused));
-        }
-
+        workspace.AddSteamTitle(withDepotManifest: false);
         var manager = workspace.Manager();
 
         var library = await ItemAsync(manager, FilePlaceKind.SteamTitle, "mods/extra.dll");
@@ -226,6 +219,43 @@ public sealed class FilePlacesTests
         Assert.Equal(FileActions.Copy | FileActions.Share, folder.Allowed);
         Assert.False(save.Allowed.HasFlag(FileActions.Share));
         Assert.True(save.StaysInApp);
+    }
+
+    // An update can wait for weeks. What it brings may already be in the folder, and the rest is the player's.
+    [Fact]
+    public async Task AnUnfinishedUpdateLeavesThePlayersFilesToThePlayer()
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddSteamTitle();
+        workspace.AddUpdate("orchard.exe", "mods/extra.dll");
+        var manager = workspace.Manager();
+
+        var save = await ItemAsync(manager, FilePlaceKind.SteamTitle, "data/save.sav");
+        var old = await ItemAsync(manager, FilePlaceKind.SteamTitle, "data/pack.dat");
+        var brought = await ItemAsync(manager, FilePlaceKind.SteamTitle, "mods/extra.dll");
+
+        Assert.Equal((FileActions.Copy | FileActions.Share, FileOwner.User, false), (save.Allowed, save.Owner, save.StaysInApp));
+        Assert.Equal((FileActions.Copy, FileOwner.Steam, true), (old.Allowed, old.Owner, old.StaysInApp));
+        Assert.Equal((FileActions.Copy, FileOwner.Steam, true), (brought.Allowed, brought.Owner, brought.StaysInApp));
+    }
+
+    [Theory]
+    [InlineData("download.json", true)]
+    [InlineData("*.manifest", true)]
+    [InlineData(null, false)]
+    public async Task OfAnUpdateThatCannotBeReadNothingIsKnown(string? damaged, bool unknown)
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddSteamTitle();
+        workspace.AddUpdate(damaged is null ? null : ["orchard.exe"]);
+        if (damaged is not null)
+        {
+            File.WriteAllText(Assert.Single(Directory.GetFiles(workspace.Folders.DownloadOf(App), damaged)), "damaged");
+        }
+
+        var save = await ItemAsync(workspace.Manager(), FilePlaceKind.SteamTitle, "data/save.sav");
+
+        Assert.Equal(unknown, save.StaysInApp);
     }
 
     [Fact]
@@ -366,6 +396,65 @@ public sealed class FilePlacesTests
 
         Assert.Equal(FileProblem.TitleBusy, listing.Unchangeable?.Problem);
     }
+
+    [Fact]
+    public async Task AnAddedTitleThatIsBeingRemovedIsAtWork()
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddAddedTitle();
+        workspace.AddAddedTitle("kite", "Kite");
+        workspace.BeingRemoved = TitleId.Local("lantern");
+        var manager = workspace.Manager();
+        var places = await manager.PlacesAsync(Token);
+
+        async Task<FileProblem?> why(string name) => (await manager.ListAsync(
+            new FileLocation(places.Single(place => place.Name == name), string.Empty), Token)).Unchangeable?.Problem;
+
+        Assert.Equal(FileProblem.TitleBusy, await why("Lantern"));
+        Assert.Null(await why("Kite"));
+    }
+
+    [Fact]
+    public async Task AFolderThatCannotBeReadHidesNoneOfTheOthers()
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Imported, "open/a");
+        Write(workspace.Imported, "shut/a");
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("This system has no simple way to shut a folder.");
+            return;
+        }
+
+        File.SetUnixFileMode(At(workspace.Imported, "shut"), UnixFileMode.None);
+        try
+        {
+            if (Environment.IsPrivilegedProcess)
+            {
+                Assert.Skip("This user can read every folder.");
+            }
+
+            var manager = workspace.Manager();
+
+            var listing = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.Imported), Token);
+
+            Assert.Equal(["open", "shut"], listing.Items.Select(item => item.Name));
+            Assert.Equal((0L, FileActions.None), (listing.Items[1].Size, listing.Items[1].Allowed));
+        }
+        finally
+        {
+            File.SetUnixFileMode(At(workspace.Imported, "shut"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Theory]
+    [InlineData(GameLaunchPhase.Idle, null, false)]
+    [InlineData(GameLaunchPhase.Checking, SessionUser.Game, true)]
+    [InlineData(GameLaunchPhase.Ended, SessionUser.Game, false)]
+    [InlineData(GameLaunchPhase.Idle, SessionUser.Console, true)]
+    [InlineData(GameLaunchPhase.Idle, SessionUser.FirstTry, true)]
+    public void AnotherUserOfTheOneSessionCountsAsAGame(GameLaunchPhase phase, SessionUser? holder, bool session) =>
+        Assert.Equal(session, FileManager.IsSession(phase, holder));
 
     [Theory]
     [InlineData(GameLaunchPhase.Idle, false)]

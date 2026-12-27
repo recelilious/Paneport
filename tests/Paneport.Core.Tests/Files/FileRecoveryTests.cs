@@ -1,0 +1,307 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Files;
+using Paneport.Core.Tests.Library;
+using Xunit;
+using static Paneport.Core.Tests.Files.FileWorkspace;
+
+namespace Paneport.Core.Tests.Files;
+
+// What a run that did not finish leaves, when something stands in the way of taking it back, and who waits for
+// whom (docs/design/file-manager.md sections 3 and 4). FileRunEndTests ends the app at each single change.
+public sealed class FileRecoveryTests
+{
+    private const FilePlaceKind Drive = FilePlaceKind.DriveC;
+    private const FilePlaceKind Imported = FilePlaceKind.Imported;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task WhatCameToThePlaceMeanwhileStaysAndTheOldFileGoesBesideIt()
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Imported, "slot.sav", "from outside");
+        Write(workspace.Drive, "slot.sav", "the player's");
+        await EndCopyAsync(workspace, "slot.sav", beforeMove: 3);
+        Assert.False(File.Exists(At(workspace.Drive, "slot.sav")));
+        Write(workspace.Drive, "slot.sav", "a new game's");
+
+        await workspace.Manager().RecoverAsync();
+
+        Assert.Equal("a new game's", File.ReadAllText(At(workspace.Drive, "slot.sav")));
+        Assert.Equal("the player's", File.ReadAllText(At(workspace.Drive, "slot 2.sav")));
+    }
+
+    [Fact]
+    public async Task AFolderThatHasGoneIsMadeAgainForWhatGoesBack()
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Imported, "mod/one/a", "new");
+        Write(workspace.Drive, "mod/one/a", "old");
+        await EndCopyAsync(workspace, "mod", beforeMove: 3);
+        Directory.Delete(At(workspace.Drive, "mod"), recursive: true);
+
+        await workspace.Manager().RecoverAsync();
+
+        Assert.Equal("old", File.ReadAllText(At(workspace.Drive, "mod/one/a")));
+    }
+
+    // The renames: the journal, "a" aside and in, "b" aside and in, "c" in, which fails. Then they are taken back
+    // from the last one on, and one of them fails.
+    [Theory]
+    [InlineData(7, "b")]
+    [InlineData(8, "b")]
+    [InlineData(9, "a")]
+    [InlineData(10, "a")]
+    public async Task OneFileThatDoesNotGoBackHoldsNoOtherUpAndGoesBackAtTheNextStart(int failing, string held)
+    {
+        using var workspace = new FileWorkspace();
+        foreach (var name in (string[])["a", "b", "c"])
+        {
+            Write(workspace.Imported, "mod/" + name, "new");
+        }
+
+        Write(workspace.Drive, "mod/a", "old");
+        Write(workspace.Drive, "mod/b", "old");
+        var before = Describe(workspace.Drive);
+        using var manager = workspace.Manager(new FailingOps([6, failing]));
+
+        Assert.NotNull((await CopyAsync(manager, "mod", FileAnswer.Replace)).Refusal);
+
+        var other = held == "a" ? "b" : "a";
+        Assert.Equal("old", File.ReadAllText(At(workspace.Drive, "mod/" + other)));
+        Assert.NotEmpty(workspace.StagingEntries());
+
+        // A work in between leaves that run alone.
+        Assert.Null((await CopyAsync(manager, "mod/c", FileAnswer.None)).Refusal);
+        File.Delete(At(workspace.Drive, "c"));
+        await StartAsync(workspace);
+
+        Assert.Equal(before, Describe(workspace.Drive));
+        Assert.Empty(workspace.StagingEntries());
+    }
+
+    [Fact]
+    public async Task WhatARunBroughtAndCouldNotTakeAwayGoesAtTheNextStart()
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Imported, "mod/a");
+        Write(workspace.Imported, "mod/b");
+        Directory.CreateDirectory(At(workspace.Drive, "mod"));
+        var before = Describe(workspace.Drive);
+
+        // The journal, "a" in, "b" fails, "a" does not go back.
+        Assert.NotNull((await CopyAsync(workspace.Manager(new FailingOps([3, 4])), "mod", FileAnswer.Replace)).Refusal);
+        Assert.NotEqual(before, Describe(workspace.Drive));
+        await StartAsync(workspace);
+
+        Assert.Equal(before, Describe(workspace.Drive));
+        Assert.Empty(workspace.StagingEntries());
+    }
+
+    [Fact]
+    public async Task AJournalThatCannotBeReadKeepsTheFilesOfItsRun()
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Imported, "a", "new");
+        Write(workspace.Drive, "a", "old");
+        await EndCopyAsync(workspace, "a", beforeMove: 3);
+        File.WriteAllText(Assert.Single(Directory.GetFiles(workspace.Runs, "journal", SearchOption.AllDirectories)), "{");
+
+        await StartAsync(workspace);
+        await StartAsync(workspace);
+
+        Assert.Contains(
+            Directory.GetFiles(workspace.Runs, "*", SearchOption.AllDirectories), file => File.ReadAllText(file) == "old");
+    }
+
+    [Fact]
+    public async Task ATitleIsClassifiedAgainWhenARunInItWasTakenBack()
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddSteamTitle();
+        using var manager = workspace.Manager(new FailingOps(beforeMove: EndAt(3)));
+        var plan = await manager.PlanDeleteAsync([await LocationAsync(manager, FilePlaceKind.SteamTitle, "data/save.sav")], Token);
+        Assert.NotNull((await manager.RunAsync(plan, FileAnswer.None, null, Token)).Refusal);
+        workspace.Classified.Clear();
+
+        await StartAsync(workspace);
+
+        Assert.Equal([App], workspace.Classified);
+        Assert.True(File.Exists(At(workspace.Game, "data/save.sav")));
+    }
+
+    [Fact]
+    public async Task AListAPlanARunAndALaunchWaitUntilTheFilesAreBack()
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Imported, "a", "new");
+        Write(workspace.Drive, "a", "old");
+        using var early = workspace.Manager();
+        var known = await early.PlanCopyAsync(
+            [await LocationAsync(early, Imported, "a")], await LocationAsync(early, Drive), Token);
+        var place = await LocationAsync(early, Drive);
+        await EndCopyAsync(workspace, "a", beforeMove: 3);
+
+        using var goOn = new ManualResetEventSlim();
+        using var manager = workspace.Manager(new FailingOps(beforeMove: _ => goOn.Wait(TimeSpan.FromSeconds(20))));
+        var recovery = manager.RecoverAsync();
+        Task[] waiting =
+        [
+            manager.PlacesAsync(Token),
+            manager.ListAsync(place, Token),
+            manager.PlanDeleteAsync([place.Child("a")], Token),
+            manager.RunAsync(known, FileAnswer.KeepBoth, null, Token),
+            workspace.Gate.PassAsync(Token),
+        ];
+        await Task.Delay(100, Token);
+        Assert.All([recovery, .. waiting], task => Assert.False(task.IsCompleted));
+
+        goOn.Set();
+        await Task.WhenAll(waiting);
+
+        Assert.Equal("old", File.ReadAllText(At(workspace.Drive, "a")));
+        Assert.Equal("new", File.ReadAllText(At(workspace.Drive, "a 2")));
+    }
+
+    [Fact]
+    public async Task ALaunchWaitsUntilTheRenamesAreDone()
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Imported, "a");
+        Write(workspace.Imported, "b");
+        Directory.CreateDirectory(workspace.Drive);
+        using var begun = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        using var manager = workspace.Manager(new FailingOps(beforeMove: number =>
+        {
+            if (number == 3)
+            {
+                begun.Set();
+                goOn.Wait(TimeSpan.FromSeconds(20));
+            }
+        }));
+        var plan = await manager.PlanMoveAsync(
+            [await LocationAsync(manager, Imported, "a"), await LocationAsync(manager, Imported, "b")],
+            await LocationAsync(manager, Drive),
+            Token);
+        var run = manager.RunAsync(plan, FileAnswer.None, null, Token);
+        Assert.True(begun.Wait(TimeSpan.FromSeconds(20), Token));
+
+        var launch = workspace.Gate.PassAsync(Token);
+        await Task.Delay(100, Token);
+        Assert.False(launch.IsCompleted);
+        goOn.Set();
+        await launch;
+
+        Assert.True(File.Exists(At(workspace.Drive, "a")) && File.Exists(At(workspace.Drive, "b")));
+        Assert.Null((await run).Refusal);
+    }
+
+    [Fact]
+    public async Task ALaunchThatPassedFirstStopsTheRenames()
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Imported, "a");
+        Directory.CreateDirectory(workspace.Drive);
+        using var manager = workspace.Manager();
+        var plan = await manager.PlanMoveAsync([await LocationAsync(manager, Imported, "a")], await LocationAsync(manager, Drive), Token);
+
+        // The run has everything but its turn at the gate when the launch says that it uses the files.
+        Task<FileResult> run;
+        using (await workspace.Gate.EnterAsync(Token))
+        {
+            run = manager.RunAsync(plan, FileAnswer.None, null, Token);
+            await Task.Delay(100, Token);
+            workspace.GameRuns = true;
+        }
+
+        Assert.Equal(FileProblem.GameRuns, (await run).Refusal?.Problem);
+        Assert.True(File.Exists(At(workspace.Imported, "a")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACopyEndsInTheMiddleOfAFileWhenAGameOrADownloadBegins(bool game)
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddSteamTitle();
+        Directory.CreateDirectory(workspace.Imported);
+        File.WriteAllBytes(At(workspace.Imported, "large.bin"), new byte[5 * 1024 * 1024]);
+        using var manager = workspace.Manager();
+        var plan = await manager.PlanCopyAsync(
+            [await LocationAsync(manager, Imported, "large.bin")], await LocationAsync(manager, FilePlaceKind.SteamTitle, "mods"), Token);
+        var parts = 0;
+        var progress = new Immediate(_ =>
+        {
+            if (++parts == 2)
+            {
+                workspace.GameRuns = game;
+                if (!game)
+                {
+                    workspace.AddUpdate("orchard.exe");
+                }
+            }
+        });
+
+        var result = await manager.RunAsync(plan, FileAnswer.None, progress, Token);
+
+        Assert.Equal(game ? FileProblem.GameRuns : FileProblem.TitleBusy, result.Refusal?.Problem);
+        Assert.Equal(2, parts);
+        Assert.Empty(workspace.StagingEntries());
+    }
+
+    [Fact]
+    public async Task TheDeviceStaysAtWorkFromTheBeginningOfARunToItsEnd()
+    {
+        using var hold = new ImportWorkspace.RecordingHold();
+        using var workspace = new FileWorkspace { CopyHold = hold };
+        Write(workspace.Imported, "a");
+        Directory.CreateDirectory(workspace.Drive);
+        var held = new List<int>();
+        using var manager = workspace.Manager(new FailingOps(beforeMove: _ => held.Add(hold.Held)));
+
+        Assert.Null((await CopyAsync(manager, "a", FileAnswer.None)).Refusal);
+
+        Assert.Equal([1, 1, 1], held);
+        Assert.Equal((1, 0), (hold.Taken, hold.Held));
+    }
+
+    private static async Task<FileResult> CopyAsync(FileManager manager, string item, FileAnswer answer)
+    {
+        var plan = await manager.PlanCopyAsync([await LocationAsync(manager, Imported, item)], await LocationAsync(manager, Drive), Token);
+        Assert.Null(plan.Refusal);
+        return await manager.RunAsync(plan, answer, null, Token);
+    }
+
+    // Copies with Replace in an app that ends before the rename with this number.
+    private static async Task EndCopyAsync(FileWorkspace workspace, string item, int beforeMove)
+    {
+        using var manager = workspace.Manager(new FailingOps(beforeMove: EndAt(beforeMove)));
+        Assert.NotNull((await CopyAsync(manager, item, FileAnswer.Replace)).Refusal);
+        Assert.NotEmpty(Directory.GetFiles(workspace.Runs, "journal", SearchOption.AllDirectories));
+    }
+
+    // From the rename with this number on every one fails, so that nothing is taken back either.
+    private static Action<int> EndAt(int move) => number =>
+    {
+        if (number >= move)
+        {
+            throw new IOException("The app has ended.");
+        }
+    };
+
+    private static async Task StartAsync(FileWorkspace workspace)
+    {
+        using var manager = workspace.Manager();
+        await manager.RecoverAsync();
+        await manager.Cleared;
+    }
+
+    private sealed class Immediate(Action<FileProgress> report) : IProgress<FileProgress>
+    {
+        public void Report(FileProgress value) => report(value);
+    }
+}

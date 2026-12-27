@@ -46,7 +46,21 @@ public sealed partial class FileManager : IDisposable
 
         // The store's log lines carry app ids, which name titles, so it gets a log that drops them.
         _installed = new InstalledTitles(_library, _manifestFiles, new SilentLog());
+        _runs = new FileRuns(_container, RunsFolder, _files, options.Log);
+        _recovery = new Lazy<Task>(() => Task.Run(Recover));
+        _gate = options.Gate ?? new FileWorkGate();
+        _gate.Follow(RecoverAsync);
     }
+
+    /// <summary>Says whether a Windows session starts or runs, so that nothing is changed.</summary>
+    /// <param name="phase">The phase of the launch flow.</param>
+    /// <param name="holder">Who has the one session of this launch of the app (<see cref="LaunchSession.Holder"/>).</param>
+    /// <returns>
+    /// True while a game starts, runs or stops. Another holder's session counts from its preparation on, and
+    /// until the app closes, because nothing says when its programs have ended.
+    /// </returns>
+    public static bool IsSession(GameLaunchPhase phase, SessionUser? holder) =>
+        IsSessionPhase(phase) || holder is SessionUser.FirstTry or SessionUser.Console;
 
     /// <summary>Says whether a launch in this phase holds a game session, so that nothing is changed.</summary>
     /// <param name="phase">The launch's phase.</param>
@@ -59,19 +73,7 @@ public sealed partial class FileManager : IDisposable
     /// <param name="cancellationToken">Cancels the listing.</param>
     /// <returns>The titles by name, then each drive C, then Imported and Exported.</returns>
     public Task<IReadOnlyList<FilePlace>> PlacesAsync(CancellationToken cancellationToken) =>
-        Task.Run(
-            async () =>
-            {
-                try
-                {
-                    return await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    throw Failed("Listing the places", exception);
-                }
-            },
-            cancellationToken);
+        LookAsync("Listing the places", () => ReadPlacesAsync(cancellationToken), cancellationToken);
 
     /// <summary>Lists a folder.</summary>
     /// <param name="location">The folder.</param>
@@ -81,19 +83,7 @@ public sealed partial class FileManager : IDisposable
     public Task<FileListing> ListAsync(FileLocation location, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(location);
-        return Task.Run(
-            async () =>
-            {
-                try
-                {
-                    return await ListCoreAsync(location, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    throw Failed("Listing a folder", exception);
-                }
-            },
-            cancellationToken);
+        return LookAsync("Listing a folder", () => ListCoreAsync(location, cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -102,24 +92,18 @@ public sealed partial class FileManager : IDisposable
     /// <param name="cancellationToken">Cancels it.</param>
     /// <returns>The place, or null when the folder cannot be there, such as for a file of that name.</returns>
     public Task<FilePlace?> ImportedAsync(CancellationToken cancellationToken) =>
-        Task.Run(
+        LookAsync(
+            "Making a place",
             async () =>
             {
-                try
+                var root = StorageLayout.PathOf(_container, StorageLayout.Import);
+                if (!Directory.Exists(root) && !File.Exists(root) && IsOwnFolder(Path.GetDirectoryName(root)!))
                 {
-                    var root = StorageLayout.PathOf(_container, StorageLayout.Import);
-                    if (!Directory.Exists(root) && !File.Exists(root) && IsOwnFolder(Path.GetDirectoryName(root)!))
-                    {
-                        _files.CreateDirectory(root);
-                    }
+                    _files.CreateDirectory(root);
+                }
 
-                    var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
-                    return places.FirstOrDefault(place => place.Kind == FilePlaceKind.Imported);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    throw Failed("Making a place", exception);
-                }
+                var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
+                return places.FirstOrDefault(place => place.Kind == FilePlaceKind.Imported);
             },
             cancellationToken);
 
@@ -131,21 +115,15 @@ public sealed partial class FileManager : IDisposable
     public Task<string> PathOfAsync(FileLocation location, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(location);
-        return Task.Run(
+        return LookAsync(
+            "Finding a file",
             async () =>
             {
-                try
-                {
-                    var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
-                    var found = await FindAsync(places, location, cancellationToken).ConfigureAwait(false);
-                    return found.Entry.IsFolder
-                        ? throw new FileRefusedException(FileProblem.NotThere)
-                        : found.Entry.FullPath;
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    throw Failed("Finding a file", exception);
-                }
+                var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
+                var found = await FindAsync(places, location, cancellationToken).ConfigureAwait(false);
+                return found.Entry.IsFolder
+                    ? throw new FileRefusedException(FileProblem.NotThere)
+                    : found.Entry.FullPath;
             },
             cancellationToken);
     }
@@ -158,29 +136,35 @@ public sealed partial class FileManager : IDisposable
     public Task<string> NewFolderNameAsync(FileLocation folder, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(folder);
-        return Task.Run(
+        return LookAsync(
+            "Looking at a folder",
             async () =>
             {
-                try
-                {
-                    var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
-                    var found = await FindAsync(places, folder, cancellationToken).ConfigureAwait(false);
-                    return FreeName(FileTexts.NewFolder, isFolder: true, NamesIn(found.Entry.FullPath));
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    throw Failed("Looking at a folder", exception);
-                }
+                var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
+                var found = await FindAsync(places, folder, cancellationToken).ConfigureAwait(false);
+                return AllowedFreeName(FileTexts.NewFolder, isFolder: true, NamesIn(found.Entry.FullPath));
             },
             cancellationToken);
     }
 
-    // What a listing throws: the sentence for the user, and in the log the type.
-    private IOException Failed(string what, Exception exception)
-    {
-        _options.Log.Write(LogLevel.Warning, LogSource, $"{what} failed with {exception.GetType().Name}.");
-        return new IOException(Refusal(exception).Text);
-    }
+    // Looks at the files on a worker thread, once what an ended run left is put right. A failure gives the
+    // sentence for the user, and the log gets the type.
+    private Task<T> LookAsync<T>(string what, Func<Task<T>> look, CancellationToken cancellationToken) =>
+        Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await RecoverAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+                    return await look().ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    _options.Log.Write(LogLevel.Warning, LogSource, $"{what} failed with {exception.GetType().Name}.");
+                    throw new IOException(Refusal(exception).Text);
+                }
+            },
+            cancellationToken);
 
     // A refusal for whatever stopped a work: an exception's message can hold a path, so only its type.
     private static FileRefusal Refusal(Exception exception) => exception is FileRefusedException refused
@@ -252,7 +236,7 @@ public sealed partial class FileManager : IDisposable
             var root = Path.GetFullPath(_options.AddedFolderOf(title.Id));
             if (IsOwnFolder(root))
             {
-                titles.Add(new FilePlace(FilePlaceKind.AddedTitle, "added/" + title.Id, title.Name, root, []));
+                titles.Add(new FilePlace(FilePlaceKind.AddedTitle, "added/" + title.Id, title.Name, root, []) { Title = title.Id });
             }
         }
 
@@ -291,13 +275,15 @@ public sealed partial class FileManager : IDisposable
         return places;
     }
 
-    // Whether the Steam title of the place is being installed, updated, checked or removed: it has a
-    // download, also a paused or a failed one and one that the library has not read yet at the app's
+    // Whether the title of the place is being installed, updated, checked or removed. A Steam title has a
+    // download then, also a paused or a failed one and one that the library has not read yet at the app's
     // start, or the mark of a removal that runs or did not finish.
-    private bool IsBusy(FilePlace place) => place.AppIds.Any(appId =>
-        _options.SteamLibrary?.State.Downloads.Any(download => download.AppId == appId) == true
-        || File.Exists(Path.Combine(_library.DownloadOf(appId), DownloadFolder.RecordName))
-        || File.Exists(_library.RemovalMarkOf(appId)));
+    private bool IsBusy(FilePlace place) =>
+        (place.Title is { } title && _options.IsBeingRemoved?.Invoke(title) == true)
+        || place.AppIds.Any(appId =>
+            _options.SteamLibrary?.State.Downloads.Any(download => download.AppId == appId) == true
+            || File.Exists(Path.Combine(_library.DownloadOf(appId), DownloadFolder.RecordName))
+            || File.Exists(_library.RemovalMarkOf(appId)));
 
     private FileRefusal? Unchangeable(FilePlace place)
     {
@@ -309,7 +295,8 @@ public sealed partial class FileManager : IDisposable
         return IsBusy(place) ? new FileRefusal(FileProblem.TitleBusy) : null;
     }
 
-    // The rules of a place, read now: for a Steam title, what its installed manifests name.
+    // The rules of a place, read now: for a Steam title, what its installed manifests name and those of an
+    // update that is not finished, whose files may already be in the folder.
     private async Task<PlaceRules> RulesOfAsync(FilePlace place, CancellationToken cancellationToken)
     {
         if (place.Kind != FilePlaceKind.SteamTitle)
@@ -321,47 +308,80 @@ public sealed partial class FileManager : IDisposable
         }
 
         var named = new List<string>();
-        var unknown = IsBusy(place);
+        var unknown = false;
         foreach (var appId in place.AppIds)
         {
             var manifest = await _installed.LoadAsync(appId, logProblems: false, cancellationToken).ConfigureAwait(false);
-            if (manifest is null || manifest.Depots.Count == 0)
+            unknown |= manifest is null || manifest.Depots.Count == 0;
+            var installed = new DownloadFolder(_manifestFiles, _library.InstalledManifestsOf(appId));
+            foreach (var depot in manifest?.Depots ?? [])
             {
-                unknown = true;
-                continue;
+                unknown |= !await NameFilesAsync(
+                    installed, new DepotVersion(appId, depot.DepotId, depot.ManifestId), named, cancellationToken).ConfigureAwait(false);
             }
 
-            var store = new DownloadFolder(_manifestFiles, _library.InstalledManifestsOf(appId));
-            foreach (var depot in manifest.Depots)
-            {
-                var version = new DepotVersion(appId, depot.DepotId, depot.ManifestId);
-                DepotManifestData? data = null;
-                try
-                {
-                    data = await store.LoadManifestAsync(version, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    _options.Log.Write(LogLevel.Warning, LogSource, $"Reading a manifest failed with {exception.GetType().Name}.");
-                }
-
-                if (data is null)
-                {
-                    unknown = true;
-                    continue;
-                }
-
-                foreach (var file in data.Files.Where(file => !file.IsDirectory))
-                {
-                    if (InstallPath.TryParse(file.Name, out var path))
-                    {
-                        named.Add(string.Join('/', path.Split('/').Select(PlaceRules.Key)));
-                    }
-                }
-            }
+            unknown |= !await NameFilesOfDownloadAsync(appId, named, cancellationToken).ConfigureAwait(false);
         }
 
         return new PlaceRules(named, unknown);
+    }
+
+    // Adds what the manifests of an unfinished download name. One that is not there yet has brought no file.
+    // It returns false when the download or one of its manifests is there and cannot be read.
+    private async Task<bool> NameFilesOfDownloadAsync(uint appId, List<string> named, CancellationToken cancellationToken)
+    {
+        var folder = new DownloadFolder(_manifestFiles, _library.DownloadOf(appId));
+        if (!File.Exists(Path.Combine(folder.Path, DownloadFolder.RecordName)))
+        {
+            return true;
+        }
+
+        DownloadRecord? record = null;
+        try
+        {
+            record = await folder.LoadRecordAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _options.Log.Write(LogLevel.Warning, LogSource, $"Reading a download's record failed with {exception.GetType().Name}.");
+        }
+
+        var known = record is not null;
+        foreach (var depot in record?.Depots ?? [])
+        {
+            var version = new DepotVersion(depot.AppId, depot.DepotId, depot.ManifestId);
+            if (File.Exists(folder.ManifestPathOf(version)))
+            {
+                known &= await NameFilesAsync(folder, version, named, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return known;
+    }
+
+    // Adds what a manifest names. It returns false when it is missing or cannot be read.
+    private async Task<bool> NameFilesAsync(
+        DownloadFolder folder, DepotVersion version, List<string> named, CancellationToken cancellationToken)
+    {
+        DepotManifestData? data = null;
+        try
+        {
+            data = await folder.LoadManifestAsync(version, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _options.Log.Write(LogLevel.Warning, LogSource, $"Reading a manifest failed with {exception.GetType().Name}.");
+        }
+
+        foreach (var file in data?.Files.Where(file => !file.IsDirectory) ?? [])
+        {
+            if (InstallPath.TryParse(file.Name, out var path))
+            {
+                named.Add(string.Join('/', path.Split('/').Select(PlaceRules.Key)));
+            }
+        }
+
+        return data is not null;
     }
 
     // Finds a location among the places of now, one name at a time. Each name has to be one that
@@ -440,14 +460,24 @@ public sealed partial class FileManager : IDisposable
         var program = rules.IsSteamProgram(path);
         var holdsProgram = false;
         var steam = !entry.IsFolder && rules.IsSteamFile(path);
+        var readable = true;
         if (entry.IsFolder)
         {
-            // Only a title whose files are not known has to be looked through; the manifests say the rest.
-            var node = rules.Unknown ? FileNode.Of(entry, path, rules, cancellationToken) : null;
-            holdsProgram = node?.HoldsSteamProgram(rules) ?? rules.IsAboveSteamProgram(path);
-            steam = node?.HoldsSteamFile(rules) ?? rules.IsAboveSteamFile(path);
-            size = DiskEntry.Read(entry.FullPath)
-                .Count(child => !rules.IsLink(child) && !rules.IsHidden([.. path, PlaceRules.Key(child.Name)]));
+            try
+            {
+                // Only a title whose files are not known has to be looked through; the manifests say the rest.
+                var node = rules.Unknown ? FileNode.Of(entry, path, rules, cancellationToken) : null;
+                holdsProgram = node?.HoldsSteamProgram(rules) ?? rules.IsAboveSteamProgram(path);
+                steam = node?.HoldsSteamFile(rules) ?? rules.IsAboveSteamFile(path);
+                size = DiskEntry.Read(entry.FullPath)
+                    .Count(child => !rules.IsLink(child) && !rules.IsHidden([.. path, PlaceRules.Key(child.Name)]));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // It is gone by now, or it cannot be read. The entries beside it still show.
+                readable = false;
+                size = 0;
+            }
         }
 
         var system = entry.IsFolder && (rules.IsSystemFolder(path) || rules.IsAboveHidden(path));
@@ -466,8 +496,8 @@ public sealed partial class FileManager : IDisposable
             }
         }
 
-        // A name that Windows does not allow cannot be given to any work.
-        if (!InstallPath.IsFolderName(entry.Name))
+        // A name that Windows does not allow cannot be given to any work, and what cannot be read is no work's.
+        if (!readable || !InstallPath.IsFolderName(entry.Name))
         {
             allowed = FileActions.None;
         }

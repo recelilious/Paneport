@@ -78,7 +78,10 @@ public sealed partial class FirstStartViewModel : PageViewModel
 
     private void Update()
     {
-        var games = _services.Steam.SignInState == SteamSignInState.SignedIn || _catalog.HasTitles;
+        // A kept sign-in counts while the session is not up: a player leaves the app at step 2, and the
+        // connection is lost meanwhile.
+        var games = _services.Steam.SignInState == SteamSignInState.SignedIn || _catalog.HasTitles
+            || _services.Steam.Status is { SignInSaved: true, State: not SteamSessionState.SigningOut };
         var current = !games ? 1 : !_helpersReady ? 2 : 3;
 
         FirstStartStep step(int number, string name, string detail, bool done) => new(

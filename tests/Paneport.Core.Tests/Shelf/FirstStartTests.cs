@@ -196,6 +196,35 @@ public sealed class FirstStartTests : IDisposable
     }
 
     [Theory]
+    [InlineData(SteamSessionState.Connecting)]
+    [InlineData(SteamSessionState.Offline)]
+    public async Task AKeptSignInDoesTheFirstStepWhileTheSessionIsNotUp(SteamSessionState state)
+    {
+        _fixture.Fakes.Settings.Saved = AppSettings.Default with { FirstStart = FirstStartProgress.Begun };
+        _fixture.Fakes.Steam.Status = SteamSessionStatus.Initial with { State = state, SignInSaved = true };
+
+        var page = await OpenAsync();
+
+        AssertStep(page, "Done Current Open", "The helper apps are set up", "Why are they needed?");
+    }
+
+    [Fact]
+    public async Task APageAtTheSecondStepStaysThereWhileTheSessionConnectsAgain()
+    {
+        NothingSaved();
+        var page = await OpenAsync();
+        _fixture.SignedIn();
+        _fixture.Run();
+        AssertStep(page, "Done Current Open", "The helper apps are set up", "Why are they needed?");
+
+        _fixture.Fakes.Steam.SignInState = SteamSignInState.SignedOut;
+        _fixture.Fakes.Steam.Status = _fixture.Fakes.Steam.Status with { State = SteamSessionState.Connecting };
+        _fixture.Run();
+
+        AssertStep(page, "Done Current Open", "The helper apps are set up", "Why are they needed?");
+    }
+
+    [Theory]
     [InlineData(2)]
     [InlineData(3)]
     public async Task NotNowEndsItAtALaterStepToo(int step)

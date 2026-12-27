@@ -16,8 +16,10 @@ internal static class PageControllers
         ShelfViewModel shelf => new ShelfController(shelf, log),
         ShelfSearchViewModel search => new ShelfSearchController(search),
         TitlePageViewModel title => new TitlePageController(title),
+        FolderPageViewModel folder => new FolderController(folder),
         DownloadsPageViewModel downloads => new DownloadsController(downloads, log),
-        RowsPageViewModel rows => new RowsPageController(rows, isFirst: rows is SettingsPageViewModel),
+        RowsPageViewModel rows => new RowsPageController(
+            rows, isFirst: rows is SettingsPageViewModel or FilePlacesPageViewModel),
         LicenseTextViewModel license => new LicenseTextController(license),
         SignInViewModel signIn => new SignInController(signIn),
         InputCheckViewModel check => new InputCheckController(check),

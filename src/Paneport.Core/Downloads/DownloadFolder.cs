@@ -11,7 +11,7 @@ namespace Paneport.Core.Downloads;
 // is there, so Delete removes that first.
 internal sealed class DownloadFolder
 {
-    private const string RecordName = "download.json";
+    internal const string RecordName = "download.json";
     private const string JournalName = "chunks.journal";
     private const string FilesName = "files";
     private const string ManifestExtension = ".manifest";

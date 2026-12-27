@@ -12,6 +12,7 @@ using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
 using Paneport.Core.Downloads;
+using Paneport.Core.Files;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -251,8 +252,10 @@ internal static partial class CompositionRoot
             ? dockServices.CreateDockHandoff(dockLibrary, dockTokens)
             : new NoDockSteamHandoff();
         var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
+        // Keeps the renames of the file manager and a launch apart.
+        var fileGate = new FileWorkGate();
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens, fileGate),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -260,9 +263,29 @@ internal static partial class CompositionRoot
         // It writes those times whichever page is shown. The events of its sources hold it, and it listens
         // before the library starts, whose first list is no arrival.
         _ = new LastUsedRecorder(lastUsed, steam.Library, games.Controller, steam.Services?.Service);
+        // The file manager of the Files tab (docs/design/file-manager.md). It asks on its worker thread whether a
+        // Windows session is there, and classifies a Steam title again after files in its folder changed.
+        var imported = new ImportedLibrary(compat, importer, log);
+        var fileManager = new FileManager(new FileManagerOptions
+        {
+            ContainerRoot = root,
+            Storage = storage,
+            AddedTitles = imported,
+            AddedFolderOf = importer.InstallFolderOf,
+            IsBeingRemoved = importer.IsRemoving,
+            SteamLibrary = steam.Library,
+            GameRuns = () => FileManager.IsSession(games.Controller.Phase, games.Controller.LaunchSession.Holder),
+            Gate = fileGate,
+            CopyHold = copyHold,
+            ClassifyAgain = classifier is { } again
+                ? appId => again.ClassifyAsync(appId, CancellationToken.None)
+                : null,
+            FreeBytes = DeviceFreeSpace.Of,
+            Log = log,
+        });
         var services = new AppServices(
             host: host,
-            library: new ImportedLibrary(compat, importer, log),
+            library: imported,
             steam: (ISteamService?)steam.Services?.Service ?? new SignedOutSteamService(),
             settings: settings,
             userDefaults: userDefaults,
@@ -272,6 +295,8 @@ internal static partial class CompositionRoot
             jit: jit)
         {
             Games = games,
+            Files = fileManager,
+            FilePages = new DeviceFilePages(() => AppDelegate.Composition?.Screen),
             SaveExporter = saveExporter,
             InputCheck = new DeviceInputCheck(gameInput, lifecycle, log),
             ValveCache = valveCache,
@@ -307,8 +332,10 @@ internal static partial class CompositionRoot
         lifecycle.EnteredForeground += (_, _) => copyHold.EnteredForeground();
 
         // The Steam library and service follow the app's foreground and background (ios-app-head.md section 3).
+        // What a work on files left when the app ended in the middle of it is put right before any download goes on.
         var steamLifecycle = steam.Services is { } steamServices
-            ? new SteamAppLifecycle(steam.Library, steamServices.Service, steamServices.Service.NotifyForegroundReturned, log)
+            ? new SteamAppLifecycle(
+                steam.Library, steamServices.Service, steamServices.Service.NotifyForegroundReturned, log, fileManager.RecoverAsync)
             : null;
         if (steamLifecycle is { } followed)
         {
@@ -335,7 +362,7 @@ internal static partial class CompositionRoot
         var frame = new FrameViewModel(services, new MainQueueDispatcher(), TimeProvider.System, developerPage);
         var run = new AppStart(
             memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive, importer,
-            prefixNotes: services.PrefixNotes);
+            prefixNotes: services.PrefixNotes, files: fileManager);
 
         // The library starts on a worker and the saved sign-in follows it; nothing here waits for either.
         _ = steamLifecycle?.StartAsync();
@@ -364,7 +391,8 @@ internal static partial class CompositionRoot
         DockServices Dock,
         CrashRecordStore CrashRecords,
         IOwnRateStore OwnRates,
-        SecureTokenStore Tokens);
+        SecureTokenStore Tokens,
+        FileWorkGate Files);
 
     // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
     // build without it, or whose pin table is empty, starts no title on this path.
@@ -430,7 +458,8 @@ internal static partial class CompositionRoot
             parts.Dock,
             frames: frames,
             closer: input,
-            ownRates: parts.OwnRates);
+            ownRates: parts.OwnRates,
+            files: parts.Files);
         var records = new SessionRecordStore(Path.Combine(caches, "sessions"), log);
         monitor = new SessionMonitor(
             controller,

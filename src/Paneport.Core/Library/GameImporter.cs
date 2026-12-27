@@ -52,6 +52,7 @@ public sealed class GameImporter : IDisposable
     private readonly IOwnRateStore? _ownRates;
     private readonly ILastUsedStore? _lastUsed;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private TitleId? _removing;
 
     /// <summary>Creates the importer.</summary>
     /// <param name="containerRoot">The app container's root folder.</param>
@@ -195,6 +196,11 @@ public sealed class GameImporter : IDisposable
             cancellationToken);
     }
 
+    /// <summary>Says whether a title is being removed now. Any thread.</summary>
+    /// <param name="id">A local title's identity.</param>
+    /// <returns>True from before its first file goes until <see cref="RemoveAsync"/> ends.</returns>
+    public bool IsRemoving(TitleId id) => Volatile.Read(ref _removing) == id;
+
     /// <summary>
     /// Removes a title: its files, its device entry, the frame rate that it was found to hold and its times of use.
     /// The saves in its Windows files stay, so an import of the same title gets the same ones again (C-0008
@@ -210,28 +216,15 @@ public sealed class GameImporter : IDisposable
         return RunAsync(
             async () =>
             {
-                // The files go first: a removal that stops in between leaves a title that shows as
-                // not installed, which can be removed again.
-                var folder = InstallFolderOf(id);
-                if (Directory.Exists(folder))
+                Volatile.Write(ref _removing, id);
+                try
                 {
-                    Directory.Delete(folder, recursive: true);
+                    return await RemoveCoreAsync(id, cancellationToken).ConfigureAwait(false);
                 }
-
-                // Before the entry goes, so that a removal that stops in between forgets nothing of the saves.
-                if (_lastUsed is not null)
+                finally
                 {
-                    await _lastUsed.RemovedAsync(id, await PrefixItRanInAsync(id, _lastUsed).ConfigureAwait(false)).ConfigureAwait(false);
+                    Volatile.Write(ref _removing, null);
                 }
-
-                await _compat.Device.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
-                if (_ownRates is not null)
-                {
-                    await _ownRates.RemoveAsync(id, cancellationToken).ConfigureAwait(false);
-                }
-
-                _log.Write(LogLevel.Information, LogSource, "Removed an imported title.");
-                return true;
             },
             cancellationToken);
     }
@@ -398,6 +391,32 @@ public sealed class GameImporter : IDisposable
         var text = slug.Length > TitleId.MaxSlugLength ? slug.ToString(0, TitleId.MaxSlugLength) : slug.ToString();
         text = text.TrimEnd('-');
         return text.Length == 0 ? "game" : text;
+    }
+
+    private async Task<bool> RemoveCoreAsync(TitleId id, CancellationToken cancellationToken)
+    {
+        // The files go first: a removal that stops in between leaves a title that shows as
+        // not installed, which can be removed again.
+        var folder = InstallFolderOf(id);
+        if (Directory.Exists(folder))
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+
+        // Before the entry goes, so that a removal that stops in between forgets nothing of the saves.
+        if (_lastUsed is not null)
+        {
+            await _lastUsed.RemovedAsync(id, await PrefixItRanInAsync(id, _lastUsed).ConfigureAwait(false)).ConfigureAwait(false);
+        }
+
+        await _compat.Device.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
+        if (_ownRates is not null)
+        {
+            await _ownRates.RemoveAsync(id, cancellationToken).ConfigureAwait(false);
+        }
+
+        _log.Write(LogLevel.Information, LogSource, "Removed an imported title.");
+        return true;
     }
 
     // Runs one operation at a time.

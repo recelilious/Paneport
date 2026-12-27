@@ -49,7 +49,7 @@ public sealed class ClientInstaller : IDisposable
     private const string DrivesFolder = "dosdevices";
     private const string DriveName = "c:";
     private const string DriveTarget = "../drive_c";
-    private const string StagingSuffix = ".paneport-staging";
+    internal const string StagingSuffix = ".paneport-staging";
     private const string TemporarySuffix = ".new";
 
     private readonly ClientPinTable _table;

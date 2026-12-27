@@ -594,8 +594,9 @@ kill_listed() {
     return 0
 }
 
-# Ends the services that quiet-simulator.sh stopped, whose numbers are in the folder. A stopped process does not end
-# by itself, so the shutdown would wait for it, and it would keep its memory.
+# Ends the services that quiet-simulator.sh stopped, whose numbers are in the folder, and that outlived the simulated
+# iPhone. A stopped process does not end by itself, and it would keep its memory. Not before the shutdown
+# (quiet-simulator.sh).
 end_the_stopped() {
     [ -s "$1/stopped.txt" ] || return 0
     kill_listed "$1/stopped.txt"
@@ -952,8 +953,8 @@ clean_up() {
         local shutdown_status=0
         local delete_status=0
         phase="cleaning up"
-        end_the_stopped "${PANEPORT_WALK_STATE:-$work}"
         bounded "simctl shutdown" "$bound" /dev/null /dev/null xcrun simctl shutdown "$device" || shutdown_status=$?
+        end_the_stopped "${PANEPORT_WALK_STATE:-$work}"
         bounded "simctl delete" "$bound" /dev/null /dev/null xcrun simctl delete "$device" || delete_status=$?
         if [ "$shutdown_status" -eq 124 ] || [ "$delete_status" -eq 124 ]; then
             say "simctl shutdown or delete timed out."
@@ -1384,10 +1385,10 @@ recover_simulator() {
     recover_reason=
     clock
     say "$stamp UTC: the simulator stopped answering; shutting it down, booting it again and installing the app again (at most $recovery_worst s)."
-    end_the_stopped "${PANEPORT_WALK_STATE:-$work}"
     run_bounded "simctl shutdown (recovery)" 40 /dev/null /dev/null xcrun simctl shutdown "$device" || status=$?
     # Another status than 124 usually says that the device was not booted, which is no failure here.
     [ "$status" -ne 124 ] || end_device_processes
+    end_the_stopped "${PANEPORT_WALK_STATE:-$work}"
     status=0
     run_bounded "simctl bootstatus (recovery)" 240 "$work/boot.txt" = xcrun simctl bootstatus "$device" -b || status=$?
     if [ "$status" -ne 0 ]; then

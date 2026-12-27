@@ -9,11 +9,13 @@ namespace Paneport.IOS.Pages;
 // Without that a second quick tap would open a page or start a download twice.
 internal static class Commands
 {
-    public static void Run(this ICommand command)
+    public static void Run(this ICommand command) => command.Run(null);
+
+    public static void Run(this ICommand command, object? parameter)
     {
-        if (command.CanExecute(null))
+        if (command.CanExecute(parameter))
         {
-            command.Execute(null);
+            command.Execute(parameter);
         }
     }
 }

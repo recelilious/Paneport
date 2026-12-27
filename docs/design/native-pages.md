@@ -28,7 +28,7 @@ recelilious decided these points between 2026-12-22 and 2026-12-24, approved a m
 | Texts | `src/Paneport.Core/Texts/`: `ShelfTexts.cs`, `TitlePageTexts.cs`, `DownloadTexts.cs`, `SettingsTexts.cs`, `DefaultsTexts.cs`, `DeveloperTexts.cs`, `FirstStartTexts.cs`, `HelpTexts.cs`, `SignInTexts.cs`, `InputCheckTexts.cs`, `PreparationTexts.cs`, `GameEndTexts.cs`, `LastRunTexts.cs` | The sentences of these pages, in both languages |
 | Pages | `src/Paneport.iOS/Pages/` | UIKit controllers and views in C#, which show the view models and run their commands (C-0004 section 2) |
 | Pages that Avalonia draws | `src/Paneport.UI/Views/HostedPage.axaml`, `HostedPageController.cs` in `src/Paneport.iOS/Pages/` | The pages of the developer mode, each in a controller of the native frame (section 15) |
-| Samples and the walk | `tests/device/NativePages/`, `eng/mac/walk-pages.sh`, `eng/mac/take-native-pictures.sh` | Invented titles for the pictures, the entry of the developer menu, and the walk |
+| Samples and the walk | `tests/device/NativePages/`, `eng/mac/walk-pages.sh`, `eng/mac/take-native-pictures.sh` | Invented titles for the pictures, and the walk |
 
 Since stage S8.5.5 these are the pages of the app, in both flavors. The Avalonia pages of the player are left in the desktop head, which shows the view models without an iPhone.
 
@@ -319,7 +319,7 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 - It is laid out and drawn, also while the app's other view stays behind the frame.
 - It makes no room for the keyboard. So its lower edge follows iOS's guide for the keyboard, and a page with a text field ends above it.
 - iOS 26 and later also go back on a drag to the right anywhere in the content. On the check of controller and touch, where a finger drags for the page's own sake, the touch area refuses that gesture itself (`TouchArea` in `InputCheckCells.cs`). The sign-in has iOS's own behavior, and nobody has tried a drag along typed text on a device. Neither is verified on device.
-- Only its disposal ends the top level that belongs to it. The controller does that when its page has left the stack, so the test flavor, which alone closes a frame, empties the stacks of its tabs when it does. After ten times in and out the app used 179 MB, and 173 MB after the third time.
+- Only its disposal ends the top level that belongs to it. The controller does that when its page has left the stack. The app keeps its one frame for its life.
 
 ## 16. The sign-in
 

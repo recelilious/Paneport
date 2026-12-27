@@ -13,7 +13,7 @@
 #               eng/mac/walk-pages.sh --keep-device leaves; without it the script makes one of its own.
 #               The script takes over <file>.stopped, the list of the services that are stopped in it,
 #               ends them at the end and removes that file
-#   --budget    how long one attempt may take, 1000 seconds by default
+#   --budget    how long one attempt may take, 1300 seconds by default
 #   --pages     only the pictures of these pages, by their names with commas between them
 #
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
@@ -76,7 +76,7 @@ landscape_pages="$landscape_pages defaults-landscape folder-landscape"
 walks="walk first-start-walk play-walk files-walk"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
-budget=1000
+budget=1300
 device_file=
 pages=
 arguments=("$@")
@@ -151,8 +151,8 @@ limited() {
     return "$status"
 }
 
-# end_the_stopped: ends the services that quiet-simulator.sh stopped. A stopped process does not end by itself, so
-# the shutdown would wait for it, and it would keep its memory.
+# end_the_stopped: ends the services that quiet-simulator.sh stopped and that outlived the simulated iPhone. A
+# stopped process does not end by itself, and it would keep its memory. Not before the shutdown (quiet-simulator.sh).
 end_the_stopped() {
     local pid
     [ -s "$state/stopped.txt" ] || return 0
@@ -252,10 +252,10 @@ clean_up() {
     [ -z "$quieter" ] || kill "$quieter" 2> /dev/null || true
     # A simulator that stopped answering does not answer here either, and the end of it is not this child's.
     if [ -n "$device" ] && { [ -z "$supervised" ] || [ -s "$state/verdict" ]; }; then
-        end_the_stopped
         bounded 40 xcrun simctl shutdown "$device" > /dev/null 2>&1 || true
         # What a shutdown that did not answer left behind.
         bounded 10 pkill -9 -f "CoreSimulator/Devices/$device" || true
+        end_the_stopped
         bounded 40 xcrun simctl delete "$device" > /dev/null 2>&1 || true
         device=
     fi

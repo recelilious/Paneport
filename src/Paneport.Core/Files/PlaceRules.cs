@@ -56,6 +56,16 @@ internal sealed class PlaceRules
         Key("ProgramData"),
     };
 
+    // The files that decide how a game connects to Steam. In the folder of a Steam title, one that comes from
+    // elsewhere could let it start without Steam (C-0004 section 4, C-0007 section 5).
+    private static readonly HashSet<string> s_connection = new(StringComparer.Ordinal)
+    {
+        Key("steam_appid.txt"),
+        Key("steam_api.dll"),
+        Key("steam_api64.dll"),
+    };
+
+    private readonly bool _isSteamTitle;
     private readonly HashSet<string> _named;
     private readonly HashSet<string> _programs;
     private readonly HashSet<string> _aboveNamed = new(StringComparer.Ordinal);
@@ -74,6 +84,7 @@ internal sealed class PlaceRules
     // file counts as named and every program file as Steam's.
     internal PlaceRules(IEnumerable<string> named, bool unknown)
     {
+        _isSteamTitle = true;
         Unknown = unknown;
         _named = new(named, StringComparer.Ordinal);
         _programs = new(_named.Where(IsProgramFile), StringComparer.Ordinal);
@@ -118,6 +129,9 @@ internal sealed class PlaceRules
     // What lies below drive_c/windows.
     internal bool IsWindows(IReadOnlyList<string> path) =>
         IsDriveC && path.Count > 1 && path[0] == Key("windows");
+
+    // A path at which no work may put a file, whatever lies there.
+    internal bool IsSteamConnection(IReadOnlyList<string> path) => _isSteamTitle && s_connection.Contains(path[^1]);
 
     // A program file that Steam installed, or the place where its manifest wants one.
     internal bool IsSteamProgram(IReadOnlyList<string> path)

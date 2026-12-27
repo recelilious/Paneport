@@ -234,6 +234,9 @@ public static class FileTexts
         FileProblem.SystemFolder => UiLanguage.Pick(
             "Windows needs this folder, so it stays where it is.", "Windows 需要这个文件夹，整个不能动。"),
         FileProblem.Reserved => UiLanguage.Pick("Paneport keeps this place for itself.", "这个位置由 Paneport 自己使用。"),
+        FileProblem.SteamConnection => UiLanguage.Pick(
+            "steam_appid.txt, steam_api.dll and steam_api64.dll cannot go into a game that Steam installed, because they decide how it connects to Steam.",
+            "steam_appid.txt、steam_api.dll 和 steam_api64.dll 不能放进 Steam 装的游戏，因为它们决定游戏怎么连接 Steam。"),
         FileProblem.BadName => UiLanguage.Pick("Windows does not allow this name.", "Windows 不允许这个名字。"),
         FileProblem.NameTaken => UiLanguage.Pick("There is already something with this name.", "已经有同名的东西了。"),
         FileProblem.SameNames => UiLanguage.Pick(

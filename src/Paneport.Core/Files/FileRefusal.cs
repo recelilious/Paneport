@@ -38,6 +38,9 @@ public enum FileProblem
     /// <summary>A place that Paneport keeps for itself.</summary>
     Reserved,
 
+    /// <summary>A file that decides how a game connects to Steam, into the folder of a Steam title.</summary>
+    SteamConnection,
+
     /// <summary>A name that Windows does not allow.</summary>
     BadName,
 

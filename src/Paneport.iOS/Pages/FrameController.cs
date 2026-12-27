@@ -66,6 +66,28 @@ internal sealed class FrameController : UITabBarController
         _frameFollower.Start(_frame);
         _stripFollower.Start(_frame.Strip);
         _ = _frame.ShowAsync();
+        if (CoverTrace.Early)
+        {
+            Early();
+        }
+    }
+
+    // Wants the first start in the first turn of the main loop in which the frame lies in the window.
+    private void Early()
+    {
+        if (_appeared)
+        {
+            CoverTrace.Say("early: the frame had appeared before that");
+        }
+        else if (ViewIfLoaded?.Window is not null)
+        {
+            CoverTrace.Say("early: the first start is wanted now");
+            _frame.TrialShowFirstStart();
+        }
+        else
+        {
+            CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(Early);
+        }
     }
 
     public override void ViewDidAppear(bool animated)

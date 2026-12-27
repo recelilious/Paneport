@@ -12,7 +12,7 @@ container=$(bounded 60 xcrun simctl get_app_container "$device" "$bundle" data)
 lines="$container/Library/Caches/Paneport/page-walk.txt"
 shown=" "
 one() {
-    local name="$1 ${2:-new}" settings stays=
+    local name="$1 ${2:-}" settings
     bounded 40 xcrun simctl terminate "$device" "$bundle" > /dev/null 2>&1
     settings=$(find "$container/Library" -name settings.json 2> /dev/null | head -1)
     if [ -n "$settings" ]; then
@@ -31,21 +31,18 @@ one() {
         return
     fi
     grep "trial $1" "$lines" | sed "s/^/first-start: load $(sysctl -n vm.loadavg | cut -d' ' -f2): /"
-    grep -q STAYS "$lines" && stays=1
-    # The whole course of each kind twice, and of every one that stays.
-    if [ -n "$stays" ] || [ "$(grep -o " $1${2:-new} " <<< "$shown" | wc -l)" -lt 2 ]; then
-        shown="$shown $1${2:-new}  "
+    # The whole course of each kind twice.
+    if [ "$(grep -o " ${name// /_} " <<< "$shown" | wc -l)" -lt 2 ]; then
+        shown="$shown ${name// /_}  "
         grep "    " "$lines" | sed 's/^/first-start:/'
     fi
 }
 
 echo "first-start: warming up"
-one none --old-covers
-for round in 1 2 3 4 5 6 7; do
+one as-is
+for round in 1 2 3 4; do
     echo "first-start: round $round"
-    one as-is --old-covers
-    one as-is
-    one none --old-covers
-    one as-is --old-covers
-    one as-is
+    one as-is "--early --old-covers"
+    one as-is "--early"
 done
+one as-is

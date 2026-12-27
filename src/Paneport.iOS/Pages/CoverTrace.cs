@@ -17,6 +17,8 @@ internal static class CoverTrace
 
     public static bool Old { get; } = NSProcessInfo.ProcessInfo.Arguments.Contains("--old-covers");
 
+    public static bool Early { get; } = NSProcessInfo.ProcessInfo.Arguments.Contains("--early");
+
     public static IReadOnlyList<string> Lines => s_lines;
 
     public static void Say(string what)

@@ -166,9 +166,26 @@ jobs:
           if [ -s "$RUNNER_TEMP/device.txt" ]; then
             device=(--device "$RUNNER_TEMP/device.txt")
           fi
-          eng/mac/take-native-pictures.sh ${device[@]+"${device[@]}"} --budget "$budget" --pages "walk" \
+          eng/mac/take-native-pictures.sh ${device[@]+"${device[@]}"} --budget "$budget" --pages "first-start-walk,play-walk,walk,files-walk" \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/walks" 2>&1 | tee "$RUNNER_TEMP/walks/walks.txt"
+
+      - name: Walk every page of the app (eng/mac/walk-pages.sh)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 32
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/walks"
+          end=$(($(< "$RUNNER_TEMP/begun") + 3600))
+          left=$((end - $(date +%s)))
+          echo "services of iOS that run now: $(ps -axo comm= | grep -c '/RuntimeRoot/' || true), the load $(sysctl -n vm.loadavg)"
+          budget=$((left - 60))
+          [ "$budget" -lt 1620 ] || budget=1620
+          echo "page-walk: $left s are left."
+          [ "$budget" -ge 700 ] || exit 0
+          eng/mac/walk-pages.sh --budget "$budget" --attempts 1 \
+            tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
+            2>&1 | tee "$RUNNER_TEMP/walks/pages.txt"
 
       - name: Upload the lines of the walks
         if: ${{ !cancelled() }}

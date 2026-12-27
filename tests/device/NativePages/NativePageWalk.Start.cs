@@ -25,6 +25,7 @@ internal sealed partial class NativePageWalk
         await ReadTheHelpAsync();
         await EndTheFirstStartAsync();
         await AskForACoverTooEarlyAsync();
+        await TryTheOldCoverAsync();
         await CheckTheInputAsync();
         if (_differences > 0)
         {
@@ -149,19 +150,18 @@ internal sealed partial class NativePageWalk
     }
 
     // At the start of the app the first start can be wanted while the frame itself still comes. iOS holds back what is
-    // asked for then and shows it later, and it has to go all the same once it is not wanted any more.
+    // asked for then and shows it later, so it is not there yet when the frame says that it has appeared. It has to go
+    // all the same once it is not wanted any more.
     private async Task AskForACoverTooEarlyAsync()
     {
         object? wanted = new();
         var cover = new FrameCover<object>(() => wanted, _ => FullCover.Of(new UIViewController()));
-        using var below = new UIViewController { ModalPresentationStyle = UIModalPresentationStyle.OverFullScreen };
+        var below = new ComingController(itself => cover.Show(itself, isBack: true));
         controller.PresentViewController(below, true, null);
         await UntilAsync(
             () => below is { IsBeingPresented: true, ViewIfLoaded.Window: not null } ? null : "it does not come",
             "A controller that comes");
         cover.Show(below);
-        await UntilAsync(() => below.IsBeingPresented ? "it still comes" : null, "The controller");
-        cover.Show(below, isBack: true);
         await UntilAsync(
             () => below.PresentedViewController is { IsBeingPresented: false } ? null : "it does not show",
             "The cover that was asked for too early");
@@ -173,6 +173,24 @@ internal sealed partial class NativePageWalk
         await UntilAsync(
             () => controller.PresentedViewController is null ? null : "it still shows",
             "The frame without that controller");
+    }
+
+    // Lies over the frame, and says when it has appeared, as the frame does.
+    private sealed class ComingController : UIViewController
+    {
+        private readonly Action<UIViewController> _appeared;
+
+        public ComingController(Action<UIViewController> appeared)
+        {
+            _appeared = appeared;
+            ModalPresentationStyle = UIModalPresentationStyle.OverFullScreen;
+        }
+
+        public override void ViewDidAppear(bool animated)
+        {
+            base.ViewDidAppear(animated);
+            _appeared(this);
+        }
     }
 
     private async Task CheckTheInputAsync()

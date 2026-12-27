@@ -248,8 +248,19 @@ public sealed partial class FrameViewModel : ObservableObject
         }
     }
 
+    private bool _trialShown;
+
+    /// <summary>Only on test/native-shelf: shows the first start now.</summary>
+    public void TrialShowFirstStart() => ShowFirstStart();
+
     private void ShowFirstStart()
     {
+        if (_trialShown)
+        {
+            return;
+        }
+
+        _trialShown = true;
         // The sheet for adding belongs to the shelf, so the shelf has to be there below it.
         PagesOf(FrameTabKind.Library).GoToRoot();
         _ = SelectAsync(FrameTabKind.Library);

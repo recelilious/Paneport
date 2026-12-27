@@ -272,6 +272,7 @@ internal static partial class CompositionRoot
             Storage = storage,
             AddedTitles = imported,
             AddedFolderOf = importer.InstallFolderOf,
+            IsBeingRemoved = importer.IsRemoving,
             SteamLibrary = steam.Library,
             GameRuns = () => FileManager.IsSession(games.Controller.Phase, games.Controller.LaunchSession.Holder),
             Gate = fileGate,

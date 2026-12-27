@@ -78,6 +78,8 @@ internal sealed class FileWorkspace : IDisposable
 
     public ICopyHold? CopyHold { get; init; }
 
+    public TitleId? BeingRemoved { get; set; }
+
     internal FileManager Manager(IFileOps? files = null) => new(Options(), files ?? new PhysicalFileOps());
 
     public FileManagerOptions Options() => new()
@@ -86,6 +88,7 @@ internal sealed class FileWorkspace : IDisposable
         Storage = new StorageBootstrap(Container, new PhysicalFileSystem(), Marks, Log),
         AddedTitles = new FakeLibraryService(AddedTitles),
         AddedFolderOf = id => Path.Combine(PathOf(StorageLayout.Library), id.ToString()),
+        IsBeingRemoved = id => id == BeingRemoved,
         SteamLibrary = Steam,
         GameRuns = () => GameRuns,
         Gate = Gate,

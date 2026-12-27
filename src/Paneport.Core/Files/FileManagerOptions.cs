@@ -22,6 +22,12 @@ public sealed class FileManagerOptions
     /// <summary>Gets the folder of an added title, as <see cref="GameImporter.InstallFolderOf"/> gives it.</summary>
     public required Func<TitleId, string> AddedFolderOf { get; init; }
 
+    /// <summary>
+    /// Gets whether an added title is being removed (<see cref="GameImporter.IsRemoving"/>), or null where none
+    /// is. It is asked on a worker thread.
+    /// </summary>
+    public Func<TitleId, bool>? IsBeingRemoved { get; init; }
+
     /// <summary>Gets the Steam library, whose downloads say which titles are at work; null where there is none.</summary>
     public ISteamLibrary? SteamLibrary { get; init; }
 

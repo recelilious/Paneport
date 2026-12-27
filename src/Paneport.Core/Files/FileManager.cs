@@ -236,7 +236,7 @@ public sealed partial class FileManager : IDisposable
             var root = Path.GetFullPath(_options.AddedFolderOf(title.Id));
             if (IsOwnFolder(root))
             {
-                titles.Add(new FilePlace(FilePlaceKind.AddedTitle, "added/" + title.Id, title.Name, root, []));
+                titles.Add(new FilePlace(FilePlaceKind.AddedTitle, "added/" + title.Id, title.Name, root, []) { Title = title.Id });
             }
         }
 
@@ -275,13 +275,15 @@ public sealed partial class FileManager : IDisposable
         return places;
     }
 
-    // Whether the Steam title of the place is being installed, updated, checked or removed: it has a
-    // download, also a paused or a failed one and one that the library has not read yet at the app's
+    // Whether the title of the place is being installed, updated, checked or removed. A Steam title has a
+    // download then, also a paused or a failed one and one that the library has not read yet at the app's
     // start, or the mark of a removal that runs or did not finish.
-    private bool IsBusy(FilePlace place) => place.AppIds.Any(appId =>
-        _options.SteamLibrary?.State.Downloads.Any(download => download.AppId == appId) == true
-        || File.Exists(Path.Combine(_library.DownloadOf(appId), DownloadFolder.RecordName))
-        || File.Exists(_library.RemovalMarkOf(appId)));
+    private bool IsBusy(FilePlace place) =>
+        (place.Title is { } title && _options.IsBeingRemoved?.Invoke(title) == true)
+        || place.AppIds.Any(appId =>
+            _options.SteamLibrary?.State.Downloads.Any(download => download.AppId == appId) == true
+            || File.Exists(Path.Combine(_library.DownloadOf(appId), DownloadFolder.RecordName))
+            || File.Exists(_library.RemovalMarkOf(appId)));
 
     private FileRefusal? Unchangeable(FilePlace place)
     {
@@ -293,7 +295,8 @@ public sealed partial class FileManager : IDisposable
         return IsBusy(place) ? new FileRefusal(FileProblem.TitleBusy) : null;
     }
 
-    // The rules of a place, read now: for a Steam title, what its installed manifests name.
+    // The rules of a place, read now: for a Steam title, what its installed manifests name and those of an
+    // update that is not finished, whose files may already be in the folder.
     private async Task<PlaceRules> RulesOfAsync(FilePlace place, CancellationToken cancellationToken)
     {
         if (place.Kind != FilePlaceKind.SteamTitle)
@@ -305,47 +308,80 @@ public sealed partial class FileManager : IDisposable
         }
 
         var named = new List<string>();
-        var unknown = IsBusy(place);
+        var unknown = false;
         foreach (var appId in place.AppIds)
         {
             var manifest = await _installed.LoadAsync(appId, logProblems: false, cancellationToken).ConfigureAwait(false);
-            if (manifest is null || manifest.Depots.Count == 0)
+            unknown |= manifest is null || manifest.Depots.Count == 0;
+            var installed = new DownloadFolder(_manifestFiles, _library.InstalledManifestsOf(appId));
+            foreach (var depot in manifest?.Depots ?? [])
             {
-                unknown = true;
-                continue;
+                unknown |= !await NameFilesAsync(
+                    installed, new DepotVersion(appId, depot.DepotId, depot.ManifestId), named, cancellationToken).ConfigureAwait(false);
             }
 
-            var store = new DownloadFolder(_manifestFiles, _library.InstalledManifestsOf(appId));
-            foreach (var depot in manifest.Depots)
-            {
-                var version = new DepotVersion(appId, depot.DepotId, depot.ManifestId);
-                DepotManifestData? data = null;
-                try
-                {
-                    data = await store.LoadManifestAsync(version, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    _options.Log.Write(LogLevel.Warning, LogSource, $"Reading a manifest failed with {exception.GetType().Name}.");
-                }
-
-                if (data is null)
-                {
-                    unknown = true;
-                    continue;
-                }
-
-                foreach (var file in data.Files.Where(file => !file.IsDirectory))
-                {
-                    if (InstallPath.TryParse(file.Name, out var path))
-                    {
-                        named.Add(string.Join('/', path.Split('/').Select(PlaceRules.Key)));
-                    }
-                }
-            }
+            unknown |= !await NameFilesOfDownloadAsync(appId, named, cancellationToken).ConfigureAwait(false);
         }
 
         return new PlaceRules(named, unknown);
+    }
+
+    // Adds what the manifests of an unfinished download name. One that is not there yet has brought no file.
+    // It returns false when the download or one of its manifests is there and cannot be read.
+    private async Task<bool> NameFilesOfDownloadAsync(uint appId, List<string> named, CancellationToken cancellationToken)
+    {
+        var folder = new DownloadFolder(_manifestFiles, _library.DownloadOf(appId));
+        if (!File.Exists(Path.Combine(folder.Path, DownloadFolder.RecordName)))
+        {
+            return true;
+        }
+
+        DownloadRecord? record = null;
+        try
+        {
+            record = await folder.LoadRecordAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _options.Log.Write(LogLevel.Warning, LogSource, $"Reading a download's record failed with {exception.GetType().Name}.");
+        }
+
+        var known = record is not null;
+        foreach (var depot in record?.Depots ?? [])
+        {
+            var version = new DepotVersion(depot.AppId, depot.DepotId, depot.ManifestId);
+            if (File.Exists(folder.ManifestPathOf(version)))
+            {
+                known &= await NameFilesAsync(folder, version, named, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return known;
+    }
+
+    // Adds what a manifest names. It returns false when it is missing or cannot be read.
+    private async Task<bool> NameFilesAsync(
+        DownloadFolder folder, DepotVersion version, List<string> named, CancellationToken cancellationToken)
+    {
+        DepotManifestData? data = null;
+        try
+        {
+            data = await folder.LoadManifestAsync(version, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _options.Log.Write(LogLevel.Warning, LogSource, $"Reading a manifest failed with {exception.GetType().Name}.");
+        }
+
+        foreach (var file in data?.Files.Where(file => !file.IsDirectory) ?? [])
+        {
+            if (InstallPath.TryParse(file.Name, out var path))
+            {
+                named.Add(string.Join('/', path.Split('/').Select(PlaceRules.Key)));
+            }
+        }
+
+        return data is not null;
     }
 
     // Finds a location among the places of now, one name at a time. Each name has to be one that
@@ -424,14 +460,24 @@ public sealed partial class FileManager : IDisposable
         var program = rules.IsSteamProgram(path);
         var holdsProgram = false;
         var steam = !entry.IsFolder && rules.IsSteamFile(path);
+        var readable = true;
         if (entry.IsFolder)
         {
-            // Only a title whose files are not known has to be looked through; the manifests say the rest.
-            var node = rules.Unknown ? FileNode.Of(entry, path, rules, cancellationToken) : null;
-            holdsProgram = node?.HoldsSteamProgram(rules) ?? rules.IsAboveSteamProgram(path);
-            steam = node?.HoldsSteamFile(rules) ?? rules.IsAboveSteamFile(path);
-            size = DiskEntry.Read(entry.FullPath)
-                .Count(child => !rules.IsLink(child) && !rules.IsHidden([.. path, PlaceRules.Key(child.Name)]));
+            try
+            {
+                // Only a title whose files are not known has to be looked through; the manifests say the rest.
+                var node = rules.Unknown ? FileNode.Of(entry, path, rules, cancellationToken) : null;
+                holdsProgram = node?.HoldsSteamProgram(rules) ?? rules.IsAboveSteamProgram(path);
+                steam = node?.HoldsSteamFile(rules) ?? rules.IsAboveSteamFile(path);
+                size = DiskEntry.Read(entry.FullPath)
+                    .Count(child => !rules.IsLink(child) && !rules.IsHidden([.. path, PlaceRules.Key(child.Name)]));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // It is gone by now, or it cannot be read. The entries beside it still show.
+                readable = false;
+                size = 0;
+            }
         }
 
         var system = entry.IsFolder && (rules.IsSystemFolder(path) || rules.IsAboveHidden(path));
@@ -450,8 +496,8 @@ public sealed partial class FileManager : IDisposable
             }
         }
 
-        // A name that Windows does not allow cannot be given to any work.
-        if (!InstallPath.IsFolderName(entry.Name))
+        // A name that Windows does not allow cannot be given to any work, and what cannot be read is no work's.
+        if (!readable || !InstallPath.IsFolderName(entry.Name))
         {
             allowed = FileActions.None;
         }

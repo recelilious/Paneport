@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Library;
+
 namespace Paneport.Core.Files;
 
 /// <summary>What a place of the file manager holds (C-0004 section 4, "File manager").</summary>
@@ -48,6 +50,9 @@ public sealed record FilePlace
 
     // The Steam apps whose files the folder holds; none for another kind.
     internal IReadOnlyList<uint> AppIds { get; }
+
+    // The title that the user added, or null for another kind.
+    internal TitleId? Title { get; init; }
 }
 
 /// <summary>A file or a folder of a place.</summary>

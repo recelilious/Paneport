@@ -235,6 +235,36 @@ public sealed class FileImportShareTests
         var manager = workspace.Manager();
 
         Assert.Null((await ShareAsync(manager, Imported, "a")).Refusal);
-        Assert.NotNull((await ShareAsync(manager, Steam, "data")).Refusal);
+        var shared = await ShareAsync(manager, Steam, "data");
+        Assert.Equal(["save.sav"], Directory.GetFiles(Assert.Single(shared.Paths)).Select(Path.GetFileName));
+        Assert.Equal(FileProblem.SteamNotShared, (await ShareAsync(manager, Steam, "data/pack.dat")).Refusal?.Problem);
+    }
+
+    [Theory]
+    [InlineData("data/save.sav", null)]
+    [InlineData("mods", null)]
+    [InlineData("data", FileProblem.NoSpace)]
+    public async Task OnlyAShareThatCopiesNeedsFreeSpace(string item, FileProblem? problem)
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddSteamTitle();
+        workspace.FreeBytes = 1;
+
+        Assert.Equal(problem, (await ShareAsync(workspace.Manager(), Steam, item)).Refusal?.Problem);
+    }
+
+    [Fact]
+    public async Task WhatAShareLeftGoesAtTheNextStart()
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddSteamTitle();
+        Assert.Null((await ShareAsync(workspace.Manager(), Steam, "data")).Refusal);
+        Assert.NotEmpty(Describe(workspace.Shares));
+
+        var next = workspace.Manager();
+        await next.RecoverAsync();
+        await next.Cleared;
+
+        Assert.Empty(Describe(workspace.Shares));
     }
 }

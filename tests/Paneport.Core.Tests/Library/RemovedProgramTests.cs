@@ -54,6 +54,22 @@ public sealed class RemovedProgramTests : IDisposable
         Assert.Null(uses.Snapshot[id].Prefix);
     }
 
+    // The file manager changes nothing in its folder meanwhile (C-0004 section 4).
+    [Fact]
+    public async Task TheImporterSaysWhichProgramItRemovesUntilThatIsDone()
+    {
+        var id = await AddAsync(_importer);
+        await _uses.PlayedAsync(id);
+        var during = new List<bool>();
+        _uses.Changed += (_, _) => during.Add(_importer.IsRemoving(id));
+        Assert.False(_importer.IsRemoving(id));
+
+        await _importer.RemoveAsync(id, Token);
+
+        Assert.Equal([true], during.Distinct());
+        Assert.False(_importer.IsRemoving(id));
+    }
+
     [Fact]
     public async Task AProgramThatNeverRanLeavesNothingAndFollowsTheDefault()
     {

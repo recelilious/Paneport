@@ -54,7 +54,7 @@ public static class StorageLayout
 
     /// <summary>
     /// Gets the folder of what a running work of the file manager writes, and of what it moves aside to replace or
-    /// delete it.
+    /// delete it (docs/design/file-manager.md section 4).
     /// </summary>
     public static StorageFolder Files { get; } = new(
         "Library/Application Support/Paneport/files",

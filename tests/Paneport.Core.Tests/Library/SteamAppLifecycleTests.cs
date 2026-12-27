@@ -35,6 +35,22 @@ public sealed class SteamAppLifecycleTests
     }
 
     [Fact]
+    public async Task TheLibraryStartsOnlyWhenWhatHasToComeBeforeItIsOver()
+    {
+        var before = new TaskCompletionSource();
+        var starts = 0;
+        _library.OnStart = () => starts++;
+        var start = new SteamAppLifecycle(_library, _service, () => _returns++, _log, () => before.Task).StartAsync();
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Equal((0, 0), (starts, _service.ResumeCalls));
+
+        before.SetResult();
+        await start;
+
+        Assert.Equal((1, 1), (starts, _service.ResumeCalls));
+    }
+
+    [Fact]
     public async Task AFailingLibraryStartIsLoggedByTypeAndTheSignInStillResumes()
     {
         _library.Failure = new InvalidOperationException("a secret path");

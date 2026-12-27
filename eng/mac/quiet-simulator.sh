@@ -12,8 +12,11 @@
 # The services are processes of the Mac, started by the launchd of the simulated iPhone, whose command line names
 # it. This script finds them there and stops the needless ones where they are (SIGSTOP). iOS does not start a
 # stopped one again, as it would one that ended. It looks every ten seconds, because some start later, for as long
-# as the script that started it lives, and adds the number of each process that it stopped to the file. A stopped
-# process does not end by itself, so its caller ends them before it shuts the simulated iPhone down.
+# as the script that started it lives, and adds the number of each process that it stopped to the file.
+#
+# The shutdown of the simulated iPhone ends the stopped ones too, within ten seconds (run 52044414314). Whoever ends
+# them before it makes iOS start them again, and the shutdown then takes more than 40 s (run 52010298848). So the
+# caller ends only what is left after it.
 #
 # What goes on: everything that shows, installs or runs an app, types, plays a sound, reads a controller, notifies
 # or holds a key. That takes in what the keyboard may ask, such as language models and suggestions: with 15 more

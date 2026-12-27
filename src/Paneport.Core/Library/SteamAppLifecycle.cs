@@ -20,6 +20,7 @@ public sealed class SteamAppLifecycle
     private readonly ISteamLibrary? _library;
     private readonly ISteamService _service;
     private readonly Action _foregroundReturned;
+    private readonly Func<Task>? _beforeStart;
     private readonly ILog _log;
     private readonly TaskCompletionSource<SignInResult?> _resumed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _foregroundSeen;
@@ -29,7 +30,12 @@ public sealed class SteamAppLifecycle
     /// <param name="service">The Steam service.</param>
     /// <param name="foregroundReturned">What tells the service that the app returned from the background.</param>
     /// <param name="log">The log.</param>
-    public SteamAppLifecycle(ISteamLibrary? library, ISteamService service, Action foregroundReturned, ILog log)
+    /// <param name="beforeStart">
+    /// What has to be over before the library reads its files and goes on with its downloads, such as
+    /// <see cref="Files.FileManager.RecoverAsync"/>; null for nothing.
+    /// </param>
+    public SteamAppLifecycle(
+        ISteamLibrary? library, ISteamService service, Action foregroundReturned, ILog log, Func<Task>? beforeStart = null)
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(foregroundReturned);
@@ -37,6 +43,7 @@ public sealed class SteamAppLifecycle
         _library = library;
         _service = service;
         _foregroundReturned = foregroundReturned;
+        _beforeStart = beforeStart;
         _log = log;
     }
 
@@ -61,6 +68,11 @@ public sealed class SteamAppLifecycle
             {
                 try
                 {
+                    if (_beforeStart is { } before)
+                    {
+                        await before().ConfigureAwait(false);
+                    }
+
                     await _library.StartAsync(CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception exception)

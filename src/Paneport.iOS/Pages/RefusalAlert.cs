@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CoreFoundation;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
 
@@ -9,6 +10,8 @@ namespace Paneport.IOS.Pages;
 // Why a request was refused, as an alert over a page; never two at once.
 internal sealed class RefusalAlert(UIViewController page, IRefusalSource model)
 {
+    private const long LookAgainNanoseconds = 100_000_000;
+
     private UIAlertController? _alert;
     private bool _shown;
 
@@ -24,14 +27,30 @@ internal sealed class RefusalAlert(UIViewController page, IRefusalSource model)
             return;
         }
 
-        var alert = UIAlertController.Create(model.RefusalTitle, model.Refusal, UIAlertControllerStyle.Alert);
+        var above = Presenting.Topmost(root);
+
+        // An alert that still goes would take this one along.
+        if (above.PresentedViewController is { IsBeingDismissed: true })
+        {
+            LookAgain();
+            return;
+        }
+
+        var sentence = model.Refusal;
+        var alert = UIAlertController.Create(model.RefusalTitle, sentence, UIAlertControllerStyle.Alert);
         alert.AddAction(UIAlertAction.Create(model.RefusalButton, UIAlertActionStyle.Default, _ =>
         {
             _alert = null;
-            model.DismissRefusalCommand.Run();
+            model.DismissRefusalCommand.Run(sentence);
+
+            // A newer sentence that came while this one showed is still there, and nothing else asks for it.
+            LookAgain();
         }));
         _alert = alert;
         _shown = false;
-        Presenting.Topmost(root).PresentViewController(alert, true, () => _shown = true);
+        above.PresentViewController(alert, true, () => _shown = true);
     }
+
+    private void LookAgain() =>
+        DispatchQueue.MainQueue.DispatchAfter(new DispatchTime(DispatchTime.Now, LookAgainNanoseconds), Show);
 }

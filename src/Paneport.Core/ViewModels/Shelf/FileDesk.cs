@@ -269,11 +269,15 @@ public sealed partial class FileDesk : ObservableObject
         }
     }
 
+    // The alert gives the sentence that it showed: a newer one, which nobody has read, stays.
     [RelayCommand]
-    private void DismissRefusal()
+    private void DismissRefusal(string? read)
     {
-        Refusal = string.Empty;
-        GiveUpWaiting();
+        if (read is null || read == Refusal)
+        {
+            Refusal = string.Empty;
+            GiveUpWaiting();
+        }
     }
 
     [RelayCommand]

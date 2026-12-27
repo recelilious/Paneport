@@ -135,6 +135,14 @@ internal sealed class PageWalk
                 throw new TimeoutException("The first start did not show over an empty shelf.");
             }
 
+            if (NSProcessInfo.ProcessInfo.Arguments
+                .FirstOrDefault(argument => argument.StartsWith("--trial=", StringComparison.Ordinal)) is { } trial)
+            {
+                await TryTheFirstStartAsync(trial["--trial=".Length..]);
+                Print("done: trial");
+                return;
+            }
+
             RunHostedLayerCheck();
             CheckTheGamesScreen();
             if (_plant is not null)
@@ -184,6 +192,48 @@ internal sealed class PageWalk
         {
             _failed++;
             Print("FAIL the game's screen: it has no refresh rate or no size under the pages");
+        }
+    }
+
+    // Only on test/native-shelf: the walk's steps over the first start, as they are or without the check of the
+    // hosted layer, with all that happened to the covers.
+    private async Task TryTheFirstStartAsync(string trial)
+    {
+        static string state() => Shown?.PresentedViewController is { } cover
+            ? $"{cover.GetType().Name} comes {cover.IsBeingPresented}, goes {cover.IsBeingDismissed}, moves {cover.GetTransitionCoordinator() is not null}, "
+                + $"window {cover.ViewIfLoaded?.Window is not null}, over it {cover.PresentedViewController?.GetType().Name ?? "nothing"}"
+            : "no cover";
+
+        CoverTrace.Say($"walk: the first start is wanted; {state()}");
+        if (trial == "as-is")
+        {
+            RunHostedLayerCheck();
+            CheckTheGamesScreen();
+            CoverTrace.Say($"walk: after the hosted layer; {state()}");
+        }
+
+        var pages = Frame.FirstStart!;
+        var start = (FirstStartViewModel)pages.Top;
+        CoverTrace.Say($"walk: it shows {await WaitUntilAsync(() => WhatIsMissing(pages) is null)}; {state()}");
+        await Task.Delay(s_stay);
+        await ExecuteAsync(start.MainButton.Command);
+        CoverTrace.Say($"walk: the sign-in shows {await WaitUntilAsync(() => WhatIsMissing(pages) is null)}; {state()}");
+        await Task.Delay(s_stay);
+        pages.GoBackFrom(pages.Top);
+        CoverTrace.Say($"walk: it is back {await WaitUntilAsync(() => WhatIsMissing(pages) is null)}; {state()}");
+        await ExecuteAsync(start.Later.Command);
+        CoverTrace.Say($"walk: not now, wanted {Frame.FirstStart is not null}; {state()}");
+        var clock = Stopwatch.StartNew();
+        while (Shown?.PresentedViewController is not null && clock.Elapsed < TimeSpan.FromSeconds(8))
+        {
+            await Task.Delay(s_pollInterval);
+        }
+
+        var stays = Shown?.PresentedViewController is not null;
+        Print($"trial {trial} {(CoverTrace.Old ? "old" : "new")}: {(stays ? "STAYS" : "gone")} after {clock.ElapsedMilliseconds} ms; {state()}");
+        foreach (var line in CoverTrace.Lines)
+        {
+            Print("    " + line);
         }
     }
 

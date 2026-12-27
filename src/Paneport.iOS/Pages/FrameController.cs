@@ -62,6 +62,7 @@ internal sealed class FrameController : UITabBarController
     public override void ViewWillAppear(bool animated)
     {
         base.ViewWillAppear(animated);
+        CoverTrace.Say($"the frame will appear: window {ViewIfLoaded?.Window is not null}, comes {IsBeingPresented}");
         _frameFollower.Start(_frame);
         _stripFollower.Start(_frame.Strip);
         _ = _frame.ShowAsync();
@@ -70,6 +71,7 @@ internal sealed class FrameController : UITabBarController
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
+        CoverTrace.Say($"the frame did appear: window {ViewIfLoaded?.Window is not null}, comes {IsBeingPresented}");
 
         _appeared = true;
         ShowCovers(this, isBack: true);
@@ -84,6 +86,7 @@ internal sealed class FrameController : UITabBarController
     public void Leave()
     {
         _appeared = false;
+        CoverTrace.Say("the frame leaves");
         _frameFollower.Stop();
         _stripFollower.Stop();
         _gameEnd.Leave();
@@ -96,7 +99,7 @@ internal sealed class FrameController : UITabBarController
     // back, so nothing is asked for before ViewDidAppear, which shows what is wanted by then.
     private void ShowCovers(UIViewController? below, bool isBack = false)
     {
-        below = _appeared ? below : null;
+        below = CoverTrace.Old || _appeared ? below : null;
         _gameEnd.Show(below, isBack);
         _firstStart.Show(below, isBack);
         _preparation.Show(below, isBack);

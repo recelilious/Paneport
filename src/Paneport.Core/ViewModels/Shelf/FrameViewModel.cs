@@ -187,17 +187,7 @@ public sealed partial class FrameViewModel : ObservableObject
             return;
         }
 
-        FirstStartProgress progress;
-        try
-        {
-            progress = (await _services.Settings.LoadAsync(CancellationToken.None)).FirstStart;
-        }
-        catch (Exception exception)
-        {
-            _log.Write(LogLevel.Warning, nameof(FrameViewModel), $"Reading the settings failed with {exception.GetType().Name}.");
-            return;
-        }
-
+        var progress = (await _services.Settings.LoadAsync(CancellationToken.None)).FirstStart;
         if (progress == FirstStartProgress.Begun)
         {
             ShowFirstStart();

@@ -143,18 +143,6 @@ public sealed class FirstStartTests : IDisposable
     }
 
     [Fact]
-    public async Task SettingsThatCannotBeReadGiveNoFirstStartAndTheShelfShows()
-    {
-        NothingSaved();
-        _fixture.Fakes.Settings.LoadsBeforeFailure = 1;
-
-        await _fixture.ShowAsync();
-
-        Assert.Null(_fixture.Frame.FirstStart);
-        Assert.NotNull(_fixture.Shelf.Empty);
-    }
-
-    [Fact]
     public async Task APhoneWithNeitherALibraryNorAWayToAddGetsNone()
     {
         _fixture.Fakes.UseSteamLibrary = false;

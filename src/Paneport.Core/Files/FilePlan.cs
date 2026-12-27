@@ -47,7 +47,14 @@ public enum FileAnswer
 /// <summary>How far a run is.</summary>
 /// <param name="Done">The bytes written, or the entries moved.</param>
 /// <param name="Total">The bytes to write, or the entries to move.</param>
-public sealed record FileProgress(long Done, long Total);
+public sealed record FileProgress(long Done, long Total)
+{
+    /// <summary>
+    /// Gets whether a cancel is still taken. It is not any more once the run renames into place, and stays so
+    /// until the run has ended.
+    /// </summary>
+    public bool CanCancel { get; init; } = true;
+}
 
 /// <summary>What a work would do. Making it changes nothing.</summary>
 public sealed class FilePlan
@@ -77,6 +84,9 @@ public sealed class FilePlan
 
     /// <summary>Gets how many files <see cref="FileAnswer.Replace"/> would replace.</summary>
     public int FilesReplaced => ReplaceLayout?.Replaced.Count ?? 0;
+
+    /// <summary>Gets whether <see cref="FileAnswer.Replace"/> would join a folder into one that is there.</summary>
+    public bool JoinsFolders => ReplaceLayout?.Joins ?? false;
 
     /// <summary>Gets why <see cref="FileAnswer.Replace"/> is refused, or null when it is not.</summary>
     public FileRefusal? ReplaceRefusal { get; internal init; }
@@ -162,6 +172,9 @@ internal sealed class Layout
     internal bool Steam { get; set; }
 
     internal bool Windows { get; set; }
+
+    // Whether a folder goes into one of the same name.
+    internal bool Joins { get; set; }
 
     internal int ProgramsInTheWay { get; set; }
 }

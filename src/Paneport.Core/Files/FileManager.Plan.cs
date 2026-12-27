@@ -637,6 +637,7 @@ public sealed partial class FileManager
                 throw new FileRefusedException(FileProblem.IntoItself);
             }
 
+            layout.Joins = true;
             var inside = DiskEntry.Read(existing.FullPath);
             foreach (var child in node.Children)
             {

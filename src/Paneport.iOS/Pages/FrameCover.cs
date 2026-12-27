@@ -18,6 +18,11 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
     private UIViewController? _cover;
     private TModel? _shown;
     private UIViewController? _below;
+
+    // Whether iOS has shown the cover. It holds one back that is asked for while something else still moves, also
+    // the frame itself, and shows it up to a second later. Until then the cover has no presenter, as one that has
+    // gone, and whoever forgot it then could never take it away again.
+    private bool _came;
     private bool _waits;
 
     // below is the frame's controller, or null while it is not in a window, where a cover can only be taken away.
@@ -27,7 +32,7 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
     {
         _below = below;
         var model = wanted();
-        if (isBack && _cover is { PresentingViewController: null })
+        if (isBack && _came && _cover is { PresentingViewController: null })
         {
             _cover = null;
         }
@@ -36,14 +41,22 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
         {
             // UIKit leaves out what is asked for while the cover still comes. One that goes is in the player's hand,
             // who may also let it come back.
-            if (_cover.IsBeingPresented || _cover.IsBeingDismissed)
+            if (!_came || _cover.IsBeingPresented || _cover.IsBeingDismissed)
             {
                 LookAgain();
                 return;
             }
 
-            // Without a presenter the player has taken it away.
-            _cover.PresentingViewController?.DismissViewController(true, null);
+            // Something else can still move, such as a page of the cover that goes back, so this looks again until the
+            // cover has gone.
+            if (_cover.PresentingViewController is { } presenter)
+            {
+                presenter.DismissViewController(true, null);
+                LookAgain();
+                return;
+            }
+
+            // It has gone, or the player has taken it away.
             _cover = null;
         }
 
@@ -60,8 +73,17 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
         }
 
         _shown = model;
-        _cover = create(model);
-        below.PresentViewController(_cover, !isBack, null);
+        var cover = _cover = create(model);
+        _came = false;
+        below.PresentViewController(cover, !isBack, () => _came |= ReferenceEquals(_cover, cover));
+        _came |= cover.PresentingViewController is not null;
+    }
+
+    // The frame has left the screen, and what lay over it with it. What iOS still held back comes no more.
+    public void Leave()
+    {
+        _came = true;
+        Show(null);
     }
 
     private void LookAgain()

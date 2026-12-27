@@ -375,11 +375,109 @@ public sealed class FileWorkTests
         Assert.Equal(1, plan.FilesReplaced);
         await DoneAsync(manager, plan, FileAnswer.Replace);
 
-        Assert.Equal("new a", File.ReadAllText(Assert.Single(Directory.GetFiles(At(target, "MOD/Data"), "a.txt", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive }))));
+        Assert.Equal("new a", File.ReadAllText(At(target, "MOD/Data/A.txt")));
         Assert.Equal("new b", File.ReadAllText(At(target, "MOD/Data/b.txt")));
         Assert.Equal("kept", File.ReadAllText(At(target, "MOD/Data/kept.txt")));
         Assert.Equal(3, Directory.GetFiles(At(target, "MOD/Data")).Length);
         Assert.Empty(workspace.StagingEntries());
+    }
+
+    // An update looks for the file by the name that its manifest gives, on a disk that tells the case of names.
+    [Theory]
+    [InlineData(FileWork.Copy, "PACK.DAT", "pack.dat")]
+    [InlineData(FileWork.Move, "data/PACK.DAT", "data/pack.dat")]
+    public async Task AFileThatIsReplacedKeepsItsNameAsItWas(FileWork work, string comes, string there)
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Imported, comes, "new");
+        Write(workspace.Drive, there, "old");
+        var manager = workspace.Manager();
+
+        await DoneAsync(manager, await PlanAsync(manager, work, Imported, comes.Split('/')[0], Drive), FileAnswer.Replace);
+
+        var file = Assert.Single(Directory.GetFiles(workspace.Drive, "*", SearchOption.AllDirectories));
+        Assert.Equal((Path.GetFileName(there), "new"), (Path.GetFileName(file), File.ReadAllText(file)));
+    }
+
+    // Both would go to the one place that Windows sees, and the second one would take the first one's.
+    [Theory]
+    [InlineData("mod/Slot.sav", "mod/slot.sav", "mod/SLOT.sav")]
+    [InlineData("mod/Saves/a", "mod/saves/b", "mod/saves/c")]
+    [InlineData("mod/caf\u00e9.sav", "mod/cafe\u0301.sav", "mod/other.sav")]
+    public async Task TwoNamesThatWindowsTakesForOneDoNotJoinAFolder(string one, string other, string there)
+    {
+        using var workspace = new FileWorkspace();
+        if (!DiskOfTheTest.TellsTheCaseOfNames(workspace))
+        {
+            Assert.Skip("This disk takes both names for one.");
+        }
+
+        Write(workspace.Drive, "from/" + one, "one");
+        Write(workspace.Drive, "from/" + other, "other");
+        Write(workspace.Drive, there, "there");
+        var before = Describe(workspace.Drive);
+        var manager = workspace.Manager();
+        var plan = await manager.PlanMoveAsync(
+            [await LocationAsync(manager, Drive, "from/mod")], await LocationAsync(manager, Drive), Token);
+
+        Assert.Equal(FileProblem.SameNames, plan.ReplaceRefusal?.Problem);
+        Assert.Equal(FileProblem.SameNames, (await RunAsync(manager, plan, FileAnswer.Replace)).Refusal?.Problem);
+        Assert.Equal(before, Describe(workspace.Drive));
+    }
+
+    // Where the Files app can put anything, the names are looked at before Windows programs see them.
+    [Fact]
+    public async Task AMoveOutOfImportedNeedsNamesThatWindowsTellsApart()
+    {
+        using var workspace = new FileWorkspace();
+        if (!DiskOfTheTest.TellsTheCaseOfNames(workspace))
+        {
+            Assert.Skip("This disk takes both names for one.");
+        }
+
+        Write(workspace.Imported, "pack/Save.dat");
+        Write(workspace.Imported, "pack/save.dat");
+        Write(workspace.Drive, "pack/Save.dat");
+        Write(workspace.Drive, "pack/save.dat");
+        var manager = workspace.Manager();
+
+        var fromImported = await PlanAsync(manager, FileWork.Move, Imported, "pack", Drive);
+        var fromDrive = await PlanAsync(manager, FileWork.Move, Drive, "pack", FilePlaceKind.Exported);
+
+        Assert.Equal(FileProblem.SameNames, fromImported.Refusal?.Problem);
+        Assert.Null(fromDrive.Refusal);
+    }
+
+    [Fact]
+    public async Task AMoveTakesNoLinkToWhereOtherAppsSee()
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Outside, "precious.txt");
+        Write(workspace.Drive, "folder/a.txt");
+        if (!LinkSupport.TryCreateFolderLink(At(workspace.Drive, "folder/way-out"), workspace.Outside))
+        {
+            Assert.Skip("This system does not let the test create links.");
+        }
+
+        var manager = workspace.Manager();
+
+        Assert.Equal(FileProblem.LinksStay, (await PlanAsync(manager, FileWork.Move, Drive, "folder", Imported)).Refusal?.Problem);
+        await DoneAsync(manager, await PlanAsync(manager, FileWork.Copy, Drive, "folder", Imported));
+        Assert.Equal(["a.txt"], Directory.EnumerateFileSystemEntries(At(workspace.Imported, "folder")).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task ThePlanSaysWhetherFoldersAreJoined()
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Imported, "mod/a");
+        Write(workspace.Imported, "b");
+        Write(workspace.Drive, "mod/c");
+        Write(workspace.Drive, "b");
+        var manager = workspace.Manager();
+
+        Assert.True((await PlanAsync(manager, FileWork.Copy, Imported, "mod", Drive)).JoinsFolders);
+        Assert.False((await PlanAsync(manager, FileWork.Copy, Imported, "b", Drive)).JoinsFolders);
     }
 
     [Fact]

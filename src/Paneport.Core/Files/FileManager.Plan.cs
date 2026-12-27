@@ -322,7 +322,7 @@ public sealed partial class FileManager
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (SafeTree.IsLink(full) || !(File.Exists(full) || Directory.Exists(full)))
         {
-            throw new FileRefusedException(FileProblem.NotThere);
+            throw new FileRefusedException(IsInTheCloud(full) ? FileProblem.NotDownloaded : FileProblem.NotThere);
         }
 
         var real = RealPath(full);
@@ -336,8 +336,18 @@ public sealed partial class FileManager
         var name = Path.GetFileName(full);
         var entry = new DiskEntry(name, full, isFolder, false, isFolder ? 0 : new FileInfo(full).Length, default);
         var rules = new PlaceRules(isDriveC: false) { WineWrites = false };
-        return new Source(FileNode.Of(entry, [PlaceRules.Key(name)], rules, cancellationToken), null, rules);
+        var node = FileNode.Of(entry, [PlaceRules.Key(name)], rules, cancellationToken);
+        return node.All().Any(below => !below.IsFolder && IsStandIn(below.Name))
+            ? throw new FileRefusedException(FileProblem.NotDownloaded)
+            : new Source(node, null, rules);
     }
+
+    // iOS keeps ".name.icloud" in the place of a file that is only in the cloud.
+    private static bool IsStandIn(string name) =>
+        name.Length > 0 && name[0] == '.' && name.EndsWith(".icloud", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsInTheCloud(string path) =>
+        File.Exists(Path.Combine(Path.GetDirectoryName(path) ?? path, "." + Path.GetFileName(path) + ".icloud"));
 
     // The path with every link on the way followed, so that no link hides where it leads.
     private static string RealPath(string path)
@@ -544,16 +554,25 @@ public sealed partial class FileManager
                 throw new FileRefusedException(FileProblem.AlreadyHere);
             }
 
-            if (!moves)
+            // Among the places of Windows programs a move takes the names as they are, since a program wrote them.
+            if (!moves || (target.Rules.WineWrites && !rules.WineWrites))
             {
                 CheckNames(node);
             }
 
-            // Whatever Steam installed stays in the app.
-            if (target.Location.Place.Kind is FilePlaceKind.Imported or FilePlaceKind.Exported
-                && node.All().Any(below => !below.IsFolder && rules.IsSteamFile(below.Path)))
+            if (target.Location.Place.Kind is FilePlaceKind.Imported or FilePlaceKind.Exported)
             {
-                throw new FileRefusedException(FileProblem.SteamStays);
+                // Whatever Steam installed stays in the app.
+                if (node.All().Any(below => !below.IsFolder && rules.IsSteamFile(below.Path)))
+                {
+                    throw new FileRefusedException(FileProblem.SteamStays);
+                }
+
+                // A move takes the links in a folder along, where a copy leaves them out.
+                if (moves && node.LeftOut)
+                {
+                    throw new FileRefusedException(FileProblem.LinksStay);
+                }
             }
 
             var name = node.Name;
@@ -685,7 +704,9 @@ public sealed partial class FileManager
             layout.Replaced.Add(target.Location.Place.Id + "/" + string.Join('/', path));
             layout.Steam |= rules.IsSteamFile(path);
             layout.Windows |= rules.IsWindows(path);
-            layout.Steps.Add(new Step(top, below, node.FullPath, to, existing.FullPath));
+
+            // It gets the name as the file that is there has it, as in Windows, so that whoever looks for that finds it.
+            layout.Steps.Add(new Step(top, below, node.FullPath, existing.FullPath, existing.FullPath));
         }
     }
 

@@ -267,4 +267,19 @@ public sealed class FileImportShareTests
 
         Assert.Empty(Describe(workspace.Shares));
     }
+
+    [Theory]
+    [InlineData("far.sav", ".far.sav.icloud")]
+    [InlineData("folder", "folder/.far.sav.icloud")]
+    public async Task WhatIsOnlyInTheCloudDoesNotComeInAsAStandIn(string picked, string standIn)
+    {
+        using var workspace = new FileWorkspace();
+        Directory.CreateDirectory(workspace.Drive);
+        Write(workspace.Outside, standIn);
+        var manager = workspace.Manager();
+
+        var plan = await manager.PlanImportAsync([At(workspace.Outside, picked)], await LocationAsync(manager, Drive), Token);
+
+        Assert.Equal(FileProblem.NotDownloaded, plan.Refusal?.Problem);
+    }
 }

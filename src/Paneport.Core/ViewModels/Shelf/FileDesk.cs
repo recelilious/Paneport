@@ -255,6 +255,8 @@ public sealed partial class FileDesk : ObservableObject
     {
         var work = _work!;
         var reports = Reporting = new Reports(this, work);
+        work.IsNamed = true;
+        Draw(work);
         try
         {
             var result = await Manager.RunAsync(plan, answer, reports, work.Cancel.Token);
@@ -395,7 +397,9 @@ public sealed partial class FileDesk : ObservableObject
         if (ReferenceEquals(_work, work) && work.Shows)
         {
             RunCancels = work.Cancels;
-            RunText = work.Percent < 0 ? FileTexts.Working(work.Kind) : FileTexts.Working(work.Kind, work.Percent);
+            RunText = !work.IsNamed ? FileTexts.GettingReady
+                : work.Percent < 0 ? FileTexts.Working(work.Kind)
+                : FileTexts.Working(work.Kind, work.Percent);
         }
     }
 
@@ -410,6 +414,10 @@ public sealed partial class FileDesk : ObservableObject
         public int Round { get; set; }
 
         public bool Shows { get; set; }
+
+        // Whether the bar says what the work does. Before its run the player may still be asked whether files are to
+        // go. What an import waits for, such as a file in the cloud, is on its way from the start.
+        public bool IsNamed { get; set; } = kind == FileWork.Import;
 
         public int Percent { get; set; } = -1;
 

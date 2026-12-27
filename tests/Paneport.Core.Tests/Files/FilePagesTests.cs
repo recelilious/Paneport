@@ -535,13 +535,44 @@ public sealed class FilePagesTests : IAsyncDisposable
 
         var work = InvokeAsync(page, "a.txt", "Delete");
         _fixture.Advance(TimeSpan.FromMilliseconds(500));
-        Assert.Equal(("Deleting", "Cancel"), (page.Bar?.Text, page.Bar?.CancelText));
+        Assert.Equal(("Working", "Cancel"), (page.Bar?.Text, page.Bar?.CancelText));
         page.Bar!.Cancel.Execute(null);
         await SoonAsync(work);
         _plans.Release();
 
         Assert.True(File.Exists(path));
         Assert.Equal((null, string.Empty, null), (page.Question, page.Refusal, page.Bar));
+    }
+
+    [Fact]
+    public async Task ADeletionIsCalledOneOnlyAfterTheYes()
+    {
+        FileWorkspace.Write(_workspace.Imported, "a.txt");
+        using var renaming = new SemaphoreSlim(0);
+        using var release = new SemaphoreSlim(0);
+        var page = await ImportedAsync(
+            new FailingOps(beforeMove: number =>
+            {
+                if (number == 2)
+                {
+                    renaming.Release();
+                    release.Wait(TimeSpan.FromSeconds(30), Token);
+                }
+            }),
+            _plans);
+        _plans.Hold();
+
+        var work = InvokeAsync(page, "a.txt", "Delete");
+        _fixture.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Equal("Working", page.Bar?.Text);
+        _plans.Release();
+        (await AskedAsync(page)).Yes.Execute(null);
+        Assert.True(await renaming.WaitAsync(TimeSpan.FromSeconds(30), Token));
+        _fixture.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Equal("Deleting, 0%", page.Bar?.Text);
+
+        release.Release();
+        await work;
     }
 
     [Fact]
@@ -642,7 +673,7 @@ public sealed class FilePagesTests : IAsyncDisposable
         var work = RunAsync(page.SelectionActions[3].Command);
         _fixture.Advance(TimeSpan.FromMilliseconds(500));
         Assert.Empty(page.SelectionActions);
-        Assert.Equal(("Deleting", "Cancel"), (page.Bar?.Text, page.Bar?.CancelText));
+        Assert.Equal(("Working", "Cancel"), (page.Bar?.Text, page.Bar?.CancelText));
         page.ToggleSelectCommand.Execute(null);
         page.ToggleSelectCommand.Execute(null);
         Assert.Empty(page.SelectionActions);

@@ -53,6 +53,9 @@ internal sealed class PageWalk
     // runner is slow after the first boot of a new simulated iPhone. eng/mac/walk-pages.sh has the
     // outer limit, which also ends a walk whose UI thread is blocked.
     private static readonly TimeSpan s_stepLimit = TimeSpan.FromSeconds(60);
+
+    // A page takes about half a second to go back.
+    private static readonly TimeSpan s_backStillGoes = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan s_pollInterval = TimeSpan.FromMilliseconds(50);
 
     // How long a page stays open once it is laid out, so that its timers and late bindings run:
@@ -195,7 +198,11 @@ internal sealed class PageWalk
         var start = (FirstStartViewModel)pages.Top;
         await VisitAsync(pages, start.Header, () => Task.CompletedTask, isOpen: true);
         await VisitAsync(pages, $"{start.Header} > {start.MainButton.Text}", () => ExecuteAsync(start.MainButton.Command));
-        await GoBackToAsync(pages, start, "the sign-in");
+
+        // A quick player taps "Not now" while the sign-in still goes back, and the first start has to go then too.
+        Print("leaving the first start while the sign-in goes back");
+        pages.GoBackFrom(pages.Top);
+        await Task.Delay(s_backStillGoes);
         await ExecuteAsync(start.Later.Command);
         if (!await WaitUntilAsync(() => Shown?.PresentedViewController is null))
         {

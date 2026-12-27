@@ -332,7 +332,7 @@ public sealed class DownloadsPageTests
         fixture.Publish([], Download(InstallStatus.Paused));
         await ExecuteAsync(Cancel(Item(page)));
 
-        await fixture.SelectAsync(FrameTabKind.Files);
+        await fixture.SelectAsync(FrameTabKind.Settings);
 
         Assert.Null(page.Question);
         Assert.Equal(0, fixture.Library.Listeners);

@@ -74,17 +74,19 @@ public sealed class AddedTitlePageTests : IDisposable
     }
 
     [Fact]
-    public async Task APreparationThatIsMissingIsOfferedOnTheButtonAndThenTheStart()
+    public async Task WhileThePreparationIsMissingTheButtonStartsAgain()
     {
         var id = await DeclaredAsync();
         _games.JitOff();
         var page = await OpenAsync(id);
 
+        // The frame's sheet lies over the page then, and gets the phone ready.
         await page.ActCommand.ExecuteAsync(null);
-        Assert.Equal((TitleAction.Prepare, true, _games.Controller.Message), (page.Action, page.CanAct, page.Line));
+        Assert.Equal((TitleAction.Start, true, _games.Controller.Message), (page.Action, page.CanAct, page.Line));
 
         await page.ActCommand.ExecuteAsync(null);
-        Assert.IsType<ComingSoonViewModel>(Assert.Single(_navigator.Pushed));
+        Assert.Equal(GameLaunchPhase.NeedsJit, _games.Controller.Phase);
+        Assert.Empty(_navigator.Pushed);
         page.NotifyHidden();
         _games.JitOn();
         page.NotifyShown();
@@ -201,6 +203,27 @@ public sealed class AddedTitlePageTests : IDisposable
 
         Assert.Same(page, Assert.Single(_navigator.Left));
         Assert.Null(page.Question);
+    }
+
+    // Nothing in the app deletes them, so the question says that they stay.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheQuestionBeforeARemovalNamesWindowsFilesOfItsOwn(bool hasOwnFiles)
+    {
+        var id = await DeclaredAsync();
+        if (hasOwnFiles)
+        {
+            Directory.CreateDirectory(
+                Path.Combine(_games.Workspace.Storage.PathOf(StorageLayout.Prefixes), id.ToString()));
+        }
+
+        var page = await OpenAsync(id);
+        page.Menu.Single().Single().Command.Execute(null);
+
+        Assert.Equal(
+            hasOwnFiles ? TitlePageTexts.RemoveExplainedWithOwnFiles : TitlePageTexts.RemoveExplained,
+            page.Question!.Text);
     }
 
     [Fact]
@@ -361,11 +384,11 @@ public sealed class AddedTitlePageTests : IDisposable
         var title = new Title(
             id, Name, installed ? InstallState.Installed : InstallState.NotInstalled, LaunchPath.Unclassified);
         var side = new AddedTitleSide(new TitleDetailsViewModel(
-            new TitleViewModel(title), log, games, _navigator, () => new ComingSoonViewModel(() => "Preparation", log)));
+            new TitleViewModel(title), log, games, _navigator));
         CompatDatabase? compat = games?.Compat;
         var settings = compat is null
             ? null
-            : new TitleSettingsViewModel(id, Name, compat, 60, _games.Fakes.Settings, log);
+            : new TitleSettingsViewModel(id, Name, compat, 60, null, _navigator, log);
         var developer = new DeveloperMode(_games.Fakes.Settings, log);
         var page = new TitlePageViewModel(id, Name, side, settings, developer, _navigator, log);
         page.NotifyShown();

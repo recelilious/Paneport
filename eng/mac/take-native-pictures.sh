@@ -10,17 +10,20 @@
 #   <app>       the simulator build of tests/device, Paneport.DeviceTest.app
 #   <folder>    where the pictures go, one .png each
 #   --device    a file with the identifier of a simulated iPhone that is up and has the app, which
-#               eng/mac/walk-pages.sh --keep-device leaves; without it the script makes one of its own
+#               eng/mac/walk-pages.sh --keep-device leaves; without it the script makes one of its own.
+#               The script takes over <file>.stopped, the list of the services that are stopped in it,
+#               ends them at the end and removes that file
 #   --budget    how long one attempt may take, 1000 seconds by default
 #   --pages     only the pictures of these pages, by their names with commas between them
 #
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
 # (tests/device/NativePages). The script takes the picture and removes that file, and the app shows the next
-# page. The page "walk" works the pages first, as a player would, and fails when a step shows something else
-# than it should. A page that reports an error fails the script, and so does an app that ends early. A page that
-# does not come while nothing says why gets a second try. The simulated iPhone is deleted at the end, also the
-# one that it was given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
+# page. The pages "walk", "first-start-walk" and "play-walk" work the pages first, as a player would, and fail
+# when a step shows something else than it should. A page that reports an error fails the script, and so does an
+# app that ends early or takes more memory than any page needs. A page that does not come while nothing says why
+# gets a second try. The simulated iPhone is deleted at the end, also the one that it was given. It never
+# downloads a runtime. Bash 3.2 (C-0010 section 1).
 #
 # The status is 0 when every picture is there, 1 when a page failed, and 75 when the simulator or the Mac
 # stopped answering, which says nothing of a page. On GitHub's runner a second attempt follows that one.
@@ -56,12 +59,20 @@ gone() {
 
 # The pages by name.
 shelf_pages="shelf scrolled covers empty search nothing-found"
-title_pages="title title-get title-busy title-added title-question title-menu title-developer add add-program"
+title_pages="title title-get title-busy title-added title-question title-menu title-developer title-advanced add"
+title_pages="$title_pages add-program"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
-settings_pages="settings settings-end settings-menu settings-question licenses license developer diagnostics"
-upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages"
+settings_pages="settings settings-end settings-question defaults defaults-end defaults-menu licenses license developer"
+settings_pages="$settings_pages diagnostics"
+start_pages="first-start first-start-helpers first-start-ready sign-in sign-in-approval sign-in-code sign-in-qr"
+start_pages="$start_pages input-check help"
+play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers"
+upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
+landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape"
+landscape_pages="$landscape_pages defaults-landscape"
+walks="walk first-start-walk play-walk"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1000
@@ -94,7 +105,7 @@ case "$budget" in
     '' | *[!0-9]*) fail "$usage" ;;
 esac
 for page in ${pages//,/ }; do
-    case " $upright_pages $landscape_pages walk " in
+    case " $upright_pages $landscape_pages $walks " in
         *" $page "*) ;;
         *) fail "there is no page called $page." ;;
     esac
@@ -112,8 +123,8 @@ pictures=$2
 # the pictures that are missing, in a new simulated iPhone. On any other Mac there is one attempt, because the end
 # of the simulator would take the other simulated iPhones with it.
 #
-# An attempt ends 100 s after its budget at the latest, and the end of the simulator takes 80 s at most. The
-# step's timeout-minutes in .github/workflows/ci.yml must stay 8 minutes above 2 * (budget + 100 + 80) s,
+# An attempt ends 100 s after its budget at the latest, and the end of the simulator takes 100 s at most. The
+# step's timeout-minutes in .github/workflows/ci.yml must stay 8 minutes above 2 * (budget + 100 + 100) s,
 # because the log of a step that the runner has to end is lost.
 margin=100
 child=
@@ -139,6 +150,31 @@ limited() {
     return "$status"
 }
 
+# end_the_stopped: ends the services that quiet-simulator.sh stopped. A stopped process does not end by itself, so
+# the shutdown would wait for it, and it would keep its memory.
+end_the_stopped() {
+    local pid
+    [ -s "$state/stopped.txt" ] || return 0
+    while IFS= read -r pid; do
+        kill -KILL "$pid" 2> /dev/null || true
+    done < "$state/stopped.txt"
+    rm -f "$state/stopped.txt"
+}
+
+# end_the_orphans: ends the services of iOS that outlive their simulated iPhone, which would keep the Mac busy and
+# its memory full. Their programs lie in the runtime and not in the folder of the simulated iPhone. The services of
+# every other one on this Mac go too, so only GitHub's runner gets this.
+end_the_orphans() {
+    local pid program count=0
+    limited 20 ps -axo pid=,comm= > "$state/processes.txt" 2> /dev/null || true
+    while read -r pid program; do
+        case "$program" in
+            */RuntimeRoot/*) kill -KILL "$pid" 2> /dev/null && count=$((count + 1)) ;;
+        esac
+    done < "$state/processes.txt"
+    say "$count services of iOS had outlived the simulated iPhone and are ended."
+}
+
 supervise() {
     local attempt status
     state=$(mktemp -d)
@@ -162,6 +198,8 @@ supervise() {
         status=0
         limited 75 pkill -9 -f 'com\.apple\.CoreSimulator\.CoreSimulatorService|CoreSimulator/Devices/' || status=$?
         say "the end of the simulator gave status $status."
+        end_the_stopped
+        end_the_orphans
         # launchd has to see that its service is gone.
         [ "$attempt" -eq 2 ] || read -r -t 5 -u 9 || true
     done
@@ -201,9 +239,19 @@ bounded() {
     perl -e 'alarm shift; exec @ARGV' "$@" 3>&-
 }
 
+# An app in a loop that never ends can take all the memory of the Mac, and then no limit ends the job.
+# guard-app.sh ends an app that takes this much.
+most_megabytes=1500
+here=$(cd "$(dirname "$0")" && pwd)
+guard=
+quieter=
+
 clean_up() {
+    [ -z "$guard" ] || kill "$guard" 2> /dev/null || true
+    [ -z "$quieter" ] || kill "$quieter" 2> /dev/null || true
     # A simulator that stopped answering does not answer here either, and the end of it is not this child's.
     if [ -n "$device" ] && { [ -z "$supervised" ] || [ -s "$state/verdict" ]; }; then
+        end_the_stopped
         bounded 40 xcrun simctl shutdown "$device" > /dev/null 2>&1 || true
         # What a shutdown that did not answer left behind.
         bounded 10 pkill -9 -f "CoreSimulator/Devices/$device" || true
@@ -227,6 +275,14 @@ bundle=$(capped 60 plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist"
 executable=$(capped 60 plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")
 
 # --- The simulated iPhone -----------------------------------------------------------------------
+
+# quiet: stops the services of iOS that no page needs, which take all of a small Mac, for as long as this script
+# runs (quiet-simulator.sh).
+quiet() {
+    [ -z "$quieter" ] || return 0
+    "$here/quiet-simulator.sh" "$device" "$state/stopped.txt" &
+    quieter=$!
+}
 
 # Makes a simulated iPhone, boots it and gives it the app, as eng/mac/walk-pages.sh does; why each
 # step is there stands in that script.
@@ -266,6 +322,7 @@ make_device() {
         gone "no simulated iPhone could be made."
     capped 600 xcrun simctl bootstatus "$device" -b > /dev/null || gone "the simulated iPhone did not start."
     say "the simulator is up after $SECONDS s."
+    quiet
     capped 300 xcrun simctl install "$device" "$app" || gone "the app could not be installed."
     say "the app is installed after $SECONDS s."
 }
@@ -279,11 +336,23 @@ if [ -n "$device_file" ]; then
             fail "$device_file names no simulated iPhone."
             ;;
     esac
+    # The services that the walk left stopped are this script's to end now.
+    if [ -f "$device_file.stopped" ]; then
+        cat "$device_file.stopped" >> "$state/stopped.txt"
+        rm -f "$device_file.stopped"
+    fi
 else
     make_device
 fi
+quiet
 capped 60 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 \
     --cellularBars 4 --wifiBars 3 || say "the status bar keeps the simulator's own values."
+
+# A new iPhone explains typing by sliding in the place of its first keyboard.
+capped 60 xcrun simctl spawn "$device" defaults write com.apple.Preferences \
+    DidShowContinuousPathIntroduction -bool true || true
+capped 60 xcrun simctl spawn "$device" defaults write com.apple.keyboard.ContinuousPath \
+    KeyboardContinuousPathEnabled -bool false || true
 
 # --- A page ---------------------------------------------------------------------------------------
 
@@ -295,11 +364,13 @@ find_signal() {
     [ -z "$container" ] || signal="$container/Library/Caches/Paneport/native-page.txt"
 }
 
-# wait_for <line> <seconds>: the app's line that begins so. A failed line ends the wait at once.
+# wait_for <line> <seconds>: the app's line that begins so. A failed line, or an app that the guard ended, ends
+# the wait at once.
 wait_for() {
     local end=$((SECONDS + $2))
     [ "$end" -le "$budget" ] || end=$budget
     while [ "$SECONDS" -lt "$end" ]; do
+        [ ! -f "$work/ran-away" ] || return 1
         [ -n "$signal" ] || find_signal
         if [ -n "$signal" ] && [ -f "$signal" ]; then
             ! grep -q '^failed ' "$signal" || return 1
@@ -309,6 +380,10 @@ wait_for() {
     done
     return 1
 }
+
+# The size of the texts that the app gets, or empty for the phone's own. It goes to the app alone: when the phone's own
+# size changes, iOS draws its screens anew, and in a quiet simulator no app started after that (run 51986667551).
+text_size=
 
 # launch <light|dark> <zh|en> <pages> <seconds>: starts the app afresh with these pages, commas between them.
 launch() {
@@ -325,8 +400,10 @@ launch() {
     : > "$work/app.txt"
     : > "$work/errors.txt"
     : > "$work/launched"
-    capped "$4" xcrun simctl launch --stdout="$work/app.txt" --stderr="$work/errors.txt" "$device" "$bundle" \
-        --native-page "$3" -AppleLanguages "($language)" -AppleLocale "$locale" > /dev/null
+    set -- "$4" --native-page "$3" -AppleLanguages "($language)" -AppleLocale "$locale"
+    [ -z "$text_size" ] || set -- "$@" -UIPreferredContentSizeCategoryName "$text_size"
+    capped "$1" xcrun simctl launch --stdout="$work/app.txt" --stderr="$work/errors.txt" "$device" "$bundle" \
+        "${@:2}" > /dev/null
 }
 
 # shown <page> <light|dark> <zh|en> <seconds>: waits until the app says that the page is on the screen in
@@ -370,10 +447,15 @@ explain() {
             cat "$signal"
         fi
     } | sed "s|$HOME|~|g"
-    if crashed "$work/launched"; then
+    if [ -f "$work/ran-away" ]; then
+        rm -f "$work/ran-away"
+        at_fault=page
+    elif crashed "$work/launched"; then
         at_fault=page
     else
         say "there is no crash report. The load of the machine: $(capped 10 sysctl -n vm.loadavg 2> /dev/null || true)"
+        # iOS has not started an app that does not run, so what its home screen does says more.
+        "$here/guard-app.sh" --show "$executable" || "$here/guard-app.sh" --show SpringBoard || true
     fi
 }
 
@@ -394,7 +476,9 @@ listed() {
 # picture <page> <light|dark> <zh|en> <suffix>: takes the picture of the page that the app shows next.
 picture() {
     local file="$1-$2-$3$4" seconds=60
-    [ "$1" != walk ] || seconds=420
+    case " $walks " in
+        *" $1 "*) seconds=420 ;;
+    esac
     shown "$1" "$2" "$3" "$seconds" || return 1
     sleep 1
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||
@@ -448,6 +532,8 @@ pictures() {
 # --- The pictures ---------------------------------------------------------------------------------
 
 : > "$work/begun"
+"$here/guard-app.sh" "$executable" "$most_megabytes" "$work/ran-away" &
+guard=$!
 # A simulator is slow right after its first boot, so the first launch gets more time and no picture.
 if ! { launch light zh shelf 180 && shown shelf light zh 180; }; then
     say "the first launch did not show its page; what the app left:"
@@ -461,10 +547,12 @@ say "the first page is there after $SECONDS s."
 pictures light zh '' $upright_pages $landscape_pages
 # shellcheck disable=SC2086
 pictures dark en '' $upright_pages
-# The picture of the walk is the shelf to which it comes back.
-pictures light zh '' walk
-capped 60 xcrun simctl ui "$device" content_size accessibility-large || true
-pictures light zh -large-text shelf title add-program downloads settings
+# The picture of a walk is the page to which it comes back.
+# shellcheck disable=SC2086
+pictures light zh '' $walks
+text_size=UICTContentSizeCategoryAccessibilityL
+pictures light zh -large-text shelf title add-program downloads settings defaults first-start sign-in input-check \
+    prepare game-end last-run
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

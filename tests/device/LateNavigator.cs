@@ -5,12 +5,12 @@ using Paneport.Core.ViewModels;
 
 namespace Paneport.DeviceTest;
 
-// The shell's navigator for a page that is made before the shell: the console, which follows the
-// host's lines from the launch on. No page is shown before the shell exists.
+// The navigator of a page that is made before the frame of the pages: the console, which follows the
+// host's lines from the launch on. No page is shown before the frame exists.
 internal sealed class LateNavigator : INavigator
 {
-    public INavigator? Shell { get; set; }
+    public INavigator? Pages { get; set; }
 
     public Task PushAsync(PageViewModel page, CancellationToken cancellationToken) =>
-        Shell?.PushAsync(page, cancellationToken) ?? Task.CompletedTask;
+        Pages?.PushAsync(page, cancellationToken) ?? Task.CompletedTask;
 }

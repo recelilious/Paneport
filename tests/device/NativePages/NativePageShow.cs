@@ -8,13 +8,14 @@ using Paneport.Core;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
+using Paneport.IOS;
 using Paneport.IOS.Pages;
 using UIKit;
 
 namespace Paneport.DeviceTest.NativePages;
 
 // The pictures of the native pages: a launch with --native-page <name>,<name> shows these pages over invented
-// titles instead of the shell, one after the other. It says in Library/Caches/Paneport/native-page.txt when one is
+// titles instead of the app's own, one after the other. It says in Library/Caches/Paneport/native-page.txt when one is
 // ready to be taken, and shows the next one when that file is gone (docs/design/native-pages.md section 8). No
 // launch from the home screen can pass the argument.
 internal static class NativePageShow
@@ -78,6 +79,7 @@ internal static class NativePageShow
         FileName);
 
     private static bool IsPage(string name) => TitlePictures.Has(Upright(name)) || SettingsPictures.Has(Upright(name))
+        || StartPictures.Has(Upright(name)) || PlayPictures.Has(Upright(name))
         || Upright(name) is "shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk";
 
     // A page's name with this ending shows it on a phone that lies on its side.
@@ -93,7 +95,7 @@ internal static class NativePageShow
 
         // The picture of the developer mode has the row of the test programs, whose page no picture opens.
         Func<INavigator, PageViewModel>? tests = name == "developer" ? _ => throw new NotSupportedException() : null;
-        var frame = new FrameViewModel(services, dispatcher, TimeProvider.System, tests);
+        var frame = new FrameViewModel(services, dispatcher, (SamplePhone)services.Host, tests);
         return new Shown(
             name,
             services,
@@ -148,6 +150,7 @@ internal static class NativePageShow
                 "search" => frame.Search.Results.Count > 0,
                 "nothing-found" => frame.Search.NoResultText.Length > 0,
                 "empty" => frame.Shelf.Empty is not null,
+                _ when StartPictures.IsOnANewPhone(name) => frame.Shelf.Empty is not null,
                 _ => frame.Shelf.Groups.Count > 0,
             },
             "The page's state");
@@ -172,9 +175,27 @@ internal static class NativePageShow
             await SettingsPictures.OpenAsync(name, services, frame, controller);
         }
 
+        if (name == StartPictures.Walk)
+        {
+            await new NativePageWalk(services, frame, controller, steam, Append).RunFirstStartAsync();
+        }
+        else if (StartPictures.Has(name))
+        {
+            await StartPictures.OpenAsync(name, services, frame, controller);
+        }
+
         if (name == "walk")
         {
             await new NativePageWalk(services, frame, controller, steam, Append).RunAsync();
+        }
+
+        if (name == PlayPictures.Walk)
+        {
+            await new NativePageWalk(services, frame, controller, steam, Append).RunPlayAsync();
+        }
+        else if (PlayPictures.Has(name))
+        {
+            await PlayPictures.OpenAsync(name, services, frame, controller);
         }
 
         await SayReadyAsync(fullName, controller.TraitCollection);

@@ -18,6 +18,9 @@ internal sealed class FakeSettingsStore : ISettingsStore
 
     public TaskCompletionSource? LoadGate { get; set; }
 
+    // Runs at the end of each load that works, right before its caller goes on.
+    public Action? Loaded { get; set; }
+
     public TaskCompletionSource? SaveGate { get; set; }
 
     public async Task<AppSettings> LoadAsync(CancellationToken cancellationToken)
@@ -28,6 +31,7 @@ internal sealed class FakeSettingsStore : ISettingsStore
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        Loaded?.Invoke();
         return Saved ?? AppSettings.Default;
     }
 

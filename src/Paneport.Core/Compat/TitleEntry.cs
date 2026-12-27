@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using Paneport.Core.Library;
 
 namespace Paneport.Core.Compat;
@@ -86,6 +87,9 @@ public sealed record TitleEntry
     /// </summary>
     public string? TouchLayout { get; init; }
 
+    /// <summary>Gets how the title is shown and controlled.</summary>
+    public PlaySettings? Play { get; init; }
+
     /// <summary>
     /// Gets the rating computed from the reports (C-0008 section 3). Only a bundled entry holds it.
     /// </summary>
@@ -93,4 +97,16 @@ public sealed record TitleEntry
 
     /// <summary>Gets the test reports. Only a bundled entry holds them.</summary>
     public IReadOnlyList<TestReport>? Reports { get; init; }
+
+    // The device entry of a title that has none yet: a Steam title gets one, a local title always has one.
+    internal static TitleEntry? NewForDevice(TitleId id, TitleEntry? bundled) => id.SteamAppId is { } appId
+        ? new TitleEntry
+        {
+            Id = new TitleEntryId
+            {
+                SteamAppId = appId,
+                Slug = bundled?.Id.Slug ?? string.Create(CultureInfo.InvariantCulture, $"steam-{appId}"),
+            },
+        }
+        : null;
 }

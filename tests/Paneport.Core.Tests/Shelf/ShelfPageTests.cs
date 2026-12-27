@@ -207,17 +207,23 @@ public sealed class ShelfPageTests
         await fixture.SelectAsync(FrameTabKind.Library);
         fixture.Shelf.Menu[0][1].Command.Execute(null);
         await fixture.SelectAsync(FrameTabKind.Settings);
-        var locale = SettingsPageTests.Row<SettingRowViewModel>(settings, "Program language");
-        locale.Menu[0].Single(item => item.Text == "German (Germany)").Command.Execute(null);
+        SettingsPageTests.Plain(settings, "Defaults").Command!.Execute(null);
+        fixture.Run();
+        var defaults = Assert.IsType<DefaultsPageViewModel>(fixture.Frame.SelectedPages.Top);
+        var heat = SettingsPageTests.Row<SettingRowViewModel>(defaults, "Frame rate when hot");
+        heat.Menu[0].Single(item => item.Text == "Custom").Command.Execute(null);
+        await defaults.Saved;
+        SettingsPageTests.Row<StepperRowViewModel>(defaults, "When cool").Change(90);
+        await defaults.Saved;
 
-        Assert.Equal(("de-DE", ShelfView.Covers), (fixture.Fakes.Settings.Saved!.Locale, fixture.Fakes.Settings.Saved.ShelfView));
+        Assert.Equal((90, ShelfView.Covers), (fixture.Fakes.Settings.Saved!.CustomHeatPoints.Normal, fixture.Fakes.Settings.Saved.ShelfView));
 
         await fixture.SelectAsync(FrameTabKind.Library);
         fixture.Shelf.Menu[1][1].Command.Execute(null);
 
         Assert.Equal(
-            ("de-DE", ShelfView.Covers, ShelfSource.Steam),
-            (fixture.Fakes.Settings.Saved.Locale, fixture.Fakes.Settings.Saved.ShelfView, fixture.Fakes.Settings.Saved.ShelfSource));
+            (90, ShelfView.Covers, ShelfSource.Steam),
+            (fixture.Fakes.Settings.Saved!.CustomHeatPoints.Normal, fixture.Fakes.Settings.Saved.ShelfView, fixture.Fakes.Settings.Saved.ShelfSource));
     }
 
     [Fact]
@@ -315,7 +321,7 @@ public sealed class ShelfPageTests
         await fixture.ShowAsync();
         Assert.True(fixture.Library.Listeners > 0);
 
-        await fixture.SelectAsync(FrameTabKind.Files);
+        await fixture.SelectAsync(FrameTabKind.Settings);
         Assert.Equal(0, fixture.Library.Listeners);
         Assert.Equal(0, fixture.Fakes.Time.ActiveTimers);
 
@@ -343,7 +349,7 @@ public sealed class ShelfPageTests
         Assert.Equal(("开始", "开始玩 Orchard"), (fixture.Row("Orchard").ActionText, fixture.Row("Orchard").ActionLabel));
         Assert.Equal("下载 Alpha", fixture.Row("Alpha").ActionLabel);
         Assert.Equal(["列表", "封面"], fixture.Shelf.Menu[0].Select(item => item.Text));
-        Assert.Equal(["书架", "下载", "文件", "设置", "搜索"], fixture.Frame.Tabs.Select(tab => tab.Title));
+        Assert.Equal(["书架", "下载", "设置", "搜索"], fixture.Frame.Tabs.Select(tab => tab.Title));
         fixture.Frame.Search.Text = "zzz";
         await fixture.SelectAsync(FrameTabKind.Search);
         Assert.Equal("没有找到“zzz”", fixture.Frame.Search.NoResultText);

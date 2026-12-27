@@ -70,7 +70,8 @@ internal static class CompositionRoot
             DownloadsFolder = folders.DownloadsFolder ?? LocalFolders.Downloads,
         });
         var settings = new InMemorySettingsStore();
-        var library = folders.IsRequested ? CreateLibrary(folders, steam, settings, log) : null;
+        var userDefaults = new InMemoryUserDefaultsStore();
+        var library = folders.IsRequested ? CreateLibrary(folders, steam, userDefaults, log) : null;
 
         // No bundle identifier, no verified builds and no StikDebug: the flow reads no JIT state here,
         // and the JIT setup screen says so.
@@ -80,6 +81,7 @@ internal static class CompositionRoot
             library: library is null ? new SampleLibrary() : new EmptyLibraryService(),
             steam: steam.Service,
             settings: settings,
+            userDefaults: userDefaults,
             tokens: tokens,
             log: log,
             diagnostics: diagnostics,
@@ -121,7 +123,10 @@ internal static class CompositionRoot
         // Starting once the window is open runs the first load on the UI thread, where the view
         // models live. The memory timeline samples the fake host once a second, as the iOS head
         // samples the device, and the run starts as the iOS head's does.
-        var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval));
+        var run = new AppStart(
+            memory,
+            (tick, interval) => DispatcherTimer.Run(tick, interval),
+            firstLoad: () => shell.StartCommand.Execute(null));
         window.Opened += (_, _) =>
         {
             run.TryStart();
@@ -135,7 +140,8 @@ internal static class CompositionRoot
 
     // The real Steam library over the chosen folder (library-and-downloads.md section 3). The desktop has
     // no background task and no backup marks, and its free space comes from the drive.
-    private static DesktopLibrary CreateLibrary(DesktopFolderChoice folders, SteamServices steam, InMemorySettingsStore settings, ConsoleLog log)
+    private static DesktopLibrary CreateLibrary(
+        DesktopFolderChoice folders, SteamServices steam, InMemoryUserDefaultsStore userDefaults, ConsoleLog log)
     {
         foreach (var path in new[] { folders.LibraryFolder, folders.DownloadsFolder, folders.CacheFolder })
         {
@@ -144,7 +150,8 @@ internal static class CompositionRoot
 
         var compat = new CompatDatabase(
             new BundledSnapshot(LocalFolders.BundledCompatTitles),
-            new DeviceLayerStore(LocalFolders.DeviceCompat));
+            new DeviceLayerStore(LocalFolders.DeviceCompat),
+            userDefaults);
         var library = new SteamLibrary(new SteamLibraryOptions
         {
             Folders = new LibraryFolders(folders.LibraryFolder!, folders.DownloadsFolder!),
@@ -153,7 +160,7 @@ internal static class CompositionRoot
             Source = steam.LibrarySource,
             Content = steam.ContentSource,
             Steam = steam.Service,
-            Settings = settings,
+            Compat = compat,
             FreeBytes = FreeSpace.Of,
             MarkBackups = static () => { },
             Time = TimeProvider.System,

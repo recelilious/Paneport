@@ -44,11 +44,14 @@ public sealed record TranslatorOption(string Key, string Variable, IReadOnlyList
 /// </remarks>
 public static class TranslatorOptions
 {
+    // The option that the pages set: whether FEX keeps x86's order of memory accesses.
+    internal const string TsoEnabled = "TSOEnabled";
+
     // The memory-ordering options that the research names as the main lever (x86_to_arm_translation.md,
     // KQ2). FEX's defaults are TSOEnabled 1, VectorTSOEnabled 0 and MemcpySetTSOEnabled 0.
     private static readonly TranslatorOption[] s_options =
     [
-        Flag("TSOEnabled"),
+        Flag(TsoEnabled),
         Flag("VectorTSOEnabled"),
         Flag("MemcpySetTSOEnabled"),
 
@@ -69,6 +72,23 @@ public static class TranslatorOptions
     /// <param name="key">The key in the entry's <c>translator</c> object, in exactly that spelling.</param>
     /// <returns>The option, or null when the allow-list has none of that name.</returns>
     public static TranslatorOption? Find(string key) => s_byKey.GetValueOrDefault(key);
+
+    // The options with one set, or taken away where the value is null; null where none is left.
+    internal static IReadOnlyDictionary<string, string>? With(
+        IReadOnlyDictionary<string, string>? options, string key, string? value)
+    {
+        var changed = options?.ToDictionary(StringComparer.Ordinal) ?? new(StringComparer.Ordinal);
+        if (value is null)
+        {
+            changed.Remove(key);
+        }
+        else
+        {
+            changed[key] = value;
+        }
+
+        return changed.Count > 0 ? changed : null;
+    }
 
     // A flag of FEX: FEX_ and the name in capitals, with the values 0 and 1.
     private static TranslatorOption Flag(string key) =>

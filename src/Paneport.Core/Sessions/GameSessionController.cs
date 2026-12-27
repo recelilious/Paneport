@@ -152,7 +152,7 @@ public sealed partial class GameSessionController : ObservableObject
     /// <param name="prefixes">Makes the title's prefix.</param>
     /// <param name="session">The host's session calls.</param>
     /// <param name="screen">The game screen.</param>
-    /// <param name="settings">The app's settings, for the locale.</param>
+    /// <param name="settings">The app's settings, for the points of the custom heat preset.</param>
     /// <param name="shaderCacheRoot">The folder of the shader caches.</param>
     /// <param name="dispatcher">Runs the blocking stop after the screen shows that it stops.</param>
     /// <param name="time">The clock of the memory check.</param>
@@ -360,6 +360,8 @@ public sealed partial class GameSessionController : ObservableObject
                 return;
             }
 
+            // The last read can end at the moment in which the launch is given up.
+            cancellationToken.ThrowIfCancellationRequested();
             await StartAsync(ready.Config, ready.PrefixFolder);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !_startedSession)
@@ -386,6 +388,17 @@ public sealed partial class GameSessionController : ObservableObject
             {
                 HideScreen();
             }
+        }
+    }
+
+    /// <summary>
+    /// Gives up a launch that waits for JIT. It does nothing in any other phase.
+    /// </summary>
+    public void ForgetWaitingLaunch()
+    {
+        if (Phase == GameLaunchPhase.NeedsJit)
+        {
+            Set(GameLaunchPhase.Idle, () => string.Empty);
         }
     }
 
@@ -472,6 +485,7 @@ public sealed partial class GameSessionController : ObservableObject
     // end the session, and its session-ended event, or the end of the bound, brings the stop that joins it.
     private void QuitDock(DockRun run)
     {
+        _playerStopped = true;
         _quitMessage = run.Tracker.Ending(playerStopped: true).Describe;
         _quitTimer = _time.CreateTimer(_ => _dispatcher.Post(FinishQuit), null, QuitBound, Timeout.InfiniteTimeSpan);
         Set(GameLaunchPhase.Stopping, _quitMessage);
@@ -502,8 +516,6 @@ public sealed partial class GameSessionController : ObservableObject
     private async Task<(GameSessionConfig Config, string PrefixFolder)?> PrepareAsync(
         TitleId id, CancellationToken cancellationToken)
     {
-        var locale = (await _settings.LoadAsync(cancellationToken)).Locale;
-
         // Read once, so that the check of the cap and the warning that says why a cap was left out
         // look at the same rate.
         var refreshRate = _screen.RefreshRate;
@@ -532,6 +544,7 @@ public sealed partial class GameSessionController : ObservableObject
                 }
 
                 dockPlan = new DockPlan(dock, dockInstall, buildId);
+                var locale = LocaleOf(title.Effective);
                 (config, problem) = DockLaunchRequest.Create(
                     title, dockInstall, dock.HostFolder, locale, _shaderCacheRoot, refreshRate, pixels);
             }
@@ -543,7 +556,7 @@ public sealed partial class GameSessionController : ObservableObject
             else
             {
                 (config, problem) = DirectLaunchRequest.Create(
-                    prepared.Decision, title, prepared.Install, locale, _shaderCacheRoot, refreshRate, pixels);
+                    prepared.Decision, title, prepared.Install, LocaleOf(title.Effective), _shaderCacheRoot, refreshRate, pixels);
             }
         }
         else
@@ -568,7 +581,7 @@ public sealed partial class GameSessionController : ObservableObject
             }
 
             (config, problem) = GameSessionConfig.Create(
-                title.Effective, _importer.InstallFolderOf(id), locale, _shaderCacheRoot, refreshRate, pixels);
+                title.Effective, _importer.InstallFolderOf(id), LocaleOf(title.Effective), _shaderCacheRoot, refreshRate, pixels);
         }
 
         if (config is null)
@@ -708,21 +721,55 @@ public sealed partial class GameSessionController : ObservableObject
         // return to the app during the preparation can show the screen upright for a moment.
         await _screen.HoldLandscapeAsync(cancellationToken);
 
-        // The settings of the session and of its record are read last, right before the game screen reads
+        // The settings of the session and of its record are read last, right before the game screen takes
         // the touch mode, because everything above, a Dock title's client and sign-off too, can take longer
         // than a change of them.
+        var latest = (await _compat.LoadAsync(id, cancellationToken)).Effective;
         var settings = await _settings.LoadAsync(cancellationToken);
         config = config with
         {
-            TouchMode = settings.TouchMouseMode,
-            HeatPreset = title.Effective.HeatPreset ?? settings.HeatPreset,
+            TouchMode = latest.Play.Touch ?? TouchMouseMode.Direct,
+            HeatPreset = latest.HeatPreset ?? HeatPreset.Balanced,
             CustomHeatPoints = settings.CustomHeatPoints,
             OwnRate = _ownRates is null || config.Graphics.FrameRateCap is not null
                 ? 0
                 : await _ownRates.LoadAsync(config.Id, cancellationToken),
         };
+
+        // Noted before the start, so that an app that ends during the first play has noted it all the same.
+        await NotePrefixAsync(title, cancellationToken);
         return (config, prefixFolder);
     }
+
+    // A title keeps the prefix in which it first ran, because its saves lie there: the device layer notes
+    // it, and so no later change of a default or of the reviewed entry moves the title (C-0008 section 5).
+    private async Task NotePrefixAsync(CompatTitle title, CancellationToken cancellationToken)
+    {
+        // A file that this build cannot read stays as it is.
+        if (title.Device.Status == TitleEntryStatus.Rejected || title.Device.Entry?.Prefix is not null)
+        {
+            return;
+        }
+
+        var (id, prefix) = (title.Effective.Id, title.Effective.Prefix);
+        try
+        {
+            await _compat.Device.UpdateAsync(
+                id,
+                entry => entry is not null
+                    ? entry.Prefix is null ? entry with { Prefix = prefix } : null
+                    : TitleEntry.NewForDevice(id, title.Bundled.Entry) is { } made ? made with { Prefix = prefix } : null,
+                cancellationToken);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The game starts anyway. The app's next start notes it, by the folder in which it ran (PlayedPrefixNotes).
+            _log.Write(LogLevel.Warning, LogSource, $"Noting the title's prefix failed with {exception.GetType().Name}.");
+        }
+    }
+
+    // The language that a title's session hands to Wine (C-0005 section 2).
+    private static string LocaleOf(EffectiveTitleSettings title) => title.Play.Locale ?? AppSettings.Default.Locale;
 
     // Steps 7 and 8 of docs/design/dock-host.md section 4.1: the client, Valve's cached state and the
     // library drive, then the sign-off and the token. Once _dockRun is set, every way out goes through
@@ -876,7 +923,7 @@ public sealed partial class GameSessionController : ObservableObject
         _presentsAtStart = _dockRun is null ? ReadPresents() : null;
         _sessionPrefixFolder = prefixFolder;
         Set(GameLaunchPhase.Starting, () => LaunchTexts.StartingWindows);
-        await _screen.ShowAsync(config.Graphics);
+        await _screen.ShowAsync(config.Graphics, config.TouchMode);
         try
         {
             _session.Start(config, prefixFolder);
@@ -894,6 +941,7 @@ public sealed partial class GameSessionController : ObservableObject
                     break;
                 case SessionExists:
                     _launchSession.MarkUsed(SessionUser.Game);
+                    End = new(GameEndKind.NotStarted, LaunchTexts.SessionAlreadyRan);
                     Set(GameLaunchPhase.Ended, () => LaunchTexts.SessionAlreadyRan);
                     break;
                 case { } status when s_refusedBeforeStart.Contains(status):
@@ -901,6 +949,7 @@ public sealed partial class GameSessionController : ObservableObject
                     break;
                 default:
                     _launchSession.MarkUsed(SessionUser.Game);
+                    End = new(GameEndKind.NotStarted, LaunchTexts.WindowsCouldNotStart($"{exception.Status}"));
                     Set(GameLaunchPhase.Ended, () => LaunchTexts.WindowsCouldNotStart($"{exception.Status}"));
                     break;
             }
@@ -959,6 +1008,7 @@ public sealed partial class GameSessionController : ObservableObject
             return;
         }
 
+        _runningSince = _time.GetTimestamp();
         Set(GameLaunchPhase.Running, () => string.Empty);
         Started?.Invoke(this, config);
 
@@ -1004,6 +1054,7 @@ public sealed partial class GameSessionController : ObservableObject
                     ExitCode = _processes.ExitCode;
                 }
 
+                _sessionFailed = hostEvent.Code != 0;
                 BeginStop(hostEvent.Code != 0
                     ? () => LaunchTexts.WindowsEndedWithStatus(hostEvent.Code)
                     : ExitCode is { } code ? EndMessage(code)
@@ -1151,6 +1202,7 @@ public sealed partial class GameSessionController : ObservableObject
             message = () => QuitMessage;
         }
 
+        _endedAtStart = Phase == GameLaunchPhase.Launching;
         message = WithCause(message);
 
         Set(GameLaunchPhase.Stopping, message);
@@ -1173,6 +1225,8 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void FinishStop(Func<string> message)
     {
+        var end = Judge();
+        var closeNow = false;
         var stopped = false;
         try
         {
@@ -1203,12 +1257,20 @@ public sealed partial class GameSessionController : ObservableObject
             ClearToken(run);
             var ended = message;
             message = () => ended() + Environment.NewLine + DockTexts.CloseNow;
+            closeNow = true;
         }
 
         _process = null;
         HideScreen();
         message = WithCause(message);
 
+        // An end that counts as ended can have a cause too, and one that was known by now is in no notice. A
+        // game that the player quit has none to tell.
+        var cause = _playerStopped ? null : Cause?.Describe();
+        End = end.Kind != GameEndKind.Ended ? new(end.Kind, message())
+            : cause is not null ? new(end.Kind, closeNow ? cause + Environment.NewLine + DockTexts.CloseNow : cause)
+            : closeNow ? new(end.Kind, DockTexts.CloseNow)
+            : end;
         Set(GameLaunchPhase.Ended, message);
         Finished?.Invoke(this, EventArgs.Empty);
     }

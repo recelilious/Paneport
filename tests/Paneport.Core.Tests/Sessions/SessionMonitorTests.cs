@@ -470,7 +470,7 @@ public sealed class SessionMonitorTests : IDisposable
     [Fact]
     public async Task TheExportHoldsTheSettingsOfTheSession()
     {
-        _settings.Saved = AppSettings.Default with { TouchMouseMode = TouchMouseMode.Trackpad };
+        _workspace.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Trackpad } };
         _session.RefreshRate = 120;
         _session.Pixels = new ScreenPixels(2622, 1206);
         await RunAsync(new GraphicsSettings
@@ -996,7 +996,7 @@ public sealed class SessionMonitorTests : IDisposable
     public async Task TheHeatCapsOfThePresetAreSetBeforeTheSessionAndWhenTheScreenIsKnown()
     {
         _session.RefreshRate = 0;
-        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Performance };
+        _workspace.UserDefaults.Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Performance } };
         var atStart = new List<HeatCaps>();
         _controller.PropertyChanged += (_, _) =>
         {
@@ -1019,7 +1019,8 @@ public sealed class SessionMonitorTests : IDisposable
     public async Task CustomsPointsMakeTheCaps()
     {
         _session.RefreshRate = 120;
-        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Custom, CustomHeatPoints = new HeatPoints(60, 24) };
+        _workspace.UserDefaults.Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Custom } };
+        _settings.Saved = AppSettings.Default with { CustomHeatPoints = new HeatPoints(60, 24) };
 
         // With a limit of its own the title learns nothing, so the preset's caps are the session's.
         await RunAsync(new GraphicsSettings { FrameRateCap = 30 });
@@ -1037,7 +1038,8 @@ public sealed class SessionMonitorTests : IDisposable
         HeatPreset? own, int nominal, int fair, int serious, int critical)
     {
         _session.RefreshRate = 120;
-        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Performance, CustomHeatPoints = new HeatPoints(60, 24) };
+        _workspace.UserDefaults.Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Performance } };
+        _settings.Saved = AppSettings.Default with { CustomHeatPoints = new HeatPoints(60, 24) };
 
         await RunAsync(new GraphicsSettings { FrameRateCap = 30, HeatPreset = own });
 
@@ -1067,7 +1069,7 @@ public sealed class SessionMonitorTests : IDisposable
     public async Task AMeasurementRunsUnderBalancedAndThePresetReturns(string ending)
     {
         _session.RefreshRate = 120;
-        _settings.Saved = AppSettings.Default with { HeatPreset = HeatPreset.Saving };
+        _workspace.UserDefaults.Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Saving } };
         var saving = new HeatCaps(60, 40, 30, 24);
         var balanced = new HeatCaps(80, 60, 40, 30);
         await RunAsync(new GraphicsSettings { FrameRateCap = 30 });
@@ -1209,6 +1211,37 @@ public sealed class SessionMonitorTests : IDisposable
 
         Assert.True(_monitor.Limit.IsHeatCap);
         Assert.Equal(hot, _monitor.Limit.IsHot);
+    }
+
+    [Fact]
+    public async Task TheTimePlayedLeavesOutTheTripsOutOfTheApp()
+    {
+        // The time before the program runs is no time of play.
+        _session.DuringLaunch = () => _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Null(_monitor.PlayedFor);
+        await RunAsync();
+        _time.Advance(TimeSpan.FromMinutes(10));
+        Trip(TimeSpan.FromMinutes(30), AppPresence.Background);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Null(_monitor.PlayedFor);
+
+        End(0);
+
+        Assert.Equal(TimeSpan.FromMinutes(15), _monitor.PlayedFor);
+    }
+
+    [Fact]
+    public async Task AnEndWhileTheAppIsAwayDoesNotCountThatAbsence()
+    {
+        await RunAsync();
+        _time.Advance(TimeSpan.FromMinutes(10));
+        _monitor.NotePresence(AppPresence.Inactive);
+        _monitor.NotePresence(AppPresence.Background);
+        _time.Advance(TimeSpan.FromMinutes(30));
+
+        End(0);
+
+        Assert.Equal(TimeSpan.FromMinutes(10), _monitor.PlayedFor);
     }
 
     // Frames at a rate for so many seconds, half a second per tick.

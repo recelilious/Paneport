@@ -9,6 +9,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
 using Paneport.Core.Steam;
+using Paneport.Core.ViewModels.Shelf;
 
 namespace Paneport.Core.ViewModels;
 
@@ -177,17 +178,12 @@ public sealed partial class LibraryViewModel : PageViewModel
             string.Create(CultureInfo.InvariantCulture, $"Listed {Titles.Count} titles."));
         CanExport = _games is not null;
 
-        // The look counts as the word on that session also when the crash record tells of its end.
-        var unfinished = _games is null ? null : await _games.Records.TakeUnfinishedAsync(cancellationToken);
-        if (_crashRecords is { NoticeDue: true })
-        {
-            CrashNotice = LibraryTexts.CrashNotice;
-            await _crashRecords.MarkNoticedAsync(cancellationToken);
-        }
-        else if (unfinished is not null)
-        {
-            SessionNotice = Describe(unfinished);
-        }
+        await LastRunViewModel.LookAsync(
+            _games?.Records,
+            _crashRecords,
+            () => CrashNotice = LibraryTexts.CrashNotice,
+            unfinished => SessionNotice = Describe(unfinished),
+            cancellationToken);
     }
 
     // It names no cause, since the record holds none.

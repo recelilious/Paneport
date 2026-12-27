@@ -271,7 +271,7 @@ public sealed record GameSessionConfig(
         return (new GameSessionConfig(
             settings.Id,
             architecture,
-            settings.Prefix == PrefixMode.Isolated ? settings.Id.ToString() : PrefixNames.Shared,
+            PrefixNames.Of(settings.Id, settings.Prefix),
             [.. environment],
             cache,
             installFolder,

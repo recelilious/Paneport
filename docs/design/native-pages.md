@@ -2,11 +2,11 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-26T07:56Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-26T09:48Z |
 
 Back to the [design index](README.md).
 
-This document describes the pages that the player sees on the iPhone, made of Apple's own controls (stage M8.5, see the [L8 brief](stages/L8-dock-alpha.md)). Sections 3 to 8 are what stage S8.5.2 builds: the frame with its tabs, the shelf, the search and the download strip. Sections 11 and 12 are what S8.5.3 adds: the page of a title, and the sheet that adds a program. Sections 13 to 15 are what S8.5.4 adds: the downloads, the settings and the developer mode. Section 9 says where every other function goes, and later stages describe their pages here when they build them. The texts in two languages are in [app-shell.md](app-shell.md) section 5.1, and the head around the pages is in [ios-app-head.md](ios-app-head.md).
+This document describes the pages that the player sees on the iPhone, made of Apple's own controls (stage M8.5, see the [L8 brief](stages/L8-dock-alpha.md)). Sections 3 to 8 are what stage S8.5.2 builds: the frame with its tabs, the shelf, the search and the download strip. Sections 11 and 12 are what S8.5.3 adds: the page of a title, and the sheet that adds a program. Sections 13 to 15 are what S8.5.4 adds: the downloads, the settings and the developer mode. Sections 16 to 22 are what S8.5.5 adds: the sign-in, the check of controller and touch, the first start, the help, and the way into a game and out of it. What S8.5.6 adds is the page of the defaults, in section 23, and two more rows and the advanced settings of a title, in section 11. Section 9 says where every other function goes, and later stages describe their pages here when they build them. The texts in two languages are in [app-shell.md](app-shell.md) section 5.1, and the head around the pages is in [ios-app-head.md](ios-app-head.md).
 
 ## 1. What is decided
 
@@ -24,17 +24,18 @@ recelilious decided these points between 2026-12-22 and 2026-12-24, approved a m
 
 | Part | Place | Holds |
 |---|---|---|
-| Rules | `src/Paneport.Core/ViewModels/`, `src/Paneport.Core/Library/` | Everything that Windows can test: the tabs and their stacks of pages, the shelf's groups, order, lines and buttons, the search, the strip, the page of a title with its button and its settings, the sheet that adds a program, the groups of the downloads, the rows of the settings, the developer mode, and when each title was last used |
-| Texts | `src/Paneport.Core/Texts/`: `ShelfTexts.cs`, `TitlePageTexts.cs`, `DownloadTexts.cs`, `SettingsTexts.cs`, `DeveloperTexts.cs` | The sentences of these pages, in both languages |
+| Rules | `src/Paneport.Core/ViewModels/`, `src/Paneport.Core/Library/` | Everything that Windows can test: the tabs and their stacks of pages, the shelf's groups, order, lines and buttons, the search, the strip, the page of a title with its button and its settings, the sheet that adds a program, the groups of the downloads, the rows of the settings and of the defaults, the advanced settings of a title, the developer mode, the steps of the first start, the way from a start to the game and what is said after it, and when each title was last used |
+| Texts | `src/Paneport.Core/Texts/`: `ShelfTexts.cs`, `TitlePageTexts.cs`, `DownloadTexts.cs`, `SettingsTexts.cs`, `DefaultsTexts.cs`, `DeveloperTexts.cs`, `FirstStartTexts.cs`, `HelpTexts.cs`, `SignInTexts.cs`, `InputCheckTexts.cs`, `PreparationTexts.cs`, `GameEndTexts.cs`, `LastRunTexts.cs` | The sentences of these pages, in both languages |
 | Pages | `src/Paneport.iOS/Pages/` | UIKit controllers and views in C#, which show the view models and run their commands (C-0004 section 2) |
 | Pages that Avalonia draws | `src/Paneport.UI/Views/HostedPage.axaml`, `HostedPageController.cs` in `src/Paneport.iOS/Pages/` | The pages of the developer mode, each in a controller of the native frame (section 15) |
-| Samples and the walk | `tests/device/NativePages/`, `eng/mac/walk-pages.sh`, `eng/mac/take-native-pictures.sh` | Invented titles for the pictures, the entry of the developer menu, and the walk |
+| Samples and the walk | `tests/device/NativePages/`, `eng/mac/walk-pages.sh`, `eng/mac/take-native-pictures.sh` | Invented titles for the pictures, and the walk |
 
-Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor opens the native ones from its developer menu, over the services of the running app, so no test of a game waits for this work. There each tab's first page has a Close button, which the flavor adds. The pages lie over the app's own view and do not replace it, because a game shows in that view: the app reads the screen's refresh rate and size from it and asks for landscape through its window, and a view that has left the window can give neither.
+Since stage S8.5.5 these are the pages of the app, in both flavors. The Avalonia pages of the player are left in the desktop head, which shows the view models without an iPhone.
 
 ## 3. The frame
 
-- **Tabs.** Library (书架), Downloads (下载), Files (文件), Settings (设置) and the search tab, whose place in the bar is iOS's choice. A tab whose page is not built yet shows a page that says so, in the test flavor only. The main app never shows such a tab.
+- **Over the game's screen.** The frame lies over the screen of a game, which stays in the window under it (`FrameOverGame`, [ios-app-head.md](ios-app-head.md) section 2). When a game shows, the frame goes with everything on it, and no page works until it is back. After the game the same frame comes back, with the page after a game over it.
+- **Tabs.** Library (书架), Downloads (下载), Settings (设置) and the search tab, whose place in the bar is iOS's choice. The tab Files (文件) comes between Downloads and Settings with its page, the file manager (S8.5.9).
 - **One stack for each tab.** `PageStack` holds the pages of a tab and is the `INavigator` that its pages get. UIKit owns the animation and the swipe back, and tells the stack what went away. While another page still moves, or an alert or a sheet comes or goes, UIKit leaves a change of the pages out, or makes it late by itself. So `PageNavigation` notes which pages UIKit has, and makes a change again that is still missing afterwards. A tap in that time is not lost, and a page that came late goes away as any other does.
 - **Who follows what.** Only the page that is on the screen follows its sources: the top page of the selected tab. A page that is covered, or whose tab is left, stops, and starts again when it returns. The first page of a tab loads when the tab is first shown. A controller follows its view model only while it is on the screen, and draws once for all the changes of one turn of the main loop.
 - **The download strip** sits above the tab bar while the shelf shows, as the tab bar's bottom accessory. Another tab, or a page over the shelf, hides it. It shows one download: the one that runs, or else the first that waits, or else the first that is paused, or else the first that failed. It holds the cover, the name, one line and the percentage. The line is the time left, or "Downloading" or "Updating" while there is none, "Checking the files", "Queued", "Paused", "Download failed" or "Update failed". A tap opens the Downloads tab. Without a download there is no strip.
@@ -65,10 +66,11 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 | Cannot be downloaded | The reason that the library gives | Nothing |
 | An added program whose folder is gone; it stays in the first group | "Its files are missing" (文件不见了) | Nothing |
 
+- With the largest text sizes, what stands at the end of a row stands below the name and the line instead.
 - An added program's line starts with "From a file" (从文件添加), then a middle dot and the rest.
 - **When it was played last** is said by the calendar of the phone: "Played today", "Played yesterday", "Played on Sunday" up to six days back, then the day and the month, with the year when it is another one.
 - The row never says that a title cannot start. Its page says it, with the reason, and so does the start itself.
-- Start runs the start of the title. Until stage S8.5.5 it opens the title's page.
+- Start opens the title's page, which starts the title by itself (section 11).
 - Download, Update, Resume and Try again ask the library at once. When it refuses, its sentence is shown in an alert, headed "Not downloaded" (没能下载) or "Not updated" (没能更新), and the row stays as it is.
 
 **Covers.** The view of covers has the same groups and headers as the list, as a grid of tiles without a card: the cover (3:4), the name and the line, one line each and without "From a file", for which a tile has no room, in as many columns as fit at 104 pt or more, and in fewer with the accessibility text sizes. A download shows a thin bar at the foot of its cover. A tap opens the title's page, and a context menu offers the row's action where there is one; for a percentage its entry is what a screen reader says for it.
@@ -83,7 +85,7 @@ Until stage S8.5.5 the main app keeps the Avalonia pages. The device test flavor
 
 **Added programs that cannot be read** hide no Steam game. The place for trouble says so, or the empty shelf does, and pulling down reads them again.
 
-**The empty shelf** uses iOS's own page for missing content: "Nothing here yet", one sentence, and the button "Sign in to Steam", with "Add a program from a file" below it. While the first list is read, the same page says that Paneport is reading it. A shelf that is empty only because of the chosen source says that, with a button that shows everything. With Steam alone chosen it also says what is wrong with Steam, or offers the sign-in.
+**The empty shelf** uses iOS's own page for missing content: "Nothing here yet", one sentence, and the button "Sign in to Steam", with "Add a program from a file" below it. While the first list is read, the same page says that Paneport is reading it. A shelf that is empty only because of the chosen source says that, with a button that shows everything. With Steam alone chosen it also says what is wrong with Steam, or offers the sign-in. The page scrolls, which iOS leaves off for a view of the app's own: with large text, or on a phone that is held sideways, it can be taller than its place.
 
 **Changes in place.** The list can hold thousands of titles. A row keeps its object while its title stays in its group, progress changes one row and no more, and the controls animate what moves.
 
@@ -115,34 +117,38 @@ Trials in the simulator on 2026-12-24 and 2026-12-25 taught six things about the
 
 ## 7. What the app remembers
 
-`last-used.json` lies beside the app's settings, in the settings folder of C-0004 section 4, as the games' own rates do. For each title it holds its identity, when a session of it last started, and when it came onto the phone, and nothing else.
+`last-used.json` lies beside the app's settings, in the settings folder of C-0004 section 4, as the games' own rates do. For each title it holds its identity, when a session of it last started, and when it came onto the phone, or, for an added program that was removed, the Windows files in which it ran, and nothing else.
 
 - The start of a session writes the first time. The end of an install or of an import writes the second; an update writes none. A title that was on the phone before the file existed has neither until it is started.
 - `LastUsedRecorder` writes them for as long as the app runs, whichever page is shown. It counts a Steam title as arrived when the library showed it as not installed and now shows it as installed. The library begins empty and then reads the disk, so its first list is no arrival.
-- Removing an added program removes its entry. A Steam game that is removed keeps its entry, so that the line on its last play is still right when it comes back. Signing out of Steam, or a logon of another account, forgets the Steam games that are not on the phone, as the library forgets its list.
-- The file is written in one step, as the settings are. A file that cannot be read counts as empty.
+- Removing an added program removes its times. Where it was started, its entry keeps the Windows files in which it ran (`prefix`, with the names of a title's file), because its saves stay in them. The same program gets them again when it comes back ([compat-db.md](compat-db.md) section 4), and the entry then holds its times alone. A Steam game that is removed keeps its entry, so that the line on its last play is still right when it comes back. Signing out of Steam, or a logon of another account, forgets the Steam games that are not on the phone, as the library forgets its list.
+- The file is written in one step, as the settings are. A file that cannot be read counts as empty, and the store says so to those who need to know what was played.
 - The times never go into a log, a record or an export.
 
-The shelf's view, its source, the switch for tools and the developer mode are app settings, in `settings.json`. The pages of all tabs live side by side, so a page writes only its own fields over the saved settings, and never a whole copy that it holds. While the file cannot be read, nothing is written. A file whose content is not valid counts as the defaults, as it does at a load, and is replaced.
+The shelf's view, its source, the switch for tools, the developer mode, whether a preparation has worked once, how far the first start is and whether the titles from before have the notes of their Windows files are app settings, in `settings.json`. The pages of all tabs live side by side, so a page writes only its own fields over the saved settings, and never a whole copy that it holds. While the file cannot be read, nothing is written. A file whose content is not valid counts as the defaults, as it does at a load, and is replaced.
 
 ## 8. Checks
 
-- **Unit tests** cover every rule of sections 3 to 5, 7 and 11 to 15 on Windows, with the fakes of `tests/Shared` and a clock that the test moves.
-- **The pictures** (C-0011 sections 1 and 4). After a walk that passed, `eng/mac/take-native-pictures.sh` takes a picture of each page in the simulated iPhone that the walk left up for it, so that no second one has to boot. With `--native-page <page>,<page>` the test flavor shows these pages over invented titles in place of the shell, one after the other. Once a page is on the screen, it writes the page, the language and the look to `native-page.txt` in its caches folder, or what failed. The script takes the picture only when that line names what it asked for. Then it removes the file, and the app shows the next page. A page that reports an error fails the job, and so does an app that ends early, also after its last page. A page that does not come while nothing says why gets a second try in a new launch.
+- **Unit tests** cover every rule of sections 3 to 5, 7, 11 to 15 and 18 to 23 on Windows, with the fakes of `tests/Shared` and a clock that the test moves.
+- **The pictures** (C-0011 sections 1 and 4). After a walk that passed, `eng/mac/take-native-pictures.sh` takes a picture of each page in the simulated iPhone that the walk left up for it, so that no second one has to boot. With `--native-page <page>,<page>` the test flavor shows these pages over invented titles in place of the app's own, one after the other. Once a page is on the screen, it writes the page, the language and the look to `native-page.txt` in its caches folder, or what failed. The script takes the picture only when that line names what it asked for. Then it removes the file, and the app shows the next page. A page that reports an error fails the job, and so does an app that ends early, also after its last page. An app that takes more than 1500 MB is ended and fails too, and the log says what its main thread was at: one in a loop without an end would take the whole Mac with it, and the log of the job. A page that does not come while nothing says why gets a second try in a new launch.
   - Many pictures share a launch, because a launch takes 15 to 60 s on the runner, and a page after another one a few seconds.
   - **A simulator that stops answering.** A simulated iPhone takes all of GitHub's Mac, which has three cores and 7 GB. In about one job of four it stops answering, or the whole Mac does, and that says nothing of a page. So on GitHub's runner the script does its work in a child process, whose time it keeps itself. When that ends without a verdict on the pages, the script ends the simulator, and a second child takes only the pictures that are missing, in a new simulated iPhone. A page that failed is final and gets no try in another simulated iPhone. When the second child ends without a verdict too, the job fails. Its last line then names the pages that had failed, or the page that stopped both.
   - Which pictures, each in light with Chinese texts and in dark with English ones:
     - The shelf as a list, scrolled down, as covers and empty, and the search with and without a result.
-    - The page of a game that can start, of one that is not downloaded, of one that downloads, and of an added program. The first one also with the menu of a setting open, with the question before a removal, and with what the developer mode adds.
+    - The page of a game that can start, of one that is not downloaded, of one that downloads, and of an added program. The first one also with the menu of a setting open, with the question before a removal, with what the developer mode adds, and its advanced settings.
     - The sheet that adds a program, before and after a folder was chosen.
     - The downloads from their top and at their end, without any, and with the question before a cancel.
-    - The settings from their top and at their end, with an open menu, and with the question before the developer mode. The list of the licenses, the text of one, the developer mode, and one of its pages that Avalonia draws.
-  - The shelf, the first game's page, the sheet with a chosen folder, the downloads and the settings also with a very large text size.
-  - The shelf, the first game's page, the downloads and the settings also on a phone that lies on its side.
+    - The settings from their top and at their end, and with the question before the developer mode. The defaults from their top and at their end, and with an open menu. The list of the licenses, the text of one, the developer mode, and one of its pages that Avalonia draws.
+    - The first start at each of its steps, the sign-in with its form, the wait for the approval, the field for a code and a QR code, the input check with much held at once, and the help.
+    - The sheet that gets the phone ready as it asks, waits, finds nothing connected and has failed, the page after a game that ended and after one that closed by itself, and the line about the last run in the list and over the covers.
+  - The shelf, the first game's page, the sheet with a chosen folder, the downloads, the settings, the defaults, the first start, the sign-in, the input check, the sheet that gets the phone ready, the page after a game and the line about the last run also with a very large text size.
+  - The shelf, the first game's page, the downloads, the settings, the defaults, the first start, the sign-in, the sheet that gets the phone ready and the page after a game also on a phone that lies on its side.
   - `--pages <names>` takes only the pictures of the named pages, for a change that touches no other. A name that no page has fails.
-  - **The walk of the native pages** is the page `walk`, a launch of its own. The test flavor (`NativePageWalk.cs`) taps rows, buttons and tabs through UIKit, changes the view, types into the search, lets downloads run and end, refuses requests, and covers the page and comes back. It also opens the pages of titles, chooses a limit and resets it, answers questions with no and with yes once the alert holds the texts and the buttons of its question, one of them while iOS still brings the alert, follows a download on its page, adds a program through the sheet, declares it and removes it. It takes the sheet away as iOS can, and waits for it to come back, and it has requests refused while the sheet comes and goes. On the downloads it taps each kind of button, asks the list for the menus of a long press, moves and cancels downloads, and empties the list. In the settings it chooses the own frame rates and steps one of them, reads a license, taps the version seven times, answers with no and with yes, opens every page of the developer mode, and turns the mode off. A page that Avalonia draws has to show its own view, and the keyboard has to go when such a page is left. It opens and leaves one ten times and compares the memory after the third and the last time. After each step the list has to hold the rows that the view models hold, each in its own cell, with buttons of at least 44 pt, and a title's page and the sheet have to show the texts of their view models. The value of a setting has to end where its row ends and to take no more room than it needs, and the title of the shelf has to stand below the buttons of the bar once the line under it is there. A step that differs is named and fails the job. What only a finger can show stays with the iPhone: swipes, pulling down, opening the menus, and tapping the buttons of an alert, because the walk answers without a tap. The walk of every page (`PageWalk.cs`, C-0011 section 4) also opens these pages from the developer menu, as a tester does, requires that the app's view under them still has the screen's refresh rate and size, and closes them.
+  - **The walk of the native pages** is the page `walk`, a launch of its own. The test flavor (`NativePageWalk.cs`) taps rows, buttons and tabs through UIKit, changes the view, types into the search, lets downloads run and end, refuses requests, and covers the page and comes back. It also opens the pages of titles, chooses a limit and resets it, answers questions with no and with yes once the alert holds the texts and the buttons of its question, one of them while iOS still brings the alert, follows a download on its page, adds a program through the sheet, declares it and removes it. It takes the sheet away as iOS can, and waits for it to come back, and it has requests refused while the sheet comes and goes. On the downloads it taps each kind of button, asks the list for the menus of a long press, moves and cancels downloads, and empties the list. In the defaults it chooses the own frame rates and steps one of them, and it chooses a resolution, which a title's page that follows the default then shows, and takes it away again. On that title it opens the advanced settings, chooses the faster way to run, changes the Windows files of a title that has been started after a no and a yes, and takes the title's own settings back. In the settings it reads a license, taps the version seven times, answers with no and with yes, opens every page of the developer mode, and turns the mode off. A page that Avalonia draws has to show its own view, and the keyboard has to go when such a page is left. It opens and leaves one ten times and compares the memory after the third and the last time. After each step the list has to hold the rows that the view models hold, each in its own cell, with buttons of at least 44 pt, and a title's page and the sheet have to show the texts of their view models. The value of a setting has to end where its row ends and to take no more room than it needs, and the title of the shelf has to stand below the buttons of the bar once the line under it is there. A step that differs is named and fails the job. What only a finger can show stays with the iPhone: swipes, pulling down, opening the menus, and tapping the buttons of an alert, because the walk answers without a tap. The walk of every page (`PageWalk.cs`, C-0011 section 4) goes over the app's own services and has neither a game nor an account ([ios-app-head.md](ios-app-head.md) section 10).
+  - **The walk of the first start** is the page `first-start-walk`, a launch of its own with a phone on which nothing was set up. It opens the shelf's sheet before it is known whether a sign-in is saved, and once more over the first start. It leaves the sign-in with a password in its field, which has to be empty then. The wait for the approval, the empty shelf and the input check while a game runs are also shown in the largest text that iOS offers, where no part may be cut off or out of reach. It signs in by the approval, by a code after a wrong one, and by a QR code that changes, with a cancel after each, then with a failure and at last with an account. The sample session goes where the walk sends it and asks nobody. Then it reads the help, goes through the last steps to the shelf, and looks into the settings file at the beginning and at the end. In the settings it opens the input check, with everything held at once, without a controller, and while a game has the input. The check has to be the first to get a key, and every button of a controller has to have a symbol in iOS.
+  - **The walk of a start and an end** is the page `play-walk`, a launch of its own, in which the last game was cut off. A phone of the samples (`SamplePhone.cs`) says how the helper app, the preparation and the game go, and puts the clock forward. The walk reads the line about the last run in both views, sends the report and closes the line. Then it starts the added program, answers the question about its copy protection, and leaves the sheet with "Not now". It goes on without the helper app, reads the help on the sheet, tries again, waits until nothing has connected, and swipes the sheet away while the preparation works, after which no game may start by itself. It starts once more after a preparation has worked, when the sheet may not ask, and lets it fail. At last the phone gets ready, the game starts by itself, runs for 42 minutes and ends, and the page after it closes the app. At each step the sheet has to be as tall as its page, and the line, the sheet and the page after the game are also shown in the largest text that iOS offers. The line has to be level with the rows, and the page after the game has to stand in the middle of the free screen. This walk and that of the first start also look at a picture of each filled button, whose title needs a contrast of 10 to 1: a view does not know that iOS changed the color of a text.
   - The `ios` job keeps them for 14 days as the artifact `native-page-pictures-<commit>-<attempt>`.
-- **On the iPhone** nothing of this has been seen yet. iOS 26 is seen only there, because the runner's simulators have iOS 27.
+- **On the iPhone** nothing of this has been seen yet. The runner's simulators have iOS 27.0, and the test phone iOS 27.4. So nobody has seen these pages on iOS 26, the oldest version that the app supports.
 
 ## 9. Where today's functions go
 
@@ -157,20 +163,23 @@ The shelf's view, its source, the switch for tools and the developer mode are ap
 | Resolution, frame rate cap, frame rate when hot, sharper upscaling, aspect ratio | The title's page | S8.5.3, the aspect ratio S8.4.7 |
 | Cancel a download, download it next, updates | Downloads | S8.5.4 |
 | Account, sign-out, saves, licenses, version | Settings. The licenses stay reachable without the developer mode | S8.5.4 |
-| Input check | Settings, drawn by Avalonia until S8.5.5 | S8.5.4 |
+| Input check | Settings | S8.5.5 |
 | Diagnostics, console, gates, probes, measurements | The developer mode, opened by seven taps on the version | S8.5.4 |
 | How a title starts, the technical reasons, the notes of its report | The title's page, while the developer mode is on | S8.5.4 |
 | Sign-in | The first start, and Settings when signed out | S8.5.5 |
+| What to do when something goes wrong | Help, in the settings and on the first start | S8.5.5 |
 | JIT setup | Its details in the developer mode; the preparation before a game | S8.5.4, S8.5.5 |
 | The notice after a crash or a session that was cut off, and its export | One line on top of the shelf | S8.5.5 |
 | The prompt to relaunch after a game | The page after a game | S8.5.5 |
-| Defaults, own settings, frame rate by heat | Settings, the title's page | S8.5.6, S8.5.7 |
+| Defaults, own settings, frame rate by heat | Settings and the page of the defaults, the title's page | S8.5.6, S8.5.7 |
+| Touches on the game, program language | The page of the defaults, and the title's page | S8.5.6 |
+| How programs run, translation memory, Windows files | The page of the defaults, and a title's advanced settings | S8.5.6 |
 | The menu in a game, on-screen controls, keyboard | The game | S8.5.8 |
 
 ## 10. Open points
 
 - **Covers from Steam.** C-0007 section 4 says from where they are loaded, how they are kept, and that only the player's device shows them. They are not built yet.
-- **The Files tab.** The native pages become the app's own with S8.5.5, before the file manager exists (S8.5.9). Until then the main app has no Files tab.
+- **Windows files of a removed title.** A title with Windows files of its own leaves them on the phone, about 700 MB with its saves in them, and nothing in the app deletes them. The question before the removal says so. Whether the app should offer to delete them is recelilious's to decide.
 - **English names.** The mock-up is Chinese. "Library" stays the English name of the shelf, as in the app today.
 
 ## 11. The page of a title
@@ -184,7 +193,7 @@ One page for every title, a Steam game or an added program. It offers what Panep
 | Head | The cover, the name and one grey line: "From a file" (从文件添加), or "Steam" and, behind a middle dot, the size once it is known. Below it the rating, as a shape and words |
 | Main button | One filled button over the whole width, which says what a tap does now |
 | The line under it | Why the title cannot start, what the latest request answered, or how the last session ended. Without such a thing there is no line |
-| Settings | Resolution, frame rate limit, frame rate when hot, upscaling and aspect ratio, one row each. Only for a title that is on the phone |
+| Settings | Resolution, frame rate limit, frame rate when hot, upscaling, aspect ratio, touches on the game and program language, one row each, and below them the row that opens the advanced settings. Only for a title that is on the phone |
 | Program | Only for an added program: which file starts, when its folder holds more than one, and the player's word that it has no Steam copy protection |
 | ⋯ | What is needed rarely: pause or cancel a download, and remove the title. Without an entry there is no button |
 
@@ -202,7 +211,6 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 | Not on the phone | Download, with the size. Grey when Steam's list does not offer it | None, or why it is grey |
 | Has an update | Update. Grey while a session of it runs | That it has to be updated first |
 | Starts now, or its files are being checked | Start, grey, with the waiting sign | What happens now |
-| The preparation is missing (C-0006) | Prepare to play (开始前的准备) | That it comes first. Once it is done, the button is Start again |
 | Needs Steam's own software, which is not there | Download, with the size, and then the percentage | What it is for |
 | Needs Steam's own software, and nobody is signed in | Sign in to Steam | Says so |
 | The check of its files came to nothing | Check again | Why |
@@ -211,21 +219,36 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 
 - The answer to the latest request, such as a download for which there is no space, takes the place of the line until the next request.
 - When the files of a Steam game were never checked, the page has them checked, once each time it is opened. "Check again" shows only after that.
-- After a session the line says how it ended and that Paneport has to be opened again, until S8.5.5 brings the page after a game.
 - **In plain words.** The page never names a marker or a field of the compatibility database. An added program that shows a Steam marker gets one sentence: it needs Steam or this could not be ruled out, and such a game starts only when it is downloaded from the player's Steam library. The technical reasons, the way a title starts and the notes of a report show while the developer mode is on (section 15).
 - **The declaration** (C-0008 section 5). When it is the only thing that an added program lacks, Start is offered, and a tap asks with the whole text of the declaration. The yes saves it and starts the program, and a no changes nothing. A switch in the section "Program" shows it and takes it back.
-- Until S8.5.5 Start runs today's launch as it is. The page of the preparation comes then.
+- **A tap on Start on the shelf** opens this page too, and the page starts the title by itself: a question, a refusal and what goes on have their place here. When the files of a Steam game have to be checked first, it waits for that, and it starts nothing when the player has left the page by then.
+- When the preparation is missing (C-0006), a sheet comes over the page and gets the phone ready (section 20).
 
 **Settings.**
 
 - Each row shows the value that the next start uses, on a pop-up button. A value that the player set for this title carries the mark "Own" (单独), and one that comes from the title's reviewed entry carries "Recommended" (推荐). The value stands at the end of the row, and a long one, such as the name of a file, wraps before the name of the row does. With the largest text sizes it stands below that name.
-- The first entry of a row's menu takes the title's own value away, and names what this gives: "Use the default (100%)", or "Use the recommended one (75%)" where the reviewed entry has a value. The other entries are the values that the Avalonia page offers. The entry in force is ticked. Choosing the value that the default gives makes it the title's own all the same, so that it stays when the default changes one day.
+- The first entry of a row's menu takes the title's own value away, and names what this gives: "Use the default (100%)", or "Use the recommended one (75%)" where the reviewed entry has a value. A value that the user's defaults set wins over the reviewed one (C-0008 section 1), so the row then shows it, without the mark, and the entry reads "Use the default". The other entries are the values that the Avalonia page offers. The entry in force is ticked. Choosing the value that the default gives makes it the title's own all the same, so that it stays when the default changes one day.
 - A frame rate limit in force holds the frame rate however hot the phone gets. The row "Frame rate when hot" then says "Not used", cannot be opened, and the note under the rows says why.
-- The note under the rows says how many of them are the title's own, or that all follow the defaults. When a change could not be saved, it says that instead, and the row goes back.
-- "Use the defaults for all" (全部改回默认) stands below while at least one row has its own value.
-- A change is saved at once and counts from the next start. The defaults themselves can be changed only from S8.5.6 on; until then they are the app's own.
+- **Touches on the game and program language** read and write `play.touch` and `play.locale` of the title's device entry. Both are preferences: the title's own value, then the user's default, then the reviewed value, then the app's own (`Direct`, `en-US`).
+- The note under the rows counts the settings of this page and of the advanced settings. It says how many of them are the title's own, or that all follow the defaults, and "all of them are this title's own" only when every one of them is. When a change could not be saved, it says that instead, and the row goes back.
+- "Use the defaults for all" (全部改回默认) stands below while there is something for it to take away. It takes the title's own `graphics`, `play`, `jitPoolMiB` and the translator's key `TSOEnabled`, and nothing else: not another option of the translator, not the program that starts, and not `prefix`, because the title's saves lie in those Windows files. So the note can still count them when the button has gone.
+- A change is saved at once and counts from the next start.
 
-**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
+**The advanced settings** (高级设定). `TitleAdvancedViewModel` shows one group, "Compatibility" (兼容), and shares the state and the saves of the title's page. Each row has the marks and the first entry of the other rows, by the order of the compatibility fields (C-0008 section 1): the title's own value, then the reviewed value, which keeps "Recommended", then the user's default, then the app's own.
+
+| Row | Field | Entries |
+|---|---|---|
+| How programs run (运行方式) | `translator.TSOEnabled` | "Safe" is the title's own `1`, "Faster" its `0`. The first entry removes the key |
+| Translation memory (翻译内存) | `jitPoolMiB` | 256, 512 and 896 MB, and the title's own size when it is another one |
+| Windows files (系统环境) | `prefix` | "Shared" and "Its own" |
+
+- **Noted Windows files.** A title's first start notes `prefix` in the device layer (C-0008 section 5), so an entry there is not always a choice. The mark "Own" shows only where it differs from what the reviewed value, the default or the app's own gives, and only then does the note count it.
+- While nothing is noted, the menu has the first entry and both choices, and a choice is saved at once.
+- Once something is noted, there is no first entry, and the other choice asks first, in an alert: the saves stay in the old Windows files, and the program does not see them until it is changed back. A no changes nothing.
+- The footer says to change these only when the program does not open or fails, and explains the mark "Recommended" where a row has it. The problem of a failed save stands there instead of both.
+- While the title's record cannot be written, no row can be opened.
+
+**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. For a title with Windows files of its own the question adds that they stay too, about 700 MB. The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
 
 **The strip.** The page covers the shelf, so the download strip is not shown above it. It belongs to the shelf alone (section 3).
 
@@ -269,9 +292,10 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 | Group | Rows |
 |---|---|
 | Account (账号) | Whether Steam is signed in, or that a kept sign-in connects to Steam or cannot reach it. "Sign in to Steam" while nobody is signed in and no kept sign-in is on its way. "Sign out of Steam", which asks first, while there is a sign-in to remove. Below them what went wrong with the last sign-out |
-| All games and programs (所有游戏和程序) | The frame rate when hot, with its presets, and under "Custom" two rows with steppers. The language that programs see. What a finger does on the picture. S8.5.6 turns this group into the page of the defaults |
+| Without a heading | "Defaults" (默认设定) opens the page of the defaults (section 23). Its second line says what is there, and the text below the group that new games and programs start with these |
 | Without a heading | "Check controller and touch" (检查手柄和触摸) opens its page |
 | Saves | The export, with its progress and a cancel while it runs. Below it that saves are not backed up |
+| Without a heading | "Help" (遇到问题) opens its page (section 19) |
 | About | The version, the licenses, Paneport's own license and the source |
 | Without a heading | The developer mode, only while it is on |
 
@@ -280,12 +304,12 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 - A value stands at the end of its row, or below the name where there is no room. A name of a file that wraps is cut at any letter, so that iOS adds no hyphen to it, which would look like a part of the name.
 - **The licenses** are a list of the components, and a tap opens the text, which can be selected. The notice that LGPL 2.1 section 6 asks for stands below the group "About", so that it shows without a tap.
 - The state of JIT is no setting. It moved to the developer mode, and a title's page leads to the preparation when it is missing.
-- The sign-in and the check of controller and touch open the pages that Avalonia draws. Both become native before the app shows these pages to a player (S8.5.5).
+- The sign-in and the check of controller and touch have pages of their own (sections 16 and 17).
 
 ## 15. The developer mode
 
 - **Opening.** Seven taps on the version, each within three seconds of the last one. From the third tap on, the row says how many are left. Then an alert says what the mode is and asks. A yes adds the row at the end of the settings and brings it onto the screen, and a no changes nothing. A tap on the version while the mode is on says that it is on.
-- **Its page** has the switch that turns it off, the diagnostics, and the details of the preparation. A group with the test programs shows where the app's head has them, which is the device test flavor from S8.5.5 on. Until then that flavor opens the native pages from its own developer menu.
+- **Its page** has the switch that turns it off, the diagnostics, and the details of the preparation. A group with the test programs shows where the app's head has them, which is the device test flavor.
 - **Closing.** The switch asks first. Then the row goes, and the player is back in the settings. No record is deleted.
 - **On a title's page** a group "Developer" (开发者) shows while the mode is on: the app ID or the file that starts, the launch path, the reasons in the words of the compatibility database, and the notes of its latest report.
 - Whether it is on is the app setting `developerMode`.
@@ -294,11 +318,139 @@ A list in groups. `SettingsViewModel` keeps the rules on reading, saving, signin
 
 - It is laid out and drawn, also while the app's other view stays behind the frame.
 - It makes no room for the keyboard. So its lower edge follows iOS's guide for the keyboard, and a page with a text field ends above it.
-- iOS 26 and later also go back on a drag to the right anywhere in the content. On the check of controller and touch and on the sign-in, where a finger drags for the page's own sake, the controller turns that off while the page shows; the swipe from the edge and the back button stay. Not yet verified on device.
-- Only its disposal ends the top level that belongs to it. The controller does that when its page has left the stack, so the test flavor, which alone closes a frame, empties the stacks of its tabs when it does. After ten times in and out the app used 179 MB, and 173 MB after the third time.
+- iOS 26 and later also go back on a drag to the right anywhere in the content. On the check of controller and touch, where a finger drags for the page's own sake, the touch area refuses that gesture itself (`TouchArea` in `InputCheckCells.cs`). The sign-in has iOS's own behavior, and nobody has tried a drag along typed text on a device. Neither is verified on device.
+- Only its disposal ends the top level that belongs to it. The controller does that when its page has left the stack. The app keeps its one frame for its life.
 
-## 16. Sources
+## 16. The sign-in
 
-- Apple's documentation of UIKit: `UITabBarController`, `UITab`, `UISearchTab`, `UITabAccessory`, `UISearchController`, `UICollectionView` with list layouts, `UIContentUnavailableConfiguration`, `UIButton.Configuration`, `UIMenu`, `UIRefreshControl`, and the Human Interface Guidelines on tab bars, lists, searching, buttons and Liquid Glass.
+`SignInViewModel` keeps the rules that it has had since M7.1: what it asks Steam for, what it does with the password, and what each end of an attempt says. `SignInController` shows its states. The page lies on the stack that asked for it, the first start's or a tab's, and goes back by itself once the account is there.
+
+| State | What shows |
+|---|---|
+| Form | The name and the password, that the password goes only to Steam, "Sign in", and "Use a QR code". Above the buttons what went wrong with the last attempt |
+| Steam is asked | iOS's sign for a wait and one line in the middle, and Cancel at the end of the screen |
+| The Steam app is asked | "Approve the sign-in in the Steam app" and what to do there in the middle, "Enter a code instead" and Cancel at the end of the screen. The page goes on by itself, so no button says that the player has approved |
+| A code is asked for | Where the code comes from, a field that is in use at once, "Send the code", and Cancel. A code that Steam did not take is said below the field |
+| A QR code | The code on white, also in the dark look, for the Steam app of another device, and Cancel. Steam replaces it every few seconds |
+| No sign-in may start, because a test needs a process without a secret ([steam-service.md](steam-service.md)) | iOS's page for missing content says so |
+
+- The fields tell iOS what they are for, so that it can offer a saved password, or a code that has just arrived. iOS corrects nothing in them. The password goes from the field to the view model with each letter. The field is empty as soon as the view model is, and when the page is left, because UIKit keeps a page for a while.
+- The fields lie on a card with a line between them, as a list has its rows. A touch anywhere in the row reaches the field.
+- The buttons of a wait are the page's own and not those of iOS's page for missing content, because iOS sets two plain ones there only 36 points apart, and a finger needs 44. A filled one and a plain one, as on an empty shelf, stand 50 points apart.
+- The button that leads back to the first start shows no name. "Welcome to Paneport" is so long that it pushed the title out of the middle.
+- The keyboard goes when the form does. The page scrolls above it.
+- VoiceOver goes to what went wrong when it appears, in the form and below the field for a code.
+
+## 17. The input check
+
+`InputCheckViewModel` keeps the rules of [input.md](input.md) section 11: when it reads, and that nothing is kept or logged. `InputCheckController` has the title of the row that opens it, "Check controller and touch", and shows a list in groups as the settings do: what the page is for, each controller, the keyboard, the mouse, and an area for the fingers.
+
+- **A controller** is drawn with iOS's own symbols for its buttons, filled while they are held. A dot shows where each stick is, and a bar how far each trigger is pulled. The same stands below in words, which VoiceOver reads. Without a controller the group says how to connect one.
+- **Values that change many times a second** are drawn once for each turn of the main loop. A line of text keeps the most lines that it had, so that the page below it does not jump.
+- **The area for the fingers** takes every finger that begins in it. No gesture of the page takes one away, neither the scrolling nor the swipe back. The pointer of a mouse is no finger there, because the mouse has a line of its own. VoiceOver leaves the fingers in it to the area.
+- **Keys.** While the page reads, it is iOS's first responder and keeps every key that iOS gives to the app, and every button that comes as one, so that none does anything else. What a controller or a keyboard does on an iPhone beyond that has not been seen yet.
+- While the page reads nothing, because it asks iOS for the devices, a game has them, or the app was in the background, iOS's page for a wait or for missing content says so.
+
+## 18. The first start
+
+A phone on which nothing was set up yet shows a page over the whole frame, with three steps on a card and the buttons of the step that comes now.
+
+| Step | Done when | Buttons |
+|---|---|---|
+| 1. Bring your games in (接入你的游戏) | An account is signed in or its sign-in is kept, or a title is on the phone or was added | "Sign in to Steam", "Add a program from a file" |
+| 2. Set up the helper apps (装好助手应用) | The player says so, because iOS tells no app which others are installed | "The helper apps are set up", "Why are they needed?", which opens the help |
+| 3. Choose a game (选一个游戏) | | "Go to the library" |
+
+- **Who sees it.** After the shelf has loaded for the first time, the frame decides once. The page shows where nobody is signed in, no sign-in is saved, and nothing is on the phone or was added. While it is not known yet whether a sign-in is saved, the frame waits. A player may have gone on meanwhile: then the shelf comes back, and a sheet or an alert that is open stays until it is closed. Added programs that cannot be listed bring no first start, because the phone may be set up. Settings that cannot be read count as new, and "Not now" ends the first start.
+- **Leaving and coming back.** The app setting `firstStart` says `begun` once the page has shown, and `done` once it has ended. A player leaves Paneport to install the helper apps, and iOS may end it meanwhile. So a first start that has begun comes back at the next launch, whatever is on the phone by then.
+- **The way out.** "Not now" (以后再说) stands in the bar on every step and ends the first start for good.
+- **Above the shelf.** `FrameViewModel.FirstStart` is a stack of pages of its own, for the sign-in and the help. `FrameCover` presents it over the frame, and the shelf below stays in the window and goes on following the library. So the sheet that adds a program is the shelf's own and comes over the first start. The first start ends at the shelf, also when a program was added meanwhile.
+- When an account is signed out, the page goes back to step 1. A kept sign-in that only connects, or cannot, keeps step 1 done.
+
+## 19. The help
+
+A list of four questions with their answers: why the helper apps are needed, what to do when the preparation keeps failing, why a game may have closed by itself, and whether saved games can get lost. The settings open it, and so does the second step of the first start. Its last row sends a problem report, by the rules of section 22. The answer on the preparation asks for a relaunch of Paneport and of nothing else: the runs on the iPhone of 2026-12-26 have shown that this is enough (see [jit.md](jit.md)). It adds the one thing that the player can look at when StikDebug cannot connect, which is LocalDevVPN.
+
+## 20. Getting ready for a game
+
+A game can start only after the helper app has prepared the phone, once in each run of Paneport (C-0006). The launch checks the title first, so a game that cannot start says so before the helper app opens. When the preparation is all that is missing, a sheet comes over the page on which the player tapped, and the game starts by itself once the phone is ready.
+
+| Step | When | Heading | Buttons, besides "Not now" (以后再说) |
+|---|---|---|---|
+| Asks | The helper app was not asked for yet | "Get ready to play" (准备开玩) | "Continue" |
+| Waits | It was asked for, and nothing has connected | the same | |
+| Works | From the connection until the phone is ready | "Getting ready" (正在准备) | |
+| Not opened | iOS did not open StikDebug | "StikDebug did not open" (没能打开 StikDebug) | "Try again", "More help" |
+| Not connected | Paneport has been in front for ten seconds since then, and nothing has connected | "Not connected yet" (还没有连上) | "Try again", "More help" |
+| Failed | The host gave up, which only a new launch cures (C-0006 section 5) | "It did not work this time" (这次没准备好) | "Close Paneport", "More help" |
+
+- **It asks only until a preparation has worked once.** The app setting `preparationWorked` says so. From then on a start opens the helper app at once, or when the player is back if Paneport is not in front, and the sheet shows how it goes on. Recelilious chose this on 2026-12-26.
+- **The start goes on by itself.** When the phone is ready and the player is back in Paneport, the sheet asks for the launch of its title again, one time. It goes when the game's screen comes, or when the launch says something that the page below shows.
+- **"Not now", or a swipe down, forgets the title.** A preparation that is under way goes on in the host, and no game starts by itself afterwards. The next start finds the preparation where it is by then.
+- **The ten seconds** count only while the app is active, and begin anew when the player comes back to it: iOS stops the app while StikDebug is in front. A connection that comes later still counts.
+- **The help** opens on the sheet itself, as a page over the first one.
+- **How tall it is.** As tall as its page, so that nothing on it has to be scrolled, and as tall as the screen for the help. With large text it grows and then scrolls. On a phone that is held sideways it stands at the lower edge, 430 pt wide. That takes a form sheet and a size with both numbers: in the simulator (iOS 27.0, 2026-12-26) a page sheet was 750 pt wide on a phone of 874 pt, whatever size its page asked for, and a form sheet with a width alone 540 pt. While it waits, a sign of waiting stands in the place of the main button, so that nothing moves.
+- **Black on white.** The sheet is iOS's glass, on which the colors of iOS's own palette become vibrant by themselves. The title of a filled button is therefore plain black or white, on every page (`Styles.OnTheColorOfTexts`).
+- **Above the pages.** `FrameViewModel.Preparation` is a stack of pages of its own, as the first start is, and `FrameCover` presents it. It waits until an alert that still goes away is gone, such as the question about the copy protection.
+
+## 21. The page after a game
+
+One run of Paneport can hold one session (C-0005 section 2), so after a game there is no way back to the shelf, and the downloads wait. A page over the whole frame says how the game ended, and its one button closes the app.
+
+| How it ended | Heading | Text |
+|---|---|---|
+| It ended, or the player quit it | "{Name} has ended" ({名字}已结束) | How long it was played, or that Paneport saw no picture from it |
+| It crashed, or was stopped by something else | "{Name} closed by itself" ({名字}突然关了) | The cause, as far as it is known |
+| It stopped before a picture came | "{Name} could not start" ({名字}没能启动) | The cause, as far as it is known |
+
+- After that the text says what to do now: close Paneport and open it again.
+- **Without a picture** Paneport cannot tell a game that showed nothing from one that draws in a way that it does not see (session-flow.md section 3.3). So it says that a game could not start only when it stopped within a minute with a code that is not 0. A game that ran longer did start, and one that ended soon and well only gets the sentence that no picture was seen.
+- **How long it was played** is the time from the start of the game's own program to its end, without the time that the player spent outside the app, in whole minutes. The minutes in which Steam prepares a game do not count.
+- A cause that is known at the end stands in the place of how long it was played, also for a game that counts as ended: a .NET program that is missing its runtime ends with a code from 1 to 255. A game that the player quit names no cause.
+- A cause can be found after the end (session-flow.md section 8). The text then changes on the page.
+- The cover stands above the text, and beside it on a phone that is held sideways, as it is after most games.
+
+## 22. The line about the last run
+
+When Paneport crashed the last time, or when iOS ended it during a game, a card above the first group of the shelf says so, in the list and over the covers. It scrolls with the rows. An empty shelf has no such line: the shelf looks for what the last run left only once it has a row, so nothing is lost until then.
+
+- The rules are those of the old library page, in one place that both use: a crash of Paneport comes first, and a session counts as cut off when its record stops while the app was in front. Each is told once.
+- "Most likely the memory ran out" (多半是内存不够) stands there only when the last reading was at 90 % of the limit or more.
+- "Send a problem report" (发一份问题报告) offers the record of the last session as the share sheet does, and the line then says what became of it. The cross takes the line away.
+- The line comes a moment after the rows. A shelf that is at its top then stays there: by itself UIKit keeps the rows in their place when something comes above them, and the title stood 40 pt too high, beside the buttons of the bar.
+- The help has the same report as its last row, for later and for other troubles.
+- While the saved account name, which a report leaves out, cannot be read, no report is written or shared, and the line or the row says to try again later.
+
+## 23. The page of the defaults
+
+The settings that every game and program starts with, and that each of them can change on its own page. `DefaultsPageViewModel` reads and writes the user's defaults (C-0008 section 1), and for the two numbers of the preset Custom the app's settings.
+
+- A change is written at once, one after the other, and only the member that was changed. The page never reads beside a save, and reads afresh each time it is shown again.
+- When a save fails, the text below the first group says so, and the rows show what is stored.
+- A row that is not set shows "Automatic" (自动), or for a row without that entry the app's own value.
+
+| Group | Row | First entry | The other entries |
+|---|---|---|---|
+| Picture (画面) | Resolution | Automatic | 100% to 50%, as on a title's page |
+| | Frame rate limit | Automatic | As on a title's page, by the refresh rate of the screen. "No limit" is stored as the refresh rate. Without a refresh rate it is not offered |
+| | Frame rate when hot | None | The four presets. While "Custom" is chosen, two rows with steppers stand below, and the number for a hot phone is never above the one for a cool one |
+| | Upscaling | Automatic | Plain, Sharper |
+| | Aspect ratio | Automatic | The four shapes |
+| Controls and language (操作和语言) | Touches on the game | Automatic | The three modes |
+| | Program language | Automatic | The 13 languages |
+| Advanced (高级) | How programs run (运行方式) | None | Safe (稳妥), Faster (更快) |
+| | Translation memory (翻译内存) | None | Automatic (自动), 256, 512 and 896 MB |
+| | Windows files (系统环境) | None | Shared (共用), Its own (单独一份) |
+
+- **Automatic takes the user's value away**, so that it is absent from the file. Its second line says what that means: the recommended value for tested games, and the app's own, by name, for the others. A value that is chosen is stored also where it equals the app's own, because a default that was never touched gives way to a reviewed value and a chosen one does not.
+- **A row without that entry** has no reviewed value that a default could stand in the way of: no reviewed entry states a heat preset, and for the compatibility fields the reviewed value wins anyway. So the app's own value stores nothing there: "Safe" removes `TSOEnabled` from `translator`, "Automatic" removes `jitPoolMiB`, and "Shared" removes `prefix`. "Balanced" is stored like the other presets. "Faster" is `TSOEnabled` `0`, every other option of the translator stays, and a file that holds `1` shows as "Safe".
+- A value in the file that no entry offers, such as a memory of 300 MB, is shown and ticked as one more entry.
+- **Titles that were played before their Windows files were noted** get the note first: the files in which they ran, never the default ([compat-db.md](compat-db.md) section 4). The app's start writes it, the first time for every title that has an entry, because nobody knows which of those were played. A change of the default of the Windows files, in either direction, is stored only once no note is missing; while one cannot be written, the change is not stored and the page says that the save failed. A title's advanced settings show their rows only after the notes, so that such a title asks before its Windows files change, and while its own note cannot be written, that row cannot be opened and the footer says that the change could not be saved.
+- **Below the picture** stands what the heat preset is for, and, while a limit of the defaults holds the frame rate, that it holds however hot the phone gets. The heat row stays usable, because a title can have a limit of its own.
+- **Below "Advanced"** stands that the recommended values of tested games come first, that a program that has been started stays with its Windows files, and that a change here counts for every program without a setting of its own, from its next start.
+
+## 24. Sources
+
+- Apple's documentation of UIKit: `UITabBarController`, `UITab`, `UISearchTab`, `UITabAccessory`, `UISearchController`, `UICollectionView` with list layouts, `UIContentUnavailableConfiguration`, `UIButton.Configuration`, `UIMenu`, `UIRefreshControl`, `UITextContentType`, `UIView.gestureRecognizerShouldBegin(_:)`, and of Core Image: `CIQRCodeGenerator`, and the Human Interface Guidelines on tab bars, lists, searching, buttons and Liquid Glass.
 - The bindings of .NET for iOS (dotnet/macios, MIT), for the names of these types in C#.
 - Contracts C-0001 section 4, C-0004 sections 1, 2 and 4, C-0007 section 4, C-0008 section 5, C-0010 section 1 and C-0011 sections 1 and 4.

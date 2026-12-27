@@ -27,17 +27,32 @@ internal sealed class ShelfList : UICollectionView
         AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight;
         BackgroundColor = UIColor.SystemGroupedBackground;
         RegisterClassForCell(typeof(ShelfListCell), ShelfListContents.ListCell);
+        RegisterClassForCell(typeof(ShelfTallCell), ShelfListContents.TallCell);
         RegisterClassForCell(typeof(ShelfCoverCell), ShelfListContents.CoverCell);
         RegisterClassForSupplementaryView(
             typeof(UICollectionViewListCell), UICollectionElementKindSectionKey.Header, ShelfListContents.Header);
         RegisterClassForSupplementaryView(
             typeof(UICollectionViewListCell), UICollectionElementKindSectionKey.Footer, ShelfListContents.Footer);
+        RegisterClassForSupplementaryView(
+            typeof(LastRunView), new NSString(LastRunView.Kind), LastRunView.Kind);
         _source = new UICollectionViewDiffableDataSource<NSString, NSString>(this, contents.CreateCell)
         {
             SupplementaryViewProvider = contents.CreateSupplement,
         };
         _cells = new ShelfRowCells(contents, _source, menus);
         Delegate = _cells;
+    }
+
+    // iOS's own margin for this phone, which the cards of a grouped list have by themselves. The covers and the line
+    // about the last run take it too.
+    public void SetMargin(nfloat margin)
+    {
+        if (DirectionalLayoutMargins.Leading != margin || _contents.Margin != margin)
+        {
+            _contents.Margin = margin;
+            DirectionalLayoutMargins = new NSDirectionalEdgeInsets(0, margin, 0, margin);
+            CollectionViewLayout.InvalidateLayout();
+        }
     }
 
     public void Appear() => _cells.ListenAll();
@@ -83,16 +98,7 @@ internal sealed class ShelfList : UICollectionView
             return;
         }
 
-        var top = TopItem();
-        _cells.Forget();
-        _contents.Covers = covers;
-        CollectionViewLayout.InvalidateLayout();
-        _source.ApplySnapshotUsingReloadData(_source.Snapshot);
-        if (top is not null && _source.GetIndexPath(top) is { } path)
-        {
-            LayoutIfNeeded();
-            ScrollToItem(path, UICollectionViewScrollPosition.Top, false);
-        }
+        MakeCellsAnew(() => _contents.Covers = covers);
     }
 
     public void SetTrouble(string trouble)
@@ -115,17 +121,71 @@ internal sealed class ShelfList : UICollectionView
         }
     }
 
+    public void SetLastRun(LastRunViewModel? run)
+    {
+        if (ReferenceEquals(run, _contents.LastRun))
+        {
+            return;
+        }
+
+        var stays = Window is not null && IsAtTheTop;
+        _contents.LastRun = run;
+        ((UICollectionViewCompositionalLayout)CollectionViewLayout).Configuration = _contents.CreateConfiguration();
+
+        // UIKit keeps the rows in their place when something comes above them. A list that was at its top is then a
+        // little below it, and its title stands beside the buttons of the bar.
+        if (stays)
+        {
+            LayoutIfNeeded();
+            ContentOffset = new CGPoint(ContentOffset.X, -AdjustedContentInset.Top);
+        }
+    }
+
     // The fonts of the buttons and the sizes around them are set when a cell is drawn.
     public void TextSizeChanged()
     {
-        _cells.Redraw();
+        // The largest texts have rows of another class.
+        var largest = Styles.HasLargestTexts;
+        if (largest != _contents.LargestTexts)
+        {
+            MakeCellsAnew(() => _contents.LargestTexts = largest);
+        }
+        else
+        {
+            _cells.Redraw();
+        }
+
+        LastRunLine()?.Draw();
         CollectionViewLayout.InvalidateLayout();
     }
+
+    // The line about the last run while it is on the screen.
+    public LastRunView? LastRunLine()
+    {
+        using var kind = new NSString(LastRunView.Kind);
+        return GetVisibleSupplementaryViews(kind).OfType<LastRunView>().FirstOrDefault();
+    }
+
+    private void MakeCellsAnew(Action change)
+    {
+        var top = TopItem();
+        _cells.Forget();
+        change();
+        CollectionViewLayout.InvalidateLayout();
+        _source.ApplySnapshotUsingReloadData(_source.Snapshot);
+        if (top is not null && _source.GetIndexPath(top) is { } path)
+        {
+            LayoutIfNeeded();
+            ScrollToItem(path, UICollectionViewScrollPosition.Top, false);
+        }
+    }
+
+    private bool IsAtTheTop => ContentOffset.Y <= -AdjustedContentInset.Top + 1;
 
     // The first item that shows, or null while the list is at its top, where it stays by itself.
     private NSString? TopItem()
     {
-        if (ContentOffset.Y <= -AdjustedContentInset.Top + 1)
+        if (IsAtTheTop)
         {
             return null;
         }

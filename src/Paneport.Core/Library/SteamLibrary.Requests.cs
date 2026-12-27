@@ -92,7 +92,7 @@ public sealed partial class SteamLibrary
             }
 
             var installed = _installed.Get(appId);
-            var language = installed?.Language ?? await InstallLanguage.LoadAsync(_options.Settings, _log, cancellationToken).ConfigureAwait(false);
+            var language = installed?.Language ?? await InstallLanguage.LoadAsync(_options.Compat, appId, _log, cancellationToken).ConfigureAwait(false);
             _owned.Refresh(app, language);
             var choice = DepotChoice.Choose(app, language, InstallPath.IsFolderName);
             if (!choice.CanInstall)

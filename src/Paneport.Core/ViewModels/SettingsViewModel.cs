@@ -4,6 +4,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.About;
+using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Heat;
 using Paneport.Core.Input;
@@ -22,6 +23,7 @@ namespace Paneport.Core.ViewModels;
 public sealed partial class SettingsViewModel : PageViewModel
 {
     private readonly ISettingsStore _store;
+    private readonly IUserDefaultsStore _userDefaults;
     private readonly ISteamService _steam;
     private readonly JitFlow _jit;
     private readonly DiagnosticsSources _diagnostics;
@@ -31,8 +33,20 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly SteamFollower? _follower;
     private AppSettings _settings = AppSettings.Default;
 
+    // What the page shows of the settings that the user's defaults hold.
+    private string _locale = AppSettings.Default.Locale;
+    private TouchMouseMode _touch = TouchMouseMode.Direct;
+    private HeatPreset _heat = HeatPreset.Balanced;
+
+    // What the user chose here and no save has written yet. Only that is written, because a value that
+    // nobody touched must give way to a reviewed one (C-0008 section 1).
+    private PlaySettings _chosenPlay = new();
+    private HeatPreset? _chosenHeat;
+    private bool _choseHeatPoints;
+
     /// <summary>Creates the page.</summary>
-    /// <param name="store">The settings store that the page reads and writes.</param>
+    /// <param name="store">The settings store, which keeps the numbers of the custom heat preset.</param>
+    /// <param name="userDefaults">The user's defaults, which keep the language, the touch mode and the heat preset.</param>
     /// <param name="steam">The Steam service, whose sign-in state the page shows.</param>
     /// <param name="jit">The JIT flow, whose state the page shows.</param>
     /// <param name="diagnostics">What the JIT setup page reads besides the flow.</param>
@@ -44,6 +58,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <param name="inputCheck">What the Input check page reads, or null where the head has none.</param>
     public SettingsViewModel(
         ISettingsStore store,
+        IUserDefaultsStore userDefaults,
         ISteamService steam,
         JitFlow jit,
         DiagnosticsSources diagnostics,
@@ -56,11 +71,13 @@ public sealed partial class SettingsViewModel : PageViewModel
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(userDefaults);
         ArgumentNullException.ThrowIfNull(steam);
         ArgumentNullException.ThrowIfNull(jit);
         ArgumentNullException.ThrowIfNull(diagnostics);
         ArgumentNullException.ThrowIfNull(navigator);
         _store = store;
+        _userDefaults = userDefaults;
         _steam = steam;
         _jit = jit;
         _diagnostics = diagnostics;
@@ -216,9 +233,13 @@ public sealed partial class SettingsViewModel : PageViewModel
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
         _settings = await _store.LoadAsync(cancellationToken);
-        SelectedLocale = LocaleOption.Find(_settings.Locale);
-        SelectedTouchMode = TouchModeOption.Find(_settings.TouchMouseMode);
-        SelectedHeatPreset = HeatPresetOption.Find(_settings.HeatPreset);
+        var defaults = await _userDefaults.LoadAsync(cancellationToken);
+        _locale = defaults.Play?.Locale ?? AppSettings.Default.Locale;
+        _touch = defaults.Play?.Touch ?? TouchMouseMode.Direct;
+        _heat = defaults.Graphics?.HeatPreset ?? HeatPreset.Balanced;
+        SelectedLocale = LocaleOption.Find(_locale);
+        SelectedTouchMode = TouchModeOption.Find(_touch);
+        SelectedHeatPreset = HeatPresetOption.Find(_heat);
         CustomNormalRate = _settings.CustomHeatPoints.Normal;
         CustomHighRate = _settings.CustomHeatPoints.High;
     }
@@ -237,36 +258,39 @@ public sealed partial class SettingsViewModel : PageViewModel
     {
         // While the page loads, a change is either the loaded value arriving or a choice that the
         // load would overwrite; neither is saved.
-        if (IsLoading || value is null || value.Tag == _settings.Locale)
+        if (IsLoading || value is null || value.Tag == _locale)
         {
             return;
         }
 
-        _settings = _settings with { Locale = value.Tag };
+        _locale = value.Tag;
+        _chosenPlay = _chosenPlay with { Locale = value.Tag };
         SaveCommand.Execute(null);
     }
 
     partial void OnSelectedTouchModeChanged(TouchModeOption? value)
     {
         // As with the locale, a change while the page loads is not saved.
-        if (IsLoading || value is null || value.Mode == _settings.TouchMouseMode)
+        if (IsLoading || value is null || value.Mode == _touch)
         {
             return;
         }
 
-        _settings = _settings with { TouchMouseMode = value.Mode };
+        _touch = value.Mode;
+        _chosenPlay = _chosenPlay with { Touch = value.Mode };
         SaveCommand.Execute(null);
     }
 
     partial void OnSelectedHeatPresetChanged(HeatPresetOption? value)
     {
         // As with the locale, a change while the page loads is not saved.
-        if (IsLoading || value is null || value.Preset == _settings.HeatPreset)
+        if (IsLoading || value is null || value.Preset == _heat)
         {
             return;
         }
 
-        _settings = _settings with { HeatPreset = value.Preset };
+        _heat = value.Preset;
+        _chosenHeat = value.Preset;
         SaveCommand.Execute(null);
     }
 
@@ -303,6 +327,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         }
 
         _settings = _settings with { CustomHeatPoints = points };
+        _choseHeatPoints = true;
         SaveCommand.Execute(null);
     }
 
@@ -360,28 +385,48 @@ public sealed partial class SettingsViewModel : PageViewModel
         ShowSteamAccount();
     }
 
-    /// <summary>Saves the settings as the page shows them.</summary>
+    // The saved defaults with what the user chose on this page, and everything else as it was.
+    private static UserDefaults WithChoices(UserDefaults saved, PlaySettings play, HeatPreset? heat) => saved with
+    {
+        Play = play == new PlaySettings()
+            ? saved.Play
+            : (saved.Play ?? new()) with
+            {
+                Locale = play.Locale ?? saved.Play?.Locale,
+                Touch = play.Touch ?? saved.Play?.Touch,
+            },
+        Graphics = heat is null ? saved.Graphics : (saved.Graphics ?? new()) with { HeatPreset = heat },
+    };
+
+    /// <summary>Saves what the user chose on the page.</summary>
     /// <param name="cancellationToken">Cancels the save.</param>
     /// <returns>A task that completes when the settings are saved or the failure is logged.</returns>
     /// <remarks>A newer change cancels a save that has not finished, and saves in its place.</remarks>
     [RelayCommand]
     private async Task SaveAsync(CancellationToken cancellationToken)
     {
-        var settings = _settings;
+        var points = _settings.CustomHeatPoints;
+        var writesPoints = _choseHeatPoints;
+        var play = _chosenPlay;
+        var heat = _chosenHeat;
         try
         {
             // Only the page's own settings: it may hold an older copy of the others, such as the shelf's.
-            await _store.UpdateAsync(
-                saved => saved with
-                {
-                    Locale = settings.Locale,
-                    TouchMouseMode = settings.TouchMouseMode,
-                    HeatPreset = settings.HeatPreset,
-                    CustomHeatPoints = settings.CustomHeatPoints,
-                },
-                cancellationToken);
+            if (writesPoints)
+            {
+                await _store.UpdateAsync(saved => saved with { CustomHeatPoints = points }, cancellationToken);
+                _choseHeatPoints &= points != _settings.CustomHeatPoints;
+            }
+
+            if (play != new PlaySettings() || heat is not null)
+            {
+                await _userDefaults.UpdateAsync(saved => WithChoices(saved, play, heat), cancellationToken);
+                _chosenPlay = _chosenPlay == play ? new() : _chosenPlay;
+                _chosenHeat = _chosenHeat == heat ? null : _chosenHeat;
+            }
+
             SaveError = null;
-            Log.Write(LogLevel.Information, nameof(SettingsViewModel), $"Saved the settings, locale {settings.Locale}, touch mode {settings.TouchMouseMode}, heat preset {HeatPresetNames.NameOf(settings.HeatPreset)}.");
+            Log.Write(LogLevel.Information, nameof(SettingsViewModel), $"Saved the settings, locale {_locale}, touch mode {_touch}, heat preset {HeatPresetNames.NameOf(_heat)}.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

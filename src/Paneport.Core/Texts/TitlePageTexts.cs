@@ -15,9 +15,6 @@ public static class TitlePageTexts
     /// <summary>Where an added program comes from, in the grey line under its name.</summary>
     public static string FromFile => UiLanguage.Pick("From a file", "从文件添加");
 
-    /// <summary>The main button while the preparation before a game is missing.</summary>
-    public static string Prepare => UiLanguage.Pick("Prepare to play", "开始前的准备");
-
     /// <summary>What a screen reader says for the percentage on the main button.</summary>
     /// <param name="percent">How much of the download is done.</param>
     /// <returns>The text.</returns>
@@ -55,6 +52,11 @@ public static class TitlePageTexts
     public static string RemoveExplained => UiLanguage.Pick(
         "Its files are deleted, and so are saves inside its folder. Saves in the Windows files stay.",
         "它的文件会删掉，它文件夹里的存档也一起删掉。系统环境里的存档会保留。");
+
+    /// <summary>What goes with a title that is removed and has Windows files of its own.</summary>
+    public static string RemoveExplainedWithOwnFiles => UiLanguage.Pick(
+        "Its files are deleted, and so are saves inside its folder. Saves in the Windows files stay. Its own Windows files stay too, about 700 MB.",
+        "它的文件会删掉，它文件夹里的存档也一起删掉。系统环境里的存档会保留。它单独的那份系统环境也会留下，约 700 MB。");
 
     /// <summary>The button that removes the title.</summary>
     public static string Remove => UiLanguage.Pick("Remove", "删除");

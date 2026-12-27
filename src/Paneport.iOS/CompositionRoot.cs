@@ -29,6 +29,7 @@ using Paneport.Core.Steam;
 using Paneport.Core.Storage;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
 using Paneport.Interop;
 using Paneport.Steam;
 using Paneport.Steam.Dock;
@@ -43,7 +44,7 @@ namespace Paneport.IOS;
 // platform; Avalonia's platform, without its app delegate or scene delegate, and then the
 // dispatcher's entry point; the call that turns off Mono's crash chaining; then the native host,
 // whose interface version is checked before pp_init, which installs the signal dispatcher; and the
-// shell over the device's services.
+// frame of the pages over the device's services.
 // The device test flavor adds its developer menu through AddDeveloperMenu, which only its own
 // sources implement (tests/device).
 internal static partial class CompositionRoot
@@ -74,7 +75,7 @@ internal static partial class CompositionRoot
         }
         catch (Exception exception)
         {
-            // A failure at launch shows its message in place of the shell rather than ending the
+            // A failure at launch shows its message in place of the pages rather than ending the
             // app before anything is on screen. Only the type is logged; the message can hold a path.
             log.Write(LogLevel.Error, LogSource, $"Startup failed with {exception.GetType().Name}.");
             return AppComposition.Failed(StartTexts.CouldNotStart(exception.GetType().Name), log);
@@ -128,7 +129,7 @@ internal static partial class CompositionRoot
         NativeBoundaryExceptions.Install(recorder);
 
         // Avalonia's platform starts without a lifetime: the root view controller hosts the
-        // shell's AvaloniaView itself, so no app delegate or scene delegate of Avalonia's is used.
+        // overlay's AvaloniaView itself, so no app delegate or scene delegate of Avalonia's is used.
         AppBuilder.Configure<App>().UseiOS().SetupWithoutStarting();
 
         // The dispatcher exists once the platform has started. Its filter sees the exceptions of
@@ -186,11 +187,15 @@ internal static partial class CompositionRoot
             Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "ios-builds.json"), log);
         var jit = new JitFlow(
             host, new UrlOpener(), verifiedBuilds, NSBundle.MainBundle.BundleIdentifier, Environment.ProcessId, TimeProvider.System, log);
+        var settings = new FileSettingsStore(storage.PathOf(StorageLayout.Settings), files, log);
+        var userDefaults = new FileUserDefaultsStore(storage.PathOf(StorageLayout.Settings), files, log, settings);
         // The compatibility database: the bundled snapshot, which ships as compat/titles in the
-        // bundle (C-0009 section 4), and the device's own layer (docs/design/compat-db.md).
+        // bundle (C-0009 section 4), the user's defaults and the device's own layer
+        // (docs/design/compat-db.md).
         var compat = new CompatDatabase(
             new BundledSnapshot(Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "titles")),
-            new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)));
+            new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)),
+            userDefaults);
         // A copy of a game's files keeps the screen on and asks for background time (session-flow.md section 2.2).
         var copyHold = new CopyHold(new AvaloniaUiDispatcher(), ScreenAwake.Shared, new DeviceBackgroundTime(), log);
         var ownRates = new FileOwnRateStore(storage.PathOf(StorageLayout.Settings), files, log);
@@ -200,7 +205,6 @@ internal static partial class CompositionRoot
         // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
         // section 4). It only reads the prefixes, so it needs no wait for their install.
         var saveExporter = new SaveExporter(root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log);
-        var settings = new FileSettingsStore(storage.PathOf(StorageLayout.Settings), files, log);
         // One audio session for the app, whether a game or the console starts the Windows session.
         var audio = new GameAudioSession(log);
         // The scene delegate reports to it, and the input of a game follows the scene (input.md section 7).
@@ -213,7 +217,7 @@ internal static partial class CompositionRoot
         // The network's changes stand in the log beside what the Steam service says
         // (steam-service.md section 8).
         s_networkWatch = TryWatchNetwork(log);
-        var steam = TryCreateSteam(storage, files, tokens, settings, compat, valveCache, log);
+        var steam = TryCreateSteam(storage, files, tokens, compat, valveCache, log);
         // The classifier of installed Steam titles and what a launch of one asks (steam-classification.md
         // sections 6 and 9). It reads the app manifests and the install folders and writes only the
         // device layer of the compatibility database.
@@ -248,7 +252,7 @@ internal static partial class CompositionRoot
             : new NoDockSteamHandoff();
         var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -261,6 +265,7 @@ internal static partial class CompositionRoot
             library: new ImportedLibrary(compat, importer, log),
             steam: (ISteamService?)steam.Services?.Service ?? new SignedOutSteamService(),
             settings: settings,
+            userDefaults: userDefaults,
             tokens: tokens,
             log: log,
             diagnostics: diagnostics,
@@ -272,6 +277,7 @@ internal static partial class CompositionRoot
             ValveCache = valveCache,
             DockSteam = dockHandoff,
             LastUsed = lastUsed,
+            Presence = new DevicePresence(lifecycle),
 
             // The notices that the ios job and the release workflow put into the bundle's licenses
             // folder (release-engineering.md section 1); a build without them shows a message.
@@ -326,13 +332,14 @@ internal static partial class CompositionRoot
             steamLifecycle?.ResumedAtStart);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
-        var shell = new ShellViewModel(services, developerPage);
+        var frame = new FrameViewModel(services, new MainQueueDispatcher(), TimeProvider.System, developerPage);
         var run = new AppStart(
-            shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive, importer);
+            memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive, importer,
+            prefixNotes: services.PrefixNotes);
 
         // The library starts on a worker and the saved sign-in follows it; nothing here waits for either.
         _ = steamLifecycle?.StartAsync();
-        return AppComposition.Running(shell, run, prefixInstall, log, lifecycle);
+        return AppComposition.Running(frame, run, prefixInstall, log, lifecycle);
     }
 
     // The Steam service and the Steam library, which exist together or not at all.
@@ -356,7 +363,8 @@ internal static partial class CompositionRoot
         IValveClientCacheCleaner ValveCache,
         DockServices Dock,
         CrashRecordStore CrashRecords,
-        IOwnRateStore OwnRates);
+        IOwnRateStore OwnRates,
+        SecureTokenStore Tokens);
 
     // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
     // build without it, or whose pin table is empty, starts no title on this path.
@@ -396,7 +404,8 @@ internal static partial class CompositionRoot
         // The router decides what reaches the game; the capture and the touches feed it, and the sink
         // gives it to the host (docs/design/input.md section 1).
         var input = new GameInputRouter(new HostInputSink(log), TimeProvider.System, DeviceGameInput.RunLater);
-        gameInput = new DeviceGameInput(input, new GameInputCapture(input, log), parts.Settings, parts.Lifecycle, log);
+        gameInput = new DeviceGameInput(
+            input, new GameInputCapture(input, log), parts.Compat, parts.Lifecycle, log);
         var keyboard = new GameKeyboard(input, new GameKeyboardPanel(screen, log), DeviceGameInput.RunLater);
         GameSessionController? controller = null;
         SessionMonitor? monitor = null;
@@ -456,6 +465,7 @@ internal static partial class CompositionRoot
             Picker = new DeviceFolderPicker(screen),
             Share = new DeviceFileShare(screen),
             CreateRedactor = CreateRedactor,
+            ReadAccountName = parts.Tokens.ReadAccountNameAsync,
 
             // What an export holds besides the session's record (session-flow.md section 8).
             Export = new ExportContext
@@ -504,7 +514,6 @@ internal static partial class CompositionRoot
         StorageBootstrap storage,
         IFileSystem files,
         ITokenStore tokens,
-        ISettingsStore settings,
         CompatDatabase compat,
         ValveClientCache valveCache,
         ILog log)
@@ -525,7 +534,7 @@ internal static partial class CompositionRoot
                 Source = services.LibrarySource,
                 Content = services.ContentSource,
                 Steam = services.Service,
-                Settings = settings,
+                Compat = compat,
                 FreeBytes = DeviceFreeSpace.Of,
                 MarkBackups = () => MarkBackups(storage, log),
                 Time = TimeProvider.System,

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
@@ -122,13 +123,52 @@ public sealed class GameSessionControllerTests : IDisposable
             await Task.Delay(10, Token);
         }
 
-        _settings.Saved = AppSettings.Default with { TouchMouseMode = TouchMouseMode.Off };
+        _workspace.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Off } };
         _prefixes.Gate.SetResult();
         await launch;
 
         Assert.Equal(TouchMouseMode.Off, _session.Config!.TouchMode);
         Assert.Null(_session.Config.ScanCost);
         Assert.Null(_session.Config.LastDownload);
+    }
+
+    [Theory]
+    [InlineData(null, null, "en_US.UTF-8")]
+    [InlineData("ja-JP", null, "ja_JP.UTF-8")]
+    [InlineData("ja-JP", "de-DE", "de_DE.UTF-8")]
+    public async Task TheSessionTakesTheLanguageOfTheEffectiveSettings(string? all, string? title, string expected)
+    {
+        var id = await PlayableAsync();
+        _workspace.UserDefaults.Saved = new() { Play = new() { Locale = all } };
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { Play = new() { Locale = title } }, Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Contains(new("LANG", expected), _session.Config!.Environment);
+    }
+
+    [Fact]
+    public async Task TheGameScreenAndTheSessionGetTheTitlesOwnTouchModeAndHeatPreset()
+    {
+        var id = await PlayableAsync();
+        _workspace.UserDefaults.Saved = new()
+        {
+            Play = new() { Touch = TouchMouseMode.Off },
+            Graphics = new() { HeatPreset = HeatPreset.Saving },
+        };
+        await _workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with
+            {
+                Play = new() { Touch = TouchMouseMode.Trackpad },
+                Graphics = new() { HeatPreset = HeatPreset.Performance },
+            },
+            Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(TouchMouseMode.Trackpad, _session.ShownTouch);
+        Assert.Equal(HeatPreset.Performance, _session.Config!.HeatPreset);
     }
 
     // C-0007 section 3: Valve's cached login state in the session's prefix goes once the session has
@@ -440,6 +480,23 @@ public sealed class GameSessionControllerTests : IDisposable
 
         Assert.Equal(0, _session.LandscapeHolds);
         Assert.Empty(_session.Calls);
+    }
+
+    [Fact]
+    public async Task ALaunchThatWaitsForJitIsForgottenAndNothingElseIs()
+    {
+        var id = await PlayableAsync();
+        _host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+        await _controller.LaunchAsync(id, Token);
+
+        _controller.ForgetWaitingLaunch();
+
+        Assert.Equal((GameLaunchPhase.Idle, string.Empty), (_controller.Phase, _controller.Message));
+
+        await _controller.LaunchAsync(await _workspace.ImportAsync("Marked", "steam-api-file"), Token);
+        var refused = _controller.Message;
+        _controller.ForgetWaitingLaunch();
+        Assert.Equal((GameLaunchPhase.Refused, refused), (_controller.Phase, _controller.Message));
     }
 
     [Fact]
@@ -759,8 +816,8 @@ public sealed class GameSessionControllerTests : IDisposable
         await _controller.LaunchAsync(id, Token);
 
         Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
-        Assert.Contains("smaller code pool than this game needs", _controller.Message, StringComparison.Ordinal);
-        Assert.Contains("enable JIT from this game's page", _controller.Message, StringComparison.Ordinal);
+        Assert.Contains("less memory ready than this game needs", _controller.Message, StringComparison.Ordinal);
+        Assert.Contains("then start this game first", _controller.Message, StringComparison.Ordinal);
         Assert.Empty(_prefixes.Installed);
         Assert.Empty(_session.Calls);
         Assert.False(_controller.SessionUsed);
@@ -825,7 +882,7 @@ public sealed class GameSessionControllerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("JitNotReady", GameLaunchPhase.NeedsJit, "JIT is not ready", false)]
+    [InlineData("JitNotReady", GameLaunchPhase.NeedsJit, "Getting ready did not work", false)]
     [InlineData("SessionExists", GameLaunchPhase.Ended, "already run", true)]
     [InlineData("InvalidArgument", GameLaunchPhase.Failed, "InvalidArgument", false)]
     [InlineData("Unsupported", GameLaunchPhase.Failed, "Unsupported", false)]
@@ -918,6 +975,55 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
         Assert.Equal(["Hide"], _session.Calls);
         Assert.False(_session.HoldsLandscape);
+    }
+
+    // C-0008 section 5: a title keeps the prefix in which it first ran, because its saves lie there.
+    [Fact]
+    public async Task AFirstStartNotesThePrefixInTheDeviceLayer()
+    {
+        var id = await PlayableAsync();
+        _workspace.UserDefaults.Saved = new() { Prefix = PrefixMode.Isolated };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(PrefixMode.Isolated, (await _workspace.Device.LoadAsync(id, Token)).Entry!.Prefix);
+    }
+
+    [Theory]
+    [InlineData(PrefixMode.Shared, PrefixMode.Isolated)]
+    [InlineData(PrefixMode.Isolated, PrefixMode.Shared)]
+    public async Task ADefaultChangedAfterAStartDoesNotMoveTheTitle(PrefixMode first, PrefixMode later)
+    {
+        var id = await PlayableAsync();
+        _workspace.UserDefaults.Saved = new() { Prefix = first };
+        await _controller.LaunchAsync(id, Token);
+
+        _workspace.UserDefaults.Saved = new() { Prefix = later };
+
+        Assert.Equal(first, (await _workspace.Compat.LoadAsync(id, Token)).Effective.Prefix);
+    }
+
+    [Fact]
+    public async Task ALaunchThatIsRefusedNotesNoPrefix()
+    {
+        var id = await PlayableAsync();
+        _host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.NeedsJit, _controller.Phase);
+        Assert.Null((await _workspace.Device.LoadAsync(id, Token)).Entry!.Prefix);
+    }
+
+    [Fact]
+    public async Task ASteamTitleWithoutADeviceEntryGetsOneThatNotesItsPrefix()
+    {
+        _steam.Preparation = new SteamLaunchPreparation(
+            new SteamLaunchDecision(SteamLaunchVerdict.Direct, []), SteamTitle(), SteamInstallOf());
+
+        await _controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        Assert.Equal(PrefixMode.Shared, (await _workspace.Device.LoadAsync(TestEntries.SteamId, Token)).Entry!.Prefix);
     }
 
     // M7.2: the Steam branch of the launch flow.

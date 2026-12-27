@@ -52,7 +52,7 @@ public sealed class SettingsAndDiagnosticsPageTests
         choice.SelectedItem = TouchModeOption.Find(TouchMouseMode.Trackpad);
         harness.Settle();
 
-        Assert.Equal(TouchMouseMode.Trackpad, harness.Fakes.Settings.Saved?.TouchMouseMode);
+        Assert.Equal(TouchMouseMode.Trackpad, harness.Fakes.UserDefaults.Saved.Play?.Touch);
         harness.OpenSection(ShellSection.Diagnostics);
         harness.OpenSection(ShellSection.Settings);
         var again = harness.Page<SettingsPage>().FindControl<ListBox>("TouchModeChoice");
@@ -90,7 +90,7 @@ public sealed class SettingsAndDiagnosticsPageTests
 
         Assert.Equal(90, normal!.Value);
         Assert.Equal("When hot: 90 fps", page.FindControl<TextBlock>("CustomHighText")?.Text);
-        Assert.Equal(HeatPreset.Custom, harness.Fakes.Settings.Saved?.HeatPreset);
+        Assert.Equal(HeatPreset.Custom, harness.Fakes.UserDefaults.Saved.Graphics?.HeatPreset);
         Assert.Equal(new HeatPoints(90, 90), harness.Fakes.Settings.Saved?.CustomHeatPoints);
         Assert.Empty(warnings.Entries);
     }
@@ -111,7 +111,7 @@ public sealed class SettingsAndDiagnosticsPageTests
 
         var locale = harness.Page<SettingsPage>().FindControl<ComboBox>("LocaleChoice");
         Assert.Equal("de-DE", Assert.IsType<LocaleOption>(locale?.SelectedItem).Tag);
-        Assert.Equal("de-DE", harness.Fakes.Settings.Saved?.Locale);
+        Assert.Equal("de-DE", harness.Fakes.UserDefaults.Saved.Play?.Locale);
         Assert.Empty(warnings.Entries);
     }
 
@@ -121,7 +121,7 @@ public sealed class SettingsAndDiagnosticsPageTests
     {
         using var warnings = AvaloniaWarnings.Record();
         var fakes = new FakeServices();
-        fakes.Settings.Saved = new AppSettings { Locale = "de-DE" };
+        fakes.UserDefaults.Saved = new() { Play = new() { Locale = "de-DE" } };
         fakes.Settings.LoadGate = new TaskCompletionSource();
         using var harness = ShellHarness.Show(fakes);
 

@@ -231,6 +231,7 @@ internal sealed partial class NativePageWalk
         {
             wanted.AddRange([settings.Header, settings.Note, settings.CanReset ? settings.ResetText : string.Empty]);
             wanted.AddRange(settings.Rows.SelectMany(row => (string[])[row.Name, row.Value, row.MarkText]));
+            wanted.Add(settings.Advanced.Name);
         }
 
         if (page.HasProgram)

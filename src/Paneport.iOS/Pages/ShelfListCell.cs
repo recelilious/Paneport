@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Runtime.CompilerServices;
 using CoreGraphics;
 using ObjCRuntime;
 using Paneport.Core.ViewModels.Shelf;
@@ -9,8 +10,10 @@ using UIKit;
 namespace Paneport.IOS.Pages;
 
 // A row of the list: the cover, the name, the grey line, and at the end the button, the percentage or nothing.
-internal sealed class ShelfListCell : UICollectionViewListCell, IShelfCell
+internal class ShelfListCell : UICollectionViewListCell, IShelfCell
 {
+    // What the button's handler reaches, as in TitleHeadCell.
+    private readonly StrongBox<ShelfRowViewModel?> _row = new();
     private UIButton? _button;
     private UICellAccessoryCustomView? _accessory;
     private CGSize _buttonSize;
@@ -23,6 +26,22 @@ internal sealed class ShelfListCell : UICollectionViewListCell, IShelfCell
     }
 
     public RowBinding Binding { get; }
+
+    // Made once for the cell.
+    protected UIButton RowButton
+    {
+        get
+        {
+            if (_button is null)
+            {
+                _button = UIButton.GetButton(TitleRow.Button(string.Empty), null);
+                var shown = _row;
+                _button.TouchUpInside += (_, _) => shown.Value?.RunCommand.Run();
+            }
+
+            return _button;
+        }
+    }
 
     public override void PrepareForReuse()
     {
@@ -37,18 +56,34 @@ internal sealed class ShelfListCell : UICollectionViewListCell, IShelfCell
             return;
         }
 
-        var content = TitleRow.Content(row.Name, row.Line, row.CoverInitial, row.Colors);
+        _row.Value = row;
+        var heard = LayOut(row, TitleRow.Content(row.Name, row.Line, row.CoverInitial, row.Colors));
+
+        // The row and its button are two things for VoiceOver.
+        IsAccessibilityElement = false;
+        heard.IsAccessibilityElement = true;
+        heard.AccessibilityLabel = row.Name;
+        heard.AccessibilityValue = row.Line;
+        heard.AccessibilityTraits = UIAccessibilityTrait.Button;
+    }
+
+    // Lays the row out, and returns the view that VoiceOver hears as the row.
+    protected virtual UIView LayOut(ShelfRowViewModel row, UIListContentConfiguration content)
+    {
         var margins = content.DirectionalLayoutMargins;
         content.DirectionalLayoutMargins = new NSDirectionalEdgeInsets(10, margins.Leading, 10, margins.Trailing);
         ContentConfiguration = content;
         DrawAccessory(row);
+        return ContentView;
+    }
 
-        // The row and its button are two things for VoiceOver.
-        IsAccessibilityElement = false;
-        ContentView.IsAccessibilityElement = true;
-        ContentView.AccessibilityLabel = row.Name;
-        ContentView.AccessibilityValue = row.Line;
-        ContentView.AccessibilityTraits = UIAccessibilityTrait.Button;
+    // A percentage stands at the given side of its button.
+    protected void DrawButton(ShelfRowViewModel row, UIControlContentHorizontalAlignment percentageAt)
+    {
+        var percentage = row.Action == ShelfAction.ShowDownload;
+        RowButton.Configuration = percentage ? Percentage(row.ActionText) : TitleRow.Button(row.ActionText);
+        RowButton.HorizontalAlignment = percentage ? percentageAt : UIControlContentHorizontalAlignment.Center;
+        RowButton.AccessibilityLabel = row.ActionLabel;
     }
 
     private void DrawAccessory(ShelfRowViewModel row)
@@ -60,25 +95,11 @@ internal sealed class ShelfListCell : UICollectionViewListCell, IShelfCell
             return;
         }
 
-        var percentage = row.Action == ShelfAction.ShowDownload;
-        var configuration = percentage ? Percentage(row.ActionText) : TitleRow.Button(row.ActionText);
-        if (_button is null)
-        {
-            _button = UIButton.GetButton(configuration, null);
-            _button.TouchUpInside += (_, _) => Binding.Row?.RunCommand.Run();
-        }
-        else
-        {
-            _button.Configuration = configuration;
-        }
-
-        _button.HorizontalAlignment = percentage
-            ? UIControlContentHorizontalAlignment.Right
-            : UIControlContentHorizontalAlignment.Center;
-        _button.AccessibilityLabel = row.ActionLabel;
+        DrawButton(row, UIControlContentHorizontalAlignment.Right);
 
         // An accessory keeps the frame that it is made with, so a new size needs a new accessory.
-        var fitting = _button.SizeThatFits(new CGSize(0, 0));
+        var button = RowButton;
+        var fitting = button.SizeThatFits(new CGSize(0, 0));
         var size = new CGSize(
             fitting.Width < 44 ? 44 : fitting.Width,
             fitting.Height < 44 ? 44 : fitting.Height);
@@ -89,15 +110,15 @@ internal sealed class ShelfListCell : UICollectionViewListCell, IShelfCell
 
         Accessories = [];
         _buttonSize = size;
-        _button.Frame = new CGRect(CGPoint.Empty, size);
-        _accessory = new UICellAccessoryCustomView(_button, UICellAccessoryPlacement.Trailing)
+        button.Frame = new CGRect(CGPoint.Empty, size);
+        _accessory = new UICellAccessoryCustomView(button, UICellAccessoryPlacement.Trailing)
         {
             MaintainsFixedSize = true,
         };
         Accessories = [_accessory];
     }
 
-    // It looks like a label, and ends where the buttons end.
+    // It looks like a label.
     private static UIButtonConfiguration Percentage(string text)
     {
         var configuration = UIButtonConfiguration.PlainButtonConfiguration;

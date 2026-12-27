@@ -663,7 +663,7 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
 
         Assert.Equal(GameLaunchPhase.NeedsJit, _games.Controller.Phase);
         Assert.True(page.NeedsJit);
-        Assert.Equal("Enable JIT, then start the game again.", page.LaunchText);
+        Assert.Equal("Finish getting ready, then start the game.", page.LaunchText);
         Assert.Equal(string.Empty, page.LaunchStatus);
         Assert.True(page.CanLaunch);
 
@@ -682,7 +682,7 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
 
         Assert.Equal(GameLaunchPhase.NeedsJit, _games.Controller.Phase);
         Assert.False(withoutNavigator.NeedsJit);
-        Assert.Equal("Enable JIT, then start the game again.", withoutNavigator.LaunchText);
+        Assert.Equal("Finish getting ready, then start the game.", withoutNavigator.LaunchText);
         withoutNavigator.NotifyHidden();
 
         var withoutPage = await OpenAsync(Installed, _fixture.Navigator, null);

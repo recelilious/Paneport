@@ -68,6 +68,12 @@ internal sealed partial class OverlayGateViewModel : PageViewModel
 
     protected override void OnHidden()
     {
+        // The pages go while the overlay of the run shows, this one with them, and come back after it.
+        if (AppDelegate.Composition?.Screen is { IsOverlayShown: true })
+        {
+            return;
+        }
+
         // The page went away (another page took its place): the next view is a new opening, and a
         // run that is still on ends.
         _opened = false;

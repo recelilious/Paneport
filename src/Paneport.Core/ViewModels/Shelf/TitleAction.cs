@@ -33,9 +33,6 @@ public enum TitleAction
     /// <summary>Downloads Steam's own software, which the title needs to run.</summary>
     GetSteamSoftware,
 
-    /// <summary>Opens the preparation before a game.</summary>
-    Prepare,
-
     /// <summary>Opens the sign-in to Steam.</summary>
     SignIn,
 

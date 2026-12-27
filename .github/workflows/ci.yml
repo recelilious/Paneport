@@ -155,7 +155,7 @@ jobs:
           if [ -s "$RUNNER_TEMP/device.txt" ]; then
             device=(--device "$RUNNER_TEMP/device.txt")
           fi
-          eng/mac/take-native-pictures.sh ${device[@]+"${device[@]}"} --budget "$budget" --pages "first-start-walk,files-walk" \
+          eng/mac/take-native-pictures.sh ${device[@]+"${device[@]}"} --budget "$budget" --pages "first-start-walk,play-walk,walk,files-walk" \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/walks" 2>&1 | tee "$RUNNER_TEMP/walks/walks.txt"
 

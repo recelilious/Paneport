@@ -53,10 +53,11 @@ internal sealed class AppComposition
     // a page reaches the screen lazily (game-view-and-overlay.md section 8).
     public RootViewController? Screen { get; set; }
 
+    // The pictures of the native pages have a frame without a start of the run.
     public static AppComposition Running(
         FrameViewModel frame,
-        AppStart start,
-        Task<PrefixInstallResult> prefixInstall,
+        AppStart? start,
+        Task<PrefixInstallResult>? prefixInstall,
         ILog log,
         AppLifecycle lifecycle) =>
         new(frame, start, prefixInstall, null, log, lifecycle);

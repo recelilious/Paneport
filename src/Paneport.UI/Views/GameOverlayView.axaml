@@ -3,106 +3,19 @@ SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 SPDX-License-Identifier: MIT
 -->
 <!--
-The overlay over a running game. The root has no background, so a touch that hits none of its
-controls goes to the game view (docs/design/game-view-and-overlay.md section 6). Nothing here
-animates: an overlay that does competes with the game for the GPU.
-
-The order is the z-order: the on-screen gamepad lies at the bottom, so that the HUD, the menu
-button and the menu are drawn and hit before it. The HUD sits at the top in the middle, above
-the bumpers and triggers, and the menu button at the top right, so that neither covers a control
-of the gamepad (docs/design/input.md section 8). The code behind moves both clear of the safe area.
+The on-screen gamepad over a running game. UIKit draws the rest above it: the menu button, the menu, the numbers and
+the notices (docs/design/native-pages.md section 26). The root has no background, so a touch that hits none of the
+controls goes to the game view (docs/design/game-view-and-overlay.md section 6). Nothing here animates: an overlay
+that does competes with the game for the GPU.
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
-             xmlns:t="using:Paneport.Core.Texts"
              xmlns:input="using:Paneport.UI.Input"
              x:Class="Paneport.UI.Views.GameOverlayView"
              x:DataType="vm:GameOverlayViewModel">
-  <Panel>
-    <!-- Hidden, the gamepad lets go of every touch; while the menu is open, it takes none. -->
-    <input:OnScreenGamepad x:Name="Gamepad"
-                           IsVisible="{Binding IsGamepadShown}"
-                           IsSuspended="{Binding IsMenuOpen}" />
-
-    <Border x:Name="Hud"
-            HorizontalAlignment="Center"
-            VerticalAlignment="Top"
-            Margin="48,8"
-            Padding="8,4"
-            CornerRadius="4"
-            Background="#B0000000"
-            IsHitTestVisible="False"
-            IsVisible="{Binding IsTopPanelShown}">
-      <StackPanel Spacing="4">
-        <TextBlock x:Name="Notice"
-                   Foreground="White"
-                   Text="{Binding NoticeText}"
-                   TextWrapping="Wrap"
-                   IsVisible="{Binding NoticeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        <TextBlock x:Name="KeyboardNotice"
-                   Foreground="White"
-                   Text="{Binding KeyboardNoticeText}"
-                   TextWrapping="Wrap"
-                   IsVisible="{Binding KeyboardNoticeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        <TextBlock x:Name="HudText"
-                   Classes="timeline"
-                   Foreground="White"
-                   Text="{Binding HudText}"
-                   TextWrapping="Wrap"
-                   IsVisible="{Binding HudText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      </StackPanel>
-    </Border>
-
-    <Border HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            Padding="16,8"
-            CornerRadius="4"
-            Background="#B0000000"
-            IsHitTestVisible="False"
-            IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-      <TextBlock x:Name="Status" Foreground="White" Text="{Binding StatusText}" />
-    </Border>
-
-    <Button x:Name="MenuButton"
-            HorizontalAlignment="Right"
-            VerticalAlignment="Top"
-            Margin="8,8,48,8"
-            Background="#99101016"
-            BorderBrush="#E0FFFFFF"
-            BorderThickness="1.5"
-            Foreground="White"
-            Content="{x:Static t:OverlayTexts.Menu}"
-            Command="{Binding OpenMenuCommand}"
-            IsVisible="{Binding IsRunning}" />
-
-    <!-- The whole screen takes the touches while the menu is open, so that none reaches the game. -->
-    <Border x:Name="MenuScreen" Background="#80000000" IsVisible="{Binding IsMenuOpen}">
-      <Border HorizontalAlignment="Center"
-              VerticalAlignment="Center"
-              Padding="16"
-              CornerRadius="8"
-              Background="{DynamicResource SystemRegionBrush}">
-        <ScrollViewer>
-          <StackPanel MinWidth="280" Spacing="8">
-            <Button x:Name="Resume" Classes="title" Content="{x:Static t:OverlayTexts.Resume}" Command="{Binding ResumeCommand}" />
-            <!-- Second, so that it stays above the phone's keyboard, which covers the lower half. -->
-            <Button x:Name="KeyboardToggle"
-                    Classes="title"
-                    Content="{Binding KeyboardButtonText}"
-                    Command="{Binding ToggleKeyboardCommand}"
-                    IsVisible="{Binding HasKeyboard}" />
-            <Button x:Name="HudToggle" Classes="title" Content="{Binding HudButtonText}" Command="{Binding ToggleHudCommand}" />
-            <Button x:Name="GamepadToggle"
-                    Classes="title"
-                    Content="{Binding GamepadButtonText}"
-                    Command="{Binding ToggleGamepadCommand}"
-                    IsEnabled="{Binding HasGamepad}" />
-            <Button x:Name="Measurement" Classes="title" Content="{Binding MeasurementButtonText}" Command="{Binding ToggleMeasurementCommand}" />
-            <Button x:Name="Quit" Classes="title" Content="{x:Static t:OverlayTexts.Quit}" Command="{Binding QuitCommand}" />
-          </StackPanel>
-        </ScrollViewer>
-      </Border>
-    </Border>
-  </Panel>
+  <!-- Hidden, the gamepad lets go of every touch; while the menu is open, it takes none. -->
+  <input:OnScreenGamepad x:Name="Gamepad"
+                         IsVisible="{Binding IsGamepadShown}"
+                         IsSuspended="{Binding IsMenuOpen}" />
 </UserControl>

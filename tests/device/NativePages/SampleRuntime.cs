@@ -12,7 +12,8 @@ namespace Paneport.DeviceTest.NativePages;
 // What a start needs, so that the pages offer one: the simulator has no Windows runtime, and nothing here runs. A
 // started game goes on until SamplePhone says that it ended.
 // The screen has the refresh rate of the newer iPhones, so that the limits are the same on every simulator.
-internal sealed class SampleRuntime : IGameSession, IGameScreen, IPrefixInstaller, IBackupMarks, ISteamClassification
+internal sealed class SampleRuntime(SamplePhone? phone = null)
+    : IGameSession, IGameScreen, IPrefixInstaller, IBackupMarks, ISteamClassification
 {
     public event EventHandler<uint>? Classified
     {
@@ -26,6 +27,11 @@ internal sealed class SampleRuntime : IGameSession, IGameScreen, IPrefixInstalle
         remove { }
     }
 
+    // The app's own screen of a game, where the pictures show one, and what has to be done before it takes the input.
+    public IGameScreen? Screen { get; set; }
+
+    public Task Ready { get; set; } = Task.CompletedTask;
+
     public string? Unavailable => null;
 
     public double RefreshRate => 120;
@@ -36,7 +42,11 @@ internal sealed class SampleRuntime : IGameSession, IGameScreen, IPrefixInstalle
     {
     }
 
-    public Task<ulong> LaunchAsync(GameSessionConfig config) => Task.FromResult(SamplePhone.Program);
+    public async Task<ulong> LaunchAsync(GameSessionConfig config)
+    {
+        await (phone?.Starting?.Task ?? Task.CompletedTask);
+        return SamplePhone.Program;
+    }
 
     public void Terminate(ulong process)
     {
@@ -50,13 +60,16 @@ internal sealed class SampleRuntime : IGameSession, IGameScreen, IPrefixInstalle
     {
     }
 
-    public Task HoldLandscapeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null) => Task.CompletedTask;
-
-    public void Hide()
+    public async Task HoldLandscapeAsync(CancellationToken cancellationToken)
     {
+        await Ready;
+        await (Screen?.HoldLandscapeAsync(cancellationToken) ?? Task.CompletedTask);
     }
+
+    public Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null) =>
+        Screen?.ShowAsync(graphics, touch) ?? Task.CompletedTask;
+
+    public void Hide() => Screen?.Hide();
 
     public Task<PrefixInstallResult> InstallAsync(string prefixName, CancellationToken cancellationToken) =>
         Task.FromResult(new PrefixInstallResult(PrefixInstallOutcome.AlreadyCurrent, prefixName, 1, 1, null));

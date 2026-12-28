@@ -63,7 +63,7 @@ internal static class NativePageShow
 
             var first = Make(names[0]);
             _ = ShowAllAsync(first, names);
-            return first.Controller;
+            return first.Root;
         }
         catch (Exception exception)
         {
@@ -80,6 +80,7 @@ internal static class NativePageShow
 
     private static bool IsPage(string name) => TitlePictures.Has(Upright(name)) || SettingsPictures.Has(Upright(name))
         || StartPictures.Has(Upright(name)) || PlayPictures.Has(Upright(name)) || FilePictures.Has(Upright(name))
+        || GamePictures.Has(Upright(name))
         || Upright(name) is "shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk";
 
     // A page's name with this ending shows it on a phone that lies on its side.
@@ -91,16 +92,25 @@ internal static class NativePageShow
         var running = s_services ?? throw new InvalidOperationException("The app did not start.");
         var dispatcher = new MainQueueDispatcher();
         var samples = Path.Combine(Path.GetDirectoryName(SignalFile)!, SamplesFolderName);
-        var services = SampleServices.For(running, Upright(name), samples, dispatcher);
+        var hasAGame = GamePictures.Has(Upright(name));
+        RootViewController? screen = null;
+        var services = SampleServices.For(
+            running, Upright(name), samples, dispatcher, hasAGame ? () => screen : null);
 
         // The picture of the developer mode has the row of the test programs, whose page no picture opens.
         Func<INavigator, PageViewModel>? tests = name == "developer" ? _ => throw new NotSupportedException() : null;
         var frame = new FrameViewModel(services, dispatcher, (SamplePhone)services.Host, tests);
+        if (hasAGame)
+        {
+            screen = new RootViewController(
+                AppComposition.Running(frame, start: null, prefixInstall: null, running.Log, new AppLifecycle()));
+        }
+
         return new Shown(
             name,
             services,
             frame,
-            new FrameController(frame, running.Log),
+            screen ?? (UIViewController)new FrameController(frame, running.Log),
             (SampleSteamLibrary)services.SteamLibrary!.Library);
     }
 
@@ -112,17 +122,21 @@ internal static class NativePageShow
             foreach (var name in names.Skip(1))
             {
                 await UntilAsync(() => !File.Exists(SignalFile), "The script", SecondsForAPicture);
-                var window = page.Controller.View!.Window!;
+                var window = page.Root.View!.Window!;
+                if (page.Root is RootViewController screen)
+                {
+                    await GamePictures.EndAsync(page.Services, screen);
+                }
 
                 // UIKit leaves a menu, a sheet or an alert in the window when only the page under it goes.
-                TitlePictures.CloseTheMenu(page.Controller);
-                if (page.Controller.PresentedViewController is not null)
+                TitlePictures.CloseTheMenu(page.Pages!);
+                if (page.Root.PresentedViewController is not null)
                 {
-                    await page.Controller.DismissViewControllerAsync(false);
+                    await page.Root.DismissViewControllerAsync(false);
                 }
 
                 page = Make(name);
-                window.RootViewController = page.Controller;
+                window.RootViewController = page.Root;
                 await ShowAsync(page);
             }
         }
@@ -134,9 +148,10 @@ internal static class NativePageShow
 
     private static async Task ShowAsync(Shown page)
     {
-        var (fullName, services, frame, controller, steam) = page;
+        var (fullName, services, frame, root, steam) = page;
         var name = Upright(fullName);
-        await UntilAsync(() => controller.ViewIfLoaded?.Window is not null, "The window");
+        await UntilAsync(() => page.Pages?.ViewIfLoaded?.Window is not null, "The window");
+        var controller = page.Pages!;
         await TurnAsync(controller.View!.Window!, onItsSide: name != fullName);
         if (name is "search" or "nothing-found")
         {
@@ -207,7 +222,14 @@ internal static class NativePageShow
             await FilePictures.OpenAsync(name, frame, controller);
         }
 
-        await SayReadyAsync(fullName, controller.TraitCollection);
+        if (root is RootViewController screen)
+        {
+            await (name == GamePictures.Walk
+                ? new NativePageWalk(services, frame, controller, steam, Append).RunGameAsync(screen)
+                : GamePictures.OpenAsync(name, services, screen));
+        }
+
+        await SayReadyAsync(fullName, root.TraitCollection);
     }
 
     private static async Task TurnAsync(UIWindow window, bool onItsSide)
@@ -279,6 +301,10 @@ internal static class NativePageShow
         string Name,
         AppServices Services,
         FrameViewModel Frame,
-        FrameController Controller,
-        SampleSteamLibrary Steam);
+        UIViewController Root,
+        SampleSteamLibrary Steam)
+    {
+        // The pages, which lie over the screen of a game where there is one, and come once that shows.
+        public FrameController? Pages => Root as FrameController ?? (Root as RootViewController)?.Pages;
+    }
 }

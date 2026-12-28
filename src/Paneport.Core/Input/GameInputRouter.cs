@@ -211,6 +211,10 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     /// </summary>
     public bool IsOnScreenGamepadVisible => HasOnScreenGamepad && _showsOnScreenGamepad;
 
+    /// <inheritdoc/>
+    /// <remarks>The router does nothing with it. What turns the touches into mouse input asks for it at each touch.</remarks>
+    public TouchMouseMode TouchMode { get; set; }
+
     private bool Passing => _isActive && !_isBlocked;
 
     /// <summary>Takes a controller. A controller that already has a slot keeps it; a fifth one is ignored.</summary>

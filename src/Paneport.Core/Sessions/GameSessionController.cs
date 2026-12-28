@@ -740,6 +740,8 @@ public sealed partial class GameSessionController : ObservableObject
         config = config with
         {
             TouchMode = latest.Play.Touch ?? TouchMouseMode.Direct,
+            Controls = latest.Play.Controls ?? ControlsMode.Auto,
+            IsDeveloperModeOn = settings.DeveloperMode,
             HeatPreset = latest.HeatPreset ?? HeatPreset.Balanced,
             CustomHeatPoints = settings.CustomHeatPoints,
             OwnRate = _ownRates is null || config.Graphics.FrameRateCap is not null

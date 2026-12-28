@@ -172,6 +172,24 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(HeatPreset.Performance, _session.Config!.HeatPreset);
     }
 
+    [Theory]
+    [InlineData(null, null, false, ControlsMode.Auto)]
+    [InlineData(ControlsMode.TouchOnly, null, true, ControlsMode.TouchOnly)]
+    [InlineData(ControlsMode.TouchOnly, ControlsMode.Controller, false, ControlsMode.Controller)]
+    public async Task TheSessionTakesTheTitlesControlsAndTheDeveloperMode(
+        ControlsMode? all, ControlsMode? title, bool developer, ControlsMode expected)
+    {
+        var id = await PlayableAsync();
+        _workspace.UserDefaults.Saved = new() { Play = new() { Controls = all } };
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { Play = new() { Controls = title } }, Token);
+        _settings.Saved = AppSettings.Default with { DeveloperMode = developer };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(expected, _session.Config!.Controls);
+        Assert.Equal(developer, _session.Config.IsDeveloperModeOn);
+    }
+
     // C-0007 section 3: Valve's cached login state in the session's prefix goes once the session has
     // stopped, never while it runs.
     [Fact]

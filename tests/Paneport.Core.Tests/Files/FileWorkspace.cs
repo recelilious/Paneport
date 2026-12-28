@@ -80,6 +80,8 @@ internal sealed class FileWorkspace : IDisposable
 
     public ICopyHold? CopyHold { get; init; }
 
+    public string? PhoneLanguage { get; init; }
+
     public TitleId? BeingRemoved { get; set; }
 
     internal FileManager Manager(IFileOps? files = null) => new(Options(), files ?? new PhysicalFileOps());
@@ -95,6 +97,7 @@ internal sealed class FileWorkspace : IDisposable
         GameRuns = () => GameRuns,
         Gate = Gate,
         CopyHold = CopyHold,
+        PhoneLanguage = PhoneLanguage,
         ClassifyAgain = appId =>
         {
             Classified.Add(appId);

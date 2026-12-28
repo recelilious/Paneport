@@ -33,7 +33,7 @@ public sealed class HeatPageTests
         var curve = Assert.IsType<HeatCurveRowViewModel>(Assert.Single(group.Rows));
         Assert.Equal((HeatPreset.Balanced, new HeatPoints(80, 40)), (curve.Preset, curve.Points));
         Assert.Equal((true, false), (curve.CanChange, curve.CanMove));
-        Assert.Equal("At most 80 fps when cool, and 40 fps when hot", curve.Words);
+        Assert.Equal("At most about 80 fps when cool, and about 40 fps when hot", curve.Words);
         Assert.Equal(DefaultsTexts.HeatComesAndGoes, group.Footer);
         Assert.Equal(
             ["Power saving", "Balanced", "Performance", "Custom"],
@@ -298,7 +298,7 @@ public sealed class HeatPageTests
         var page = await OpenCustomAsync();
 
         Assert.Equal("发热时的帧率", page.Header);
-        Assert.Equal("不热时最多 80 帧，发烫时最多 40 帧", CurveOf(page).Words);
+        Assert.Equal("不热时最多约 80 帧，发烫时最多约 40 帧", CurveOf(page).Words);
         Assert.Equal(
             "上下拖动两个点，或者点图下面的加减号。手机变热时马上降，凉下来一分钟后再升回去。", page.Groups[0].Footer);
     }

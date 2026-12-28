@@ -5,7 +5,6 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using Paneport.Core.Files;
-using Paneport.Tests.Shared;
 using Xunit;
 using static Paneport.Core.Tests.Files.FileWorkspace;
 
@@ -134,18 +133,20 @@ public sealed class FileUnzipTests
     [InlineData("en-US", "zh-CN", 936, 0x6E38, 0x620F)]
     [InlineData("en-US", "zh-Hant-TW", 950, 0x904A, 0x6232)]
     [InlineData("en-US", "zh-HK", 950, 0x904A, 0x6232)]
+    [InlineData("en-US", "yue-Hant-HK", 950, 0x904A, 0x6232)]
+    [InlineData("en-US", "zh-Hans-HK", 936, 0x6E38, 0x620F)]
     [InlineData("en-US", "ja-JP", 932, 0x30BB, 0x30FC)]
     [InlineData("en-US", "ko-KR", 949, 0xC800, 0xC7A5)]
     [InlineData("en-US", "de-DE", 437, 0x00E4, 0x00F6)]
+    [InlineData("en-US", null, 437, 0x00E4, 0x00F6)]
     [InlineData("ja-JP", "zh-Hans", 932, 0x30BB, 0x30FC)]
     [InlineData("zh-TW", "en-US", 950, 0x904A, 0x6232)]
-    public async Task WhereTheProgramsLanguageTellsNoCodePageThePhonesDoes(string? programs, string phone, int codePage, int first, int second)
+    public async Task WhereTheProgramsLanguageTellsNoCodePageThePhonesDoes(string? programs, string? phone, int codePage, int first, int second)
     {
-        using var workspace = new FileWorkspace();
+        using var workspace = new FileWorkspace { PhoneLanguage = phone };
         var name = new string([(char)first, (char)second]) + ".txt";
         var zip = Zip(CodePagesEncodingProvider.Instance.GetEncoding(codePage), ("Top/" + name, "x"));
 
-        using var language = EnglishTexts.Of(phone);
         var (_, result) = await UnzipAsync(workspace, zip, programs);
 
         Assert.Null(result.Refusal);

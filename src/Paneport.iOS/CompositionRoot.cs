@@ -276,6 +276,9 @@ internal static partial class CompositionRoot
             SteamLibrary = steam.Library,
             GameRuns = () => FileManager.IsSession(games.Controller.Phase, games.Controller.LaunchSession.Holder),
             Gate = fileGate,
+
+            // Not the culture of the texts, which follows the languages that the app has (FollowTheAppsLanguage).
+            PhoneLanguage = NSLocale.PreferredLanguages is [{ Length: > 0 } first, ..] ? first : null,
             CopyHold = copyHold,
             ClassifyAgain = classifier is { } again
                 ? appId => again.ClassifyAsync(appId, CancellationToken.None)
@@ -435,10 +438,15 @@ internal static partial class CompositionRoot
         gameInput = new DeviceGameInput(
             input, new GameInputCapture(input, log), parts.Compat, parts.Lifecycle, log);
         var keyboard = new GameKeyboard(input, new GameKeyboardPanel(screen, log), DeviceGameInput.RunLater);
+        var kept = new TitlePlaySettings(parts.Compat, log);
         GameSessionController? controller = null;
         SessionMonitor? monitor = null;
         var gameScreen = new DeviceGameScreen(
-            screen, () => new GameOverlayViewModel(controller!, monitor!, input, keyboard), () => monitor!, gameInput, log);
+            screen,
+            () => new GameOverlayViewModel(controller!, monitor!, input, keyboard, kept),
+            () => monitor!,
+            gameInput,
+            log);
         var frames = new DeviceFrameSource();
         controller = new GameSessionController(
             parts.Compat,

@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using System.ComponentModel;
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
+using Paneport.Core.Settings;
 using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
 using Xunit;
 
 namespace Paneport.UI.Tests;
@@ -20,7 +21,6 @@ public sealed class GameOverlayViewModelTests
     public async Task TheGamepadIsShownWhenTheInputSaysSoAndTheGameRuns()
     {
         using var game = new GameFixture();
-        game.Input.ShowsOnScreenGamepad = true;
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
         Assert.False(overlay.IsGamepadShown);
 
@@ -29,33 +29,73 @@ public sealed class GameOverlayViewModelTests
 
         game.Input.HasOnScreenGamepad = false;
         Assert.False(overlay.IsGamepadShown);
-        Assert.False(overlay.HasGamepad);
+        Assert.False(overlay.Menu.Controls().CanChange);
 
         game.Input.HasOnScreenGamepad = true;
         Assert.True(overlay.IsGamepadShown);
     }
 
     [Fact]
-    public async Task TheMenuEntryFollowsTheInputWhenItChangesTheGamepad()
+    public async Task TheMenusSwitchFollowsTheInputWhenItChangesTheGamepad()
     {
         using var game = new GameFixture();
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
         await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        var controls = overlay.Menu.Controls();
+        game.Input.ShowsOnScreenGamepad = false;
+        Assert.False(controls.IsOn);
         var changed = new List<string?>();
         overlay.PropertyChanged += (_, change) => changed.Add(change.PropertyName);
-        Assert.Equal("Show the on-screen gamepad", overlay.GamepadButtonText);
+        controls.PropertyChanged += (_, change) => changed.Add(change.PropertyName);
 
         // The user's wish may change from somewhere else than the menu, such as a controller's settings.
         game.Input.ShowsOnScreenGamepad = true;
 
-        Assert.Contains(nameof(GameOverlayViewModel.GamepadButtonText), changed);
+        Assert.Contains(nameof(SwitchRowViewModel.IsOn), changed);
         Assert.Contains(nameof(GameOverlayViewModel.IsGamepadShown), changed);
-        Assert.Equal("Hide the on-screen gamepad", overlay.GamepadButtonText);
+        Assert.True(controls.IsOn);
         Assert.True(overlay.IsGamepadShown);
 
-        overlay.ToggleGamepadCommand.Execute(null);
+        controls.Change(false);
         Assert.False(game.Input.ShowsOnScreenGamepad);
         Assert.False(overlay.IsGamepadShown);
+    }
+
+    // The numbers are one line of the rate, the memory and the heat; the developer mode shows all that is known.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheNumbersAreOneLineWithoutTheDeveloperMode(bool developer)
+    {
+        using var game = new GameFixture();
+        if (developer)
+        {
+            TurnOnDeveloperMode(game);
+        }
+
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        overlay.Menu.Numbers().Change(true);
+        game.Monitor.StartMeasurement();
+
+        game.Frames.PresentMany(101, 20);
+        game.Fakes.Time.Advance(SessionMonitor.TickPeriod);
+        game.Monitor.Tick();
+
+        if (!developer)
+        {
+            Assert.Equal("50 fps · Memory 1.0 of 6.0 GB · Temperature normal", overlay.HudText);
+            return;
+        }
+
+        Assert.Contains("Now: 50.0 fps, 1% low 50.0", overlay.HudText, StringComparison.Ordinal);
+        Assert.Contains("Memory: 1024 of 6144 MB", overlay.HudText, StringComparison.Ordinal);
+        Assert.Contains("thermal: nominal", overlay.HudText, StringComparison.Ordinal);
+        Assert.DoesNotContain("Interrupted", overlay.HudText, StringComparison.Ordinal);
+
+        game.Monitor.NotePresence(AppPresence.Inactive);
+        game.Monitor.NotePresence(AppPresence.Active);
+        Assert.Contains("Interrupted once: the time out of Paneport does not count", overlay.HudText, StringComparison.Ordinal);
     }
 
     // S8.4.4: when the host limits the frame rate because the device is hot, the player is told once
@@ -64,6 +104,7 @@ public sealed class GameOverlayViewModelTests
     public async Task ALimitByHeatIsAnnouncedAndThenOnlyInTheHud()
     {
         using var game = new GameFixture();
+        TurnOnDeveloperMode(game);
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
         await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
         game.Frames.Limit = new FrameLimit(60, 0);
@@ -83,7 +124,7 @@ public sealed class GameOverlayViewModelTests
         Assert.NotEmpty(overlay.NoticeText);
         Read(game);
         Assert.Empty(overlay.NoticeText);
-        overlay.ToggleHudCommand.Execute(null);
+        overlay.Menu.Numbers().Change(true);
         Assert.Contains("Limit: 30 fps, because the phone is hot", overlay.HudText, StringComparison.Ordinal);
         game.Frames.Limit = new FrameLimit(20, 20);
         Read(game);
@@ -136,11 +177,12 @@ public sealed class GameOverlayViewModelTests
     public async Task TheHudSaysWhenTheGamesOwnRateHoldsTheCap()
     {
         using var game = new GameFixture();
+        TurnOnDeveloperMode(game);
         game.Session.RefreshRate = 120;
         BecomesThermal(game, ThermalState.Serious);
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
         await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
-        overlay.ToggleHudCommand.Execute(null);
+        overlay.Menu.Numbers().Change(true);
 
         // The game presents at 60 for 62 s: the trial finds it, and the cap of 40 is raised to 60.
         for (var tick = 0; tick < 124; tick++)
@@ -160,10 +202,11 @@ public sealed class GameOverlayViewModelTests
     public async Task ACapOfThePresetForACoolPhoneIsNotAnnounced()
     {
         using var game = new GameFixture();
+        TurnOnDeveloperMode(game);
         game.Session.RefreshRate = 120;
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
         await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
-        overlay.ToggleHudCommand.Execute(null);
+        overlay.Menu.Numbers().Change(true);
 
         game.Frames.Limit = new FrameLimit(80, 80);
         Read(game);
@@ -187,12 +230,13 @@ public sealed class GameOverlayViewModelTests
     public async Task ATitlesOwnCapIsNotBlamedOnTheHeat()
     {
         using var game = new GameFixture();
+        TurnOnDeveloperMode(game);
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
         var id = await game.PlayableAsync();
         await game.Workspace.Compat.Device.UpdateAsync(
             id, entry => entry! with { Graphics = new GraphicsSettings { FrameRateCap = 30 } }, CancellationToken.None);
         await game.Controller.LaunchAsync(id, CancellationToken.None);
-        overlay.ToggleHudCommand.Execute(null);
+        overlay.Menu.Numbers().Change(true);
 
         BecomesThermal(game, ThermalState.Serious);
         game.Frames.Limit = new FrameLimit(30, 30);
@@ -275,6 +319,9 @@ public sealed class GameOverlayViewModelTests
         Assert.Empty(overlay.NoticeText);
     }
 
+    private static void TurnOnDeveloperMode(GameFixture game) =>
+        game.Fakes.Settings.Saved = AppSettings.Default with { DeveloperMode = true };
+
     // The monitor reads the memory and the limit at every second tick.
     // The phone's state changes, as the host reports it.
     private static void BecomesThermal(GameFixture game, ThermalState state)
@@ -307,12 +354,11 @@ public sealed class GameOverlayViewModelTests
     public async Task ADisposedViewModelFollowsTheInputNoMore()
     {
         using var game = new GameFixture();
-        game.Input.ShowsOnScreenGamepad = true;
         var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
         await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
         overlay.Dispose();
         var changed = new List<string?>();
-        overlay.PropertyChanged += (object? _, PropertyChangedEventArgs change) => changed.Add(change.PropertyName);
+        overlay.PropertyChanged += (_, change) => changed.Add(change.PropertyName);
 
         game.Input.ShowsOnScreenGamepad = false;
         game.Input.HasOnScreenGamepad = false;

@@ -8,7 +8,7 @@ namespace Paneport.IOS;
 // The observer that feeds the game view's touches to TouchToMouse while a game shows (docs/design/
 // input.md section 9). While the menu is open the router is blocked and the menu covers the screen, so
 // the touches that are still in flight are dropped from TouchToMouse, which has no button held for
-// them afterwards. Main thread. Not yet verified on device.
+// them afterwards. The mode is the router's, which the menu changes. Main thread. Not yet verified on device.
 internal sealed class GameTouchInput : ITouchObserver
 {
     private readonly GameInputRouter _router;
@@ -18,11 +18,10 @@ internal sealed class GameTouchInput : ITouchObserver
     public GameTouchInput(
         GameInputRouter router,
         PadRect picture,
-        TouchMouseMode mode,
         Func<TimeSpan, Action, IDisposable> runLater)
     {
         _router = router;
-        _touches = new TouchToMouse(router, picture, mode, TimeProvider.System, runLater);
+        _touches = new TouchToMouse(router, picture, router.TouchMode, TimeProvider.System, runLater);
     }
 
     public void SetPicture(PadRect picture) => _touches.SetPicture(picture);
@@ -30,7 +29,7 @@ internal sealed class GameTouchInput : ITouchObserver
     public void ReleaseAll() => _touches.ReleaseAll();
 
     // Called when the menu may have opened or closed, so that a touch that began before the menu
-    // does not stay held in the converter while nothing else touches the screen.
+    // does not stay held in the converter while nothing else touches the screen, and a new mode counts at once.
     public void CheckBlocked() => IsBlocked();
 
     public void OnTouch(in TouchSample sample)
@@ -58,6 +57,7 @@ internal sealed class GameTouchInput : ITouchObserver
         }
 
         _wasBlocked = blocked;
+        _touches.Mode = _router.TouchMode;
         return blocked;
     }
 }

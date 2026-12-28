@@ -31,6 +31,14 @@ internal sealed class SamplePhone(IRuntimeHost running) : TimeProvider, IRuntime
         }
     }
 
+    // What a game of the samples would make of the phone, where a picture shows numbers.
+    public MemoryStatus? Memory { get; set; }
+
+    public FrameLimit Limit { get; set; }
+
+    // Holds a started game back until it is set, where a picture shows the start.
+    public TaskCompletionSource? Starting { get; set; }
+
     // Whether the helper app opens, and how often it was asked for.
     public bool HasTheHelper { get; set; } = true;
 
@@ -80,9 +88,9 @@ internal sealed class SamplePhone(IRuntimeHost running) : TimeProvider, IRuntime
     {
     }
 
-    public MemoryBudget GetMemoryBudget() => running.GetMemoryBudget();
+    public MemoryBudget GetMemoryBudget() => Memory?.Budget ?? running.GetMemoryBudget();
 
-    public MemoryStatus GetMemoryStatus() => running.GetMemoryStatus();
+    public MemoryStatus GetMemoryStatus() => Memory ?? running.GetMemoryStatus();
 
     public JitStatus GetJitStatus() => _jit;
 

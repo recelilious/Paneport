@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using Paneport.Core.Dock;
@@ -48,7 +49,7 @@ internal sealed class ZipContents : IDisposable
         ZipArchive? archive = null;
         try
         {
-            archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false, new NameEncoding(CodePageOf(programLanguage)));
+            archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false, new NameEncoding(NamesOf(programLanguage)));
             return new ZipContents(archive, Check(archive));
         }
         catch (Exception exception)
@@ -100,16 +101,20 @@ internal sealed class ZipContents : IDisposable
             : throw new FileRefusedException(FileProblem.ArchiveDamaged);
     }
 
-    // The code page of the names that are not UTF-8, by the language of the user's programs.
-    private static Encoding CodePageOf(string? programLanguage) => CodePagesEncodingProvider.Instance.GetEncoding(
-        programLanguage switch
-        {
-            "zh-CN" => 936,
-            "zh-TW" => 950,
-            "ja-JP" => 932,
-            "ko-KR" => 949,
-            _ => 437,
-        })!;
+    // How the names that are not UTF-8 are read. No archive says in which code page they were written. The
+    // language of the user's programs tells one, or else that of the phone: the programs' is English until the
+    // user chooses another, and that says nothing about where an archive comes from.
+    private static Encoding NamesOf(string? programLanguage) => CodePagesEncodingProvider.Instance.GetEncoding(
+        CodePageOf(programLanguage) ?? CodePageOf(CultureInfo.CurrentUICulture.Name) ?? 437)!;
+
+    // The code page of Windows for a language that needs one of its own, else null.
+    private static int? CodePageOf(string? language) => language?.Split('-') switch
+    {
+        ["zh", .. var rest] => rest.Any(part => part is "Hant" or "TW" or "HK" or "MO") ? 950 : 936,
+        ["ja", ..] => 932,
+        ["ko", ..] => 949,
+        _ => null,
+    };
 
     private static List<ZipItem> Check(ZipArchive archive)
     {

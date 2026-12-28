@@ -59,7 +59,7 @@ The step numbers are those of the acceptance steps in the brief. **Session A** i
 
 ### Step 1: install and Diagnostics
 
-**Do.** Install the L8 build, open it and open Diagnostics.
+**Do.** Install the L8 build and open it. Turn the developer mode on: Settings, seven taps on the version. It opens Diagnostics and has the measurement of step 5, so leave it on until the last step. Then open Diagnostics.
 
 **Expected.** The app installs and starts. Diagnostics shows the native host and the memory limit.
 
@@ -108,14 +108,14 @@ The step numbers are those of the acceptance steps in the brief. **Session A** i
 
 ### Step 5: play the AAA title at 720p (session A)
 
-**Do.** Set the game to 720p. In gameplay, open the menu, tap "Start the 10-minute measurement" and play until it ends. Afterwards tap "Export the last session" on the library page.
+**Do.** Set the game to 720p. In gameplay, open the menu, tap "Start" in the row "Measure for 10 minutes" and play until it ends. Afterwards tap "Send a problem report" under Settings, Help.
 
 **Expected.** The median is at least 30 fps at 720p.
 
 | Observed | Result |
 |---|---|
 | Resolution set in the game, render scale and MetalFX setting | _pending_ |
-| Median on the performance HUD at the end of the measurement | _pending_ |
+| Median in the performance numbers at the end of the measurement | _pending_ |
 | Median from the session's export | _pending_: under Metrics |
 | How it played, in your words | _pending_ |
 
@@ -133,7 +133,7 @@ The step numbers are those of the acceptance steps in the brief. **Session A** i
 
 ### Step 7: memory and Game Mode (both sessions)
 
-**Do.** During each session, look at the footprint, the memory limit and the Game Mode flag on the performance HUD. The export holds them for every second.
+**Do.** During each session, look at the footprint, the memory limit and the Game Mode flag in the performance numbers. The export holds them for every second.
 
 **Expected.** In each session the peak footprint stays below the memory limit that the host read during that session. The record states that limit and whether Game Mode was active.
 

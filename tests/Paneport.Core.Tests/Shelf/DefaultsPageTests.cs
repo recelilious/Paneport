@@ -52,7 +52,7 @@ public sealed class DefaultsPageTests : IDisposable
         Assert.Equal(
             ["Resolution", "Frame rate limit", "Frame rate when hot", "Upscaling", "Aspect ratio"],
             page.Groups[0].Rows.Select(row => row.Name));
-        Assert.Equal(["Touches on the game", "Program language"], page.Groups[1].Rows.Select(row => row.Name));
+        Assert.Equal(["On-screen controls", "Touches on the game", "Program language"], page.Groups[1].Rows.Select(row => row.Name));
         Assert.Equal(["How programs run", "Translation memory", "Windows files"], page.Groups[2].Rows.Select(row => row.Name));
         Assert.Equal(DefaultsTexts.HeatExplained, page.Groups[0].Footer);
         Assert.Equal(string.Empty, page.Groups[1].Footer);
@@ -64,6 +64,7 @@ public sealed class DefaultsPageTests : IDisposable
     [InlineData("Frame rate limit", "Automatic", "Automatic")]
     [InlineData("Upscaling", "Automatic", "Automatic")]
     [InlineData("Aspect ratio", "Automatic", "Automatic")]
+    [InlineData("On-screen controls", "Automatic", "Automatic")]
     [InlineData("Touches on the game", "Automatic", "Automatic")]
     [InlineData("Program language", "Automatic", "Automatic")]
     [InlineData("How programs run", "Safe", "Safe")]
@@ -82,6 +83,7 @@ public sealed class DefaultsPageTests : IDisposable
     [InlineData("Frame rate limit", "No limit")]
     [InlineData("Upscaling", "Plain")]
     [InlineData("Aspect ratio", "Fill the screen")]
+    [InlineData("On-screen controls", "Shown")]
     [InlineData("Touches on the game", "Direct")]
     [InlineData("Program language", "English (United States)")]
     public async Task TheEntryAutomaticSaysWhatTheAppTakes(string name, string appsOwn)
@@ -131,6 +133,7 @@ public sealed class DefaultsPageTests : IDisposable
     [InlineData("Frame rate limit", "No limit", """{"graphics":{"frameRateCap":120}}""")]
     [InlineData("Upscaling", "Plain", """{"graphics":{"metalFx":"off"}}""")]
     [InlineData("Aspect ratio", "Fill the screen", """{"graphics":{"aspectRatio":"screen"}}""")]
+    [InlineData("On-screen controls", "Shown", """{"play":{"controls":"auto"}}""")]
     [InlineData("Touches on the game", "Direct", """{"play":{"touch":"direct"}}""")]
     [InlineData("Program language", "English (United States)", """{"play":{"locale":"en-US"}}""")]
     public async Task AChoiceThatEqualsTheAppsOwnIsStored(string name, string choice, string member)
@@ -145,9 +148,32 @@ public sealed class DefaultsPageTests : IDisposable
         Assert.Equal(choice, Assert.Single(Entries(Row(page, name)), item => item.IsChecked).Text);
     }
 
+    // Others sets the controls itself, so this row starts from a file without them.
+    [Theory]
+    [InlineData("Shown", """{"play":{"controls":"auto"}}""")]
+    [InlineData("Hidden", """{"play":{"controls":"touchOnly"}}""")]
+    public async Task TheRowOfTheControlsSetsItsMemberAndTakesItAwayAgain(string choice, string member)
+    {
+        await File.WriteAllTextAsync(FilePath, Nothing, Token);
+        var page = await OpenAsync();
+
+        await ChooseAsync(page, "On-screen controls", choice);
+
+        AssertFile(With(Nothing, member));
+        var row = Row(page, "On-screen controls");
+        Assert.Equal(choice, row.Value);
+        Assert.Equal(choice, Assert.Single(Entries(row), item => item.IsChecked).Text);
+
+        await ChooseAsync(page, "On-screen controls", "Automatic");
+
+        AssertFile(Nothing);
+    }
+
     // A file can say "Safe" itself, and can hold values that no entry offers.
     [Theory]
     [InlineData("How programs run", """{"translator":{"TSOEnabled":"1"}}""", "Safe")]
+    [InlineData("On-screen controls", """{"play":{"controls":"onScreen"}}""", "Shown")]
+    [InlineData("On-screen controls", """{"play":{"controls":"controller"}}""", "Hidden")]
     [InlineData("Resolution", """{"graphics":{"renderScale":0.55}}""", "55%")]
     [InlineData("Translation memory", """{"jitPoolMiB":300}""", "300 MB")]
     [InlineData("Frame rate limit", """{"graphics":{"frameRateCap":50}}""", "50 frames per second (does not fit this screen, not used)")]

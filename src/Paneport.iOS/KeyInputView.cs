@@ -20,7 +20,8 @@ internal sealed class KeyInputView : UIView, IUIKeyInput
     public KeyInputView(GameKeyboard keyboard)
         : base(CGRect.Empty) => _keyboard = keyboard;
 
-    public override bool CanBecomeFirstResponder => true;
+    // Only while the keyboard is open, so that iOS never opens it by itself, such as after an alert.
+    public override bool CanBecomeFirstResponder => _keyboard.IsOpen;
 
     // What the game's text box holds is not known, so Backspace always counts.
     public bool HasText => true;
@@ -53,6 +54,10 @@ internal sealed class KeyInputView : UIView, IUIKeyInput
 
     [Export("isSecureTextEntry")]
     public bool SecureTextEntry { get; } = true;
+
+    // Dark like everything over a game, whatever the look of the phone.
+    [Export("keyboardAppearance")]
+    public UIKeyboardAppearance KeyboardAppearance { get; } = UIKeyboardAppearance.Dark;
 
     public void InsertText(string text) => _keyboard.Insert(text);
 

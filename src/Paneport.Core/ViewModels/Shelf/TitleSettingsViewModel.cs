@@ -31,6 +31,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     private readonly SettingRowViewModel _whenHot = new(TitlePageTexts.FrameRateWhenHot);
     private readonly SettingRowViewModel _upscaling = new(GraphicsTexts.Upscaling);
     private readonly SettingRowViewModel _shape = new(GraphicsTexts.AspectRatioHeading);
+    private readonly SettingRowViewModel _controls = new(SettingsTexts.ControlsHeading);
     private readonly SettingRowViewModel _touch = new(SettingsTexts.TouchHeading);
     private readonly SettingRowViewModel _locale = new(SettingsTexts.LocaleHeading);
 
@@ -45,7 +46,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     {
         _graphics = new GameGraphicsViewModel(id, name, compat, refreshRate, log);
         _graphics.PropertyChanged += OnGraphicsChanged;
-        Rows = [_resolution, _limit, _whenHot, _upscaling, _shape, _touch, _locale];
+        Rows = [_resolution, _limit, _whenHot, _upscaling, _shape, _controls, _touch, _locale];
         Advanced = new(DefaultsTexts.AdvancedSettings, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(new TitleAdvancedViewModel(this, _graphics, notes, log), token)));
     }
@@ -55,7 +56,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
 
     /// <summary>
     /// Gets the rows: the resolution, the frame rate limit, the frame rate when hot, the upscaling, the
-    /// aspect ratio, the touches on the game and the program's language.
+    /// aspect ratio, the on-screen controls, the touches on the game and the program's language.
     /// </summary>
     public IReadOnlyList<SettingRowViewModel> Rows { get; }
 
@@ -201,10 +202,19 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             OfGraphics<AspectRatio?>((graphics, value) => graphics with { AspectRatio = value }),
             GameGraphicsViewModel.ShapeDetail);
 
-        // Touches and the language are preferences, so the user's default goes before the reviewed value.
+        // The controls and the language are preferences, so the user's default goes before the reviewed value.
         var ownPlay = title.Device.Entry?.Play ?? new PlaySettings();
         var userPlay = title.Defaults.Play ?? new PlaySettings();
         var reviewedPlay = title.Bundled.Entry?.Play ?? new PlaySettings();
+        ShowRow(
+            _controls,
+            OfferedAs(ownPlay.Controls),
+            userPlay.Controls is null ? OfferedAs(reviewedPlay.Controls) : null,
+            OfferedAs(userPlay.Controls) ?? ControlsMode.Auto,
+            s_controls,
+            ControlsName,
+            (entry, value) => OwnEntry.WithPlay(entry, play => play with { Controls = value }),
+            ControlsDetail);
         ShowRow(
             _touch,
             ownPlay.Touch,
@@ -212,7 +222,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             userPlay.Touch ?? TouchMouseMode.Direct,
             TouchModeOption.Supported.Select(option => option.Mode),
             mode => TouchModeOption.Find(mode).Name,
-            (entry, value) => WithPlay(entry, play => play with { Touch = value }),
+            (entry, value) => OwnEntry.WithPlay(entry, play => play with { Touch = value }),
             mode => TouchModeOption.Find(mode).Description);
         ShowRow(
             _locale,
@@ -221,11 +231,11 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             new Language(userPlay.Locale ?? AppSettings.Default.Locale),
             LocaleOption.Supported.Select(option => new Language(option.Tag)),
             language => LocaleOption.Find(language.Tag)?.DisplayName ?? language.Tag,
-            (entry, value) => WithPlay(entry, play => play with { Locale = value?.Tag }));
+            (entry, value) => OwnEntry.WithPlay(entry, play => play with { Locale = value?.Tag }));
 
         var owned = (own.RenderScale is null ? 0 : 1) + (own.FrameRateCap is null ? 0 : 1)
             + (own.HeatPreset is null ? 0 : 1) + (own.MetalFx is null ? 0 : 1) + (own.AspectRatio is null ? 0 : 1)
-            + (ownPlay.Touch is null ? 0 : 1) + (ownPlay.Locale is null ? 0 : 1)
+            + (ownPlay.Controls is null ? 0 : 1) + (ownPlay.Touch is null ? 0 : 1) + (ownPlay.Locale is null ? 0 : 1)
             + (title.Device.Entry?.JitPoolMiB is null ? 0 : 1) + (TitleAdvancedViewModel.HasOwnWayToRun(title) ? 1 : 0);
 
         // The Windows files are counted, and the reset leaves them.
@@ -294,11 +304,20 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     private static Func<TitleEntry, T, TitleEntry> OfGraphics<T>(Func<GraphicsSettings, T, GraphicsSettings> set) =>
         (entry, value) => GameGraphicsViewModel.WithGraphics(entry, graphics => set(graphics, value));
 
-    private static TitleEntry WithPlay(TitleEntry entry, Func<PlaySettings, PlaySettings> change)
-    {
-        var play = change(entry.Play ?? new PlaySettings());
-        return entry with { Play = play == new PlaySettings() ? null : play };
-    }
+    // The pages offer two of the four values, shown and hidden, which every value comes down to for now.
+    internal static readonly ControlsMode[] s_controls = [ControlsMode.Auto, ControlsMode.TouchOnly];
+
+    internal static ControlsMode? OfferedAs(ControlsMode? controls) => controls is null ? null
+        : TitlePlaySettings.ShowsOnScreenControls(controls) ? ControlsMode.Auto
+        : ControlsMode.TouchOnly;
+
+    internal static string ControlsName(ControlsMode controls) => TitlePlaySettings.ShowsOnScreenControls(controls)
+        ? SettingsTexts.ControlsShown
+        : SettingsTexts.ControlsHidden;
+
+    internal static string ControlsDetail(ControlsMode controls) => TitlePlaySettings.ShowsOnScreenControls(controls)
+        ? SettingsTexts.ControlsShownExplained
+        : SettingsTexts.ControlsHiddenExplained;
 
     private static Language? LanguageOf(string? tag) => tag is null ? null : new Language(tag);
 

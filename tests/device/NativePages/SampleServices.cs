@@ -9,6 +9,7 @@ using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
+using Paneport.IOS;
 
 namespace Paneport.DeviceTest.NativePages;
 
@@ -16,7 +17,8 @@ namespace Paneport.DeviceTest.NativePages;
 // a picture shows nothing of the device and saves nothing to it but in the samples' own folder.
 internal static class SampleServices
 {
-    public static AppServices For(AppServices running, string page, string folder, IUiDispatcher dispatcher)
+    public static AppServices For(
+        AppServices running, string page, string folder, IUiDispatcher dispatcher, Func<RootViewController?>? screen)
     {
         var empty = page == "empty" || StartPictures.IsOnANewPhone(page);
         var phone = new SamplePhone(running.Host);
@@ -27,12 +29,12 @@ internal static class SampleServices
         var settings = new SampleSettingsStore(AppSettings.Default with
         {
             ShelfView = page is "covers" or "last-run-covers" ? ShelfView.Covers : ShelfView.List,
-            DeveloperMode = SettingsPictures.NeedsTheDeveloperMode(page),
+            DeveloperMode = SettingsPictures.NeedsTheDeveloperMode(page) || page == GamePictures.Developer,
             FirstStart = StartPictures.ProgressOf(page),
         });
         var jit = new JitFlow(phone, phone, running.Jit.VerifiedBuilds, "com.example.sample", 1, phone, running.Log);
         var userDefaults = new SampleUserDefaultsStore();
-        var games = SampleGames.Create(running, phone, jit, folder, settings, userDefaults, dispatcher);
+        var games = SampleGames.Create(running, phone, jit, folder, settings, userDefaults, dispatcher, screen);
         if (PlayPictures.HasACutGame(page))
         {
             SampleGames.LeaveACutRecord(folder, now);

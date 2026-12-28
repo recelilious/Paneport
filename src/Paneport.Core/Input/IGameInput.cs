@@ -31,6 +31,9 @@ public interface IGameInput
     /// <summary>Raised when <see cref="HasOnScreenGamepad"/> or <see cref="IsOnScreenGamepadVisible"/> changed.</summary>
     event EventHandler? OnScreenGamepadChanged;
 
+    /// <summary>Gets or sets how touches on the game's picture become mouse input (docs/design/input.md section 9).</summary>
+    TouchMouseMode TouchMode { get; set; }
+
     /// <summary>Takes the state of the on-screen gamepad. It counts only while that gamepad is visible.</summary>
     /// <param name="state">The state that the touches make.</param>
     void UpdateOnScreen(PadState state);
@@ -62,6 +65,9 @@ public sealed class NoGameInput : IGameInput
 
     /// <inheritdoc/>
     public bool IsOnScreenGamepadVisible => false;
+
+    /// <inheritdoc/>
+    public TouchMouseMode TouchMode { get; set; }
 
     /// <inheritdoc/>
     public event EventHandler? OnScreenGamepadChanged

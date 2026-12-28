@@ -8,7 +8,6 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Paneport.Core.Input;
-using Paneport.Core.Sessions;
 using Paneport.Core.ViewModels;
 using Paneport.UI.Input;
 using Paneport.UI.Views;
@@ -17,7 +16,7 @@ using Xunit;
 namespace Paneport.UI.Tests;
 
 // S6.1.5: the on-screen gamepad inside the game overlay: it follows the input's wish, lets go when
-// the menu opens, reports to the input, and leaves room for the HUD and the menu button.
+// the menu opens, reports to the input, and keeps to the safe area.
 public sealed class GameOverlayGamepadTests
 {
     public static TheoryData<double, double, double, double, double, double> Screens() => new()
@@ -35,6 +34,8 @@ public sealed class GameOverlayGamepadTests
         using var warnings = AvaloniaWarnings.Record();
         using var game = new GameFixture();
         using var overlay = await OverlayFixture.StartAsync(game);
+        game.Input.ShowsOnScreenGamepad = false;
+        overlay.Settle();
         Assert.False(overlay.Gamepad.IsVisible);
 
         game.Input.ShowsOnScreenGamepad = true;
@@ -84,7 +85,7 @@ public sealed class GameOverlayGamepadTests
     {
         using var warnings = AvaloniaWarnings.Record();
         using var game = new GameFixture();
-        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true, touchLayout: PadLayout.StandardName);
+        using var overlay = await OverlayFixture.StartAsync(game, touchLayout: PadLayout.StandardName);
 
         Assert.Equal(PadLayout.StandardName, game.Controller.Config!.TouchLayout);
         Assert.Same(PadLayout.Standard, overlay.ViewModel.Layout);
@@ -100,7 +101,7 @@ public sealed class GameOverlayGamepadTests
     public async Task AnEntryWithoutTheFieldGetsTheDefaultLayout()
     {
         using var game = new GameFixture();
-        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true);
+        using var overlay = await OverlayFixture.StartAsync(game);
 
         Assert.Equal(PadLayout.StandardName, game.Controller.Config!.TouchLayout);
         Assert.Same(PadLayout.Standard, overlay.ViewModel.Layout);
@@ -112,7 +113,7 @@ public sealed class GameOverlayGamepadTests
     {
         using var warnings = AvaloniaWarnings.Record();
         using var game = new GameFixture();
-        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true, touchLayout: "not-shipped-yet");
+        using var overlay = await OverlayFixture.StartAsync(game, touchLayout: "not-shipped-yet");
 
         // The entry's name is kept; what is shown is the standard layout, and the gamepad answers touches.
         Assert.Equal("not-shipped-yet", game.Controller.Config!.TouchLayout);
@@ -149,7 +150,7 @@ public sealed class GameOverlayGamepadTests
     public async Task TheOverlayLetsGoOfItsViewModelAndDrawsTheStandardLayoutWithoutOne()
     {
         using var game = new GameFixture();
-        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true);
+        using var overlay = await OverlayFixture.StartAsync(game);
 
         overlay.View.DataContext = null;
         overlay.Settle();
@@ -165,7 +166,7 @@ public sealed class GameOverlayGamepadTests
     public async Task EachChangeOfTheTouchesIsOneReportToTheInput()
     {
         using var game = new GameFixture();
-        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true);
+        using var overlay = await OverlayFixture.StartAsync(game);
 
         var finger = overlay.Down(overlay.Center("b"));
         overlay.Window.TouchMove(finger, new Point(overlay.Center("b").X + 1, overlay.Center("b").Y));
@@ -185,7 +186,7 @@ public sealed class GameOverlayGamepadTests
     {
         using var warnings = AvaloniaWarnings.Record();
         using var game = new GameFixture();
-        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true);
+        using var overlay = await OverlayFixture.StartAsync(game);
         var a = overlay.Down(overlay.Center("a"));
         var stick = overlay.Down(overlay.Center("left-stick"));
         overlay.Window.TouchMove(stick, new Point(overlay.Center("left-stick").X + 30, overlay.Center("left-stick").Y));
@@ -207,7 +208,7 @@ public sealed class GameOverlayGamepadTests
         Assert.Equal(reports, game.Input.OnScreenStates.Count);
         Assert.True(overlay.Keeps(overlay.Center("b")));
 
-        overlay.ViewModel.ResumeCommand.Execute(null);
+        overlay.ViewModel.Menu.Resume.Command.Execute(null);
         overlay.Settle();
         var y = overlay.Down(overlay.Center("y"));
         Assert.Equal(new PadState(PadButtons.Y), game.Input.OnScreenStates[^1]);
@@ -219,7 +220,7 @@ public sealed class GameOverlayGamepadTests
     public async Task ATouchBesideTheControlsGoesToTheGameAndOnAControlStaysWithTheOverlay()
     {
         using var game = new GameFixture();
-        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true);
+        using var overlay = await OverlayFixture.StartAsync(game);
 
         Assert.False(overlay.Keeps(new Point(437, 150)));
         Assert.False(overlay.Keeps(new Point(300, 20)));
@@ -232,29 +233,16 @@ public sealed class GameOverlayGamepadTests
         Assert.False(overlay.Keeps(overlay.Center("a")));
     }
 
-    [AvaloniaFact]
-    public async Task TheMenuButtonLiesAboveTheGamepad()
-    {
-        using var game = new GameFixture();
-        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true);
-        var panel = Assert.IsType<Panel>(overlay.View.Content);
-
-        Assert.True(panel.Children.IndexOf(overlay.MenuButton) > panel.Children.IndexOf(overlay.Gamepad));
-        Assert.True(panel.Children.IndexOf(overlay.Hud) > panel.Children.IndexOf(overlay.Gamepad));
-        Assert.True(panel.Children.IndexOf(overlay.MenuScreen) > panel.Children.IndexOf(overlay.MenuButton));
-    }
-
+    // What lies over the gamepad keeps off it by OverGamePlaces, which Paneport.Core.Tests checks.
     [AvaloniaTheory]
     [MemberData(nameof(Screens))]
-    public async Task NothingOverlapsOnTheScreensOfTheDevices(double width, double height, double left, double top, double right, double bottom)
+    public async Task TheControlsKeepApartOnTheScreensOfTheDevices(
+        double width, double height, double left, double top, double right, double bottom)
     {
         using var game = new GameFixture();
-        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true, width, height, new Thickness(left, top, right, bottom));
-        overlay.ShowHudWithFourLines();
-        var safe = new PadRect(left, top, width - left - right, height - top - bottom);
+        using var overlay = await OverlayFixture.StartAsync(game, width, height, new Thickness(left, top, right, bottom));
         var places = overlay.Gamepad.Frame.Elements;
 
-        // The controls stay in the safe area and keep apart.
         foreach (var place in places)
         {
             foreach (var other in places.Where(other => other.Element.Id != place.Element.Id))
@@ -262,23 +250,6 @@ public sealed class GameOverlayGamepadTests
                 Assert.False(ShapesOverlap(place, other), $"{place.Element.Id} and {other.Element.Id}");
             }
         }
-
-        // The HUD and the menu button stay in the safe area too, and off every control and hit area.
-        var hud = overlay.Rectangle(overlay.Hud);
-        var button = overlay.Rectangle(overlay.MenuButton);
-        Assert.True(overlay.Hud.IsVisible);
-        Assert.True(hud.Height > 50, $"The HUD is {hud.Height} high.");
-        foreach (var (name, box) in new[] { ("HUD", hud), ("menu button", button) })
-        {
-            Assert.True(safe.Encloses(box), $"{name} {box} is not in {safe}");
-            foreach (var place in places)
-            {
-                Assert.False(box.Overlaps(place.Drawn), $"{name} {box} overlaps {place.Element.Id} {place.Drawn}");
-                Assert.False(box.Overlaps(place.Hit), $"{name} overlaps the hit area of {place.Element.Id}");
-            }
-        }
-
-        Assert.False(hud.Overlaps(button));
     }
 
     // Whether what two controls draw shares a point: circles for the sticks and the round buttons,
@@ -324,7 +295,7 @@ public sealed class GameOverlayGamepadTests
     public async Task TheControlsStayInTheSafeArea(double width, double height, double left, double top, double right, double bottom)
     {
         using var game = new GameFixture();
-        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true, width, height, new Thickness(left, top, right, bottom));
+        using var overlay = await OverlayFixture.StartAsync(game, width, height, new Thickness(left, top, right, bottom));
         var safe = new PadRect(left, top, width - left - right, height - top - bottom);
 
         foreach (var place in overlay.Gamepad.Frame.Elements)
@@ -336,11 +307,8 @@ public sealed class GameOverlayGamepadTests
     // The overlay in a window with no background, as it lies over the game view.
     private sealed class OverlayFixture : IDisposable
     {
-        private readonly GameFixture _game;
-
         public OverlayFixture(GameFixture game, double width = 874, double height = 402, Thickness? safeArea = null)
         {
-            _game = game;
             ViewModel = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
             View = new GameOverlayView { DataContext = ViewModel, SafeArea = safeArea ?? new Thickness(62, 0, 62, 21) };
             Window = new Window { Width = width, Height = height, Background = null, Content = View };
@@ -356,21 +324,13 @@ public sealed class GameOverlayGamepadTests
 
         public OnScreenGamepad Gamepad => Find<OnScreenGamepad>("Gamepad");
 
-        public Border Hud => Find<Border>("Hud");
-
-        public Button MenuButton => Find<Button>("MenuButton");
-
-        public Border MenuScreen => Find<Border>("MenuScreen");
-
         public static async Task<OverlayFixture> StartAsync(
             GameFixture game,
-            bool showsGamepad = false,
             double width = 874,
             double height = 402,
             Thickness? safeArea = null,
             string? touchLayout = null)
         {
-            game.Input.ShowsOnScreenGamepad = showsGamepad;
             var id = await game.PlayableAsync();
             if (touchLayout is not null)
             {
@@ -397,24 +357,6 @@ public sealed class GameOverlayGamepadTests
             var finger = Window.TouchBegin(point);
             Settle();
             return finger;
-        }
-
-        public PadRect Rectangle(Control control)
-        {
-            var origin = control.TranslatePoint(default, Window) ?? throw new InvalidOperationException("Not in the window.");
-            return new PadRect(origin.X, origin.Y, control.Bounds.Width, control.Bounds.Height);
-        }
-
-        // Turns the HUD on and fills it with its longest form: the rates now, the measurement so
-        // far, the memory and the game mode.
-        public void ShowHudWithFourLines()
-        {
-            ViewModel.ToggleHudCommand.Execute(null);
-            _game.Monitor.StartMeasurement();
-            _game.Frames.PresentMany(101, 20);
-            _game.Fakes.Time.Advance(SessionMonitor.TickPeriod);
-            _game.Monitor.Tick();
-            Settle();
         }
 
         public void Settle()

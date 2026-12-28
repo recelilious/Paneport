@@ -377,100 +377,23 @@ public sealed class GamePageTests
         var id = await game.PlayableAsync();
         await game.Controller.LaunchAsync(id, CancellationToken.None);
         using var overlay = new OverlayWindow(game);
-        var menu = Find<Control>(overlay.View, "MenuScreen");
-        Assert.False(menu.IsVisible);
         game.Input.Send("a");
 
         // A touch beside the overlay's controls goes to the game.
         Assert.False(TouchPassThrough.Keeps(overlay.Window, new Point(400, 300)));
 
-        overlay.Click(Find<Button>(overlay.View, "MenuButton"));
-        Assert.True(menu.IsVisible);
-        Assert.True(TouchPassThrough.Keeps(overlay.Window, new Point(40, 300)));
+        overlay.ViewModel.OpenMenuCommand.Execute(null);
+        Assert.True(overlay.ViewModel.IsMenuOpen);
         game.Input.Send("b");
-        overlay.Click(Find<Button>(overlay.View, "Resume"));
-        Assert.False(menu.IsVisible);
+        overlay.ViewModel.Menu.Resume.Command.Execute(null);
+        Assert.False(overlay.ViewModel.IsMenuOpen);
         game.Input.Send("c");
 
         game.Input.RequestMenu();
-        overlay.Settle();
-        Assert.True(menu.IsVisible);
+        Assert.True(overlay.ViewModel.IsMenuOpen);
         game.Input.Send("d");
 
         Assert.Equal(["a", "c"], game.Input.Delivered);
-        Assert.Empty(warnings.Entries);
-    }
-
-    [AvaloniaFact]
-    public async Task TheHudShowsTheRatesAndTheMenuQuitsTheGame()
-    {
-        using var warnings = AvaloniaWarnings.Record();
-        using var game = new GameFixture();
-        var id = await game.PlayableAsync();
-        await game.Controller.LaunchAsync(id, CancellationToken.None);
-        using var overlay = new OverlayWindow(game);
-
-        overlay.Click(Find<Button>(overlay.View, "MenuButton"));
-        overlay.Click(Find<Button>(overlay.View, "HudToggle"));
-        overlay.Click(Find<Button>(overlay.View, "GamepadToggle"));
-        Assert.True(game.Input.ShowsOnScreenGamepad);
-        overlay.Click(Find<Button>(overlay.View, "Measurement"));
-        Assert.True(game.Monitor.IsMeasuring);
-        Assert.False(game.Input.IsBlocked);
-
-        game.Frames.PresentMany(101, 20);
-        game.Fakes.Time.Advance(SessionMonitor.TickPeriod);
-        game.Monitor.Tick();
-        overlay.Settle();
-        var hud = Find<TextBlock>(overlay.View, "HudText").Text!;
-        Assert.Contains("Now: 50.0 fps, 1% low 50.0", hud, StringComparison.Ordinal);
-        Assert.Contains("Memory: 1024 of 6144 MB", hud, StringComparison.Ordinal);
-        Assert.Contains("thermal: nominal", hud, StringComparison.Ordinal);
-        Assert.DoesNotContain("Interrupted", hud, StringComparison.Ordinal);
-
-        game.Monitor.NotePresence(AppPresence.Inactive);
-        game.Monitor.NotePresence(AppPresence.Active);
-        overlay.Settle();
-        Assert.Contains(
-            "Interrupted once: the time out of Paneport does not count",
-            Find<TextBlock>(overlay.View, "HudText").Text,
-            StringComparison.Ordinal);
-
-        overlay.Click(Find<Button>(overlay.View, "MenuButton"));
-        overlay.Click(Find<Button>(overlay.View, "Quit"));
-        game.Dispatcher.RunPending();
-
-        Assert.Equal(["Show", "Start", "Launch", "Terminate(7)", "Stop", "Hide"], game.Session.Calls);
-        Assert.False(game.Input.IsBlocked);
-        Assert.Empty(warnings.Entries);
-    }
-
-    // session-flow.md section 3, Quit: the menu closes before the game is asked, so that the keys pass, and
-    // while the game is asked the menu can be opened to end it at once.
-    [AvaloniaFact]
-    public async Task ASecondQuitFromTheMenuEndsAGameThatWasAskedToClose()
-    {
-        using var warnings = AvaloniaWarnings.Record();
-        var closer = new FakeCloseRequest();
-        using var game = new GameFixture(closer: closer);
-        closer.Passes = () => !game.Input.IsBlocked;
-        await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
-        using var overlay = new OverlayWindow(game);
-
-        overlay.Click(Find<Button>(overlay.View, "MenuButton"));
-        overlay.Click(Find<Button>(overlay.View, "Quit"));
-        Assert.Equal(1, closer.Asked);
-        Assert.False(Find<Control>(overlay.View, "MenuScreen").IsVisible);
-        Assert.Equal(GameLaunchPhase.Running, game.Controller.Phase);
-        Assert.DoesNotContain("Terminate(7)", game.Session.Calls);
-
-        overlay.Click(Find<Button>(overlay.View, "MenuButton"));
-        Assert.True(Find<Button>(overlay.View, "Quit").IsEffectivelyVisible);
-        overlay.Click(Find<Button>(overlay.View, "Quit"));
-        game.Dispatcher.RunPending();
-
-        Assert.Equal(["Show", "Start", "Launch", "Terminate(7)", "Stop", "Hide"], game.Session.Calls);
-        Assert.Equal(GameQuit.Again, game.Controller.QuitEnding);
         Assert.Empty(warnings.Entries);
     }
 
@@ -683,41 +606,30 @@ public sealed class GamePageTests
     // The overlay alone in a window with a transparent background, as it lies over the game view.
     private sealed class OverlayWindow : IDisposable
     {
-        private readonly GameOverlayViewModel _viewModel;
-
         public OverlayWindow(GameFixture game)
         {
-            _viewModel = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
-            View = new GameOverlayView { DataContext = _viewModel };
-            Window = new Window { Width = 800, Height = 600, Background = null, Content = View };
+            ViewModel = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+            Window = new Window
+            {
+                Width = 800,
+                Height = 600,
+                Background = null,
+                Content = new GameOverlayView { DataContext = ViewModel },
+            };
             Window.Show();
-            Settle();
-        }
-
-        public GameOverlayView View { get; }
-
-        public Window Window { get; }
-
-        public void Click(Control control)
-        {
-            var middle = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), Window)
-                ?? throw new InvalidOperationException("The control is not in the window.");
-            Window.MouseDown(middle, MouseButton.Left);
-            Window.MouseUp(middle, MouseButton.Left);
-            Settle();
-        }
-
-        public void Settle()
-        {
             Dispatcher.UIThread.RunJobs();
             Window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
         }
 
+        public GameOverlayViewModel ViewModel { get; }
+
+        public Window Window { get; }
+
         public void Dispose()
         {
             Window.Close();
-            _viewModel.Dispose();
+            ViewModel.Dispose();
         }
     }
 }

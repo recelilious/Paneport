@@ -23,8 +23,9 @@ public sealed class TitleSettingsTests : IDisposable
     private const int WhenHot = 2;
     private const int Upscaling = 3;
     private const int Shape = 4;
-    private const int Touch = 5;
-    private const int Language = 6;
+    private const int Controls = 5;
+    private const int Touch = 6;
+    private const int Language = 7;
 
     private readonly ImportWorkspace _workspace = new();
     private readonly RecordingLog _log = new();
@@ -187,15 +188,31 @@ public sealed class TitleSettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task TheRowsStandInTheirOrder() => Assert.Equal(
+        [
+            "Resolution", "Frame rate limit", "Frame rate when hot", "Upscaling", "Aspect ratio",
+            "On-screen controls", "Touches on the game", "Program language",
+        ],
+        (await OpenAsync()).Rows.Select(row => row.Name));
+
+    [Fact]
     public async Task TheResetTakesAllOwnValuesAway()
     {
-        await SetOwnAsync(new() { RenderScale = 0.6, HeatPreset = HeatPreset.Saving, AspectRatio = AspectRatio.Ratio16x9 });
+        await _workspace.Device.SaveAsync(
+            new TitleEntry
+            {
+                Id = EntryId,
+                Graphics = new() { RenderScale = 0.6, HeatPreset = HeatPreset.Saving, AspectRatio = AspectRatio.Ratio16x9 },
+                Play = new() { Controls = ControlsMode.TouchOnly },
+            },
+            Token);
         var page = await OpenAsync();
         Assert.True(page.CanReset);
 
         await page.ResetCommand.ExecuteAsync(null);
 
         Assert.Null(await OwnAsync());
+        Assert.Null((await _workspace.Compat.LoadAsync(_id, Token)).Device.Entry?.Play);
         Assert.False(page.CanReset);
         Assert.All(page.Rows, row => Assert.Equal(SettingMark.None, row.Mark));
     }
@@ -290,8 +307,13 @@ public sealed class TitleSettingsTests : IDisposable
         Assert.Equal(first, Assert.Single(shown.Menu[0]).Text);
     }
 
-    // Touches and the language: the title's own value, the user's default, the reviewed value, the app's own.
+    // The controls, touches and the language: the title's own value, the user's default, the reviewed value, the app's own.
     [Theory]
+    [InlineData(Controls, false, false, false, "Shown", SettingMark.None, "Use the default (Shown)")]
+    [InlineData(Controls, true, false, false, "Hidden", SettingMark.Recommended, "Use the recommended one (Hidden)")]
+    [InlineData(Controls, true, true, false, "Shown", SettingMark.None, "Use the default (Shown)")]
+    [InlineData(Controls, true, true, true, "Hidden", SettingMark.Own, "Use the default (Shown)")]
+    [InlineData(Controls, true, false, true, "Hidden", SettingMark.Own, "Use the recommended one (Hidden)")]
     [InlineData(Touch, false, false, false, "Direct", SettingMark.None, "Use the default (Direct)")]
     [InlineData(Touch, true, false, false, "Trackpad", SettingMark.Recommended, "Use the recommended one (Trackpad)")]
     [InlineData(Touch, true, true, false, "Off", SettingMark.None, "Use the default (Off)")]
@@ -310,19 +332,27 @@ public sealed class TitleSettingsTests : IDisposable
             {
                 Id = EntryId,
                 Name = "Orchard",
-                Play = new() { Touch = TouchMouseMode.Trackpad, Locale = "ja-JP" },
+                Play = new() { Controls = ControlsMode.Controller, Touch = TouchMouseMode.Trackpad, Locale = "ja-JP" },
             });
         }
 
         if (chosen)
         {
-            _workspace.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Off, Locale = "fr-FR" } };
+            _workspace.UserDefaults.Saved = new()
+            {
+                Play = new() { Controls = ControlsMode.OnScreen, Touch = TouchMouseMode.Off, Locale = "fr-FR" },
+            };
         }
 
         if (own)
         {
             await _workspace.Device.SaveAsync(
-                new TitleEntry { Id = EntryId, Play = new() { Touch = TouchMouseMode.Direct, Locale = "de-DE" } }, Token);
+                new TitleEntry
+                {
+                    Id = EntryId,
+                    Play = new() { Controls = ControlsMode.TouchOnly, Touch = TouchMouseMode.Direct, Locale = "de-DE" },
+                },
+                Token);
         }
 
         var shown = (await OpenAsync()).Rows[row];
@@ -334,9 +364,10 @@ public sealed class TitleSettingsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(Controls, "Hidden")]
     [InlineData(Touch, "Trackpad")]
     [InlineData(Language, "Japanese (Japan)")]
-    public async Task ARowOfTouchesOrTheLanguageSetsTheTitlesOwnAndTakesItAway(int row, string text)
+    public async Task ARowOfThePreferencesSetsTheTitlesOwnAndTakesItAway(int row, string text)
     {
         var page = await OpenAsync();
 
@@ -344,7 +375,12 @@ public sealed class TitleSettingsTests : IDisposable
 
         var play = (await _workspace.Compat.LoadAsync(_id, Token)).Device.Entry?.Play;
         Assert.Equal(
-            row == Touch ? new PlaySettings { Touch = TouchMouseMode.Trackpad } : new PlaySettings { Locale = "ja-JP" },
+            row switch
+            {
+                Controls => new PlaySettings { Controls = ControlsMode.TouchOnly },
+                Touch => new PlaySettings { Touch = TouchMouseMode.Trackpad },
+                _ => new PlaySettings { Locale = "ja-JP" },
+            },
             play);
         Assert.Equal((text, SettingMark.Own), (page.Rows[row].Value, page.Rows[row].Mark));
         Assert.Equal(TitlePageTexts.SomeAreOwn(1), page.Note);

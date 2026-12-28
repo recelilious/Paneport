@@ -109,7 +109,7 @@ public static class TitlePageTexts
         "分辨率低于 100% 时有用");
 
     /// <summary>The mark of a value that the player set for this title.</summary>
-    public static string Own => UiLanguage.Pick("Own", "单独");
+    public static string Own => UiLanguage.Pick("Changed", "已改");
 
     /// <summary>The mark of a value that comes from the title's reviewed entry.</summary>
     public static string Recommended => UiLanguage.Pick("Recommended", "推荐");

@@ -149,9 +149,9 @@ internal sealed class DeviceGameSession : IGameSession
     });
 }
 
-// The screen of a running game: the overlay with the menu, the HUD and the on-screen controls over the
-// game view, whose layer goes to the host for the session (GameDisplay), and the input that the game
-// gets while it shows (DeviceGameInput).
+// The screen of a running game: the overlay with the on-screen controls over the game view, whose layer goes to
+// the host for the session (GameDisplay), the menu and the texts over both (OverGameView), and the input that the
+// game gets while it shows (DeviceGameInput).
 internal sealed class DeviceGameScreen : IGameScreen, IDisposable
 {
     private readonly Func<RootViewController?> _root;
@@ -165,6 +165,7 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
     private RootViewController? _shownOn;
     private GameOverlayViewModel? _viewModel;
     private GameOverlayView? _overlayView;
+    private OverGameView? _overGame;
     private GameRateLink? _rateLink;
 
     public DeviceGameScreen(
@@ -211,7 +212,8 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
         var root = _root() ?? throw new InvalidOperationException("There is no screen to show the game on.");
         _viewModel = _overlay();
         var overlayView = new GameOverlayView { DataContext = _viewModel, SafeArea = root.SafeAreaInsets };
-        _display.Show(overlayView, _graphics);
+        _overGame = new OverGameView(_viewModel, root);
+        _display.Show(overlayView, _graphics, _overGame);
         _overlayView = overlayView;
         _shownOn = root;
         root.SafeAreaChanged += OnSafeAreaChanged;
@@ -236,6 +238,10 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
 
         _display.Hide();
         _viewModel?.Dispose();
+
+        // The view model let go of its question, so an alert that still asks it goes too, and the pages can come.
+        _overGame?.Leave();
+        _overGame = null;
         _viewModel = null;
         _overlayView = null;
         _landscape.Release();

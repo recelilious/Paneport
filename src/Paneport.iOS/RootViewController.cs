@@ -26,6 +26,7 @@ internal sealed class RootViewController : UIViewController
     private readonly AppComposition _composition;
     private ScreenView? _screen;
     private OverlayView? _overlayView;
+    private UIView? _overGame;
     private FrameOverGame? _pages;
     private RenderLoop? _renderLoop;
     private bool _gameShown;
@@ -55,6 +56,9 @@ internal sealed class RootViewController : UIViewController
     public int OverlayOffMainLayoutCount => _overlayView?.OffMainLayoutCount ?? 0;
 
     public bool IsOverlayShown => Overlay is not null;
+
+    // The native pages, once they showed.
+    public FrameController? Pages => _pages?.Frame;
 
     // What lies over the game view, or null while the pages show.
     public Control? Overlay => _screen?.Overlay;
@@ -236,9 +240,9 @@ internal sealed class RootViewController : UIViewController
         SetNeedsUpdateOfScreenEdgesDeferringSystemGestures();
     }
 
-    // Shows an overlay over the game view, which becomes visible. The pages go away until HideOverlay.
-    // Returns false when there is no screen to host it.
-    public bool ShowOverlay(Control overlay)
+    // Shows an overlay over the game view, which becomes visible, and over it what UIKit draws there, where that is
+    // given. The pages go away until HideOverlay. Returns false when there is no screen to host it.
+    public bool ShowOverlay(Control overlay, UIView? overGame = null)
     {
         ArgumentNullException.ThrowIfNull(overlay);
         if (_screen is null)
@@ -249,6 +253,14 @@ internal sealed class RootViewController : UIViewController
         _screen.Overlay = overlay;
         GameView.Hidden = false;
         View!.BackgroundColor = UIColor.Black;
+        if (overGame is not null)
+        {
+            overGame.Frame = View.Bounds;
+            overGame.AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight;
+            View.AddSubview(overGame);
+            _overGame = overGame;
+        }
+
         _pages?.Hide();
         return true;
     }
@@ -262,6 +274,8 @@ internal sealed class RootViewController : UIViewController
         }
 
         _screen.Overlay = null;
+        _overGame?.RemoveFromSuperview();
+        _overGame = null;
         GameView.Hidden = true;
         View!.BackgroundColor = UIColor.SystemGroupedBackground;
         _pages?.Show();

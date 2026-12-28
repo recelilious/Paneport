@@ -3,9 +3,7 @@
 
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
-using Avalonia.Input;
 using Avalonia.Threading;
 using Paneport.Core.Input;
 using Paneport.Core.ViewModels;
@@ -27,52 +25,71 @@ public sealed class GameOverlayKeyboardTests
         using var warnings = AvaloniaWarnings.Record();
         using var game = new GameFixture();
         using var overlay = await OverlayWindow.StartAsync(game);
-        Assert.Equal("Show the keyboard", overlay.Row.Content);
+        var menu = overlay.ViewModel.Menu;
+        var row = menu.Keys();
+        Assert.Equal("Open", row.ButtonText);
 
-        overlay.Click(overlay.MenuButton);
+        overlay.OpenMenu();
         Assert.True(overlay.Router.IsBlocked);
-        overlay.Click(overlay.Row);
+        row.Command.Execute(null);
+        overlay.Settle();
         Assert.True(overlay.Panel.IsShown);
-        Assert.False(overlay.Menu.IsVisible);
+        Assert.False(overlay.ViewModel.IsMenuOpen);
         Assert.False(overlay.Router.IsBlocked);
-        Assert.Equal("Hide the keyboard", overlay.Row.Content);
+        Assert.Equal("Hide", row.ButtonText);
 
         // The menu leaves the keyboard open, so that its row can close it.
-        overlay.Click(overlay.MenuButton);
+        overlay.OpenMenu();
         Assert.True(overlay.Panel.IsShown);
-        overlay.Click(overlay.Row);
+        row.Command.Execute(null);
+        overlay.Settle();
         Assert.False(overlay.Panel.IsShown);
-        Assert.False(overlay.Menu.IsVisible);
-        Assert.Equal("Show the keyboard", overlay.Row.Content);
+        Assert.False(overlay.ViewModel.IsMenuOpen);
+        Assert.Equal("Open", row.ButtonText);
 
         // The keyboard's own key closes it, and the row says so.
         overlay.Keyboard.Open();
+        Assert.Equal("Hide", row.ButtonText);
         overlay.Keyboard.Close();
-        overlay.Settle();
-        Assert.Equal("Show the keyboard", overlay.Row.Content);
+        Assert.Equal("Open", row.ButtonText);
         Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task TheQuestionBeforeTheEndClosesTheKeyboardForGood()
+    {
+        using var game = new GameFixture();
+        using var overlay = await OverlayWindow.StartAsync(game);
+        var menu = overlay.ViewModel.Menu;
+        overlay.Keyboard.Open();
+        overlay.OpenMenu();
+        Assert.True(overlay.Panel.IsShown);
+
+        menu.End.Command.Execute(null);
+
+        Assert.False(overlay.Panel.IsShown);
+        Assert.Equal("Open", menu.Keys().ButtonText);
+        menu.Question!.No.Execute(null);
+        Assert.False(overlay.Keyboard.IsOpen);
     }
 
     [AvaloniaFact]
     public async Task ARefusedCharacterIsNamedInOneSentenceUntilTextIsTaken()
     {
-        using var warnings = AvaloniaWarnings.Record();
         using var game = new GameFixture();
         using var overlay = await OverlayWindow.StartAsync(game);
-        var notice = overlay.Find<TextBlock>("KeyboardNotice");
         overlay.Keyboard.Open();
-        overlay.Settle();
-        Assert.False(notice.IsEffectivelyVisible);
+        Assert.Empty(overlay.ViewModel.KeyboardNoticeText);
+        Assert.False(overlay.ViewModel.IsTopPanelShown);
 
         overlay.Keyboard.Insert(new string((char)0x4e2d, 1));
-        overlay.Settle();
-        Assert.True(notice.IsEffectivelyVisible);
-        Assert.Equal("For now you can type only the letters, digits and signs of a US keyboard.", notice.Text);
+        Assert.True(overlay.ViewModel.IsTopPanelShown);
+        Assert.Equal(
+            "For now you can type only the letters, digits and signs of a US keyboard.", overlay.ViewModel.KeyboardNoticeText);
 
         overlay.Keyboard.Insert("a");
-        overlay.Settle();
-        Assert.False(notice.IsEffectivelyVisible);
-        Assert.Empty(warnings.Entries);
+        Assert.Empty(overlay.ViewModel.KeyboardNoticeText);
+        Assert.False(overlay.ViewModel.IsTopPanelShown);
     }
 
     [AvaloniaFact]
@@ -94,22 +111,6 @@ public sealed class GameOverlayKeyboardTests
         overlay.Keyboard.Close();
         overlay.Settle();
         Assert.True(gamepad.IsVisible);
-    }
-
-    // On its side, a phone's keyboard takes a little more than the lower half of the screen, and the menu
-    // must stay within reach to close it.
-    [AvaloniaTheory]
-    [InlineData(874, 402)]
-    [InlineData(667, 375)]
-    public async Task TheRowStaysAboveTheKeyboard(double width, double height)
-    {
-        using var game = new GameFixture();
-        using var overlay = await OverlayWindow.StartAsync(game, width, height);
-        overlay.Click(overlay.MenuButton);
-        var row = overlay.Row;
-        var bottom = row.TranslatePoint(new Point(0, row.Bounds.Height), overlay.Window)!.Value.Y;
-
-        Assert.True(bottom <= height * 0.45, $"The row ends at {bottom} of {height}.");
     }
 
     [AvaloniaFact]
@@ -138,28 +139,27 @@ public sealed class GameOverlayKeyboardTests
         using var game = new GameFixture();
         await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
         using var viewModel = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
-        var view = new GameOverlayView { DataContext = viewModel };
 
-        Assert.False(view.FindControl<Button>("KeyboardToggle")!.IsVisible);
-        viewModel.ToggleKeyboardCommand.Execute(null);
+        Assert.DoesNotContain(viewModel.Menu.Rows, row => row.Name == "Keyboard");
         Assert.Empty(viewModel.KeyboardNoticeText);
     }
 
     private sealed class OverlayWindow : IDisposable
     {
-        private readonly GameOverlayViewModel _viewModel;
         private readonly GameOverlayView _view;
 
         private OverlayWindow(GameFixture game, double width, double height)
         {
             Router = new GameInputRouter(new NoSink(), game.Fakes.Time, NeverLater) { IsActive = true };
             Keyboard = new GameKeyboard(Router, Panel, NeverLater);
-            _viewModel = new GameOverlayViewModel(game.Controller, game.Monitor, Router, Keyboard);
-            _view = new GameOverlayView { DataContext = _viewModel };
+            ViewModel = new GameOverlayViewModel(game.Controller, game.Monitor, Router, Keyboard);
+            _view = new GameOverlayView { DataContext = ViewModel };
             Window = new Window { Width = width, Height = height, Background = null, Content = _view };
             Window.Show();
             Settle();
         }
+
+        public GameOverlayViewModel ViewModel { get; }
 
         public GameInputRouter Router { get; }
 
@@ -168,12 +168,6 @@ public sealed class GameOverlayKeyboardTests
         public FakeKeyboardPanel Panel { get; } = new();
 
         public Window Window { get; }
-
-        public Button MenuButton => Find<Button>("MenuButton");
-
-        public Button Row => Find<Button>("KeyboardToggle");
-
-        public Control Menu => Find<Control>("MenuScreen");
 
         public static async Task<OverlayWindow> StartAsync(GameFixture game, double width = 874, double height = 402)
         {
@@ -185,12 +179,9 @@ public sealed class GameOverlayKeyboardTests
             where T : Control =>
             _view.FindControl<T>(name) ?? throw new InvalidOperationException(name);
 
-        public void Click(Control control)
+        public void OpenMenu()
         {
-            var middle = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), Window)
-                ?? throw new InvalidOperationException("The control is not in the window.");
-            Window.MouseDown(middle, Avalonia.Input.MouseButton.Left);
-            Window.MouseUp(middle, Avalonia.Input.MouseButton.Left);
+            ViewModel.OpenMenuCommand.Execute(null);
             Settle();
         }
 
@@ -204,7 +195,7 @@ public sealed class GameOverlayKeyboardTests
         public void Dispose()
         {
             Window.Close();
-            _viewModel.Dispose();
+            ViewModel.Dispose();
         }
 
         // The times are tested in Paneport.Core.Tests.

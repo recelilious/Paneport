@@ -61,6 +61,23 @@ public static class SettingsTexts
     /// <summary>A setting that was not saved.</summary>
     public static string SaveFailed => UiLanguage.Pick("The settings could not be saved.", "设置没能保存。");
 
+    /// <summary>The heading of whether the on-screen controls show.</summary>
+    public static string ControlsHeading => UiLanguage.Pick("On-screen controls", "屏幕按键");
+
+    /// <summary>The on-screen controls show.</summary>
+    public static string ControlsShown => UiLanguage.Pick("Shown", "显示");
+
+    /// <summary>What a connected controller does to them.</summary>
+    public static string ControlsShownExplained => UiLanguage.Pick(
+        "Away while a controller is connected", "接上手柄会自动收起来");
+
+    /// <summary>The on-screen controls do not show.</summary>
+    public static string ControlsHidden => UiLanguage.Pick("Hidden", "不显示");
+
+    /// <summary>What is left to play with.</summary>
+    public static string ControlsHiddenExplained => UiLanguage.Pick(
+        "Play with touches, a controller or a keyboard", "用触摸、手柄或者键盘玩");
+
     /// <summary>The heading over the touch modes.</summary>
     public static string TouchHeading => UiLanguage.Pick("Touches on the game", "手指点画面");
 

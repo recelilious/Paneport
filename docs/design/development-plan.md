@@ -328,7 +328,7 @@ M2.4 was added on 2026-11-26. The review of #42, the fix of the device test flav
 
 M2.5 was added on 2026-12-03. Two device runs of the test flavor had ended when a page was opened: the Settings page on 2026-11-24 (#42) and the Steam gate page of #33 on 2026-12-03. Each cost recelilious a device run. recelilious agreed to have CI open the pages in the iOS simulator and accepted C-0011 1.6 for it first (#61). It needs M1.3, whose test flavor it walks, and nothing waits for it ([L2 brief](stages/L2-phase-0-gates.md)).
 
-M8.5 was added on 2026-12-24. recelilious chose Apple's own controls for the player's pages on 2026-12-22 and approved the design of the pages on 2026-12-23. On 2026-12-24 they let the work start beside the work on games: "可以和整个页面UI的重新设计部署并行做" ("It can be done in parallel with redesigning and rolling out the UI of all the pages"). It needs M6.5 and M7.2, whose pages it takes over, and its S8.5.7 also needs the frame rate control of M8.4. L8's acceptance does not wait for it, because today's pages can start the titles of the phase 4 gate ([L8 brief](stages/L8-dock-alpha.md)).
+M8.5 was added on 2026-12-24. recelilious chose Apple's own controls for the player's pages on 2026-12-22 and approved the design of the pages on 2026-12-23. On 2026-12-24 they let the work start beside the work on games: "可以和整个页面UI的重新设计部署并行做" ("It can be done in parallel with redesigning and rolling out the UI of all the pages"). It needs M6.5 and M7.2, whose pages it takes over, and its S8.5.7 also needs the frame rate control of M8.4. L8's acceptance does not wait for it, because today's pages can start the titles of the phase 4 gate ([L8 brief](stages/L8-dock-alpha.md)). S8.5.11 to S8.5.20, the control presets, were added on 2026-12-28 at recelilious's request.
 
 The critical path runs through the native runtime: M0.1, M1.1, M4.1, M4.2, M4.3, M4.4, M5.1, M5.2, M6.5, M6.6, L6, M7.2, L7, M8.2, M8.4, L8. M4.1 should start as soon as M1.1 is done, in parallel with the work on L1 to L3.
 
@@ -391,6 +391,7 @@ Each of these goes through the contract process (C-0012 section 2) when its stag
 | M8.3 | C-0003, C-0011, C-0004 | Record the JsonSchema.Net decision (D8): drop its row from the register of C-0003 and its paragraph from section 5 of C-0011. Add `tests/compat/`, the title files on which the compatibility check tests itself, to the tree of C-0004 section 3. |
 | M8.5 | C-0001, C-0004, C-0010, C-0011 | Let the player's pages on the iPhone be native pages, UIKit from C#, beside the Avalonia pages, which stay for the desktop head and the developer mode. Say how native pages are tested. |
 | M8.5 | C-0008, C-0004 | Give the player's own defaults for all programs a file and a place in the order of the layers. Give the file manager its folders and rules in C-0004 section 4. |
+| M8.5 | C-0004, C-0008 | Give the player's control presets a folder. Say which presets a title names, what one may hold, and how a code from someone else is checked. |
 | M9.1, L9 | C-0003 | Register any shipped component that the release dry run finds missing from the register. |
 | M10.1 | C-0005, C-0009, C-0010, C-0012 | Signal handling and the runtime on CoreCLR. Accepted on 2026-12-18 as C-0005 1.5, C-0010 1.4, C-0009 1.7 and C-0012 1.2 (S10.1.2). |
 
@@ -419,7 +420,8 @@ Not yet broken into stages:
 - Cloud saves for Direct-path titles (C-0007 section 7).
 - The Steam overlay, Steam Workshop and family sharing.
 - Isolating helper programs in app-extension processes (C-0004 section 2).
-- External displays, controller haptics, an editor for on-screen controls, iPad support, and languages beside English and Simplified Chinese (M8.5).
+- Control presets for games that the project checks and shares, in the code of S8.5.12. Asked for by recelilious on 2026-12-28 as a plan for after the first release.
+- External displays, controller haptics, iPad support, and languages beside English and Simplified Chinese (M8.5).
 
 ## 11. Sources
 

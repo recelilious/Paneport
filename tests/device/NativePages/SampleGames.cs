@@ -5,17 +5,21 @@ using System.Security.Cryptography;
 using Paneport.Core;
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Storage;
+using Paneport.Core.ViewModels;
+using Paneport.IOS;
 
 namespace Paneport.DeviceTest.NativePages;
 
 // Games over invented files in a folder that is made afresh at each launch: what the pages of a title read, save,
-// add and remove there is real, and a start goes to SampleRuntime, where nothing runs.
+// add and remove there is real, and a start goes to SampleRuntime, where nothing runs. With a screen, a started game
+// shows on it as the app shows one, with the menu, the on-screen controls and the input.
 internal static class SampleGames
 {
     private const long FreeBytes = 64_000_000_000;
@@ -28,7 +32,8 @@ internal static class SampleGames
         string folder,
         ISettingsStore settings,
         IUserDefaultsStore userDefaults,
-        IUiDispatcher dispatcher)
+        IUiDispatcher dispatcher,
+        Func<RootViewController?>? screen)
     {
         var games = running.Games ?? throw new InvalidOperationException("The app has no games.");
         if (Directory.Exists(folder))
@@ -40,7 +45,7 @@ internal static class SampleGames
         var reviewed = Path.Combine(folder, "reviewed");
         Directory.CreateDirectory(container);
         Directory.CreateDirectory(reviewed);
-        var runtime = new SampleRuntime();
+        var runtime = new SampleRuntime(phone);
         var storage = new StorageBootstrap(container, new PhysicalFileSystem(), runtime, running.Log);
         storage.Run();
         var own = storage.PathOf(StorageLayout.Compat);
@@ -64,26 +69,51 @@ internal static class SampleGames
             phone,
             running.Log);
         var records = new SessionRecordStore(Path.Combine(folder, RecordsFolderName), running.Log);
+        var monitor = new SessionMonitor(
+            controller,
+            new SampleFrames(phone),
+            new MemoryWatch(phone, running.Log),
+            phone,
+            running.Diagnostics.Device,
+            running.Diagnostics.Build,
+            [],
+            records,
+            dispatcher,
+            phone,
+            running.Log,
+            Timeout.InfiniteTimeSpan);
+        var input = games.Input;
+        if (screen is not null)
+        {
+            var router = new GameInputRouter(new Nowhere(), phone, DeviceGameInput.RunLater);
+            var keyboard = new GameKeyboard(
+                router, new GameKeyboardPanel(screen, running.Log), DeviceGameInput.RunLater);
+            var kept = new TitlePlaySettings(compat, running.Log);
+            input = router;
+
+            // What is plugged into the Mac goes to a router of its own, because it must not change a picture. The
+            // simulated iPhone of GitHub's Mac has a controller, which would take the on-screen controls away.
+            var capture = new GameInputCapture(
+                new GameInputRouter(new Nowhere(), phone, DeviceGameInput.RunLater), running.Log);
+
+            // A Mac under load can take long to answer the first questions about controllers (input.md section 11).
+            runtime.Ready = Task.Run(capture.Prepare);
+            runtime.Screen = new DeviceGameScreen(
+                screen,
+                () => new GameOverlayViewModel(controller, monitor, router, keyboard, kept),
+                () => monitor,
+                new DeviceGameInput(router, capture, compat, new AppLifecycle(), running.Log),
+                running.Log);
+        }
+
         return new GameServices
         {
             Compat = compat,
             Importer = importer,
             Controller = controller,
-            Monitor = new SessionMonitor(
-                controller,
-                new SampleFrames(),
-                new MemoryWatch(phone, running.Log),
-                phone,
-                running.Diagnostics.Device,
-                running.Diagnostics.Build,
-                [],
-                records,
-                dispatcher,
-                phone,
-                running.Log,
-                Timeout.InfiniteTimeSpan),
+            Monitor = monitor,
             Records = records,
-            Input = games.Input,
+            Input = input,
             Exit = phone,
             Picker = games.Picker,
             CreateRedactor = games.CreateRedactor,
@@ -178,4 +208,12 @@ internal static class SampleGames
 
     private static void Save(string folder, CompatLayer layer, TitleEntry entry) =>
         File.WriteAllBytes(Path.Combine(folder, $"{entry.Id.ToTitleId()}.json"), TitleEntryJson.Write(entry, layer));
+
+    // No game takes the input.
+    private sealed class Nowhere : IInputSink
+    {
+        public void Submit(ReadOnlySpan<InputEvent> events)
+        {
+        }
+    }
 }

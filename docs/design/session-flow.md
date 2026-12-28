@@ -16,7 +16,7 @@ This document describes how a game gets into the app, how it starts, what the ap
 | Local title entries and the refusal rule | S6.5.3 | Built |
 | Launch flow and session configuration | S6.5.4 | Built; the harness case runs in CI's `runtime` job |
 | Relaunch prompt and crash notice | S6.5.5 | Built |
-| In-game menu | S6.5.6 | Built, over the input of M6.1 (section 5) |
+| In-game menu | S6.5.6, S8.5.8 | Built, over the input of M6.1; UIKit draws it since S8.5.8 (section 5) |
 | Frame ring, `pp_frames_read`, statistics and HUD | S6.5.7 | Built |
 | The runtime's report of each present | S6.5.7 | Built, in the display driver of the Wine fork (section 6); the harness's present-count check runs in CI's `runtime` job |
 | Session record, export and summary tool | S6.5.8 | Built |
@@ -204,15 +204,14 @@ Apple's documentation says that the system chooses from the orientations that ar
 
 ## 5. The in-game menu
 
-The overlay is a transparent Avalonia view over the game view ([game-view-and-overlay.md](game-view-and-overlay.md) section 2): a small menu button, the HUD, a status line while the game starts or stops, and the menu.
+Since S8.5.8 UIKit draws the menu with its button, the numbers, the notices and a status text while the game starts or stops, and Avalonia the on-screen controls below them ([game-view-and-overlay.md](game-view-and-overlay.md) section 2). What the menu looks like, its rows and what it keeps for a title are in [native-pages.md](native-pages.md) section 26. The rules are in `GameOverlayViewModel` and `GameMenuViewModel`.
 
-- **Opening.** The button, or a controller: **View and Menu held together for half a second** (`MenuChord`). Both must be released before the combination fires again. These two buttons are rarely held together in a game. The input layer of M6.1 feeds `MenuChord` and raises `IGameInput.MenuRequested`.
-- **Entries.** Resume, the phone's keyboard shown or hidden ([input.md](input.md) section 7.1), Quit game, the performance HUD on or off, the on-screen gamepad on or off (only where there is one), and the 10-minute measurement, whose start closes the menu.
-- **Quit game** closes the menu first, so that the input passes again, and then asks the game to close (section 3). Its second use, while the game is asked, ends the game at once.
+- **Opening.** The button, or a controller: **View and Menu held together for half a second** (`MenuChord`), which also closes it. Both must be released before the combination fires again. These two buttons are rarely held together in a game. The input layer of M6.1 feeds `MenuChord` and raises `IGameInput.MenuRequested`.
+- **End**, which the rest of this document calls Quit, asks first, because a tap beside another button must not cost a player's progress. After a yes the menu closes, so that the input passes again, and the game is asked to close (section 3). While it is asked, End ends the game at once and without a second question.
 - **Input.** While the menu is open, `IGameInput.IsBlocked` is true, so nothing reaches the game. On the device `GameInputRouter` is that input (M6.1); `NoGameInput` remains for a head or a test that sends none to a game.
 - **The game keeps running.** The menu does not freeze the game's threads. A freeze would need a new host function (C-0005 section 1), could stop a thread while it holds a lock that the audio or the presentation needs, and would hide the load that the HUD and a measurement report. Games that need a pause have their own.
 - **System gestures.** While the game shows, the home indicator hides, a first swipe from any edge goes to the game instead of the system, and the screen does not turn itself off.
-- Touches outside the button, the HUD and the open menu pass through to the game view ([game-view-and-overlay.md](game-view-and-overlay.md) section 5).
+- Touches outside the button go to the on-screen controls and the game view ([game-view-and-overlay.md](game-view-and-overlay.md) section 6). While the menu is open, a touch beside it closes it and goes no further.
 
 ## 6. Frame times and the performance HUD
 
@@ -226,7 +225,7 @@ The overlay is a transparent Avalonia view over the game view ([game-view-and-ov
 
 **The check.** The harness case `d3d11_triangle` compares the presents counted while the program ran with the frames that the program says it drew, within 1 (`present_count`, [tests/runtime/README.md](../../tests/runtime/README.md)).
 
-**The HUD** shows, redrawn at most twice a second because an overlay that animates competes with the game for GPU time (avalonia_ui_layer.md section 3.1):
+**The HUD** is one line for a player: the median frame rate of about the last five seconds, the memory in use of what iOS allows, and how warm the phone is. With the developer mode on it shows instead, each on a line of its own (S8.5.8):
 
 - the median and 1% low frame rate of about the last five seconds;
 - those of the running or the last measurement, and how often leaving the app interrupted it (section 7);
@@ -362,9 +361,10 @@ What this can miss: after lost presents, the frames of the `frames` lines up to 
 | The thread times between two readings; the `cpu` lines in a session: their interval, the edges of a measurement, a trip, a source that fails, no source, the end | `ThreadTimeTallyTests` and `SessionThreadTimeTests` in `tests/Paneport.Core.Tests/Sessions/` |
 | The graphics memory in a `memory` line, without a graphics device or a source, a source that throws; the tool's row | `SessionGraphicsMemoryTests` and `SessionReportTests` there |
 | The tool's processor time per frame and its rows for the cause of the end, the way of a Quit and a game without a picture | `SessionReportTests` there |
-| Why a game ended, an end without a picture, Quit | `EndReasonCollectorTests` and `SessionEndTests` in `tests/Paneport.Core.Tests/Sessions/`; the keys in `GameInputRouterTests`; the notice and the menu in `GameOverlayViewModelTests` and `GamePageTests` of `tests/Paneport.UI.Tests/` |
+| Why a game ended, an end without a picture, Quit | `EndReasonCollectorTests` and `SessionEndTests` in `tests/Paneport.Core.Tests/Sessions/`; the keys in `GameInputRouterTests`; the notice and the menu in `GameOverlayViewModelTests` and `GameMenuViewModelTests` of `tests/Paneport.UI.Tests/` |
+| The menu: its rows, the question, the numbers, what it keeps for a title and a save that fails; where its button and the texts stand beside the on-screen controls | `GameMenuViewModelTests` there; `TitlePlaySettingsTests` and `OverGamePlacesTests` in `tests/Paneport.Core.Tests/` |
 | Menu combination | `tests/Paneport.Core.Tests/Input/` |
-| Import page, declaration, change of the program, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |
+| Import page, declaration, change of the program, relaunch prompt, crash notice, the input that an open menu holds back | `tests/Paneport.UI.Tests/GamePageTests.cs` |
 | The frame ring with concurrent writes and reads, and with a writer held up while the ring is lapped, under `asan-ubsan` and `tsan` | `tests/native/test_frames.c` |
 | Interop of `pp_frames_read` | `tests/Paneport.Interop.Tests/` |
 | A session configuration started as a game | `tests/runtime/cases/session_config.json` |

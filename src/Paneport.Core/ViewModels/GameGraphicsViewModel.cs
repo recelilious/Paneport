@@ -309,7 +309,8 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
         await before;
         try
         {
-            var saved = await _compat.Device.UpdateAsync(_id, entry => Changed(entry, change), CancellationToken.None);
+            var saved = await _compat.Device.UpdateAsync(
+                _id, stored => OwnEntry.For(_id, stored, _slug) is { } entry ? change(entry) : null, CancellationToken.None);
             Show(await _compat.LoadAsync(_id, CancellationToken.None));
             if (saved is null)
             {
@@ -341,23 +342,5 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
         {
             Log.Write(LogLevel.Error, nameof(GameGraphicsViewModel), $"Reading a title's settings failed with {exception.GetType().Name}.");
         }
-    }
-
-    // A Steam title may have no entry of its own yet; one that the user brought in always has, and a
-    // missing one is not made up here.
-    private TitleEntry? Changed(TitleEntry? entry, Func<TitleEntry, TitleEntry> change)
-    {
-        if (entry is null)
-        {
-            if (_id is not { Source: TitleSource.Steam, SteamAppId: { } appId })
-            {
-                return null;
-            }
-
-            var slug = _slug ?? string.Create(CultureInfo.InvariantCulture, $"steam-{appId}");
-            entry = new TitleEntry { Id = new TitleEntryId { SteamAppId = appId, Slug = slug } };
-        }
-
-        return change(entry);
     }
 }

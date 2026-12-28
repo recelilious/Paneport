@@ -420,6 +420,8 @@ internal sealed partial class NativePageWalk
     {
         PlainRowViewModel plain => [plain.Name, plain.Value, plain.Detail],
         SettingRowViewModel setting => [setting.Name, setting.Value, setting.MarkText],
+        SwitchRowViewModel choice => [choice.Name, choice.Detail],
+        ButtonRowViewModel button => [button.Name, button.ButtonText, button.Detail],
         StepperRowViewModel stepper => [stepper.Name, stepper.Value],
         HeatCurveRowViewModel curve =>
             [SettingsTexts.Rate(curve.Points.Normal), SettingsTexts.Rate(curve.Points.High)],

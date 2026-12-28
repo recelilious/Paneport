@@ -124,11 +124,11 @@ A session ran one Windows process until S8.1.4 ([single-process-wine.md](single-
 - **Pointer lock.** The root view controller prefers a locked pointer while a game shows and a mouse is connected, but not while the menu is open, whose buttons need the pointer. iOS grants it only to a full-screen scene in front. The controller observes the lock state and asks again when the scene becomes active. Motion reaches the game with or without the lock.
 - **Release.** When the menu opens, the scene deactivates, or the game's screen closes, the router submits a release of everything that it holds down: neutral gamepads, which stay connected, key releases and button releases. When a keyboard goes away, every key is released, and when a mouse goes away, every mouse button. That is per kind and not per device: with two keyboards or two mice, what the other one holds is released as well. After that, a key or button that is still held counts only once it was released and pressed again; a gamepad's state counts again at once, except for buttons that were held when the menu closed.
 - **The menu.** View and Menu held for half a second open the menu (`MenuChord`, [session-flow.md](session-flow.md) section 5). The two presses also reach the game, because holding them back would delay every press of either.
-- **Quit game.** The app itself presses keys here: the router releases everything that it holds, then submits Left Alt down, F4 down, F4 up and Left Alt up in one batch, also while the phone's keyboard types, and leaves none held. While no input passes it sends nothing ([session-flow.md](session-flow.md) section 3).
+- **The end from the menu.** The app itself presses keys here: the router releases everything that it holds, then submits Left Alt down, F4 down, F4 up and Left Alt up in one batch, also while the phone's keyboard types, and leaves none held. While no input passes it sends nothing ([session-flow.md](session-flow.md) section 3).
 
 ### 7.1 The phone's keyboard
 
-A launcher asks for an account, and a game asks for a name. The row "Show the keyboard" of the in-game menu closes the menu and opens the phone's keyboard; the same row, the keyboard's own key where it has one, and the end of the game close it. The game gets the text as keys of a US keyboard through the path of a hardware keyboard, so neither the host nor the fork has a part for it.
+A launcher asks for an account, and a game asks for a name. The row "Keyboard" of the in-game menu closes the menu and opens the phone's keyboard; the same row, the keyboard's own key where it has one, and the end of the game close it. It is dark, whatever the look of the phone, as everything over a game is. The game gets the text as keys of a US keyboard through the path of a hardware keyboard, so neither the host nor the fork has a part for it.
 
 - **The view.** `KeyInputView` is a `UIView` with `UIKeyInput`, without a size, over the game's screen. It holds no text and hands each piece on at once. Correction, prediction, capitalization, spell checking, smart quotes, smart dashes and smart spaces are off, because the game must get what the player typed. The text may be a password, so nothing of it is stored, logged or exported, a refusal does not repeat it, and the view asks for secure entry, which is meant to keep other makers' keyboards, dictation and the learning of words away.
 - **Opening** lets go of everything that the game holds: gamepads, keys, mouse buttons, and the touches in flight. A finger that rests on the screen counts again only after it was lifted.
@@ -143,6 +143,8 @@ A launcher asks for an account, and a game asks for a name. The row "Show the ke
 ## 8. The on-screen gamepad
 
 It is one controller. It takes slot 0 when a game shows and no controller is connected, hides when one connects, and comes back when the last one is gone. The menu can hide it, after which the game sees no controller in slot 0.
+
+**Shown or hidden at the start** (S8.5.8). The title's effective `play.controls` decides (C-0008 section 2): with `auto`, `onScreen` or no value it shows, with `controller` or `touchOnly` it does not. It counts once for each launch, so what the player changes during a game stays until its end. The pages and the menu offer two of the four, Shown (`auto`) and Hidden (`touchOnly`), because the other two come down to the same for now.
 
 **The layout model** (`PadLayout`) is data: elements of the kinds button, trigger, stick and d-pad. All numbers are relative to the screen, so one layout fits every screen:
 
@@ -167,7 +169,7 @@ It is one controller. It takes slot 0 when a game shows and no controller is con
 | L3 | left | 0.43, 0.48 | 0.11 | 0.14 |
 | R3 | right | 0.55, 0.48 | 0.11 | 0.14 |
 
-The strip above the triggers stays free for the HUD and the menu button.
+The menu button and the texts over the game keep clear of the controls (`OverGamePlaces`, S8.5.8). The button stands at the top right, above the triggers: 48 x 44 points, 8 below the safe area, and at least 8 from its right edge and 48 from the edge of the screen. The texts stand at the top in the middle, between the bumpers, whose gap is at least 47 % of the safe area's width on every screen. The open menu may cover controls, which take no touch then, but covers them up to their right edge. A test holds all three against the controls on four sizes of screens.
 
 **Touches.** A finger belongs to the element on which it began until it lifts. A finger may slide between the four face buttons, as a thumb does; every other button stays pressed wherever its finger goes. The d-pad has eight directions and a dead center of 20% of its radius. A stick's deflection is the finger's distance from the center over the radius of what is drawn, limited to a circle, with a dead zone of 10% after which it starts at 0. A trigger is fully down or up. Two fingers on one element count once. A cancelled touch counts as lifted.
 
@@ -179,7 +181,7 @@ The strip above the triggers stays free for the HUD and the menu button.
 
 ## 9. Touch-to-mouse
 
-`TouchToMouse` takes the game view's touches from `TouchReporter`. The title's effective `play.touch` chooses the mode (C-0008 section 2; [compat-db.md](compat-db.md) section 4), and without one it is direct. The user sets it for all titles in the Settings page, which keeps it in the user's defaults:
+`TouchToMouse` takes the game view's touches from `TouchReporter`. The title's effective `play.touch` chooses the mode (C-0008 section 2; [compat-db.md](compat-db.md) section 4), and without one it is direct. The user sets it for all titles on the page of the defaults, for one title on its page, and during a game in the menu, which keeps it for that title. The router holds the mode of the running game (`IGameInput.TouchMode`), and the next touch follows a change:
 
 | Mode | One finger | Right button | Wheel |
 |---|---|---|---|

@@ -67,7 +67,7 @@ internal static class PlayPictures
     }
 
     // What comes over the frame waits until an alert or a sheet before it is gone.
-    private static Task OnTheScreenAsync<T>(FrameController controller)
+    public static Task OnTheScreenAsync<T>(FrameController controller)
         where T : UIViewController =>
         NativePageShow.UntilAsync(
             () => controller.PresentedViewController is T { ViewIfLoaded.Window: not null } shown

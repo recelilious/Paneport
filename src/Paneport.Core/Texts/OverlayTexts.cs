@@ -16,33 +16,48 @@ public static class OverlayTexts
     public static string Resume => UiLanguage.Pick("Resume", "回到游戏");
 
     /// <summary>The button that ends the game.</summary>
-    public static string Quit => UiLanguage.Pick("Quit game", "结束游戏");
+    public static string End => UiLanguage.Pick("End", "结束");
 
-    /// <summary>The button that shows the HUD.</summary>
-    public static string ShowHud => UiLanguage.Pick("Show the performance HUD", "显示性能信息");
+    /// <summary>What the menu asks before the game ends.</summary>
+    public static string EndQuestion => UiLanguage.Pick("End the game?", "结束游戏？");
 
-    /// <summary>The button that hides the HUD.</summary>
-    public static string HideHud => UiLanguage.Pick("Hide the performance HUD", "隐藏性能信息");
+    /// <summary>What the end of the game brings.</summary>
+    public static string EndExplained => UiLanguage.Pick("Progress that you have not saved is lost.", "没有存的进度会丢。");
 
-    /// <summary>The button that shows the on-screen gamepad.</summary>
-    public static string ShowGamepad => UiLanguage.Pick("Show the on-screen gamepad", "显示屏幕按键");
-
-    /// <summary>The button that hides the on-screen gamepad.</summary>
-    public static string HideGamepad => UiLanguage.Pick("Hide the on-screen gamepad", "隐藏屏幕按键");
+    /// <summary>The row of the phone's keyboard.</summary>
+    public static string Keyboard => UiLanguage.Pick("Keyboard", "键盘");
 
     /// <summary>The button that opens the phone's keyboard.</summary>
-    public static string ShowKeyboard => UiLanguage.Pick("Show the keyboard", "打开键盘");
+    public static string OpenKeyboard => UiLanguage.Pick("Open", "打开");
 
     /// <summary>The button that closes the phone's keyboard.</summary>
-    public static string HideKeyboard => UiLanguage.Pick("Hide the keyboard", "收起键盘");
+    public static string CloseKeyboard => UiLanguage.Pick("Hide", "收起");
+
+    /// <summary>Why the on-screen controls do not show and cannot be turned on.</summary>
+    public static string ControllerConnected => UiLanguage.Pick(
+        "Away while a controller is connected", "接着手柄，先收起来了");
+
+    /// <summary>The switch of the numbers over the game.</summary>
+    public static string PerformanceNumbers => UiLanguage.Pick("Performance numbers", "流畅度数字");
+
+    /// <summary>The row of the measurement.</summary>
+    public static string Measurement => UiLanguage.Pick("Measure for 10 minutes", "记录 10 分钟性能数据");
 
     /// <summary>The button that starts a measurement.</summary>
-    public static string StartMeasurement => UiLanguage.Pick("Start the 10-minute measurement", "开始 10 分钟测量");
+    public static string StartMeasurement => UiLanguage.Pick("Start", "开始");
 
     /// <summary>The button that stops a measurement.</summary>
-    public static string StopMeasurement(string elapsed, string span) => UiLanguage.Pick(
-        $"Stop the measurement ({elapsed} of {span})",
-        $"停止测量（{elapsed} / {span}）");
+    public static string StopMeasurement => UiLanguage.Pick("Stop", "停止");
+
+    /// <summary>How far a measurement is.</summary>
+    public static string MeasuredOf(string elapsed, string span) => UiLanguage.Pick(
+        $"{elapsed} of {span}",
+        $"已测 {elapsed}，共 {span}");
+
+    /// <summary>A change that the title's settings did not take.</summary>
+    public static string NotKept => UiLanguage.Pick(
+        "The change could not be saved. It holds until the game ends.",
+        "这个改动没能存下来，只在这次有效。");
 
     /// <summary>The notice of memory that runs out.</summary>
     public static string MemoryNearlyFull => UiLanguage.Pick(
@@ -63,6 +78,21 @@ public static class OverlayTexts
     public static string NoPictureYet => UiLanguage.Pick(
         "Paneport has not seen a picture from the game yet. Some games take longer to start.",
         "还没看到游戏的画面。有些游戏启动得慢一些。");
+
+    /// <summary>The memory in the one line of numbers.</summary>
+    public static string MemoryInUse(double used, double limit) => UiLanguage.Pick(
+        string.Create(CultureInfo.InvariantCulture, $"Memory {used:0.0} of {limit:0.0} GB"),
+        string.Create(CultureInfo.InvariantCulture, $"内存 {used:0.0} / {limit:0.0} GB"));
+
+    /// <summary>The phone's heat in the one line of numbers.</summary>
+    public static string Heat(ThermalState state) => state switch
+    {
+        ThermalState.Nominal => UiLanguage.Pick("Temperature normal", "温度正常"),
+        ThermalState.Fair => UiLanguage.Pick("Phone warm", "手机微热"),
+        ThermalState.Serious => UiLanguage.Pick("Phone hot", "手机发烫"),
+        ThermalState.Critical => UiLanguage.Pick("Phone very hot", "手机非常烫"),
+        _ => UiLanguage.Pick("Temperature unknown", "温度未知"),
+    };
 
     /// <summary>The HUD's line of the latest frame rates.</summary>
     public static string Now(string rates) => UiLanguage.Pick($"Now: {rates}", $"现在：{rates}");

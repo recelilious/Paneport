@@ -459,101 +459,7 @@ public sealed class PageRenders
             });
         }
 
-        await RenderOverlay(folder, "70-overlay-menu", static (game, overlay, keyboard) => overlay.OpenMenuCommand.Execute(null));
-        await RenderOverlay(folder, "71-overlay-hud-limit-by-heat", static (game, overlay, keyboard) =>
-        {
-            Heat(game, ThermalState.Serious);
-            game.Frames.Limit = new FrameLimit(30, 30);
-            overlay.ToggleMeasurementCommand.Execute(null);
-            overlay.ToggleHudCommand.Execute(null);
-            Play(game);
-        });
-        await RenderOverlay(folder, "72-overlay-menu-while-measuring", static (game, overlay, keyboard) =>
-        {
-            overlay.ToggleMeasurementCommand.Execute(null);
-            overlay.ToggleHudCommand.Execute(null);
-            overlay.ToggleGamepadCommand.Execute(null);
-            keyboard.Open();
-            Play(game);
-            overlay.OpenMenuCommand.Execute(null);
-        });
-        await RenderOverlay(folder, "73-overlay-hud-measured", static (game, overlay, keyboard) =>
-        {
-            game.Frames.Limit = new FrameLimit(60, 0);
-            overlay.ToggleMeasurementCommand.Execute(null);
-            Play(game);
-            overlay.ToggleMeasurementCommand.Execute(null);
-            overlay.ToggleHudCommand.Execute(null);
-        });
-        await RenderOverlay(folder, "74-overlay-very-hot", static (game, overlay, keyboard) =>
-        {
-            Heat(game, ThermalState.Critical);
-            Play(game);
-        });
-        await RenderOverlay(folder, "75-overlay-memory-nearly-full", static (game, overlay, keyboard) =>
-        {
-            game.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.PressureChanged, (long)MemoryPressure.Critical, 0, 0));
-            Play(game);
-        });
-        await RenderOverlay(folder, "76-overlay-no-picture-yet", static (game, overlay, keyboard) =>
-        {
-            game.Fakes.Time.Advance(SessionMonitor.PictureWait);
-            game.Monitor.Tick();
-            game.Monitor.Tick();
-        });
-        await RenderOverlay(folder, "77-overlay-keyboard-refused", static (game, overlay, keyboard) =>
-        {
-            keyboard.Open();
-            keyboard.Insert("中");
-        });
-
-        await RenderOverlay(folder, "78-overlay-hud-interrupted-without-frames", static (game, overlay, keyboard) =>
-        {
-            overlay.ToggleMeasurementCommand.Execute(null);
-            game.Monitor.NotePresence(AppPresence.Inactive);
-            game.Monitor.NotePresence(AppPresence.Active);
-            overlay.ToggleHudCommand.Execute(null);
-        });
-        await RenderOverlay(
-            folder,
-            "79-overlay-hud-own-rate",
-            static (game, overlay, keyboard) =>
-            {
-                overlay.ToggleHudCommand.Execute(null);
-
-                // The game presents at 60 for 62 s: the trial finds it, and the cap of 40 is raised to 60.
-                for (var tick = 0; tick < 124; tick++)
-                {
-                    game.Frames.PresentMany(30, 1000.0 / 60);
-                    game.Monitor.Tick();
-                }
-
-                game.Frames.Limit = new FrameLimit(60, 60);
-                game.Monitor.Tick();
-                game.Monitor.Tick();
-            },
-            static game =>
-            {
-                game.Session.RefreshRate = 120;
-                Heat(game, ThermalState.Serious);
-            });
-        await RenderOverlay(
-            folder,
-            "7a-overlay-hud-preset-limit",
-            static (game, overlay, keyboard) =>
-            {
-                overlay.ToggleHudCommand.Execute(null);
-                Heat(game, ThermalState.Fair);
-                game.Frames.Limit = new FrameLimit(60, 60);
-                game.Monitor.Tick();
-                game.Monitor.Tick();
-            },
-            static game => game.Session.RefreshRate = 120);
-        await RenderOverlay(
-            folder,
-            "7b-overlay-hud-memory-not-read",
-            static (game, overlay, keyboard) => overlay.ToggleHudCommand.Execute(null),
-            static game => game.Fakes.Host.FailReads = true);
+        await RenderOverlay(folder, "70-overlay-gamepad");
 
         // The messages of the Settings page and of the graphics page.
         await Render(folder, "32c-settings-not-saved", landscape: false, static (fakes, harness) =>
@@ -603,39 +509,12 @@ public sealed class PageRenders
         return (id, Directory.GetFiles(folder, "local-*.json", SearchOption.AllDirectories).Single());
     }
 
-    private static void Heat(GameFixture game, ThermalState state)
-    {
-        game.Fakes.Host.Thermal = state;
-        game.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.ThermalStateChanged, (long)state, 0, 0));
-    }
-
-    // Some seconds of a game that draws a frame every 33 ms.
-    private static void Play(GameFixture game)
-    {
-        for (var tick = 0; tick < 8; tick++)
-        {
-            for (var frame = 0; frame < 15; frame++)
-            {
-                game.Frames.Present(33);
-            }
-
-            game.Fakes.Time.Advance(TimeSpan.FromMilliseconds(500));
-            game.Monitor.Tick();
-        }
-    }
-
     // The overlay over a running game, held sideways, on a plain background in the game's place.
-    private async Task RenderOverlay(string folder, string name, Action<GameFixture, GameOverlayViewModel, GameKeyboard> arrange, Action<GameFixture>? before = null)
+    private async Task RenderOverlay(string folder, string name)
     {
         using var game = new GameFixture();
-        before?.Invoke(game);
         await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
-        var router = new GameInputRouter(new GameOverlayKeyboardTests.NoSink(), game.Fakes.Time, static (_, _) => new GameOverlayKeyboardTests.NoTimer())
-        {
-            IsActive = true,
-        };
-        var keyboard = new GameKeyboard(router, new FakeKeyboardPanel(), static (_, _) => new GameOverlayKeyboardTests.NoTimer());
-        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, router, keyboard);
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
         var view = new GameOverlayView { DataContext = overlay };
         var window = new Window
         {
@@ -644,7 +523,6 @@ public sealed class PageRenders
             Content = new Panel { Children = { new Border { Background = Brushes.DarkSlateGray }, view } },
         };
         window.Show();
-        arrange(game, overlay, keyboard);
         settle();
 
         if (_inspect is not null)

@@ -83,13 +83,14 @@ internal sealed class GameDisplay
         return ScreenPixels.Of((double)view.Bounds.Width, (double)view.Bounds.Height, (double)view.ContentScaleFactor);
     }
 
-    // Shows the overlay over the game view and attaches the layer. The graphics settings give the layer the
-    // shape of the game's picture, and their render scale makes the monitor that the game sees smaller than
-    // that picture (Size). It throws when that fails, and the caller then calls Hide, as after a run.
-    public void Show(Control overlay, GameGraphics graphics)
+    // Shows the overlay over the game view, with what UIKit draws over it where that is given, and attaches the
+    // layer. The graphics settings give the layer the shape of the game's picture, and their render scale makes
+    // the monitor that the game sees smaller than that picture (Size). It throws when that fails, and the caller
+    // then calls Hide, as after a run.
+    public void Show(Control overlay, GameGraphics graphics, UIView? overGame = null)
     {
         var root = _root();
-        if (root is null || _shownOn is not null || !root.ShowOverlay(overlay))
+        if (root is null || _shownOn is not null || !root.ShowOverlay(overlay, overGame))
         {
             throw new InvalidOperationException("There is no screen to show the game on.");
         }

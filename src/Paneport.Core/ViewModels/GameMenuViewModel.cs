@@ -88,9 +88,6 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     [ObservableProperty]
     public partial TitleQuestion? Question { get; private set; }
 
-    // The latest change that is kept for the title, which does not fail; tests await it.
-    internal Task Kept { get; private set; } = Task.CompletedTask;
-
     // Shows what the game's parts say now.
     internal void Refresh()
     {
@@ -135,11 +132,11 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         if (_isAsked)
         {
             _overlay.Quit();
-        // The phone takes the keyboard from the game for an alert, and may give it back afterwards.
-        _keyboard?.Close();
             return;
         }
 
+        // The phone takes the keyboard from the game for an alert, and may give it back afterwards.
+        _keyboard?.Close();
         Question = new(
             OverlayTexts.EndQuestion,
             OverlayTexts.EndExplained,
@@ -193,10 +190,11 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     {
         if (_kept is not null && _controller.Config is { } config)
         {
-            Kept = ShowKeptAsync(keep(_kept, config.Id));
+            _ = ShowKeptAsync(keep(_kept, config.Id));
         }
     }
 
+    // Does not fail, because a change that could not be kept is an answer.
     private async Task ShowKeptAsync(Task<bool> kept) => Note = await kept ? string.Empty : OverlayTexts.NotKept;
 
     private void ToggleMeasurement()

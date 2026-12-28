@@ -94,7 +94,11 @@ public sealed class GameMenuViewModelTests
         Assert.Equal(1, moved);
         Assert.True(game.Input.ShowsOnScreenGamepad);
         Assert.True(controls.IsOn);
-        Assert.Null((await game.Workspace.Compat.LoadAsync(id, Token)).Device.Entry!.Play);
+
+        // One change is kept after another, so one of the controls would be in the file before that of the touches.
+        overlay.Menu.Touches().Choose(overlay.Menu.Touches().Choices.ToList().IndexOf("Trackpad"));
+        await StoredAsync(game, id, play => play?.Touch == TouchMouseMode.Trackpad);
+        Assert.Null((await game.Workspace.Compat.LoadAsync(id, Token)).Device.Entry!.Play!.Controls);
 
         game.Input.HasOnScreenGamepad = true;
         Assert.Equal((true, string.Empty), (controls.CanChange, controls.Detail));

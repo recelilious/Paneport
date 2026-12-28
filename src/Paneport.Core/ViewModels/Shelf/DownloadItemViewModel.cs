@@ -4,6 +4,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Covers;
 using Paneport.Core.Library;
 
 namespace Paneport.Core.ViewModels.Shelf;
@@ -80,6 +81,10 @@ public sealed partial class DownloadItemViewModel : ObservableObject
     [ObservableProperty]
     public partial string CoverInitial { get; private set; } = string.Empty;
 
+    /// <summary>Gets the title's own cover, or null where only the plain one can show.</summary>
+    [ObservableProperty]
+    public partial TitleCover? Cover { get; private set; }
+
     /// <summary>Gets the colours of the cover.</summary>
     public CoverColors Colors { get; }
 
@@ -90,6 +95,7 @@ public sealed partial class DownloadItemViewModel : ObservableObject
     internal void Show(SteamDownload download, int queueIndex)
     {
         Download = download;
+        Cover = _page.CoverOf(AppId);
         Rename(string.IsNullOrWhiteSpace(download.Name) ? LibraryTexts.SteamApp(download.AppId) : download.Name);
 
         var total = download.TotalBytes;
@@ -116,6 +122,7 @@ public sealed partial class DownloadItemViewModel : ObservableObject
     internal void Show(ShelfRowViewModel update)
     {
         Download = null;
+        Cover = update.Cover;
         Rename(update.Name);
         ShowsProgress = false;
         Progress = 0;

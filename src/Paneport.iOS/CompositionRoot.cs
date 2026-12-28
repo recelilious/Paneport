@@ -9,6 +9,7 @@ using Foundation;
 using Paneport.Core;
 using Paneport.Core.About;
 using Paneport.Core.Compat;
+using Paneport.Core.Covers;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
 using Paneport.Core.Downloads;
@@ -32,6 +33,7 @@ using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.Interop;
+using Paneport.IOS.Pages;
 using Paneport.Steam;
 using Paneport.Steam.Dock;
 using Paneport.UI;
@@ -263,6 +265,9 @@ internal static partial class CompositionRoot
         // It writes those times whichever page is shown. The events of its sources hold it, and it listens
         // before the library starts, whose first list is no arrival.
         _ = new LastUsedRecorder(lastUsed, steam.Library, games.Controller, steam.Services?.Service);
+        // Read on worker threads. The files and the covers ask it.
+        Func<bool> gameRuns = () => FileManager.IsSession(games.Controller.Phase, games.Controller.LaunchSession.Holder);
+        var covers = CreateCovers(steam, storage, () => !gameRuns(), log);
         // The file manager of the Files tab (docs/design/file-manager.md). It asks on its worker thread whether a
         // Windows session is there, and classifies a Steam title again after files in its folder changed.
         var imported = new ImportedLibrary(compat, importer, log);
@@ -274,7 +279,7 @@ internal static partial class CompositionRoot
             AddedFolderOf = importer.InstallFolderOf,
             IsBeingRemoved = importer.IsRemoving,
             SteamLibrary = steam.Library,
-            GameRuns = () => FileManager.IsSession(games.Controller.Phase, games.Controller.LaunchSession.Holder),
+            GameRuns = gameRuns,
             Gate = fileGate,
 
             // Not the culture of the texts, which follows the languages that the app has (FollowTheAppsLanguage).
@@ -319,6 +324,7 @@ internal static partial class CompositionRoot
                     Classification = classifier,
                     ClassificationFailed = classifier is null,
                     Games = games,
+                    Covers = covers,
                 }
                 : null,
         };
@@ -587,6 +593,26 @@ internal static partial class CompositionRoot
             services?.Dispose();
             return new SteamParts(null, null);
         }
+    }
+
+    // The covers of Steam titles (docs/design/library-and-downloads.md section 17). Like the recorder of the times, it
+    // follows the account before the library starts, and lives as long as the app.
+    private static CoverStore? CreateCovers(SteamParts steam, StorageBootstrap storage, Func<bool> mayLoad, ILog log)
+    {
+        if (steam is not { Services.Service: { } account, Library: { } library })
+        {
+            return null;
+        }
+
+        var covers = new CoverStore(
+            storage.PathOf(StorageLayout.Caches),
+            new HttpCoverSource(HttpCoverSource.CreateClient()),
+            mayLoad,
+            TimeProvider.System,
+            log);
+        covers.Follow(library, account);
+        covers.Emptied += static (_, _) => OwnCover.Forget();
+        return covers;
     }
 
     // Renews the backup marks of the library and the downloads after files were replaced. iOS treats

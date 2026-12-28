@@ -43,8 +43,8 @@ public sealed partial class FrameViewModel
             return;
         }
 
-        var name = _catalog.Rows.FirstOrDefault(row => row.Id == controller.Title)?.Name;
+        var row = _catalog.Rows.FirstOrDefault(row => row.Id == controller.Title);
         GameEnd = new GameEndViewModel(
-            controller.Title, name, end, games.Monitor.PlayedFor, controller.Notice, games.CloseApp);
+            controller.Title, row?.Name, end, games.Monitor.PlayedFor, controller.Notice, games.CloseApp, row?.Cover);
     }
 }

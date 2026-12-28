@@ -11,4 +11,5 @@ internal sealed record LibraryAppInfo(
     string Type,
     string? InstallFolder,
     uint? BuildId,
-    IReadOnlyList<LibraryDepotInfo> Depots);
+    IReadOnlyList<LibraryDepotInfo> Depots,
+    string? Cover);

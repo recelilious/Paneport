@@ -71,7 +71,49 @@ public sealed class SteamLibraryCacheTests
     }
 
     [Fact]
+    public async Task TheCoversNameSurvivesAndAnAppWithoutOneHasNoMember()
+    {
+        using var folder = new TemporaryFolder();
+        var (cache, _, _) = Open(folder);
+        var snapshot = new SteamLibrarySnapshot(
+            [
+                new SteamOwnedApp(4_100_000_100, "A", "game", null, null, []) { Cover = "cover_2x.jpg" },
+                new SteamOwnedApp(4_100_000_200, "B", "game", null, null, []),
+            ],
+            0);
+
+        await cache.SaveAsync(snapshot, s_synced, CancellationToken.None);
+        var entry = await cache.LoadAsync(CancellationToken.None);
+
+        Assert.Equal(["cover_2x.jpg", null], entry!.Snapshot.Apps.Select(app => app.Cover));
+        var json = await File.ReadAllTextAsync(folder.FileOf(SteamLibraryCache.FileName), TestContext.Current.CancellationToken);
+        Assert.Equal(2, json.Split("\"cover\"").Length);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"cover\":null")]
+    [InlineData(",\"cover\":\"../cover.jpg\"")]
+    [InlineData(",\"cover\":\"\"")]
+    public async Task AFileWithoutAUsableCoverIsReadWithoutOne(string member)
+    {
+        using var folder = new TemporaryFolder();
+        var (cache, _, log) = Open(folder);
+        await File.WriteAllTextAsync(
+            folder.FileOf(SteamLibraryCache.FileName),
+            "{\"format\":1,\"syncedAt\":\"2026-12-13T03:30:00+00:00\",\"unreadable\":0,\"apps\":[{\"appId\":4100000100,"
+                + "\"name\":\"A\",\"type\":\"game\",\"depots\":[]" + member + "}]}",
+            TestContext.Current.CancellationToken);
+
+        var entry = await cache.LoadAsync(CancellationToken.None);
+
+        Assert.Null(Assert.Single(entry!.Snapshot.Apps).Cover);
+        Assert.Empty(log.Lines);
+    }
+
+    [Fact]
     public async Task TheTimeIsKeptAsUtc()
+
     {
         using var folder = new TemporaryFolder();
         var (cache, _, _) = Open(folder);

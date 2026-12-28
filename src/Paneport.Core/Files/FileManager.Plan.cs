@@ -90,7 +90,7 @@ public sealed partial class FileManager
     /// <param name="archive">The archive.</param>
     /// <param name="programLanguage">
     /// The language of the user's programs, such as <c>zh-CN</c>, whose code page reads names that are
-    /// not UTF-8; null for none.
+    /// not UTF-8; null for none. Where it tells no code page, the language of the phone does.
     /// </param>
     /// <param name="cancellationToken">Cancels the planning.</param>
     /// <returns>The plan.</returns>

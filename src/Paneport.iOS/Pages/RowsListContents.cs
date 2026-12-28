@@ -26,6 +26,7 @@ internal sealed class RowsListContents
     public static void Register(UICollectionView list)
     {
         list.RegisterClassForCell(typeof(DownloadCell), nameof(DownloadItemViewModel));
+        list.RegisterClassForCell(typeof(HeatCurveCell), nameof(HeatCurveRowViewModel));
         list.RegisterClassForCell(typeof(InputCheckTextCell), nameof(InputCheckTextRow));
         list.RegisterClassForCell(typeof(PadCell), nameof(InputCheckPadViewModel));
         list.RegisterClassForCell(typeof(PlainRowCell), nameof(PlainRowViewModel));
@@ -95,6 +96,9 @@ internal sealed class RowsListContents
         {
             case DownloadItemViewModel download:
                 ((DownloadCell)cell).Show(download);
+                break;
+            case HeatCurveRowViewModel curve:
+                ((HeatCurveCell)cell).Show(curve);
                 break;
             case InputCheckPadViewModel pad:
                 ((PadCell)cell).Show(pad);

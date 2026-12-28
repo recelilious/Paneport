@@ -62,38 +62,14 @@ internal sealed class FrameController : UITabBarController
     public override void ViewWillAppear(bool animated)
     {
         base.ViewWillAppear(animated);
-        CoverTrace.Say($"the frame will appear: window {ViewIfLoaded?.Window is not null}, comes {IsBeingPresented}");
         _frameFollower.Start(_frame);
         _stripFollower.Start(_frame.Strip);
         _ = _frame.ShowAsync();
-        if (CoverTrace.Early)
-        {
-            Early();
-        }
-    }
-
-    // Wants the first start in the first turn of the main loop in which the frame lies in the window.
-    private void Early()
-    {
-        if (_appeared)
-        {
-            CoverTrace.Say("early: the frame had appeared before that");
-        }
-        else if (ViewIfLoaded?.Window is not null)
-        {
-            CoverTrace.Say("early: the first start is wanted now");
-            _frame.TrialShowFirstStart();
-        }
-        else
-        {
-            CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(Early);
-        }
     }
 
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
-        CoverTrace.Say($"the frame did appear: window {ViewIfLoaded?.Window is not null}, comes {IsBeingPresented}");
 
         _appeared = true;
         ShowCovers(this, isBack: true);
@@ -108,7 +84,6 @@ internal sealed class FrameController : UITabBarController
     public void Leave()
     {
         _appeared = false;
-        CoverTrace.Say("the frame leaves");
         _frameFollower.Stop();
         _stripFollower.Stop();
         _gameEnd.Leave();
@@ -121,7 +96,7 @@ internal sealed class FrameController : UITabBarController
     // back, so nothing is asked for before ViewDidAppear, which shows what is wanted by then.
     private void ShowCovers(UIViewController? below, bool isBack = false)
     {
-        below = CoverTrace.Old || _appeared ? below : null;
+        below = _appeared ? below : null;
         _gameEnd.Show(below, isBack);
         _firstStart.Show(below, isBack);
         _preparation.Show(below, isBack);

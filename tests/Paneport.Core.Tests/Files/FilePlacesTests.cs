@@ -119,13 +119,15 @@ public sealed class FilePlacesTests
     [Fact]
     public async Task ANameThatEndsInAQuestionMarkIsWinesLinkOnlyWhereWineWrites()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            Assert.Skip("This system cannot make a name with a question mark.");
-        }
-
         using var workspace = new FileWorkspace();
         workspace.AddDrive();
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows allows no name with a question mark, so there is nothing to list here.
+            Assert.ThrowsAny<IOException>(() => Write(workspace.Imported, "why?"));
+            return;
+        }
+
         Write(workspace.Drive, "folder/link?");
         Write(workspace.Imported, "why?");
         var manager = workspace.Manager();

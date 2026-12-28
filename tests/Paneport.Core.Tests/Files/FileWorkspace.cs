@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using Paneport.Core.Downloads;
 using Paneport.Core.Files;
 using Paneport.Core.Library;
@@ -243,44 +245,70 @@ internal sealed class FileWorkspace : IDisposable
     }
 }
 
-// The files of a test's own on a disk that takes "a" and "A" for two names, as the phone's does.
+// What the disk of the test does, which differs between the systems that run it.
 internal static class DiskOfTheTest
 {
+    // Whether "a" and "A" are two names, as on the phone's disk. Those of Windows take them for one, so that a test of
+    // two such names has nothing to look at there and ends. On Linux it always runs.
     public static bool TellsTheCaseOfNames(FileWorkspace workspace)
     {
         var probe = FileWorkspace.Write(workspace.Outside, "probe");
         var tells = !File.Exists(FileWorkspace.At(workspace.Outside, "PROBE"));
         File.Delete(probe);
+        Assert.True(tells || !OperatingSystem.IsLinux());
         return tells;
     }
 
-    // Shuts a folder until the result is disposed. The test skips where the app can read every folder.
+    // Shuts a folder until the result is disposed. A process with every right reads it all the same, but on Windows.
     public static IDisposable Shut(string folder)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            Assert.Skip("This system has no simple way to shut a folder.");
-        }
-        else if (Environment.IsPrivilegedProcess)
+        if (!OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess)
         {
             Assert.Skip("This user can read every folder.");
         }
-        else
-        {
-            File.SetUnixFileMode(folder, UnixFileMode.None);
-        }
 
-        return new ShutFolder(folder);
+        var shut = new ShutFolder(folder);
+        Assert.Throws<UnauthorizedAccessException>(() => Directory.GetFileSystemEntries(folder));
+        return shut;
     }
 
-    private sealed class ShutFolder(string folder) : IDisposable
+    private sealed class ShutFolder : IDisposable
     {
-        public void Dispose()
+        private readonly string _folder;
+
+        public ShutFolder(string folder)
+        {
+            _folder = folder;
+            Set(isShut: true);
+        }
+
+        public void Dispose() => Set(isShut: false);
+
+        private void Set(bool isShut)
         {
             if (!OperatingSystem.IsWindows())
             {
-                File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(
+                    _folder,
+                    isShut ? UnixFileMode.None : UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                return;
             }
+
+            // A rule that denies counts for an administrator too, and the owner may always take it away again.
+            using var user = WindowsIdentity.GetCurrent();
+            var rule = new FileSystemAccessRule(user.User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+            var folder = new DirectoryInfo(_folder);
+            var rules = folder.GetAccessControl();
+            if (isShut)
+            {
+                rules.AddAccessRule(rule);
+            }
+            else
+            {
+                rules.RemoveAccessRuleSpecific(rule);
+            }
+
+            folder.SetAccessControl(rules);
         }
     }
 }

@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CoreGraphics;
 using Foundation;
+using Paneport.Core.Heat;
+using Paneport.Core.Settings;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
@@ -10,8 +13,8 @@ using UIKit;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// The walk's part on the settings, the defaults and the developer mode (docs/design/native-pages.md sections 14, 15
-// and 23).
+// The walk's part on the settings, the defaults and the developer mode (docs/design/native-pages.md sections 14, 15,
+// 23 and 25).
 internal sealed partial class NativePageWalk
 {
     private const int TapsOnTheVersion = 7;
@@ -114,27 +117,88 @@ internal sealed partial class NativePageWalk
         await UntilAsync(TitleDiffers, "The title after the way back");
     }
 
-    // The last preset brings two rows with steppers, and a step on one of them is saved.
+    // The frame rate by heat has a page of its own. Its last preset brings two rows with steppers and lets a finger
+    // move the points, and the row that opened the page names the preset that was chosen last.
     private async Task ChooseTheHeatAsync()
     {
-        var heat = (SettingRowViewModel)Group("picture").Rows[2];
-        var count = Group("picture").Rows.Count;
-        heat.Menu[0][^1].Command.Run();
-        await UntilAsync(
-            () => Group("picture").Rows.Count == count + 2 ? RowsDiffer(pages: 2) : "the two rows are not there",
-            "The defaults with the own frame rates");
-        var row = Group("picture").Rows.OfType<StepperRowViewModel>().First();
-        var before = row.Number;
-        var stepper = Find<UIStepper>(CellOf(row));
+        var opener = (PlainRowViewModel)Group("picture").Rows[2];
+        Tap(opener);
+        await UntilAsync(() => RowsDiffer(pages: 3) ?? ChartDiffers(), "The frame rate by heat");
+        foreach (var preset in (HeatPreset[])[HeatPreset.Saving, HeatPreset.Custom])
+        {
+            await ChooseThePresetAsync(preset);
+        }
+
+        var cool = Group("curve").Rows.OfType<StepperRowViewModel>().First();
+        var before = cool.Number;
+        var stepper = Find<UIStepper>(CellOf(cool));
         stepper.Value = before - 1;
         stepper.SendActionForControlEvents(UIControlEvent.ValueChanged);
         await UntilAsync(
-            () => row.Number == before - 1 ? RowsDiffer(pages: 2) : $"the number is {row.Number}",
-            "The defaults after a step");
-        heat.Menu[0][1].Command.Run();
+            () => cool.Number == before - 1 ? RowsDiffer(pages: 3) ?? ChartDiffers() : $"the number is {cool.Number}",
+            "The curve after a step");
+
+        // The hot point goes up past the cool one and takes it along, and goes down without it.
+        var (start, hot) = (Curve().Points, Points()[^1]);
+        var lowest = start with { High = HeatPoints.Minimum };
+        hot.Hold();
+        foreach (var (way, wanted) in new[] { (400, new HeatPoints(120, 120)), (-400, lowest) })
+        {
+            hot.MoveUp(way);
+            await UntilAsync(
+                () => PointsDiffer(wanted) ?? RowsDiffer(pages: 3) ?? ChartDiffers(),
+                $"The curve with a finger {way} points away");
+        }
+
+        hot.LetGo();
+        await ChooseThePresetAsync(HeatPreset.Performance);
+        await ChooseThePresetAsync(HeatPreset.Custom);
+        await UntilAsync(() => PointsDiffer(lowest), "The own numbers after another preset");
+        await ChooseThePresetAsync(HeatPreset.Performance);
+        Navigation().PopViewController(true);
         await UntilAsync(
-            () => Group("picture").Rows.Count == count ? RowsDiffer(pages: 2) : "the two rows are still there",
-            "The defaults without the own frame rates");
+            () => opener.Value == HeatPresetOption.Find(HeatPreset.Performance).Name
+                ? RowsDiffer(pages: 2)
+                : $"the row says {opener.Value}",
+            "The defaults after the frame rate by heat");
+    }
+
+    private async Task ChooseThePresetAsync(HeatPreset preset)
+    {
+        var option = HeatPresetOption.Find(preset);
+        var presets = Find<UISegmentedControl>(CellOf(Curve()));
+        presets.SelectedSegment = HeatCurveRowViewModel.Presets.ToList().IndexOf(option);
+        presets.SendActionForControlEvents(UIControlEvent.ValueChanged);
+        var rows = preset == HeatPreset.Custom ? 3 : 1;
+        await UntilAsync(
+            () => Curve().Preset != preset ? $"the curve is that of {Curve().Preset}"
+                : Group("curve").Rows.Count != rows ? $"there are {Group("curve").Rows.Count} rows"
+                : RowsDiffer(pages: 3) ?? ChartDiffers(),
+            $"The curve of \"{option.Name}\"");
+    }
+
+    private HeatCurveRowViewModel Curve() => (HeatCurveRowViewModel)Group("curve").Rows[0];
+
+    private List<HeatPointView> Points() => [.. AllIn<HeatPointView>(CellOf(Curve()))];
+
+    private string? PointsDiffer(HeatPoints wanted) =>
+        Curve().Points == wanted ? null : $"the points are {Curve().Points}";
+
+    // The hot point stands to the right of the cool one, and lower where its number is. No text reaches out of the
+    // chart, but for a part of a point that the numbers of the places bring with them.
+    private string? ChartDiffers()
+    {
+        var cell = CellOf(Curve());
+        var (presets, chart) = (Find<UISegmentedControl>(cell), Find<HeatChartView>(cell));
+        var (cool, hot, points) = (Points()[0].Center, Points()[^1].Center, Curve().Points);
+        var room = new CGRect(-1, -1, chart.Bounds.Width + 2, chart.Bounds.Height + 2);
+        return presets.TitleAt(presets.SelectedSegment) != HeatPresetOption.Find(Curve().Preset).Name
+                ? "another preset is marked"
+            : cool.X >= hot.X || Math.Sign((double)(hot.Y - cool.Y)) != Math.Sign(points.Normal - points.High)
+                ? $"the points stand at {cool} and {hot} for {points}"
+            : LabelsIn(chart).FirstOrDefault(label => !room.Contains(label.Frame)) is { } outside
+                ? $"\"{outside.Text}\" reaches out of the chart"
+            : null;
     }
 
     // UIKit leaves a page out while another one still moves, or takes it late by itself. The first text is asked for
@@ -316,7 +380,7 @@ internal sealed partial class NativePageWalk
         }
 
         var groups = Rows().Groups;
-        return PlacesDiffer(view, [.. groups.Select(group => group.Rows.Select(row => row.Name).ToList())])
+        return PlacesDiffer(view, [.. groups.Select(group => group.Rows.Select(NameOn).ToList())])
             ?? TextsDiffer(view, groups.SelectMany(TextsOf))
             ?? ButtonsDiffer(view);
     }
@@ -327,6 +391,10 @@ internal sealed partial class NativePageWalk
             ? "a row has no menu yet"
             : null;
 
+    // What a cell is known by. The one of the curve does not say its name, which is that of the page.
+    private static string NameOn(RowViewModel row) =>
+        row is HeatCurveRowViewModel curve ? SettingsTexts.Rate(curve.Points.Normal) : row.Name;
+
     private static IEnumerable<string> TextsOf(RowGroup group) =>
         [group.Header, group.Footer, .. group.Rows.SelectMany(TextsOf)];
 
@@ -335,6 +403,8 @@ internal sealed partial class NativePageWalk
         PlainRowViewModel plain => [plain.Name, plain.Value, plain.Detail],
         SettingRowViewModel setting => [setting.Name, setting.Value, setting.MarkText],
         StepperRowViewModel stepper => [stepper.Name, stepper.Value],
+        HeatCurveRowViewModel curve =>
+            [SettingsTexts.Rate(curve.Points.Normal), SettingsTexts.Rate(curve.Points.High)],
         _ => [row.Name],
     };
 

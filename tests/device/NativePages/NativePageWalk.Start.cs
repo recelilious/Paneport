@@ -25,7 +25,6 @@ internal sealed partial class NativePageWalk
         await ReadTheHelpAsync();
         await EndTheFirstStartAsync();
         await AskForACoverTooEarlyAsync();
-        await TryTheOldCoverAsync();
         await CheckTheInputAsync();
         if (_differences > 0)
         {

@@ -32,15 +32,7 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
     {
         _below = below;
         var model = wanted();
-        if (model is not null || _cover is not null)
-        {
-            CoverTrace.Say($"{typeof(TModel).Name} show: below {(below is null ? "no" : "yes")}, back {isBack}, wanted {model is not null}, "
-                + $"same {ReferenceEquals(model, _shown)}, cover {_cover is not null} with presenter {_cover?.PresentingViewController is not null}, "
-                + $"came {_came}, comes {_cover?.IsBeingPresented}, goes {_cover?.IsBeingDismissed}, "
-                + $"on the frame {below?.PresentedViewController?.GetType().Name ?? "nothing"}");
-        }
-
-        if (isBack && Came && _cover is { PresentingViewController: null })
+        if (isBack && _came && _cover is { PresentingViewController: null })
         {
             _cover = null;
         }
@@ -49,7 +41,7 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
         {
             // UIKit leaves out what is asked for while the cover still comes. One that goes is in the player's hand,
             // who may also let it come back.
-            if (!Came || _cover.IsBeingPresented || _cover.IsBeingDismissed)
+            if (!_came || _cover.IsBeingPresented || _cover.IsBeingDismissed)
             {
                 LookAgain();
                 return;
@@ -57,11 +49,7 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
 
             // Something else can still move, such as a page of the cover that goes back, so this looks again until the
             // cover has gone.
-            if (CoverTrace.Old)
-            {
-                _cover.PresentingViewController?.DismissViewController(true, () => CoverTrace.Say("the old cover has gone"));
-            }
-            else if (_cover.PresentingViewController is { } presenter)
+            if (_cover.PresentingViewController is { } presenter)
             {
                 presenter.DismissViewController(true, null);
                 LookAgain();
@@ -86,14 +74,8 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
 
         _shown = model;
         var cover = _cover = create(model);
-        CoverTrace.Say($"{typeof(TModel).Name} is asked for");
         _came = false;
-        below.PresentViewController(cover, !isBack, () =>
-        {
-            CoverTrace.Say($"{typeof(TModel).Name} has come");
-            _came |= ReferenceEquals(_cover, cover);
-        });
-        CoverTrace.Say($"{typeof(TModel).Name} right after that: presenter {cover.PresentingViewController is not null}");
+        below.PresentViewController(cover, !isBack, () => _came |= ReferenceEquals(_cover, cover));
         _came |= cover.PresentingViewController is not null;
     }
 
@@ -103,8 +85,6 @@ internal sealed class FrameCover<TModel>(Func<TModel?> wanted, Func<TModel, UIVi
         _came = true;
         Show(null);
     }
-
-    private bool Came => CoverTrace.Old || _came;
 
     private void LookAgain()
     {

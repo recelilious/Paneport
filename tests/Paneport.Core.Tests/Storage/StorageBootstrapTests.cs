@@ -51,6 +51,7 @@ public sealed partial class StorageBootstrapTests
         Assert.Equal(
             [
                 $"{Root}/Library/Application Support/Paneport/downloads",
+                $"{Root}/Library/Application Support/Paneport/files",
                 $"{Root}/Library/Application Support/Paneport/library",
                 $"{Root}/Library/Application Support/Paneport/prefixes",
                 $"{Root}/Library/Application Support/Paneport/runtime",

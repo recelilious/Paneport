@@ -151,6 +151,31 @@ public sealed class PreparationViewModelTests : IDisposable
         Assert.Equal(PreparationStep.NotConnected, Page.Step);
     }
 
+    // The sheet says to look after LocalDevVPN, which takes the player out of Paneport.
+    [Fact]
+    public async Task OnceItSaysNotConnectedAWayOutAndBackKeepsTheButton()
+    {
+        await NeedJitAsync();
+        Page.MainButton!.Command.Execute(null);
+        Tick(TimeSpan.FromSeconds(10));
+        var steps = new List<PreparationStep>();
+        Page.PropertyChanged += (_, _) => steps.Add(Page.Step);
+
+        _presence.Become(AppPresence.Background);
+        Tick(TimeSpan.FromSeconds(60));
+        _presence.Become(AppPresence.Active);
+        Tick(TimeSpan.FromSeconds(1));
+
+        Assert.All(steps, step => Assert.Equal(PreparationStep.NotConnected, step));
+        AssertStep(Page, PreparationStep.NotConnected, "Not connected yet", "Try again", "More help");
+
+        Page.MainButton!.Command.Execute(null);
+
+        Assert.Equal(PreparationStep.Waits, Page.Step);
+        Tick(TimeSpan.FromSeconds(9));
+        Assert.Equal(PreparationStep.Waits, Page.Step);
+    }
+
     [Fact]
     public async Task TryAgainBeginsTheTenSecondsAnewAndALateAttachStillCounts()
     {

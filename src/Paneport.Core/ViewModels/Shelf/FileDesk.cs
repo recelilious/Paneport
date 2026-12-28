@@ -303,7 +303,7 @@ public sealed partial class FileDesk : ObservableObject
         }
     }
 
-    // The language of the user's programs, whose code page reads the old names of an archive.
+    // The language of the user's programs, whose code page reads the old names of an archive, if it has one.
     internal async Task<string> ProgramLanguageAsync() =>
         (await _defaults.LoadAsync(CancellationToken.None)).Play?.Locale ?? AppSettings.Default.Locale;
 

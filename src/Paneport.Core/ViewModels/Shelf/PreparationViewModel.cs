@@ -41,6 +41,10 @@ public sealed partial class PreparationViewModel : PageViewModel
     // From when the bound counts: the answer to the opening, or a later return of the app. Null while no answer is in.
     private long? _since;
 
+    // Whether that bound ran out since the last request. It stays so while the player is away to see to the
+    // connection, as the sheet then asks, so that the button for another try is there on the return.
+    private bool _ranOut;
+
     internal PreparationViewModel(
         AppServices services,
         GameServices games,
@@ -192,10 +196,11 @@ public sealed partial class PreparationViewModel : PageViewModel
             _ when _opensByItself => PreparationStep.Waits,
             _ when !_asked => PreparationStep.Asks,
             _ when _jit.OpenFailed => PreparationStep.NotOpened,
-            _ when _since is { } since && IsActive && _time.GetElapsedTime(since) >= s_connectBound =>
+            _ when _ranOut || (_since is { } since && IsActive && _time.GetElapsedTime(since) >= s_connectBound) =>
                 PreparationStep.NotConnected,
             _ => PreparationStep.Waits,
         };
+        _ranOut |= step == PreparationStep.NotConnected;
 
         (Heading, Text, MainButton, SecondButton) = step switch
         {
@@ -261,6 +266,7 @@ public sealed partial class PreparationViewModel : PageViewModel
     {
         _asked = true;
         _since = null;
+        _ranOut = false;
         await _jit.EnableAsync();
         _since = _time.GetTimestamp();
         Update();

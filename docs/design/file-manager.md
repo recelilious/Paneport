@@ -106,7 +106,7 @@ So one rename of that file makes a work count, and nothing that was moved aside 
 
 Zip only. The result is one new folder beside the archive: its one top folder, or one named after the archive, with " 2" when the name is there.
 
-A name that is marked as UTF-8 is UTF-8. Another name is read as UTF-8 when its bytes are valid UTF-8, else in the code page of the user's program language: 936 for `zh-CN`, 950 for `zh-TW`, 932 for `ja-JP`, 949 for `ko-KR`, else 437.
+A name that is marked as UTF-8 is UTF-8. Another name is read as UTF-8 when its bytes are valid UTF-8, else in a code page of Windows: 936 for simplified Chinese, 950 for traditional Chinese, 932 for Japanese, 949 for Korean. Which one, the user's program language says, and where that is none of these, the language of the phone; where neither is, it is 437. The program language alone would not do: it is English until the user chooses another, also on a Chinese phone, and says nothing about where an archive comes from.
 
 The whole archive is refused before anything is written for: an absolute path, a drive or `..`; a name that Windows does not allow; a link; two entries that would be one; a password; a method that .NET cannot read; more than 200,000 entries. .NET cuts an entry at the size that the archive states without a word, so the size and the CRC-32 of each entry are checked, and a difference stops the work.
 

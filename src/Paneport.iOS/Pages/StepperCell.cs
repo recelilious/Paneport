@@ -53,9 +53,16 @@ internal sealed class StepperCell : FollowingCell
         var shown = _row;
         made.ValueChanged += (sender, _) => shown.Value?.Change((int)((UIStepper)sender!).Value);
         made.SizeToFit();
+
+        // For a stepper, unlike for a switch or a button, iOS reserves only the width of a small sign and puts the
+        // middle of the control there. It then lies over the number and reaches out of the row.
         Accessories =
         [
-            new UICellAccessoryCustomView(made, UICellAccessoryPlacement.Trailing) { MaintainsFixedSize = true },
+            new UICellAccessoryCustomView(made, UICellAccessoryPlacement.Trailing)
+            {
+                MaintainsFixedSize = true,
+                ReservedLayoutWidth = made.Frame.Width,
+            },
         ];
         return made;
     }

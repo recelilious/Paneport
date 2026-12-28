@@ -18,8 +18,8 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The values are the user's defaults (C-0008 section 1), and for the two numbers of the preset Custom the
-/// app's settings. A change is written at once, one after the other, and only the member that was changed.
+/// The values are the user's defaults (C-0008 section 1), which <see cref="StoredDefaults"/> reads and saves. The
+/// frame rate by heat has a page of its own (<see cref="HeatPageViewModel"/>), which shares them.
 /// </para>
 /// <para>
 /// A value that the user takes away is absent from the file afterwards, so that a reviewed one applies
@@ -32,16 +32,12 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// </remarks>
 public sealed class DefaultsPageViewModel : RowsPageViewModel
 {
-    private readonly IUserDefaultsStore _store;
-    private readonly ISettingsStore _settings;
-    private readonly int _refreshRate;
+    private readonly StoredDefaults _stored;
     private readonly PlayedPrefixNotes? _notes;
 
     private readonly SettingRowViewModel _resolution = new(GraphicsTexts.Resolution);
     private readonly SettingRowViewModel _limit = new(GraphicsTexts.FrameRateLimit);
-    private readonly SettingRowViewModel _heat = new(TitlePageTexts.FrameRateWhenHot);
-    private readonly StepperRowViewModel _coolRate;
-    private readonly StepperRowViewModel _hotRate;
+    private readonly PlainRowViewModel _heat;
     private readonly SettingRowViewModel _upscaling = new(GraphicsTexts.Upscaling);
     private readonly SettingRowViewModel _shape = new(GraphicsTexts.AspectRatioHeading);
     private readonly SettingRowViewModel _touch = new(SettingsTexts.TouchHeading);
@@ -50,40 +46,37 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     private readonly SettingRowViewModel _memory = new(DefaultsTexts.TranslationMemory);
     private readonly SettingRowViewModel _files = new(DefaultsTexts.WindowsFiles);
 
-    private UserDefaults _defaults = UserDefaults.Empty;
-    private HeatPoints _points = HeatPoints.Default;
-    private bool _read;
-    private bool _failed;
     private bool _shownBefore;
-    private int _round;
 
     internal DefaultsPageViewModel(
-        IUserDefaultsStore store, ISettingsStore settings, double refreshRate, PlayedPrefixNotes? notes, ILog log)
+        IUserDefaultsStore store,
+        ISettingsStore settings,
+        double refreshRate,
+        PlayedPrefixNotes? notes,
+        INavigator navigator,
+        ILog log)
         : base(log)
     {
-        _store = store;
-        _settings = settings;
+        _stored = new(store, settings, refreshRate, log);
         _notes = notes;
-        _refreshRate = GameGraphics.RateIsKnown(refreshRate) ? (int)Math.Round(refreshRate) : 0;
-        _coolRate = new(
-            SettingsTexts.CoolRate, HeatPoints.Minimum, HeatPoints.Maximum, SettingsTexts.Rate,
-            rate => ChangePoints(points => new HeatPoints(rate, Math.Min(points.High, rate))));
-        _hotRate = new(
-            SettingsTexts.HotRate, HeatPoints.Minimum, HeatPoints.Maximum, SettingsTexts.Rate,
-            rate => ChangePoints(points => new HeatPoints(Math.Max(points.Normal, rate), rate)));
+        _heat = new(TitlePageTexts.FrameRateWhenHot, RowKind.Page, new AsyncRelayCommand(
+            token => navigator.PushAsync(new HeatPageViewModel(_stored, log), token)));
+
+        // Both live as long as the page.
+        _stored.Changed += (_, _) => Update();
     }
 
     /// <inheritdoc/>
     public override string Header => DefaultsTexts.Header;
 
     // The latest save, which does not fail; tests await it.
-    internal Task Saved { get; private set; } = Task.CompletedTask;
+    internal Task Saved => _stored.Saved;
 
     // The reading that the latest return to the page started, which nothing else awaits; tests do.
     internal Task Reload { get; private set; } = Task.CompletedTask;
 
     /// <inheritdoc/>
-    protected override Task OnLoadAsync(CancellationToken cancellationToken) => ReadAsync(cancellationToken);
+    protected override Task OnLoadAsync(CancellationToken cancellationToken) => _stored.ReadAsync(cancellationToken);
 
     /// <inheritdoc/>
     protected override void OnShown()
@@ -103,7 +96,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     {
         try
         {
-            await ReadAsync(CancellationToken.None);
+            await _stored.ReadAsync(CancellationToken.None);
         }
         catch (Exception exception)
         {
@@ -111,134 +104,43 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         }
     }
 
-    // A read beside a save could show the files as they were before it, after the save had shown them.
-    private async Task ReadAsync(CancellationToken cancellationToken)
+    private async Task NoteTheFilesOfPlayedTitlesAsync()
     {
-        Task saved;
-        UserDefaults defaults;
-        AppSettings settings;
-        do
+        if (_notes is not null && (await _notes.NoteAsync()).Count > 0)
         {
-            saved = Saved;
-            await saved;
-            defaults = await _store.LoadAsync(cancellationToken);
-            settings = await _settings.LoadAsync(cancellationToken);
+            throw new IOException("A played title's Windows files were not noted.");
         }
-        while (saved != Saved);
-
-        _defaults = defaults;
-        _points = settings.CustomHeatPoints;
-        _read = true;
-        Update();
-    }
-
-    private void ChangeDefaults(Func<UserDefaults, UserDefaults> change)
-    {
-        if (_read)
-        {
-            Save(() => _store.UpdateAsync(change, CancellationToken.None));
-        }
-    }
-
-    private void ChangeFiles(PrefixMode? mode)
-    {
-        if (_read)
-        {
-            Save(async () =>
-            {
-                if (_notes is not null && (await _notes.NoteAsync()).Count > 0)
-                {
-                    throw new IOException("A played title's Windows files were not noted.");
-                }
-
-                await _store.UpdateAsync(defaults => defaults with { Prefix = mode }, CancellationToken.None);
-            });
-        }
-    }
-
-    // The rows show the new numbers at once, so that a second tap on a stepper counts from the first.
-    private void ChangePoints(Func<HeatPoints, HeatPoints> change)
-    {
-        if (!_read)
-        {
-            return;
-        }
-
-        _points = change(_points);
-        Update();
-        Save(() => _settings.UpdateAsync(
-            saved => saved with { CustomHeatPoints = change(saved.CustomHeatPoints) }, CancellationToken.None));
-    }
-
-    private void Save(Func<Task> write) => Saved = SaveAsync(write, Saved, ++_round);
-
-    // One save follows another. After the newest one the page shows what is stored, also after a failure.
-    private async Task SaveAsync(Func<Task> write, Task before, int round)
-    {
-        await before;
-        try
-        {
-            await write();
-            _failed = false;
-            Log.Write(LogLevel.Information, nameof(DefaultsPageViewModel), "Saved the defaults.");
-        }
-        catch (Exception exception)
-        {
-            // Only the exception type is logged; its message can hold a local path.
-            _failed = true;
-            Log.Write(LogLevel.Error, nameof(DefaultsPageViewModel), $"Saving the defaults failed with {exception.GetType().Name}.");
-        }
-
-        if (round == _round)
-        {
-            try
-            {
-                _defaults = await _store.LoadAsync(CancellationToken.None);
-                _points = (await _settings.LoadAsync(CancellationToken.None)).CustomHeatPoints;
-            }
-            catch (Exception exception)
-            {
-                Log.Write(LogLevel.Warning, nameof(DefaultsPageViewModel), $"Reading the defaults failed with {exception.GetType().Name}.");
-            }
-        }
-
-        Update();
     }
 
     private void Update()
     {
-        var graphics = _defaults.Graphics ?? new GraphicsSettings();
-        var play = _defaults.Play ?? new PlaySettings();
+        var defaults = _stored.Defaults;
+        var graphics = defaults.Graphics ?? new GraphicsSettings();
+        var play = defaults.Play ?? new PlaySettings();
 
         ShowResolution(graphics.RenderScale);
         ShowLimit(graphics.FrameRateCap);
-        ShowHeat(graphics.HeatPreset ?? HeatPreset.Balanced);
+        _heat.Value = _stored.IsRead ? HeatPresetOption.Find(_stored.Preset).Name : string.Empty;
         ShowUpscaling(graphics.MetalFx);
         ShowShape(graphics.AspectRatio);
         ShowTouch(play.Touch);
         ShowLocale(play.Locale);
-        ShowPrograms(_defaults.Translator?.GetValueOrDefault(TranslatorOptions.TsoEnabled) == "0");
-        ShowMemory(_defaults.JitPoolMiB);
-        ShowFiles(_defaults.Prefix ?? PrefixMode.Shared);
-        _coolRate.Number = _points.Normal;
-        _coolRate.CanChange = _read;
-        _hotRate.Number = _points.High;
-        _hotRate.CanChange = _read;
+        ShowPrograms(defaults.Translator?.GetValueOrDefault(TranslatorOptions.TsoEnabled) == "0");
+        ShowMemory(defaults.JitPoolMiB);
+        ShowFiles(defaults.Prefix ?? PrefixMode.Shared);
 
-        IReadOnlyList<RowViewModel> picture = graphics.HeatPreset == HeatPreset.Custom
-            ? [_resolution, _limit, _heat, _coolRate, _hotRate, _upscaling, _shape]
-            : [_resolution, _limit, _heat, _upscaling, _shape];
-
-        // A limit that the session applies holds however hot the phone gets. A title can have one of its own,
-        // so the preset can still be chosen.
-        var held = graphics.FrameRateCap is { } cap && !GameGraphics.HoldsNothingBack(cap, _refreshRate)
-            && GameGraphics.CapDivides(cap, _refreshRate) ? cap : 0;
+        // A title can have a limit of its own, so the preset can also be chosen while the defaults have one.
         var heatNote = UiLanguage.Sentences(
-            DefaultsTexts.HeatExplained, held > 0 ? TitlePageTexts.RateIsFixed(held) : string.Empty);
+            DefaultsTexts.HeatExplained,
+            _stored.Limit > 0 ? TitlePageTexts.RateIsFixed(_stored.Limit) : string.Empty);
 
         Show(
         [
-            new("picture", DefaultsTexts.Picture, picture, _failed ? SettingsTexts.SaveFailed : heatNote),
+            new(
+                "picture",
+                DefaultsTexts.Picture,
+                [_resolution, _limit, _heat, _upscaling, _shape],
+                _stored.SaveFailed ? SettingsTexts.SaveFailed : heatNote),
             new("controls", DefaultsTexts.ControlsAndLanguage, [_touch, _locale]),
             new(
                 "advanced",
@@ -264,7 +166,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     // missing value would give way to a reviewed one. Without a refresh rate there is nothing to store for it.
     private void ShowLimit(int? stored)
     {
-        var rate = _refreshRate;
+        var rate = _stored.RefreshRate;
         int? shown = stored is { } set && GameGraphics.HoldsNothingBack(set, rate) ? 0 : stored;
         string textOf(int cap) => TitleSettingsViewModel.LimitOf(cap, rate);
         var offered = GameGraphicsViewModel.OfferedFrameRates(rate).Where(cap => cap > 0 || rate > 0);
@@ -274,18 +176,6 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
             textOf(0),
             value => ChangeGraphics(graphics => graphics with { FrameRateCap = value == 0 ? rate : value }),
             [.. WithCurrent(offered, shown).Select(cap => ((int?)cap, textOf(cap), string.Empty, shown == cap))]);
-    }
-
-    private void ShowHeat(HeatPreset chosen)
-    {
-        _heat.Value = HeatPresetOption.Find(chosen).Name;
-        ShowMenu(
-            _heat,
-            [.. HeatPresetOption.Supported.Select(option => Entry(
-                option.Name,
-                option.Preset == chosen,
-                () => ChangeGraphics(graphics => graphics with { HeatPreset = option.Preset }),
-                option.Description))]);
     }
 
     private void ShowUpscaling(MetalFxMode? stored)
@@ -356,12 +246,12 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
                 Entry(
                     DefaultsTexts.Automatic,
                     stored is null,
-                    () => ChangeDefaults(defaults => defaults with { JitPoolMiB = null }),
+                    () => _stored.Change(defaults => defaults with { JitPoolMiB = null }),
                     DefaultsTexts.UsuallyRight),
                 .. WithCurrent(CompatLists.OfferedJitPoolSizes, stored).Select(size => Entry(
                     SizeOf(size),
                     stored == size,
-                    () => ChangeDefaults(defaults => defaults with { JitPoolMiB = size }))),
+                    () => _stored.Change(defaults => defaults with { JitPoolMiB = size }))),
             ]);
     }
 
@@ -383,19 +273,22 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
             ]);
     }
 
-    private void ChangeGraphics(Func<GraphicsSettings, GraphicsSettings> change) => ChangeDefaults(defaults =>
+    private void ChangeFiles(PrefixMode? mode) => _stored.ChangeAfter(
+        NoteTheFilesOfPlayedTitlesAsync, defaults => defaults with { Prefix = mode });
+
+    private void ChangeGraphics(Func<GraphicsSettings, GraphicsSettings> change) => _stored.Change(defaults =>
     {
         var graphics = change(defaults.Graphics ?? new GraphicsSettings());
         return defaults with { Graphics = graphics == new GraphicsSettings() ? null : graphics };
     });
 
-    private void ChangePlay(Func<PlaySettings, PlaySettings> change) => ChangeDefaults(defaults =>
+    private void ChangePlay(Func<PlaySettings, PlaySettings> change) => _stored.Change(defaults =>
     {
         var play = change(defaults.Play ?? new PlaySettings());
         return defaults with { Play = play == new PlaySettings() ? null : play };
     });
 
-    private void ChangeTso(string? value) => ChangeDefaults(
+    private void ChangeTso(string? value) => _stored.Change(
         defaults => defaults with { Translator = TranslatorOptions.With(defaults.Translator, TranslatorOptions.TsoEnabled, value) });
 
     // A row whose first entry, Automatic, takes the user's value away. The others are (value, text, second
@@ -423,9 +316,9 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
 
     private void ShowMenu(SettingRowViewModel row, params IReadOnlyList<ShelfMenuItem>[] sections)
     {
-        row.CanChange = _read;
-        IReadOnlyList<IReadOnlyList<ShelfMenuItem>> menu = _read ? sections : [];
-        if (!_read)
+        row.CanChange = _stored.IsRead;
+        IReadOnlyList<IReadOnlyList<ShelfMenuItem>> menu = _stored.IsRead ? sections : [];
+        if (!_stored.IsRead)
         {
             row.Value = string.Empty;
         }

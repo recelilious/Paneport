@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
+
 namespace Paneport.Core.Texts;
 
 /// <summary>
@@ -30,6 +32,30 @@ public static class DefaultsTexts
     public static string HeatExplained => UiLanguage.Pick(
         "\"Frame rate when hot\" says how high the frame rate may go as the phone gets warm. A game with a limit of its own keeps that limit.",
         "“发热时的帧率”是手机变热时最多跑到多少。单独设了帧率上限的游戏，按它自己的上限来。");
+
+    /// <summary>What the page of the heat says of when the frame rate changes.</summary>
+    public static string HeatComesAndGoes => UiLanguage.Pick(
+        "It goes down as soon as the phone gets warm, and up again when the phone has been cooler for a minute.",
+        "手机变热时马上降，凉下来一分钟后再升回去。");
+
+    /// <summary>How the two points of Custom are changed.</summary>
+    public static string MoveThePoints => UiLanguage.Pick(
+        "Drag the two points up or down, or use the buttons below the chart.",
+        "上下拖动两个点，或者点图下面的加减号。");
+
+    /// <summary>The place of a cool phone below the chart.</summary>
+    public static string Cool => UiLanguage.Pick("Cool", "不热");
+
+    /// <summary>The place of a hot phone below the chart.</summary>
+    public static string Hot => UiLanguage.Pick("Hot", "发烫");
+
+    /// <summary>The chart in words.</summary>
+    /// <param name="cool">The most frames per second while the phone is cool.</param>
+    /// <param name="hot">The most while it is hot.</param>
+    /// <returns>The text.</returns>
+    public static string HeatInWords(int cool, int hot) => UiLanguage.Pick(
+        string.Create(CultureInfo.InvariantCulture, $"At most {cool} fps when cool, and {hot} fps when hot"),
+        string.Create(CultureInfo.InvariantCulture, $"不热时最多 {cool} 帧，发烫时最多 {hot} 帧"));
 
     /// <summary>The heading over the controls and the language.</summary>
     public static string ControlsAndLanguage => UiLanguage.Pick("Controls and language", "操作和语言");

@@ -424,7 +424,8 @@ When Paneport crashed the last time, or when iOS ended it during a game, a card 
 - The rules are those of the old library page, in one place that both use: a crash of Paneport comes first, and a session counts as cut off when its record stops while the app was in front. Each is told once.
 - "Most likely the memory ran out" (多半是内存不够) stands there only when the last reading was at 90 % of the limit or more.
 - "Send a problem report" (发一份问题报告) offers the record of the last session as the share sheet does, and the line then says what became of it. The cross takes the line away.
-- The line comes a moment after the rows. A shelf that is at its top then stays there: by itself UIKit keeps the rows in their place when something comes above them, and the title stood 40 pt too high, beside the buttons of the bar.
+- The line comes a moment after the rows, and goes with its cross. A shelf whose first row still has something above it on the screen is at its top afterwards, with the whole title. By itself UIKit keeps the rows in their place when something comes above them, and the title stood 40 pt too high, beside the buttons of the bar. When the line goes, UIKit moves the rows by its height in an animation, which began only after the app had put the list in its place, and the title could end above the screen. So the line comes and goes without an animation.
+- The other view of the shelf keeps the place too. Only a list whose head has left the screen begins with the row that was its first one, because that row at the top would push the line and the title out.
 - The help has the same report as its last row, for later and for other troubles.
 - While the saved account name, which a report leaves out, cannot be read, no report is written or shared, and the line or the row says to try again later.
 

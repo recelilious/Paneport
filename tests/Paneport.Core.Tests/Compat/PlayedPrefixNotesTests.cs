@@ -349,7 +349,7 @@ public sealed class PlayedPrefixNotesTests : IDisposable
 
     private async Task<DefaultsPageViewModel> OpenDefaultsAsync()
     {
-        var page = new DefaultsPageViewModel(_workspace.UserDefaults, _settings, 120, _notes, _log);
+        var page = new DefaultsPageViewModel(_workspace.UserDefaults, _settings, 120, _notes, new FakeNavigator(), _log);
         await page.LoadAsync(Token);
         return page;
     }

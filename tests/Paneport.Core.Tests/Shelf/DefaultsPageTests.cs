@@ -3,7 +3,6 @@
 
 using System.Text.Json.Nodes;
 using Paneport.Core.Compat;
-using Paneport.Core.Heat;
 using Paneport.Core.Settings;
 using Paneport.Core.Storage;
 using Paneport.Core.Tests.Compat;
@@ -63,7 +62,6 @@ public sealed class DefaultsPageTests : IDisposable
     [Theory]
     [InlineData("Resolution", "Automatic", "Automatic")]
     [InlineData("Frame rate limit", "Automatic", "Automatic")]
-    [InlineData("Frame rate when hot", "Balanced", "Balanced")]
     [InlineData("Upscaling", "Automatic", "Automatic")]
     [InlineData("Aspect ratio", "Automatic", "Automatic")]
     [InlineData("Touches on the game", "Automatic", "Automatic")]
@@ -131,7 +129,6 @@ public sealed class DefaultsPageTests : IDisposable
     [Theory]
     [InlineData("Resolution", "100%", """{"graphics":{"renderScale":1}}""")]
     [InlineData("Frame rate limit", "No limit", """{"graphics":{"frameRateCap":120}}""")]
-    [InlineData("Frame rate when hot", "Balanced", """{"graphics":{"heatPreset":"balanced"}}""")]
     [InlineData("Upscaling", "Plain", """{"graphics":{"metalFx":"off"}}""")]
     [InlineData("Aspect ratio", "Fill the screen", """{"graphics":{"aspectRatio":"screen"}}""")]
     [InlineData("Touches on the game", "Direct", """{"play":{"touch":"direct"}}""")]
@@ -183,42 +180,15 @@ public sealed class DefaultsPageTests : IDisposable
     public async Task ALimitInForceIsSaidUnderThePictureAndTheHeatRowStays()
     {
         var page = await OpenAsync();
+        var heat = SettingsPageTests.Plain(page, "Frame rate when hot");
+        Assert.Equal((RowKind.Page, "Balanced"), (heat.Kind, heat.Value));
 
         await ChooseAsync(page, "Frame rate limit", "40");
 
         Assert.Equal($"{DefaultsTexts.HeatExplained} {TitlePageTexts.RateIsFixed(40)}", page.Groups[0].Footer);
-        Assert.True(Row(page, "Frame rate when hot").CanChange);
+        Assert.Equal((true, "Balanced"), (heat.Command!.CanExecute(null), heat.Value));
         await ChooseAsync(page, "Frame rate limit", "No limit");
         Assert.Equal(DefaultsTexts.HeatExplained, page.Groups[0].Footer);
-    }
-
-    [Fact]
-    public async Task CustomHasTwoSteppersThatGiveWayToEachOther()
-    {
-        var page = await OpenAsync();
-        Assert.Equal(5, page.Groups[0].Rows.Count);
-
-        await ChooseAsync(page, "Frame rate when hot", "Custom");
-
-        Assert.Equal(
-            ["Resolution", "Frame rate limit", "Frame rate when hot", "When cool", "When hot", "Upscaling", "Aspect ratio"],
-            page.Groups[0].Rows.Select(row => row.Name));
-        var cool = SettingsPageTests.Row<StepperRowViewModel>(page, "When cool");
-        var hot = SettingsPageTests.Row<StepperRowViewModel>(page, "When hot");
-        Assert.Equal((24, 120, "80 fps", "40 fps"), (cool.Minimum, cool.Maximum, cool.Value, hot.Value));
-
-        cool.Change(30);
-        await page.Saved;
-        Assert.Equal(("30 fps", "30 fps"), (cool.Value, hot.Value));
-        Assert.Equal(new HeatPoints(30, 30), _settings.Saved!.CustomHeatPoints);
-
-        hot.Change(50);
-        await page.Saved;
-        Assert.Equal(("50 fps", "50 fps"), (cool.Value, hot.Value));
-        Assert.Equal(new HeatPoints(50, 50), _settings.Saved!.CustomHeatPoints);
-
-        await ChooseAsync(page, "Frame rate when hot", "Power saving");
-        Assert.Equal(5, page.Groups[0].Rows.Count);
     }
 
     [Fact]
@@ -237,43 +207,17 @@ public sealed class DefaultsPageTests : IDisposable
         Assert.Equal(("60%", "Sharper"), (Row(page, "Resolution").Value, Row(page, "Upscaling").Value));
     }
 
-    // A second tap on a stepper comes before the first one is written.
-    [Fact]
-    public async Task TwoQuickStepsAreBothCounted()
-    {
-        var store = new FakeUserDefaultsStore { Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Custom } } };
-        var page = await OpenAsync(store: store);
-        var gate = _settings.SaveGate = new TaskCompletionSource();
-        var cool = SettingsPageTests.Row<StepperRowViewModel>(page, "When cool");
-        var hot = SettingsPageTests.Row<StepperRowViewModel>(page, "When hot");
-
-        cool.Change(cool.Number - 1);
-        Assert.Equal(79, cool.Number);
-        cool.Change(cool.Number - 1);
-        hot.Change(hot.Number + 1);
-        gate.SetResult();
-        await page.Saved;
-
-        Assert.Equal(new HeatPoints(78, 41), _settings.Saved!.CustomHeatPoints);
-        Assert.Equal((78, 41), (cool.Number, hot.Number));
-    }
-
     [Fact]
     public async Task AFailedSaveSaysSoAndShowsWhatIsStored()
     {
-        var store = new FakeUserDefaultsStore { Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Custom } } };
+        var store = new FakeUserDefaultsStore();
         var page = await OpenAsync(store: store);
         store.SaveFailure = new IOException("/private/made-up");
-        _settings.SaveFailure = new IOException("/private/made-up");
 
         await ChooseAsync(page, "Program language", "Japanese (Japan)");
 
         Assert.Equal("The settings could not be saved.", page.Groups[0].Footer);
         Assert.Equal("Automatic", Row(page, "Program language").Value);
-        var cool = SettingsPageTests.Row<StepperRowViewModel>(page, "When cool");
-        cool.Change(100);
-        await page.Saved;
-        Assert.Equal(80, cool.Number);
         Assert.DoesNotContain(_log.Lines, line => line.Message.Contains("made-up", StringComparison.Ordinal));
 
         store.SaveFailure = null;
@@ -310,7 +254,7 @@ public sealed class DefaultsPageTests : IDisposable
     {
         var store = new FakeUserDefaultsStore();
         var gate = store.LoadGate = new TaskCompletionSource();
-        var page = new DefaultsPageViewModel(store, _settings, 120, null, _log);
+        var page = new DefaultsPageViewModel(store, _settings, 120, null, new FakeNavigator(), _log);
         page.NotifyShown();
         var loading = page.LoadAsync(Token);
         var row = Row(page, "Resolution");
@@ -379,7 +323,7 @@ public sealed class DefaultsPageTests : IDisposable
 
     private async Task<DefaultsPageViewModel> OpenAsync(int refreshRate = 120, IUserDefaultsStore? store = null)
     {
-        var page = new DefaultsPageViewModel(store ?? _store, _settings, refreshRate, null, _log);
+        var page = new DefaultsPageViewModel(store ?? _store, _settings, refreshRate, null, new FakeNavigator(), _log);
         await page.LoadAsync(Token);
         return page;
     }

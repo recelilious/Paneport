@@ -3,6 +3,7 @@
 
 using Foundation;
 using Paneport.Core;
+using Paneport.Core.Heat;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
@@ -11,14 +12,15 @@ using UIKit;
 namespace Paneport.DeviceTest.NativePages;
 
 // Opens what the pictures of the downloads, the settings and the developer mode show
-// (docs/design/native-pages.md sections 13 to 15 and 23).
+// (docs/design/native-pages.md sections 13 to 15, 23 and 25).
 internal static class SettingsPictures
 {
     private const int TapsOnTheVersion = 7;
 
     public static bool Has(string name) => name is "downloads" or "downloads-end" or "downloads-question"
         or "downloads-empty" or "settings" or "settings-end" or "settings-question" or "defaults"
-        or "defaults-end" or "defaults-menu" or "licenses" or "license" or "developer" or "diagnostics";
+        or "defaults-end" or "defaults-menu" or "heat" or "heat-custom" or "licenses" or "license"
+        or "developer" or "diagnostics";
 
     public static bool NeedsTheDeveloperMode(string name) =>
         name is "settings-end" or "developer" or "diagnostics" or "title-developer";
@@ -63,6 +65,19 @@ internal static class SettingsPictures
                 else if (name == "defaults-menu")
                 {
                     await TitlePictures.OpenAMenuAsync(await ListAsync(controller));
+                }
+
+                break;
+            case "heat" or "heat-custom":
+                var defaults = await OpenTheDefaultsAsync(frame, controller, settings);
+                var heat = await OpenAndSeeAsync(
+                    frame, controller, defaults.Groups[0].Rows.OfType<PlainRowViewModel>().Single());
+                if (name == "heat-custom")
+                {
+                    var curve = (HeatCurveRowViewModel)heat.Groups[0].Rows[0];
+                    curve.Choose(HeatPreset.Custom);
+                    curve.Move(new HeatPoints(100, 45));
+                    curve.EndMove();
                 }
 
                 break;
@@ -113,16 +128,21 @@ internal static class SettingsPictures
         return list;
     }
 
-    // The list of the settings stays for a moment after the page was asked for, so this waits for UIKit's page.
-    private static async Task OpenTheDefaultsAsync(
-        FrameViewModel frame, FrameController controller, SettingsPageViewModel settings)
+    private static Task<RowsPageViewModel> OpenTheDefaultsAsync(
+        FrameViewModel frame, FrameController controller, SettingsPageViewModel settings) =>
+        OpenAndSeeAsync(
+            frame, controller, (PlainRowViewModel)settings.Groups.First(group => group.Key == "programs").Rows[0]);
+
+    // The list below stays for a moment after a page was asked for, so this waits for UIKit's page.
+    private static async Task<RowsPageViewModel> OpenAndSeeAsync(
+        FrameViewModel frame, FrameController controller, PlainRowViewModel row)
     {
-        var row = (PlainRowViewModel)settings.Groups.First(group => group.Key == "programs").Rows[0];
         var page = await OpenAsync(frame, row);
         await NativePageShow.UntilAsync(
             () => controller.SelectedTab?.ViewController is UINavigationController navigation
                 && navigation.TopViewController?.NavigationItem.Title == page.Header,
-            "UIKit's page of the defaults");
+            $"UIKit's page of {row.Name}");
+        return (RowsPageViewModel)page;
     }
 
     private static async Task<PageViewModel> OpenAsync(FrameViewModel frame, PlainRowViewModel row)

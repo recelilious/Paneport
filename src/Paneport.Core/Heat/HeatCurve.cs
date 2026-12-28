@@ -53,6 +53,29 @@ public static class HeatCurve
             CapAt(points, 4, refreshRate));
     }
 
+    /// <summary>Gets the rate of the drawn curve at a heat. The caps are its values at the four states.</summary>
+    /// <param name="points">The points that it goes through, which are valid.</param>
+    /// <param name="x">The heat, from 0, with the states at 1, 2, 3 and 4.</param>
+    /// <returns>The rate in frames per second, never below the lowest cap, and infinity at 0.</returns>
+    public static double RateAt(HeatPoints points, double x)
+    {
+        // Below nominal, where no state lies, the frame time bends from nothing into the line without a corner. It
+        // never falls, because no two points are further apart than 120 and 24.
+        var normal = 1.0 / points.Normal;
+        var slope = ((1.0 / points.High) - normal) / 2;
+        var time = x >= 1
+            ? normal + (slope * (x - 1))
+            : (((slope - normal) * x) + (2 * normal) - slope) * x;
+        return time > 0 ? Math.Max(HeatPoints.Minimum, 1 / time) : double.PositiveInfinity;
+    }
+
+    /// <summary>Gets whether a point that moves comes to a step of the caps or passes one.</summary>
+    /// <param name="from">Its rate before.</param>
+    /// <param name="to">Its rate now.</param>
+    /// <returns>True also when it stops at the step, and false when it only leaves one.</returns>
+    public static bool MeetsAStep(int from, int to) =>
+        s_steps.Any(step => from < to ? step > from && step <= to : step < from && step >= to);
+
     private static int CapAt(HeatPoints points, int x, double refreshRate)
     {
         var step = Nearest(points, x);

@@ -273,7 +273,7 @@ internal static partial class CompositionRoot
         var controller = services.Games?.Controller ?? throw new InvalidOperationException("This build has no launch flow.");
         var dock = controller.Dock ?? throw new InvalidOperationException("This build has no Dock path.");
         var candidate = DockTryBuild.Candidate(ClientPins.LoadShipped().TableOrEmpty.UpdateServer);
-        return new DockTry(
+        var dockTry = new DockTry(
             candidate,
             new DockTryParts
             {
@@ -303,6 +303,19 @@ internal static partial class CompositionRoot
                 Time = TimeProvider.System,
                 Log = services.Log,
             });
+
+        // A try takes minutes in which nobody touches the screen. Without a hold on it iOS would lock the phone
+        // meanwhile, and put the app aside with the session that it runs.
+        IDisposable? awake = null;
+        dockTry.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(DockTry.IsRunning))
+            {
+                awake?.Dispose();
+                awake = dockTry.IsRunning ? ScreenAwake.Shared.Hold() : null;
+            }
+        };
+        return dockTry;
     }
 
     // The menu's read of the build and the device, in two steps that a walk marks in its file (WalkTrace):

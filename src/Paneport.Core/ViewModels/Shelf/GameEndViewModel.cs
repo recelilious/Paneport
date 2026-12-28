@@ -3,6 +3,7 @@
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Covers;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 
@@ -20,12 +21,15 @@ public sealed partial class GameEndViewModel : ObservableObject
     /// <param name="played">How long it was played, or null when that is not known.</param>
     /// <param name="notice">What else to tell of the session, or null.</param>
     /// <param name="close">Ends the app (<see cref="GameServices.CloseApp"/>).</param>
-    public GameEndViewModel(TitleId? id, string? name, GameEnd end, TimeSpan? played, string? notice, Action close)
+    /// <param name="cover">The title's own cover, or null where only the plain one can show.</param>
+    public GameEndViewModel(
+        TitleId? id, string? name, GameEnd end, TimeSpan? played, string? notice, Action close, TitleCover? cover = null)
     {
         ArgumentNullException.ThrowIfNull(end);
         ArgumentNullException.ThrowIfNull(close);
         _end = end;
         Name = name;
+        Cover = cover;
         CoverInitial = name is null ? string.Empty : CoverColors.InitialOf(name);
         Colors = name is null || id is null ? null : CoverColors.For(id);
         Heading = end.Kind switch
@@ -40,6 +44,9 @@ public sealed partial class GameEndViewModel : ObservableObject
 
     /// <summary>Gets the game's name, or null.</summary>
     public string? Name { get; }
+
+    /// <summary>Gets the title's own cover, or null where only the plain one can show.</summary>
+    public TitleCover? Cover { get; }
 
     /// <summary>Gets the letter on the cover, or an empty text without a name.</summary>
     public string CoverInitial { get; }

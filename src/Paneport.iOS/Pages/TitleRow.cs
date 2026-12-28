@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using CoreGraphics;
-using Paneport.Core.ViewModels.Shelf;
 using UIKit;
 
 namespace Paneport.IOS.Pages;
@@ -10,7 +9,7 @@ namespace Paneport.IOS.Pages;
 // What the rows of the shelf and of the downloads share: the cover, the name and the grey line, and the button.
 internal static class TitleRow
 {
-    public static UIListContentConfiguration Content(string name, string line, string initial, CoverColors colors)
+    public static UIListContentConfiguration Content(string name, string line, UIImage cover)
     {
         var content = UIListContentConfiguration.SubtitleCellConfiguration;
         content.Text = name;
@@ -20,9 +19,10 @@ internal static class TitleRow
         content.SecondaryTextProperties.Font = Styles.Font(UIFontTextStyle.Subheadline);
         content.SecondaryTextProperties.Color = UIColor.SecondaryLabel;
         content.SecondaryTextProperties.AdjustsFontForContentSizeCategory = true;
-        content.Image = PlainCover.Draw(initial, colors, 46, 56, 8);
-        content.ImageProperties.ReservedLayoutSize = new CGSize(46, 56);
-        content.ImageProperties.MaximumSize = new CGSize(46, 56);
+        content.Image = cover;
+        var size = new CGSize(CoverSize.Row.Width, CoverSize.Row.Height);
+        content.ImageProperties.ReservedLayoutSize = size;
+        content.ImageProperties.MaximumSize = size;
         return content;
     }
 

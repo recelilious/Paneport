@@ -10,7 +10,7 @@ namespace Paneport.IOS.Pages;
 internal sealed class DownloadStrip : UIView
 {
     private readonly DownloadStripViewModel _model;
-    private readonly UIImageView _cover = new() { TranslatesAutoresizingMaskIntoConstraints = false };
+    private readonly CoverView _cover = new();
     private readonly UILabel _name = Styles.Label(Styles.Bold(UIFontTextStyle.Subheadline), UIColor.Label);
     private readonly UILabel _line = Styles.Label(Styles.Font(UIFontTextStyle.Caption1), UIColor.SecondaryLabel);
     private readonly UILabel _percent = Styles.Label(Styles.Font(UIFontTextStyle.Subheadline), UIColor.Label);
@@ -35,8 +35,8 @@ internal sealed class DownloadStrip : UIView
         [
             _cover.LeadingAnchor.ConstraintEqualTo(LeadingAnchor, 12),
             _cover.CenterYAnchor.ConstraintEqualTo(CenterYAnchor),
-            _cover.WidthAnchor.ConstraintEqualTo(32),
-            _cover.HeightAnchor.ConstraintEqualTo(32),
+            _cover.WidthAnchor.ConstraintEqualTo(CoverSize.Strip.Width),
+            _cover.HeightAnchor.ConstraintEqualTo(CoverSize.Strip.Height),
             texts.LeadingAnchor.ConstraintEqualTo(_cover.TrailingAnchor, 10),
             texts.CenterYAnchor.ConstraintEqualTo(CenterYAnchor),
             texts.TrailingAnchor.ConstraintLessThanOrEqualTo(_percent.LeadingAnchor, -8),
@@ -57,7 +57,7 @@ internal sealed class DownloadStrip : UIView
             return;
         }
 
-        _cover.Image = PlainCover.Draw(_model.CoverInitial, colors, 32, 32, 6);
+        _cover.Show(_model.Cover, _model.CoverInitial, colors, CoverSize.Strip);
         _name.Text = _model.Name;
         _line.Text = _model.Line;
         _percent.Text = _model.PercentText;

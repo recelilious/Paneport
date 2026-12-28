@@ -16,6 +16,7 @@ internal sealed class DownloadCell : FollowingCell
     private readonly UIProgressView _bar = new(UIProgressViewStyle.Default);
     private readonly UILabel _amount = Styles.Label(Styles.Font(UIFontTextStyle.Footnote), UIColor.SecondaryLabel);
     private readonly UILabel _percent = Styles.Label(Styles.Font(UIFontTextStyle.Footnote), UIColor.SecondaryLabel);
+    private readonly CoverSlot _cover;
     private UIListContentView? _head;
     private UIButton? _button;
     private UIStackView? _progress;
@@ -27,6 +28,7 @@ internal sealed class DownloadCell : FollowingCell
     public DownloadCell(NativeHandle handle)
         : base(handle)
     {
+        _cover = new CoverSlot(() => ContentView, _ => Render());
     }
 
     public void Show(DownloadItemViewModel row)
@@ -43,7 +45,8 @@ internal sealed class DownloadCell : FollowingCell
         }
 
         // The cell's own margins hold them all, so the row has none.
-        var content = TitleRow.Content(row.Name, row.Line, row.CoverInitial, row.Colors);
+        var cover = _cover.Draw(row.Cover, row.CoverInitial, row.Colors, CoverSize.Row);
+        var content = TitleRow.Content(row.Name, row.Line, cover);
         content.AxesPreservingSuperviewLayoutMargins = UIAxis.Neither;
         content.DirectionalLayoutMargins = NSDirectionalEdgeInsets.Zero;
         if (_head is null || _button is null || _progress is null)
@@ -76,6 +79,8 @@ internal sealed class DownloadCell : FollowingCell
             _head.AccessibilityCustomActions = [.. _menu.Select(ActionFor)];
         }
     }
+
+    protected override void Rested() => _cover.Rest();
 
     private static UIAccessibilityCustomAction ActionFor(ShelfMenuItem item)
     {

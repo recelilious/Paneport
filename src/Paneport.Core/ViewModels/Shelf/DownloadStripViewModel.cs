@@ -4,6 +4,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Covers;
 using Paneport.Core.Library;
 
 namespace Paneport.Core.ViewModels.Shelf;
@@ -57,6 +58,10 @@ public sealed partial class DownloadStripViewModel : ObservableObject
     [ObservableProperty]
     public partial string CoverInitial { get; private set; } = string.Empty;
 
+    /// <summary>Gets the title's own cover, or null where only the plain one can show.</summary>
+    [ObservableProperty]
+    public partial TitleCover? Cover { get; private set; }
+
     /// <summary>Gets the colours of the cover, or null without a download.</summary>
     [ObservableProperty]
     public partial CoverColors? Colors { get; private set; }
@@ -107,6 +112,7 @@ public sealed partial class DownloadStripViewModel : ObservableObject
             Name = Line = PercentText = CoverInitial = Label = string.Empty;
             Progress = 0;
             Colors = null;
+            Cover = null;
             return;
         }
 
@@ -126,10 +132,14 @@ public sealed partial class DownloadStripViewModel : ObservableObject
         CoverInitial = CoverColors.InitialOf(Name);
         Colors = CoverColors.For(TitleId.Steam(shown.AppId));
         Label = ShelfTexts.PercentOf(Name, percent);
+        Cover = CoverOf(shown.AppId);
 
         // Last, so that a strip that comes up already says what it shows.
         HasDownload = true;
     }
+
+    private TitleCover? CoverOf(uint appId) =>
+        _steam!.Covers?.Of(appId, _steam.Library.State.Titles.FirstOrDefault(title => title.AppId == appId)?.Cover);
 
     private static SteamDownload? First(IReadOnlyList<SteamDownload> downloads, InstallStatus status) =>
         downloads.FirstOrDefault(download => download.Status == status);

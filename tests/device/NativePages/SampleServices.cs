@@ -73,6 +73,7 @@ internal static class SampleServices
             {
                 Classification = new SampleRuntime(),
                 Games = games,
+                Covers = SampleCovers.StoreFor(steam.State.Titles, folder, running.Log),
             },
             About = running.About with { Notices = new SampleNotices() },
             SaveExporter = running.SaveExporter,

@@ -37,6 +37,9 @@ public sealed record SteamTitle(uint AppId, string Name, string Type, InstallSta
     /// </summary>
     public DownloadTimes? LastDownload { get; init; }
 
+    /// <summary>Gets the name of its cover's file, or null when Steam names none.</summary>
+    public string? Cover { get; init; }
+
     /// <summary>Gets the title's identity in the library.</summary>
     public TitleId Id => TitleId.Steam(AppId);
 }

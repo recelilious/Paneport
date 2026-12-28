@@ -128,16 +128,25 @@ internal sealed class ShelfList : UICollectionView
             return;
         }
 
-        var stays = Window is not null && IsAtTheTop;
+        var shows = Window is not null;
+        var stays = shows && ShowsItsHead;
         _contents.LastRun = run;
-        ((UICollectionViewCompositionalLayout)CollectionViewLayout).Configuration = _contents.CreateConfiguration();
+
+        // With an animation, UIKit would move the rows by the line's height after this method, and the title with them.
+        PerformWithoutAnimation(() =>
+        {
+            ((UICollectionViewCompositionalLayout)CollectionViewLayout).Configuration = _contents.CreateConfiguration();
+            if (shows)
+            {
+                LayoutIfNeeded();
+            }
+        });
 
         // UIKit keeps the rows in their place when something comes above them. A list that was at its top is then a
         // little below it, and its title stands beside the buttons of the bar.
         if (stays)
         {
-            LayoutIfNeeded();
-            ContentOffset = new CGPoint(ContentOffset.X, -AdjustedContentInset.Top);
+            GoToTheTop();
         }
     }
 
@@ -180,17 +189,25 @@ internal sealed class ShelfList : UICollectionView
         }
     }
 
-    private bool IsAtTheTop => ContentOffset.Y <= -AdjustedContentInset.Top + 1;
-
-    // The first item that shows, or null while the list is at its top, where it stays by itself.
-    private NSString? TopItem()
+    // The bar gives the title its whole height only while the list is past its top, and that top moves with the bar.
+    private void GoToTheTop()
     {
-        if (IsAtTheTop)
-        {
-            return null;
-        }
-
-        var first = IndexPathsForVisibleItems.OrderBy(path => path.Section).ThenBy(path => path.Row).FirstOrDefault();
-        return first is null ? null : _source.GetItemIdentifier(first);
+        ContentOffset = new CGPoint(ContentOffset.X, -AdjustedContentInset.Top - Bounds.Height);
+        Window!.LayoutIfNeeded();
+        ContentOffset = new CGPoint(ContentOffset.X, -AdjustedContentInset.Top);
     }
+
+    private NSIndexPath? FirstVisibleRow() =>
+        IndexPathsForVisibleItems.OrderBy(path => path.Section).ThenBy(path => path.Row).FirstOrDefault();
+
+    // Whether the list is at its top, or something that stands above its first row still shows.
+    private bool ShowsItsHead => ContentOffset.Y <= -AdjustedContentInset.Top + 1
+        || (FirstVisibleRow() is { Section: 0, Row: 0 } first
+            && GetLayoutAttributesForItem(first) is { } row
+            && row.Frame.Top > ContentOffset.Y + AdjustedContentInset.Top);
+
+    // The first item that shows, or null while the head of the list does, which then stays by itself: with that item at
+    // the top, the line about the last run and the title would leave the screen.
+    private NSString? TopItem() =>
+        !ShowsItsHead && FirstVisibleRow() is { } first ? _source.GetItemIdentifier(first) : null;
 }

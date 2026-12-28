@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Covers;
 using Paneport.Core.Hosting;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
@@ -43,6 +44,9 @@ public sealed class SteamLibraryServices
 
     /// <summary>Gets the clock.</summary>
     public TimeProvider Time { get; }
+
+    /// <summary>Gets the covers of the titles, or null in a head that shows none.</summary>
+    public CoverStore? Covers { get; init; }
 
     /// <summary>
     /// Gets the classifier of Steam titles (stage M7.2), or null in a head that does not classify

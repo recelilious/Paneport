@@ -235,6 +235,7 @@ internal static class NativePageShow
                 : GamePictures.OpenAsync(name, services, screen));
         }
 
+        await UntilAsync(() => !SampleCovers.AreComing, "The covers");
         await SayReadyAsync(fullName, root.TraitCollection);
     }
 

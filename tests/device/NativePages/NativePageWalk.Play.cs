@@ -41,21 +41,37 @@ internal sealed partial class NativePageWalk
     {
         await UntilAsync(() => ShelfDiffers() ?? HeadDiffers() ?? LineDiffers(), "The line about the last run");
         await EnlargeAsync(Page()!, "The line about the last run", () => List().LastRunLine());
+
+        // A list that is a little below its top keeps its title in the other view.
+        ScrollFromTheTop(2);
         frame.Shelf.Menu[0][(int)ShelfView.Covers].Command.Execute(null);
-        await UntilAsync(() => ShelfDiffers() ?? LineDiffers(), "The line above the covers");
+        await UntilAsync(() => ShelfDiffers() ?? HeadDiffers() ?? LineDiffers(), "The line above the covers");
         frame.Shelf.Menu[0][(int)ShelfView.List].Command.Execute(null);
-        await UntilAsync(() => ShelfDiffers() ?? LineDiffers(), "The line above the list again");
+        await UntilAsync(() => ShelfDiffers() ?? HeadDiffers() ?? LineDiffers(), "The line above the list again");
         var run = frame.Shelf.LastRun!;
         var text = run.Text;
         Tap(List().LastRunLine()!, last: false);
         await UntilAsync(
             () => run.Text == text ? "it says nothing of the report" : LineDiffers(), "The line after the report");
+
+        // The title has begun to leave the bar, and comes back when the line goes.
+        ScrollFromTheTop(40);
         Tap(List().LastRunLine()!, last: true);
         await UntilAsync(
             () => frame.Shelf.LastRun is not null || List().LastRunLine() is not null
                 ? "the line is still there"
                 : ShelfDiffers() ?? HeadDiffers(),
             "The shelf without the line");
+
+        // An animation would have moved the list by now.
+        await Task.Delay(600);
+        await UntilAsync(HeadDiffers, "The title of the shelf without the line, at rest");
+    }
+
+    private void ScrollFromTheTop(int points)
+    {
+        var list = List();
+        list.ContentOffset = new CGPoint(list.ContentOffset.X, points - list.AdjustedContentInset.Top);
     }
 
     // The button of the row opens the program's page, and the page starts it, which begins with a question.

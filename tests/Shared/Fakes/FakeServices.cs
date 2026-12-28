@@ -4,6 +4,7 @@
 using Paneport.Core;
 using Paneport.Core.About;
 using Paneport.Core.Compat;
+using Paneport.Core.Covers;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Files;
 using Paneport.Core.Input;
@@ -41,6 +42,9 @@ internal sealed class FakeServices
     public FakeUiDispatcher Dispatcher { get; } = new();
 
     public bool UseSteamLibrary { get; set; }
+
+    // The covers of the Steam pages, or null for pages that show none.
+    public CoverStore? Covers { get; set; }
 
     // Stands in for the fake Steam library where a test shows the pages over the real one.
     public SteamLibraryServices? RealSteamLibrary { get; set; }
@@ -135,6 +139,7 @@ internal sealed class FakeServices
             ? new SteamLibraryServices(SteamLibrary, Dispatcher, Compat, Time)
             {
                 Classification = UseSteamClassification ? SteamClassification : null,
+                Covers = Covers,
                 Games = UseSteamClassification ? Games : null,
             }
             : null);

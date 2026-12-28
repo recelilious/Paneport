@@ -45,6 +45,7 @@ internal sealed class SteamTitleSide : TitleSide
             // The answer to the latest request stands until the next one.
             Line = _model.AnswerText.Length > 0 ? _model.AnswerText : state.Line,
             SourceLine = size is { } bytes ? $"Steam · {LibraryText.Size(bytes)}" : "Steam",
+            Cover = _model.HeldTitle is { } title ? _steam.Covers?.Of(title.AppId, title.Cover) : null,
             Rating = TitleRating.Of(_model.Entries),
             HasSettings = _model.IsOnDevice && _steam is { Games: not null, Compat: not null },
             Menu = Menu(),

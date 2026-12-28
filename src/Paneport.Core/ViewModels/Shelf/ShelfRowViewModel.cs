@@ -4,6 +4,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Covers;
 using Paneport.Core.Library;
 
 namespace Paneport.Core.ViewModels.Shelf;
@@ -21,6 +22,7 @@ public sealed partial class ShelfRowViewModel : ObservableObject
     private LastUse _use;
     private DateOnly _today;
     private string? _searchName;
+    private int _coverRound;
 
     internal ShelfRowViewModel(ShelfCatalog catalog, TitleId id)
     {
@@ -69,6 +71,10 @@ public sealed partial class ShelfRowViewModel : ObservableObject
     [ObservableProperty]
     public partial string CoverInitial { get; private set; } = string.Empty;
 
+    /// <summary>Gets the title's own cover, or null where only the plain one can show.</summary>
+    [ObservableProperty]
+    public partial TitleCover? Cover { get; private set; }
+
     /// <summary>Gets the colours of the cover.</summary>
     public CoverColors Colors { get; }
 
@@ -113,8 +119,9 @@ public sealed partial class ShelfRowViewModel : ObservableObject
         var written = download is { WrittenBytes: > 0 } || title.Install.DownloadProgress > 0;
         var onDevice = IsOnDevice(title);
         place = onDevice ? int.MaxValue : place;
+        var coverRound = _catalog.CoverRound;
         if (ReferenceEquals(title, _steam) && finishing == _finishing && written == _written && place == Place
-            && use == _use && today == _today)
+            && use == _use && today == _today && coverRound == _coverRound)
         {
             return false;
         }
@@ -131,7 +138,9 @@ public sealed partial class ShelfRowViewModel : ObservableObject
         OnDevice = onDevice;
         IsOther = isOther;
         Place = place;
+        _coverRound = coverRound;
         Rename(name);
+        Cover = _catalog.CoverOf(title);
 
         var progress = title.Install.DownloadProgress ?? 0;
         Progress = progress;

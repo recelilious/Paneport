@@ -78,6 +78,7 @@ internal sealed class LibraryStateBuilder(OwnedApps owned, InstalledLibrary inst
             Size = isInstalled ? (long)manifest!.SizeOnDisk : facts?.Size,
             InstallProblem = isInstalled || view is not null ? null : facts?.Problem,
             LastDownload = isInstalled ? lastDownloadOf(appId) : null,
+            Cover = facts?.App.Cover,
         };
     }
 

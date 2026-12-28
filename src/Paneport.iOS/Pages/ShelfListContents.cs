@@ -140,7 +140,7 @@ internal sealed class ShelfListContents(bool headers)
         var columns = Math.Max(1, (int)((available + ColumnSpacing) / (smallest + ColumnSpacing)));
         var width = Math.Max(1, Math.Floor((available - (ColumnSpacing * (columns - 1))) / columns));
 
-        var height = NSCollectionLayoutDimension.CreateEstimated(200);
+        var height = NSCollectionLayoutDimension.CreateEstimated(220);
         var item = NSCollectionLayoutItem.Create(
             NSCollectionLayoutSize.Create(NSCollectionLayoutDimension.CreateAbsolute((nfloat)width), height));
         var row = NSCollectionLayoutGroup.CreateHorizontal(

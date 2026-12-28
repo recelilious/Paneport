@@ -59,10 +59,11 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
         {
             var owned = await OwnedAsync(cancellationToken).ConfigureAwait(false);
             var (apps, unreadable, notFetched) = await ReadAppsAsync([.. owned.Apps.Order()], owned, cancellationToken).ConfigureAwait(false);
+            var covers = apps.Count(static app => app.Cover is not null);
             _log.Write(
                 LogLevel.Information,
                 LogSource,
-                Invariant($"Read the library: {owned.Apps.Count} owned apps, {apps.Count} with Windows depots, {unreadable} unreadable, {notFetched.Count} of them not fetched."));
+                Invariant($"Read the library: {owned.Apps.Count} owned apps, {apps.Count} with Windows depots, {unreadable} unreadable, {notFetched.Count} of them not fetched. {covers} of the apps name a cover."));
             return new SteamLibrarySnapshot(apps, unreadable) { NotFetched = notFetched };
         }
         catch (Exception exception) when (Translate(exception, cancellationToken) is { } failure)
@@ -325,7 +326,10 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
             });
         }
 
-        return new SteamOwnedApp(app.AppId, app.Name, app.Type, app.InstallFolder, app.BuildId, depots);
+        return new SteamOwnedApp(app.AppId, app.Name, app.Type, app.InstallFolder, app.BuildId, depots)
+        {
+            Cover = app.Cover,
+        };
     }
 
     // The apps and depots that the packages of the counting licenses hold, for one license list.

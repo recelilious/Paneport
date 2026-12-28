@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text.Json;
+using Paneport.Core.Covers;
 using Paneport.Core.Logging;
 using Paneport.Core.Steam;
 using Paneport.Core.Storage;
@@ -125,6 +126,7 @@ internal sealed class SteamLibraryCache
         Type = app.Type,
         InstallFolder = app.InstallFolder,
         BuildId = app.BuildId,
+        Cover = app.Cover,
         Depots = [.. app.Depots.Select(depot => new SteamLibraryCacheDepot
         {
             DepotId = depot.DepotId,
@@ -186,7 +188,10 @@ internal sealed class SteamLibraryCache
                 });
             }
 
-            apps.Add(new SteamOwnedApp(app.AppId, app.Name, app.Type, app.InstallFolder, app.BuildId, depots));
+            apps.Add(new SteamOwnedApp(app.AppId, app.Name, app.Type, app.InstallFolder, app.BuildId, depots)
+            {
+                Cover = CoverFile.IsName(app.Cover) ? app.Cover : null,
+            });
         }
 
         return new SteamLibraryCacheEntry(

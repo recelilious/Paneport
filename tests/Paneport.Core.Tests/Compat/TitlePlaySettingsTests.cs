@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Text;
 using Paneport.Core.Compat;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -170,6 +171,22 @@ public sealed class TitlePlaySettingsTests : IDisposable
         Directory.Delete(file + ".tmp");
         Assert.True(await _kept.KeepControlsAsync(id, shown: false));
         Assert.Equal(ControlsMode.TouchOnly, (await _workspace.Compat.LoadAsync(id, Token)).Device.Entry!.Play!.Controls);
+    }
+
+    [Fact]
+    public async Task AFileThatThisBuildCannotReadStaysAsItIs()
+    {
+        // A newer build wrote it.
+        var newer = Encoding.UTF8.GetBytes(
+            $$"""{ "schemaVersion": 2, "id": { "steamAppId": {{AppId}}, "slug": "orchard" }, "prefix": "isolated" }""");
+        var file = Path.Combine(_workspace.Storage.PathOf(StorageLayout.Compat), $"steam-{AppId}.json");
+        await File.WriteAllBytesAsync(file, newer, Token);
+
+        Assert.False(await _kept.KeepControlsAsync(_id, shown: false));
+        Assert.False(await _kept.KeepTouchAsync(_id, TouchMouseMode.Trackpad));
+
+        Assert.Equal(newer, await File.ReadAllBytesAsync(file, Token));
+        Assert.Equal([LogLevel.Warning, LogLevel.Warning], _log.Lines.Select(line => line.Level));
     }
 
     private async Task<TitleEntry?> OwnAsync() => (await _workspace.Compat.LoadAsync(_id, Token)).Device.Entry;

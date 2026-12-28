@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
+using Paneport.Core.Covers;
 using Paneport.Core.Steam;
+using Paneport.Core.Texts;
 
 namespace Paneport.Steam.Apps;
 
@@ -159,7 +161,22 @@ internal static class AppInfoReader
             type,
             string.IsNullOrWhiteSpace(installFolder) ? null : installFolder,
             build is <= uint.MaxValue ? (uint?)build : null,
-            depots);
+            depots,
+            CoverOf(common));
+    }
+
+    // The cover's file (C-0007 section 4): in the language of the interface, else in English, else in the first one that
+    // is there, and the larger picture before the smaller one. This layout is known from public descriptions only
+    // (library-and-downloads.md section 17), so whatever else stands there means that there is no cover.
+    private static string? CoverOf(KeyValueNode? common)
+    {
+        var capsule = common?["library_assets_full"]?["library_capsule"];
+        KeyValueNode?[] sizes = [capsule?["image2x"], capsule?["image"]];
+        string[] languages = UiLanguage.IsChinese ? ["schinese", "english"] : ["english"];
+        return languages.SelectMany(language => sizes.Select(size => size?[language]))
+            .Concat(sizes.SelectMany(size => size?.Children ?? []))
+            .Select(node => node?.Value)
+            .FirstOrDefault(CoverFile.IsName);
     }
 
     // The public manifest and size of a depot as another app's information names it, for a depot

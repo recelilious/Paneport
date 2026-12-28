@@ -25,4 +25,8 @@ internal sealed class SteamLibraryCacheApp
 
     [JsonPropertyName("depots")]
     public List<SteamLibraryCacheDepot>? Depots { get; set; }
+
+    [JsonPropertyName("cover")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Cover { get; set; }
 }

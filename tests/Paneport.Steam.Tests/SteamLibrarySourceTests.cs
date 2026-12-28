@@ -50,7 +50,35 @@ public sealed class SteamLibrarySourceTests : IDisposable
     }
 
     [Fact]
+    public async Task NamesTheCoverOfAnAppAndCountsTheAppsThatHaveOne()
+    {
+        await OwnAsync(Package, [App, App + 1], [Depot, Depot + 1]);
+        var covered = LibrarySamples.App("Lantern Test App", depots: Depot(Depot, manifest: 1));
+        var common = SyntheticContent.Section(
+            "common",
+            [
+                .. covered["common"]!.Children,
+                SyntheticContent.Section(
+                    "library_assets_full",
+                    SyntheticContent.Section(
+                        "library_capsule",
+                        SyntheticContent.Section("image", SyntheticContent.Value("english", "cover.jpg")))),
+            ]);
+        _kit.Apps.Infos[App] = SyntheticContent.Section("appinfo", common, covered["depots"]!);
+        _kit.Apps.Infos[App + 1] = LibrarySamples.App("Lantern Bare", depots: Depot(Depot + 1, manifest: 1));
+
+        var snapshot = await _kit.Library.GetLibraryAsync(Token);
+
+        Assert.Equal(["cover.jpg", null], snapshot.Apps.OrderBy(app => app.AppId).Select(app => app.Cover));
+        var line = Assert.Single(
+            _kit.AppLog.Lines, line => line.Message.StartsWith("Read the library: ", StringComparison.Ordinal)).Message;
+        Assert.EndsWith(" of them not fetched. 1 of the apps name a cover.", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("cover.jpg", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AppTypesAreLowercasedAndAnUnknownTypeIsEmpty()
+
     {
         await OwnAsync(Package, [App, App + 1, App + 2], [Depot, Depot + 1, Depot + 2]);
         _kit.Apps.Infos[App] = LibrarySamples.App("Lantern Tool", "Tool", "tool", 1, null, Depot(Depot, manifest: 1));

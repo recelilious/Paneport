@@ -16,4 +16,11 @@ public sealed record SteamOwnedApp(
     string Type,
     string? InstallFolder,
     uint? BuildId,
-    IReadOnlyList<SteamAppDepot> Depots);
+    IReadOnlyList<SteamAppDepot> Depots)
+{
+    /// <summary>
+    /// Gets the name of the cover's file, checked with <see cref="Covers.CoverFile.IsName"/>, or null when the app's
+    /// information names none.
+    /// </summary>
+    public string? Cover { get; init; }
+}

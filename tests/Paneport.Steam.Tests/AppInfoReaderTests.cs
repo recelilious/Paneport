@@ -4,6 +4,7 @@
 using Paneport.Steam.Apps;
 using Paneport.Steam.Ports;
 using Paneport.Steam.Tests.Fakes;
+using Paneport.Tests.Shared;
 using Xunit;
 using static Paneport.Steam.Tests.Fakes.SyntheticContent;
 
@@ -151,4 +152,76 @@ public sealed class AppInfoReaderTests
         Assert.Empty(content.DepotIds);
         Assert.Empty(PackageReader.Read(1, null).AppIds);
     }
+
+    private const string Folder = "0123456789abcdef0123456789abcdef01234567/";
+
+    [Fact]
+    public void NamesTheLargerEnglishCover()
+    {
+        var info = WithCovers(
+            Section("image", Value("english", "small.jpg")),
+            Section("image2x", Value("french", "french_2x.jpg"), Value("english", Folder + "large_2x.jpg")));
+
+        Assert.Equal(Folder + "large_2x.jpg", AppInfoReader.ReadLibraryApp(AppId, info)!.Cover);
+    }
+
+    [Fact]
+    public void NamesTheChineseCoverForAChinesePlayer()
+    {
+        var info = WithCovers(
+            Section("image2x", Value("english", "english_2x.jpg")),
+            Section("image", Value("schinese", "chinese.jpg")));
+
+        Assert.Equal("english_2x.jpg", AppInfoReader.ReadLibraryApp(AppId, info)!.Cover);
+        using var chinese = EnglishTexts.Chinese();
+        Assert.Equal("chinese.jpg", AppInfoReader.ReadLibraryApp(AppId, info)!.Cover);
+    }
+
+    [Fact]
+    public void NamesTheCoverOfAnotherLanguageWhereThereIsNoOther()
+    {
+        var info = WithCovers(
+            Section("image", Value("french", "small.jpg")),
+            Section("image2x", Value("german", "large_2x.jpg")));
+
+        Assert.Equal("large_2x.jpg", AppInfoReader.ReadLibraryApp(AppId, info)!.Cover);
+    }
+
+    [Fact]
+    public void ANameThatIsRefusedIsPassedOver()
+    {
+        var info = WithCovers(
+            Section("image2x", Value("english", "../cover.jpg")),
+            Section("image", Value("english", "small.jpg")));
+
+        Assert.Equal("small.jpg", AppInfoReader.ReadLibraryApp(AppId, info)!.Cover);
+    }
+
+    [Fact]
+    public void WhereSomethingElseStandsThereIsNoCover()
+    {
+        KeyValueNode?[] assets =
+        [
+            null,
+            Value("library_assets_full", "cover.jpg"),
+            Section("library_assets_full", Value("library_capsule", "cover.jpg")),
+            Section("library_assets_full", Section("library_capsule", Value("image", "cover.jpg"))),
+            Section("library_assets_full", Section("library_capsule", Section("image", Section("english")))),
+            Section("library_assets_full", Section("library_capsule", Section("image", Value("english", "cover.gif")))),
+        ];
+
+        Assert.All(assets, asset =>
+        {
+            KeyValueNode[] children = asset is null ? [Value("name", "Lantern")] : [Value("name", "Lantern"), asset];
+            var info = Section("appinfo", Section("common", children));
+            Assert.Null(AppInfoReader.ReadLibraryApp(AppId, info)!.Cover);
+        });
+    }
+
+    private static KeyValueNode WithCovers(params KeyValueNode[] sizes) => Section(
+        "appinfo",
+        Section(
+            "common",
+            Value("name", "Lantern Test App"),
+            Section("library_assets_full", Section("library_capsule", sizes))));
 }

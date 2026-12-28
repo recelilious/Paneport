@@ -42,13 +42,13 @@ internal sealed class ZipContents : IDisposable
 
     public void Dispose() => _archive.Dispose();
 
-    internal static ZipContents Open(string path, string? programLanguage)
+    internal static ZipContents Open(string path, string? language)
     {
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         ZipArchive? archive = null;
         try
         {
-            archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false, new NameEncoding(CodePageOf(programLanguage)));
+            archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false, new NameEncoding(NamesOf(language)));
             return new ZipContents(archive, Check(archive));
         }
         catch (Exception exception)
@@ -100,16 +100,20 @@ internal sealed class ZipContents : IDisposable
             : throw new FileRefusedException(FileProblem.ArchiveDamaged);
     }
 
-    // The code page of the names that are not UTF-8, by the language of the user's programs.
-    private static Encoding CodePageOf(string? programLanguage) => CodePagesEncodingProvider.Instance.GetEncoding(
-        programLanguage switch
-        {
-            "zh-CN" => 936,
-            "zh-TW" => 950,
-            "ja-JP" => 932,
-            "ko-KR" => 949,
-            _ => 437,
-        })!;
+    // The code page of Windows for a language that needs one of its own, else null. The script that a tag names
+    // counts before its region: simplified Chinese is also read in Hong Kong.
+    internal static int? CodePageOf(string? language) => language?.Split('-') switch
+    {
+        ["zh" or "yue", .. var rest] when !rest.Contains("Hans") && rest.Any(part => part is "Hant" or "TW" or "HK" or "MO") => 950,
+        ["zh" or "yue", ..] => 936,
+        ["ja", ..] => 932,
+        ["ko", ..] => 949,
+        _ => null,
+    };
+
+    // How the names that are not UTF-8 are read. No archive says in which code page they were written.
+    private static Encoding NamesOf(string? language) =>
+        CodePagesEncodingProvider.Instance.GetEncoding(CodePageOf(language) ?? 437)!;
 
     private static List<ZipItem> Check(ZipArchive archive)
     {

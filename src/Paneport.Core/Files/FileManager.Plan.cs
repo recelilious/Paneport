@@ -90,14 +90,18 @@ public sealed partial class FileManager
     /// <param name="archive">The archive.</param>
     /// <param name="programLanguage">
     /// The language of the user's programs, such as <c>zh-CN</c>, whose code page reads names that are
-    /// not UTF-8; null for none.
+    /// not UTF-8; null for none. Where it tells no code page, the language of the phone does.
     /// </param>
     /// <param name="cancellationToken">Cancels the planning.</param>
     /// <returns>The plan.</returns>
     public Task<FilePlan> PlanUnzipAsync(FileLocation archive, string? programLanguage, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(archive);
-        return PlanAsync(new FileRequest(FileWork.Unzip, [archive], null, null) { Language = programLanguage }, cancellationToken);
+
+        // The programs' language is English until the user chooses another, which says nothing about where an
+        // archive comes from.
+        var language = ZipContents.CodePageOf(programLanguage) is null ? _options.PhoneLanguage : programLanguage;
+        return PlanAsync(new FileRequest(FileWork.Unzip, [archive], null, null) { Language = language }, cancellationToken);
     }
 
     // Several entries of one work lie in one folder, so none of them holds another.

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Heat;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
@@ -210,11 +211,13 @@ public sealed class ShelfPageTests
         SettingsPageTests.Plain(settings, "Defaults").Command!.Execute(null);
         fixture.Run();
         var defaults = Assert.IsType<DefaultsPageViewModel>(fixture.Frame.SelectedPages.Top);
-        var heat = SettingsPageTests.Row<SettingRowViewModel>(defaults, "Frame rate when hot");
-        heat.Menu[0].Single(item => item.Text == "Custom").Command.Execute(null);
-        await defaults.Saved;
-        SettingsPageTests.Row<StepperRowViewModel>(defaults, "When cool").Change(90);
-        await defaults.Saved;
+        SettingsPageTests.Plain(defaults, "Frame rate when hot").Command!.Execute(null);
+        fixture.Run();
+        var heat = Assert.IsType<HeatPageViewModel>(fixture.Frame.SelectedPages.Top);
+        SettingsPageTests.Row<HeatCurveRowViewModel>(heat, "Frame rate when hot").Choose(HeatPreset.Custom);
+        await heat.Saved;
+        SettingsPageTests.Row<StepperRowViewModel>(heat, "When cool").Change(90);
+        await heat.Saved;
 
         Assert.Equal((90, ShelfView.Covers), (fixture.Fakes.Settings.Saved!.CustomHeatPoints.Normal, fixture.Fakes.Settings.Saved.ShelfView));
 

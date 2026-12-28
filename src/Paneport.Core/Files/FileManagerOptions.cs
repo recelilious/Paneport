@@ -43,6 +43,12 @@ public sealed class FileManagerOptions
     /// </summary>
     public FileWorkGate? Gate { get; init; }
 
+    /// <summary>
+    /// Gets the phone's first language, such as <c>ja-JP</c> or <c>zh-Hans-AU</c>, or null where it is not known.
+    /// Its code page reads the old names of an archive when the language of the programs needs none of its own.
+    /// </summary>
+    public string? PhoneLanguage { get; init; }
+
     /// <summary>Gets what keeps the device at work during a run, or null where it needs no such thing.</summary>
     public ICopyHold? CopyHold { get; init; }
 

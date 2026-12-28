@@ -276,6 +276,9 @@ internal static partial class CompositionRoot
             SteamLibrary = steam.Library,
             GameRuns = () => FileManager.IsSession(games.Controller.Phase, games.Controller.LaunchSession.Holder),
             Gate = fileGate,
+
+            // Not the culture of the texts, which follows the languages that the app has (FollowTheAppsLanguage).
+            PhoneLanguage = NSLocale.PreferredLanguages is [{ Length: > 0 } first, ..] ? first : null,
             CopyHold = copyHold,
             ClassifyAgain = classifier is { } again
                 ? appId => again.ClassifyAsync(appId, CancellationToken.None)

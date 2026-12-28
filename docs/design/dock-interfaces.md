@@ -332,7 +332,7 @@ File 42 holds them. Status Candidate, risk R1, doubt Low up to 108 and Medium ab
 
 There is no time limit in the source, so the 90 s of dock-host.md section 4.3 stand alone.
 
-**By the source, the account's name goes with the token.** The Dock host does not have it today. A name is personal, and no argument of `dockhost.exe` may be (dock-host.md section 7.1). So the design has to find a way for it.
+**By the source, the account's name goes with the token.** A name is personal, and no argument of `dockhost.exe` may be (dock-host.md section 7.1). So the name and the token take the token's way together, as one secret (dock-host.md section 5, C-0005 section 2).
 
 **The library's own copy.** The source does not say whether the library copies the token inside U1. What the project does with its own text speaks for a copy, without proving it (section 5). T6 overwrites the buffer only after the answer in its first run and right after U1 in its second.
 

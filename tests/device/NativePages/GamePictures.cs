@@ -22,8 +22,6 @@ internal static class GamePictures
 {
     public const string Walk = "game-walk";
 
-    public static long DrawnAfter { get; private set; }
-
     // The menu as the developer mode has it.
     public const string Developer = "game-menu-developer";
 
@@ -111,18 +109,8 @@ internal static class GamePictures
         }
 
         var over = root.View!.Subviews.OfType<OverGameView>().Single();
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        try
-        {
-            await NativePageShow.UntilAsync(
-                () => HasDrawnControls(over) == over.Model.IsGamepadShown, "The picture of the on-screen controls");
-            DrawnAfter = watch.ElapsedMilliseconds;
-        }
-        catch (TimeoutException)
-        {
-            DrawnAfter = -1;
-        }
-
+        await NativePageShow.UntilAsync(
+            () => HasDrawnControls(over) == over.Model.IsGamepadShown, "The picture of the on-screen controls");
         return over;
     }
 

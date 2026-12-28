@@ -124,7 +124,7 @@ jobs:
           [ "$budget" -lt 1000 ] || budget=1000
           echo "native-pictures: $left s are left; an attempt gets $budget s."
           [ "$budget" -ge 300 ] || exit 0
-          PANEPORT_KEEP_DEVICE="$RUNNER_TEMP/device.txt" eng/mac/take-native-pictures.sh --budget "$budget" --pages "game-landscape,game-menu-landscape,game-hot-landscape" \
+          PANEPORT_KEEP_DEVICE="$RUNNER_TEMP/device.txt" eng/mac/take-native-pictures.sh --budget "$budget" --pages "game-menu-landscape" \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
 

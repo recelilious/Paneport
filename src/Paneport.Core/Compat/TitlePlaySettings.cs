@@ -75,6 +75,15 @@ public sealed class TitlePlaySettings
         try
         {
             var title = await _compat.LoadAsync(id, CancellationToken.None);
+            if (title.Device.Status == TitleEntryStatus.Rejected)
+            {
+                // A file that this build cannot read stays as it is: a change would lose what it holds
+                // (compat-db.md section 6).
+                _log.Write(
+                    LogLevel.Warning, nameof(TitlePlaySettings), "A setting was not kept: the title's file cannot be read.");
+                return false;
+            }
+
             var user = title.Defaults.Play;
             var reviewed = title.Bundled.Entry?.Play;
             var others = new PlaySettings

@@ -300,7 +300,7 @@ C-0007 section 4 says what may be loaded, from where, and how it is kept. This i
 - A row that leaves the screen before its cover had its turn takes the request back. So a fast scroll through a long shelf loads only what stays on the screen.
 - A load may take 20 s. The file has at most 4 MB and begins as a JPEG or a PNG does. It is written under another name and renamed.
 - A cover that could not be loaded is left alone for ten minutes, or until the player pulls the shelf down or Steam logs on. One that the server does not have waits for the app's next start.
-- While a Windows session starts or runs, no load begins. One that runs already goes on to its end.
+- While a Windows session starts or runs, no load begins. One that runs already goes on to its end. A cover that was asked for in that time counts as one to ask for again: when the game did not start and its row still shows, pulling the shelf down loads it.
 
 **Keeping.** The covers lie in `Library/Caches/Paneport/covers/`. A cover's file bears the time at which it was last asked for. When a new one would take the folder above 200 MB, those with the oldest times go, until it is a tenth below. iOS may empty the folder at any time, and a cover that is gone is loaded again.
 

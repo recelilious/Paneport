@@ -48,6 +48,9 @@ public sealed class CoverStore : IDisposable
 
     // The round in which the covers were last deleted. One of an earlier round belongs to an account that is gone.
     private int _emptied;
+
+    // Whether a cover was asked for while no load might begin. A view asks once, so it would wait for ever.
+    private bool _heldBack;
     private bool _saidWhy;
 
     // Held while the folder changes, so that nothing is written once a sign-out has begun to delete.
@@ -112,16 +115,17 @@ public sealed class CoverStore : IDisposable
         CoverFile.IsName(file) ? new TitleCover(this, appId, file!, Round) : null;
 
     /// <summary>
-    /// Lets the covers that could not be loaded be asked for again at once. One that the server does not have stays
-    /// away until the next start of the app.
+    /// Lets the covers that could not be loaded, or for which no load might begin, be asked for again at once. One that
+    /// the server does not have stays away until the next start of the app.
     /// </summary>
     public void TryAgain()
     {
         lock (_lock)
         {
-            if (_failed.Count > 0)
+            if (_failed.Count > 0 || _heldBack)
             {
                 _failed.Clear();
+                _heldBack = false;
                 _saidWhy = false;
                 _round++;
             }
@@ -147,6 +151,7 @@ public sealed class CoverStore : IDisposable
 
             _loads.Clear();
             _failed.Clear();
+            _heldBack = false;
             _absent.Clear();
             _saidWhy = false;
             _emptied = ++_round;
@@ -238,7 +243,7 @@ public sealed class CoverStore : IDisposable
             await _turns.WaitAsync(load.GivenUp).ConfigureAwait(false);
             try
             {
-                return _mayLoad() && Begin(load) ? await FetchAsync(cover, path, load).ConfigureAwait(false) : null;
+                return MayLoad() && Begin(load) ? await FetchAsync(cover, path, load).ConfigureAwait(false) : null;
             }
             finally
             {
@@ -442,6 +447,21 @@ public sealed class CoverStore : IDisposable
             LogLevel.Warning,
             nameof(CoverStore),
             $"A cover could not be loaded: {exception.GetType().Name}{cause}.");
+    }
+
+    private bool MayLoad()
+    {
+        if (_mayLoad())
+        {
+            return true;
+        }
+
+        lock (_lock)
+        {
+            _heldBack = true;
+        }
+
+        return false;
     }
 
     private bool Begin(Load load)

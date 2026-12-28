@@ -68,10 +68,10 @@ internal sealed class ShelfCoverCell : UICollectionViewCell, IShelfCell
         _line = Styles.Label(Styles.Font(UIFontTextStyle.Footnote), UIColor.SecondaryLabel);
 
         // The bar is white in both looks. A title's own cover can be as bright, so the bar stands on a dark band, whose
-        // corners the cover cuts.
+        // corners the cover cuts. On a white cover the done part of the bar still has a contrast of 3 to 1 to the rest.
         _shade = new UIView
         {
-            BackgroundColor = UIColor.Black.ColorWithAlpha(0.5f),
+            BackgroundColor = UIColor.Black.ColorWithAlpha(0.65f),
             TranslatesAutoresizingMaskIntoConstraints = false,
         };
         _progress = new UIProgressView(UIProgressViewStyle.Default)

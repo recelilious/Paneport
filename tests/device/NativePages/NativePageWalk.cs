@@ -36,6 +36,7 @@ internal sealed partial class NativePageWalk(
     {
         await UntilAsync(ShelfDiffers, "The shelf");
         await Task.Delay(500);
+        await MeasureAsync();
         await UntilAsync(HeadDiffers, "The head of the shelf");
         await WorkOnATitleAsync();
         await FollowADownloadAsync();

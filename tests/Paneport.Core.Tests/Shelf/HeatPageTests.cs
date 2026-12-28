@@ -114,6 +114,30 @@ public sealed class HeatPageTests
         Assert.Equal((78, 41), (cool.Number, hot.Number));
     }
 
+    // What is read back after a save is older than a step that came in the meantime.
+    [Fact]
+    public async Task AStepWhileTheOneBeforeIsReadBackStays()
+    {
+        var page = await OpenCustomAsync();
+        var gate = _settings.SaveGate = new TaskCompletionSource();
+        var cool = Stepper(page, "When cool");
+        List<int> shown = [];
+        cool.PropertyChanged += (_, change) => shown.AddRange(change.PropertyName == nameof(cool.Number) ? [cool.Number] : []);
+        cool.Change(79);
+        _settings.Loaded = () =>
+        {
+            _settings.Loaded = null;
+            cool.Change(78);
+        };
+
+        gate.SetResult();
+        await page.Saved;
+        await page.Saved;
+
+        Assert.Equal([79, 78], shown);
+        Assert.Equal(new HeatPoints(78, 40), _settings.Saved!.CustomHeatPoints);
+    }
+
     [Fact]
     public async Task AFingerMovesThePointsAndTheyAreSavedOnceItLeaves()
     {

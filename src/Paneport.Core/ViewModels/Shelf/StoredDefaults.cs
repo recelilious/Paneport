@@ -138,8 +138,15 @@ internal sealed class StoredDefaults(
         {
             try
             {
-                Defaults = await store.LoadAsync(CancellationToken.None);
-                Points = (await settings.LoadAsync(CancellationToken.None)).CustomHeatPoints;
+                var defaults = await store.LoadAsync(CancellationToken.None);
+                var values = await settings.LoadAsync(CancellationToken.None);
+
+                // A change that came meanwhile shows already, and its own save reads both again.
+                if (round == _round)
+                {
+                    Defaults = defaults;
+                    Points = values.CustomHeatPoints;
+                }
             }
             catch (Exception exception)
             {

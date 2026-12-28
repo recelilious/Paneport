@@ -382,7 +382,25 @@ internal sealed partial class NativePageWalk
         var groups = Rows().Groups;
         return PlacesDiffer(view, [.. groups.Select(group => group.Rows.Select(NameOn).ToList())])
             ?? TextsDiffer(view, groups.SelectMany(TextsOf))
-            ?? ButtonsDiffer(view);
+            ?? ButtonsDiffer(view)
+            ?? ControlsDiffer(ListOf(view)!);
+    }
+
+    // A switch and a stepper stand in their row, beside its texts.
+    private static string? ControlsDiffer(UICollectionView list) => list.VisibleCells
+        .SelectMany(cell => ((UIView[])[.. AllIn<UISwitch>(cell), .. AllIn<UIStepper>(cell)])
+            .Select(control => ControlDiffers(cell, control)))
+        .FirstOrDefault(found => found is not null);
+
+    private static string? ControlDiffers(UICollectionViewCell cell, UIView control)
+    {
+        CGRect placeOf(UIView view) => view.ConvertRectToView(view.Bounds, cell);
+        var place = placeOf(control);
+        return !cell.Bounds.Contains(place) ? $"a {control.GetType().Name} at {place} reaches out of its row"
+            : LabelsIn(cell).FirstOrDefault(
+                label => !label.IsDescendantOfView(control) && placeOf(label).IntersectsWith(place)) is { } covered
+                ? $"a {control.GetType().Name} lies over \"{covered.Text}\""
+            : null;
     }
 
     // The menus of the rows come once the page has read what is saved.

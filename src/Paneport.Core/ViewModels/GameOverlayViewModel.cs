@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 using System.ComponentModel;
-using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Display;
 using Paneport.Core.Hosting;
@@ -15,9 +15,9 @@ using Paneport.Core.Sessions;
 namespace Paneport.Core.ViewModels;
 
 /// <summary>
-/// The overlay over a running game: the button of the in-game menu, the menu and the performance HUD
-/// (docs/design/session-flow.md sections 5 and 6). While the menu is open, the input is held back
-/// from the game; the game itself keeps running.
+/// What lies over a running game: the button of the in-game menu, the menu, the numbers, what happens and the
+/// on-screen gamepad (docs/design/session-flow.md sections 5 and 6). While the menu is open, the input is held
+/// back from the game; the game itself keeps running.
 /// </summary>
 public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 {
@@ -26,6 +26,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     // The same for the notice that no picture has come yet.
     private const int PictureNoticeReadings = 20;
+
+    private const double MegabytesPerGigabyte = 1024;
 
     private readonly GameSessionController _controller;
     private readonly SessionMonitor _monitor;
@@ -37,14 +39,20 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     private int _criticalNoticeLeft;
     private bool _pictureMissing;
     private int _pictureNoticeLeft;
+    private GameSessionConfig? _config;
 
     /// <summary>Creates the overlay of one session screen.</summary>
     /// <param name="controller">The launch flow.</param>
     /// <param name="monitor">The session's readings.</param>
     /// <param name="input">The input that goes to the game.</param>
     /// <param name="keyboard">The phone's keyboard, or null where there is none.</param>
+    /// <param name="kept">What keeps the menu's changes for the title, or null where nothing does.</param>
     public GameOverlayViewModel(
-        GameSessionController controller, SessionMonitor monitor, IGameInput input, GameKeyboard? keyboard = null)
+        GameSessionController controller,
+        SessionMonitor monitor,
+        IGameInput input,
+        GameKeyboard? keyboard = null,
+        TitlePlaySettings? kept = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         ArgumentNullException.ThrowIfNull(monitor);
@@ -53,6 +61,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _monitor = monitor;
         _input = input;
         _keyboard = keyboard;
+        Menu = new(this, controller, monitor, input, keyboard, kept);
         _controller.PropertyChanged += OnControllerChanged;
         _monitor.Updated += OnMonitorUpdated;
         _input.MenuRequested += OnMenuRequested;
@@ -74,6 +83,9 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial PadLayout Layout { get; private set; } = PadLayout.Standard;
 
+    /// <summary>Gets the menu.</summary>
+    public GameMenuViewModel Menu { get; }
+
     /// <summary>Gets whether the menu is open.</summary>
     [ObservableProperty]
     public partial bool IsMenuOpen { get; private set; }
@@ -93,7 +105,10 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string StatusText { get; private set; } = string.Empty;
 
-    /// <summary>Gets the lines of the performance HUD.</summary>
+    /// <summary>
+    /// Gets the numbers: one line of the frame rate, the memory and the phone's heat, or with the developer mode
+    /// all that is known.
+    /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTopPanelShown))]
     public partial string HudText { get; private set; } = string.Empty;
@@ -114,32 +129,12 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     /// <summary>Gets whether the panel at the top has a notice or the HUD to show.</summary>
     public bool IsTopPanelShown => HudText.Length > 0 || NoticeText.Length > 0 || KeyboardNoticeText.Length > 0;
 
-    /// <summary>Gets the label of the measurement's button.</summary>
-    [ObservableProperty]
-    public partial string MeasurementButtonText { get; private set; } = string.Empty;
-
-    /// <summary>Gets the label of the HUD's button.</summary>
-    public string HudButtonText => IsHudShown ? OverlayTexts.HideHud : OverlayTexts.ShowHud;
-
     /// <summary>
     /// Gets whether the on-screen gamepad is drawn: the input says it is visible, the game runs, and the
     /// phone's keyboard, which would cover its lower half, is closed.
     /// </summary>
     [ObservableProperty]
     public partial bool IsGamepadShown { get; private set; }
-
-    /// <summary>Gets whether there is an on-screen gamepad to show.</summary>
-    public bool HasGamepad => _input.HasOnScreenGamepad;
-
-    /// <summary>Gets the label of the gamepad's button.</summary>
-    public string GamepadButtonText =>
-        _input.ShowsOnScreenGamepad ? OverlayTexts.HideGamepad : OverlayTexts.ShowGamepad;
-
-    /// <summary>Gets whether there is a phone's keyboard to type with.</summary>
-    public bool HasKeyboard => _keyboard is not null;
-
-    /// <summary>Gets the label of the keyboard's button.</summary>
-    public string KeyboardButtonText => _keyboard is { IsOpen: true } ? OverlayTexts.HideKeyboard : OverlayTexts.ShowKeyboard;
 
     /// <inheritdoc/>
     public void Dispose()
@@ -154,7 +149,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
             _keyboard.Close();
         }
 
-        Close();
+        CloseMenu();
     }
 
     /// <summary>Passes the state that the touches on the on-screen gamepad make to the input.</summary>
@@ -170,81 +165,48 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         }
 
         _input.IsBlocked = true;
+        Menu.Refresh();
         IsMenuOpen = true;
-        ShowReadings();
     }
 
-    [RelayCommand]
-    private void Resume() => Close();
-
-    [RelayCommand]
-    private void Quit()
-    {
-        Close();
-        _controller.Quit();
-    }
-
-    [RelayCommand]
-    private void ToggleHud()
-    {
-        IsHudShown = !IsHudShown;
-        OnPropertyChanged(nameof(HudButtonText));
-        ShowReadings();
-    }
-
-    [RelayCommand]
-    private void ToggleGamepad()
-    {
-        if (_input.HasOnScreenGamepad)
-        {
-            _input.ShowsOnScreenGamepad = !_input.ShowsOnScreenGamepad;
-            ShowGamepad();
-        }
-    }
-
-    // The menu closes first in both cases: the keyboard opens only while the game has the input, and a
-    // player who hides it wants to play on.
-    [RelayCommand]
-    private void ToggleKeyboard()
-    {
-        Close();
-        if (_keyboard is { IsOpen: true })
-        {
-            _keyboard.Close();
-        }
-        else
-        {
-            _keyboard?.Open();
-        }
-    }
-
-    [RelayCommand]
-    private void ToggleMeasurement()
-    {
-        if (_monitor.IsMeasuring)
-        {
-            _monitor.StopMeasurement();
-        }
-        else
-        {
-            _monitor.StartMeasurement();
-            Close();
-        }
-    }
-
-    private void Close()
+    internal void CloseMenu()
     {
         IsMenuOpen = false;
+        Menu.Leave();
         _input.IsBlocked = false;
     }
 
-    private void OnMenuRequested(object? sender, EventArgs e) => OpenMenu();
+    // The menu closes first, so that the keys that ask the game to close reach it.
+    internal void Quit()
+    {
+        CloseMenu();
+        _controller.Quit();
+    }
+
+    internal void ShowHud(bool shown)
+    {
+        IsHudShown = shown;
+        Menu.Refresh();
+        ShowReadings();
+    }
+
+    // A controller has nothing else to close it with.
+    private void OnMenuRequested(object? sender, EventArgs e)
+    {
+        if (IsMenuOpen)
+        {
+            CloseMenu();
+        }
+        else
+        {
+            OpenMenu();
+        }
+    }
 
     private void OnGamepadChanged(object? sender, EventArgs e) => ShowGamepad();
 
     private void OnKeyboardChanged(object? sender, EventArgs e)
     {
-        OnPropertyChanged(nameof(KeyboardButtonText));
         OnPropertyChanged(nameof(KeyboardNoticeText));
         OnPropertyChanged(nameof(IsTopPanelShown));
         ShowGamepad();
@@ -252,8 +214,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     private void ShowGamepad()
     {
-        OnPropertyChanged(nameof(HasGamepad));
-        OnPropertyChanged(nameof(GamepadButtonText));
+        Menu.Refresh();
         IsGamepadShown = IsRunning && _input.IsOnScreenGamepadVisible && _keyboard is not { IsOpen: true };
     }
 
@@ -268,6 +229,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     private void OnMonitorUpdated(object? sender, EventArgs e)
     {
         ShowNotice();
+        Menu.Refresh();
         ShowReadings();
     }
 
@@ -338,7 +300,18 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     // after that, so the name that the first phase shows is the entry's touchLayout. A phase before
     // Starting, which nothing shows, may read an older one. A name that this build does not ship gives
     // the standard layout.
-    private void ShowLayout() => Layout = PadLayout.Find(_controller.Config?.TouchLayout);
+    //
+    // Whether the gamepad shows at first is the title's setting too. It counts once for a launch, so that a change
+    // in the menu stays, and in both directions, because the input outlives a launch that failed.
+    private void ShowLayout()
+    {
+        Layout = PadLayout.Find(_controller.Config?.TouchLayout);
+        if (_controller.Config is { } config && !ReferenceEquals(config, _config))
+        {
+            _config = config;
+            _input.ShowsOnScreenGamepad = TitlePlaySettings.ShowsOnScreenControls(config.Controls);
+        }
+    }
 
     private void ShowPhase()
     {
@@ -358,26 +331,41 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
             : string.Empty;
         if (!IsRunning && IsMenuOpen)
         {
-            Close();
+            CloseMenu();
         }
     }
 
     // The texts change only when the monitor reads, which is at most twice a second.
-    private void ShowReadings()
+    private void ShowReadings() => HudText = !IsHudShown ? string.Empty
+        : _controller.Config is { IsDeveloperModeOn: true } ? Details()
+        : Line();
+
+    private string Line()
     {
-        MeasurementButtonText = _monitor.IsMeasuring
-            ? OverlayTexts.StopMeasurement(Clock(_monitor.MeasurementElapsed), Clock(SessionMonitor.MeasurementSpan))
-            : OverlayTexts.StartMeasurement;
-        if (!IsHudShown)
+        var recent = _monitor.Recent;
+        var parts = new List<string>
         {
-            HudText = string.Empty;
-            return;
+            recent.Frames == 0
+                ? OverlayTexts.NoFrames
+                : SettingsTexts.Rate((int)Math.Round(recent.MedianFramesPerSecond)),
+        };
+        if (_monitor.Memory is { } memory)
+        {
+            parts.Add(OverlayTexts.MemoryInUse(
+                Megabytes(memory.Budget.FootprintBytes) / MegabytesPerGigabyte,
+                Megabytes(memory.Budget.LimitBytes) / MegabytesPerGigabyte));
+            parts.Add(OverlayTexts.Heat(memory.Thermal));
         }
 
+        return string.Join(" · ", parts);
+    }
+
+    private string Details()
+    {
         var lines = new List<string> { OverlayTexts.Now(Rates(_monitor.Recent)) };
         if (_monitor.Measurement is { } measured)
         {
-            var time = Clock(_monitor.MeasurementElapsed);
+            var time = GameMenuViewModel.Clock(_monitor.MeasurementElapsed);
             lines.Add(_monitor.IsMeasuring
                 ? OverlayTexts.MeasuredSoFar(time, Rates(measured))
                 : OverlayTexts.MeasuredOver(time, Rates(measured)));
@@ -406,14 +394,12 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
             lines.Add(OverlayTexts.MemoryNotRead);
         }
 
-        HudText = string.Join('\n', lines);
+        return string.Join('\n', lines);
     }
 
     private static string Rates(GameFrameRates rates) => rates.Frames == 0
         ? OverlayTexts.NoFrames
         : OverlayTexts.Rates(rates.MedianFramesPerSecond, rates.LowOnePercentFramesPerSecond.GetValueOrDefault());
-
-    private static string Clock(TimeSpan time) => time.ToString(@"m\:ss", CultureInfo.InvariantCulture);
 
     private static ulong Megabytes(ulong bytes) => bytes / MemoryLimitCheck.BytesPerMegabyte;
 }

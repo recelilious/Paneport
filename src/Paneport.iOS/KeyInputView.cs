@@ -54,6 +54,10 @@ internal sealed class KeyInputView : UIView, IUIKeyInput
     [Export("isSecureTextEntry")]
     public bool SecureTextEntry { get; } = true;
 
+    // Dark like everything over a game, whatever the look of the phone.
+    [Export("keyboardAppearance")]
+    public UIKeyboardAppearance KeyboardAppearance { get; } = UIKeyboardAppearance.Dark;
+
     public void InsertText(string text) => _keyboard.Insert(text);
 
     public void DeleteBackward() => _keyboard.DeleteBackward();

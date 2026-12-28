@@ -50,6 +50,8 @@ internal sealed class FakeGameInput : IGameInput
 
     public bool IsOnScreenGamepadVisible => _hasOnScreenGamepad && _showsOnScreenGamepad;
 
+    public TouchMouseMode TouchMode { get; set; }
+
     public void UpdateOnScreen(PadState state) => _onScreenStates.Add(state);
 
     public void Send(string input)

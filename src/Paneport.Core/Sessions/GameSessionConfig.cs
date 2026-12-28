@@ -116,6 +116,15 @@ public sealed record GameSessionConfig(
     /// </summary>
     public TouchMouseMode TouchMode { get; init; }
 
+    /// <summary>Gets which controls the title starts with.</summary>
+    public ControlsMode Controls { get; init; }
+
+    /// <summary>
+    /// Gets whether the developer mode is on, which adds the measurement to the menu in the game and the details
+    /// to its numbers.
+    /// </summary>
+    public bool IsDeveloperModeOn { get; init; }
+
     /// <summary>
     /// Gets the heat preset of the session, which sets which frame rate cap applies in each thermal state
     /// (docs/design/memory.md section 4).

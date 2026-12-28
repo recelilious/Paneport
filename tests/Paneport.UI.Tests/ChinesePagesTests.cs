@@ -69,9 +69,8 @@ public sealed partial class ChinesePagesTests
         // The lines and messages that only one state shows were among them.
         string[] expected =
         [
-            OverlayTexts.Interrupted(1), OverlayTexts.LimitOwnRate(60), OverlayTexts.LimitPreset(60), OverlayTexts.Now(OverlayTexts.NoFrames),
-            OverlayTexts.MemoryNotRead, GraphicsTexts.RecordUnreadable, GraphicsTexts.SaveFailed, GraphicsTexts.FrameRateNotUsed(50),
-            SettingsTexts.SaveFailed, SettingsTexts.SignOutFailed,
+            GraphicsTexts.RecordUnreadable, GraphicsTexts.SaveFailed, GraphicsTexts.FrameRateNotUsed(50), SettingsTexts.SaveFailed,
+            SettingsTexts.SignOutFailed,
         ];
         Assert.Empty(expected.Except(shown));
     }

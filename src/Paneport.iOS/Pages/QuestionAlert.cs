@@ -19,6 +19,9 @@ internal sealed class QuestionAlert(UIViewController page, IQuestionSource model
     private TitleQuestion? _asked;
     private bool _shown;
 
+    // The look of the alert, where it is not the app's.
+    public UIUserInterfaceStyle Look { get; init; }
+
     public void Show()
     {
         var question = model.Question;
@@ -56,6 +59,7 @@ internal sealed class QuestionAlert(UIViewController page, IQuestionSource model
         }
 
         var alert = UIAlertController.Create(question.Title, question.Text, UIAlertControllerStyle.Alert);
+        alert.OverrideUserInterfaceStyle = Look;
         alert.AddAction(UIAlertAction.Create(question.NoText, UIAlertActionStyle.Cancel, _ => Answer(yes: false)));
         if (question.Other is not null)
         {

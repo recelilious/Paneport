@@ -17,6 +17,14 @@ public sealed partial class SwitchRowViewModel : RowViewModel
     [ObservableProperty]
     public partial bool IsOn { get; internal set; }
 
+    /// <summary>Gets whether the switch can be moved now.</summary>
+    [ObservableProperty]
+    public partial bool CanChange { get; internal set; } = true;
+
+    /// <summary>Gets the smaller text under the name, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string Detail { get; internal set; } = string.Empty;
+
     /// <summary>
     /// Takes the player's change. The event of <see cref="IsOn"/> comes in any case, because the switch on the
     /// screen has moved already and goes back when the change was not taken.

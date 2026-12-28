@@ -68,7 +68,8 @@ internal sealed class DeviceGameInput
         Stop();
         _root = root;
         Starting?.Invoke(this, EventArgs.Empty);
-        _touch = new GameTouchInput(Router, PictureOf(root.GameView), mode, RunLater);
+        Router.TouchMode = mode;
+        _touch = new GameTouchInput(Router, PictureOf(root.GameView), RunLater);
 
         // The controllers connect first, so that the router has them when it turns on.
         _lease = Capture.Enable(forGame: true);

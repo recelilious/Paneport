@@ -160,10 +160,12 @@ public sealed partial class SteamLibrary
         PublishFull();
     }
 
-    // Forgets the list and ends the sync that may bring it back.
+    // Forgets the list and ends the sync that may bring it back. The state says so at once: a page that is drawn
+    // while the steps of a sign-out run would otherwise ask for what they delete, such as a title's cover.
     private async Task ForgetListAsync(CancellationToken cancellationToken)
     {
         _owned.Clear();
+        PublishFull();
         await TryAsync(() => _sync.CancelAsync(cancellationToken)).ConfigureAwait(false);
     }
 

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using CoreGraphics;
-using GameController;
 using Paneport.Core.Compat;
 using Paneport.Core.Input;
 using Paneport.Core.Sessions;
@@ -17,6 +16,10 @@ namespace Paneport.DeviceTest.NativePages;
 // changes reaches the input at once, and the next start of the title finds it.
 internal sealed partial class NativePageWalk
 {
+    // What WCAG asks of a text (1.4.3). The game shines through the glass, so that most titles on it stand out less
+    // than black on white.
+    private const double LeastContrastOnGlass = 4.5;
+
     private GameInputRouter Router => (GameInputRouter)services.Games!.Input;
 
     public async Task RunGameAsync(RootViewController root)
@@ -27,9 +30,7 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => StartDiffers(over), "The start of the game");
         phone.Starting.SetResult();
         await UntilAsync(() => GameDiffers(root, over), "The game");
-        say($"seen: controllers: {string.Join("; ", GCController.Controllers.Select(one => $"{one.ProductCategory}, {one.VendorName}, extended {one.ExtendedGamepad is not null}"))}");
         await OpenTheMenuAsync(over);
-        say($"seen: the menu {over.Menu.Frame}; {string.Join("; ", ButtonsIn(over.Menu).Select(one => $"{one.Configuration?.Title} {one.Frame.Width} of {one.IntrinsicContentSize.Width}"))}");
         await ShowTheNumbersAsync(over);
         await HideTheControlsAsync(over);
         await ChooseTheTouchesAsync(over);
@@ -155,7 +156,8 @@ internal sealed partial class NativePageWalk
             : null;
     }
 
-    // It hangs at the place of its button, all of it can be reached, and no touch beside it reaches the game.
+    // It hangs from the place of its button and covers the controls behind it up to their edge, all of it can be
+    // reached, and no touch beside it reaches the game.
     private string? MenuDiffers(OverGameView over)
     {
         var (menu, model, button) = (over.Menu, over.Model.Menu, over.Button);
@@ -167,9 +169,10 @@ internal sealed partial class NativePageWalk
         var switches = model.Rows.OfType<SwitchRowViewModel>();
         var wrong = switches.FirstOrDefault(row => SwitchOf(over, row).On != row.IsOn);
         var rows = AllIn<GameMenuRow>(menu).ToList();
+        var right = over.Bounds.Width - (nfloat)OverGamePlaces.RightOfTheMenu((double)over.SafeAreaInsets.Right);
         string[] texts = [model.Resume.Text, model.End.Text, model.Note, .. model.Rows.SelectMany(TextsOf)];
-        return !NearlySame(menu.Frame.Right, button.Frame.Right) || !NearlySame(menu.Frame.Top, button.Frame.Top)
-                ? $"the menu is at {menu.Frame}, and its button at {button.Frame}"
+        return !NearlySame(menu.Frame.Right, right) || !NearlySame(menu.Frame.Top, button.Frame.Top)
+                ? $"the menu is at {menu.Frame}, and should end at {right}, as high as its button at {button.Frame}"
             : !over.SafeAreaLayoutGuide.LayoutFrame.Inset(-1, -1).Contains(menu.Frame) ? $"it is at {menu.Frame}"
             : !ReferenceEquals(over.HitTest(new CGPoint(30, 200), null), over.Beside)
                 ? "a touch beside the menu goes through"
@@ -180,7 +183,7 @@ internal sealed partial class NativePageWalk
             : TextsDiffer(menu, texts)
                 ?? ButtonsDiffer(menu)
                 ?? OutOfReach(over, rows.SelectMany(row => LabelsIn(row.ArrangedSubviews[0])))
-                ?? TitlesAreFaint(menu);
+                ?? TitlesAreFaint(menu, LeastContrastOnGlass);
     }
 
     private static string? NumbersDiffer(OverGameView over)

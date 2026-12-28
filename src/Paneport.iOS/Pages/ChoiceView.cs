@@ -26,6 +26,9 @@ internal sealed class ChoiceView : UIStackView
         configuration.Indicator = UIButtonConfigurationIndicator.Popup;
         _menu = UIButton.GetButton(configuration, null);
         _menu.ShowsMenuAsPrimaryAction = true;
+
+        // One above the other, because in a row the hidden one would still give the other its height.
+        Axis = UILayoutConstraintAxis.Vertical;
         AddArrangedSubview(_segments);
         AddArrangedSubview(_menu);
     }

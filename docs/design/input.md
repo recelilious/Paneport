@@ -128,7 +128,7 @@ A session ran one Windows process until S8.1.4 ([single-process-wine.md](single-
 
 ### 7.1 The phone's keyboard
 
-A launcher asks for an account, and a game asks for a name. The row "Keyboard" of the in-game menu closes the menu and opens the phone's keyboard; the same row, the keyboard's own key where it has one, and the end of the game close it. The game gets the text as keys of a US keyboard through the path of a hardware keyboard, so neither the host nor the fork has a part for it.
+A launcher asks for an account, and a game asks for a name. The row "Keyboard" of the in-game menu closes the menu and opens the phone's keyboard; the same row, the keyboard's own key where it has one, and the end of the game close it. It is dark, whatever the look of the phone, as everything over a game is. The game gets the text as keys of a US keyboard through the path of a hardware keyboard, so neither the host nor the fork has a part for it.
 
 - **The view.** `KeyInputView` is a `UIView` with `UIKeyInput`, without a size, over the game's screen. It holds no text and hands each piece on at once. Correction, prediction, capitalization, spell checking, smart quotes, smart dashes and smart spaces are off, because the game must get what the player typed. The text may be a password, so nothing of it is stored, logged or exported, a refusal does not repeat it, and the view asks for secure entry, which is meant to keep other makers' keyboards, dictation and the learning of words away.
 - **Opening** lets go of everything that the game holds: gamepads, keys, mouse buttons, and the touches in flight. A finger that rests on the screen counts again only after it was lifted.
@@ -169,7 +169,7 @@ It is one controller. It takes slot 0 when a game shows and no controller is con
 | L3 | left | 0.43, 0.48 | 0.11 | 0.14 |
 | R3 | right | 0.55, 0.48 | 0.11 | 0.14 |
 
-The menu button and the texts over the game keep clear of the controls (`OverGamePlaces`, S8.5.8). The button stands at the top right, above the triggers: 48 x 44 points, 8 below the safe area, and at least 8 from its right edge and 48 from the edge of the screen. The texts stand at the top in the middle, between the bumpers, whose gap is at least 47 % of the safe area's width on every screen. A test holds both against the controls on four sizes of screens.
+The menu button and the texts over the game keep clear of the controls (`OverGamePlaces`, S8.5.8). The button stands at the top right, above the triggers: 48 x 44 points, 8 below the safe area, and at least 8 from its right edge and 48 from the edge of the screen. The texts stand at the top in the middle, between the bumpers, whose gap is at least 47 % of the safe area's width on every screen. The open menu may cover controls, which take no touch then, but covers them up to their right edge. A test holds all three against the controls on four sizes of screens.
 
 **Touches.** A finger belongs to the element on which it began until it lifts. A finger may slide between the four face buttons, as a thumb does; every other button stays pressed wherever its finger goes. The d-pad has eight directions and a dead center of 20% of its radius. A stick's deflection is the finger's distance from the center over the radius of what is drawn, limited to a circle, with a dead zone of 10% after which it starts at 0. A trigger is fully down or up. Two fingers on one element count once. A cancelled touch counts as lifted.
 

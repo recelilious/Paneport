@@ -45,6 +45,19 @@ public sealed class OverGamePlacesTests
     }
 
     [Theory]
+    [MemberData(nameof(Screens))]
+    public void NoControlShowsBesideTheMenuOnItsRight(
+        double width, double height, double left, double top, double right, double bottom)
+    {
+        var places = new PadLayoutFrame(PadLayout.Standard, width, height, left, top, right, bottom).Elements;
+        var end = width - OverGamePlaces.RightOfTheMenu(right);
+
+        Assert.All(places, place => Assert.True(
+            place.Drawn.Right <= end, $"{place.Element.Id} {place.Drawn} goes beyond the menu, which ends at {end}"));
+        Assert.InRange(end, OverGamePlaces.MenuButton(width, top, right).Right, width);
+    }
+
+    [Theory]
     [InlineData(0, 48)]
     [InlineData(40, 48)]
     [InlineData(62, 70)]

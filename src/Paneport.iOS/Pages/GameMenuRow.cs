@@ -18,7 +18,8 @@ internal sealed class GameMenuRow : UIStackView
 
     private readonly RowViewModel _row;
     private readonly ModelFollower _follower;
-    private readonly UILabel _detail = Styles.Text(UIFontTextStyle.Footnote, UIColor.SecondaryLabel);
+    private readonly UILabel _name = Styles.Text(UIFontTextStyle.Body, UIColor.Label);
+    private readonly UILabel _detail = SmallText();
     private readonly UIView _control;
 
     public GameMenuRow(RowViewModel row)
@@ -33,16 +34,10 @@ internal sealed class GameMenuRow : UIStackView
             _ => throw new NotSupportedException(row.GetType().Name),
         };
 
-        // The texts give way to the control.
-        var name = Styles.Text(UIFontTextStyle.Body, UIColor.Label);
-        name.Text = row.Name;
-        foreach (var text in (UILabel[])[name, _detail])
-        {
-            text.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
-            text.SetContentCompressionResistancePriority(1, UILayoutConstraintAxis.Horizontal);
-        }
-
-        AddArrangedSubview(new UIStackView([name, _detail]) { Axis = UILayoutConstraintAxis.Vertical });
+        _name.Text = row.Name;
+        _name.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
+        _detail.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
+        AddArrangedSubview(new UIStackView([_name, _detail]) { Axis = UILayoutConstraintAxis.Vertical });
         AddArrangedSubview(_control);
         Spacing = 12;
         HeightAnchor.ConstraintGreaterThanOrEqualTo(Least).Active = true;
@@ -50,16 +45,22 @@ internal sealed class GameMenuRow : UIStackView
         _follower.Start(row);
     }
 
-    // With the largest texts the control stands below the name.
+    // With the largest texts the control stands below the name. Beside it, the texts give way to the control.
     public void Arrange()
     {
         var largest = Styles.HasLargestTexts;
         Axis = largest ? UILayoutConstraintAxis.Vertical : UILayoutConstraintAxis.Horizontal;
         Alignment = largest ? UIStackViewAlignment.Leading : UIStackViewAlignment.Center;
+        var stays = largest ? (float)UILayoutPriority.DefaultHigh : 1;
+        _name.SetContentCompressionResistancePriority(stays, UILayoutConstraintAxis.Horizontal);
+        _detail.SetContentCompressionResistancePriority(stays, UILayoutConstraintAxis.Horizontal);
         Draw();
     }
 
     public void Leave() => _follower.Stop();
+
+    // iOS's own second color of texts is too faint on dark glass.
+    public static UILabel SmallText() => Styles.Text(UIFontTextStyle.Footnote, UIColor.White.ColorWithAlpha(0.7f));
 
     // A button that can be seen on the glass, whatever the game shows behind it.
     public static UIButtonConfiguration PaleButton()

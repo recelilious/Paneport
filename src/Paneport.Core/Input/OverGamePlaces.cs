@@ -19,6 +19,9 @@ public static class OverGamePlaces
     /// <summary>What the button keeps from the right edge of the screen at the least.</summary>
     public const double LeastRight = 48;
 
+    /// <summary>What the menu keeps from the right edge of the screen at the least.</summary>
+    public const double LeastRightOfTheMenu = 3;
+
     /// <summary>The width of the menu button.</summary>
     public const double ButtonWidth = 48;
 
@@ -40,6 +43,14 @@ public static class OverGamePlaces
     /// <param name="safeRight">The safe area's inset at the right.</param>
     /// <returns>The distance.</returns>
     public static double RightOf(double safeRight) => Math.Max(LeastRight, safeRight + Edge);
+
+    /// <summary>
+    /// Gives how far the open menu ends from the right edge of the screen. It covers the on-screen controls behind it
+    /// up to their right edge, because a line of one beside the menu would look like a fault.
+    /// </summary>
+    /// <param name="safeRight">The safe area's inset at the right.</param>
+    /// <returns>The distance.</returns>
+    public static double RightOfTheMenu(double safeRight) => Math.Max(LeastRightOfTheMenu, safeRight);
 
     /// <summary>Gives the widest that the texts may be.</summary>
     /// <param name="width">The width of the screen.</param>

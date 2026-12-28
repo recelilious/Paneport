@@ -20,8 +20,10 @@ internal sealed class GameMenuPanel : UIView
     // How small it is as it begins to open.
     private const double Smaller = 0.9;
 
-    // How dark the glass is, so that white texts can be read over a bright picture.
+    // How dark the glass is, so that white texts can be read over a bright picture, and how much darker the ground of
+    // the red title, which needs it more.
     private const float Darkness = 0.4f;
+    private const float DarknessOfTheEnd = 0.45f;
 
     private readonly GameMenuViewModel _model;
     private readonly ModelFollower _follower;
@@ -30,8 +32,9 @@ internal sealed class GameMenuPanel : UIView
     private readonly UIVisualEffectView _glass;
     private readonly UIScrollView _scroll = new() { TranslatesAutoresizingMaskIntoConstraints = false };
     private readonly UIStackView _buttons;
+    private readonly NSLayoutConstraint _widthOfTheEnd;
     private readonly UIStackView _all;
-    private readonly UILabel _note = Styles.Text(UIFontTextStyle.Footnote, UIColor.SecondaryLabel);
+    private readonly UILabel _note = GameMenuRow.SmallText();
     private IReadOnlyList<RowViewModel> _shown = [];
     private GameMenuRow[] _rows = [];
     private bool _isOpen;
@@ -51,7 +54,9 @@ internal sealed class GameMenuPanel : UIView
             TranslatesAutoresizingMaskIntoConstraints = false,
         };
         _glass.ContentView.Alpha = 0;
-        _buttons = new UIStackView([ResumeButton(model.Resume), EndButton(model.End)]) { Spacing = 8 };
+        var end = EndButton(model.End);
+        _widthOfTheEnd = end.WidthAnchor.ConstraintEqualTo(WidthOfTheEnd).Yielding();
+        _buttons = new UIStackView([ResumeButton(model.Resume), end]) { Spacing = 8 };
         _all = new UIStackView([_buttons])
         {
             Axis = UILayoutConstraintAxis.Vertical,
@@ -60,7 +65,8 @@ internal sealed class GameMenuPanel : UIView
         _all.SetCustomSpacing(Edge / 2, _buttons);
         _all.AddArrangedSubview(_note);
 
-        // The rows scroll where the phone's keyboard or the largest texts leave them no room.
+        // The rows scroll where the phone's keyboard or the largest texts leave them no room, so the sheet's wish to
+        // be as high as they are is weaker than what keeps them from being squeezed.
         _scroll.Layer.CornerRadius = Radius;
         _scroll.ClipsToBounds = true;
         _scroll.AddSubview(_all);
@@ -68,7 +74,7 @@ internal sealed class GameMenuPanel : UIView
         AddSubview(_glass);
         var (content, frame) = (_scroll.ContentLayoutGuide, _scroll.FrameLayoutGuide);
         var height = frame.HeightAnchor.ConstraintEqualTo(content.HeightAnchor);
-        height.Priority = (float)UILayoutPriority.DefaultHigh;
+        height.Priority = (float)UILayoutPriority.DefaultLow;
         NSLayoutConstraint.ActivateConstraints(
         [
             .. Fill(_glass, this),
@@ -163,6 +169,7 @@ internal sealed class GameMenuPanel : UIView
     {
         var largest = Styles.HasLargestTexts;
         _buttons.Axis = largest ? UILayoutConstraintAxis.Vertical : UILayoutConstraintAxis.Horizontal;
+        _widthOfTheEnd.Active = !largest;
         foreach (var row in _rows)
         {
             row.Arrange();
@@ -203,13 +210,13 @@ internal sealed class GameMenuPanel : UIView
         return UIButton.GetButton(configuration, MenuActions.For(item));
     }
 
+    // A light red on dark, because iOS's red cannot be read well on the ground of the other buttons.
     private static UIButton EndButton(ShelfMenuItem item)
     {
-        var configuration = Capsule(GameMenuRow.PaleButton(), item);
-        configuration.BaseForegroundColor = UIColor.SystemRed;
-        var button = UIButton.GetButton(configuration, MenuActions.For(item));
-        button.WidthAnchor.ConstraintEqualTo(WidthOfTheEnd).Yielding().Active = true;
-        return button;
+        var configuration = Capsule(UIButtonConfiguration.GrayButtonConfiguration, item);
+        configuration.BaseBackgroundColor = UIColor.Black.ColorWithAlpha(DarknessOfTheEnd);
+        configuration.BaseForegroundColor = UIColor.FromRGB(255, 105, 97);
+        return UIButton.GetButton(configuration, MenuActions.For(item));
     }
 
     private static UIButtonConfiguration Capsule(UIButtonConfiguration configuration, ShelfMenuItem item)

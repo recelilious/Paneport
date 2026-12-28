@@ -24,6 +24,9 @@ internal sealed class OverGameView : UIView
     private const int BesideTheMenu = 12;
 
     private static readonly UIColor s_fill = Of(PadPalette.Plain.Fill);
+
+    // Beside the open menu the texts can stand over on-screen controls, which must not shine through them.
+    private static readonly UIColor s_fillBesideTheMenu = s_fill.ColorWithAlpha(0.9f);
     private static readonly UIColor s_outline = Of((ISolidColorBrush)PadPalette.Plain.Outline.Brush!);
 
     private readonly GameOverlayViewModel _model;
@@ -69,9 +72,11 @@ internal sealed class OverGameView : UIView
         _allFree = free.TrailingAnchor.ConstraintEqualTo(safe.TrailingAnchor);
         _freeOfTheMenu = free.TrailingAnchor.ConstraintEqualTo(_menu.LeadingAnchor, -BesideTheMenu);
 
-        // As far to the right as the two places of OverGamePlaces.MenuButton allow.
+        // As far to the right as OverGamePlaces allows, RightOf for the button and RightOfTheMenu for the menu.
         var right = _button.TrailingAnchor.ConstraintEqualTo(TrailingAnchor);
+        var rightOfTheMenu = _menu.TrailingAnchor.ConstraintEqualTo(TrailingAnchor);
         right.Priority = (float)UILayoutPriority.DefaultLow;
+        rightOfTheMenu.Priority = (float)UILayoutPriority.DefaultLow;
         const float Edge = (float)OverGamePlaces.Edge;
         NSLayoutConstraint.ActivateConstraints(
         [
@@ -88,7 +93,10 @@ internal sealed class OverGameView : UIView
             _beside.TrailingAnchor.ConstraintEqualTo(TrailingAnchor),
 
             _menu.TopAnchor.ConstraintEqualTo(_button.TopAnchor),
-            _menu.TrailingAnchor.ConstraintEqualTo(_button.TrailingAnchor),
+            _menu.TrailingAnchor.ConstraintLessThanOrEqualTo(safe.TrailingAnchor),
+            _menu.TrailingAnchor.ConstraintLessThanOrEqualTo(
+                TrailingAnchor, -(float)OverGamePlaces.LeastRightOfTheMenu),
+            rightOfTheMenu,
             _menu.LeadingAnchor.ConstraintGreaterThanOrEqualTo(safe.LeadingAnchor, Edge),
             _menu.WidthAnchor.ConstraintEqualTo(WidthOfTheMenu).Yielding(),
             _menu.BottomAnchor.ConstraintLessThanOrEqualTo(KeyboardLayoutGuide.TopAnchor, -Edge),
@@ -166,6 +174,7 @@ internal sealed class OverGameView : UIView
     private void Turn()
     {
         _beside.Hidden = !_isOpen;
+        _top.BackgroundColor = _isOpen ? s_fillBesideTheMenu : s_fill;
         (_isOpen ? _allFree : _freeOfTheMenu).Active = false;
         (_isOpen ? _freeOfTheMenu : _allFree).Active = true;
         if (_isOpen)

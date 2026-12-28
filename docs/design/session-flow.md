@@ -16,7 +16,7 @@ This document describes how a game gets into the app, how it starts, what the ap
 | Local title entries and the refusal rule | S6.5.3 | Built |
 | Launch flow and session configuration | S6.5.4 | Built; the harness case runs in CI's `runtime` job |
 | Relaunch prompt and crash notice | S6.5.5 | Built |
-| In-game menu | S6.5.6 | Built, over the input of M6.1 (section 5) |
+| In-game menu | S6.5.6, S8.5.8 | Built, over the input of M6.1; UIKit draws it since S8.5.8 (section 5) |
 | Frame ring, `pp_frames_read`, statistics and HUD | S6.5.7 | Built |
 | The runtime's report of each present | S6.5.7 | Built, in the display driver of the Wine fork (section 6); the harness's present-count check runs in CI's `runtime` job |
 | Session record, export and summary tool | S6.5.8 | Built |

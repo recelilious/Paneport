@@ -49,7 +49,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.5 | Starting and ending a program | Small | In progress: only the run on the iPhone is left | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
 | S8.5.6 | Defaults for all programs | Small | Done | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
 | S8.5.7 | Frame rate by temperature | Small | In progress: only the run on the iPhone is left | [#286](https://github.com/recelilious/Paneport/pull/286) | 2026-12-28 |
-| S8.5.8 | Game menu and on-screen controls | Small | Planned | | |
+| S8.5.8 | Game menu and on-screen controls | Small | In progress: the menu in a game is built, and the on-screen controls are left | `feat/m8-5-game-menu` | 2026-12-28 |
 | S8.5.9 | File manager | Small | In progress: only the run on the iPhone is left | [#283](https://github.com/recelilious/Paneport/pull/283) | 2026-12-27 |
 | S8.5.10 | Controls beside the picture | Small | Planned | | |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
@@ -1157,3 +1157,11 @@ Back to the [development plan](../development-plan.md).
   - **Review.** Together with S8.5.7, on the same day: two readers (Claude Sonnet 5.6) and one checker (Claude Opus 5.6) who tried to refute each finding. One medium point and one low one concerned these repairs, both in the names of the zip files, and both are repaired. The phone's language was taken from that of the app's texts, which is English on every phone that is not Chinese, so Japanese and Korean names were still wrong. And `zh-Hans-HK` was read as Traditional Chinese.
   - **Verification.** With S8.5.7 merged in: 6438 Core tests (8 skipped), 384 Steam tests (1 skipped) and 415 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. The iPhone's code compiled on a Mac (run 52251486918).
   - **Not yet verified on device.** None of the three.
+
+- **2026-12-28 (UTC), branch `feat/m8-5-game-menu`, based on `main` at `a1007533` with batch 11 (`c8de423f`): S8.5.8, first half, the menu in a game.** Claude Opus 5.6 made the design, the rules, the native views, the walk and the documents. Claude Sonnet 5.6 wrote most of the tests.
+  - **Done.** UIKit draws what lies over a game now: the button of the menu, the menu on Apple's glass, the numbers, the notices, and the text of a start or an end ([native-pages.md](../native-pages.md) section 26). Avalonia keeps the on-screen controls. The menu has the keyboard, the on-screen controls, the touches and the numbers, and with the developer mode the measurement.
+  - **What changed for the player.** The end asks first, because its button stands beside the one that goes back. The numbers are one line instead of six, and the six come with the developer mode. The touches can be changed in the middle of a game. The menu closes with a touch beside it and with the two buttons of a controller that open it.
+  - **Kept for the title.** The on-screen controls and the touches of the menu go into the title's own settings (C-0008 section 5). For that the page of a title and the defaults have a new row, "On-screen controls": Shown or Hidden. A value that the title would have anyway takes its own away, so a switch turned off and on again leaves no mark.
+  - **The mark of a title's own value** reads "Changed" (已改) now. "Own" (单独) beside the value "Shared" (共用) of the Windows files read like a contradiction.
+  - **No layout code of ours over a game.** A layout pass can come on a thread of the guest, as `ScreenView.LayoutPassesOffUiThread` counts. So the new views are placed by constraints alone, and [game-view-and-overlay.md](../game-view-and-overlay.md) section 3 says what that rules out.
+  - **The button is no glass**, and nothing else that stays over a running game is. Glass samples what is behind it, and what that costs beside a game has to be measured on the iPhone first.

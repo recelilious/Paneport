@@ -152,7 +152,13 @@ internal static class NativePageShow
         var name = Upright(fullName);
         await UntilAsync(() => page.Pages?.ViewIfLoaded?.Window is not null, "The window");
         var controller = page.Pages!;
-        await TurnAsync(controller.View!.Window!, onItsSide: name != fullName);
+
+        // For a game the app turns the phone itself.
+        if (root is not RootViewController)
+        {
+            await TurnAsync(controller.View!.Window!, onItsSide: name != fullName);
+        }
+
         if (name is "search" or "nothing-found")
         {
             await frame.SelectAsync(FrameTabKind.Search);

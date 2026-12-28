@@ -14,16 +14,19 @@ internal sealed class GameMenuPanel : UIView
 {
     private const int Radius = 34;
     private const int Edge = 16;
-    private const int LeastWidthOfTheEnd = 112;
+    private const int WidthOfTheEnd = 112;
     private const double SecondsToOpen = 0.3;
 
     // How small it is as it begins to open.
     private const double Smaller = 0.9;
 
+    // How dark the glass is, so that white texts can be read over a bright picture.
+    private const float Darkness = 0.4f;
+
     private readonly GameMenuViewModel _model;
     private readonly ModelFollower _follower;
     private readonly QuestionAlert _question;
-    private readonly UIGlassEffect _effect = UIGlassEffect.Create(UIGlassEffectStyle.Regular);
+    private readonly UIGlassEffect _effect = DarkGlass();
     private readonly UIVisualEffectView _glass;
     private readonly UIScrollView _scroll = new() { TranslatesAutoresizingMaskIntoConstraints = false };
     private readonly UIStackView _buttons;
@@ -84,6 +87,7 @@ internal sealed class GameMenuPanel : UIView
     public void Open()
     {
         _isOpen = true;
+        UserInteractionEnabled = true;
         AccessibilityViewIsModal = true;
         _scroll.ContentOffset = CGPoint.Empty;
         Arrange();
@@ -103,9 +107,11 @@ internal sealed class GameMenuPanel : UIView
         _scroll.FlashScrollIndicators();
     }
 
+    // The game has the touches again at once, not only when the menu is gone.
     public void Close()
     {
         _isOpen = false;
+        UserInteractionEnabled = false;
         AccessibilityViewIsModal = false;
         Change(() =>
         {
@@ -199,11 +205,10 @@ internal sealed class GameMenuPanel : UIView
 
     private static UIButton EndButton(ShelfMenuItem item)
     {
-        var configuration = Capsule(UIButtonConfiguration.GrayButtonConfiguration, item);
+        var configuration = Capsule(GameMenuRow.PaleButton(), item);
         configuration.BaseForegroundColor = UIColor.SystemRed;
         var button = UIButton.GetButton(configuration, MenuActions.For(item));
-        button.SetContentHuggingPriority((float)UILayoutPriority.DefaultHigh, UILayoutConstraintAxis.Horizontal);
-        button.WidthAnchor.ConstraintGreaterThanOrEqualTo(LeastWidthOfTheEnd).Active = true;
+        button.WidthAnchor.ConstraintEqualTo(WidthOfTheEnd).Yielding().Active = true;
         return button;
     }
 
@@ -213,6 +218,13 @@ internal sealed class GameMenuPanel : UIView
         configuration.CornerStyle = UIButtonConfigurationCornerStyle.Capsule;
         configuration.ButtonSize = UIButtonConfigurationSize.Large;
         return configuration;
+    }
+
+    private static UIGlassEffect DarkGlass()
+    {
+        var glass = UIGlassEffect.Create(UIGlassEffectStyle.Regular);
+        glass.TintColor = UIColor.Black.ColorWithAlpha(Darkness);
+        return glass;
     }
 
     private static NSLayoutConstraint[] Fill(UIView view, UIView ground) =>

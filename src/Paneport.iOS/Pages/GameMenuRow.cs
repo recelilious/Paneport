@@ -11,6 +11,10 @@ internal sealed class GameMenuRow : UIStackView
 {
     private const int Least = 48;
     private const int Smallest = 44;
+    private const int WidthOfAButton = 84;
+
+    // A stack view asks each of its texts for an equal share of the width, a button's title too, with priority 759.
+    private const float MoreThanTheStack = 999;
 
     private readonly RowViewModel _row;
     private readonly ModelFollower _follower;
@@ -57,6 +61,16 @@ internal sealed class GameMenuRow : UIStackView
 
     public void Leave() => _follower.Stop();
 
+    // A button that can be seen on the glass, whatever the game shows behind it.
+    public static UIButtonConfiguration PaleButton()
+    {
+        var configuration = UIButtonConfiguration.GrayButtonConfiguration;
+        configuration.CornerStyle = UIButtonConfigurationCornerStyle.Capsule;
+        configuration.BaseBackgroundColor = UIColor.White.ColorWithAlpha(0.16f);
+        configuration.BaseForegroundColor = UIColor.White;
+        return configuration;
+    }
+
     private void Draw()
     {
         var detail = string.Empty;
@@ -92,11 +106,10 @@ internal sealed class GameMenuRow : UIStackView
 
     private static UIButton ButtonFor(ButtonRowViewModel row)
     {
-        var configuration = UIButtonConfiguration.GrayButtonConfiguration;
-        configuration.CornerStyle = UIButtonConfigurationCornerStyle.Capsule;
-        configuration.BaseForegroundColor = UIColor.Label;
         var button = UIButton.GetButton(
-            configuration, UIAction.Create(string.Empty, null, null, _ => row.Command.Run()));
+            PaleButton(), UIAction.Create(string.Empty, null, null, _ => row.Command.Run()));
+        button.SetContentHuggingPriority(MoreThanTheStack, UILayoutConstraintAxis.Horizontal);
+        button.WidthAnchor.ConstraintGreaterThanOrEqualTo(WidthOfAButton).Active = true;
         button.HeightAnchor.ConstraintGreaterThanOrEqualTo(Smallest).Active = true;
         return button;
     }

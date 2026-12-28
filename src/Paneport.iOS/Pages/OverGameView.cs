@@ -58,7 +58,8 @@ internal sealed class OverGameView : UIView
         Put(new UIStackView([_notice, _keyboardNotice, _numbers]) { Spacing = 4 }, _top, 12, 6);
         var sign = new UIActivityIndicatorView(UIActivityIndicatorViewStyle.Medium) { Color = UIColor.White };
         sign.StartAnimating();
-        Put(new UIStackView([sign, _status]) { Spacing = 10 }, _middle, 20, 16);
+        var status = new UIStackView([sign, _status]) { Alignment = UIStackViewAlignment.Center, Spacing = 10 };
+        Put(status, _middle, 20, 16);
         AddSubviews(_top, _middle, _button, _beside, _menu);
 
         // What the menu leaves free, where the texts stand meanwhile.

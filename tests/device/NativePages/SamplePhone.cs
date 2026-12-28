@@ -66,6 +66,10 @@ internal sealed class SamplePhone(IRuntimeHost running) : TimeProvider, IRuntime
         EventReceived?.Invoke(this, new HostEventInfo(JitPool.StateChangedEvent, (long)state, 0, 0));
     }
 
+    // iOS tells of a change once, and the readings after it keep the state (MemoryWatch).
+    public void Heat(ThermalState state) =>
+        EventReceived?.Invoke(this, new HostEventInfo(MemoryEvents.ThermalStateChanged, (long)state, 0, 0));
+
     public void EndTheGame(long code) =>
         EventReceived?.Invoke(this, new HostEventInfo(SessionEvents.ProcessExited, code, Program, 0));
 

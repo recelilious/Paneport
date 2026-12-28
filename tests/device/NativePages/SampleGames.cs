@@ -89,8 +89,12 @@ internal static class SampleGames
             var keyboard = new GameKeyboard(
                 router, new GameKeyboardPanel(screen, running.Log), DeviceGameInput.RunLater);
             var kept = new TitlePlaySettings(compat, running.Log);
-            var capture = new GameInputCapture(router, running.Log);
             input = router;
+
+            // What is plugged into the Mac goes to a router of its own, because it must not change a picture. The
+            // simulated iPhone of GitHub's Mac has a controller, which would take the on-screen controls away.
+            var capture = new GameInputCapture(
+                new GameInputRouter(new Nowhere(), phone, DeviceGameInput.RunLater), running.Log);
 
             // A Mac under load can take long to answer the first questions about controllers (input.md section 11).
             runtime.Ready = Task.Run(capture.Prepare);

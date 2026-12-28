@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using CoreGraphics;
+using GameController;
 using Paneport.Core.Compat;
 using Paneport.Core.Input;
 using Paneport.Core.Sessions;
@@ -20,9 +21,15 @@ internal sealed partial class NativePageWalk
 
     public async Task RunGameAsync(RootViewController root)
     {
+        var phone = (SamplePhone)services.Host;
+        phone.Starting = new TaskCompletionSource();
         var over = await GamePictures.StartAsync(services, root);
+        await UntilAsync(() => StartDiffers(over), "The start of the game");
+        phone.Starting.SetResult();
         await UntilAsync(() => GameDiffers(root, over), "The game");
+        say($"seen: controllers: {string.Join("; ", GCController.Controllers.Select(one => $"{one.ProductCategory}, {one.VendorName}, extended {one.ExtendedGamepad is not null}"))}");
         await OpenTheMenuAsync(over);
+        say($"seen: the menu {over.Menu.Frame}; {string.Join("; ", ButtonsIn(over.Menu).Select(one => $"{one.Configuration?.Title} {one.Frame.Width} of {one.IntrinsicContentSize.Width}"))}");
         await ShowTheNumbersAsync(over);
         await HideTheControlsAsync(over);
         await ChooseTheTouchesAsync(over);
@@ -119,6 +126,17 @@ internal sealed partial class NativePageWalk
             "The page after the game that the player ended");
     }
 
+    // Its text needs two lines at the most, and there is no menu yet.
+    private static string? StartDiffers(OverGameView over)
+    {
+        var text = over.Model.StatusText;
+        var label = LabelsIn(over).FirstOrDefault(label => label.Text == text);
+        return text.Length == 0 || label is null ? $"the text is \"{text}\""
+            : !over.Button.Hidden ? "the button of the menu shows"
+            : label.Bounds.Height > 3 * label.Font.LineHeight ? $"the text is squeezed into {label.Bounds.Size}"
+            : null;
+    }
+
     // The pages are gone, the button stands where the on-screen controls leave room for it, and every other touch
     // goes to them and the game.
     private string? GameDiffers(RootViewController root, OverGameView over)
@@ -133,6 +151,7 @@ internal sealed partial class NativePageWalk
             : over.HitTest(over.Center, null) is not null ? "a touch in the middle does not reach the game"
             : over.HitTest(button.Center, null) is null ? "a touch on the button goes through it"
             : Router.IsBlocked ? "the input is held back"
+            : !over.Model.IsGamepadShown && Router.ShowsOnScreenGamepad ? "the on-screen controls do not show"
             : null;
     }
 

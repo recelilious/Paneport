@@ -45,7 +45,7 @@ internal static class GamePictures
         switch (name)
         {
             case "game-hot":
-                phone.Memory = MemoryAt(ThermalState.Critical);
+                phone.Heat(ThermalState.Critical);
                 break;
             case "game-menu-controller":
                 ((GameInputRouter)games.Input).Connected(new object());
@@ -93,9 +93,13 @@ internal static class GamePictures
         var wanted = phone.Starting is null ? GameLaunchPhase.Running : GameLaunchPhase.Launching;
         await NativePageShow.UntilAsync(
             () => games.Controller.Phase == wanted && root.PresentedViewController is null, "The game");
+
+        // The app turns the phone for it, as on an iPhone.
+        await NativePageShow.UntilAsync(
+            () => root.View!.Bounds.Width > root.View.Bounds.Height, "The phone on its side");
         if (wanted == GameLaunchPhase.Running)
         {
-            phone.Memory = MemoryAt(ThermalState.Nominal);
+            phone.Memory = MemoryOfTheGame();
             root.GameView.AddSubview(new SampleGamePicture(day) { Frame = root.GameView.Bounds });
         }
 
@@ -123,7 +127,7 @@ internal static class GamePictures
         await PlayPictures.OnTheScreenAsync<GameEndController>(root.Pages!);
     }
 
-    private static MemoryStatus MemoryAt(ThermalState heat)
+    private static MemoryStatus MemoryOfTheGame()
     {
         const ulong Limit = 6144 * Megabyte;
         const ulong Used = 2765 * Megabyte;
@@ -134,6 +138,6 @@ internal static class GamePictures
             JitPoolBytes: JitPool.DefaultMiB * Megabyte,
             PhysicalMemoryBytes: 4096 * Megabyte,
             MemoryPressure.Normal,
-            heat);
+            ThermalState.Nominal);
     }
 }

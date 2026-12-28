@@ -269,7 +269,7 @@ internal static class NativePageShow
             throw new InvalidOperationException($"iOS chose {language}, and the texts are in {culture}.");
         }
 
-        Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}");
+        Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture} drawn={GamePictures.DrawnAfter}ms");
     }
 
     public static async Task UntilAsync(Func<bool> met, string what, int seconds = 30)

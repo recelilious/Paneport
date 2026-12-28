@@ -170,6 +170,9 @@ internal sealed class GameMenuPanel : UIView
         var largest = Styles.HasLargestTexts;
         _buttons.Axis = largest ? UILayoutConstraintAxis.Vertical : UILayoutConstraintAxis.Horizontal;
         _widthOfTheEnd.Active = !largest;
+
+        // A row is higher than its texts, but not with the largest: the next name would stand by the wrong control.
+        _all.Spacing = largest ? Edge : 0;
         foreach (var row in _rows)
         {
             row.Arrange();

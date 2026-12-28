@@ -39,7 +39,6 @@ internal sealed class GameMenuRow : UIStackView
         _detail.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
         AddArrangedSubview(new UIStackView([_name, _detail]) { Axis = UILayoutConstraintAxis.Vertical });
         AddArrangedSubview(_control);
-        Spacing = 12;
         HeightAnchor.ConstraintGreaterThanOrEqualTo(Least).Active = true;
         Arrange();
         _follower.Start(row);
@@ -51,6 +50,7 @@ internal sealed class GameMenuRow : UIStackView
         var largest = Styles.HasLargestTexts;
         Axis = largest ? UILayoutConstraintAxis.Vertical : UILayoutConstraintAxis.Horizontal;
         Alignment = largest ? UIStackViewAlignment.Leading : UIStackViewAlignment.Center;
+        Spacing = largest ? 4 : 12;
         var stays = largest ? (float)UILayoutPriority.DefaultHigh : 1;
         _name.SetContentCompressionResistancePriority(stays, UILayoutConstraintAxis.Horizontal);
         _detail.SetContentCompressionResistancePriority(stays, UILayoutConstraintAxis.Horizontal);

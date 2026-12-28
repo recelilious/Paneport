@@ -62,7 +62,9 @@ internal sealed partial class NativePageWalk
     {
         Flip(over, over.Model.Menu.Rows.OfType<SwitchRowViewModel>().First());
         await UntilAsync(
-            () => Router.IsOnScreenGamepadVisible || over.Model.IsGamepadShown ? "they still show" : MenuDiffers(over),
+            () => Router.IsOnScreenGamepadVisible || over.Model.IsGamepadShown || GamePictures.HasDrawnControls(over)
+                ? "they still show"
+                : MenuDiffers(over),
             "The game without the on-screen controls");
         await LookForItsOwnAsync(
             play => play?.Controls == ControlsMode.TouchOnly, "The hidden controls in the title's settings");
@@ -152,7 +154,9 @@ internal sealed partial class NativePageWalk
             : over.HitTest(over.Center, null) is not null ? "a touch in the middle does not reach the game"
             : over.HitTest(button.Center, null) is null ? "a touch on the button goes through it"
             : Router.IsBlocked ? "the input is held back"
-            : !over.Model.IsGamepadShown && Router.ShowsOnScreenGamepad ? "the on-screen controls do not show"
+            : over.Model.IsGamepadShown != Router.IsOnScreenGamepadVisible
+                || GamePictures.HasDrawnControls(over) != over.Model.IsGamepadShown
+                ? $"the on-screen controls {(over.Model.IsGamepadShown ? "do not show" : "still show")}"
             : null;
     }
 

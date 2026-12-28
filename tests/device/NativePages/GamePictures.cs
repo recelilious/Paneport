@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CoreGraphics;
 using Paneport.Core;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -21,6 +22,8 @@ internal static class GamePictures
 {
     public const string Walk = "game-walk";
 
+    public static long DrawnAfter { get; private set; }
+
     // The menu as the developer mode has it.
     public const string Developer = "game-menu-developer";
 
@@ -28,6 +31,10 @@ internal static class GamePictures
 
     // More than iOS keeps free at the bottom of a phone without a keyboard.
     private const int LeastHeightOfAKeyboard = 100;
+
+    // The light signs and lines of an on-screen control differ from their dark ground by 5 and more, and the sky of the
+    // harbour by less than 2.
+    private const double LeastContrastOfAControl = 3;
 
     public static bool Has(string name) => name is Walk or Developer or "game" or "game-starting" or "game-hot"
         or "game-menu" or "game-menu-bright" or "game-menu-controller" or "game-menu-keyboard" or "game-question";
@@ -103,7 +110,38 @@ internal static class GamePictures
             root.GameView.AddSubview(new SampleGamePicture(day) { Frame = root.GameView.Bounds });
         }
 
-        return root.View!.Subviews.OfType<OverGameView>().Single();
+        var over = root.View!.Subviews.OfType<OverGameView>().Single();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            await NativePageShow.UntilAsync(
+                () => HasDrawnControls(over) == over.Model.IsGamepadShown, "The picture of the on-screen controls");
+            DrawnAfter = watch.ElapsedMilliseconds;
+        }
+        catch (TimeoutException)
+        {
+            DrawnAfter = -1;
+        }
+
+        return over;
+    }
+
+    // Whether the on-screen controls are on the screen, by the left trigger, which lies on the sky of the harbour.
+    // Avalonia draws them after their model says that they show, and the first ones of a launch take it seconds.
+    public static bool HasDrawnControls(OverGameView over)
+    {
+        var (size, safe) = (over.Bounds.Size, over.SafeAreaInsets);
+        var frame = new PadLayoutFrame(
+            PadLayout.Standard,
+            (double)size.Width,
+            (double)size.Height,
+            (double)safe.Left,
+            (double)safe.Top,
+            (double)safe.Right,
+            (double)safe.Bottom);
+        var trigger = frame.Elements.First(place => place.Element.Id == "lt").Drawn;
+        var place = new CGRect(trigger.Left, trigger.Top, trigger.Width, trigger.Height);
+        return SeenPixels.ContrastIn(over.Window!, place) > LeastContrastOfAControl;
     }
 
     // Two seconds of the game, as the monitor reads them.

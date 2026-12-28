@@ -83,7 +83,8 @@ public sealed class SteamConnectorTests
     [Fact]
     public async Task AConnectionThatIsRefusedIsSaidWithTheNumberOfAddresses()
     {
-        var port = ClosedPort();
+        using var closed = ClosedPort();
+        var port = ((IPEndPoint)closed.LocalEndPoint!).Port;
         var connector = Connector((_, _) =>
         {
             _time.Advance(TimeSpan.FromSeconds(1));
@@ -182,14 +183,13 @@ public sealed class SteamConnectorTests
         await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"u8.ToArray(), Token);
     }
 
-    // A port of the loopback interface at which nothing listens any more.
-    private static int ClosedPort()
+    // A socket that holds a port of the loopback interface and never listens. The port refuses every connection, and no
+    // other test can get it and listen there meanwhile.
+    private static Socket ClosedPort()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
+        var holder = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        holder.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        return holder;
     }
 
     private SteamConnector Connector(Func<string, CancellationToken, Task<IPAddress[]>>? lookUp) =>

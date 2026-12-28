@@ -194,7 +194,7 @@ internal sealed partial class NativePageWalk
     private static void Tap(UIControl control) => control.SendActionForControlEvents(UIControlEvent.TouchUpInside);
 
     private static bool IsAt(UIView view, PadRect place) =>
-        NearlySame(view.Frame.Left, (nfloat)place.X) && NearlySame(view.Frame.Top, (nfloat)place.Y)
+        NearlySame(view.Frame.Left, (nfloat)place.Left) && NearlySame(view.Frame.Top, (nfloat)place.Top)
         && NearlySame(view.Frame.Width, (nfloat)place.Width) && NearlySame(view.Frame.Height, (nfloat)place.Height);
 
     private static bool NearlySame(nfloat first, nfloat second) => Math.Abs((double)(first - second)) < 1;

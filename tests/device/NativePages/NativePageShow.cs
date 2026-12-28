@@ -81,7 +81,8 @@ internal static class NativePageShow
     private static bool IsPage(string name) => TitlePictures.Has(Upright(name)) || SettingsPictures.Has(Upright(name))
         || StartPictures.Has(Upright(name)) || PlayPictures.Has(Upright(name)) || FilePictures.Has(Upright(name))
         || GamePictures.Has(Upright(name))
-        || Upright(name) is "shelf" or "scrolled" or "covers" or "empty" or "search" or "nothing-found" or "walk";
+        || Upright(name) is "shelf" or "scrolled" or "covers" or "covers-end" or "empty" or "search" or "nothing-found"
+            or "walk";
 
     // A page's name with this ending shows it on a phone that lies on its side.
     private static string Upright(string name) =>
@@ -184,6 +185,13 @@ internal static class NativePageShow
             list.LayoutIfNeeded();
             var offset = list.ContentOffset;
             list.SetContentOffset(new CGPoint(offset.X, offset.Y + Scrolled), false);
+        }
+
+        // The titles that download, whose covers bear a bar.
+        if (name == "covers-end")
+        {
+            ListIn(controller.View!)!.ScrollToItem(
+                NSIndexPath.FromRowSection(0, 1), UICollectionViewScrollPosition.CenteredVertically, false);
         }
 
         if (TitlePictures.Has(name))

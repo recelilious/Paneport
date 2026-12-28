@@ -28,7 +28,7 @@ internal static class SampleServices
             : SampleTitles.Steam(now));
         var settings = new SampleSettingsStore(AppSettings.Default with
         {
-            ShelfView = page is "covers" or "last-run-covers" ? ShelfView.Covers : ShelfView.List,
+            ShelfView = page is "covers" or "covers-end" or "last-run-covers" ? ShelfView.Covers : ShelfView.List,
             DeveloperMode = SettingsPictures.NeedsTheDeveloperMode(page) || page == GamePictures.Developer,
             FirstStart = StartPictures.ProgressOf(page),
         });

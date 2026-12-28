@@ -48,7 +48,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.4 | Downloads, settings and the developer mode | Small | Done | [#279](https://github.com/recelilious/Paneport/pull/279) | 2026-12-26 |
 | S8.5.5 | Starting and ending a program | Small | In progress: only the run on the iPhone is left | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
 | S8.5.6 | Defaults for all programs | Small | Done | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
-| S8.5.7 | Frame rate by temperature | Small | Planned | | |
+| S8.5.7 | Frame rate by temperature | Small | In progress | `feat/m8-5-heat-page` | 2026-12-28 |
 | S8.5.8 | Game menu and on-screen controls | Small | Planned | | |
 | S8.5.9 | File manager | Small | In progress: only the run on the iPhone is left | [#283](https://github.com/recelilious/Paneport/pull/283) | 2026-12-27 |
 | S8.5.10 | Controls beside the picture | Small | Planned | | |
@@ -967,7 +967,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.4 | Downloads, settings and the developer mode | `src/Paneport.iOS`, `src/Paneport.UI` | S8.5.2 | As S8.5.2, and the Avalonia pages open inside the native frame |
 | S8.5.5 | Starting and ending a program: the preparation, failures in plain words, what comes after a game, and the first start of the app | `src/Paneport.iOS` | S8.5.3, S8.5.4 | As S8.5.2, and a run on the iPhone |
 | S8.5.6 | Defaults for all programs, and what a program sets for itself | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.3; the contract change for the defaults | Unit tests of the order of the layers |
-| S8.5.7 | Frame rate by temperature | `src/Paneport.iOS` | S8.5.6; the control of M8.4 | View model tests, and M8.4's own measurements |
+| S8.5.7 | Frame rate by temperature | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.6; the control of M8.4 | View model tests, and M8.4's own measurements |
 | S8.5.8 | Game menu and on-screen controls | `src/Paneport.iOS` | S8.5.5; a trial of Apple's Touch Controller | A run on the iPhone |
 | S8.5.9 | File manager | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.2; the contract change for the file manager | Unit tests of every rule, in a folder of the test's own |
 | S8.5.10 | Controls beside the picture | `src/Paneport.iOS` | S8.5.8; a 16:9 picture that does not fill the screen | A run on the iPhone |
@@ -1120,6 +1120,16 @@ Back to the [development plan](../development-plan.md).
   - **The look.** recelilious saw the pictures of run 51994140604 on 2026-12-26, five sheets, and accepted how the pages look on 2026-12-27 ("都可以").
   - **Left, small.** With the largest text the line between two rows of the shelf and of the downloads begins a little to the right of the name. A title whose file on the device this build cannot read gets no note of its Windows files and follows the default.
   - **Not yet verified on device.** Nothing of these pages has run on an iPhone.
+
+- **2026-12-28 (UTC), branch `feat/m8-5-heat-page`, based on `main` at `a1007533`: S8.5.7, the frame rate by heat.** Claude Opus 5.6 made the design, the page, the walk and the documents.
+  - **Done.** The row "Frame rate when hot" of the defaults opens a page with the four presets and the curve of the chosen one. With "Custom" a finger drags its two points, and two rows with steppers change the same numbers ([native-pages.md](../native-pages.md) section 25). Nothing in S8.4.6 changed. The curve that is drawn is the one that its caps come from, and a test compares the two for all 4753 pairs of points that "Custom" can have.
+  - **One state for two pages.** The page of the defaults and this one share what is read and saved (`StoredDefaults`). A change shows at once, and after a failed save what is stored shows again.
+  - **A fault from before.** What was read back after a save undid a change that had come in the meantime, until that one was saved too. A quick second tap on a stepper could meet it. It is dropped now, and a test that failed before makes the case.
+  - **Left out.** Degrees on the chart, because iOS tells an app none. The steps of the caps, which are a rule inside. The lines of the other presets, which the draft had in grey: in a trial drawing they ran through the numbers of the points.
+  - **What the pictures showed.** The stepper of a row lay over its number and reached out of the row. It had done so since S8.5.4, and no picture had shown it, because the samples have "Balanced". Measured in the simulator, iOS reserves only 24 pt for a stepper in a row, the width of a small sign, and puts the middle of the 94 pt wide control there. For a switch and a button it reserves their own width. The row now reserves the width of the stepper, a picture shows "Custom", and the walk compares the place of each switch and stepper with its row and its texts.
+  - **Verification.** On Windows 6424 Core tests (8 skipped), 384 Steam tests (1 skipped) and 415 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. In a simulated iPhone 18 Pro (iOS 27.0) the walk of the native pages passed with the steppers repaired (run 52244606284), and the walk of every page opened all 38 (run 52240854975, before that repair).
+  - **The look.** The pictures of the two runs went to recelilious on 2026-12-28. Their answer goes into this entry.
+  - **Not yet verified on device.** Nothing of the page has run on an iPhone: how the drag feels, whether a finger on a point really keeps the page from scrolling and from going back, and the taps that it feels at the steps.
 
 - **2026-12-26 and 2026-12-27 (UTC), branch `feat/m8-5-files`, based on `feat/m8-5-defaults`: S8.5.9, the file manager.** Claude Opus 5.6 made the design, what makes a work whole and the merges, and corrected what the pictures and the walk showed. Claude Sonnet 5.6 wrote the rules, the pages, the walk and the first documents, with their tests.
   - **Done.** A tab "Files" with the folders of the titles, drive C, and what was imported and exported ([native-pages.md](../native-pages.md) section 24). Files and folders can be looked at, copied, moved, renamed, deleted, unzipped, brought in from the Files app and shared, one or several at a time. The rules lie in `src/Paneport.Core/Files/` and in [file-manager.md](../file-manager.md); the pages ask them and decide nothing themselves.

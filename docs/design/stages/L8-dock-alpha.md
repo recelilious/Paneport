@@ -49,9 +49,19 @@ Back to the [development plan](../development-plan.md).
 | S8.5.5 | Starting and ending a program | Small | In progress: only the run on the iPhone is left | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
 | S8.5.6 | Defaults for all programs | Small | Done | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
 | S8.5.7 | Frame rate by temperature | Small | In progress: only the run on the iPhone is left | [#286](https://github.com/recelilious/Paneport/pull/286) | 2026-12-28 |
-| S8.5.8 | Game menu and on-screen controls | Small | Planned | | |
+| S8.5.8 | Game menu | Small | In progress: only the run on the iPhone is left | `feat/m8-5-game-menu` | 2026-12-28 |
 | S8.5.9 | File manager | Small | In progress: only the run on the iPhone is left | [#283](https://github.com/recelilious/Paneport/pull/283) | 2026-12-27 |
 | S8.5.10 | Controls beside the picture | Small | Planned | | |
+| S8.5.11 | Control presets: what one holds, and where it is kept | Small | Planned: waits for the changes of C-0004 and C-0008 | | |
+| S8.5.12 | The code that carries a preset | Small | Planned | | |
+| S8.5.13 | What a touch on a control sends | Small | Planned | | |
+| S8.5.14 | The gamepad in its new look | Small | Planned | | |
+| S8.5.15 | Adjusting the controls in a game | Small | Planned | | |
+| S8.5.16 | Presets of a program: lists, copy and paste, codes | Small | Planned | | |
+| S8.5.17 | The mouse by touch | Small | Planned | | |
+| S8.5.18 | Keys on the screen, and a keyboard of our own | Small | Planned | | |
+| S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | Planned | | |
+| S8.5.20 | Macros | Small | Planned | | |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
 
@@ -934,15 +944,15 @@ Back to the [development plan](../development-plan.md).
 | Depends on | M6.5, M7.2; S8.5.7 also needs the frame rate control of M8.4 |
 | Size | XL |
 | Branch | One for each Small stage, `feat/m8-5-<summary>` |
-| Decisions needed | The contract change for the native pages, which S8.5.2 to S8.5.5 rest on, was accepted by recelilious on 2026-12-24. Those for S8.5.6 (C-0008 1.4) and S8.5.9 (C-0004 1.10) were accepted on 2026-12-26, and seven sentences that had to agree with them (C-0004 1.11, C-0005 1.8, C-0007 1.7 and C-0008 1.5) on 2026-12-27. |
-| Design documents | [native-pages.md](../native-pages.md) for the pages, and [app-shell.md](../app-shell.md) section 5.1 for the texts. |
+| Decisions needed | The contract change for the native pages, which S8.5.2 to S8.5.5 rest on, was accepted by recelilious on 2026-12-24. Those for S8.5.6 (C-0008 1.4) and S8.5.9 (C-0004 1.10) were accepted on 2026-12-26, and seven sentences that had to agree with them (C-0004 1.11, C-0005 1.8, C-0007 1.7 and C-0008 1.5) on 2026-12-27. The control presets (S8.5.10 to S8.5.20) need changes of C-0004 section 4 and of C-0008, whose text recelilious has not seen yet. |
+| Design documents | [native-pages.md](../native-pages.md) for the pages, and [app-shell.md](../app-shell.md) section 5.1 for the texts. The control presets get a document of their own with S8.5.11. |
 
 **Goal.** Give the player an interface made of Apple's own controls, in English and Simplified Chinese: a quiet shelf of games and programs, one page for each of them that is the same for all, downloads, settings and a file manager. Nothing that exists today is lost. The tools for testing move into a developer mode, which stays hidden until the player opens it.
 
 **Scope.**
 
-- In: the app's texts in two languages; the player's pages in UIKit from C#, on the view models of Paneport.Core; settings that the player makes once for all programs and can change for one; the menu in a game; the on-screen controls, over the picture and beside it; the file manager; a developer mode that holds today's diagnostics, console, gates and probes, which stay in Avalonia.
-- Out: a game's own settings and saves, which Paneport cannot know; the full Steam client with its Big Picture mode, because no session runs `steam.exe` (C-0007 section 6); other languages; the iPad.
+- In: the app's texts in two languages; the player's pages in UIKit from C#, on the view models of Paneport.Core; settings that the player makes once for all programs and can change for one; the menu in a game; the on-screen controls, over the picture and beside it, as presets that the player makes, keeps and passes on; the file manager; a developer mode that holds today's diagnostics, console, gates and probes, which stay in Avalonia.
+- Out: a game's own settings and saves, which Paneport cannot know; the full Steam client with its Big Picture mode, because no session runs `steam.exe` (C-0007 section 6); control presets that the project shares, which are planned for after the first release; other languages; the iPad.
 
 **Read first.**
 
@@ -969,21 +979,32 @@ Back to the [development plan](../development-plan.md).
 | S8.5.5 | Starting and ending a program: the preparation, failures in plain words, what comes after a game, and the first start of the app | `src/Paneport.iOS` | S8.5.3, S8.5.4 | As S8.5.2, and a run on the iPhone |
 | S8.5.6 | Defaults for all programs, and what a program sets for itself | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.3; the contract change for the defaults | Unit tests of the order of the layers |
 | S8.5.7 | Frame rate by temperature | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.6; the control of M8.4 | View model tests, and M8.4's own measurements |
-| S8.5.8 | Game menu and on-screen controls | `src/Paneport.iOS` | S8.5.5; a trial of Apple's Touch Controller | A run on the iPhone |
+| S8.5.8 | Game menu | `src/Paneport.iOS` | S8.5.5 | Pictures and a walk in the simulator, and a run on the iPhone |
 | S8.5.9 | File manager | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.2; the contract change for the file manager | Unit tests of every rule, in a folder of the test's own |
-| S8.5.10 | Controls beside the picture | `src/Paneport.iOS` | S8.5.8; a 16:9 picture that does not fill the screen | A run on the iPhone |
+| S8.5.10 | Controls beside the picture | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.15; a 16:9 picture that does not fill the screen | Tests of the picture's place. On the iPhone: how sharp it is, where touches land, and its size changed while a game runs |
+| S8.5.11 | Control presets: the model and its limits, the files, the ones that ship, and which ones a program uses | `src/Paneport.Core` | The changes of C-0004 and C-0008 | Unit tests |
+| S8.5.12 | The code that carries a preset to another phone | `src/Paneport.Core` | S8.5.11 | Unit tests: one code for one preset; damaged, too long and random text is refused, and nothing changes by it |
+| S8.5.13 | What a touch on a control sends: gamepad, keys and mouse; hold, lock and repeat; the curve and the dead zone of a stick | `src/Paneport.Core` | S8.5.11 | Unit tests, one for each case in which everything has to be let go |
+| S8.5.14 | The gamepad in its new look over the whole picture, with one size and one strength for all, and the switch that turns the touch mouse off | `src/Paneport.iOS` | S8.5.8, S8.5.13 | Pictures and a walk. On the iPhone: whether it reads on bright and dark pictures, several fingers at once, and frame rate and heat beside today's controls |
+| S8.5.15 | Adjusting the controls in a game, and the feel of a stick | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.14 | View model tests, pictures and a walk. On the iPhone: dragging with thumbs |
+| S8.5.16 | The presets of a program: the lists, copy and paste between programs, shared presets, codes out and in | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.12, S8.5.15 | View model tests, pictures and a walk. On the iPhone: a code pasted from another app |
+| S8.5.17 | The mouse by touch: the ways to move and to click | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.15 | Unit tests of each pair. On the iPhone: the speed, and turning the view in a 3D game |
+| S8.5.18 | Keys on the screen, and a keyboard of our own in place of iOS's | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.15 | Unit tests, pictures and a walk. On the iPhone: typing into a launcher |
+| S8.5.19 | Gamepad buttons that send keys and keys that send a gamepad, on the screen and from a real controller | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.17, S8.5.18 | Unit tests. On the iPhone: a real controller |
+| S8.5.20 | Macros | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.18 | Unit tests with a clock of their own. On the iPhone: one macro in a game |
 
-**Order.** Until S8.5.5 is done, the main app keeps today's pages, and only the device test flavor opens the native ones, so no test of a game on the iPhone waits for this stage. recelilious looks at pictures of the pages after S8.5.2, S8.5.3, S8.5.4 and S8.5.5, each before the next one starts, and at the iPhone after S8.5.5, S8.5.8 and S8.5.10. S8.5.3 and S8.5.4 can run at the same time, and so can S8.5.6 and S8.5.9.
+**Order.** Until S8.5.5 is done, the main app keeps today's pages, and only the device test flavor opens the native ones, so no test of a game on the iPhone waits for this stage. recelilious looks at pictures of the pages after S8.5.2, S8.5.3, S8.5.4 and S8.5.5, each before the next one starts, and at the iPhone after S8.5.5, S8.5.8 and S8.5.14. S8.5.3 and S8.5.4 can run at the same time, and so can S8.5.6 and S8.5.9. The control presets come after the menu: S8.5.11 to S8.5.13 need no phone, S8.5.12 and S8.5.13 can run at the same time, and from S8.5.14 on each stage brings something that the player can try. S8.5.10 comes last.
 
 **Verification.** The `dotnet` job runs the unit tests and the headless tests. From S8.5.2 on, the `ios` job walks the native pages in the simulator and keeps their pictures, which hold sample data only. What only a phone shows is marked "not yet verified on device" (C-0012 section 1 item 9) until recelilious has run it there.
 
-**Done when.** The ten Small stages are merged, the main app opens with the native pages, the developer mode holds every tool that today's app has, and the change meets the definition of done in C-0012 section 1.
+**Done when.** The twenty Small stages are merged, the main app opens with the native pages, the developer mode holds every tool that today's app has, and the change meets the definition of done in C-0012 section 1.
 
 **Risks and fallbacks.**
 
 - The headless tests do not reach native pages, and Windows cannot show them. The rules therefore stay in the view models, which keep their tests, and the simulator walk keeps pictures.
 - .NET's bindings may lack a control of iOS 26, or the control may look different from the design. A small trial, on a branch that is never merged, shows this before S8.5.2.
-- Apple's Touch Controller may not allow what the design needs. The present on-screen controls then stay.
+- What lies over a running game costs frame time. S8.5.14 compares the new controls with today's on the iPhone, and today's stay until the new ones are no slower.
+- A program may take a change of its picture's size badly in the middle of a game. S8.5.10 then keeps the size that the program started with, and only the layer is scaled.
 
 **Hands over to.** L9, whose first release shows this interface.
 
@@ -1157,3 +1178,18 @@ Back to the [development plan](../development-plan.md).
   - **Review.** Together with S8.5.7, on the same day: two readers (Claude Sonnet 5.6) and one checker (Claude Opus 5.6) who tried to refute each finding. One medium point and one low one concerned these repairs, both in the names of the zip files, and both are repaired. The phone's language was taken from that of the app's texts, which is English on every phone that is not Chinese, so Japanese and Korean names were still wrong. And `zh-Hans-HK` was read as Traditional Chinese.
   - **Verification.** With S8.5.7 merged in: 6438 Core tests (8 skipped), 384 Steam tests (1 skipped) and 415 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. The iPhone's code compiled on a Mac (run 52251486918).
   - **Not yet verified on device.** None of the three.
+
+- **2026-12-28 (UTC), branch `feat/m8-5-game-menu`, based on `main` at `a1007533` with batch 11 (`c8de423f`): S8.5.8, the menu in a game.** Claude Opus 5.6 made the design, the rules, the native views, the walk and the documents. Claude Sonnet 5.6 wrote most of the tests.
+  - **Done.** UIKit draws what lies over a game now: the button of the menu, the menu on Apple's glass, the numbers, the notices, and the text of a start or an end ([native-pages.md](../native-pages.md) section 26). Avalonia keeps the on-screen controls. The menu has the keyboard, the on-screen controls, the touches and the numbers, and with the developer mode the measurement.
+  - **What changed for the player.** The end asks first, because its button stands beside the one that goes back. The numbers are one line instead of six, and the six come with the developer mode. The touches can be changed in the middle of a game. The menu closes with a touch beside it and with the two buttons of a controller that open it.
+  - **Kept for the title.** The on-screen controls and the touches of the menu go into the title's own settings (C-0008 section 5). For that the page of a title and the defaults have a new row, "On-screen controls": Shown or Hidden. A value that the title would have anyway takes its own away, so a switch turned off and on again leaves no mark.
+  - **The mark of a title's own value** reads "Changed" (已改) now. "Own" (单独) beside the value "Shared" (共用) of the Windows files read like a contradiction.
+  - **No layout code of ours over a game.** A layout pass can come on a thread of the guest, as `ScreenView.LayoutPassesOffUiThread` counts. So the new views are placed by constraints alone, and [game-view-and-overlay.md](../game-view-and-overlay.md) section 3 says what that rules out.
+  - **The button is no glass**, and nothing else that stays over a running game is. Glass samples what is behind it, and what that costs beside a game has to be measured on the iPhone first.
+  - **What the pictures showed.** The text of a start stood in a column one character wide, and the buttons "Open" and "End" took half of their row: a stack view asks texts that may have several lines for equal shares of its width, with a priority above the one that was to keep a button small. Over a bright picture the buttons could hardly be seen, so they are paler and the glass is tinted dark. The red "End" still had a contrast of 2.3 there, so its ground is dark now and its red lighter. With the largest texts the menu was squeezed and its names were gone, because its height weighed as much as that of its rows. The edge of the right trigger showed beside the menu, the numbers of the developer mode stood over the left shoulder buttons, and the phone's keyboard was light under a dark menu. On the page of the frame rate for heat, the choice was lower than its text with the largest texts, because a stack view in a row lets a hidden view keep its height.
+  - **What the samples had wrong.** The simulated iPhone of GitHub's Mac has a controller (it names itself "Gamepad", of the kind MFi), so no picture had the on-screen controls. What is plugged into the Mac goes to a router of its own now. And iOS refused to turn the phone right after a page had come, most likely because the pages were still being laid over the screen, which was not looked into further. For a game the app turns the phone itself now, as it does on an iPhone.
+  - **Verification.** On Windows: 6483 Core tests (8 skipped), 384 Steam tests (1 skipped) and 431 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. In a simulated iPhone 18 Pro (iOS 27.0), runs 52267296938 and 52270625842 took the pictures and passed the walk of the menu. In one picture of the first of them the on-screen controls were missing. The second one measured it: the first drawing after a launch took 2,960 ms on the busy Mac, the others 20 to 638 ms. The harness waits for that drawing now.
+  - **The look.** recelilious said on 2026-12-28 that finished pictures of the interface go straight to them and count as accepted, and that they say so when something is wrong. They got the pictures of both runs.
+  - **The rest of this stage became the control presets.** On the same day recelilious asked for one system of presets for everything that is operated in a game: the gamepad, the keyboard and the mouse on the screen, each control with a place, size and strength of its own, curves and dead zones, a lighter look, a keyboard of our own, macros, gamepad buttons that send keys, copies between programs, and a code to pass a preset on. They agreed to its design with two changes: presets are sorted into two kinds by the buttons that the player operates, and a switch turns the touch mouse off where everything sends a gamepad. That is S8.5.10 to S8.5.20. Apple's Touch Controller, whose trial this stage waited for, is not needed: it gives a gamepad only.
+  - **Left for later.** A controller opens and closes the menu, but cannot move through its rows.
+  - **Not yet verified on device.** Nothing of it has run on an iPhone: what the glass of the open menu costs beside a running game, whether a thumb reaches the button without the triggers, and whether the keyboard, the touches and the controls that the menu changes act at once in a real game.

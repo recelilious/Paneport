@@ -23,6 +23,7 @@ RootViewController.View          the ground of the pages, and black behind a gam
   OverlayView : AvaloniaView     CAMetalLayer, not opaque
     EmbeddableControlRoot        transparent by the style
       ScreenView                 an overlay, or nothing
+  OverGameView                   what UIKit draws over a game, in the window only while one shows
 ```
 
 There is one `AvaloniaView`, and its content never changes. `ScreenView` switches between two states:
@@ -31,6 +32,8 @@ There is one `AvaloniaView`, and its content never changes. `ScreenView` switche
 |---|---|---|
 | No overlay | Nothing. The native pages lie over both views ([native-pages.md](native-pages.md) section 3). | Hidden |
 | Overlay | The overlay's content. `ScreenView` itself has no background, so it draws and catches nothing. | Visible |
+
+A game has a third view on top since S8.5.8, `OverGameView`: the menu button, the menu, the numbers and the notices, as Apple's own controls ([native-pages.md](native-pages.md) section 26). `GameDisplay.Show` hands it to `ShowOverlay` with the overlay. It claims a touch only on its button and, while the menu is open, everywhere.
 
 `RootViewController.ShowOverlay` takes the pages away and `HideOverlay` brings them back, so whoever shows an overlay, a game or the overlay gate, has nothing to do with them. The two views stay in the window under the pages: the screen's refresh rate and the size of the game view are asked for before a game starts.
 
@@ -51,6 +54,8 @@ The view keeps the layer over its bounds, or over the picture of an owner that a
 `console: The display was laid out off the main thread N times for the game view and M times for the overlay.`
 
 with the time since the detach in front, as every console line has it. It prints always, 0 and 0 included, so that a clean run is positive evidence, and the export's Console section carries it. The counts are read on the main thread and belong to the screen (the `RootViewController`) that holds the two views, so a screen that UIKit replaced starts them again at 0. `Hide` also reports when the layer was detached already, so the last line is never older than the end of the run, but a layout that the teardown triggers after the report is not counted. In a normal run only this line shows them. The main app has no console, and `DeviceGameScreen` prints nothing yet.
+
+**What UIKit draws over a game runs none of our code as it is laid out** (S8.5.8). `OverGameView` has no such count, because there is nothing to count: it and the views in it are placed by constraints alone. None overrides `LayoutSubviews` or `Draw`, asks for a color through a block (`UIColor.FromDynamicProvider`), gives a button a handler for its look or listens for changes of traits, all of which UIKit calls during a layout pass. So a pass on a thread of the guest would find only UIKit's own code. What depends on the size of the texts is arranged when the menu opens.
 
 The game view's `CAMetalLayer` has **at most one owner at a time**. This is the rule for M5.1.
 

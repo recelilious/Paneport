@@ -101,9 +101,16 @@ internal sealed partial class NativePageWalk
         Router.Disconnected(pad);
     }
 
+    // With the phone's keyboard open, which the question closes for good.
     private async Task EndTheGameAsync(RootViewController root, OverGameView over)
     {
-        await OpenTheMenuAsync(over);
+        await GamePictures.OpenTheKeyboardAsync(over);
+        over.Button.PerformPrimaryAction();
+        await UntilAsync(
+            () => over.Menu.Hidden ? "the menu does not show"
+                : GamePictures.HasKeyboard(over) ? null
+                : "the phone's keyboard is gone",
+            "The menu above the phone's keyboard");
         foreach (var yes in (bool[])[false, true])
         {
             ButtonOf(over, over.Model.Menu.End).PerformPrimaryAction();
@@ -121,6 +128,12 @@ internal sealed partial class NativePageWalk
                         : Launches.Phase != GameLaunchPhase.Running ? $"the launch is at {Launches.Phase}"
                         : MenuDiffers(over),
                     "The menu after \"no\"");
+
+                // iOS gives the keyboard back only once the question is gone.
+                await Task.Delay(500);
+                await UntilAsync(
+                    () => GamePictures.HasKeyboard(over) ? "the phone's keyboard is back" : MenuDiffers(over),
+                    "The menu without the phone's keyboard");
             }
         }
 

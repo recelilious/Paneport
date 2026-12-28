@@ -67,9 +67,7 @@ internal static class GamePictures
         PlayOn(services);
         if (name == "game-menu-keyboard")
         {
-            menu.Rows.OfType<ButtonRowViewModel>().First().Command.Run();
-            await NativePageShow.UntilAsync(
-                () => over.KeyboardLayoutGuide.LayoutFrame.Height > LeastHeightOfAKeyboard, "The phone's keyboard");
+            await OpenTheKeyboardAsync(over);
         }
 
         if (name == "game-hot")
@@ -113,6 +111,16 @@ internal static class GamePictures
             () => HasDrawnControls(over) == over.Model.IsGamepadShown, "The picture of the on-screen controls");
         return over;
     }
+
+    // The phone's keyboard, by its row, which is the first one of the menu.
+    public static async Task OpenTheKeyboardAsync(OverGameView over)
+    {
+        over.Model.Menu.Rows.OfType<ButtonRowViewModel>().First().Command.Run();
+        await NativePageShow.UntilAsync(() => HasKeyboard(over), "The phone's keyboard");
+    }
+
+    public static bool HasKeyboard(OverGameView over) =>
+        over.KeyboardLayoutGuide.LayoutFrame.Height > LeastHeightOfAKeyboard;
 
     // Whether the on-screen controls are on the screen, by the left trigger, which lies on the sky of the harbour.
     // Avalonia draws them after their model says that they show, and the first ones of a launch take it seconds.

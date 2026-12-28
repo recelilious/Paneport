@@ -56,6 +56,24 @@ public sealed class GameOverlayKeyboardTests
     }
 
     [AvaloniaFact]
+    public async Task TheQuestionBeforeTheEndClosesTheKeyboardForGood()
+    {
+        using var game = new GameFixture();
+        using var overlay = await OverlayWindow.StartAsync(game);
+        var menu = overlay.ViewModel.Menu;
+        overlay.Keyboard.Open();
+        overlay.OpenMenu();
+        Assert.True(overlay.Panel.IsShown);
+
+        menu.End.Command.Execute(null);
+
+        Assert.False(overlay.Panel.IsShown);
+        Assert.Equal("Open", menu.Keys().ButtonText);
+        menu.Question!.No.Execute(null);
+        Assert.False(overlay.Keyboard.IsOpen);
+    }
+
+    [AvaloniaFact]
     public async Task ARefusedCharacterIsNamedInOneSentenceUntilTextIsTaken()
     {
         using var game = new GameFixture();

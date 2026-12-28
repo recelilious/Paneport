@@ -135,6 +135,8 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         if (_isAsked)
         {
             _overlay.Quit();
+        // The phone takes the keyboard from the game for an alert, and may give it back afterwards.
+        _keyboard?.Close();
             return;
         }
 

@@ -50,16 +50,19 @@ internal sealed class CoverSlot(Func<UIView> view, Action<UIImage> show)
 
     private void Clear()
     {
-        _load?.Cancel();
+        // What waits for the load can go on within its cancellation, so the slot is empty before that.
+        var load = _load;
         _load = null;
         _cover = null;
         _size = default;
         _picture = null;
+        load?.Cancel();
     }
 
     private async Task LoadAsync(TitleCover cover, CoverSize size)
     {
-        using var load = new CancellationTokenSource();
+        // It has no timer, so there is nothing to dispose of.
+        var load = new CancellationTokenSource();
         _load = load;
         UIImage? picture = null;
         try
@@ -85,7 +88,7 @@ internal sealed class CoverSlot(Func<UIView> view, Action<UIImage> show)
                 SecondsToFade,
                 UIViewAnimationOptions.TransitionCrossDissolve | UIViewAnimationOptions.AllowUserInteraction,
                 () => show(picture),
-                null);
+                static _ => { });
         }
     }
 }

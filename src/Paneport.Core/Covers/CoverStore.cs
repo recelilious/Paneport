@@ -424,7 +424,9 @@ public sealed class CoverStore : IDisposable
 
         var cause = exception.InnerException is { } inner ? $" ({inner.GetType().Name})" : string.Empty;
         _log.Write(
-            LogLevel.Warning, nameof(CoverStore), $"A cover could not be loaded: {exception.GetType().Name}{cause}.");
+            LogLevel.Warning,
+            nameof(CoverStore),
+            $"A cover could not be loaded: {exception.GetType().Name}{cause}.");
     }
 
     private bool Begin(Load load)

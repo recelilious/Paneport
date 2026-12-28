@@ -9,6 +9,7 @@ using Foundation;
 using Paneport.Core;
 using Paneport.Core.About;
 using Paneport.Core.Compat;
+using Paneport.Core.Covers;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
 using Paneport.Core.Downloads;
@@ -32,6 +33,7 @@ using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.Interop;
+using Paneport.IOS.Pages;
 using Paneport.Steam;
 using Paneport.Steam.Dock;
 using Paneport.UI;
@@ -264,8 +266,8 @@ internal static partial class CompositionRoot
         // before the library starts, whose first list is no arrival.
         _ = new LastUsedRecorder(lastUsed, steam.Library, games.Controller, steam.Services?.Service);
         // Read on worker threads. The files and the covers ask it.
-        bool GameRuns() => FileManager.IsSession(games.Controller.Phase, games.Controller.LaunchSession.Holder);
-        var covers = CreateCovers(steam, storage, () => !GameRuns(), log);
+        Func<bool> gameRuns = () => FileManager.IsSession(games.Controller.Phase, games.Controller.LaunchSession.Holder);
+        var covers = CreateCovers(steam, storage, () => !gameRuns(), log);
         // The file manager of the Files tab (docs/design/file-manager.md). It asks on its worker thread whether a
         // Windows session is there, and classifies a Steam title again after files in its folder changed.
         var imported = new ImportedLibrary(compat, importer, log);
@@ -277,7 +279,7 @@ internal static partial class CompositionRoot
             AddedFolderOf = importer.InstallFolderOf,
             IsBeingRemoved = importer.IsRemoving,
             SteamLibrary = steam.Library,
-            GameRuns = GameRuns,
+            GameRuns = gameRuns,
             Gate = fileGate,
 
             // Not the culture of the texts, which follows the languages that the app has (FollowTheAppsLanguage).

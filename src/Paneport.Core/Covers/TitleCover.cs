@@ -7,8 +7,8 @@ namespace Paneport.Core.Covers;
 
 /// <summary>
 /// The cover of one Steam title, which <see cref="CoverStore"/> makes. Two are equal when they are the same picture
-/// and a page that asked for the one needs not ask for the other: a new round of tries (<see cref="CoverStore.TryAgain"/>)
-/// makes them differ.
+/// and a page that asked for the one needs not ask for the other: a new round of tries
+/// (<see cref="CoverStore.TryAgain"/>) makes them differ.
 /// </summary>
 public sealed record TitleCover
 {
@@ -38,8 +38,8 @@ public sealed record TitleCover
     public Task<string?> OpenAsync(CancellationToken cancellationToken) => _store.OpenAsync(this, cancellationToken);
 
     /// <summary>
-    /// Says that this device cannot read the file of <see cref="OpenAsync"/> as a picture. The file is deleted, and the cover
-    /// counts as one that could not be loaded.
+    /// Says that this device cannot read the file of <see cref="OpenAsync"/> as a picture. The file is deleted, and the
+    /// cover counts as one that could not be loaded.
     /// </summary>
     /// <param name="cause">What was thrown, or null.</param>
     /// <returns>A task that completes when the file is gone.</returns>

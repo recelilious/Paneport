@@ -62,6 +62,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.18 | Keys on the screen, and a keyboard of our own | Small | Planned | | |
 | S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | Planned | | |
 | S8.5.20 | Macros | Small | Planned | | |
+| S8.5.21 | Covers from Steam | Small | In progress: only the run on the iPhone is left | `feat/m8-5-covers` | 2026-12-28 |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
 
@@ -992,12 +993,13 @@ Back to the [development plan](../development-plan.md).
 | S8.5.18 | Keys on the screen, and a keyboard of our own in place of iOS's | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.15 | Unit tests, pictures and a walk. On the iPhone: typing into a launcher |
 | S8.5.19 | Gamepad buttons that send keys and keys that send a gamepad, on the screen and from a real controller | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.17, S8.5.18 | Unit tests. On the iPhone: a real controller |
 | S8.5.20 | Macros | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.18 | Unit tests with a clock of their own. On the iPhone: one macro in a game |
+| S8.5.21 | The titles' own covers from Steam, on the shelf, on a title's page, in the downloads and after a game | `src/Paneport.Core`, `src/Paneport.Steam`, `src/Paneport.iOS` | S8.5.4; C-0007 1.6 | Unit tests of the loader, the folder and the sign-out. Pictures and a walk with covers that the test app draws. On the iPhone: whether Steam's app information names the covers as described |
 
-**Order.** Until S8.5.5 is done, the main app keeps today's pages, and only the device test flavor opens the native ones, so no test of a game on the iPhone waits for this stage. recelilious looks at pictures of the pages after S8.5.2, S8.5.3, S8.5.4 and S8.5.5, each before the next one starts, and at the iPhone after S8.5.5, S8.5.8 and S8.5.14. S8.5.3 and S8.5.4 can run at the same time, and so can S8.5.6 and S8.5.9. The control presets come after the menu: S8.5.11 to S8.5.13 need no phone, S8.5.12 and S8.5.13 can run at the same time, and from S8.5.14 on each stage brings something that the player can try. S8.5.10 follows S8.5.15, because it needs no other stage.
+**Order.** Until S8.5.5 is done, the main app keeps today's pages, and only the device test flavor opens the native ones, so no test of a game on the iPhone waits for this stage. recelilious looks at pictures of the pages after S8.5.2, S8.5.3, S8.5.4 and S8.5.5, each before the next one starts, and at the iPhone after S8.5.5, S8.5.8 and S8.5.14. S8.5.3 and S8.5.4 can run at the same time, and so can S8.5.6 and S8.5.9. The control presets come after the menu: S8.5.11 to S8.5.13 need no phone, S8.5.12 and S8.5.13 can run at the same time, and from S8.5.14 on each stage brings something that the player can try. S8.5.10 follows S8.5.15, because it needs no other stage. S8.5.21 needs none of them, and came before the presets for that reason.
 
 **Verification.** The `dotnet` job runs the unit tests and the headless tests. From S8.5.2 on, the `ios` job walks the native pages in the simulator and keeps their pictures, which hold sample data only. What only a phone shows is marked "not yet verified on device" (C-0012 section 1 item 9) until recelilious has run it there.
 
-**Done when.** The twenty Small stages are merged, the main app opens with the native pages, the developer mode holds every tool that today's app has, and the change meets the definition of done in C-0012 section 1.
+**Done when.** The twenty-one Small stages are merged, the main app opens with the native pages, the developer mode holds every tool that today's app has, and the change meets the definition of done in C-0012 section 1.
 
 **Risks and fallbacks.**
 

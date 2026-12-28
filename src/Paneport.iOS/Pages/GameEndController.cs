@@ -37,10 +37,8 @@ internal sealed class GameEndController : UIViewController
         base.ViewDidLoad();
         if (_model.Colors is { } colors)
         {
-            var cover = new UIImageView(PlainCover.Draw(_model.CoverInitial, colors, 150, 200, 18))
-            {
-                ContentMode = UIViewContentMode.Center,
-            };
+            var cover = new CoverView();
+            cover.Show(_model.Cover, _model.CoverInitial, colors, CoverSize.End);
             cover.SetContentHuggingPriority((float)UILayoutPriority.Required, UILayoutConstraintAxis.Horizontal);
             cover.SetContentCompressionResistancePriority(
                 (float)UILayoutPriority.Required, UILayoutConstraintAxis.Horizontal);

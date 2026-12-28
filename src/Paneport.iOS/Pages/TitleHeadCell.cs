@@ -14,7 +14,7 @@ internal sealed class TitleHeadCell : FollowingCell
     // UIKit keeps the button's handler as long as the button, so the handler reaches this and never the cell, which
     // would then stay with it.
     private readonly StrongBox<TitlePageViewModel?> _model = new();
-    private readonly UIImageView _cover = new() { TranslatesAutoresizingMaskIntoConstraints = false };
+    private readonly CoverView _cover = new();
     private readonly UILabel _name = Styles.Label(Styles.Bold(UIFontTextStyle.Title1), UIColor.Label);
     private readonly UILabel _source = Styles.Label(Styles.Font(UIFontTextStyle.Subheadline), UIColor.SecondaryLabel);
     private readonly UIImageView _shape = new()
@@ -59,7 +59,7 @@ internal sealed class TitleHeadCell : FollowingCell
         _top!.Axis = largest ? UILayoutConstraintAxis.Vertical : UILayoutConstraintAxis.Horizontal;
         _top.Alignment = largest ? UIStackViewAlignment.Leading : UIStackViewAlignment.Center;
 
-        _cover.Image = PlainCover.Draw(model.CoverInitial, model.Colors, 120, 160, 14);
+        _cover.Show(model.Cover, model.CoverInitial, model.Colors, CoverSize.Head);
         _name.Font = Styles.Bold(UIFontTextStyle.Title1);
         _name.Text = model.Header;
         _source.Text = model.SourceLine;
@@ -71,6 +71,8 @@ internal sealed class TitleHeadCell : FollowingCell
         _line.Text = model.Line;
         _line.Hidden = model.Line.Length == 0;
     }
+
+    protected override void Rested() => _cover.Rest();
 
     private void DrawRating(TitleRating? rating)
     {
@@ -164,8 +166,8 @@ internal sealed class TitleHeadCell : FollowingCell
         ContentView.AddSubview(all);
         NSLayoutConstraint.ActivateConstraints(
         [
-            _cover.WidthAnchor.ConstraintEqualTo(120),
-            _cover.HeightAnchor.ConstraintEqualTo(160),
+            _cover.WidthAnchor.ConstraintEqualTo(CoverSize.Head.Width),
+            _cover.HeightAnchor.ConstraintEqualTo(CoverSize.Head.Height),
             _shape.WidthAnchor.ConstraintEqualTo(10),
             _shape.HeightAnchor.ConstraintEqualTo(10).Yielding(),
             _button.HeightAnchor.ConstraintGreaterThanOrEqualTo(54).Yielding(),

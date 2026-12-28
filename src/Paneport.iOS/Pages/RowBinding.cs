@@ -9,12 +9,15 @@ namespace Paneport.IOS.Pages;
 internal sealed class RowBinding
 {
     private readonly Action _draw;
+    private readonly Action _rested;
     private readonly ModelFollower _follower;
     private bool _listening;
 
-    public RowBinding(Action draw)
+    // The second function is called when the cell leaves the screen.
+    public RowBinding(Action draw, Action rested)
     {
         _draw = draw;
+        _rested = rested;
         _follower = new ModelFollower(draw);
     }
 
@@ -46,6 +49,7 @@ internal sealed class RowBinding
     {
         _listening = false;
         _follower.Stop();
+        _rested();
     }
 
     public void Redraw() => _draw();

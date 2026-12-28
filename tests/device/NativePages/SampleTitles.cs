@@ -99,13 +99,19 @@ internal static class SampleTitles
             IsOwned = true,
             IsInstalled = true,
             Size = gigabytes * Gigabyte,
+            Cover = SampleCovers.FileOf(FirstAppId + place),
         };
 
     private static SteamTitle Updatable(uint place, string name, int gigabytes) =>
         Installed(place, name, gigabytes) with { Install = InstallState.UpdatePending, IsUpdatePending = true };
 
     private static SteamTitle Waiting(uint place, string name, InstallState install, int gigabytes) =>
-        new(FirstAppId + place, name, "game", install) { IsOwned = true, Size = gigabytes * Gigabyte };
+        new(FirstAppId + place, name, "game", install)
+        {
+            IsOwned = true,
+            Size = gigabytes * Gigabyte,
+            Cover = SampleCovers.FileOf(FirstAppId + place),
+        };
 
     private static SteamDownload Download(
         SteamTitle title, InstallStatus status, long written, long total, long speed) =>

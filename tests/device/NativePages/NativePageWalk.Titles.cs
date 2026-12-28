@@ -17,6 +17,7 @@ internal sealed partial class NativePageWalk
         TapRow(0, 0);
         await UntilAsync(ValuesDiffer, "The values on the title's page");
         await UntilAsync(TitleDiffers, "The title's page");
+        await UntilAsync(TitleCoverDiffers, "The cover on the title's page");
         var settings = TitlePage().Settings!;
         var limit = settings.Rows[1];
         var before = limit.Value;

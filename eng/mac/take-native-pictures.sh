@@ -58,7 +58,7 @@ gone() {
 }
 
 # The pages by name.
-shelf_pages="shelf scrolled covers empty search nothing-found"
+shelf_pages="shelf scrolled covers covers-end empty search nothing-found"
 title_pages="title title-get title-busy title-added title-question title-menu title-developer title-advanced add"
 title_pages="$title_pages add-program"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
@@ -558,8 +558,8 @@ pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-m
 # shellcheck disable=SC2086
 pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
-pictures light zh -large-text shelf title add-program downloads settings defaults heat-custom first-start sign-in \
-    input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape
+pictures light zh -large-text shelf covers title add-program downloads settings defaults heat-custom first-start \
+    sign-in input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

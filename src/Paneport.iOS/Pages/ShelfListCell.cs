@@ -14,6 +14,7 @@ internal class ShelfListCell : UICollectionViewListCell, IShelfCell
 {
     // What the button's handler reaches, as in TitleHeadCell.
     private readonly StrongBox<ShelfRowViewModel?> _row = new();
+    private readonly CoverSlot _cover;
     private UIButton? _button;
     private UICellAccessoryCustomView? _accessory;
     private CGSize _buttonSize;
@@ -22,7 +23,8 @@ internal class ShelfListCell : UICollectionViewListCell, IShelfCell
     public ShelfListCell(NativeHandle handle)
         : base(handle)
     {
-        Binding = new RowBinding(Render);
+        _cover = new CoverSlot(() => ContentView, _ => Render());
+        Binding = new RowBinding(Render, _cover.Rest);
     }
 
     public RowBinding Binding { get; }
@@ -57,7 +59,8 @@ internal class ShelfListCell : UICollectionViewListCell, IShelfCell
         }
 
         _row.Value = row;
-        var heard = LayOut(row, TitleRow.Content(row.Name, row.Line, row.CoverInitial, row.Colors));
+        var cover = _cover.Draw(row.Cover, row.CoverInitial, row.Colors, CoverSize.Row);
+        var heard = LayOut(row, TitleRow.Content(row.Name, row.Line, cover));
 
         // The row and its button are two things for VoiceOver.
         IsAccessibilityElement = false;

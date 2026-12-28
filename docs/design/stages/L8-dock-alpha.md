@@ -48,7 +48,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.4 | Downloads, settings and the developer mode | Small | Done | [#279](https://github.com/recelilious/Paneport/pull/279) | 2026-12-26 |
 | S8.5.5 | Starting and ending a program | Small | In progress: only the run on the iPhone is left | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
 | S8.5.6 | Defaults for all programs | Small | Done | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
-| S8.5.7 | Frame rate by temperature | Small | In progress: only the run on the iPhone is left | `feat/m8-5-heat-page` | 2026-12-28 |
+| S8.5.7 | Frame rate by temperature | Small | In progress: only the run on the iPhone is left | [#286](https://github.com/recelilious/Paneport/pull/286) | 2026-12-28 |
 | S8.5.8 | Game menu and on-screen controls | Small | Planned | | |
 | S8.5.9 | File manager | Small | In progress: only the run on the iPhone is left | [#283](https://github.com/recelilious/Paneport/pull/283) | 2026-12-27 |
 | S8.5.10 | Controls beside the picture | Small | Planned | | |
@@ -454,6 +454,7 @@ Back to the [development plan](../development-plan.md).
   - **Found.** Upstream's Wine has the same call with another meaning, under which a session of the Dock host alone would end at once, so this needs M8.1's Wine. The harness launched every program as the title, so no case ran `dockhost.exe` in its real role; the new case member `dock_host` does.
   - **Verification.** Locally, on Windows without Wine: 24 new cases, in which the stub client ends the session at a chosen moment, and a check of the watch in `dockhost_unit.exe`. The cases under Wine and FEX run only in CI, and `dockhost_end_by_harness` is the one that takes the event of the fork.
   - **Not yet verified on device.** Whether 4 s are enough for a sign-off of Valve's client in translated code.
+- **2026-12-28 (UTC): S8.2.1, the contract's words for the name beside the token.** Claude Opus 5.6 wrote them. recelilious accepted them as C-0005 1.9 on the same day ("两句都同意"). What the app hands to the host for the Dock host is the refresh token together with the account's name, as one secret under the rules that held for the token alone. S8.2.3 had built it this way on 2026-12-22 under a delegation, so no code changes. It is no consent to the third round, which needs recelilious's explicit yes ([dock-host.md](../dock-host.md) section 10).
 
 ## M8.3 Compatibility checks and reports
 
@@ -1148,3 +1149,11 @@ Back to the [development plan](../development-plan.md).
   - **The look.** recelilious saw the pictures of run 52006909569 on 2026-12-26, four sheets, and accepted how the pages look on 2026-12-27 ("都可以"). What had changed by then, as they were told: the circles beside the entries of a selection show, the question about a name says that Replace loses the file that is there, "Unzip here" is offered for zip archives only, the bar has no Cancel once files are being moved, and two sentences are new, the one below the places and the one on a title with an unfinished download or removal. They were told afterwards of three short texts that came later: the bar says "Working" until a work runs, a folder that cannot be read says so, and the refusal of the three files.
   - **Left for later.** Opening a text file to change it, starting a program from a file, and putting a program of drive C onto the shelf.
   - **Not yet verified on device.** Nothing of it has run on an iPhone. The points that only a phone shows stand in [file-manager.md](../file-manager.md) section 8.
+
+- **2026-12-28 (UTC), branch `feat/heat-page-and-repairs`, based on `main` at `a1007533`: three repairs before the next run on the iPhone.** Claude Opus 5.6 wrote them. The sheet for that run was read against the code before anyone followed it, and three of its steps would not have gone as it said.
+  - **The names in an old zip file (S8.5.9).** Names that are not UTF-8 were read by the language of the programs alone. That is English until the user chooses another, so Chinese names came out as signs. Where that language tells no code page, the phone's first language does now ([file-manager.md](../file-manager.md) section 5).
+  - **The screen during a try of the Dock (S8.0.1).** Nothing kept the phone from locking itself in the middle of a round. "Dock first try" keeps the screen on while one runs ([dock-host.md](../dock-host.md) section 10).
+  - **"Try again" (S8.5.5).** After "Not connected yet" the button went away for up to ten seconds when the user came back from LocalDevVPN, because the wait began anew. It stays now until the next try or a connection ([native-pages.md](../native-pages.md) section 20).
+  - **Review.** Together with S8.5.7, on the same day: two readers (Claude Sonnet 5.6) and one checker (Claude Opus 5.6) who tried to refute each finding. One medium point and one low one concerned these repairs, both in the names of the zip files, and both are repaired. The phone's language was taken from that of the app's texts, which is English on every phone that is not Chinese, so Japanese and Korean names were still wrong. And `zh-Hans-HK` was read as Traditional Chinese.
+  - **Verification.** With S8.5.7 merged in: 6438 Core tests (8 skipped), 384 Steam tests (1 skipped) and 415 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. The iPhone's code compiled on a Mac (run 52251486918).
+  - **Not yet verified on device.** None of the three.

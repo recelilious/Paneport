@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Foundation;
 using Paneport.Core.Covers;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
@@ -38,24 +39,40 @@ internal sealed partial class NativePageWalk
             "The covers after a sign-in");
     }
 
-    private string? ShelfCoversDiffer(CoverSize size)
+    private string? ShelfCoversDiffer(CoverSize size) => CoversDiffer(List(), size, path =>
     {
-        var list = List();
-        foreach (var path in list.IndexPathsForVisibleItems)
+        var row = frame.Shelf.Groups[(int)path.Section].Rows[(int)path.Row];
+        return (row.Name, row.Cover, row.CoverInitial, row.Colors);
+    });
+
+    private string? DownloadCoversDiffer() => CoversDiffer(ListOf(Page()!.View!)!, CoverSize.Row, path =>
+    {
+        var row = Downloads().Groups[(int)path.Section].Rows[(int)path.Row];
+        return (row.Name, row.Cover, row.CoverInitial, row.Colors);
+    });
+
+    // Every row that shows, with the cover of its title.
+    private static string? CoversDiffer(
+        UICollectionView list,
+        CoverSize size,
+        Func<NSIndexPath, (string Name, TitleCover? Cover, string Initial, CoverColors Colors)> rowAt)
+    {
+        var paths = list.IndexPathsForVisibleItems;
+        foreach (var path in paths)
         {
-            var row = frame.Shelf.Groups[(int)path.Section].Rows[(int)path.Row];
+            var (name, cover, initial, colors) = rowAt(path);
             if (list.CellForItem(path) is not { } cell)
             {
-                return $"{row.Name} has no cell";
+                return $"{name} has no cell";
             }
 
-            if (CoverDiffers(cell, row.Name, row.Cover, row.CoverInitial, row.Colors, size) is { } difference)
+            if (CoverDiffers(cell, name, cover, initial, colors, size) is { } difference)
             {
                 return difference;
             }
         }
 
-        return null;
+        return paths.Length > 0 ? null : "no row shows";
     }
 
     private string? TitleCoverDiffers()

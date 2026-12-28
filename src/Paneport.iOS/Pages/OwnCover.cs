@@ -64,7 +64,7 @@ internal static class OwnCover
         }
     }
 
-    // After a sign-out. It may be called on any thread.
+    // After a sign-out, and when a game takes the screen. It may be called on any thread.
     public static void Forget() => s_kept.RemoveAllObjects();
 
     private static NSString KeyOf(TitleCover cover, CoverSize size) => new(string.Create(

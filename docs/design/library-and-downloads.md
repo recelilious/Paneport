@@ -306,7 +306,7 @@ C-0007 section 4 says what may be loaded, from where, and how it is kept. This i
 
 **Sign-out** deletes the folder in the steps of section 15, and so does the logon of another account. A load that ends after that writes nothing, and a page that still shows the old list loads nothing.
 
-**On the screen** (`Pages/` of `Paneport.iOS`). `OwnCover` reads a file away from the main thread, brings it to the pixels that show, and keeps up to 24 MB of such pictures, which iOS may empty too. `CoverSlot` is what one view waits with: the plain cover shows until the title's own one is there and fades in, and a view that shows another title by then does not take it. A file that iOS cannot read as a picture is deleted and counts as one that could not be loaded.
+**On the screen** (`Pages/` of `Paneport.iOS`). `OwnCover` reads a file away from the main thread, brings it to the pixels that show, and keeps up to 24 MB of such pictures, which iOS may empty too and which go when a game takes the screen. `CoverSlot` is what one view waits with: the plain cover shows until the title's own one is there and fades in, and a view that shows another title by then does not take it. A file that iOS cannot read as a picture is deleted and counts as one that could not be loaded.
 
 **The log** says that a cover could not be loaded, with the type of the error, once until the covers are tried again. It names no title, number or address. The line about a read of the library says how many apps name a cover, as a number.
 

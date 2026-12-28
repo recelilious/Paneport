@@ -178,6 +178,30 @@ public sealed class CoverViewModelTests : IDisposable
         Assert.Equal((Name, First), (frame.GameEnd!.Name, frame.GameEnd.Cover));
     }
 
+    // The first list that names the covers may come while the page of the title is open, and then no row reads it.
+    [Fact]
+    public async Task ThePageAfterAGameHasTheCoverThatTheLibraryNamesByThen()
+    {
+        using var games = new SteamGameFixture();
+        _fixture.Fakes.Games = games.Games;
+        await games.Files.DirectAsync(Id);
+        await games.PrepareDirectAsync(Id);
+        await _fixture.ShowAsync();
+        var title = SteamSamples.Installed(Id, Name);
+        _fixture.Publish([title]);
+        var row = _fixture.Row(Name);
+        await row.OpenCommand.ExecuteAsync(null);
+        _fixture.Run();
+        _fixture.Publish([title with { Cover = "first.jpg" }]);
+        Assert.Null(row.Cover);
+        await games.Controller.LaunchAsync(TitleId.Steam(Id), Token);
+
+        games.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, games.Session.Process, 0));
+        games.Dispatcher.RunPending();
+
+        Assert.Equal((Name, First), (_fixture.Frame.GameEnd!.Name, _fixture.Frame.GameEnd.Cover));
+    }
+
     private static List<string> Changes(INotifyPropertyChanged model, string property)
     {
         var changes = new List<string>();

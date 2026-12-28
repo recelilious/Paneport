@@ -39,6 +39,7 @@ public sealed partial class SteamGateViewModel : PageViewModel
 
     private readonly ISteamService _steam;
     private readonly ISteamGateSteps _steps;
+    private readonly Func<CancellationToken, Task> _signOut;
     private readonly BuildStamp _build;
     private readonly IDeviceInfo _device;
     private readonly GateRunMetrics? _metrics;
@@ -74,6 +75,10 @@ public sealed partial class SteamGateViewModel : PageViewModel
     /// (<see cref="Library.SteamAppLifecycle.ResumedAtStart"/>), or null in a head that has none to show. The
     /// page finds the session logged on by then, so without it the summary would hold no time of a resume.
     /// </param>
+    /// <param name="signOut">
+    /// The library's sign-out, which also deletes what the account left on the device, or null in a head
+    /// without a library, where the service alone signs out.
+    /// </param>
     public SteamGateViewModel(
         ISteamService steam,
         ISteamGateSteps steps,
@@ -84,7 +89,8 @@ public sealed partial class SteamGateViewModel : PageViewModel
         PersonalDataRedactor redactor,
         IUiDispatcher dispatcher,
         ILog log,
-        Task<SignInResult?>? resumedAtStart = null)
+        Task<SignInResult?>? resumedAtStart = null,
+        Func<CancellationToken, Task>? signOut = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(steam);
@@ -96,6 +102,7 @@ public sealed partial class SteamGateViewModel : PageViewModel
         ArgumentNullException.ThrowIfNull(dispatcher);
         _steam = steam;
         _steps = steps;
+        _signOut = signOut ?? steam.SignOutAsync;
         _build = build;
         _device = device;
         _redactor = redactor;
@@ -353,7 +360,7 @@ public sealed partial class SteamGateViewModel : PageViewModel
         _attempt?.Cancel();
         await RunStepAsync("Sign out", async () =>
         {
-            await _steam.SignOutAsync(cancellationToken);
+            await _signOut(cancellationToken);
             SignInStageText = "Signed out.";
         });
     }

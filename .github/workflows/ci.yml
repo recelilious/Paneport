@@ -216,6 +216,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet run tools/ScanPersonalData.cs
 
+      # The links that passed on main within the last 14 days (max_cache_age in eng/lychee.toml).
+      # www.gnu.org turns automated clients away with a 429 for hours. With this list it is asked
+      # once in that time, and not by every run.
+      - name: Restore the links that passed on main
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lycheecache
+          key: lychee-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lychee-
+
       # lychee 0.24.2 retries a timeout, a lost connection or a 429, but not a server error
       # (5xx), and github.com answers some of its requests with 503 for a while. Its cache,
       # .lycheecache, keeps the links that passed and never a failure, so after a run in which
@@ -237,8 +248,15 @@ jobs:
             status=0
             lychee --config eng/lychee.toml --no-progress --cache . || status=$?
           done
-          rm -f .lycheecache
           exit "$status"
+
+      # Also after a failure: a rerun of the job then asks only for the links that failed.
+      - name: Save the links that passed, on main only
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lycheecache
+          key: lychee-${{ github.run_id }}-${{ github.run_attempt }}
 
       # The research notes' external sources are not checked (eng/lychee.toml says why).
       - name: Check the relative links of the research notes (lychee, offline)

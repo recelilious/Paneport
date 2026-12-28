@@ -13,14 +13,13 @@ namespace Paneport.Core.Covers;
 public sealed record TitleCover
 {
     private readonly CoverStore _store;
-    private readonly int _round;
 
     internal TitleCover(CoverStore store, uint appId, string file, int round)
     {
         _store = store;
-        _round = round;
         AppId = appId;
         File = file;
+        Round = round;
         Key = string.Create(CultureInfo.InvariantCulture, $"{appId}-{file.Replace('/', '-')}");
     }
 
@@ -30,6 +29,8 @@ public sealed record TitleCover
     internal uint AppId { get; }
 
     internal string File { get; }
+
+    internal int Round { get; }
 
     /// <summary>Loads the cover, unless this device has it already.</summary>
     /// <param name="cancellationToken">Says that nobody waits for it any more.</param>

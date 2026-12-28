@@ -45,6 +45,9 @@ public sealed class CoverStore : IDisposable
     private readonly Dictionary<string, DateTimeOffset> _failed = [];
     private readonly HashSet<string> _absent = [];
     private int _round;
+
+    // The round in which the covers were last deleted. One of an earlier round belongs to an account that is gone.
+    private int _emptied;
     private bool _saidWhy;
 
     // Held while the folder changes, so that nothing is written once a sign-out has begun to delete.
@@ -77,7 +80,7 @@ public sealed class CoverStore : IDisposable
     // The most bytes that the folder may hold; a test sets fewer.
     internal long FolderLimit { get; init; } = 200_000_000;
 
-    // Changes when covers that could not be loaded may be asked for again.
+    // Changes when covers that could not be loaded may be asked for again, and when all were deleted.
     internal int Round => Volatile.Read(ref _round);
 
     /// <summary>
@@ -128,7 +131,10 @@ public sealed class CoverStore : IDisposable
     /// <summary>Frees what the turns of the loads hold. No load may run any more.</summary>
     public void Dispose() => _turns.Dispose();
 
-    /// <summary>Ends every load and deletes every cover. A load that ends later writes nothing.</summary>
+    /// <summary>
+    /// Ends every load and deletes every cover. A load that ends later writes nothing, and a <see cref="TitleCover"/> from
+    /// before loads nothing any more.
+    /// </summary>
     /// <returns>A task that completes when the folder is empty.</returns>
     public Task EmptyAsync()
     {
@@ -143,6 +149,7 @@ public sealed class CoverStore : IDisposable
             _failed.Clear();
             _absent.Clear();
             _saidWhy = false;
+            _emptied = ++_round;
         }
 
         return Task.Run(() =>
@@ -160,6 +167,11 @@ public sealed class CoverStore : IDisposable
         Load? load;
         lock (_lock)
         {
+            if (cover.Round < _emptied)
+            {
+                return null;
+            }
+
             if (!_loads.TryGetValue(cover.Key, out load))
             {
                 _loads[cover.Key] = load = new Load();
@@ -322,24 +334,28 @@ public sealed class CoverStore : IDisposable
             }
 
             Directory.CreateDirectory(_folder);
-            MakeRoom(bytes.Length);
+            var size = MakeRoom(bytes.Length);
+
+            // Unknown until the file is there, so that what a write that fails leaves goes with the next one.
+            _size = null;
             var unfinished = path + Unfinished;
             File.WriteAllBytes(unfinished, bytes);
             File.SetLastWriteTimeUtc(unfinished, _time.GetUtcNow().UtcDateTime);
             File.Move(unfinished, path, overwrite: true);
-            _size += bytes.Length;
+            _size = size + bytes.Length;
             return true;
         }
     }
 
     // Deletes what was not shown for the longest time until the folder has room for one more file. It then goes a tenth
     // below the limit, so that a full folder is not read again for every cover. The size is only counted while the app
-    // runs, and iOS may have emptied the folder meanwhile, so the folder itself is read before anything goes.
-    private void MakeRoom(long needed)
+    // runs, and iOS may have emptied the folder meanwhile, so the folder itself is read before anything goes. Gives the
+    // size of what stays.
+    private long MakeRoom(long needed)
     {
-        if (_size + needed <= FolderLimit)
+        if (_size is { } known && known + needed <= FolderLimit)
         {
-            return;
+            return known;
         }
 
         var files = new DirectoryInfo(_folder).GetFiles();
@@ -371,21 +387,20 @@ public sealed class CoverStore : IDisposable
             }
         }
 
-        _size = size;
+        return size;
     }
 
     private void DeleteAll()
     {
         lock (_disk)
         {
+            _size = null;
             try
             {
                 if (Directory.Exists(_folder))
                 {
                     Directory.Delete(_folder, recursive: true);
                 }
-
-                _size = null;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {

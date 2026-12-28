@@ -111,7 +111,7 @@ public sealed class CoverStoreTests : IDisposable
         var store = Store();
 
         var loads = Enumerable.Range(0, 9).Select(at => OpenAsync(store, App + (uint)at)).ToList();
-        await Until(() => _source.Requests.Count == CoverStore.LoadsAtOnce);
+        await Until(() => Volatile.Read(ref running) == CoverStore.LoadsAtOnce);
         Assert.Equal(CoverStore.LoadsAtOnce, _source.Requests.Count);
         gate.SetResult(FakeCoverSource.Picture());
 
@@ -406,6 +406,37 @@ public sealed class CoverStoreTests : IDisposable
         Assert.Empty(_log.Lines);
 
         _source.Answer = Gives(FakeCoverSource.Picture());
+        Assert.NotNull(await OpenAsync(store));
+        Assert.Equal(Names(0), Kept);
+    }
+
+    [Fact]
+    public async Task ACoverFromBeforeTheDeletionIsNotLoadedAgain()
+    {
+        var store = Store();
+        var before = store.Of(App, File)!;
+        await OpenAsync(store);
+
+        await store.EmptyAsync();
+
+        Assert.NotEqual(before, store.Of(App, File));
+        Assert.Null(await before.OpenAsync(Token));
+        Assert.Empty(Kept);
+        Assert.NotNull(await OpenAsync(store));
+    }
+
+    [Fact]
+    public async Task AWriteThatFailsLeavesTheCoverForLater()
+    {
+        var store = Store();
+        var inTheWay = Path.Combine(Folder, Names(0)[0] + ".part");
+        Directory.CreateDirectory(inTheWay);
+        Assert.Null(await OpenAsync(store));
+        Assert.Single(_log.Lines);
+
+        Directory.Delete(inTheWay);
+        store.TryAgain();
+
         Assert.NotNull(await OpenAsync(store));
         Assert.Equal(Names(0), Kept);
     }

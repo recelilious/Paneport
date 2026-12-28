@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using Paneport.Core.Dock;
@@ -43,13 +42,13 @@ internal sealed class ZipContents : IDisposable
 
     public void Dispose() => _archive.Dispose();
 
-    internal static ZipContents Open(string path, string? programLanguage)
+    internal static ZipContents Open(string path, string? language)
     {
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         ZipArchive? archive = null;
         try
         {
-            archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false, new NameEncoding(NamesOf(programLanguage)));
+            archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false, new NameEncoding(NamesOf(language)));
             return new ZipContents(archive, Check(archive));
         }
         catch (Exception exception)
@@ -101,20 +100,20 @@ internal sealed class ZipContents : IDisposable
             : throw new FileRefusedException(FileProblem.ArchiveDamaged);
     }
 
-    // How the names that are not UTF-8 are read. No archive says in which code page they were written. The
-    // language of the user's programs tells one, or else that of the phone: the programs' is English until the
-    // user chooses another, and that says nothing about where an archive comes from.
-    private static Encoding NamesOf(string? programLanguage) => CodePagesEncodingProvider.Instance.GetEncoding(
-        CodePageOf(programLanguage) ?? CodePageOf(CultureInfo.CurrentUICulture.Name) ?? 437)!;
-
-    // The code page of Windows for a language that needs one of its own, else null.
-    private static int? CodePageOf(string? language) => language?.Split('-') switch
+    // The code page of Windows for a language that needs one of its own, else null. The script that a tag names
+    // counts before its region: simplified Chinese is also read in Hong Kong.
+    internal static int? CodePageOf(string? language) => language?.Split('-') switch
     {
-        ["zh", .. var rest] => rest.Any(part => part is "Hant" or "TW" or "HK" or "MO") ? 950 : 936,
+        ["zh" or "yue", .. var rest] when !rest.Contains("Hans") && rest.Any(part => part is "Hant" or "TW" or "HK" or "MO") => 950,
+        ["zh" or "yue", ..] => 936,
         ["ja", ..] => 932,
         ["ko", ..] => 949,
         _ => null,
     };
+
+    // How the names that are not UTF-8 are read. No archive says in which code page they were written.
+    private static Encoding NamesOf(string? language) =>
+        CodePagesEncodingProvider.Instance.GetEncoding(CodePageOf(language) ?? 437)!;
 
     private static List<ZipItem> Check(ZipArchive archive)
     {

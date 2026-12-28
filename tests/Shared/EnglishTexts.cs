@@ -23,10 +23,7 @@ internal static class EnglishTexts
     }
 
     // Makes the texts Chinese until the result is disposed, for the test that calls it.
-    public static IDisposable Chinese() => Of("zh-CN");
-
-    // Makes the phone's language another one until the result is disposed, for the test that calls it.
-    public static IDisposable Of(string language) => new Culture(CultureInfo.GetCultureInfo(language));
+    public static IDisposable Chinese() => new Culture(CultureInfo.GetCultureInfo("zh-CN"));
 
     // The classes of the table.
     public static Type[] Tables() =>

@@ -97,7 +97,11 @@ public sealed partial class FileManager
     public Task<FilePlan> PlanUnzipAsync(FileLocation archive, string? programLanguage, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(archive);
-        return PlanAsync(new FileRequest(FileWork.Unzip, [archive], null, null) { Language = programLanguage }, cancellationToken);
+
+        // The programs' language is English until the user chooses another, which says nothing about where an
+        // archive comes from.
+        var language = ZipContents.CodePageOf(programLanguage) is null ? _options.PhoneLanguage : programLanguage;
+        return PlanAsync(new FileRequest(FileWork.Unzip, [archive], null, null) { Language = language }, cancellationToken);
     }
 
     // Several entries of one work lie in one folder, so none of them holds another.

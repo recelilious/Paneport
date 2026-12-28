@@ -156,10 +156,10 @@ internal sealed class HeatChartView : UIView
     // A path does not take part in the animations of views.
     private static void Turn(CAShapeLayer shape, CGPath path, double seconds)
     {
-        if (seconds > 0)
+        if (seconds > 0 && ((shape.PresentationLayer as CAShapeLayer)?.Path ?? shape.Path) is { } before)
         {
             var change = CABasicAnimation.FromKeyPath("path");
-            change.SetFrom((shape.PresentationLayer as CAShapeLayer)?.Path ?? shape.Path);
+            change.SetFrom(before);
             change.Duration = seconds;
             change.TimingFunction = CAMediaTimingFunction.FromName(CAMediaTimingFunction.EaseInEaseOut);
             shape.AddAnimation(change, "path");

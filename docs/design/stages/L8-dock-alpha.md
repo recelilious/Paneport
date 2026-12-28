@@ -48,7 +48,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.4 | Downloads, settings and the developer mode | Small | Done | [#279](https://github.com/recelilious/Paneport/pull/279) | 2026-12-26 |
 | S8.5.5 | Starting and ending a program | Small | In progress: only the run on the iPhone is left | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
 | S8.5.6 | Defaults for all programs | Small | Done | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
-| S8.5.7 | Frame rate by temperature | Small | Planned | | |
+| S8.5.7 | Frame rate by temperature | Small | In progress | `feat/m8-5-heat-page` | 2026-12-28 |
 | S8.5.8 | Game menu and on-screen controls | Small | Planned | | |
 | S8.5.9 | File manager | Small | In progress: only the run on the iPhone is left | [#283](https://github.com/recelilious/Paneport/pull/283) | 2026-12-27 |
 | S8.5.10 | Controls beside the picture | Small | Planned | | |
@@ -967,7 +967,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.4 | Downloads, settings and the developer mode | `src/Paneport.iOS`, `src/Paneport.UI` | S8.5.2 | As S8.5.2, and the Avalonia pages open inside the native frame |
 | S8.5.5 | Starting and ending a program: the preparation, failures in plain words, what comes after a game, and the first start of the app | `src/Paneport.iOS` | S8.5.3, S8.5.4 | As S8.5.2, and a run on the iPhone |
 | S8.5.6 | Defaults for all programs, and what a program sets for itself | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.3; the contract change for the defaults | Unit tests of the order of the layers |
-| S8.5.7 | Frame rate by temperature | `src/Paneport.iOS` | S8.5.6; the control of M8.4 | View model tests, and M8.4's own measurements |
+| S8.5.7 | Frame rate by temperature | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.6; the control of M8.4 | View model tests, and M8.4's own measurements |
 | S8.5.8 | Game menu and on-screen controls | `src/Paneport.iOS` | S8.5.5; a trial of Apple's Touch Controller | A run on the iPhone |
 | S8.5.9 | File manager | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.2; the contract change for the file manager | Unit tests of every rule, in a folder of the test's own |
 | S8.5.10 | Controls beside the picture | `src/Paneport.iOS` | S8.5.8; a 16:9 picture that does not fill the screen | A run on the iPhone |

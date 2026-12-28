@@ -83,18 +83,22 @@ internal static class GamePictures
         }
     }
 
-    // Starts the program that the player added, with a harbour in the place of its picture.
+    // Starts the program that the player added. Once it runs, a harbour stands in the place of its picture.
     public static async Task<OverGameView> StartAsync(AppServices services, RootViewController root, bool day = false)
     {
         var (phone, games) = ((SamplePhone)services.Host, services.Games!);
-        phone.Memory = MemoryAt(ThermalState.Nominal);
-        root.GameView.AddSubview(new SampleGamePicture(day) { Frame = root.GameView.Bounds });
         await games.Importer.DeclareNoCegAsync(SampleTitles.AddedId, declared: true, CancellationToken.None);
         phone.GoTo(JitState.Ready);
         _ = games.Controller.LaunchAsync(SampleTitles.AddedId, CancellationToken.None);
         var wanted = phone.Starting is null ? GameLaunchPhase.Running : GameLaunchPhase.Launching;
         await NativePageShow.UntilAsync(
             () => games.Controller.Phase == wanted && root.PresentedViewController is null, "The game");
+        if (wanted == GameLaunchPhase.Running)
+        {
+            phone.Memory = MemoryAt(ThermalState.Nominal);
+            root.GameView.AddSubview(new SampleGamePicture(day) { Frame = root.GameView.Bounds });
+        }
+
         return root.View!.Subviews.OfType<OverGameView>().Single();
     }
 

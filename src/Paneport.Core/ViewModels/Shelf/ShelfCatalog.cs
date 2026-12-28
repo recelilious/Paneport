@@ -82,7 +82,7 @@ internal sealed class ShelfCatalog
 
     public string RefusalTitle { get; private set; } = string.Empty;
 
-    // Changes when covers that could not be loaded may be asked for again.
+    // Changes when every row has to take its cover anew (CoverStore.Round).
     internal int CoverRound => _services.SteamLibrary?.Covers?.Round ?? 0;
 
     internal TitleCover? CoverOf(SteamTitle title) => _services.SteamLibrary?.Covers?.Of(title.AppId, title.Cover);

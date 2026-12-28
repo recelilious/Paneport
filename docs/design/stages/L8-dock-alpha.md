@@ -62,7 +62,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.18 | Keys on the screen, and a keyboard of our own | Small | Planned | | |
 | S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | Planned | | |
 | S8.5.20 | Macros | Small | Planned | | |
-| S8.5.21 | Covers from Steam | Small | In progress: only the run on the iPhone is left | `feat/m8-5-covers` | 2026-12-28 |
+| S8.5.21 | Covers from Steam | Small | In progress: only the run on the iPhone is left | [#290](https://github.com/recelilious/Paneport/pull/290) | 2026-12-28 |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
 
@@ -1213,3 +1213,13 @@ Back to the [development plan](../development-plan.md).
   - **Verification.** On Windows: 6564 Core tests (8 skipped), 390 Steam tests (1 skipped) and 432 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. In a simulated iPhone 18 Pro (iOS 27.0), the walk of the shelf passed all of its 192 steps in run 52323612318, which had the code as it is here. It compares the covers in the rows, in the strip, on a title's page and on the tiles with what should show, also when the shelf comes back from its other end, after a sign-out and after the next sign-in. The walk of a start and an end passed its 37 in run 52316649123. Its game is an added program, so the page after it shows a plain cover, and nothing has shown an own cover there yet.
   - **The look.** The pictures went to recelilious in the conversation on 2026-12-28, as they had asked that day.
   - **Not yet verified on device.** Where Steam's app information names the covers is known from public descriptions only: after the first sign-in the log says how many of the apps name a cover, and with none of them all covers stay plain. How long the covers take on the phone's network, and whether a shelf of hundreds of titles scrolls smoothly, only the phone can show.
+
+- **2026-12-28 (UTC), branch `feat/covers-and-link-list`, based on `main` at `a5a96ba4`: the review of the covers from Steam (S8.5.21), and the link check.** Claude Opus 5.6 made the repairs; two readers with Claude Sonnet 5.6 and one checker with Claude Opus 5.6 did the one review.
+  - **The review** found nothing high, one medium and six low points, and all seven are repaired.
+    - **Medium:** the library's state named the titles and their covers until a sign-out had ended. A player who opened the shelf within those two seconds could have a cover loaded again after the step that deletes them, and its file stayed on the device. The state says that the list is gone before the first step runs now.
+    - **Low:** a cover asked for while a game was being prepared stayed plain after a start that failed, also after a pull. The page after a game could show the plain cover although the library named one by then. The pictures that the app keeps, up to 24 MB, stayed in memory during a game. The gate page of the test app signed out without the library's steps. Nothing tested the way of a cover's name from the list to its title. The walk did not compare the covers of the downloads.
+    - Each of the four new unit tests about the covers fails on the code of before.
+  - **The link check.** www.gnu.org turned automated visitors away for hours, and four runs failed because of it alone. The job keeps the list of links that passed on `main` now, and asks for each of them again after 14 days ([repository-checks.md](../repository-checks.md)). In a trial, the job's step took 655 s and failed without the list, and took 116 s and passed with it.
+  - **The script of the pictures** took a list of pages with spaces between their names, took no picture and ended well. It takes both ways now.
+  - **Verification.** On Windows: 6568 Core tests (8 skipped), 390 Steam tests (1 skipped) and 433 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. In the simulated iPhone: the walk of the shelf passed in run 52330289755, on the code as it is here.
+  - **Not yet verified on device.** As in the entry above.

@@ -49,13 +49,16 @@ public static class DefaultsTexts
     /// <summary>The place of a hot phone below the chart.</summary>
     public static string Hot => UiLanguage.Pick("Hot", "发烫");
 
-    /// <summary>The chart in words.</summary>
-    /// <param name="cool">The most frames per second while the phone is cool.</param>
-    /// <param name="hot">The most while it is hot.</param>
+    /// <summary>
+    /// The chart in words. It says "about", because a cap is the step nearest to a point, which in Custom may lie
+    /// between two.
+    /// </summary>
+    /// <param name="cool">The point of a cool phone, in frames per second.</param>
+    /// <param name="hot">That of a hot one.</param>
     /// <returns>The text.</returns>
     public static string HeatInWords(int cool, int hot) => UiLanguage.Pick(
-        string.Create(CultureInfo.InvariantCulture, $"At most {cool} fps when cool, and {hot} fps when hot"),
-        string.Create(CultureInfo.InvariantCulture, $"不热时最多 {cool} 帧，发烫时最多 {hot} 帧"));
+        string.Create(CultureInfo.InvariantCulture, $"At most about {cool} fps when cool, and about {hot} fps when hot"),
+        string.Create(CultureInfo.InvariantCulture, $"不热时最多约 {cool} 帧，发烫时最多约 {hot} 帧"));
 
     /// <summary>The heading over the controls and the language.</summary>
     public static string ControlsAndLanguage => UiLanguage.Pick("Controls and language", "操作和语言");

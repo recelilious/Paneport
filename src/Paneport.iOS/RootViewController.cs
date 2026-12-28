@@ -262,6 +262,9 @@ internal sealed class RootViewController : UIViewController
         }
 
         _pages?.Hide();
+
+        // The game shares the app's memory. The pages read their covers from the disk again when they come back.
+        OwnCover.Forget();
         return true;
     }
 

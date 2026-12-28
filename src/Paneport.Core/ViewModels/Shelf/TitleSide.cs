@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Windows.Input;
+using Paneport.Core.Covers;
 
 namespace Paneport.Core.ViewModels.Shelf;
 
@@ -17,6 +18,8 @@ internal sealed record TitleState(TitleAction Action, string ActionText, bool Ca
     public string Line { get; init; } = string.Empty;
 
     public string SourceLine { get; init; } = string.Empty;
+
+    public TitleCover? Cover { get; init; }
 
     public TitleRating? Rating { get; init; }
 

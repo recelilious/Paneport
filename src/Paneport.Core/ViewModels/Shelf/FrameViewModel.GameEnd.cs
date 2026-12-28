@@ -43,8 +43,13 @@ public sealed partial class FrameViewModel
             return;
         }
 
-        var name = _catalog.Rows.FirstOrDefault(row => row.Id == controller.Title)?.Name;
+        var row = _catalog.Rows.FirstOrDefault(row => row.Id == controller.Title);
+
+        // The rows stand still while a title's page is open, so the library says which cover the title has now.
+        var title = _services.SteamLibrary?.Library.State.Titles.FirstOrDefault(
+            title => title.AppId == controller.Title?.SteamAppId);
         GameEnd = new GameEndViewModel(
-            controller.Title, name, end, games.Monitor.PlayedFor, controller.Notice, games.CloseApp);
+            controller.Title, row?.Name, end, games.Monitor.PlayedFor, controller.Notice, games.CloseApp,
+            title is null ? null : _catalog.CoverOf(title));
     }
 }

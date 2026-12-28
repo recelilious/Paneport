@@ -3,6 +3,7 @@
 
 using System.Collections.ObjectModel;
 using Paneport.Core.Compat;
+using Paneport.Core.Covers;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
@@ -80,6 +81,14 @@ internal sealed class ShelfCatalog
     public string Refusal { get; private set; } = string.Empty;
 
     public string RefusalTitle { get; private set; } = string.Empty;
+
+    // Changes when every row has to take its cover anew (CoverStore.Round).
+    internal int CoverRound => _services.SteamLibrary?.Covers?.Round ?? 0;
+
+    internal TitleCover? CoverOf(SteamTitle title) => _services.SteamLibrary?.Covers?.Of(title.AppId, title.Cover);
+
+    // The one that the title's row has.
+    internal TitleCover? CoverOf(uint appId) => _steamRows.GetValueOrDefault(appId)?.Cover;
 
     // The listener hears of every change; its argument says whether the order or the filters have to be applied again.
     public void Attach(Action<bool> listener)
@@ -308,7 +317,11 @@ internal sealed class ShelfCatalog
     }
 
     // Reads the library again, or connects again, and lists the added programs afresh.
-    public Task PullAsync() => Task.WhenAll(ReadSteamAsync(), LoadAsync(CancellationToken.None));
+    public Task PullAsync()
+    {
+        _services.SteamLibrary?.Covers?.TryAgain();
+        return Task.WhenAll(ReadSteamAsync(), LoadAsync(CancellationToken.None));
+    }
 
     private async Task ReadSteamAsync()
     {

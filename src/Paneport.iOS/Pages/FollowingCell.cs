@@ -33,6 +33,7 @@ internal abstract class FollowingCell : UICollectionViewListCell
     {
         _listening = false;
         _follower.Stop();
+        Rested();
     }
 
     public void Redraw()
@@ -63,4 +64,9 @@ internal abstract class FollowingCell : UICollectionViewListCell
     }
 
     protected abstract void Render();
+
+    // The cell left the screen.
+    protected virtual void Rested()
+    {
+    }
 }

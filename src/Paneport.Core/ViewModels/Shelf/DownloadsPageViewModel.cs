@@ -3,6 +3,7 @@
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Covers;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Steam;
@@ -146,6 +147,8 @@ public sealed partial class DownloadsPageViewModel : PageViewModel, IRefusalSour
             await change(library, id);
             return InstallAnswer.Accepted;
         });
+
+    internal TitleCover? CoverOf(uint appId) => _catalog.CoverOf(appId);
 
     private void DropQuestion()
     {

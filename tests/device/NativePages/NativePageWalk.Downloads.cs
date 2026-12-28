@@ -19,6 +19,7 @@ internal sealed partial class NativePageWalk
         TapButton(ShelfAction.ShowDownload);
         await UntilAsync(
             () => TabDiffers(FrameTabKind.Downloads, strip: false) ?? DownloadsDiffer(groups: 4), "The downloads");
+        await UntilAsync(DownloadCoversDiffer, "The covers of the downloads");
         await TapTheButtonsAsync();
         await MoveTheDownloadsAsync();
         await CancelADownloadAsync();

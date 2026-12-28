@@ -81,7 +81,8 @@ internal static partial class CompositionRoot
             redactor,
             new AvaloniaUiDispatcher(),
             log,
-            context.ResumedAtStart));
+            context.ResumedAtStart,
+            services.SteamLibrary is { } library ? library.Library.SignOutAsync : null));
 
         // The time since the detach and the watch over the process's memory (S5.0.1), made at launch
         // like the console, so that they see JIT come and the app go to the background.

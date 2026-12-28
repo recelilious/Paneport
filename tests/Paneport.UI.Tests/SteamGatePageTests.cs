@@ -244,6 +244,26 @@ public sealed class SteamGatePageTests
         window.Close();
     }
 
+    // The library's sign-out also deletes what the account left on the device.
+    [AvaloniaFact]
+    public async Task ASignOutIsTheOneOfTheLibraryWhereThereIsOne()
+    {
+        var fakes = new FakeServices();
+        var asked = 0;
+        var page = new SteamGateViewModel(
+            fakes.Steam, new FakeSteamGateSteps(), TokenKept, fakes.Build, fakes.Device, fakes.Memory, new PersonalDataRedactor([]), new FakeUiDispatcher(), fakes.Log,
+            signOut: _ =>
+            {
+                asked++;
+                return Task.CompletedTask;
+            });
+
+        await page.SignOutCommand.ExecuteAsync(null);
+
+        Assert.Equal((1, 0), (asked, fakes.Steam.SignOutCalls));
+        Assert.Equal("Signed out.", page.SignInStageText);
+    }
+
     [AvaloniaFact]
     public void TheQrCodeHasTheModulesOfItsText()
     {

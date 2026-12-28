@@ -4,6 +4,7 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Covers;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 
@@ -64,6 +65,10 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
 
     /// <summary>Gets the colours of the cover.</summary>
     public CoverColors Colors { get; }
+
+    /// <summary>Gets the title's own cover, or null where only the plain one can show.</summary>
+    [ObservableProperty]
+    public partial TitleCover? Cover { get; private set; }
 
     /// <summary>Gets the grey line under the name.</summary>
     [ObservableProperty]
@@ -288,6 +293,7 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
     {
         var state = _side.Read();
         SourceLine = state.SourceLine;
+        Cover = state.Cover;
         Rating = state.Rating;
         Action = state.Action;
         ActionText = state.ActionText;

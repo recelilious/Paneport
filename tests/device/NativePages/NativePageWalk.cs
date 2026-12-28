@@ -35,6 +35,7 @@ internal sealed partial class NativePageWalk(
     public async Task RunAsync()
     {
         await UntilAsync(ShelfDiffers, "The shelf");
+        await UntilAsync(() => ShelfCoversDiffer(CoverSize.Row) ?? StripCoverDiffers(), "The covers in the rows");
         await Task.Delay(500);
         await UntilAsync(HeadDiffers, "The head of the shelf");
         await WorkOnATitleAsync();
@@ -59,6 +60,7 @@ internal sealed partial class NativePageWalk(
     {
         frame.Shelf.Menu[0][(int)ShelfView.Covers].Command.Execute(null);
         await UntilAsync(ShelfDiffers, "The covers");
+        await WorkOnTheCoversAsync();
         ScrollTo(frame.Shelf.Groups.Count - 1, 0);
         frame.Shelf.Menu[0][(int)ShelfView.List].Command.Execute(null);
         await UntilAsync(ShelfDiffers, "The list after the covers");

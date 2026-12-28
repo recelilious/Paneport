@@ -49,6 +49,25 @@ public sealed class SteamLibrarySyncTests
     }
 
     [Fact]
+    public async Task TheNameOfACoverReachesItsTitleAlsoAtTheNextStart()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var app = workspace.Offer(Game());
+        workspace.Source.Apps = [app with { Cover = "cover.jpg" }];
+        workspace.LogOn();
+
+        var first = await workspace.StartAsync();
+        using var watcher = new StateWatcher(first);
+        await watcher.WhenAsync(state => state.SyncedAt is not null && !state.IsSyncing);
+        Assert.Equal("cover.jpg", first.State.TitleOf(AppId)!.Cover);
+
+        await first.AbandonAsync();
+        workspace.SetSession(SteamSessionState.Offline);
+        var second = await workspace.StartAsync();
+        Assert.Equal("cover.jpg", second.State.TitleOf(AppId)!.Cover);
+    }
+
+    [Fact]
     public async Task ALicenseChangeStartsASyncAndOneMoreIsRunOnceNoMatterHowOftenItWasAskedDuringASync()
     {
         await using var workspace = new LibraryWorkspace();

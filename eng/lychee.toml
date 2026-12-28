@@ -8,8 +8,8 @@
 #   lychee --offline --no-progress --extensions md docs/research
 #
 # After a run of the first in which links failed, the job runs it again, up to twice, and each
-# such run requests again only the web links that failed. docs/design/repository-checks.md
-# explains these settings.
+# such run requests again only the web links that failed. The links that passed on main are kept
+# from run to run (max_cache_age below). docs/design/repository-checks.md explains these settings.
 
 # Links in Markdown files only. Files that git ignores are skipped. Hidden folders are read,
 # so that .github/workflows/README.md is checked, but not the .git folder itself.
@@ -38,8 +38,14 @@ retry_wait_time = 2
 timeout = 20
 accept_timeouts = true
 
+# A web link that passed is requested again only when that was more than 14 days ago. lychee keeps
+# the time of each link on its own, and never keeps a failure. So a page that is gone is found
+# within two weeks, and a link that is new in a file is requested at once.
+max_cache_age = "14d"
+
 # www.gnu.org and learn.microsoft.com answered 429 to all three runs of the job's step with several
-# links in a row (2026-12-19), whatever the retries and their pauses did. Each gets one request at a
+# links in a row (2026-12-19), whatever the retries and their pauses did. www.gnu.org did so again on
+# 2026-12-28, to four jobs, for the only two of its pages that are linked. Each gets one request at a
 # time and at least 2 seconds between two, which lychee 0.24.2 supports per host (the [hosts] table,
 # lychee.example.toml of that release). Neither host is left out and 429 stays a failure.
 [hosts."www.gnu.org"]

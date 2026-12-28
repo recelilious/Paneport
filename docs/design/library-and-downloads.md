@@ -24,7 +24,7 @@ This document describes the library manager of C-0007 sections 2 and 4 as stage 
 
 Out of scope: classification and launch of Steam titles (M7.2), the Dock host (M8.2), and what C-0007 section 7 leaves for later. A choice of DLC, beta branches and a check of installed files on demand are not built either.
 
-**How the code was written.** Against SteamKit2's public API and documentation, the public documents of section 17 and this design. DepotDownloader's source was not opened (C-0007 section 2). What the research notes say about it was used only as observable behavior, never as an outline.
+**How the code was written.** Against SteamKit2's public API and documentation, the public documents of section 18 and this design. DepotDownloader's source was not opened (C-0007 section 2). What the research notes say about it was used only as observable behavior, never as an outline.
 
 ## 2. Components
 
@@ -65,7 +65,7 @@ flowchart LR
 
 **When.** After each logon, when the licenses change during it, and when the user asks. The list that Steam sends right after a logon is no change: the logon's own sync waits for it. One sync runs at a time, and a request during a sync makes it run once more. A sign-out or another account's logon closes the gate (section 15), and a request does nothing until the next logon.
 
-**The cache.** The list is kept in `Library/Caches/Paneport/steam-library.json`, so that the page has content before the connection stands and without one. It holds app IDs, names, types, sizes and manifest IDs, and no account name or Steam ID. iOS may purge it, and sign-out deletes it. A file that cannot be read counts as missing.
+**The cache.** The list is kept in `Library/Caches/Paneport/steam-library.json`, so that the page has content before the connection stands and without one. It holds app IDs, names, types, sizes, manifest IDs and the names of the covers' files (section 17), and no account name or Steam ID. iOS may purge it, and sign-out deletes it. A file that cannot be read counts as missing.
 
 **Problems.** An app whose information Steam does not return is left out and counted in the log. The page does not show that count, because it holds IDs that never were games. So that a missing game can be explained, the log also says, as numbers only, how many licenses count and which flags the account's own carry, how many of the packages Steam described, and how many owned apps have no Windows depot or none that a package holds. A read in which Steam left packages out is not kept, and the next sync asks for them again. Information that Steam gives as an address is fetched from it ([steam-service.md](steam-service.md) section 11). Where that fails, the rest of the list applies, and the app stays in the list and in the cache as an earlier sync read it. An app that no earlier sync read is missing until a later one reads it. After its "Updated" text, the Library page says how many apps this concerns: "Steam's information for 2 apps could not be fetched, so games may be missing or out of date." It says apps, because nothing tells what an app is while its information is missing. An installed title of these keeps its update flag, since the older entry can be older than the installed files. The next sync asks again. A sync that fails keeps the last list, and the page says that it may be old.
 
@@ -267,9 +267,9 @@ Nothing in this section is verified on a device yet.
 - When the app manifest cannot be deleted, the removal stops: the title stays installed, no file of the game is touched, and the mark is deleted again.
 - When a later step fails, the mark stays and the removal reports it. A second removal of the title works from the mark, although the title is not installed, and so does the next start, which finishes marked removals beside its other work without waiting for them. A title that is being installed again is left alone there, because its commit replaces the folder that the mark names. A mark of a title that has an app manifest, a mark that does not name one plain folder, and a mark that names the folder of another installed title are only deleted, and no folder is touched. A successful install of the title deletes a mark that is left.
 
-**Sign-out** (C-0007 section 3) first closes a gate: until the next logon no sync starts, and no download is queued or resumed (the page is told that Paneport is signed out). An install that was asked for before is refused as well, also when the next logon came meanwhile. Then, in this order: every download stops, which never waits for a commit that has begun, since that finishes alone; the steps that other parts registered run, which is where the deletion of the cached state of Valve's client in every prefix runs (built by S8.2.5, [dock-host.md](dock-host.md) section 1); the token is deleted and the session signed off, also when the delete failed; the sync is cancelled and the list forgotten once more, and last the cache of the library list is deleted. A sign-out that could not delete the saved sign-in or the cache has done everything else, and says so ("Sign out again"). When the session is still logged on afterwards, the gate opens again at once.
+**Sign-out** (C-0007 section 3) first closes a gate: until the next logon no sync starts, and no download is queued or resumed (the page is told that Paneport is signed out). An install that was asked for before is refused as well, also when the next logon came meanwhile. Then, in this order: the list is forgotten, and the published state says so at once, so that no page can ask again for what the next steps delete; every download stops, which never waits for a commit that has begun, since that finishes alone; the steps that other parts registered run, which is where the deletion of the cached state of Valve's client in every prefix runs (built by S8.2.5, [dock-host.md](dock-host.md) section 1), and that of the covers (section 17); the token is deleted and the session signed off, also when the delete failed; the sync is cancelled and the list forgotten once more, and last the cache of the library list is deleted. A sign-out that could not delete the saved sign-in or the cache has done everything else, and says so ("Sign out again"). When the session is still logged on afterwards, the gate opens again at once.
 
-**Another account.** When a logon with another account than the last one of the run begins, the session says so before anything of it is used. The downloads pause with the signed-out note, the list and its cache are forgotten, and the next logon starts the next sync. The account's ID never leaves Paneport.Steam.
+**Another account.** When a logon with another account than the last one of the run begins, the session says so before anything of it is used. The downloads pause with the signed-out note, the list and its cache are forgotten, the covers are deleted, and the next logon starts the next sync. The account's ID never leaves Paneport.Steam.
 
 - Installed titles stay installed, listed and removable. Their updates wait for the next sign-in.
 - Unfinished downloads stay as paused and can be cancelled. After a sign-in with an account that owns the title they can be resumed.
@@ -284,11 +284,35 @@ Nothing in this section is verified on a device yet.
 
 The library, the queue and the runs work on the thread pool and publish immutable snapshots. Their events come on any thread, and the view models pass them to the UI thread through `IUiDispatcher`. Progress is published at most four times a second; a change of structure, such as a download that starts or ends or the number of fetches that wait, is published at once.
 
-The tests use a fake library source and a fake content server in `tests/Shared/Fakes/`, which serve licenses, apps, manifests and chunks that the tests make. The server can stop after a number of chunks, damage a chunk once or always, refuse a manifest and lose the connection. The files are real ones in a temporary folder. Waits go through a clock that the test moves.
+The tests use a fake library source and a fake content server in `tests/Shared/Fakes/`, which serve licenses, apps, manifests and chunks that the tests make. The server can stop after a number of chunks, damage a chunk once or always, refuse a manifest and lose the connection. The files are real ones in a temporary folder. Waits go through a clock that the test moves. The covers have a source of the test's own, and those in the pictures of the interface are drawn by the test app itself: no real cover, and no request for one, is ever part of a test.
 
-## 17. Open items and sources
+## 17. Covers
 
-**Open:** everything on the device (section 13); the app manifest and the depot order with Valve's client (M8.2); app information that Steam gives as an address, on a real account (section 3).
+C-0007 section 4 says what may be loaded, from where, and how it is kept. This is how Paneport does it (S8.5.21).
+
+**The name.** Steam's app information names the file of a title's cover below `common/library_assets_full/library_capsule`: in `image2x` the one of 600 x 900 pixels, in `image` the one of half that size, each with a value for every language. `AppInfoReader` takes the language of the interface, else English, else the first that is there, and in each the larger picture before the smaller one. Older titles have a plain name such as `library_600x900_2x.jpg`, and newer ones the same name in a folder that 40 hexadecimal digits name. The name comes from outside and becomes part of an address and of a file's name, so `CoverFile.IsName` takes these two shapes and nothing else. It is asked when the name is read, when it comes back from the cache of the list, and before an address is made. Anything else means that the title has no cover.
+
+**The address** is `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/<app ID>/<file>`. When that server cannot be reached, `shared.akamai.steamstatic.com` is asked for the same path, and is the first one asked from then on. The request holds nothing but the address, and no redirect is followed.
+
+**Loading.** `CoverStore` gives the path of a cover's file, or nothing.
+
+- A cover is loaded when a row or a page first shows its title, once, however many ask for it, and at most four are loaded at the same time.
+- A row that leaves the screen before its cover had its turn takes the request back. So a fast scroll through a long shelf loads only what stays on the screen.
+- A load may take 20 s. The file has at most 4 MB and begins as a JPEG or a PNG does. It is written under another name and renamed.
+- A cover that could not be loaded is left alone for ten minutes, or until the player pulls the shelf down or Steam logs on. One that the server does not have waits for the app's next start.
+- While a Windows session starts or runs, no load begins. One that runs already goes on to its end. A cover that was asked for in that time counts as one to ask for again: when the game did not start and its row still shows, pulling the shelf down loads it.
+
+**Keeping.** The covers lie in `Library/Caches/Paneport/covers/`. A cover's file bears the time at which it was last asked for. When a new one would take the folder above 200 MB, those with the oldest times go, until it is a tenth below. iOS may empty the folder at any time, and a cover that is gone is loaded again.
+
+**Sign-out** deletes the folder in the steps of section 15, and so does the logon of another account. A load that ends after that writes nothing, and a page that still shows the old list loads nothing.
+
+**On the screen** (`Pages/` of `Paneport.iOS`). `OwnCover` reads a file away from the main thread, brings it to the pixels that show, and keeps up to 24 MB of such pictures, which iOS may empty too and which go when a game takes the screen. `CoverSlot` is what one view waits with: the plain cover shows until the title's own one is there and fades in, and a view that shows another title by then does not take it. A file that iOS cannot read as a picture is deleted and counts as one that could not be loaded.
+
+**The log** says that a cover could not be loaded, with the type of the error, once until the covers are tried again. It names no title, number or address. The line about a read of the library says how many apps name a cover, as a number.
+
+## 18. Open items and sources
+
+**Open:** everything on the device (section 13); the app manifest and the depot order with Valve's client (M8.2); app information that Steam gives as an address, on a real account (section 3); where Steam's app information names the covers (section 17), which is known from public descriptions only, so the first sign-in on the iPhone decides it.
 
 **Public material consulted** (C-0001 section 6):
 

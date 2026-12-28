@@ -14,7 +14,7 @@
 #               The script takes over <file>.stopped, the list of the services that are stopped in it,
 #               ends them at the end and removes that file
 #   --budget    how long one attempt may take, 1300 seconds by default
-#   --pages     only the pictures of these pages, by their names with commas between them
+#   --pages     only the pictures of these pages, by their names with commas or spaces between them
 #
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
@@ -58,7 +58,7 @@ gone() {
 }
 
 # The pages by name.
-shelf_pages="shelf scrolled covers empty search nothing-found"
+shelf_pages="shelf scrolled covers covers-end empty search nothing-found"
 title_pages="title title-get title-busy title-added title-question title-menu title-developer title-advanced add"
 title_pages="$title_pages add-program"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
@@ -99,7 +99,7 @@ while [ $# -gt 0 ]; do
             ;;
         --pages)
             [ $# -ge 2 ] && [ -n "$2" ] || fail "$usage"
-            pages=$2
+            pages=${2// /,}
             shift 2
             ;;
         -*) fail "$usage" ;;
@@ -558,8 +558,8 @@ pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-m
 # shellcheck disable=SC2086
 pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
-pictures light zh -large-text shelf title add-program downloads settings defaults heat-custom first-start sign-in \
-    input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape
+pictures light zh -large-text shelf covers title add-program downloads settings defaults heat-custom first-start \
+    sign-in input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

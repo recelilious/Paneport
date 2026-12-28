@@ -35,8 +35,8 @@ internal static class OwnCover
             return null;
         }
 
-        // The scale of the screen, at which the plain covers are drawn too.
-        using var format = UIGraphicsImageRendererFormat.PreferredFormat;
+        // It begins with the scale of the screen, at which the plain covers are drawn too.
+        using var format = new UIGraphicsImageRendererFormat();
         var scale = format.Scale;
         CGImage? pixels = null;
         Exception? cause = null;

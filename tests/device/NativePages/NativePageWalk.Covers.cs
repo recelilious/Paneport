@@ -77,9 +77,12 @@ internal sealed partial class NativePageWalk
     private static string? CoverDiffers(
         UIView view, string name, TitleCover? cover, string initial, CoverColors colors, CoverSize size)
     {
+        var plain = PlainCover.Draw(initial, colors, size);
         var own = cover is not null && SampleCovers.HasAFile(cover);
-        var wanted = own ? OwnCover.Find(cover!, size) : PlainCover.Draw(initial, colors, size);
+        var wanted = own ? OwnCover.Find(cover!, size) : plain;
         return wanted is null ? $"the cover of {name} did not come"
+            : wanted.Size != plain.Size || wanted.CurrentScale != plain.CurrentScale
+                ? $"the cover of {name} is {wanted.Size} at {wanted.CurrentScale}"
             : PicturesIn(view).Any(picture => picture.Handle == wanted.Handle) ? null
             : $"{name} does not show its {(own ? "own" : "plain")} cover";
     }

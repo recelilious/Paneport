@@ -564,8 +564,8 @@ pictures light zh '' $upright_pages $landscape_pages
 pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-menu-controller-landscape \
     game-menu-developer-landscape
 text_size=UICTContentSizeCategoryAccessibilityL
-pictures light zh -large-text shelf title add-program downloads settings defaults heat-custom first-start sign-in \
-    input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape
+pictures light zh -large-text shelf covers title add-program downloads settings defaults heat-custom first-start \
+    sign-in input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

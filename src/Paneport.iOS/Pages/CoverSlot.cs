@@ -88,7 +88,7 @@ internal sealed class CoverSlot(Func<UIView> view, Action<UIImage> show)
                 SecondsToFade,
                 UIViewAnimationOptions.TransitionCrossDissolve | UIViewAnimationOptions.AllowUserInteraction,
                 () => show(picture),
-                static _ => { });
+                static () => { });
         }
     }
 }

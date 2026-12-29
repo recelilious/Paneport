@@ -356,7 +356,8 @@ public sealed partial class GameSessionController : ObservableObject
     public async Task LaunchAsync(TitleId id, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
-        if (!CanLaunch || !_launchSession.TryHold(SessionUser.Game))
+        // A title that goes with its Windows files gets no new ones from a start meanwhile.
+        if (!CanLaunch || IsRemovingWindowsFiles(id) || !_launchSession.TryHold(SessionUser.Game))
         {
             return;
         }
@@ -773,21 +774,22 @@ public sealed partial class GameSessionController : ObservableObject
         }
 
         // Noted before the start, so that an app that ends during the first play has noted it all the same.
-        await NotePrefixAsync(title, cancellationToken);
+        _ = await NotePrefixAsync(title, title.Effective.Prefix, cancellationToken);
         return (config, prefixFolder);
     }
 
     // A title keeps the prefix in which it first ran, because its saves lie there: the device layer notes
     // it, and so no later change of a default or of the reviewed entry moves the title (C-0008 section 5).
-    private async Task NotePrefixAsync(CompatTitle title, CancellationToken cancellationToken)
+    // False when the note could not be written.
+    private async Task<bool> NotePrefixAsync(CompatTitle title, PrefixMode prefix, CancellationToken cancellationToken)
     {
         // A file that this build cannot read stays as it is.
         if (title.Device.Status == TitleEntryStatus.Rejected || title.Device.Entry?.Prefix is not null)
         {
-            return;
+            return true;
         }
 
-        var (id, prefix) = (title.Effective.Id, title.Effective.Prefix);
+        var id = title.Effective.Id;
         try
         {
             await _compat.Device.UpdateAsync(
@@ -796,11 +798,14 @@ public sealed partial class GameSessionController : ObservableObject
                     ? entry.Prefix is null ? entry with { Prefix = prefix } : null
                     : TitleEntry.NewForDevice(id, title.Bundled.Entry) is { } made ? made with { Prefix = prefix } : null,
                 cancellationToken);
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // The game starts anyway. The app's next start notes it, by the folder in which it ran (PlayedPrefixNotes).
+            // A game starts anyway. The app's next start notes it, by the folder in which it ran
+            // (PlayedPrefixNotes).
             _log.Write(LogLevel.Warning, LogSource, $"Noting the title's prefix failed with {exception.GetType().Name}.");
+            return false;
         }
     }
 

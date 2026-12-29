@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Files;
 using Paneport.Core.Jit;
 using Paneport.Core.Launch;
+using Paneport.Core.Library;
+using Paneport.Core.Prefixes;
 using Paneport.Core.Sessions;
+using Paneport.Core.Storage;
 using Paneport.Core.Tests.Compat;
 using Paneport.Core.Tests.Library;
 using Paneport.Tests.Fakes;
@@ -22,6 +26,7 @@ internal sealed class SteamGameFixture : IDisposable
     {
         Fakes = new FakeServices { UserDefaults = Workspace.UserDefaults };
         Dock = dock ? new FakeDock(_steamFolder.Path, Dispatcher, Fakes.Log, pinned) : null;
+        Prefixes.Files = Remover();
         Fakes.Host.JitStatus = new JitStatus { State = JitState.Ready };
         Files = new SteamCompatFiles(Workspace);
         Controller = new GameSessionController(
@@ -38,7 +43,8 @@ internal sealed class SteamGameFixture : IDisposable
             TimeProvider.System,
             Fakes.Log,
             Source,
-            dock: Dock?.Services);
+            dock: Dock?.Services,
+            files: FileGate);
         var records = new SessionRecordStore(Path.Combine(Workspace.Root, "sessions"), Fakes.Log);
         Monitor = new SessionMonitor(
             Controller,
@@ -75,6 +81,27 @@ internal sealed class SteamGameFixture : IDisposable
     public FakeGameSession Session { get; } = new();
 
     public FakePrefixInstaller Prefixes { get; } = new();
+
+    public FileWorkGate FileGate { get; } = new();
+
+    // Deletes the titles' own Windows files in the container, as the app's installer does.
+    public PrefixInstaller Remover(IPrefixFiles? files = null) => new(
+        Workspace.Root,
+        Path.Combine(Workspace.Root, "no-template"),
+        files ?? new PhysicalPrefixFiles(),
+        Workspace.Marks,
+        Fakes.Log);
+
+    // Writes a save into Windows files of a title's own, as a start in them leaves one, and returns
+    // its path.
+    public string AddOwnFiles(TitleId id)
+    {
+        var folder = Path.Combine(Workspace.Storage.PathOf(StorageLayout.Prefixes), id.ToString(), "drive_c");
+        Directory.CreateDirectory(folder);
+        var save = Path.Combine(folder, "slot.sav");
+        File.WriteAllText(save, "a save");
+        return save;
+    }
 
     public FakeUiDispatcher Dispatcher { get; } = new();
 

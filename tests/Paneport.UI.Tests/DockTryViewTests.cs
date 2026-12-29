@@ -4,6 +4,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
+using Paneport.Core.Dock;
 using Paneport.Core.Tests.Dock;
 using Paneport.DeviceTest;
 using Paneport.UI.Controls;
@@ -101,6 +102,67 @@ public sealed class DockTryViewTests
         Assert.DoesNotContain(Buttons(view), button => button.Content is string text && text.Contains("round 2", StringComparison.Ordinal));
         Assert.Contains(First + " The note that it passed belongs to another candidate.", Texts(view));
         window.Close();
+    }
+
+    // With "none" the page is what it was: no text, no switch and no button of round 3, also where
+    // all that round 3 asks for is there.
+    [AvaloniaFact]
+    public async Task APackageWithoutAStepShowsNothingOfRoundThree()
+    {
+        using var phone = new DockRoundWorkspace();
+        await phone.ReadyForTheThirdRoundAsync(DockThirdRoundStep.None, TestContext.Current.CancellationToken);
+
+        var (window, view) = Show(phone);
+
+        Assert.DoesNotContain(view.GetVisualDescendants(), control => control is ToggleSwitch);
+        Assert.DoesNotContain(Texts(view), text => text.Contains("Round 3", StringComparison.Ordinal) || text == DockTry.ThirdRoundConsent);
+        var children = ((StackPanel)view.Content!).Children;
+        Assert.Equal(Second(view), children[children.IndexOf(Buttons(view).Single(button => button.Content is "Stop")) - 1]);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheButtonOfRoundThreeWaitsForTheSwitchUnderItsText()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var phone = new DockRoundWorkspace();
+        await phone.ReadyForTheThirdRoundAsync(DockThirdRoundStep.SignIn, TestContext.Current.CancellationToken);
+
+        var (window, view) = Show(phone);
+
+        var start = Buttons(view).Single(button => button.Content is "Sign in and sign off (the packages are on this iPhone)");
+        var agreement = view.GetVisualDescendants().OfType<ToggleSwitch>().Single();
+        var consent = ((StackPanel)view.Content!).Children.OfType<TextBlock>().Single(block => block.Text == DockTry.ThirdRoundConsent);
+        Assert.Contains(DockTryViewModel.ThirdRoundHeader, Texts(view));
+        Assert.Contains(DockTryViewModel.ThirdRoundOrder, Texts(view));
+        Assert.True(consent.IsEffectivelyVisible);
+        Assert.InRange(agreement.Bounds.Top - consent.Bounds.Bottom, 0, 20);
+        Assert.InRange(start.Bounds.Width, 40, 370);
+        Assert.Equal((false, false), (agreement.IsChecked, start.IsEffectivelyEnabled));
+
+        agreement.IsChecked = true;
+        window.UpdateLayout();
+        Assert.True(start.IsEffectivelyEnabled);
+
+        phone.Session.DuringLaunch = () => phone.End(81, DockRoundWorkspace.Report("dockhost_third_round"));
+        await phone.FinishAsync(() => ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)start.Command!).ExecuteAsync(null), TestContext.Current.CancellationToken);
+        window.UpdateLayout();
+
+        Assert.Equal((false, false), (agreement.IsChecked, start.IsEffectivelyEnabled));
+        Assert.Contains(Texts(view), text => text.StartsWith("The client signed in and signed off.", StringComparison.Ordinal));
+        window.Close();
+        Assert.Empty(warnings.Entries);
+    }
+
+    // The consent is the one text of the page in the app's language.
+    [AvaloniaFact]
+    public void TheConsentIsInChineseOnAChinesePhone()
+    {
+        Assert.StartsWith("This round signs your own Steam account in", DockTry.ThirdRoundConsent, StringComparison.Ordinal);
+        using var chinese = Paneport.Tests.Shared.EnglishTexts.Chinese();
+
+        Assert.StartsWith("本轮会在 Valve 自己的客户端里", DockTry.ThirdRoundConsent, StringComparison.Ordinal);
+        Assert.Contains("关闭 Steam", DockTry.ThirdRoundConsent, StringComparison.Ordinal);
     }
 
     private static (Window Window, ScrollViewer View) Show(DockRoundWorkspace phone)

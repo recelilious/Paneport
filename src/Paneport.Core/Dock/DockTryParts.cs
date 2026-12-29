@@ -29,7 +29,9 @@ public sealed class DockTryParts
     /// <summary>Gets what deletes Valve's cached state after the session.</summary>
     public required IValveClientCacheCleaner ValveCache { get; init; }
 
-    /// <summary>Gets the token's channel, which the try only clears.</summary>
+    /// <summary>
+    /// Gets the token's channel. Rounds 1 and 2 only clear it; the third round's hand-off sets it.
+    /// </summary>
     public required IDockTokenChannel Tokens { get; init; }
 
     /// <summary>
@@ -69,6 +71,33 @@ public sealed class DockTryParts
 
     /// <summary>Gets the prefix of the second round, which is deleted after it.</summary>
     public required DockRoundPrefix SecondRoundPrefix { get; init; }
+
+    /// <summary>
+    /// Gets the step of the third round that the package was built for, or
+    /// <see cref="DockThirdRoundStep.None"/>, which offers no third round.
+    /// </summary>
+    public DockThirdRoundStep ThirdRoundStep { get; init; }
+
+    /// <summary>
+    /// Gets what makes the program's arguments for the third round: its mode, "sign-in" or
+    /// "licenses", and for the second when the token is overwritten, "after-u1" or "after-answer".
+    /// The device test flavor gives it.
+    /// </summary>
+    public required Func<string, string?, ClientBuildPin, DockTryClient, IReadOnlyList<string>> ThirdRoundArguments { get; init; }
+
+    /// <summary>Gets the prefix of the third round, which is deleted after it.</summary>
+    public required DockRoundPrefix ThirdRoundPrefix { get; init; }
+
+    /// <summary>Gets what signs Paneport off for the third round and hands the token to the
+    /// program.</summary>
+    public required IDockSteamHandoff Handoff { get; init; }
+
+    /// <summary>Gets the app's one Steam service, or null when its creation failed.</summary>
+    public required ISteamService? Steam { get; init; }
+
+    /// <summary>Gets what says what the service knows of the known app, or null without a
+    /// service.</summary>
+    public required IDockKnownApp? KnownApp { get; init; }
 
     /// <summary>Gets what masks the values that only the app can name in the names of the files that are left.</summary>
     public required PersonalDataRedactor Redactor { get; init; }

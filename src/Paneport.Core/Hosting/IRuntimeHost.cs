@@ -55,14 +55,18 @@ public interface IRuntimeHost
     HostEventInfo? LastEvent { get; }
 
     /// <summary>
-    /// Hands every line that a Windows program writes from now on to one receiver and to nothing else: not to
-    /// <see cref="LinesReceived"/> and not to the log. It holds until the app ends, and only once, because a
-    /// launch of the app has one session. The receiver runs on the host's event thread, must return quickly,
-    /// and gets each line before the UI thread gets an event that the host sent after it.
+    /// Hands every line that a Windows program writes from now on to one receiver and to nothing
+    /// else: not to <see cref="LinesReceived"/> and not to the log. It holds until the app ends,
+    /// and only once, because a launch of the app has one session. The receiver runs on the host's
+    /// event thread, must return quickly, and gets each line before the UI thread gets an event
+    /// that the host sent after it.
     /// </summary>
     /// <param name="receiver">Gets the lines, their pieces and the reports of dropped ones.</param>
-    /// <exception cref="InvalidOperationException">The lines already have a receiver.</exception>
-    void TakeProgramLines(Action<HostLogEntry> receiver);
+    /// <param name="withRuntime"> Whether every line of the runtime itself goes to the receiver
+    /// too, with and without <see cref="HostLogEntry.CapturedPrefix"/>. A session that holds a
+    /// sign-in asks for it, since such a line can name a file of the account. </param> <exception
+    /// cref="InvalidOperationException">The lines already have a receiver.</exception>
+    void TakeProgramLines(Action<HostLogEntry> receiver, bool withRuntime = false);
 
     /// <summary>Reads the current memory budget (<c>pp_memory_get_budget</c>). Any thread may call it.</summary>
     /// <returns>The memory figures at the time of the call.</returns>

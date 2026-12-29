@@ -1,0 +1,4 @@
+= dockhost_unit: the account's ID in a token: pass
+= dockhost_unit: arguments of the third round: pass
+= dockhost_unit: limits of the third round in seconds: after the sign-in 10, licenses 30, sign-off 30
+= result: pass

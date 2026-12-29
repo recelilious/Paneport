@@ -118,7 +118,7 @@ A controller that is connected changes nothing in that: the controls are away, a
 
 ## 6. When a title is removed
 
-`GameImporter.RemoveAsync` deletes the folder of the title's presets, also those that cannot be read, before it deletes the title's device entry. When something cannot be deleted, the title stays in the library and the removal can be repeated. The question before the removal says that they go, when there are any (`HasOwnControlPresets`).
+`GameImporter.RemoveAsync`, and `RemoveWithWindowsFilesAsync` as well, deletes the folder of the title's presets, also those that cannot be read, before it deletes the title's device entry. When something cannot be deleted, the title stays in the library and the removal can be repeated. The question before the removal says that they go, when there are any (`HasOwnControlPresets`), and they go with each of its answers but the no.
 
 A Steam title's removal is not the importer's. Its presets stay and apply again when it comes back, so its question does not name them. Shared presets stay in any case.
 

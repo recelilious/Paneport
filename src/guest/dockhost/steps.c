@@ -24,6 +24,9 @@ const struct dock_limits dock_product_limits = {
     .try_round = 60U * 1000U,
     .try_end = 10U * 1000U,
     .second_round = 5U * 60U * 1000U,
+    .settle = 10U * 1000U,
+    .licenses = 30U * 1000U,
+    .sign_off_try = 30U * 1000U,
     .try_wait = 5U * 1000U,
 };
 

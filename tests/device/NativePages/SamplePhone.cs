@@ -95,7 +95,7 @@ internal sealed class SamplePhone(IRuntimeHost running) : TimeProvider, IRuntime
 
     public void EndApp() => Closings++;
 
-    public void TakeProgramLines(Action<HostLogEntry> receiver)
+    public void TakeProgramLines(Action<HostLogEntry> receiver, bool withRuntime = false)
     {
     }
 

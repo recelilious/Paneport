@@ -121,7 +121,7 @@ Trials in the simulator on 2026-12-24 and 2026-12-25 taught six things about the
 
 - The start of a session writes the first time. The end of an install or of an import writes the second; an update writes none. A title that was on the phone before the file existed has neither until it is started.
 - `LastUsedRecorder` writes them for as long as the app runs, whichever page is shown. It counts a Steam title as arrived when the library showed it as not installed and now shows it as installed. The library begins empty and then reads the disk, so its first list is no arrival.
-- Removing an added program removes its times. Where it was started, its entry keeps the Windows files in which it ran (`prefix`, with the names of a title's file), because its saves stay in them. The same program gets them again when it comes back ([compat-db.md](compat-db.md) section 4), and the entry then holds its times alone. A Steam game that is removed keeps its entry, so that the line on its last play is still right when it comes back. Signing out of Steam, or a logon of another account, forgets the Steam games that are not on the phone, as the library forgets its list.
+- Removing an added program removes its times. Where it was started, its entry keeps the Windows files in which it ran (`prefix`, with the names of a title's file), because its saves stay in them. The same program gets them again when it comes back ([compat-db.md](compat-db.md) section 4), and the entry then holds its times alone. An added program that was removed with its Windows files (section 11) leaves nothing: no time and no such note. A Steam game that is removed keeps its entry, so that the line on its last play is still right when it comes back. Signing out of Steam, or a logon of another account, forgets the Steam games that are not on the phone, as the library forgets its list.
 - The file is written in one step, as the settings are. A file that cannot be read counts as empty, and the store says so to those who need to know what was played.
 - The times never go into a log, a record or an export.
 
@@ -188,7 +188,6 @@ The shelf's view, its source, the switch for tools, the developer mode, whether 
 
 ## 10. Open points
 
-- **Windows files of a removed title.** A title with Windows files of its own leaves them on the phone, about 700 MB with its saves in them, and nothing in the app deletes them. The question before the removal says so. Whether the app should offer to delete them is recelilious's to decide.
 - **English names.** The mock-up is Chinese. "Library" stays the English name of the shelf, as in the app today.
 
 ## 11. The page of a title
@@ -257,7 +256,14 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 - The footer says to change these only when the program does not open or fails, and explains the mark "Recommended" where a row has it. The problem of a failed save stands there instead of both.
 - While the title's record cannot be written, no row can be opened.
 
-**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. For a title with Windows files of its own the question adds that they stay too, about 700 MB. For an added program with control presets of its own it adds that they are deleted too ([control-presets.md](control-presets.md) section 6). The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
+**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. For an added program with control presets of its own the question adds that they are deleted too ([control-presets.md](control-presets.md) section 6). The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
+
+**Windows files of its own.** A title can have Windows files that no other title uses, about 700 MB with its saves in them. The question before its removal then says so and has three buttons, as iOS has two ways to remove an app: "Remove only the game" (只删游戏), which keeps them, stands first; "Remove its Windows files too" (连系统环境一起删除), which is red, deletes them; and Cancel. The shared Windows files are never deleted.
+
+- The Windows files go first ([runtime-ios.md](runtime-ios.md) section 7), and the title only when they have left their place. Where they cannot, nothing is removed, and the page says that the removal could not begin.
+- Nothing is deleted while a Windows session is there, nor while files are copied or saves exported ([file-manager.md](file-manager.md) section 3), which the page then says. The title does not start while it is removed this way. Its page is busy, says that the game's files are being deleted, and offers no action, also where the player went back and opened it again.
+- Where the Windows files have gone and the title then stays, for example because the phone refuses to delete a file, the page says exactly that.
+- A Steam game keeps its entry and its times in both cases. Before its files go, the entry notes that it ran in Windows files of its own (`prefix`), where it says nothing yet, so that nothing later moves it to the shared ones.
 
 **The strip.** The page covers the shelf, so the download strip is not shown above it. It belongs to the shelf alone (section 3).
 

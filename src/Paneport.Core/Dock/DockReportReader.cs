@@ -48,6 +48,14 @@ internal abstract class DockReportReader
     {
         lock (_lock)
         {
+            // The runtime's lines are handed over in the third round, so that they reach no log. Nothing of the
+            // report is among them, and a report of dropped ones says nothing about it.
+            if (piece.Source == HostLineSource.Runtime)
+            {
+                _others += piece.IsContinuation || piece.DroppedLines > 0 ? 0UL : 1UL;
+                return;
+            }
+
             if (piece.DroppedLines > 0)
             {
                 _lost += piece.DroppedLines;
@@ -99,6 +107,15 @@ internal abstract class DockReportReader
     /// <summary>Gives what was reported so far. The line at the end counts as complete.</summary>
     /// <returns>The report.</returns>
     public abstract DockReport Read();
+
+    // Reads something of what was taken so far, without ending a line that is still coming.
+    protected T Peek<T>(Func<T> read)
+    {
+        lock (_lock)
+        {
+            return read();
+        }
+    }
 
     // Takes a whole line. False when it is none of the report's.
     protected abstract bool TakeLine(string line);

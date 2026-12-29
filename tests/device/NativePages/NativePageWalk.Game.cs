@@ -122,7 +122,8 @@ internal sealed partial class NativePageWalk
             "The preset of the title's own");
     }
 
-    // View and Menu held together open the menu and close it, which a player with a controller alone needs.
+    // View and Menu held together open the menu and close it, which a player with a controller alone needs. A preset
+    // that is chosen in that menu counts for the controller: its button holds a key of the game.
     private async Task UseAControllerAsync(RootViewController root, OverGameView over)
     {
         var controls = over.Model.Menu.Rows.OfType<SwitchRowViewModel>().First();
@@ -137,7 +138,15 @@ internal sealed partial class NativePageWalk
         Router.Update(pad, PadState.Neutral);
         Router.Update(pad, new PadState(PadButtons.View | PadButtons.Menu));
         await UntilAsync(() => GameDiffers(root, over), "The game after the controller closed the menu");
+        Router.Update(pad, PadState.Neutral);
+        await OpenTheMenuAsync(over);
+        await ChooseInTheMenuAsync(over, ShippedPresets.Find(ShippedPresets.ToKeyboardMouse)!.Name, () => null);
+        Tap(over.Beside);
+        await UntilAsync(() => GameDiffers(root, over), "The game with a controller that sends keys");
+        Router.Update(pad, new PadState(PadButtons.A));
+        await UntilAsync(() => HeldDiffer(KeySpace), "The key that the controller holds");
         Router.Disconnected(pad);
+        await UntilAsync(() => HeldDiffer() ?? GameDiffers(root, over), "The game after the controller has gone");
     }
 
     // With the app's keyboard open, which the question closes for good.

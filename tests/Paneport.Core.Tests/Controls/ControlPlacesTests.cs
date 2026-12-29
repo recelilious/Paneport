@@ -101,7 +101,7 @@ public sealed class ControlPlacesTests
         {
             var places = new ControlPlaces(ShippedPresets.Find(name)!, width, height, 62, 0, 62, 21);
             var menu = places.Preset.Picture.IsBesideControls
-                ? new PadRect((width - OverGamePlaces.ButtonWidth) / 2, 6, OverGamePlaces.ButtonWidth, OverGamePlaces.ButtonHeight)
+                ? OverGamePlaces.MenuButtonAbovePicture(width, 62, 0, 62)
                 : OverGamePlaces.MenuButton(width, 0, 62);
             for (var at = 0; at < places.All.Count; at++)
             {

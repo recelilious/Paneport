@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Xunit;
 
@@ -55,6 +56,43 @@ public sealed class OverGamePlacesTests
         Assert.All(places, place => Assert.True(
             place.Drawn.Right <= end, $"{place.Element.Id} {place.Drawn} goes beyond the menu, which ends at {end}"));
         Assert.InRange(end, OverGamePlaces.MenuButton(width, top, right).Right, width);
+    }
+
+    [Theory]
+    [MemberData(nameof(Screens))]
+    public void TheButtonAboveAPictureStandsInTheMiddleOfTheSafeArea(
+        double width, double height, double left, double top, double right, double bottom)
+    {
+        var safe = new PadRect(left, top, width - left - right, height - top - bottom);
+
+        var button = OverGamePlaces.MenuButtonAbovePicture(width, left, top, right);
+
+        Assert.True(safe.Encloses(button), $"The menu button {button} is not in {safe}");
+        Assert.Equal((safe.Center.X, top + 8, 48.0, 44.0), (button.Center.X, button.Top, button.Width, button.Height));
+        Assert.Equal(60, OverGamePlaces.TopOfTextsOnPicture);
+    }
+
+    // What is drawn lies beside the button, and no finger on the button reaches a control.
+    [Theory]
+    [InlineData(874, 402)]
+    [InlineData(956, 440)]
+    public void TheButtonAboveAPictureCoversNoControlBesideIt(double width, double height)
+    {
+        var places = new ControlPlaces(
+            ShippedPresets.Find(ShippedPresets.BesidePicture)!, width, height, 62, 0, 62, 21);
+        var button = OverGamePlaces.MenuButtonAbovePicture(width, 62, 0, 62);
+
+        Assert.All(places.All, place => Assert.False(
+            button.Overlaps(new PadRect(
+                place.X - (place.Width / 2), place.Y - (place.Height / 2), place.Width, place.Height)),
+            $"{button} overlaps {place}"));
+        for (var x = 0.0; x <= button.Width; x += 2)
+        {
+            for (var y = 0.0; y <= button.Height; y += 2)
+            {
+                Assert.Equal(-1, places.At(button.Left + x, button.Top + y));
+            }
+        }
     }
 
     [Theory]

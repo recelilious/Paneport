@@ -44,7 +44,26 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
         Done = new(FileTexts.Done, command(owner.EndAdjusting, () => true));
         Back = new(CommonTexts.Back, command(
             () => Turn(Controls.Chosen < 0 ? ControlsPage.All : ControlsPage.One),
-            () => Page is ControlsPage.Stick or ControlsPage.Add));
+            () => Page is ControlsPage.Stick or ControlsPage.Add or ControlsPage.Picture));
+        Picture = new(ControlPresetTexts.Picture, command(() => Turn(ControlsPage.Picture), () => true));
+        PictureWay = new(
+            ControlPresetTexts.Picture,
+            [ControlPresetTexts.FullScreen, ControlPresetTexts.BesidePicture],
+            index => ChoosePictureWay(beside: index == 1));
+        PictureSize = new(
+            ControlPresetTexts.PictureSize,
+            ControlPresetRules.MinPictureSize,
+            ControlPresetRules.MaxPictureSize,
+            Percent,
+            size => Controls.Change(
+                "picture size", now => now with { Picture = now.Picture with { Size = size } }));
+        Borders =
+        [
+            .. Enum.GetValues<PictureBorder>().Select(border => new PictureBorderChoice(
+                border,
+                ControlPresetTexts.OfTheBorder(border),
+                command(() => ChooseBorder(border), () => true))),
+        ];
         Size = new(
             TitleTexts.Size,
             ControlPresetRules.MinSize,
@@ -166,6 +185,33 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
 
     /// <summary>Gets the button that leaves the page of a stick or of the additions.</summary>
     public ShelfMenuItem Back { get; }
+
+    /// <summary>Gets the button that opens the page of the picture, which says where it stands now.</summary>
+    public ButtonRowViewModel Picture { get; }
+
+    /// <summary>Gets whether the picture fills the screen or stands beside the controls.</summary>
+    public ChoiceRowViewModel PictureWay { get; }
+
+    /// <summary>Gets whether <see cref="PictureSize"/> and <see cref="Borders"/> show.</summary>
+    [ObservableProperty]
+    public partial bool IsPictureSmaller { get; private set; }
+
+    /// <summary>Gets the size of the smaller picture, in percent of its usual one.</summary>
+    public StepperRowViewModel PictureSize { get; }
+
+    /// <summary>Gets the colors that can stand around the smaller picture.</summary>
+    public IReadOnlyList<PictureBorderChoice> Borders { get; }
+
+    /// <summary>Gets the color that is chosen.</summary>
+    [ObservableProperty]
+    public partial PictureBorder Border { get; private set; }
+
+    /// <summary>Gets the heading of <see cref="Borders"/>.</summary>
+    public static string BorderText => ControlPresetTexts.Border;
+
+    /// <summary>Gets what says that the game takes a change at its next start, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string PictureNote { get; private set; } = string.Empty;
 
     /// <summary>Gets the size of all controls, in percent.</summary>
     public StepperRowViewModel Size { get; }
@@ -380,6 +426,40 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
     private static StickFeel FeelOf(ControlPreset preset, ControlFace face) =>
         face == ControlFace.RightStick ? preset.RightStick : preset.LeftStick;
 
+    // What of a picture the game takes at its start only: its border counts at once, and the size of a full one
+    // says nothing.
+    private static PresetPicture AsStarted(PresetPicture picture) =>
+        picture.IsBesideControls ? picture with { Border = default } : new();
+
+    // Controls that still are those of the shipped gamepad of the other way come along; moved ones stay.
+    private static ControlPreset WithPictureWay(ControlPreset preset, bool beside)
+    {
+        var next = preset with { Picture = preset.Picture with { IsBesideControls = beside } };
+        var (from, to) = beside
+            ? (ShippedPresets.FullScreen, ShippedPresets.BesidePicture)
+            : (ShippedPresets.BesidePicture, ShippedPresets.FullScreen);
+        return preset.Kind == ControlPresetKind.Gamepad
+            && preset.Controls.SequenceEqual(ShippedPresets.Find(from)!.Controls)
+                ? next with { Controls = ShippedPresets.Find(to)!.Controls }
+                : next;
+    }
+
+    private void ChoosePictureWay(bool beside) =>
+        ChangePresetOnce("picture way", preset => WithPictureWay(preset, beside));
+
+    private void ChooseBorder(PictureBorder border) => ChangePresetOnce(
+        "border", preset => preset with { Picture = preset.Picture with { Border = border } });
+
+    private void ChangePresetOnce(string what, Func<ControlPreset, ControlPreset> change)
+    {
+        if (_isOpen)
+        {
+            Controls.EndStep();
+            Controls.Change(what, change);
+            Controls.EndStep();
+        }
+    }
+
     private PresetControl? ChosenControl() => Controls.Chosen < 0 ? null : Controls.Preset.Controls[Controls.Chosen];
 
     private void Turn(ControlsPage page)
@@ -504,8 +584,14 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             WordQuestion = null;
         }
 
-        // The pages of a stick and of the additions stay until the choice changes.
-        if (Page is ControlsPage.All or ControlsPage.One || chosen != _chosen || (Page == ControlsPage.Stick && !isStick))
+        // The other pages stay until another control is chosen; that of a stick also goes with its stick.
+        var stays = Page switch
+        {
+            ControlsPage.All or ControlsPage.One => false,
+            ControlsPage.Stick => isStick && chosen == _chosen,
+            _ => chosen == _chosen || chosen < 0,
+        };
+        if (!stays)
         {
             Page = control is null ? ControlsPage.All : ControlsPage.One;
         }
@@ -519,7 +605,16 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
 
         Size.Number = preset.Size;
         Opacity.Number = preset.Strength;
-        StepperRowViewModel[] rows = [Size, Opacity, OwnSize, OwnOpacity, Inner, Outer, Start];
+        var picture = preset.Picture;
+        Picture.ButtonText = PictureWay.Choices[picture.IsBesideControls ? 1 : 0];
+        PictureWay.Chosen = picture.IsBesideControls ? 1 : 0;
+        IsPictureSmaller = picture.IsBesideControls;
+        PictureSize.Number = picture.Size;
+        Border = picture.Border;
+        PictureNote = _owner.LaunchPicture is { } started && AsStarted(started) != AsStarted(picture)
+            ? ControlPresetTexts.PictureNextStart
+            : string.Empty;
+        StepperRowViewModel[] rows = [Size, Opacity, PictureSize, OwnSize, OwnOpacity, Inner, Outer, Start];
         foreach (var row in rows)
         {
             row.CanChange = _isOpen;
@@ -554,6 +649,7 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             ControlsPage.All => preset.Name,
             ControlsPage.One => NameOf(control!, preset),
             ControlsPage.Stick => ControlPresetTexts.FeelOf(NameOf(control!, preset)),
+            ControlsPage.Picture => ControlPresetTexts.Picture,
             _ => ControlPresetTexts.AddControl,
         };
         Detail = Page switch

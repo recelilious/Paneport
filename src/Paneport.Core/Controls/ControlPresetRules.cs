@@ -19,6 +19,8 @@ internal static class ControlPresetRules
     public const int MaxMacroNameLength = 10;
     public const int MinSize = 50;
     public const int MaxSize = 150;
+    public const int MinPictureSize = 80;
+    public const int MaxPictureSize = 120;
     public const int MinStrength = 0;
     public const int MaxStrength = 100;
     public const int MaxRunMilliseconds = 10_000;
@@ -35,7 +37,7 @@ internal static class ControlPresetRules
     {
         yield return (Enum.IsDefined(preset.Kind), "the kind");
         yield return (AreWords(preset.Name, MaxNameLength), "the name");
-        yield return (preset.Picture.Size is >= 80 and <= 120, "the size of the picture");
+        yield return (preset.Picture.Size is >= MinPictureSize and <= MaxPictureSize, "the size of the picture");
         yield return (Enum.IsDefined(preset.Picture.Border), "the border of the picture");
         yield return (preset.Size is >= MinSize and <= MaxSize, "the size of all controls");
         yield return (preset.Strength is >= MinStrength and <= MaxStrength, "the strength of all controls");

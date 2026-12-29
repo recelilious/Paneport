@@ -34,6 +34,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
     // The title's way of the touches, which counts while nothing turns the mouse off.
     private TouchMouseMode _way;
     private bool _isExplained;
+    private bool _areInUse;
 
     internal GameControlsViewModel(
         GameOverlayViewModel overlay, IGameInput input, GameKeyboard? keyboard, TitlePlaySettings? kept)
@@ -55,6 +56,13 @@ public sealed partial class GameControlsViewModel : ObservableObject
     /// <summary>Gets whether the controls are on the screen.</summary>
     [ObservableProperty]
     public partial bool AreShown { get; private set; }
+
+    /// <summary>
+    /// Gets where the game's picture stands now: where the preset has it, or over the whole screen while nobody plays
+    /// with the preset's controls, as with a controller.
+    /// </summary>
+    [ObservableProperty]
+    public partial PresetPicture Picture { get; private set; } = new();
 
     /// <summary>Gets whether the panel that adjusts the controls is open.</summary>
     [ObservableProperty]
@@ -78,6 +86,9 @@ public sealed partial class GameControlsViewModel : ObservableObject
     internal bool IsTouchMouseDisabled { get; private set; }
 
     internal TouchMouseMode Way => _config is null ? _input.TouchMode : _way;
+
+    // Where the picture stood as the running game started, which its monitor was made for.
+    internal PresetPicture? LaunchPicture => _config?.Graphics.Picture;
 
     /// <summary>Does what a control of the preset asks of the app when it is tapped.</summary>
     /// <param name="control">What it asks for.</param>
@@ -117,9 +128,12 @@ public sealed partial class GameControlsViewModel : ObservableObject
         Editor.Controls.Take(Preset);
     }
 
-    internal void Show(bool shown)
+    // The controls can be in use and yet not shown: the phone's keyboard needs their place for a while.
+    internal void Show(bool shown, bool areInUse)
     {
         AreShown = shown;
+        _areInUse = areInUse;
+        PlaceThePicture();
         if (!shown)
         {
             EndTrying();
@@ -225,6 +239,10 @@ public sealed partial class GameControlsViewModel : ObservableObject
     }
 
     partial void OnIsTryingChanged(bool value) => _continue.NotifyCanExecuteChanged();
+
+    partial void OnPresetChanged(ControlPreset value) => PlaceThePicture();
+
+    private void PlaceThePicture() => Picture = _areInUse ? Preset.Picture : new();
 
     private void ContinueAdjusting()
     {

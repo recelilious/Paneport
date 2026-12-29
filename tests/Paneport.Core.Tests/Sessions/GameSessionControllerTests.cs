@@ -170,6 +170,35 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.True(_session.Config.IsTouchMouseExplained);
     }
 
+    // S8.5.10: the game's monitor is made for the picture of the preset that the title uses, unless its controls are
+    // turned off.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(ControlsMode.TouchOnly, false)]
+    public async Task APresetBesideThePictureMakesTheSessionsPictureSmaller(ControlsMode? controls, bool isSmaller)
+    {
+        var id = await PlayableAsync();
+        _session.Pixels = new ScreenPixels(2622, 1206);
+        await _workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with
+            {
+                Graphics = new GraphicsSettings { MetalFx = MetalFxMode.Spatial },
+                Play = new() { Controls = controls },
+                ControlPresets = new() { Gamepad = new() { Preset = ShippedPresets.BesidePicture } },
+            },
+            Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(isSmaller, _session.ShownWith!.Picture.IsBesideControls);
+        Assert.Equal(isSmaller ? AspectRatio.Ratio16x9 : AspectRatio.Screen, _session.ShownWith.AspectRatio);
+        Assert.Contains(
+            new KeyValuePair<string, string>(
+                "DXMT_CONFIG", "d3d11.metalSpatialUpscaleSize=" + (isSmaller ? "1736x976" : "2622x1206")),
+            _session.Config!.Environment);
+    }
+
     [Fact]
     public async Task TheGameScreenAndTheSessionGetTheTitlesOwnTouchModeAndHeatPreset()
     {

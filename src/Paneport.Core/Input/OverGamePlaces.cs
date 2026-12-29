@@ -39,6 +39,24 @@ public static class OverGamePlaces
     public static PadRect MenuButton(double width, double safeTop, double safeRight) =>
         new(width - RightOf(safeRight) - ButtonWidth, safeTop + Edge, ButtonWidth, ButtonHeight);
 
+    /// <summary>
+    /// How far below the top of the safe area the texts begin over a smaller picture: below the upper row of
+    /// controls and the menu button in it.
+    /// </summary>
+    public const double TopOfTextsOnPicture = Edge + ButtonHeight + Edge;
+
+    /// <summary>
+    /// Gives the place of the menu button above a smaller picture: in the middle of the upper edge, where the
+    /// controls beside the picture leave it free.
+    /// </summary>
+    /// <param name="width">The width of the screen.</param>
+    /// <param name="safeLeft">The safe area's inset at the left.</param>
+    /// <param name="safeTop">The safe area's inset at the top.</param>
+    /// <param name="safeRight">The safe area's inset at the right.</param>
+    /// <returns>The place.</returns>
+    public static PadRect MenuButtonAbovePicture(double width, double safeLeft, double safeTop, double safeRight) =>
+        new(safeLeft + ((width - safeLeft - safeRight - ButtonWidth) / 2), safeTop + Edge, ButtonWidth, ButtonHeight);
+
     /// <summary>Gives how far the button stands from the right edge of the screen.</summary>
     /// <param name="safeRight">The safe area's inset at the right.</param>
     /// <returns>The distance.</returns>

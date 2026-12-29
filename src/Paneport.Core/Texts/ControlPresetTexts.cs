@@ -219,6 +219,29 @@ public static class ControlPresetTexts
     /// <summary>What a control sends, below its name.</summary>
     public static string Sends(string what) => UiLanguage.Pick($"Sends {what}", $"发 {what}");
 
+    /// <summary>Where the title's picture stands.</summary>
+    public static string Picture => UiLanguage.Pick("Picture", "画面");
+
+    /// <summary>How large the smaller picture is.</summary>
+    public static string PictureSize => UiLanguage.Pick("Size of the picture", "画面大小");
+
+    /// <summary>Above the colors around the smaller picture.</summary>
+    public static string Border => UiLanguage.Pick("Border", "边框");
+
+    /// <summary>A color around the smaller picture.</summary>
+    public static string OfTheBorder(PictureBorder border) => border switch
+    {
+        PictureBorder.Black => UiLanguage.Pick("Black", "黑色"),
+        PictureBorder.Graphite => UiLanguage.Pick("Graphite", "石墨"),
+        PictureBorder.Red => UiLanguage.Pick("Tomato", "番茄"),
+        PictureBorder.Blue => UiLanguage.Pick("Sea blue", "海盐"),
+        _ => UiLanguage.Pick("Matcha", "抹茶"),
+    };
+
+    /// <summary>Says when a change of the picture reaches the game.</summary>
+    public static string PictureNextStart =>
+        UiLanguage.Pick("The game draws in the new size from its next start", "下次开始游戏时，按新的大小重新画");
+
     /// <summary>The title of the page of a stick.</summary>
     public static string FeelOf(string stick) => UiLanguage.Pick($"{stick} · feel", $"{stick} · 手感");
 

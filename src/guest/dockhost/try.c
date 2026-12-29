@@ -15,10 +15,12 @@
 #include "library.h"
 #include "report.h"
 #include "second_round.h"
+#include "third_round.h"
 #include "watch.h"
 
 #define TRY_ARGUMENT L"--try"
 #define SECOND_ROUND_ARGUMENT L"--second-round"
+#define THIRD_ROUND_ARGUMENT L"--third-round"
 
 // How long the end of a run may take once its code is decided, in milliseconds: the wait for a line
 // that is being written, and the last lines.
@@ -34,10 +36,10 @@ static bool has_argument(int argc, wchar_t *const *argv, const wchar_t *wanted) 
 }
 
 bool dock_try_wanted(int argc, wchar_t *const *argv) {
-    if (has_argument(argc, argv, TRY_ARGUMENT)) {
+    if (has_argument(argc, argv, TRY_ARGUMENT) || has_argument(argc, argv, SECOND_ROUND_ARGUMENT)) {
         return true;
     }
-    return has_argument(argc, argv, SECOND_ROUND_ARGUMENT);
+    return has_argument(argc, argv, THIRD_ROUND_ARGUMENT);
 }
 
 static bool is_digit(wchar_t unit) {
@@ -105,6 +107,27 @@ static bool read_build(const wchar_t *text, struct dock_try_arguments *arguments
     return *end == L'\0';
 }
 
+// Reads how far the third round goes. It has no default, since the two differ in what they ask.
+static bool read_third(const wchar_t *text, struct dock_try_arguments *arguments) {
+    arguments->mode = DOCK_TRY_THIRD;
+    if (wcscmp(text, L"sign-in") == 0) {
+        arguments->third = DOCK_THIRD_SIGN_IN;
+        return true;
+    }
+    arguments->third = DOCK_THIRD_LICENSES;
+    return wcscmp(text, L"licenses") == 0;
+}
+
+static bool read_wipe(const wchar_t *text, struct dock_try_arguments *arguments) {
+    arguments->has_wipe = true;
+    if (wcscmp(text, L"after-u1") == 0) {
+        arguments->wipe = DOCK_WIPE_AFTER_U1;
+        return true;
+    }
+    arguments->wipe = DOCK_WIPE_AFTER_ANSWER;
+    return wcscmp(text, L"after-answer") == 0;
+}
+
 // Takes one argument that has a value. False when it is unknown, repeated or malformed.
 static bool take_value(struct dock_try_arguments *arguments, const wchar_t *name,
                        const wchar_t *value) {
@@ -119,21 +142,44 @@ static bool take_value(struct dock_try_arguments *arguments, const wchar_t *name
     if (wcscmp(name, L"--build") == 0 && arguments->build == 0U) {
         return read_build(value, arguments);
     }
+    if (wcscmp(name, THIRD_ROUND_ARGUMENT) == 0 && arguments->mode == DOCK_TRY_NONE) {
+        return read_third(value, arguments);
+    }
+    if (wcscmp(name, L"--wipe") == 0 && !arguments->has_wipe) {
+        return read_wipe(value, arguments);
+    }
     return false;
+}
+
+// Whether everything is there that the mode needs, and nothing that it does not take.
+static bool is_whole(const struct dock_try_arguments *arguments) {
+    if (arguments->mode == DOCK_TRY_NONE || arguments->size == 0U ||
+        arguments->client_folder == NULL) {
+        return false;
+    }
+    const bool wants_build = arguments->mode != DOCK_TRY_FIRST;
+    const bool has_build = arguments->build != 0U;
+    // T6 has one way to overwrite the token, the one that works whatever the library keeps.
+    bool wants_wipe = false;
+    if (arguments->mode == DOCK_TRY_THIRD) {
+        wants_wipe = arguments->third == DOCK_THIRD_LICENSES;
+    }
+    if (has_build != wants_build) {
+        return false;
+    }
+    return arguments->has_wipe == wants_wipe;
 }
 
 bool dock_try_read(int argc, wchar_t *const *argv, struct dock_try_arguments *arguments) {
     *arguments = (struct dock_try_arguments){.client_folder = NULL};
-    bool asked = false;
     int index = 1;
     while (index < argc) {
         const bool second = wcscmp(argv[index], SECOND_ROUND_ARGUMENT) == 0;
         if (second || wcscmp(argv[index], TRY_ARGUMENT) == 0) {
-            if (asked) {
+            if (arguments->mode != DOCK_TRY_NONE) {
                 return false;
             }
-            asked = true;
-            arguments->second_round = second;
+            arguments->mode = second ? DOCK_TRY_SECOND : DOCK_TRY_FIRST;
             index++;
             continue;
         }
@@ -142,11 +188,7 @@ bool dock_try_read(int argc, wchar_t *const *argv, struct dock_try_arguments *ar
         }
         index += 2;
     }
-    const bool has_build = arguments->build != 0U;
-    if (!asked || arguments->size == 0U || arguments->second_round != has_build) {
-        return false;
-    }
-    return arguments->client_folder != NULL;
+    return is_whole(arguments);
 }
 
 // What the run started with, for the watch, which knows only the observer.
@@ -287,17 +329,71 @@ static enum dock_exit go_through_second(const struct dock_host *host, struct doc
     return dock_second_round_run(host, watch, &round);
 }
 
+// The steps of the third round before the library: the event of the session's end, and then the
+// token. The process ends here when there is no token, or when the session ends.
+static void begin_third(const struct dock_host *host, struct dock_watch *watch,
+                        struct dock_token *token, const struct dock_try_arguments *arguments,
+                        struct dock_third_secrets *secrets) {
+    dock_report_word(DOCK_FACT_MODE,
+                     arguments->third == DOCK_THIRD_LICENSES ? "licenses" : "sign-in");
+    dock_watch_follow(watch, host->take_session_end(), host->limits->sign_off);
+    enum dock_exit code = DOCK_EXIT_OK;
+    if (!dock_watch_pause(watch, 0U)) {
+        code = dock_third_round_take_token(host, watch, token, secrets);
+    }
+    if (dock_watch_pause(watch, 0U)) {
+        dock_report_word(DOCK_FACT_ENDED_AT, "session-end");
+        dock_watch_finish(watch, DOCK_EXIT_OK);
+    }
+    if (code != DOCK_EXIT_OK) {
+        dock_watch_finish(watch, code);
+    }
+}
+
+// The calls of the third round, T6 or T7 of the record, or its end when the library did not load.
+static enum dock_exit go_through_third(const struct dock_host *host, struct dock_watch *watch,
+                                       const struct dock_library *library,
+                                       const struct dock_try_arguments *arguments,
+                                       const struct dock_third_secrets *secrets,
+                                       enum dock_exit loaded) {
+    if (loaded != DOCK_EXIT_OK) {
+        dock_third_round_forget(watch, secrets);
+        if (dock_watch_pause(watch, 0U)) {
+            dock_report_word(DOCK_FACT_ENDED_AT, "session-end");
+            return DOCK_EXIT_OK;
+        }
+        return loaded;
+    }
+    const struct dock_third_round round = {
+        .library = library->module,
+        .client_folder = arguments->client_folder,
+        .build = arguments->build,
+        .mode = arguments->third,
+        .wipe = arguments->wipe,
+        .secrets = secrets,
+    };
+    return dock_third_round_run(host, watch, &round);
+}
+
+// Chooses the form of the report before the arguments are read, since wrong ones are reported too.
+// Two modes at once are wrong arguments, which the first round reports if it is one of them.
+static void choose_report(int argc, wchar_t *const *argv) {
+    if (has_argument(argc, argv, TRY_ARGUMENT)) {
+        return;
+    }
+    const bool second = has_argument(argc, argv, SECOND_ROUND_ARGUMENT);
+    dock_report_choose(second ? DOCK_REPORT_SECOND_ROUND : DOCK_REPORT_THIRD_ROUND);
+}
+
 enum dock_exit dock_try_run(const struct dock_host *host, struct dock_token *token, int argc,
                             wchar_t *const *argv) {
     static const struct dock_observer observer = {.end = end_run};
     watcher = host->observer;
-    // Both modes at once are wrong arguments, which the first round reports.
-    if (!has_argument(argc, argv, TRY_ARGUMENT)) {
-        dock_report_choose(DOCK_REPORT_SECOND_ROUND);
-    }
+    choose_report(argc, argv);
     struct dock_watch watch;
     struct dock_library library = {.file = INVALID_HANDLE_VALUE};
     struct dock_try_arguments arguments;
+    struct dock_third_secrets secrets = {.token = token};
     enum dock_exit code = DOCK_EXIT_INTERNAL;
     const bool limited = dock_library_limit_search();
     // Both watches run before the first line, since that one can get stuck too.
@@ -314,14 +410,22 @@ enum dock_exit dock_try_run(const struct dock_host *host, struct dock_token *tok
     if (!dock_try_read(argc, argv, &arguments)) {
         code = DOCK_EXIT_ARGUMENTS;
     } else if (limited) {
+        if (arguments.mode == DOCK_TRY_THIRD) {
+            begin_third(host, &watch, token, &arguments, &secrets);
+        }
         dock_report_step("library");
         dock_watch_arm(&watch, host->limits->library, DOCK_EXIT_CLIENT_LOAD_TIMEOUT);
         report_threads(DOCK_FACT_THREADS_BEFORE);
         code = load(&arguments, &library);
-        if (code == DOCK_EXIT_OK) {
-            code = arguments.second_round ? go_through_second(host, &watch, &library, &arguments)
-                                          : go_through(host, &watch, &library);
-        } else if (code != DOCK_EXIT_CLIENT_LOAD) {
+        const enum dock_exit loaded = code;
+        if (arguments.mode == DOCK_TRY_THIRD) {
+            code = go_through_third(host, &watch, &library, &arguments, &secrets, loaded);
+        } else if (loaded == DOCK_EXIT_OK) {
+            code = arguments.mode == DOCK_TRY_SECOND
+                       ? go_through_second(host, &watch, &library, &arguments)
+                       : go_through(host, &watch, &library);
+        }
+        if (loaded != DOCK_EXIT_OK && loaded != DOCK_EXIT_CLIENT_LOAD) {
             // Nothing of the library was loaded, so nothing about the process has changed.
             dock_watch_finish(&watch, code);
         }

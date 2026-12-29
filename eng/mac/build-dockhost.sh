@@ -5,12 +5,12 @@
 # Builds the Dock host of src/guest/dockhost with the pinned llvm-mingw (C-0009 section 3,
 # docs/design/dock-host.md section 7), as C17 with every warning an error (C-0010 section 3):
 #
-#   eng/mac/build-dockhost.sh                 dockhost.exe, its variant with the modes --try and
-#                                             --second-round, its test
+#   eng/mac/build-dockhost.sh                 dockhost.exe, its variant with the modes --try,
+#                                             --second-round and --third-round, its test
 #                                             build, the stub client and the unit program of
 #                                             tests/win32/dockhost, and the checks
 #   eng/mac/build-dockhost.sh --product       dockhost.exe alone and its checks, for the main app
-#   eng/mac/build-dockhost.sh --try           the variant with these two modes alone and its checks,
+#   eng/mac/build-dockhost.sh --try           the variant with these modes alone and its checks,
 #                                             for the device test flavor (dock-host.md section 10);
 #                                             together with --product it builds both
 #   eng/mac/build-dockhost.sh --check <file>  only the checks of a program that ships
@@ -84,13 +84,15 @@ marker=paneport-dockhost-test-implementation
 image_base=0x200000000
 game_base=0x140000000
 game_size=0x14000000
-# What only the device test build holds: the switches of its two modes, the names of the interface
+# What only the device test build holds: the switches of its three modes, the names of the interface
 # record's first round (docs/design/dock-interfaces.md section 6), the mark of its reports
-# (docs/design/dock-host.md sections 7.5 and 7.6), and a fact and a text of the second round.
-try_texts=(--try --second-round CreateInterface Steam_BGetCallback Steam_FreeLastCallback
-    CLIENTENGINE_INTERFACE_VERSION005 "dock-try: " answer-c2 paneport-second-round)
+# (docs/design/dock-host.md sections 7.5 to 7.7), and a fact and a text of the second and the third
+# round.
+try_texts=(--try --second-round --third-round --wipe CreateInterface Steam_BGetCallback
+    Steam_FreeLastCallback CLIENTENGINE_INTERFACE_VERSION005 "dock-try: " answer-c2
+    paneport-second-round e5-seen common/name "Paneport (iPhone)")
 # The sources that only the builds with these modes hold.
-try_sources=(try report object_check candidate second_round)
+try_sources=(try report object_check candidate round second_round third_round token_id)
 
 # The flags of eng/mac/build-win32-tests.sh, which says why each is there.
 cflags=(-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wvla
@@ -103,8 +105,9 @@ expected_link_warning="ld.lld: warning: /align specified without /driver; image 
 
 # Checks a program that ships and prints what is wrong with it; false when something is:
 # - it holds nothing of the test implementation;
-# - it has neither the modes --try and --second-round nor the candidate port, the position table's
-#   round and the reports of these modes, or, when the second argument is "try", all of them;
+# - it has neither the modes --try, --second-round and --third-round nor the candidate port, the
+#   rounds of the position tables and the reports of these modes, or, when the second argument is
+#   "try", all of them;
 # - it is an x86-64 program that keeps off the game's image base and that Windows can move;
 # - it imports only kernel32 and the C runtime, and no function with which it could write text,
 #   set a variable that a game reads, or start a program, none of which it does, but for the
@@ -284,8 +287,8 @@ if [ "$product" = true ]; then
     check_objects_are_silent "$out/objects/main.o" "${shared[@]}" || fail "dockhost.exe must not ship like this."
 fi
 if [ "$try" = true ]; then
-    # The device test build: the same program with two more modes, without a record too. Of its objects
-    # only report.o writes, and only with WriteFile.
+    # The device test build: the same program with three more modes, without a record too. Of its
+    # objects only report.o writes, and only with WriteFile.
     mode=()
     silent=()
     for name in "${try_sources[@]}"; do

@@ -355,7 +355,8 @@ static void check_second_round_arguments(struct pp_test_run *run) {
         (void)pp_test_check(run, dock_try_read(argc, argv, &arguments) == cases[index].accepted,
                             cases[index].what);
         if (cases[index].accepted) {
-            (void)pp_test_check(run, arguments.second_round, "the mode is the second round");
+            (void)pp_test_check(run, arguments.mode == DOCK_TRY_SECOND,
+                                "the mode is the second round");
         }
     }
     for (size_t index = 0; index < sizeof builds / sizeof builds[0]; index++) {

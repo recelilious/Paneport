@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 // What the modes of try.h report: lines of a fixed form on the standard output, which
-// docs/design/dock-host.md defines, version 1 for the first round in section 7.5 and version 2 for
-// the second one in section 7.6. Only the builds with these modes hold this file. The program that
-// ships writes nothing (eng/mac/build-dockhost.sh checks it).
+// docs/design/dock-host.md defines, version 1 for the first round in section 7.5, version 2 for the
+// second one in section 7.6 and version 3 for the third one in section 7.7. Only the builds with
+// these modes hold this file. The program that ships writes nothing (eng/mac/build-dockhost.sh
+// checks it).
 //
 // Each line is written with one WriteFile and none waits in a buffer, so what a run learned before
-// a crash or a time limit is there. No line holds a path, an address or a name of a person.
+// a crash or a time limit is there. No line holds a path, an address, a name of a person or
+// anything else that comes from an account.
 
 #ifndef DOCK_REPORT_H
 #define DOCK_REPORT_H
@@ -28,10 +30,11 @@
 #define DOCK_REPORT_MODULES_MAX 100U
 #define DOCK_REPORT_MODULE_NAME_MAX 64U
 
-// The two forms that a report can have.
+// The forms that a report can have.
 enum dock_report_version {
     DOCK_REPORT_FIRST_ROUND,
     DOCK_REPORT_SECOND_ROUND,
+    DOCK_REPORT_THIRD_ROUND,
 };
 
 // What a run finds out. Each version has its own facts, and report.c lists them. dock_report_end
@@ -54,7 +57,7 @@ enum dock_fact {
     DOCK_FACT_THREADS_BEFORE,
     DOCK_FACT_THREADS_AFTER,
     DOCK_FACT_MODULES,
-    // Only in the second round.
+    // Only in the second round and the third.
     DOCK_FACT_GUARD_X1,
     DOCK_FACT_GUARD_C3,
     DOCK_FACT_GUARD_C4,
@@ -105,6 +108,48 @@ enum dock_fact {
     DOCK_FACT_TIME_EVENTS,
     DOCK_FACT_TIME_ANSWERS,
     DOCK_FACT_TIME_SHUTDOWN,
+    // Only in the third round. "in" stands for the time after U1, and "off" for that after U19.
+    DOCK_FACT_MODE,
+    DOCK_FACT_TOKEN,
+    DOCK_FACT_TOKEN_WIPED,
+    DOCK_FACT_EVENTS_DROPPED,
+    DOCK_FACT_ANSWER_X2_IN,
+    DOCK_FACT_ANSWER_B1_IN,
+    DOCK_FACT_ANSWER_SIZES_IN,
+    DOCK_FACT_SIZE_EVENT_IN,
+    DOCK_FACT_ANSWER_U2,
+    DOCK_FACT_VALUE_U2,
+    DOCK_FACT_REFUSAL,
+    DOCK_FACT_REFUSAL_RESULT,
+    DOCK_FACT_REFUSAL_RETRIES,
+    DOCK_FACT_E5_SEEN,
+    DOCK_FACT_ANSWER_E5,
+    DOCK_FACT_VALUE_U6,
+    DOCK_FACT_ANSWER_U3_IN,
+    DOCK_FACT_ANSWER_U4_IN,
+    DOCK_FACT_VALUE_U4_IN,
+    DOCK_FACT_VALUE_U5_IN,
+    DOCK_FACT_VALUE_U7,
+    DOCK_FACT_VALUE_A13,
+    DOCK_FACT_LATER_END,
+    DOCK_FACT_LICENSES_REST,
+    DOCK_FACT_ANSWER_I2,
+    DOCK_FACT_ANSWER_U10_KNOWN,
+    DOCK_FACT_ANSWER_U10_OTHER,
+    DOCK_FACT_ANSWER_U11,
+    DOCK_FACT_ANSWER_U11_KNOWN,
+    DOCK_FACT_ANSWER_U10_LIST,
+    DOCK_FACT_ANSWER_A1,
+    DOCK_FACT_LAYOUT_A1,
+    DOCK_FACT_SIGN_OFF,
+    DOCK_FACT_ANSWER_U3_OFF,
+    DOCK_FACT_ANSWER_U4_OFF,
+    DOCK_FACT_VALUE_U4_OFF,
+    DOCK_FACT_TIME_TOKEN,
+    DOCK_FACT_TIME_SIGN_IN,
+    DOCK_FACT_TIME_SIGNED_IN,
+    DOCK_FACT_TIME_LICENSES,
+    DOCK_FACT_TIME_SIGN_OFF,
     DOCK_FACTS,
 };
 
@@ -117,7 +162,8 @@ void dock_report_begin(void);
 // A step begins.
 void dock_report_step(const char *name);
 
-// A function of the interface record is called now. The ID is printed in lowercase.
+// A function of the interface record is called now. The ID is printed in lowercase. The third round
+// reports a function that it asks in a loop only once in each step.
 void dock_report_call(const char *id);
 
 // A fact with an ID of the record.

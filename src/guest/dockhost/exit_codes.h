@@ -50,7 +50,8 @@ enum dock_exit {
     // Only in the device test build: a call of the round did not end in time.
     DOCK_EXIT_TRY_TIMEOUT = 82,
     // Only in the device test build: an answer that is not the one of the interface record ended
-    // the second round (second_round.h).
+    // the second round (second_round.h) or the third (third_round.h). The third one also uses the
+    // codes of the token and of the sign-in above, and DOCK_EXIT_OK when the session ended.
     DOCK_EXIT_TRY_ANSWER = 83,
 };
 

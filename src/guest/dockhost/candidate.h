@@ -31,8 +31,8 @@ enum dock_candidate_export {
     DOCK_CANDIDATE_EXPORTS,
 };
 
-// - bind finds X1, X2 and X3, and reports each. It calls none. The second round
-//   (second_round.h) uses bind and open too, and calls X2 and X3 itself.
+// - bind finds X1, X2 and X3, and reports each. It calls none. The second and the third round
+//   (round.h) use bind and open too, and call X2 and X3 themselves.
 // - open asks X1 for the client object, and reports the answer and the failure code.
 // - close checks the object and calls C1 once. It is true whatever C1 answers, whose lowest byte it
 //   reports, and false when the check refuses the object, and then C1 was not called.

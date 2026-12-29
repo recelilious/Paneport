@@ -44,22 +44,30 @@ internal static class GamePictures
         or "game-adjust-stick" or "game-adjust-add" or "game-adjust-picture" or "game-adjust-mouse" or "game-try"
         or "game-starting" or "game-hot" or "game-menu" or "game-menu-bright" or "game-menu-controller"
         or "game-menu-keyboard" or "game-question" or "game-keyboard" or "game-keyboard-more" or "game-keyboard-top"
-        or "game-adjust-keys" or "game-adjust-sends";
+        or "game-adjust-keys" or "game-adjust-sends"
+        or "game-point";
 
     public static async Task OpenAsync(string name, AppServices services, RootViewController root)
     {
         var (phone, games) = ((SamplePhone)services.Host, services.Games!);
         phone.Starting = name == "game-starting" ? new TaskCompletionSource() : null;
-        if (name is "game-keys" or "game-beside" or "game-adjust-keys")
+        var preset = name switch
         {
-            await UseAsync(games.Compat, name == "game-beside" ? ShippedPresets.BesidePicture : ShippedPresets.Shooter);
+            "game-keys" or "game-adjust-keys" => ShippedPresets.Shooter,
+            "game-beside" => ShippedPresets.BesidePicture,
+            "game-point" => ShippedPresets.Direct,
+            _ => null,
+        };
+        if (preset is not null)
+        {
+            await UseAsync(games.Compat, preset);
         }
 
         var over = await StartAsync(services, root, day: name is "game-bright" or "game-menu-bright");
         var menu = over.Model.Menu;
         switch (name)
         {
-            case "game" or "game-bright" or "game-keys" or "game-beside" or "game-starting":
+            case "game" or "game-bright" or "game-keys" or "game-point" or "game-beside" or "game-starting":
                 return;
             case "game-held":
                 Hold(over.Controls.Touches);

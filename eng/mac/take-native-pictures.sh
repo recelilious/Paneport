@@ -83,7 +83,8 @@ game_pages="$game_pages game-adjust-landscape game-adjust-one-landscape game-adj
 game_pages="$game_pages game-adjust-stick-landscape game-adjust-add-landscape game-try-landscape"
 game_pages="$game_pages game-beside-landscape game-adjust-picture-landscape game-adjust-mouse-landscape"
 game_pages="$game_pages game-adjust-keys-landscape game-adjust-sends-landscape game-keyboard-landscape"
-game_pages="$game_pages game-keyboard-more-landscape game-keyboard-top-landscape game-old-landscape"
+game_pages="$game_pages game-keyboard-more-landscape game-keyboard-top-landscape game-point-landscape"
+game_pages="$game_pages game-old-landscape"
 landscape_pages="$landscape_pages $game_pages"
 walks="walk first-start-walk play-walk files-walk presets-walk game-walk-landscape"
 

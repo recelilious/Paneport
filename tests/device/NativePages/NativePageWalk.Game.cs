@@ -110,10 +110,12 @@ internal sealed partial class NativePageWalk
         await AdjustAStickAsync(over);
         await AddAControlAsync(over);
         await ChangeWhatAControlSendsAsync(over);
-        await MakeAMacroAsync(over);
         await WriteOnAControlAsync(root, over);
         await MakeThePictureSmallerAsync(root, over);
         await ChangeTheMouseAsync(over);
+
+        // Its keys take the switch of the touch mouse away, which the page of the mouse needs.
+        await MakeAMacroAsync(over);
         await TryTheControlsAsync(over);
         PressOn(over, over.Model.Controls.Editor.Done);
         await UntilAsync(

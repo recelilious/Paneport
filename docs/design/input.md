@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-29T06:13Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-29T07:24Z |
 
 Back to the [design index](README.md).
 
@@ -193,7 +193,7 @@ The menu button and the texts over the game keep clear of the controls (`OverGam
 
 A tap is a touch of at most 0.25 s and 10 points. A trackpad drag starts with a touch within 0.3 s of a tap. The wheel starts after two fingers moved 10 points and turns one notch for each 30 points; fingers that move down turn it away from the user, so the content follows them. A cancelled touch never clicks. Positions are clamped to the game's picture. The default mode is direct, because launchers and dialogs need a click (recelilious decides, pending).
 
-**The picture.** A position counts over the game's picture, which is the whole game view, or, for a title whose `graphics.aspectRatio` names another shape, the rectangle in the middle of it with black beside it ([display-driver.md](display-driver.md) section 3, S8.4.7). In direct mode a touch that begins on that black does nothing, so that a thumb that misses a button does not click at the picture's edge, while a drag that leaves the picture stays at its edge. The trackpad's motion is relative, so in that mode a touch counts wherever it begins. Not yet verified on device.
+**The picture.** A position counts over the game's picture, which is the whole game view, or, for a title whose `graphics.aspectRatio` names another shape, the rectangle in the middle of it with black beside it ([display-driver.md](display-driver.md) section 3, S8.4.7). A control preset can make the picture smaller, also while the game runs (S8.5.10); `GameView.PictureMoved` tells the touches, and the border around it counts as that black. In direct mode a touch that begins on that black does nothing, so that a thumb that misses a button does not click at the picture's edge, while a drag that leaves the picture stays at its edge. The trackpad's motion is relative, so in that mode a touch counts wherever it begins. Not yet verified on device.
 
 ## 10. The layout field of C-0008
 

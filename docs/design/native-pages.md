@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-29T07:00Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-29T07:24Z |
 
 Back to the [design index](README.md).
 
@@ -505,9 +505,9 @@ How high the frame rate may go as the phone gets warm, as a curve that the playe
 
 ## 26. The menu in a game
 
-While a game runs, UIKit draws what lies over it: the on-screen controls ([control-presets.md](control-presets.md) section 10), the button of the menu, the menu, the panel that adjusts the controls, the numbers, the notices, and a text while the game starts or ends (`OverGameView`, S8.5.8, S8.5.14 and S8.5.15). All of it is dark, whatever the look of the phone, because a game lies behind it.
+While a game runs, UIKit draws what lies over it: the on-screen controls ([control-presets.md](control-presets.md) section 10), the button of the menu, the menu, the panel that adjusts the controls, the numbers, the notices, and a text while the game starts or ends (`OverGameView`, S8.5.8, S8.5.14, S8.5.15 and S8.5.10). All of it is dark, whatever the look of the phone, because a game lies behind it.
 
-- **The button** is one of the on-screen controls by its look: an ellipsis in a thin bright ring, at the top right, where it covers none of them. It is no glass. Glass samples what is behind it, which over a game is a new picture for every frame, and what that costs has to be measured on the iPhone first.
+- **The button** is one of the on-screen controls by its look: an ellipsis in a thin bright ring, at the top right, where it covers none of them, or in the middle of the upper edge above a smaller picture (S8.5.10). It is no glass. Glass samples what is behind it, which over a game is a new picture for every frame, and what that costs has to be measured on the iPhone first.
 - **The menu** hangs from the place of its button and grows out of it, in 0.3 s; where the player asked iOS for less motion, it only fades in. It ends a little beyond the button, at the edge of the safe area, so that it covers the on-screen controls behind it up to their edge. It is one sheet of Apple's glass, 384 pt wide where the screen has that much, with iOS's own buttons, switches and segments. The glass is tinted dark, so that its white texts can be read over a bright picture too. The red title of End needs more than that: it is a lighter red than iOS's, on a ground darker than the glass, where the other buttons are paler than it. Where the phone's keyboard or the largest texts leave it too little height, its rows scroll.
 - **It closes** with Resume, with a touch beside it, with the two buttons of a controller that open it ([session-flow.md](session-flow.md) section 5), with VoiceOver's gesture for the way back, and when the game ends.
 
@@ -528,10 +528,11 @@ While a game runs, UIKit draws what lies over it: the on-screen controls ([contr
 
 | Page of the panel | What it holds |
 |---|---|
-| All controls | The preset's name; the size of all, 50 to 150 percent, and their opacity, 0 to 100, on iOS's sliders; Add a control (加按键), Swap sides (左右对调), and Restore (恢复成), a menu with the presets that the app ships |
+| All controls | The preset's name; the size of all, 50 to 150 percent, and their opacity, 0 to 100, on iOS's sliders; Picture (画面), a button that says where the picture stands and opens its page; Add a control (加按键), Swap sides (左右对调), and Restore (恢复成), a menu with the presets that the app ships |
 | The chosen control | Its picture, its name and what it sends, with buttons that copy and delete it; its own size; its opacity, which is that of all, and fainter, until it has one of its own; how long a press holds; the word on it, which iOS's alert asks for. For a stick, where its middle is and its feel |
 | The feel of a stick | On the left the chart of its curve, 196 points wide, and on the right the names of the curves and dead zones, on iOS's segments, the numbers of the player's own, the switch of the double tap and a stick to try |
 | Add a control | The faces of the gamepad as they look on the screen |
+| Picture (S8.5.10) | Full screen or beside the picture, on iOS's segments; for the smaller picture its size, 80 to 120 percent, on a slider, and the five colors of its border; and a line which says that the game draws in the new size from its next start |
 
 - **Undo, redo and Try it** (试一下) stand at the top of the first two pages, beside Done. While the player tries, the panel is gone, the game has the input, and a button "Continue adjusting" (继续调整) stands in the place of the menu's button.
 - **What shows the chosen control** (`AdjustingView`) is a yellow frame with a dot at its lower right corner, which a finger drags for the size. The frame is orange while the control lies on another one. A line shows where a dragged control stands in line, and the phone lets the finger feel it. Each line has a dark one under it, so that it can be seen on a bright game too. This view takes every touch beside the panel while the panel is open.
@@ -541,7 +542,7 @@ While a game runs, UIKit draws what lies over it: the on-screen controls ([contr
 - **The texts** stand at the top in the middle: the notices above the numbers. While the menu is open they stand in the middle of what it leaves free, and their ground lets almost nothing through, because the lines of the developer mode reach down to the left shoulder buttons there. VoiceOver says a notice as soon as it comes. The texts over the game stop growing at the first of iOS's accessibility sizes, because larger ones would cover the game; the menu grows with every size.
 - **The question** is iOS's alert over the game. It closes the phone's keyboard first, because iOS takes the keyboard from the game for an alert and may give it back afterwards. When the game ends meanwhile, the alert goes with the menu, and the pages come back.
 - **Nothing here runs code of ours while UIKit lays it out**; why, and what that rules out, is in [game-view-and-overlay.md](game-view-and-overlay.md) section 3.
-- **Not yet seen on an iPhone**: what the glass of the open menu costs beside a running game, whether a thumb reaches the button without the triggers, and what [control-presets.md](control-presets.md) section 12 lists for the controls.
+- **Not yet seen on an iPhone**: what the glass of the open menu costs beside a running game, whether a thumb reaches the button without the triggers, and what [control-presets.md](control-presets.md) section 13 lists for the controls.
 
 ## 27. Sources
 

@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-29T07:00Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-29T07:24Z |
 
 Back to the [design index](README.md).
 
@@ -252,16 +252,28 @@ A player adjusts the controls over the running game, where they lie (S8.5.15). `
 
 **The feel of a stick** belongs to the preset, once for the left stick and once for the right one. The curve and the dead zone each have four names, whose numbers are in `StickCurve` and `StickDeadZone`. With "Custom" a finger drags the two points of the curve on its chart, and three sliders set the dead zone. The chart draws `StickFeel.AnswerTo`, which is what the title gets, so the drawn curve is the real one. A stick on the page sends nothing and shows on the chart where a push lands.
 
-## 12. Not there yet
+## 12. The picture beside the controls
 
-- Another preset for a title, and one of the keyboard and mouse, can only come from a reviewed entry or a changed file so far (S8.5.16). S8.5.10 puts the picture beside the controls.
+A preset says whether the game's picture fills the screen or stands beside the controls (S8.5.10). A smaller picture gives the thumbs a place of their own, where they cover nothing.
+
+- **Where it stands.** `PictureArea.Of` gives the place in whole pixels. The usual smaller picture is as large as fits into two thirds of the screen's width and 81 percent of its height, and the preset makes that 80 to 120 percent. It stands in the middle across. Down, it stands in the middle of the lower 81 percent, so that the upper row of controls and the button of the menu have a line of their own, and a higher picture ends at the bottom. At 100 percent a picture of 16:9 is 1736x976 pixels on a screen of 2622x1206, and no control of `beside-picture` has its middle on it.
+- **Its shape.** A title that takes the shape of the screen gets 16:9, because that shape is meant to fill the screen. Another shape of the title's stays.
+- **The border** is one of five dark colors, which everything around the picture has. The picture's corners are square, because round ones would cost another pass for each frame.
+- **While a game runs** the picture is only scaled (`GameView.ShowPicture`). The game's monitor keeps the size and the shape of the start, because some games fail when their resolution changes. The panel says that the next start draws in the new size. A title that began on the whole screen therefore keeps the screen's shape when it gets smaller, and is 16:9 from its next start on.
+- **The controls come along.** Where the controls of a gamepad still are those of `full-screen` or `beside-picture`, the other way brings its own, in the same step. Controls that the player changed stay as they are, and so do those of a preset of keys.
+- **Without the controls there is no need for room.** While a controller is connected, and where the on-screen controls are turned off, the picture has the whole screen. The phone's keyboard takes the controls away for a while, too, and changes nothing about the picture.
+
+## 13. Not there yet
+
+- Another preset for a title, and one of the keyboard and mouse, can only come from a reviewed entry or a changed file so far (S8.5.16).
 - What a control sends cannot be changed yet, and neither can a key be added (S8.5.18, S8.5.19).
 - A control that starts a macro does nothing yet (S8.5.20), and neither does one that changes the preset (S8.5.16). What a finger does on the picture by a preset, and turning the view with a finger that holds a button, come with S8.5.17. Until then every preset has the title's way of the touches.
 - What a thumb and an eye have to judge: whether the controls can be read on bright and on dark games, the sizes of section 8, and in section 9 the way of a stick, the reach beside it, the time of a double tap, and the speed of the mouse and the wheel.
+- A title whose preset has the smaller picture draws in that size also when a controller is connected at its start, and its picture is then scaled up. Whether that can be seen, and how sharp a picture is whose size was changed while the game ran, is for the iPhone.
 - What the new controls cost beside the old ones: frame rate and heat on the iPhone. Until that is known the old gamepad stays.
-- `touchLayout` belongs to the old gamepad and goes with it. `play.display` and `play.touch` are read until S8.5.10 and S8.5.17. There is no conversion of old values.
+- `touchLayout` belongs to the old gamepad and goes with it. `play.touch` is read until S8.5.17, and nothing uses `play.display`, which the picture of a preset replaces. There is no conversion of old values.
 
-## 13. Tests
+## 14. Tests
 
 | What | Tests |
 |---|---|
@@ -278,6 +290,7 @@ A player adjusts the controls over the running game, where they lie (S8.5.15). `
 | Choosing, moving, the lines, where a place counts from on two screens and back, the size by a dot and by two fingers, controls that lie on others, adding, copying, removing, changing sides, steps back and forth, and a random player whose every state keeps the limits | `ControlsEditorTests` |
 | What the panel shows on each page, what each of its rows and buttons changes, a word, the feel of a stick, and the trial | `ControlsEditorViewModelTests` |
 | The controls of a running game: when they show, the panel and each way in which it closes, what is kept and what is not, the touch mouse and its notice, what a control asks of the app | `GameControlsViewModelTests` |
+| The place of the smaller picture in four shapes and three sizes on both target screens, the size that a start gives the monitor and MetalFX, and that no control beside it stands on it | `PictureAreaTests`, `GameSessionConfigTests`, `GameSessionControllerTests`, `ShippedPresetsTests` |
 | What a change leaves in the title's file and among the presets | `TitlePlaySettingsTests` |
 | Where the controls stand on the screen of the simulator, that a touch on each of them reaches them, the pages of the panel, a control that is moved, sized, named, added and deleted, the trial, and the switch of the touch mouse; pictures at rest, held, over a bright game, of keys, of each page of the panel and of the old gamepad | The walk `game-walk` and the pictures `game`, `game-*` ([native-pages.md](native-pages.md) section 8) |
 | The field in the settings | `ControlPresetFieldTests`, and the tests that [compat-db.md](compat-db.md) names |
@@ -285,6 +298,6 @@ A player adjusts the controls over the running game, where they lie (S8.5.15). `
 
 Not verified on a device: nothing of this has run on an iPhone.
 
-## 14. Sources
+## 15. Sources
 
 C-0008 sections 1, 2, 5 and 7, C-0004 section 4 and C-0001 section 6, and recelilious's request and decisions of 2026-12-28. The usages of the keys are those of [input.md](input.md). CRC-32 is written from its definition, and the constants of the row of numbers are a widely printed pair by D. E. Knuth and H. W. Lewis. The curve follows F. N. Fritsch and R. E. Carlson, "Monotone Piecewise Cubic Interpolation" (1980), and F. N. Fritsch and J. Butland, "A Method for Constructing Local Monotone Piecewise Cubic Interpolants" (1984), and is written from the formulas. The layouts, the look, the words and the form of the text are Paneport's own. No layout, code or program of another product was consulted.

@@ -51,7 +51,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.7 | Frame rate by temperature | Small | In progress: only the run on the iPhone is left | [#286](https://github.com/recelilious/Paneport/pull/286) | 2026-12-28 |
 | S8.5.8 | Game menu | Small | In progress: only the run on the iPhone is left | [#288](https://github.com/recelilious/Paneport/pull/288) | 2026-12-28 |
 | S8.5.9 | File manager | Small | In progress: only the run on the iPhone is left | [#283](https://github.com/recelilious/Paneport/pull/283) | 2026-12-27 |
-| S8.5.10 | Controls beside the picture | Small | Planned | | |
+| S8.5.10 | Controls beside the picture | Small | In progress: only the run on the iPhone is left | `feat/m8-5-controls-beside` | 2026-12-29 |
 | S8.5.11 | Control presets: what one holds, and where it is kept | Small | Done | `feat/m8-5-control-presets` | 2026-12-29 |
 | S8.5.12 | The code that carries a preset | Small | Done | `feat/m8-5-control-presets` | 2026-12-29 |
 | S8.5.13 | What a touch on a control sends | Small | Done | `feat/m8-5-control-touches` | 2026-12-29 |
@@ -1252,3 +1252,9 @@ Back to the [development plan](../development-plan.md).
   - **Dragging draws nothing.** A control keeps its pictures as long as only its place changes. The views of S8.5.14 drew all controls anew for each change.
   - **Verification.** On Windows: 7016 Core tests (8 skipped), 390 Steam tests (1 skipped) and 495 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. RUN
   - **Not yet verified on device.** Nothing of it has run on an iPhone. There it has to show whether a thumb can move a control where it is wanted, whether the dot is large enough, whether the panel is in the way, and whether the game stays smooth meanwhile.
+- **2026-12-29 (UTC), branch `feat/m8-5-controls-beside`, based on `feat/m8-5-adjust-controls` at `40b12332`: S8.5.10, the controls beside the picture.** Claude Opus 5.6 planned it and made the native views, the pictures, the walk and the documents. Claude Sonnet 5.6 wrote the place of the picture, the start with it and the view model of its page, with their tests.
+  - **Done.** A preset can make the game's picture smaller, so that the controls stand beside it and the thumbs cover nothing. The panel has a page for it with the two ways, the size from 80 to 120 percent and five colors around the picture, and what the player chooses shows at once ([control-presets.md](../control-presets.md) section 12). The button of the menu goes to the middle of the upper edge, and the notices below it. Gamepad controls that nobody has moved change to the arrangement that belongs to the other way.
+  - **The resolution stays while a game runs.** The app only scales the layer, with the cursor and the windows on it, and the next start draws in the new size.
+  - **A controller takes the picture back to the whole screen,** because then no control needs room.
+  - **Verification.** On Windows: 7060 Core tests (8 skipped), 390 Steam tests (1 skipped) and 503 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. RUN
+  - **Not yet verified on device.** On the iPhone it has to show how sharp the smaller picture is, also after its size was changed while the game ran, whether a touch lands where the finger is, and whether the thumbs reach everything.

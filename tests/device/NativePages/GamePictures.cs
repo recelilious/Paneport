@@ -199,7 +199,7 @@ internal static class GamePictures
         over.Button.PerformPrimaryAction();
         over.Model.Menu.Adjust.Command.Run();
         await NativePageShow.UntilAsync(
-            () => !over.Panel.Hidden && over.Panel.Shown is AllControlsPage { Hidden: false },
+            () => !over.Panel.Hidden && over.Panel.Shown is AllControlsPage { Window: not null },
             "The panel of the on-screen controls");
     }
 

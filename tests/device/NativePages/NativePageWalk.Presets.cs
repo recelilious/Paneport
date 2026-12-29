@@ -101,13 +101,23 @@ internal sealed partial class NativePageWalk
 
         // On a phone that lies on its side the page below the sheet stays, and with it what the sheet shows.
         await NativePageShow.TurnAsync(window, onItsSide: true);
-        var import = await PresetPictures.OpenTheImportAsync(Presets);
-        await UntilAsync(() => Sheet() is null ? "no sheet shows" : null, "The sheet for a code on a turned phone");
+        var turned = await PresetPictures.OpenTheImportAsync(Presets);
+        await UntilAsync(
+            () => Sheet() is not { } sheet ? "no sheet shows"
+                : sheet.GetTransitionCoordinator() is not null ? "the sheet still comes"
+                : null,
+            "The sheet for a code on a turned phone");
         await Task.Delay(1000);
         await UntilAsync(
-            () => ReferenceEquals(Presets.Import, import) ? null : "the page has forgotten its sheet",
+            () => ReferenceEquals(Presets.Import, turned) ? null : "the page has forgotten its sheet",
             "The page below the sheet on a turned phone");
+        await SwipeTheSheetAwayAsync();
+        await UntilAsync(
+            () => SheetIsLeft() ?? (Presets.Import is null ? null : "the page still takes a code in"),
+            "The page after the sheet on a turned phone");
         await NativePageShow.TurnAsync(window, onItsSide: false);
+
+        var import = await PresetPictures.OpenTheImportAsync(Presets);
         await UntilAsync(() => SheetDiffers<PresetImportController>([]), "The sheet for a code");
         Find<UITextView>(Sheet()!.View!).InsertText(code[..^3]);
         await UntilAsync(

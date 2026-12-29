@@ -103,7 +103,7 @@ internal static class PresetPictures
                 Macros =
                 [
                     new ControlMacro(
-                        Named("Quick switch", "快切"),
+                        Named("Swap", "快切"),
                         MacroPlay.Once,
                         [
                             MacroStep.Tap(ControlAction.Key(KeyQ)),

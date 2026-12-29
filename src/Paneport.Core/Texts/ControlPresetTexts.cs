@@ -432,6 +432,10 @@ public static class ControlPresetTexts
         ? UiLanguage.Pick("My gamepad", "我的手柄")
         : UiLanguage.Pick("My keys", "我的键鼠");
 
+    /// <summary>Below the presets of the gamepad.</summary>
+    public static string ControllerExplained =>
+        UiLanguage.Pick("A real controller works by the default one of these.", "接上真手柄时，按这里默认的那一份来。");
+
     /// <summary>Below the presets of keys.</summary>
     public static string PresetsExplained => UiLanguage.Pick(
         "Built-in presets do not change: a change of one becomes your own. A change of a shared one counts for every "

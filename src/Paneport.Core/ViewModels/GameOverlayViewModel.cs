@@ -5,6 +5,7 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Display;
 using Paneport.Core.Hosting;
@@ -76,6 +77,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _input.MenuRequested += OnMenuRequested;
         _input.OnScreenGamepadChanged += OnGamepadChanged;
         _input.TouchIgnored += OnTouchIgnored;
+        _input.ControllerAsked += OnControllerAsked;
         if (_keyboard is not null)
         {
             _keyboard.Changed += OnKeyboardChanged;
@@ -171,6 +173,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _input.MenuRequested -= OnMenuRequested;
         _input.OnScreenGamepadChanged -= OnGamepadChanged;
         _input.TouchIgnored -= OnTouchIgnored;
+        _input.ControllerAsked -= OnControllerAsked;
+        Controls.Play(isGameOn: false);
         if (_keyboard is not null)
         {
             _keyboard.Changed -= OnKeyboardChanged;
@@ -298,6 +302,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     private void OnGamepadChanged(object? sender, EventArgs e) => ShowControls();
 
     private void OnTouchIgnored(object? sender, EventArgs e) => Controls.NoteIgnoredTouch();
+
+    private void OnControllerAsked(object? sender, AppControlEventArgs e) => Controls.Ask(e.Control);
 
     private void OnKeyboardChanged(object? sender, EventArgs e)
     {
@@ -434,6 +440,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     {
         ShowLayout();
         IsRunning = _controller.Phase == GameLaunchPhase.Running;
+        Controls.Play(_controller.Phase is GameLaunchPhase.Starting or GameLaunchPhase.Launching
+            or GameLaunchPhase.Running or GameLaunchPhase.Stopping);
         if (!IsRunning)
         {
             Controls.EndAdjusting();

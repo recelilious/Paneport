@@ -71,6 +71,13 @@ internal sealed class FakeGameInput : IGameInput
 
     public PresetMouse TouchMouse { get; set; } = new();
 
+    public ControlPreset? ControllerPreset { get; set; }
+
+    public event EventHandler<AppControlEventArgs>? ControllerAsked;
+
+    // What the router raises when a controller's part asks for something of the app.
+    public void AskFromController(AppControl control) => ControllerAsked?.Invoke(this, new AppControlEventArgs(control));
+
     public void UpdateOnScreen(PadState state) => _onScreenStates.Add(state);
 
     public void Send(string input)

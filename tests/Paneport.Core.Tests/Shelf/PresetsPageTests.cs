@@ -64,6 +64,7 @@ public sealed class PresetsPageTests : IDisposable
     public async Task ARowKeepsItsObjectAndANewPresetBecomesTheDefault()
     {
         var page = await OpenAsync(null);
+        Assert.Equal("A real controller works by the default one of these.", page.Groups.Single(group => group.Key == "gamepad").Footer);
         var full = Rows(page, "gamepad")[0];
 
         await RunAsync(page, page.Add, "New gamepad controls");

@@ -27,9 +27,11 @@ internal sealed partial class NativePageWalk
         editor.Choice.Group.Choose(editor.Choice.Group.Choices.Count - 1);
         await UntilAsync(() => ChoicesDiffer(over), "The macros that a button can send");
         editor.Choice.Choices[^1].Command.Run();
-        await UntilAsync(() => MacroDiffers(over, steps: 0), "A new macro");
+        await UntilAsync(() => MacroDiffers(over), "A new macro");
 
+        // Beside a gamepad its parts show first, and the keys come after them.
         PressOn(over, macro.Record);
+        editor.Choice.Group.Choose(1);
         await UntilAsync(() => ChoicesDiffer(over), "The keys that are recorded");
         foreach (var usage in (int[])[KeyQ, KeySpace])
         {
@@ -38,14 +40,15 @@ internal sealed partial class NativePageWalk
         }
 
         PressOn(over, editor.Back);
-        await UntilAsync(() => MacroDiffers(over, steps: 3), "The recorded steps");
-        macro.Steps[1].Choose.Execute(null);
+        await UntilAsync(() => MacroDiffers(over, KeyQ, KeySpace), "The recorded steps");
+        macro.Steps.First(step => step.Kind == MacroStepKind.Wait).Choose.Execute(null);
         await UntilAsync(
-            () => !macro.HasWait ? "the pause is not chosen" : MacroDiffers(over, steps: 3),
+            () => !macro.HasWait ? "the pause is not chosen" : MacroDiffers(over, KeyQ, KeySpace),
             "The pause that is chosen");
         ((MacroPage)over.Panel.Shown).Wait.MoveTo(Pause);
         await UntilAsync(
-            () => macro.Wait.Number != Pause ? $"the pause is {macro.Wait.Number}" : MacroDiffers(over, steps: 3),
+            () => macro.Wait.Number != Pause ? $"the pause is {macro.Wait.Number}"
+                : MacroDiffers(over, KeyQ, KeySpace),
             "The pause that was changed");
         PressOn(over, editor.Back);
         await UntilAsync(
@@ -69,17 +72,22 @@ internal sealed partial class NativePageWalk
             "The keys of the macro in the game");
     }
 
-    // Every step has a line with its words, and the buttons of the page can be pressed as the model says.
-    private static string? MacroDiffers(OverGameView over, int steps)
+    // It presses these keys in their order, and every step has a line with its words. How many steps there are is for
+    // the clock: on a slow Mac a key that is pressed shortly becomes one that is held.
+    private static string? MacroDiffers(OverGameView over, params int[] keys)
     {
         var macro = over.Model.Controls.Editor.Macro;
+        var pressed = over.Model.Controls.Editor.Controls.Preset.Macros[^1].Steps
+            .Where(step => step.Kind is MacroStepKind.Tap or MacroStepKind.Down)
+            .Select(step => step.Action);
         if (over.Panel.Shown is not MacroPage page)
         {
             return $"the panel shows {over.Panel.Shown.GetType().Name}";
         }
 
         var titles = ButtonsIn(page).Select(button => button.Configuration?.Title).ToList();
-        return macro.Steps.Count != steps ? $"it has {macro.Steps.Count} steps"
+        return !pressed.SequenceEqual(keys.Select(ControlAction.Key))
+                ? $"it says {string.Join(' ', macro.Steps.Select(step => step.Text))}"
             : macro.Steps.FirstOrDefault(step => !titles.Contains(step.Text)) is { } missing
                 ? $"no line says {missing.Text}"
             : page.Play.Window is null || page.Kind.Window is not null && !macro.HasKind && !page.Kind.Hidden

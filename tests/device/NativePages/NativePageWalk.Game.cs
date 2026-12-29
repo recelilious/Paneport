@@ -121,6 +121,7 @@ internal sealed partial class NativePageWalk
         await AdjustAStickAsync(over);
         await AddAControlAsync(over);
         await WriteOnAControlAsync(root, over);
+        await MakeThePictureSmallerAsync(root, over);
         await TryTheControlsAsync(over);
         PressOn(over, over.Model.Controls.Editor.Done);
         await UntilAsync(
@@ -299,6 +300,45 @@ internal sealed partial class NativePageWalk
         PressOn(over, editor.Undo);
     }
 
+    // The picture makes room for the controls, and the menu's button goes above it. Then it has the screen again.
+    private async Task MakeThePictureSmallerAsync(RootViewController root, OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        var view = root.GameView;
+        var (whole, size) = (view.Bounds, view.MetalLayer.Bounds.Size);
+        string? layerDiffers(CGRect frame) =>
+            !GameView.SameFrame(view.MetalLayer.Frame, frame, view.ContentScaleFactor)
+                ? $"the picture is at {view.MetalLayer.Frame}"
+                : view.MetalLayer.Bounds.Size != size ? $"its layer is {view.MetalLayer.Bounds.Size} large"
+                : PageDiffers(over);
+        editor.Controls.Choose(-1);
+        editor.Picture.Command.Run();
+        editor.PictureWay.Choose(1);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.Picture ? $"the panel shows {editor.Page}"
+                : view.PictureFrame.Width > whole.Width * 0.7f ? $"it is {view.PictureFrame.Width} wide"
+                : layerDiffers(view.PictureFrame),
+            "The smaller picture");
+        var safe = over.SafeAreaInsets;
+        var button = OverGamePlaces.MenuButtonAbovePicture(
+            (double)over.Bounds.Width, (double)safe.Left, (double)safe.Top, (double)safe.Right);
+        await UntilAsync(
+            () => IsAt(over.Button, button) ? null : $"the button of the menu is at {over.Button.Frame}",
+            "The button of the menu above the picture");
+        var before = view.PictureFrame.Width;
+        GamePictures.Set(((PicturePage)over.Panel.Shown).Size, 120);
+        await UntilAsync(
+            () => Math.Abs((double)(view.PictureFrame.Width / before) - 1.2) > 0.02
+                ? $"it is {view.PictureFrame.Width} wide and was {before}"
+                : layerDiffers(view.PictureFrame),
+            "The picture at 120 percent");
+        editor.PictureWay.Choose(0);
+        await UntilAsync(
+            () => layerDiffers(whole),
+            "The picture on the whole screen");
+        PressOn(over, editor.Back);
+    }
+
     // The game gets the touches while the player tries, and the panel comes back with its steps.
     private async Task TryTheControlsAsync(OverGameView over)
     {
@@ -372,7 +412,7 @@ internal sealed partial class NativePageWalk
         var preset = over.Controls.Touches.Places.Preset;
         return panel.Hidden || !over.Menu.Hidden || !over.Button.Hidden || !Router.IsBlocked
                 ? "the panel does not show"
-            : panel.Frame.Bottom > over.Bounds.Height * 0.7f ? $"it is at {panel.Frame}"
+            : panel.Frame.Bottom > over.Bounds.Height * 0.8f ? $"it is at {panel.Frame}"
             : (preset.Size, preset.Strength) != (size, opacity)
                 ? $"the controls have {preset.Size} and {preset.Strength}"
             : TextsDiffer(

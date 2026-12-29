@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CoreGraphics;
 using Paneport.Core.Controls;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
@@ -57,6 +58,7 @@ internal sealed class AllControlsPage : ControlsPageView
 {
     private readonly SliderLine _size;
     private readonly SliderLine _opacity;
+    private readonly GameMenuRow _picture;
     private readonly UIButton _add;
     private readonly UIButton _restore;
     private ControlPresetKind? _kind;
@@ -66,6 +68,7 @@ internal sealed class AllControlsPage : ControlsPageView
     {
         (_size, _opacity) = (Slider(model.Size), Slider(model.Opacity));
         Align(_size, _opacity);
+        _picture = Row(model.Picture);
         _add = ControlsPanel.Words(model.Add, GameMenuRow.PaleButton());
         var restoring = GameMenuRow.PaleButton();
         restoring.Title = ControlsEditorViewModel.RestoreText;
@@ -77,7 +80,7 @@ internal sealed class AllControlsPage : ControlsPageView
             Distribution = UIStackViewDistribution.FillProportionally,
             Spacing = 8,
         };
-        SetCustomSpacing(6, _opacity);
+        SetCustomSpacing(6, _picture);
         AddArrangedSubview(tools);
     }
 
@@ -99,6 +102,8 @@ internal sealed class AllControlsPage : ControlsPageView
             _restore.Menu = UIMenu.Create([.. Model.Restore.Select(MenuActions.For)]);
         }
     }
+
+    public override void Leave() => _picture.Leave();
 }
 
 // What belongs to the chosen control alone.
@@ -265,5 +270,92 @@ internal sealed class AddControlsPage : ControlsPageView
         button.AccessibilityLabel = addition.Name;
         button.HeightAnchor.ConstraintEqualTo(HeightOfOne).Active = true;
         return button;
+    }
+}
+
+// Where the game's picture stands: over the whole screen, or smaller with the controls beside it.
+internal sealed class PicturePage : ControlsPageView
+{
+    private const int SideOfAButton = 44;
+    private const int SideOfADisc = 28;
+
+    private readonly ChoiceView _way;
+    private readonly SliderLine _size;
+    private readonly UIView _colors;
+    private readonly (PictureBorder Border, UIButton Button)[] _borders;
+    private readonly UILabel _note = GameMenuRow.SmallText();
+    private PictureBorder? _shown;
+
+    public PicturePage(ControlsEditorViewModel model)
+        : base(model)
+    {
+        _way = new ChoiceView(model.PictureWay.Choices, model.PictureWay.Choose);
+        AddArrangedSubview(_way);
+        SetCustomSpacing(6, _way);
+        _size = Slider(model.PictureSize);
+        _borders = [.. model.Borders.Select(choice => (choice.Border, ButtonFor(choice)))];
+        var name = Styles.Text(UIFontTextStyle.Body, UIColor.White);
+        name.Text = ControlsEditorViewModel.BorderText;
+        name.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
+        _colors = new UIStackView([name, .. _borders.Select(one => one.Button)])
+        {
+            Alignment = UIStackViewAlignment.Center,
+        };
+        AddArrangedSubview(_colors);
+        AddArrangedSubview(_note);
+        SetCustomSpacing(4, _colors);
+    }
+
+    public UISlider Size => _size.Slider;
+
+    public override void Draw()
+    {
+        _way.Show(Model.PictureWay.Chosen);
+        _size.Hidden = _colors.Hidden = !Model.IsPictureSmaller;
+        _size.Draw();
+        _note.Text = Model.PictureNote;
+        _note.Hidden = Model.PictureNote.Length == 0;
+        if (Model.Border == _shown)
+        {
+            return;
+        }
+
+        _shown = Model.Border;
+        foreach (var (border, button) in _borders)
+        {
+            var isChosen = border == _shown;
+            var configuration = button.Configuration!;
+            configuration.Image = Disc(BorderColors.Of(border), isChosen);
+            button.Configuration = configuration;
+            button.AccessibilityTraits = isChosen
+                ? UIAccessibilityTrait.Button | UIAccessibilityTrait.Selected
+                : UIAccessibilityTrait.Button;
+        }
+    }
+
+    private static UIButton ButtonFor(PictureBorderChoice choice)
+    {
+        var button = UIButton.GetButton(
+            UIButtonConfiguration.PlainButtonConfiguration,
+            UIAction.Create(string.Empty, null, null, _ => choice.Command.Run()));
+        button.AccessibilityLabel = choice.Name;
+        button.WidthAnchor.ConstraintEqualTo(SideOfAButton).Active = true;
+        button.HeightAnchor.ConstraintEqualTo(SideOfAButton).Active = true;
+        return button;
+    }
+
+    // A white ring around the chosen color, and a faint one around the others, which are dark on the dark glass.
+    private static UIImage Disc(UIColor color, bool isChosen)
+    {
+        using var renderer = new UIGraphicsImageRenderer(new CGSize(SideOfADisc, SideOfADisc));
+        return renderer.CreateImage(drawn =>
+        {
+            var place = new CGRect(0, 0, SideOfADisc, SideOfADisc).Inset(2, 2);
+            color.SetFill();
+            drawn.CGContext.FillEllipseInRect(place);
+            UIColor.White.ColorWithAlpha(isChosen ? 1 : 0.35f).SetStroke();
+            drawn.CGContext.SetLineWidth(isChosen ? 2.5f : 1);
+            drawn.CGContext.StrokeEllipseInRect(place);
+        }).ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
     }
 }

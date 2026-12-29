@@ -19,15 +19,13 @@ internal abstract class OverGameSheet : UIView
     // How dark the glass is, so that white texts can be read over a bright picture.
     private const float Darkness = 0.4f;
 
-    private readonly double _growsFrom;
     private readonly UIGlassEffect _effect = DarkGlass();
     private readonly UIVisualEffectView _glass;
     private bool _isOpen;
 
-    // It grows out of a point of its upper edge: 0 is the middle, and 1 the right corner.
     protected OverGameSheet(double growsFrom)
     {
-        _growsFrom = growsFrom;
+        GrowsFrom = growsFrom;
         Hidden = true;
         TranslatesAutoresizingMaskIntoConstraints = false;
 
@@ -41,6 +39,9 @@ internal abstract class OverGameSheet : UIView
         AddSubview(_glass);
         NSLayoutConstraint.ActivateConstraints(Fill(_glass, this));
     }
+
+    // The point of its upper edge out of which it grows: 0 is the middle, 1 the right corner and -1 the left one.
+    public double GrowsFrom { get; set; }
 
     protected UIView Content => _glass.ContentView;
 
@@ -110,7 +111,7 @@ internal abstract class OverGameSheet : UIView
             0,
             0,
             (nfloat)Smaller,
-            (nfloat)(width * lost * _growsFrom),
+            (nfloat)(width * lost * GrowsFrom),
             (nfloat)(-height * lost));
     }
 

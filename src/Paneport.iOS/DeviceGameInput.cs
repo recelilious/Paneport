@@ -76,7 +76,7 @@ internal sealed class DeviceGameInput
         Router.IsActive = true;
         root.TouchReporter.Observer = _touch;
         root.TouchReporter.DropsIndirectPointer = Capture.HasMouse;
-        root.GameView.SizeChanged += OnViewSizeChanged;
+        root.GameView.PictureMoved += OnPictureMoved;
         Capture.MouseConnectionChanged += OnMouseConnectionChanged;
         _lifecycle.Deactivated += OnDeactivated;
         Router.IsBlockedChanged += OnBlockedChanged;
@@ -96,7 +96,7 @@ internal sealed class DeviceGameInput
         Router.IsBlockedChanged -= OnBlockedChanged;
         _lifecycle.Deactivated -= OnDeactivated;
         Capture.MouseConnectionChanged -= OnMouseConnectionChanged;
-        root.GameView.SizeChanged -= OnViewSizeChanged;
+        root.GameView.PictureMoved -= OnPictureMoved;
         if (ReferenceEquals(root.TouchReporter.Observer, _touch))
         {
             root.TouchReporter.Observer = null;
@@ -121,7 +121,7 @@ internal sealed class DeviceGameInput
         return new PadRect((double)picture.X, (double)picture.Y, (double)picture.Width, (double)picture.Height);
     }
 
-    private void OnViewSizeChanged(object? sender, EventArgs e)
+    private void OnPictureMoved(object? sender, EventArgs e)
     {
         if (_root is { } root)
         {

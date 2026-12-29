@@ -53,6 +53,7 @@ internal sealed class ControlsPanel : OverGameSheet
         _pages =
         [
             new AllControlsPage(model), new OneControlPage(model), new StickPage(model), new AddControlsPage(model),
+            new PicturePage(model),
         ];
         var all = new UIStackView([_steps, _way, _title, .. _pages])
         {
@@ -89,7 +90,7 @@ internal sealed class ControlsPanel : OverGameSheet
     // How wide it is now, for whoever finds it a place beside the chosen control.
     public double Width => (double)_width.Constant;
 
-    // The feel of a stick and the list of what can be added need nothing on the screen.
+    // The other pages need no control on the screen.
     public bool LeavesTheChosenInSight => _model.Page is ControlsPage.All or ControlsPage.One;
 
     // The page that shows, for the walk, which cannot tap.
@@ -126,7 +127,7 @@ internal sealed class ControlsPanel : OverGameSheet
                 _pages[at].Hidden = at != (int)page;
             }
 
-            _steps.Hidden = page is ControlsPage.Stick or ControlsPage.Add;
+            _steps.Hidden = page is ControlsPage.Stick or ControlsPage.Add or ControlsPage.Picture;
             _way.Hidden = !_steps.Hidden;
             _title.Hidden = _steps.Hidden;
             _scroll.ContentOffset = CoreGraphics.CGPoint.Empty;

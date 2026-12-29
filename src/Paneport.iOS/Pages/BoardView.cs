@@ -15,7 +15,7 @@ namespace Paneport.IOS.Pages;
 //
 // Over a running game no code of ours runs while UIKit lays it out (OverGameView). So its owner says how large a key
 // is, and its layers have no delegate.
-internal sealed class BoardView : UIView
+internal sealed class BoardView : UIView, IUIAccessibilityContainer
 {
     // What is free between two keys.
     private const double Gap = 4;

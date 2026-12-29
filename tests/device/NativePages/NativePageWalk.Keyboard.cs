@@ -40,13 +40,13 @@ internal sealed partial class NativePageWalk
             "The number pad");
         Press(over, 1, KeyPad7);
         await UntilAsync(
-            () => Input.Pressed.TakeLast(2).SequenceEqual([(uint)KeyNumLock, KeyPad7])
+            () => Input.Pressed.TakeLast(2).SequenceEqual(new uint[] { KeyNumLock, KeyPad7 })
                 ? HeldDiffer()
                 : $"the last keys were {string.Join(' ', Input.Pressed.TakeLast(3))}",
             "A digit of the number pad, with NumLock before it");
 
         model.Move.Command.Run();
-        Set(view.Opacity, 40);
+        GamePictures.Set(view.Opacity, 40);
         await UntilAsync(
             () => !model.IsAtTheTop ? "it is still below"
                 : Math.Abs((double)view.Board.Alpha - 0.4) > 0.01 ? $"the keys are drawn at {view.Board.Alpha}"
@@ -56,7 +56,9 @@ internal sealed partial class NativePageWalk
         var before = Input.Pressed.Count;
         model.Paste("ba");
         await UntilAsync(
-            () => Input.Pressed.Skip(before).SequenceEqual([(uint)KeyB, KeyA]) ? HeldDiffer() : "the keys did not come",
+            () => Input.Pressed.Skip(before).SequenceEqual(new uint[] { KeyB, KeyA })
+                ? HeldDiffer()
+                : "the keys did not come",
             "The pasted text");
         model.Paste("\u00e9");
         await UntilAsync(

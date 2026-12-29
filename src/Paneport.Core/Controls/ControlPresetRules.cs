@@ -115,6 +115,31 @@ internal static class ControlPresetRules
         _ => 2 * ShortestPressMilliseconds,
     };
 
+    // What a typed word gives: what of it may stand on a control, cut to what fits without tearing a character that
+    // is made of several, or null where nothing is left.
+    public static string? WordOf(string typed)
+    {
+        var seen = new StringBuilder();
+        foreach (var rune in typed.Trim().EnumerateRunes())
+        {
+            // Half of a character comes out as the sign for an unknown one.
+            if (rune != Rune.ReplacementChar && IsSeen(rune))
+            {
+                seen.Append(rune.ToString());
+            }
+        }
+
+        var word = new StringBuilder();
+        var parts = StringInfo.GetTextElementEnumerator(seen.ToString());
+        while (parts.MoveNext() && word.Length + parts.GetTextElement().Length <= MaxLabelLength)
+        {
+            word.Append(parts.GetTextElement());
+        }
+
+        var fits = word.ToString().Trim();
+        return fits.Length == 0 ? null : fits;
+    }
+
     // Words that the user chose. A pasted preset shows its own as well, so nothing that a reader cannot see may stand
     // in them or turn the line around. Only what joins the parts of an emoji may.
     private static bool AreWords(string text, int maxLength)
@@ -127,8 +152,7 @@ internal static class ControlPresetRules
         for (var at = 0; at < text.Length;)
         {
             if (Rune.DecodeFromUtf16(text.AsSpan(at), out var rune, out var length) != OperationStatus.Done
-                || (rune.Value != EmojiJoiner && Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control
-                    or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator))
+                || !IsSeen(rune))
             {
                 return false;
             }
@@ -138,4 +162,8 @@ internal static class ControlPresetRules
 
         return true;
     }
+
+    private static bool IsSeen(Rune rune) => rune.Value == EmojiJoiner || Rune.GetUnicodeCategory(rune) is not
+        (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator
+            or UnicodeCategory.ParagraphSeparator);
 }

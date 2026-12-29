@@ -67,6 +67,30 @@ public sealed class OverGamePlacesTests
         Assert.Equal(new PadRect(800 - right - 48, 28, 48, 44), OverGamePlaces.MenuButton(800, 20, safeRight));
     }
 
+    // A panel 344 wide on a phone 874 wide: its middle can go from 242 to 632, and 437 is the middle of the screen.
+    [Theory]
+    [InlineData(437, 0, 0, 437)]
+    [InlineData(242, 0, 0, 242)]
+    [InlineData(1000, 0, 0, 632)]
+    [InlineData(437, 100, 150, 437)]
+    [InlineData(437, 421, 453, 242)]
+    [InlineData(437, 300, 420, 632)]
+    [InlineData(242, 200, 250, 437)]
+    [InlineData(242, 250, 300, 632)]
+    [InlineData(632, 600, 640, 242)]
+    public void ThePanelLeavesTheChosenControlInSightAndMovesOnlyForThat(
+        double now, double left, double right, double middle) =>
+        Assert.Equal(middle, OverGamePlaces.MiddleOfThePanel(62, 812, 344, now, left, right));
+
+    [Fact]
+    public void APanelWithoutRoomToMoveStandsInTheMiddle()
+    {
+        Assert.Equal(150, OverGamePlaces.MiddleOfThePanel(0, 300, 344, 20, 0, 0));
+
+        // Every place covers all of it, so it stays.
+        Assert.Equal(200, OverGamePlaces.MiddleOfThePanel(0, 400, 344, 200, 190, 230));
+    }
+
     [Fact]
     public void TheTextsHaveNoWidthWithoutASafeArea() =>
         Assert.Equal(0, OverGamePlaces.WidestTexts(100, 60, 60));

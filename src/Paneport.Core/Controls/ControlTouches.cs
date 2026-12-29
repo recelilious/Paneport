@@ -22,11 +22,14 @@ namespace Paneport.Core.Controls;
 /// </remarks>
 public sealed class ControlTouches : IDisposable
 {
+    /// <summary>
+    /// The way of a stick from its middle to where it is pushed all the way, as a part of its width. A stick that only
+    /// tries the feel counts the same way.
+    /// </summary>
+    public const double WayOfAStick = 0.38;
+
     // From how far around its place a stick is taken up that has its middle where the finger lands.
     private const double ReachOfAFollower = 120;
-
-    // The way of a stick from its middle to its edge, as a part of its width.
-    private const double WayOfAStick = 0.38;
 
     // From which part of its way on a stick or a d-pad presses a direction.
     private const double DirectionFrom = 0.25;

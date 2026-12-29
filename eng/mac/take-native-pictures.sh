@@ -82,7 +82,8 @@ game_pages="$game_pages game-menu-keyboard-landscape game-bright-landscape game-
 game_pages="$game_pages game-adjust-landscape game-adjust-one-landscape game-adjust-crowd-landscape"
 game_pages="$game_pages game-adjust-stick-landscape game-adjust-add-landscape game-try-landscape"
 game_pages="$game_pages game-beside-landscape game-adjust-picture-landscape game-adjust-mouse-landscape"
-game_pages="$game_pages game-adjust-keys-landscape game-adjust-sends-landscape game-keyboard-landscape"
+game_pages="$game_pages game-adjust-keys-landscape game-adjust-sends-landscape game-adjust-macro-landscape"
+game_pages="$game_pages game-adjust-record-landscape game-keyboard-landscape"
 game_pages="$game_pages game-keyboard-more-landscape game-keyboard-top-landscape game-point-landscape"
 game_pages="$game_pages game-old-landscape"
 landscape_pages="$landscape_pages $game_pages"
@@ -562,7 +563,7 @@ pictures light zh '' $upright_pages $landscape_pages
 # shellcheck disable=SC2086
 pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-menu-controller-landscape \
     game-menu-developer-landscape game-keys-landscape game-adjust-landscape game-adjust-one-landscape \
-    game-adjust-stick-landscape game-adjust-sends-landscape game-keyboard-landscape
+    game-adjust-stick-landscape game-adjust-sends-landscape game-adjust-macro-landscape game-keyboard-landscape
 # The picture of a walk is the page to which it comes back.
 # shellcheck disable=SC2086
 pictures light zh '' $walks

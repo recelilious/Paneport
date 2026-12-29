@@ -110,6 +110,7 @@ internal sealed partial class NativePageWalk
         await AdjustAStickAsync(over);
         await AddAControlAsync(over);
         await ChangeWhatAControlSendsAsync(over);
+        await MakeAMacroAsync(over);
         await WriteOnAControlAsync(root, over);
         await MakeThePictureSmallerAsync(root, over);
         await ChangeTheMouseAsync(over);
@@ -117,6 +118,7 @@ internal sealed partial class NativePageWalk
         PressOn(over, over.Model.Controls.Editor.Done);
         await UntilAsync(
             () => !over.Panel.Hidden ? "the panel still shows" : GameDiffers(root, over), "The game after the panel");
+        await RunTheMacroAsync(over);
         await LookForItsOwnAsync(
             entry => entry?.ControlPresets?.Gamepad?.Preset is { } preset && !ShippedPresets.Names.Contains(preset),
             "The preset of the title's own");

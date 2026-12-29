@@ -12,7 +12,7 @@ namespace Paneport.IOS.Pages;
 
 // What a control can send: the keys on the app's own keyboard, the parts of a gamepad, the mouse and what the app does
 // itself (control-presets.md section 15). It changes what the chosen control sends, and it adds a control for a key.
-internal sealed class ChoicePage : ControlsPageView
+internal class ChoicePage : ControlsPageView
 {
     private const int WidthOfTheBoard = 644;
     private const int HeightOfAKey = 37;
@@ -39,7 +39,18 @@ internal sealed class ChoicePage : ControlsPageView
     {
         _choice = model.Choice;
         Spacing = 10;
-        _board = new BoardView(Press, Lift, StateOf);
+        _board = new BoardView(
+            (finger, key) =>
+            {
+                Press(finger, key);
+                _board!.Light();
+            },
+            (finger, isCancelled) =>
+            {
+                Lift(finger, isCancelled);
+                _board!.Light();
+            },
+            StateOf);
         AddArrangedSubview(_choices);
     }
 
@@ -113,13 +124,9 @@ internal sealed class ChoicePage : ControlsPageView
     }
 
     // A key is chosen as the finger lifts, as every button is.
-    private void Press(long finger, BoardKey key)
-    {
-        _pressed ??= (finger, key);
-        _board.Light();
-    }
+    protected virtual void Press(long finger, BoardKey key) => _pressed ??= (finger, key);
 
-    private void Lift(long finger, bool isCancelled)
+    protected virtual void Lift(long finger, bool isCancelled)
     {
         if (_pressed is not { } pressed || pressed.Finger != finger)
         {
@@ -127,14 +134,13 @@ internal sealed class ChoicePage : ControlsPageView
         }
 
         _pressed = null;
-        _board.Light();
         if (!isCancelled)
         {
             _choice.Choose(pressed.Key);
         }
     }
 
-    private BoardKeyState StateOf(BoardKey key) =>
+    protected virtual BoardKeyState StateOf(BoardKey key) =>
         key.Usages[0] == _choice.ChosenUsage ? BoardKeyState.Locked
         : key == _pressed?.Key ? BoardKeyState.Down
         : BoardKeyState.Up;
@@ -146,8 +152,8 @@ internal sealed class ChoicePage : ControlsPageView
         configuration.CornerStyle = UIButtonConfigurationCornerStyle.Large;
         var control = new PresetControl(choice.Face, ControlAnchor.BottomMiddle, 0, 0, choice.Action)
         {
-            Label = Model.Page == ControlsPage.Add && choice.Action == ControlAction.None
-                ? ControlPresetTexts.Empty
+            Label = choice.Action.Kind == ControlActionKind.Macro ? choice.Word
+                : Model.Page == ControlsPage.Add && choice.Action == ControlAction.None ? ControlPresetTexts.Empty
                 : null,
         };
         configuration.Image = ControlPictures.Small(control, Model.Controls.Preset, 72, 48);

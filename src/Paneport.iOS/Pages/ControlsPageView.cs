@@ -125,6 +125,7 @@ internal sealed class OneControlPage : ControlsPageView
     private readonly SliderLine _opacity;
     private readonly UIView _follow;
     private readonly GameMenuRow _sends;
+    private readonly UIView _macro;
     private readonly GameMenuRow _edge;
     private readonly GameMenuRow _press;
     private readonly GameMenuRow _middle;
@@ -140,7 +141,10 @@ internal sealed class OneControlPage : ControlsPageView
         // It comes while the finger is on the slider above, which stays where it is.
         _follow = new UIStackView([Gap(), ControlsPanel.Words(model.FollowOpacity, GameMenuRow.PaleButton())]);
         AddArrangedSubview(_follow);
-        (_sends, _edge, _press) = (Row(model.Sends), Row(model.Edge), Row(model.Press));
+        _sends = Row(model.Sends);
+        _macro = new UIStackView([Gap(), ControlsPanel.Words(model.EditMacro, GameMenuRow.PaleButton())]);
+        AddArrangedSubview(_macro);
+        (_edge, _press) = (Row(model.Edge), Row(model.Press));
         (_middle, _feel, _word) = (Row(model.Middle), Row(model.Feel), Row(model.Word));
     }
 
@@ -154,6 +158,7 @@ internal sealed class OneControlPage : ControlsPageView
         _opacity.Draw(isFaint: !Model.HasOwnOpacity);
         _follow.Hidden = !Model.HasOwnOpacity;
         _sends.Hidden = !Model.HasSends;
+        _macro.Hidden = !Model.HasMacro;
         _edge.Hidden = !Model.HasEdge;
         _press.Hidden = !Model.HasPress;
         _middle.Hidden = _feel.Hidden = !Model.IsStick;

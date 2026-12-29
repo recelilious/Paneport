@@ -336,9 +336,11 @@ internal sealed class PicturePage : ControlsPageView
 
     private static UIButton ButtonFor(PictureBorderChoice choice)
     {
+        // iOS's own room beside the picture would be more than the button is wide.
+        var configuration = UIButtonConfiguration.PlainButtonConfiguration;
+        configuration.ContentInsets = NSDirectionalEdgeInsets.Zero;
         var button = UIButton.GetButton(
-            UIButtonConfiguration.PlainButtonConfiguration,
-            UIAction.Create(string.Empty, null, null, _ => choice.Command.Run()));
+            configuration, UIAction.Create(string.Empty, null, null, _ => choice.Command.Run()));
         button.AccessibilityLabel = choice.Name;
         button.WidthAnchor.ConstraintEqualTo(SideOfAButton).Active = true;
         button.HeightAnchor.ConstraintEqualTo(SideOfAButton).Active = true;

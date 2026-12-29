@@ -1,39 +1,51 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CoreGraphics;
 using Foundation;
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
 using Paneport.UI.Input;
 using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// What UIKit draws over a running game: the button of the menu, the menu, the numbers with the notices, and what
-// happens while the game starts or ends (native-pages.md section 26). Avalonia draws the on-screen controls below it.
+// What UIKit draws over a running game: the on-screen controls, the button of the menu, the menu, the panel of the
+// controls, the numbers with the notices, and what happens while the game starts or ends (native-pages.md section 26).
 //
 // No code of ours runs as UIKit lays these views out, because a layout pass could come on a thread of the guest
 // (game-view-and-overlay.md section 3). So constraints place everything, and nothing here overrides a layout or a
 // drawing, makes a color as it is asked for, or gives a button a handler for its look.
 internal sealed class OverGameView : UIView
 {
-    private const int WidthOfTheMenu = 384;
+    private const int WidthOfASheet = 384;
     private const int BesideTheMenu = 12;
+    private const double SecondsToMoveThePanel = 0.25;
+
+    // What the panel leaves free around the chosen control, for the frame and its dot.
+    private const double AroundTheChosen = 16;
 
     private static readonly UIColor s_fill = Of(PadPalette.Plain.Fill);
 
     // Beside the open menu the texts can stand over on-screen controls, which must not shine through them.
     private static readonly UIColor s_fillBesideTheMenu = s_fill.ColorWithAlpha(0.9f);
-    private static readonly UIColor s_outline = Of((ISolidColorBrush)PadPalette.Plain.Outline.Brush!);
 
     private readonly GameOverlayViewModel _model;
+    private readonly RootViewController _screen;
     private readonly ModelFollower _follower;
+    private readonly ModelFollower _panelFollower;
+    private readonly ModelFollower _editorFollower;
+    private readonly GameControlsView _controls;
+    private readonly AdjustingView _adjusting;
     private readonly UIButton _button;
+    private readonly UIButton _continue;
     private readonly UIControl _beside = new() { Hidden = true, TranslatesAutoresizingMaskIntoConstraints = false };
     private readonly GameMenuPanel _menu;
+    private readonly ControlsPanel _panel;
     private readonly UIView _top = Dark(12);
     private readonly UILabel _notice = Styles.Text(UIFontTextStyle.Subheadline, UIColor.White, UITextAlignment.Center);
     private readonly UILabel _keyboardNotice =
@@ -44,14 +56,43 @@ internal sealed class OverGameView : UIView
     private readonly UILabel _status = Styles.Text(UIFontTextStyle.Body, UIColor.White, UITextAlignment.Center);
     private readonly NSLayoutConstraint _allFree;
     private readonly NSLayoutConstraint _freeOfTheMenu;
-    private bool _isOpen;
+    private readonly NSLayoutConstraint _panelAtTheTop;
+    private readonly NSLayoutConstraint _panelBelowTheTexts;
+    private readonly NSLayoutConstraint _middleOfThePanel;
 
-    public OverGameView(GameOverlayViewModel model, UIViewController screen)
+    // The button of the menu stands where it covers no control, and the texts stand below it where it is in the middle.
+    private readonly NSLayoutConstraint _buttonInTheMiddle;
+    private readonly NSLayoutConstraint _buttonAtTheLeft;
+    private readonly NSLayoutConstraint _topOfTheTexts;
+    private PresetPicture? _picture;
+    private (bool IsSmaller, MenuButtonPlace Place)? _buttonIs;
+    private bool _isOpen;
+    private bool _isAdjusting;
+
+    private bool _isTouched;
+
+    // What the place of the panel was found for.
+    private (ControlsPage Page, int Chosen, double X, double Y, nfloat Width, UIEdgeInsets SafeArea) _placed;
+
+    public OverGameView(GameOverlayViewModel model, RootViewController screen, GameInputRouter router)
     {
         _model = model;
+        _screen = screen;
         _follower = new ModelFollower(Draw);
+        _panelFollower = new ModelFollower(Draw);
+        _editorFollower = new ModelFollower(MoveThePanel);
+        _controls = new GameControlsView(model.Controls, router, screen.TouchReporter)
+        {
+            TranslatesAutoresizingMaskIntoConstraints = false,
+        };
         _menu = new GameMenuPanel(model.Menu, screen);
+        _adjusting = new AdjustingView(model.Controls.Editor.Controls)
+        {
+            TranslatesAutoresizingMaskIntoConstraints = false,
+        };
+        _panel = new ControlsPanel(model.Controls.Editor, screen);
         _button = MenuButton(model);
+        _continue = ContinueButton(model.Controls.Continue);
         _beside.TouchUpInside += (_, _) => model.Menu.Resume.Command.Run();
         OverrideUserInterfaceStyle = UIUserInterfaceStyle.Dark;
 
@@ -63,7 +104,7 @@ internal sealed class OverGameView : UIView
         sign.StartAnimating();
         var status = new UIStackView([sign, _status]) { Alignment = UIStackViewAlignment.Center, Spacing = 10 };
         Put(status, _middle, 20, 16);
-        AddSubviews(_top, _middle, _button, _beside, _menu);
+        AddSubviews(_controls, _adjusting, _top, _middle, _button, _continue, _beside, _menu, _panel);
 
         // What the menu leaves free, where the texts stand meanwhile.
         var safe = SafeAreaLayoutGuide;
@@ -78,19 +119,34 @@ internal sealed class OverGameView : UIView
         right.Priority = (float)UILayoutPriority.DefaultLow;
         rightOfTheMenu.Priority = (float)UILayoutPriority.DefaultLow;
         const float Edge = (float)OverGamePlaces.Edge;
+        _panelAtTheTop = _panel.TopAnchor.ConstraintEqualTo(safe.TopAnchor, Edge);
+        _panelBelowTheTexts = _panel.TopAnchor.ConstraintEqualTo(_top.BottomAnchor, Edge);
+        _middleOfThePanel = _panel.CenterXAnchor.ConstraintEqualTo(LeadingAnchor);
+        _buttonInTheMiddle = _button.CenterXAnchor.ConstraintEqualTo(safe.CenterXAnchor);
+
+        // As far to the left as the same rule allows there, and stronger than the way to the right.
+        _buttonAtTheLeft = _button.LeadingAnchor.ConstraintEqualTo(LeadingAnchor);
+        _buttonAtTheLeft.Priority = (float)UILayoutPriority.DefaultLow + 1;
+        _topOfTheTexts = _top.TopAnchor.ConstraintEqualTo(safe.TopAnchor, Edge);
         NSLayoutConstraint.ActivateConstraints(
         [
             _button.TopAnchor.ConstraintEqualTo(safe.TopAnchor, Edge),
             _button.TrailingAnchor.ConstraintLessThanOrEqualTo(safe.TrailingAnchor, -Edge),
             _button.TrailingAnchor.ConstraintLessThanOrEqualTo(TrailingAnchor, -(float)OverGamePlaces.LeastRight),
             right,
+            _button.LeadingAnchor.ConstraintGreaterThanOrEqualTo(safe.LeadingAnchor, Edge),
+            _button.LeadingAnchor.ConstraintGreaterThanOrEqualTo(LeadingAnchor, (float)OverGamePlaces.LeastRight),
             _button.WidthAnchor.ConstraintEqualTo((float)OverGamePlaces.ButtonWidth),
             _button.HeightAnchor.ConstraintEqualTo((float)OverGamePlaces.ButtonHeight),
 
-            _beside.TopAnchor.ConstraintEqualTo(TopAnchor),
-            _beside.BottomAnchor.ConstraintEqualTo(BottomAnchor),
-            _beside.LeadingAnchor.ConstraintEqualTo(LeadingAnchor),
-            _beside.TrailingAnchor.ConstraintEqualTo(TrailingAnchor),
+            _continue.TopAnchor.ConstraintEqualTo(_button.TopAnchor),
+            _continue.CenterXAnchor.ConstraintEqualTo(_button.CenterXAnchor),
+            _continue.WidthAnchor.ConstraintEqualTo(_button.WidthAnchor),
+            _continue.HeightAnchor.ConstraintEqualTo(_button.HeightAnchor),
+
+            .. Fill(_controls),
+            .. Fill(_adjusting),
+            .. Fill(_beside),
 
             _menu.TopAnchor.ConstraintEqualTo(_button.TopAnchor),
             _menu.TrailingAnchor.ConstraintLessThanOrEqualTo(safe.TrailingAnchor),
@@ -98,12 +154,17 @@ internal sealed class OverGameView : UIView
                 TrailingAnchor, -(float)OverGamePlaces.LeastRightOfTheMenu),
             rightOfTheMenu,
             _menu.LeadingAnchor.ConstraintGreaterThanOrEqualTo(safe.LeadingAnchor, Edge),
-            _menu.WidthAnchor.ConstraintEqualTo(WidthOfTheMenu).Yielding(),
+            _menu.WidthAnchor.ConstraintEqualTo(WidthOfASheet).Yielding(),
             _menu.BottomAnchor.ConstraintLessThanOrEqualTo(KeyboardLayoutGuide.TopAnchor, -Edge),
+
+            _panelAtTheTop,
+            _middleOfThePanel,
+            _panel.WidthAnchor.ConstraintLessThanOrEqualTo(safe.WidthAnchor, 1, -2 * Edge),
+            _panel.BottomAnchor.ConstraintLessThanOrEqualTo(safe.BottomAnchor),
 
             free.LeadingAnchor.ConstraintEqualTo(safe.LeadingAnchor),
             _allFree,
-            _top.TopAnchor.ConstraintEqualTo(safe.TopAnchor, Edge),
+            _topOfTheTexts,
             _top.CenterXAnchor.ConstraintEqualTo(free.CenterXAnchor),
             _top.WidthAnchor.ConstraintLessThanOrEqualTo(free.WidthAnchor),
             _top.WidthAnchor.ConstraintLessThanOrEqualTo(safe.WidthAnchor, (float)OverGamePlaces.ShareOfTheTexts, 0),
@@ -114,10 +175,21 @@ internal sealed class OverGameView : UIView
                 safe.WidthAnchor, (float)OverGamePlaces.ShareOfTheTexts, 0),
         ]);
         _follower.Start(model);
+        _panelFollower.Start(model.Controls);
+        _editorFollower.Start(model.Controls.Editor);
+        model.Controls.Editor.Controls.Changed += OnEdited;
     }
 
     // What the walk looks at and works, because it cannot tap.
     public GameOverlayViewModel Model => _model;
+
+    public GameControlsView Controls => _controls;
+
+    public AdjustingView Adjusting => _adjusting;
+
+    public ControlsPanel Panel => _panel;
+
+    public UIButton Continue => _continue;
 
     public UIButton Button => _button;
 
@@ -125,8 +197,7 @@ internal sealed class OverGameView : UIView
 
     public GameMenuPanel Menu => _menu;
 
-    // The rest of the screen is the game's and the on-screen controls', until the menu is open and what lies behind it
-    // takes every touch.
+    // What is on no control is the game's, until the menu is open and what lies behind it takes every touch.
     public override UIView? HitTest(CGPoint point, UIEvent? uievent)
     {
         var hit = base.HitTest(point, uievent);
@@ -136,25 +207,41 @@ internal sealed class OverGameView : UIView
     // VoiceOver's gesture for the way back.
     public override bool AccessibilityPerformEscape()
     {
-        if (!_model.IsMenuOpen)
+        if (_model.IsMenuOpen)
         {
-            return false;
+            _model.Menu.Resume.Command.Run();
+            return true;
         }
 
-        _model.Menu.Resume.Command.Run();
-        return true;
+        if (_model.Controls.IsAdjusting)
+        {
+            _model.Controls.Editor.Done.Command.Run();
+            return true;
+        }
+
+        return false;
     }
 
     // The game is over, and its model with it.
     public void Leave()
     {
         _follower.Stop();
+        _panelFollower.Stop();
+        _editorFollower.Stop();
+        _model.Controls.Editor.Controls.Changed -= OnEdited;
+        _controls.Leave();
+        _adjusting.Leave();
+        _panel.Leave();
         _menu.Leave();
     }
 
     private void Draw()
     {
-        _button.Hidden = !_model.IsRunning || _model.IsMenuOpen;
+        PlaceThePicture();
+        PlaceTheButton();
+        var controls = _model.Controls;
+        _button.Hidden = !_model.IsRunning || _model.IsMenuOpen || controls.IsAdjusting || controls.IsTrying;
+        _continue.Hidden = !_model.IsRunning || !controls.IsTrying;
         Say(_notice, _model.NoticeText);
         Say(_keyboardNotice, _model.KeyboardNoticeText);
         Say(_status, _model.StatusText);
@@ -162,12 +249,91 @@ internal sealed class OverGameView : UIView
         _numbers.TextAlignment = _model.HudText.Contains('\n', StringComparison.Ordinal)
             ? UITextAlignment.Natural
             : UITextAlignment.Center;
-        _top.Hidden = !_model.IsTopPanelShown;
+
+        // The panel needs the room of the numbers, but a notice stays.
+        _numbers.Hidden |= controls.IsAdjusting;
+        _top.Hidden = !_model.IsTopPanelShown || (_notice.Hidden && _keyboardNotice.Hidden && _numbers.Hidden);
         _middle.Hidden = _model.StatusText.Length == 0;
         if (_model.IsMenuOpen != _isOpen)
         {
             _isOpen = _model.IsMenuOpen;
             Turn();
+        }
+
+        if (_model.Controls.IsAdjusting != _isAdjusting)
+        {
+            _isAdjusting = _model.Controls.IsAdjusting;
+            TurnThePanel();
+        }
+
+        (_top.Hidden ? _panelBelowTheTexts : _panelAtTheTop).Active = false;
+        (_top.Hidden ? _panelAtTheTop : _panelBelowTheTexts).Active = true;
+    }
+
+    // It also comes with another screen.
+    private void OnEdited(object? sender, EventArgs e)
+    {
+        PlaceTheButton();
+        MoveThePanel();
+    }
+
+    // The game's picture makes room for the controls beside it.
+    private void PlaceThePicture()
+    {
+        var picture = _model.Controls.Picture;
+        if (picture != _picture)
+        {
+            _picture = picture;
+            _screen.GameView.ShowPicture(picture);
+        }
+    }
+
+    // The button of the menu goes above a smaller picture, and out of the way of a control that would lie under it.
+    private void PlaceTheButton()
+    {
+        var controls = _model.Controls;
+        var isSmaller = controls.Picture.IsBesideControls;
+        var place = controls.AreShown
+            ? OverGamePlaces.PlaceOfTheMenuButton(
+                isSmaller,
+                controls.Editor.Controls.Places,
+                (double)Bounds.Width,
+                (double)SafeAreaInsets.Left,
+                (double)SafeAreaInsets.Top,
+                (double)SafeAreaInsets.Right)
+            : isSmaller ? MenuButtonPlace.Middle : MenuButtonPlace.Right;
+        if (_buttonIs == (isSmaller, place))
+        {
+            return;
+        }
+
+        // Off first, so that the two never fight.
+        _buttonIs = (isSmaller, place);
+        _buttonInTheMiddle.Active = false;
+        _buttonAtTheLeft.Active = place == MenuButtonPlace.Left;
+        _buttonInTheMiddle.Active = place == MenuButtonPlace.Middle;
+        _topOfTheTexts.Constant = (nfloat)(isSmaller || place == MenuButtonPlace.Middle
+            ? OverGamePlaces.TopOfTextsOnPicture
+            : OverGamePlaces.Edge);
+
+        // The menu stays at the right, where its left corner is beside a button that stands elsewhere.
+        _menu.GrowsFrom = place == MenuButtonPlace.Right ? 1 : -1;
+    }
+
+    // For another control, another page and another screen, and when a finger has let go of a control. It would be
+    // in the way of the finger to move before.
+    private void MoveThePanel()
+    {
+        var editor = _model.Controls.Editor;
+        var (chosen, isTouched) = (editor.Controls.Chosen, editor.Controls.IsTouched);
+        var place = chosen < 0 ? default : editor.Controls.Places.All[chosen];
+        var wanted = (editor.Page, chosen, place.X, place.Y, Bounds.Width, SafeAreaInsets);
+        var hasRested = _isTouched && !isTouched;
+        _isTouched = isTouched;
+        if (_isAdjusting && !isTouched && (hasRested || wanted != _placed))
+        {
+            _placed = wanted;
+            PlaceThePanel();
         }
     }
 
@@ -190,6 +356,66 @@ internal sealed class OverGameView : UIView
             UIAccessibilityPostNotification.ScreenChanged, _isOpen ? _menu : _button);
     }
 
+    private void TurnThePanel()
+    {
+        _adjusting.Show(_isAdjusting);
+        if (_isAdjusting)
+        {
+            PlaceThePanel();
+            _panel.Open();
+        }
+        else
+        {
+            _panel.Close();
+        }
+
+        UIAccessibility.PostNotification(
+            UIAccessibilityPostNotification.ScreenChanged,
+            _isAdjusting ? _panel : _model.Controls.IsTrying ? _continue : _button);
+    }
+
+    // The panel leaves the chosen control in sight, and stays where it is as long as it does.
+    private void PlaceThePanel()
+    {
+        var editor = _model.Controls.Editor.Controls;
+        var (from, to) = ((double)SafeAreaInsets.Left, (double)(Bounds.Width - SafeAreaInsets.Right));
+        var middleNow = _panel.Hidden || !_panel.LeavesTheChosenInSight
+            ? (from + to) / 2
+            : (double)_middleOfThePanel.Constant;
+
+        // How far down the page reaches that shows now.
+        LayoutIfNeeded();
+        var (left, right) = (middleNow, middleNow);
+        if (_panel.LeavesTheChosenInSight
+            && editor.Chosen >= 0
+            && editor.Places.All[editor.Chosen] is var chosen
+            && chosen.Y - (chosen.Height / 2) - AroundTheChosen < _panel.Center.Y + (_panel.Bounds.Height / 2))
+        {
+            var half = (chosen.Width / 2) + AroundTheChosen;
+            (left, right) = (chosen.X - half, chosen.X + half);
+        }
+
+        var middle = (nfloat)OverGamePlaces.MiddleOfThePanel(from, to, _panel.Width, middleNow, left, right);
+        if (middle == _middleOfThePanel.Constant)
+        {
+            return;
+        }
+
+        _middleOfThePanel.Constant = middle;
+        if (!_panel.Hidden)
+        {
+            Animate(SecondsToMoveThePanel, LayoutIfNeeded);
+        }
+    }
+
+    private NSLayoutConstraint[] Fill(UIView view) =>
+    [
+        view.TopAnchor.ConstraintEqualTo(TopAnchor),
+        view.BottomAnchor.ConstraintEqualTo(BottomAnchor),
+        view.LeadingAnchor.ConstraintEqualTo(LeadingAnchor),
+        view.TrailingAnchor.ConstraintEqualTo(TrailingAnchor),
+    ];
+
     // VoiceOver says a new text at once, because the player's finger is on the game.
     private static void Say(UILabel label, string text)
     {
@@ -210,16 +436,27 @@ internal sealed class OverGameView : UIView
     // One of the on-screen controls by its look. Glass would sample every frame of the game behind it.
     private static UIButton MenuButton(GameOverlayViewModel model)
     {
-        var configuration = UIButtonConfiguration.PlainButtonConfiguration;
-        configuration.Image = UIImage.GetSystemImage("ellipsis");
-        configuration.CornerStyle = UIButtonConfigurationCornerStyle.Capsule;
-        configuration.BaseForegroundColor = UIColor.White;
-        configuration.Background.BackgroundColor = s_fill;
-        configuration.Background.StrokeColor = s_outline;
-        configuration.Background.StrokeWidth = (nfloat)PadPalette.OutlineWidth;
-        var button = UIButton.GetButton(
-            configuration, UIAction.Create(string.Empty, null, null, _ => model.OpenMenuCommand.Run()));
+        const double Width = OverGamePlaces.ButtonWidth, Height = OverGamePlaces.ButtonHeight;
+        var button = UIButton.FromType(
+            UIButtonType.Custom, UIAction.Create(string.Empty, null, null, _ => model.OpenMenuCommand.Run()));
+        button.SetImage(ControlPictures.MenuButton(Width, Height, isLit: false), UIControlState.Normal);
+        button.SetImage(ControlPictures.MenuButton(Width, Height, isLit: true), UIControlState.Highlighted);
         button.AccessibilityLabel = OverlayTexts.Menu;
+        button.TranslatesAutoresizingMaskIntoConstraints = false;
+        return button;
+    }
+
+    // It takes exactly the place of the menu's button, while the player tries what was adjusted.
+    private static UIButton ContinueButton(ShelfMenuItem item)
+    {
+        var configuration = GameMenuRow.PaleButton();
+        configuration.Image = UIImage.GetSystemImage("slider.horizontal.3");
+        configuration.ContentInsets = NSDirectionalEdgeInsets.Zero;
+        configuration.BaseBackgroundColor = s_fill.ColorWithAlpha(0.9f);
+        var button = UIButton.GetButton(
+            configuration, UIAction.Create(string.Empty, null, null, _ => item.Command.Run()));
+        button.AccessibilityLabel = item.Text;
+        button.Hidden = true;
         button.TranslatesAutoresizingMaskIntoConstraints = false;
         return button;
     }
@@ -261,7 +498,7 @@ internal sealed class OverGameView : UIView
         return label;
     }
 
-    private static UIColor Of(ISolidColorBrush brush)
+    private static UIColor Of(ImmutableSolidColorBrush brush)
     {
         var color = brush.Color;
         return UIColor.FromRGBA(color.R, color.G, color.B, color.A);

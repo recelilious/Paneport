@@ -12,8 +12,8 @@ internal sealed class RowsListCells(RowsListContents contents) : FollowingCells
 {
     public override UIContextMenuConfiguration? GetContextMenuConfiguration(
         UICollectionView collectionView, NSIndexPath[] indexPaths, CGPoint point) =>
-        indexPaths is [var indexPath] && contents.MenuAt(indexPath) is { Count: > 0 } menu
-            ? UIContextMenuConfiguration.Create(null, null, _ => UIMenu.Create([.. menu.Select(MenuActions.For)]))
+        indexPaths is [var indexPath] && contents.MenuAt(indexPath) is { } menu
+            ? UIContextMenuConfiguration.Create(null, null, _ => menu)
             : null;
 
     protected override bool CanTap(NSIndexPath indexPath) => contents.CommandAt(indexPath)?.CanExecute(null) == true;

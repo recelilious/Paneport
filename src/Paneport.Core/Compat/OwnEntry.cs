@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
+using Paneport.Core.Controls;
 using Paneport.Core.Library;
 
 namespace Paneport.Core.Compat;
@@ -27,5 +28,23 @@ internal static class OwnEntry
     {
         var play = change(entry.Play ?? new PlaySettings());
         return entry with { Play = play == new PlaySettings() ? null : play };
+    }
+
+    // The same for what is chosen for one kind of control presets.
+    public static TitleEntry WithControlPreset(
+        TitleEntry entry, ControlPresetKind kind, Func<ControlPresetChoice, ControlPresetChoice> change) =>
+        entry with { ControlPresets = With(entry.ControlPresets, kind, change) };
+
+    // The control presets of a layer with what is chosen for one kind changed, or null where nothing is left.
+    public static ControlPresetSettings? With(
+        ControlPresetSettings? settings, ControlPresetKind kind, Func<ControlPresetChoice, ControlPresetChoice> change)
+    {
+        settings ??= new ControlPresetSettings();
+        var changed = change(settings.Of(kind) ?? new ControlPresetChoice());
+        var choice = changed == new ControlPresetChoice() ? null : changed;
+        settings = kind == ControlPresetKind.Gamepad
+            ? settings with { Gamepad = choice }
+            : settings with { KeyboardMouse = choice };
+        return settings == new ControlPresetSettings() ? null : settings;
     }
 }

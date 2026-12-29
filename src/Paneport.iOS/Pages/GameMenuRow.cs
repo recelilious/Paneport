@@ -12,6 +12,7 @@ internal sealed class GameMenuRow : UIStackView
     private const int Least = 48;
     private const int Smallest = 44;
     private const int WidthOfAButton = 84;
+    private const int WidestValue = 180;
 
     // A stack view asks each of its texts for an equal share of the width, a button's title too, with priority 759.
     private const float MoreThanTheStack = 999;
@@ -21,6 +22,7 @@ internal sealed class GameMenuRow : UIStackView
     private readonly UILabel _name = Styles.Text(UIFontTextStyle.Body, UIColor.Label);
     private readonly UILabel _detail = SmallText();
     private readonly UIView _control;
+    private IReadOnlyList<IReadOnlyList<ShelfMenuItem>>? _menu;
 
     public GameMenuRow(RowViewModel row)
     {
@@ -31,10 +33,10 @@ internal sealed class GameMenuRow : UIStackView
             SwitchRowViewModel model => SwitchFor(model),
             ChoiceRowViewModel model => new ChoiceView(model.Choices, model.Choose),
             ButtonRowViewModel model => ButtonFor(model),
+            SettingRowViewModel => ButtonForAValue(),
             _ => throw new NotSupportedException(row.GetType().Name),
         };
 
-        _name.Text = row.Name;
         _name.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
         _detail.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
         AddArrangedSubview(new UIStackView([_name, _detail]) { Axis = UILayoutConstraintAxis.Vertical });
@@ -74,12 +76,14 @@ internal sealed class GameMenuRow : UIStackView
 
     private void Draw()
     {
+        _name.Text = _row.Name;
         var detail = string.Empty;
         switch (_row, _control)
         {
             case (SwitchRowViewModel row, UISwitch control):
                 control.SetState(row.IsOn, Window is not null);
                 control.Enabled = row.CanChange;
+                control.AccessibilityLabel = row.Name;
                 detail = row.Detail;
                 break;
             case (ChoiceRowViewModel row, ChoiceView control):
@@ -92,6 +96,19 @@ internal sealed class GameMenuRow : UIStackView
                 control.AccessibilityLabel = $"{row.ButtonText}, {row.Name}";
                 detail = row.Detail;
                 break;
+            case (SettingRowViewModel row, UIButton control):
+                var value = control.Configuration!;
+                value.Title = row.Value;
+                control.Configuration = value;
+                control.AccessibilityLabel = row.Name;
+                control.AccessibilityValue = row.SpokenValue;
+                if (!ReferenceEquals(row.Menu, _menu))
+                {
+                    _menu = row.Menu;
+                    control.Menu = MenuActions.Sections(_menu);
+                }
+
+                break;
         }
 
         _detail.Text = detail;
@@ -100,9 +117,24 @@ internal sealed class GameMenuRow : UIStackView
 
     private static UISwitch SwitchFor(SwitchRowViewModel row)
     {
-        var control = new UISwitch { AccessibilityLabel = row.Name };
+        var control = new UISwitch();
         control.ValueChanged += (sender, _) => row.Change(((UISwitch)sender!).On);
         return control;
+    }
+
+    // Its value, which opens the menu of what can be chosen. A long name of the player's is cut, or it would push the
+    // name of the row away.
+    private static UIButton ButtonForAValue()
+    {
+        var configuration = PaleButton();
+        configuration.Indicator = UIButtonConfigurationIndicator.Popup;
+        configuration.TitleLineBreakMode = UILineBreakMode.TailTruncation;
+        var button = UIButton.GetButton(configuration, null);
+        button.ShowsMenuAsPrimaryAction = true;
+        button.SetContentHuggingPriority(MoreThanTheStack, UILayoutConstraintAxis.Horizontal);
+        button.WidthAnchor.ConstraintLessThanOrEqualTo(WidestValue).Active = true;
+        button.HeightAnchor.ConstraintGreaterThanOrEqualTo(Smallest).Active = true;
+        return button;
     }
 
     private static UIButton ButtonFor(ButtonRowViewModel row)

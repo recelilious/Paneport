@@ -13,6 +13,10 @@ namespace Paneport.Core.Controls;
 /// A finger belongs to the control on which it began until it lifts. Only between A, B, X and Y may it slide.
 /// </para>
 /// <para>
+/// While a finger on the picture turns the view (<see cref="MouseMovement.Look"/>), one that began on a button turns
+/// it as well as it moves, keeps holding its button and does not slide.
+/// </para>
+/// <para>
 /// Everything is let go when <see cref="LetGo"/> or <see cref="Show"/> is called, and whenever the router lets go of
 /// what the title holds or the controls come or go: when the menu or the app's keyboard opens, a controller connects,
 /// the app is no longer active or the title ends (C-0008 section 7). A finger that is still down then counts again only
@@ -22,11 +26,14 @@ namespace Paneport.Core.Controls;
 /// </remarks>
 public sealed class ControlTouches : IDisposable
 {
+    /// <summary>
+    /// The way of a stick from its middle to where it is pushed all the way, as a part of its width. A stick that only
+    /// tries the feel counts the same way.
+    /// </summary>
+    public const double WayOfAStick = 0.38;
+
     // From how far around its place a stick is taken up that has its middle where the finger lands.
     private const double ReachOfAFollower = 120;
-
-    // The way of a stick from its middle to its edge, as a part of its width.
-    private const double WayOfAStick = 0.38;
 
     // From which part of its way on a stick or a d-pad presses a direction, and how much further back it lets go of it.
     private const double DirectionFrom = 0.25;
@@ -67,7 +74,7 @@ public sealed class ControlTouches : IDisposable
         ArgumentNullException.ThrowIfNull(runLater);
         _router = router;
         _time = time;
-        _output = new ControlOutput(router, time, runLater);
+        _output = router.OutputFor(time, runLater);
         Places = places;
         Show(places);
         router.Released += OnReleased;
@@ -99,6 +106,12 @@ public sealed class ControlTouches : IDisposable
     /// <returns>What it shows.</returns>
     public ControlShown ShownBy(int control) => _shown[control];
 
+    /// <summary>Tells whether a finger that touches the screen there would be on a control.</summary>
+    /// <param name="x">Its place from the left edge, in points.</param>
+    /// <param name="y">Its place from the upper edge.</param>
+    /// <returns>Whether <see cref="Began"/> would take it.</returns>
+    public bool IsOnControl(double x, double y) => ControlUnder(x, y) >= 0;
+
     /// <summary>Takes a finger that touches the screen.</summary>
     /// <param name="id">The finger, for as long as it is down.</param>
     /// <param name="x">Its place from the left edge, in points.</param>
@@ -111,19 +124,17 @@ public sealed class ControlTouches : IDisposable
             return true;
         }
 
-        if (!_router.IsOnScreenGamepadVisible || _router.IsBlocked || _router.IsTyping)
-        {
-            return false;
-        }
-
-        var at = Places.At(x, y);
-        at = at >= 0 ? at : FollowerNear(x, y);
+        var at = ControlUnder(x, y);
         if (at < 0)
         {
             return false;
         }
 
-        var finger = new Finger(id, x, y) { Slides = IsSlidOver(Places.Preset.Controls[at]) };
+        var finger = new Finger(id, x, y)
+        {
+            Slides = IsSlidOver(Places.Preset.Controls[at]),
+            CanAim = Places.Preset.Controls[at].Face.Gesture() == ControlGesture.Press,
+        };
         _fingers.Add(finger);
 
         // A second finger on a stick or a wheel would fight with the first one.
@@ -147,8 +158,15 @@ public sealed class ControlTouches : IDisposable
             return;
         }
 
+        var (dx, dy) = (x - finger.X, y - finger.Y);
         (finger.X, finger.Y) = (x, y);
-        if (finger.Slides)
+        var mouse = _router.TouchMouse;
+        if (finger.CanAim && mouse.Movement == MouseMovement.Look)
+        {
+            var counts = TouchToMouse.CountsFor(mouse);
+            _router.MouseMove((float)(dx * counts), (float)(dy * counts));
+        }
+        else if (finger.Slides)
         {
             var at = Places.At(x, y, IsSlidOver);
             if (at != finger.Control)
@@ -235,6 +253,17 @@ public sealed class ControlTouches : IDisposable
         }
 
         return null;
+    }
+
+    private int ControlUnder(double x, double y)
+    {
+        if (!_router.IsOnScreenGamepadVisible || _router.IsBlocked || _router.IsTyping)
+        {
+            return -1;
+        }
+
+        var at = Places.At(x, y);
+        return at >= 0 ? at : FollowerNear(x, y);
     }
 
     // A free stick near the finger that has its middle where the finger lands.
@@ -432,7 +461,7 @@ public sealed class ControlTouches : IDisposable
         finger.TurnedAt -= notches * PointsOfANotch;
         if (notches != 0 && control.Action == ControlAction.Mouse(MousePart.Wheel))
         {
-            _output.Turn(notches);
+            _output.Turn(Places.Preset.Mouse.WheelFollowsFinger ? notches : -notches);
         }
     }
 
@@ -448,7 +477,8 @@ public sealed class ControlTouches : IDisposable
                 finger is { Follows: true } ? finger.Middle : null,
                 finger?.PushX ?? 0,
                 finger?.PushY ?? 0,
-                finger?.Turned ?? 0);
+                finger?.Turned ?? 0,
+                ControlDirections.ArmsOf(finger?.Way ?? ControlDirections.NoWay));
             if (shown != _shown[at])
             {
                 _shown[at] = shown;
@@ -476,6 +506,9 @@ public sealed class ControlTouches : IDisposable
         public int Control { get; set; } = -1;
 
         public bool Slides { get; init; }
+
+        // Whether it began on a button, from which the view can be turned.
+        public bool CanAim { get; init; }
 
         // On a stick or a d-pad: from where it is pushed, how far, what the title gets of it, and what it holds.
         public bool Follows { get; set; }

@@ -263,7 +263,7 @@ internal static partial class CompositionRoot
             : new NoDockSteamHandoff();
         var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens, fileGate),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens, fileGate, controlPresets),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -312,6 +312,7 @@ internal static partial class CompositionRoot
             Games = games,
             Files = fileManager,
             FilePages = new DeviceFilePages(() => AppDelegate.Composition?.Screen),
+            TextClipboard = new DeviceClipboard(),
             SaveExporter = saveExporter,
             InputCheck = new DeviceInputCheck(gameInput, lifecycle, log),
             ValveCache = valveCache,
@@ -408,7 +409,8 @@ internal static partial class CompositionRoot
         CrashRecordStore CrashRecords,
         IOwnRateStore OwnRates,
         SecureTokenStore Tokens,
-        FileWorkGate Files);
+        FileWorkGate Files,
+        ControlPresetStore ControlPresets);
 
     // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
     // build without it, or whose pin table is empty, starts no title on this path.
@@ -448,10 +450,9 @@ internal static partial class CompositionRoot
         // The router decides what reaches the game; the capture and the touches feed it, and the sink
         // gives it to the host (docs/design/input.md section 1).
         var input = new GameInputRouter(new HostInputSink(log), TimeProvider.System, DeviceGameInput.RunLater);
-        gameInput = new DeviceGameInput(
-            input, new GameInputCapture(input, log), parts.Compat, parts.Lifecycle, log);
+        gameInput = new DeviceGameInput(input, new GameInputCapture(input, log), parts.Lifecycle);
         var keyboard = new GameKeyboard(input, new GameKeyboardPanel(screen, log), DeviceGameInput.RunLater);
-        var kept = new TitlePlaySettings(parts.Compat, log);
+        var kept = new TitlePlaySettings(parts.Compat, log, parts.ControlPresets, parts.Settings);
         GameSessionController? controller = null;
         SessionMonitor? monitor = null;
         var gameScreen = new DeviceGameScreen(
@@ -480,7 +481,8 @@ internal static partial class CompositionRoot
             frames: frames,
             closer: input,
             ownRates: parts.OwnRates,
-            files: parts.Files);
+            files: parts.Files,
+            ownPresets: parts.ControlPresets);
         var records = new SessionRecordStore(Path.Combine(caches, "sessions"), log);
         monitor = new SessionMonitor(
             controller,

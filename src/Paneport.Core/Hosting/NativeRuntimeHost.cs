@@ -39,7 +39,7 @@ public sealed class NativeRuntimeHost : IRuntimeHost
     private readonly ILog _log;
     private readonly HostFeed _feed;
     private readonly bool _logCaptured;
-    private Action<HostLogEntry>? _programLines;
+    private ProgramLines? _programLines;
 
     /// <summary>Creates the adapter over a host that has started.</summary>
     /// <param name="host">The host's calls.</param>
@@ -87,10 +87,10 @@ public sealed class NativeRuntimeHost : IRuntimeHost
     public HostEventInfo? LastEvent { get; private set; }
 
     /// <inheritdoc />
-    public void TakeProgramLines(Action<HostLogEntry> receiver)
+    public void TakeProgramLines(Action<HostLogEntry> receiver, bool withRuntime = false)
     {
         ArgumentNullException.ThrowIfNull(receiver);
-        if (Interlocked.CompareExchange(ref _programLines, receiver, null) is not null)
+        if (Interlocked.CompareExchange(ref _programLines, new ProgramLines(receiver, withRuntime), null) is not null)
         {
             throw new InvalidOperationException("The programs' lines already have a receiver.");
         }
@@ -125,10 +125,11 @@ public sealed class NativeRuntimeHost : IRuntimeHost
         _host.SetLogHandler(line =>
         {
             // First of all, so that such a line reaches neither the log nor the queue.
-            if (line.Source is HostLineSource.GuestOutput or HostLineSource.GuestErrors
-                && Volatile.Read(ref _programLines) is { } receiver)
+            if (Volatile.Read(ref _programLines) is { } taken
+                && (line.Source is HostLineSource.GuestOutput or HostLineSource.GuestErrors
+                    || (line.Source == HostLineSource.Runtime && taken.WithRuntime)))
             {
-                receiver(line);
+                taken.Receiver(line);
                 return;
             }
 
@@ -157,4 +158,7 @@ public sealed class NativeRuntimeHost : IRuntimeHost
         LastEvent = hostEvent;
         EventReceived?.Invoke(this, hostEvent);
     }
+
+    // Who has the programs' lines, and whether the runtime's go there too.
+    private sealed record ProgramLines(Action<HostLogEntry> Receiver, bool WithRuntime);
 }

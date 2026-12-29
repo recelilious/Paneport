@@ -170,6 +170,7 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
             ShelfShowsTools = settings.ShelfShowsTools,
             DeveloperMode = settings.DeveloperMode,
             PreparationWorked = settings.PreparationWorked,
+            TouchMouseExplained = settings.TouchMouseExplained,
             PrefixesNoted = settings.PrefixesNoted,
             FirstStart = settings.FirstStart switch
             {
@@ -215,6 +216,7 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
             ShelfShowsTools = document.ShelfShowsTools ?? false,
             DeveloperMode = document.DeveloperMode ?? false,
             PreparationWorked = document.PreparationWorked ?? false,
+            TouchMouseExplained = document.TouchMouseExplained ?? false,
             PrefixesNoted = document.PrefixesNoted ?? false,
             FirstStart = document.FirstStart switch
             {

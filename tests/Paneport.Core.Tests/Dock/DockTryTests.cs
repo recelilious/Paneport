@@ -568,6 +568,23 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Assert.Equal("and 2 more", names[^1]);
     }
 
+    // A package can bring a file into a folder in which the client keeps what belongs to an account.
+    [Fact]
+    public void AfterASignInAnAccountsFolderIsNamedAloneAlsoWhenAPackageBroughtIt()
+    {
+        var folder = Path.Combine(_folder.Path, "client");
+        foreach (var file in new[] { "bin/known.dll", "bin/new.txt", "Config/known.vdf", "Config/made-up.vdf", "Config/avatars/made-up.png", "logs/made-up.txt" })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, file))!);
+            File.WriteAllText(Path.Combine(folder, file), "x");
+        }
+
+        Assert.Equal(
+            ["Config/: present", "logs/: present", "bin/new.txt"],
+            DockTryLeftovers.Find(
+                folder, ["bin/known.dll", "Config/known.vdf"], new PersonalDataRedactor([]), PrefixKnownNames.None, hidesNewFolders: true));
+    }
+
     [Theory]
     [InlineData("", "one.zip", LibrarySha)]
     [InlineData("1", "../one.zip", LibrarySha)]
@@ -646,6 +663,11 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Arguments = DockTryBuild.Arguments,
         SecondRoundArguments = DockTryBuild.SecondRoundArguments,
         SecondRoundPrefix = new DockRoundPrefix(_prefixes, Path.Combine(_folder.Path, "shaders"), _log),
+        ThirdRoundArguments = DockTryBuild.ThirdRoundArguments,
+        ThirdRoundPrefix = new DockRoundPrefix(_prefixes, Path.Combine(_folder.Path, "shaders"), _log, DockRoundPrefix.ThirdName),
+        Handoff = new NoDockSteamHandoff(),
+        Steam = null,
+        KnownApp = null,
         Redactor = new PersonalDataRedactor([]),
         DeviceNames = [],
         LaunchSession = _launchSession,

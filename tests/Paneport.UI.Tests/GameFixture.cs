@@ -39,7 +39,8 @@ internal sealed class GameFixture : IDisposable
             Fakes.Log,
             steamSource ? Steam : null,
             dock: Dock?.Services,
-            closer: closer);
+            closer: closer,
+            ownPresets: Workspace.Presets);
         var records = new SessionRecordStore(Path.Combine(Workspace.Root, "sessions"), Fakes.Log);
         Monitor = new SessionMonitor(
             Controller,

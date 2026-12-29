@@ -16,9 +16,9 @@ public enum InputHolders
     /// <summary>A keyboard or a mouse that is connected, or the phone's keyboard.</summary>
     Device = 1,
 
-    /// <summary>A finger on the game's picture.</summary>
-    Picture = 2,
-
-    /// <summary>The controls on the screen.</summary>
-    Controls = 4,
+    /// <summary>
+    /// What is on the phone's screen: the controls, and the fingers on the game's picture. How many of them hold
+    /// something is counted before it comes to the router.
+    /// </summary>
+    Screen = 2,
 }

@@ -2146,8 +2146,8 @@ jobs:
       # pages, and a walk through them, in the simulated iPhone that the first part left, which the script
       # deletes. A page that does not open fails the job. When the simulator or the Mac stops answering, the
       # script takes the pictures that are missing in a second attempt, in a simulated iPhone of its own. The
-      # 134 pictures and four walks took 857 s (run 52097088968), about 6 s a picture, and the page of the heat
-      # and the menu in a game bring 21 pictures and a walk more, so one attempt gets 1300 s. The worst end of
+      # 158 pictures and five walks took 973 s (run 52347900870), about 6 s a picture, and the on-screen
+      # controls and their presets bring 30 pictures and a walk more, so one attempt gets 1300 s. The worst end of
       # both is 2 * (1300 + 100 + 100) = 3000 s, and the step's 58 minutes must stay 8 minutes above it, for
       # the reason given at the walk. It runs only after a first part that passed, and one that passes ends
       # within 62 minutes, even at its second attempt (1987 and 100 s for the first, 1620 s for the second).

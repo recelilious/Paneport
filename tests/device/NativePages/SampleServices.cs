@@ -29,7 +29,7 @@ internal static class SampleServices
         var settings = new SampleSettingsStore(AppSettings.Default with
         {
             ShelfView = page is "covers" or "covers-end" or "last-run-covers" ? ShelfView.Covers : ShelfView.List,
-            DeveloperMode = SettingsPictures.NeedsTheDeveloperMode(page) || page == GamePictures.Developer,
+            DeveloperMode = SettingsPictures.NeedsTheDeveloperMode(page) || page is GamePictures.Developer or GamePictures.Old,
             FirstStart = StartPictures.ProgressOf(page),
         });
         var jit = new JitFlow(phone, phone, running.Jit.VerifiedBuilds, "com.example.sample", 1, phone, running.Log);
@@ -73,6 +73,7 @@ internal static class SampleServices
             Games = games,
             Files = files,
             FilePages = SampleFiles.Pages(),
+            TextClipboard = new DeviceClipboard(),
             LastUsed = new SampleLastUsedStore(SampleTitles.Uses(now)),
             SteamLibrary = new SteamLibraryServices(steam, dispatcher, games.Compat, phone)
             {

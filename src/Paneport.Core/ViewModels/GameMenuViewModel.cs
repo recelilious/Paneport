@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
@@ -18,25 +20,30 @@ namespace Paneport.Core.ViewModels;
 /// few settings that a player wants at hand.
 /// </summary>
 /// <remarks>
-/// The on-screen controls and the touches are kept as the title's own settings (C-0008 section 5). The numbers show
-/// until the game ends.
+/// The on-screen controls and the switch of the touch mouse are kept as the title's own settings (C-0008 section 5).
+/// The numbers and the old on-screen controls show until the game ends.
 /// </remarks>
 public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSource
 {
-    private static readonly TouchMouseMode[] s_touchModes =
-        [.. TouchModeOption.Supported.Select(option => option.Mode)];
-
     private readonly GameOverlayViewModel _overlay;
     private readonly GameSessionController _controller;
     private readonly SessionMonitor _monitor;
     private readonly IGameInput _input;
     private readonly GameKeyboard? _keyboard;
     private readonly TitlePlaySettings? _kept;
-    private readonly ButtonRowViewModel _keys;
+    private readonly SettingRowViewModel _preset = new(ControlPresetTexts.Preset);
     private readonly SwitchRowViewModel _controls;
-    private readonly ChoiceRowViewModel _touch;
+    private readonly SwitchRowViewModel _noMouse;
     private readonly SwitchRowViewModel _numbers;
     private readonly ButtonRowViewModel _measurement;
+    private readonly SwitchRowViewModel _old;
+
+    // The question about a changed shared preset, while it stands: true for the change in all titles.
+    private TaskCompletionSource<bool>? _forAll;
+
+    // The name of the preset in use as the latest list has it, which a copy that was kept can differ in.
+    private string? _presetName;
+    private int _presetsRound;
 
     // The player has said yes to the end once, so the game is asked to close and the next tap ends it.
     private bool _isAsked;
@@ -57,12 +64,16 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         _kept = kept;
         Resume = new(OverlayTexts.Resume, new RelayCommand(overlay.CloseMenu));
         End = new(OverlayTexts.End, new RelayCommand(AskToEnd), IsDestructive: true);
-        _keys = new(OverlayTexts.Keyboard, new RelayCommand(ToggleKeyboard));
+        Adjust = new(OverlayTexts.AdjustControls, new RelayCommand(overlay.Adjust))
+        {
+            ButtonText = OverlayTexts.AdjustControls,
+        };
+        Keys = keyboard is null ? null : new(OverlayTexts.Keyboard, new RelayCommand(overlay.ToggleKeyboard));
         _controls = new(SettingsTexts.ControlsHeading, ShowControls);
-        _touch = new(
-            SettingsTexts.TouchHeading, [.. TouchModeOption.Supported.Select(option => option.Name)], ChooseTouch);
+        _noMouse = new(OverlayTexts.DisableTouchMouse, DisableTouchMouse);
         _numbers = new(OverlayTexts.PerformanceNumbers, overlay.ShowHud);
         _measurement = new(OverlayTexts.Measurement, new RelayCommand(ToggleMeasurement));
+        _old = new(OverlayTexts.OldControls, old => overlay.IsOldGamepadUsed = old);
         Refresh();
     }
 
@@ -72,11 +83,20 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     /// <summary>Gets the button that ends the game, after a question.</summary>
     public ShelfMenuItem End { get; }
 
+    /// <summary>Gets the button that opens the panel of the on-screen controls, which closes the menu.</summary>
+    public ButtonRowViewModel Adjust { get; }
+
+    /// <summary>Gets whether the on-screen controls are visible and are not the old ones.</summary>
+    [ObservableProperty]
+    public partial bool CanAdjust { get; private set; }
+
+    /// <summary>Gets the button of the phone's keyboard, or null where there is none.</summary>
+    public ButtonRowViewModel? Keys { get; }
+
     /// <summary>
-    /// Gets the rows below the two buttons: the phone's keyboard, where there is one, the on-screen controls, the
-    /// touches, the numbers and, in the developer mode, the measurement.
+    /// Gets the rows below the buttons: the preset, the on-screen controls, the switch of the touch mouse where it
+    /// counts, the numbers and, in the developer mode, the measurement and the old on-screen controls.
     /// </summary>
-    /// <remarks>The keyboard comes first, because an open one covers the lower half of the screen.</remarks>
     [ObservableProperty]
     public partial IReadOnlyList<RowViewModel> Rows { get; private set; } = [];
 
@@ -92,24 +112,36 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     internal void Refresh()
     {
         var hasControls = _input.HasOnScreenGamepad;
-        _keys.ButtonText = _keyboard is { IsOpen: true } ? OverlayTexts.CloseKeyboard : OverlayTexts.OpenKeyboard;
+        if (Keys is not null)
+        {
+            Keys.ButtonText = _keyboard is { IsOpen: true } ? OverlayTexts.CloseKeyboard : OverlayTexts.OpenKeyboard;
+        }
+
+        var controls = _overlay.Controls;
+        CanAdjust = _input.IsOnScreenGamepadVisible && !_overlay.IsOldGamepadUsed;
+        _preset.Value = _presetName ?? controls.Preset.Name;
+        _preset.CanChange = _preset.Menu.Count > 0;
         _controls.IsOn = _input.ShowsOnScreenGamepad;
         _controls.CanChange = hasControls;
         _controls.Detail = hasControls ? string.Empty : OverlayTexts.ControllerConnected;
-        _touch.Chosen = Math.Max(0, Array.IndexOf(s_touchModes, _input.TouchMode));
+        var hasSwitch = controls.HasTouchMouseSwitch;
+        _noMouse.IsOn = controls.IsTouchMouseDisabled;
+        _old.IsOn = _overlay.IsOldGamepadUsed;
         _numbers.IsOn = _overlay.IsHudShown;
         _measurement.ButtonText = _monitor.IsMeasuring ? OverlayTexts.StopMeasurement : OverlayTexts.StartMeasurement;
         _measurement.Detail = _monitor.IsMeasuring
             ? OverlayTexts.MeasuredOf(Clock(_monitor.MeasurementElapsed), Clock(SessionMonitor.MeasurementSpan))
             : string.Empty;
 
+        var developer = _controller.Config is { IsDeveloperModeOn: true };
         RowViewModel?[] rows =
         [
-            _keyboard is null ? null : _keys,
+            _kept?.Library is not null && _controller.Config is not null && CanAdjust ? _preset : null,
             _controls,
-            _touch,
+            hasSwitch ? _noMouse : null,
             _numbers,
-            _controller.Config is { IsDeveloperModeOn: true } ? _measurement : null,
+            developer ? _measurement : null,
+            developer && controls.Preset.SendsGamepad ? _old : null,
         ];
         var shown = rows.OfType<RowViewModel>().ToList();
         if (!shown.SequenceEqual(Rows))
@@ -118,11 +150,105 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         }
     }
 
+    // Another launch has other presets.
+    internal void ForgetPresets()
+    {
+        _presetsRound++;
+        _presetName = null;
+        _preset.Menu = [];
+    }
+
     // The menu is closed, however that came.
     internal void Leave()
     {
+        DropPresetQuestion();
         Question = null;
         Note = string.Empty;
+    }
+
+    internal bool IsAskingForAll => _forAll is not null;
+
+    // Asks whom a change of a shared preset is for. It shows over the game, whether or not the menu is open.
+    internal Task<bool> AskForAllAsync(string name, int titles, bool defaults)
+    {
+        DropPresetQuestion();
+        var answer = _forAll = new TaskCompletionSource<bool>();
+        ICommand give(bool all) => new RelayCommand(() =>
+        {
+            if (ReferenceEquals(_forAll, answer))
+            {
+                _forAll = null;
+                Question = null;
+                _overlay.UpdateBlocked();
+                answer.TrySetResult(all);
+            }
+        });
+        Question = new(
+            ControlPresetTexts.ChangeForAllQuestion,
+            ControlPresetTexts.ChangeForAllExplained(name, titles, defaults),
+            ControlPresetTexts.ChangeForAll,
+            give(true),
+            ControlPresetTexts.ChangeOnlyHere,
+            give(false),
+            IsDestructive: false);
+        _overlay.UpdateBlocked();
+        return answer.Task;
+    }
+
+    // Takes the question away without an answer, which counts as the change for this title alone.
+    internal void DropPresetQuestion()
+    {
+        if (_forAll is { } answer)
+        {
+            _forAll = null;
+            Question = null;
+            _overlay.UpdateBlocked();
+            answer.TrySetResult(false);
+        }
+    }
+
+    // Reads the presets for the menu of their row, once all that is being kept is kept.
+    internal async Task ReadPresetsAsync()
+    {
+        var round = ++_presetsRound;
+        if (_kept?.Library is not { } library
+            || _controller.Config is not { } config
+            || _overlay.Controls.Used is not { } pending)
+        {
+            return;
+        }
+
+        var used = await pending;
+        if (await library.ListAsync(config.Id, CancellationToken.None) is not { } list || round != _presetsRound)
+        {
+            return;
+        }
+
+        _presetName = list.Find(used.Name)?.Preset.Name;
+        List<IReadOnlyList<ShelfMenuItem>> menu =
+        [
+            .. new[] { list.Gamepad, list.KeyboardMouse }.Select(group => (IReadOnlyList<ShelfMenuItem>)
+            [
+                .. group.Presets.Select(preset => new ShelfMenuItem(
+                    preset.Preset.Name,
+                    new RelayCommand(() => ChoosePreset(new(preset.Name, preset.Preset, group.TouchMouse))),
+                    preset.Name == used.Name,
+                    ControlPresetTexts.OfTheKind(group.Kind))),
+            ]),
+        ];
+
+        // Always the new list: its commands hold the presets as they are now.
+        _preset.Menu = menu;
+        Refresh();
+    }
+
+    private void ChoosePreset(UsedControlPreset next)
+    {
+        var written = _overlay.Controls.ChangeTo(next);
+        _presetName = null;
+        Refresh();
+        _ = ShowKeptAsync(written);
+        _ = ReadPresetsAsync();
     }
 
     internal static string Clock(TimeSpan time) => time.ToString(@"m\:ss", CultureInfo.InvariantCulture);
@@ -153,21 +279,6 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         _overlay.Quit();
     }
 
-    // The menu closes first in both cases: the keyboard opens only while the game has the input, and a player who
-    // hides it wants to play on.
-    private void ToggleKeyboard()
-    {
-        _overlay.CloseMenu();
-        if (_keyboard is { IsOpen: true })
-        {
-            _keyboard.Close();
-        }
-        else
-        {
-            _keyboard?.Open();
-        }
-    }
-
     private void ShowControls(bool shown)
     {
         if (_input.HasOnScreenGamepad)
@@ -177,12 +288,10 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         }
     }
 
-    private void ChooseTouch(int index)
+    private void DisableTouchMouse(bool disabled)
     {
-        var mode = s_touchModes[index];
-        _input.TouchMode = mode;
+        _ = ShowKeptAsync(_overlay.Controls.DisableTouchMouse(disabled));
         Refresh();
-        Keep((kept, id) => kept.KeepTouchAsync(id, mode));
     }
 
     // A program that is no title has nothing to keep it in.

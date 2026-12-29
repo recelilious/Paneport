@@ -4,6 +4,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Dock;
 using Paneport.Core.Files;
 using Paneport.Core.Heat;
@@ -112,6 +113,7 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly IValveClientCacheCleaner _valveCache;
     private readonly LaunchSession _launchSession;
     private readonly FileWorkGate? _files;
+    private readonly ControlPresetStore? _ownPresets;
     private readonly IFrameSource? _frames;
     private readonly IGameCloseRequest? _closer;
     private DockRun? _dockRun;
@@ -183,6 +185,7 @@ public sealed partial class GameSessionController : ObservableObject
     /// </param>
     /// <param name="ownRates">Where the games' own rates are kept; null where none are.</param>
     /// <param name="files">What a launch passes before it reads or uses files; null where nothing else changes them.</param>
+    /// <param name="ownPresets">The user's own control presets; null where there are none.</param>
     public GameSessionController(
         CompatDatabase compat,
         GameImporter importer,
@@ -203,7 +206,8 @@ public sealed partial class GameSessionController : ObservableObject
         IFrameSource? frames = null,
         IGameCloseRequest? closer = null,
         IOwnRateStore? ownRates = null,
-        FileWorkGate? files = null)
+        FileWorkGate? files = null,
+        ControlPresetStore? ownPresets = null)
     {
         ArgumentNullException.ThrowIfNull(compat);
         ArgumentNullException.ThrowIfNull(importer);
@@ -238,6 +242,7 @@ public sealed partial class GameSessionController : ObservableObject
         _closer = closer;
         _ownRates = ownRates;
         _files = files;
+        _ownPresets = ownPresets;
         SessionUsed = _launchSession.IsUsed;
         _launchSession.Changed += (_, _) =>
         {
@@ -734,14 +739,17 @@ public sealed partial class GameSessionController : ObservableObject
         await _screen.HoldLandscapeAsync(cancellationToken);
 
         // The settings of the session and of its record are read last, right before the game screen takes
-        // the touch mode, because everything above, a Dock title's client and sign-off too, can take longer
+        // the touch mouse, because everything above, a Dock title's client and sign-off too, can take longer
         // than a change of them.
         var latest = (await _compat.LoadAsync(id, cancellationToken)).Effective;
         var settings = await _settings.LoadAsync(cancellationToken);
         config = config with
         {
-            TouchMode = latest.Play.Touch ?? TouchMouseMode.Direct,
             Controls = latest.Play.Controls ?? ControlsMode.Auto,
+            Presets = _ownPresets is null
+                ? config.Presets
+                : await TitleControlPresets.FindAsync(id, latest.ControlPresets, _ownPresets, cancellationToken),
+            IsTouchMouseExplained = settings.TouchMouseExplained,
             IsDeveloperModeOn = settings.DeveloperMode,
             HeatPreset = latest.HeatPreset ?? HeatPreset.Balanced,
             CustomHeatPoints = settings.CustomHeatPoints,
@@ -749,6 +757,21 @@ public sealed partial class GameSessionController : ObservableObject
                 ? 0
                 : await _ownRates.LoadAsync(config.Id, cancellationToken),
         };
+
+        var used = config.Presets.Of(config.Presets.Kind);
+        var areControlsOff = !TitlePlaySettings.ShowsOnScreenControls(config.Controls);
+        config = config with
+        {
+            TouchMouse = used.Preset.TouchMouseFor(
+                used.Preset.SendsGamepadAlone && !areControlsOff, !used.TouchMouse, isAlwaysMouse: areControlsOff),
+        };
+
+        // A preset that leaves room for its controls makes the picture, and so the game's monitor, smaller. Where
+        // the controls are turned off there is nothing to leave room for.
+        if (!areControlsOff)
+        {
+            config = config.WithPicture(used.Preset.Picture, pixels);
+        }
 
         // Noted before the start, so that an app that ends during the first play has noted it all the same.
         _ = await NotePrefixAsync(title, title.Effective.Prefix, cancellationToken);
@@ -941,7 +964,7 @@ public sealed partial class GameSessionController : ObservableObject
         _presentsAtStart = _dockRun is null ? ReadPresents() : null;
         _sessionPrefixFolder = prefixFolder;
         Set(GameLaunchPhase.Starting, () => LaunchTexts.StartingWindows);
-        await _screen.ShowAsync(config.Graphics, config.TouchMode);
+        await _screen.ShowAsync(config.Graphics, config.TouchMouse);
         try
         {
             _session.Start(config, prefixFolder);

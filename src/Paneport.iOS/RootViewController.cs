@@ -268,6 +268,16 @@ internal sealed class RootViewController : UIViewController
         return true;
     }
 
+    // Whether the overlay's view is there. It covers the whole screen, which costs the phone a little of every frame of
+    // the game even where the view is clear, so a game goes without it while nothing is drawn on it.
+    public void SetOverlayDrawn(bool isDrawn)
+    {
+        if (_overlayView is { } view)
+        {
+            view.Hidden = !isDrawn;
+        }
+    }
+
     // Removes the overlay, hides the game view and brings the pages back.
     public void HideOverlay()
     {
@@ -277,6 +287,7 @@ internal sealed class RootViewController : UIViewController
         }
 
         _screen.Overlay = null;
+        SetOverlayDrawn(true);
         _overGame?.RemoveFromSuperview();
         _overGame = null;
         GameView.Hidden = true;

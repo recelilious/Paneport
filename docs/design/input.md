@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-13T10:20Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-29T07:24Z |
 
 Back to the [design index](README.md).
 
@@ -123,7 +123,7 @@ A session ran one Windows process until S8.1.4 ([single-process-wine.md](single-
 - **Mouse.** `GCMouse` gives motion only, with up positive, which the mapping turns around. While a mouse is connected, the touches that iOS makes of the mouse itself are ignored, so that a click does not count twice.
 - **Pointer lock.** The root view controller prefers a locked pointer while a game shows and a mouse is connected, but not while the menu is open, whose buttons need the pointer. iOS grants it only to a full-screen scene in front. The controller observes the lock state and asks again when the scene becomes active. Motion reaches the game with or without the lock.
 - **Release.** When the menu opens, the scene deactivates, or the game's screen closes, the router submits a release of everything that it holds down: neutral gamepads, which stay connected, key releases and button releases. When a keyboard goes away, every key that a keyboard holds is released, and when a mouse goes away, every button that a mouse holds. That is per kind and not per device: with two keyboards or two mice, what the other one holds is released as well. After that, a key or button that is still held counts only once it was released and pressed again; a gamepad's state counts again at once, except for buttons that were held when the menu closed.
-- **Who holds what.** A keyboard or mouse, a finger on the picture and a control on the screen can hold the same key or button. The router keeps which of these three do (`InputHolders`). The game sees one press, and one release when the last of them lets go. So a tap on the picture does not let go of a mouse button that a control has locked.
+- **Who holds what.** A keyboard or mouse can hold the same key or button as a control on the screen or a finger on the picture. The router keeps whether a device holds it and whether something on the screen does (`InputHolders`); the controls and the fingers are counted before that ([control-presets.md](control-presets.md) section 14). The game sees one press, and one release when the last of them lets go. So a tap on the picture does not let go of a mouse button that a control has locked.
 - **The menu.** View and Menu held for half a second open the menu (`MenuChord`, [session-flow.md](session-flow.md) section 5). The two presses also reach the game, because holding them back would delay every press of either.
 - **The end from the menu.** The app itself presses keys here: the router releases everything that it holds, then submits Left Alt down, F4 down, F4 up and Left Alt up in one batch, also while the phone's keyboard types, and leaves none held. While no input passes it sends nothing ([session-flow.md](session-flow.md) section 3).
 
@@ -143,7 +143,9 @@ A launcher asks for an account, and a game asks for a name. The row "Keyboard" o
 
 ## 8. The on-screen gamepad
 
-It is one controller. It takes slot 0 when a game shows and no controller is connected, hides when one connects, and comes back when the last one is gone. The menu can hide it, after which the game sees no controller in slot 0. From S8.5.14 on, a control preset says what stands on the screen, in place of this gamepad and its layout ([control-presets.md](control-presets.md)); so far nothing in a game reads one. With a preset that sends no gamepad, slot 0 stays empty while its controls show (`GameInputRouter.OnScreenSendsGamepad`).
+Since S8.5.14 a control preset says what stands on the screen, how it looks and what it sends ([control-presets.md](control-presets.md)). What this section says of the layout, the touches and the look is the gamepad from before, which only the developer mode still offers, for a comparison on the iPhone. The rest holds for both.
+
+It is one controller. It takes slot 0 when a game shows and no controller is connected, hides when one connects, and comes back when the last one is gone. The menu can hide it, after which the game sees no controller in slot 0. With a preset that sends no gamepad, slot 0 stays empty while its controls show (`GameInputRouter.OnScreenSendsGamepad`).
 
 **Shown or hidden at the start** (S8.5.8). The title's effective `play.controls` decides (C-0008 section 2): with `auto`, `onScreen` or no value it shows, with `controller` or `touchOnly` it does not. It counts once for each launch, so what the player changes during a game stays until its end. The pages and the menu offer two of the four, Shown (`auto`) and Hidden (`touchOnly`), because the other two come down to the same for now.
 
@@ -182,17 +184,11 @@ The menu button and the texts over the game keep clear of the controls (`OverGam
 
 ## 9. Touch-to-mouse
 
-`TouchToMouse` takes the game view's touches from `TouchReporter`. The title's effective `play.touch` chooses the mode (C-0008 section 2; [compat-db.md](compat-db.md) section 4), and without one it is direct. The user sets it for all titles on the page of the defaults, for one title on its page, and during a game in the menu, which keeps it for that title. The router holds the mode of the running game (`IGameInput.TouchMode`), and the next touch follows a change:
+`TouchToMouse` takes the game view's touches from `TouchReporter`. What a finger does as the mouse belongs to the control preset in use (`PresetMouse`, since S8.5.17): how it moves the mouse, how it clicks, and how fast. The ways, their gestures and their numbers are in [control-presets.md](control-presets.md) section 14. The player changes them in the panel over the game. The router holds them for the running game (`IGameInput.TouchMouse`), and the next touch follows a change. Beside controls that send a gamepad alone a finger on the picture has no effect until the player allows the touch mouse (section 5 there), and the router tells of such a finger (`TouchIgnored`). While the app's keyboard is open, and while the player has turned the on-screen controls off, a finger is the mouse whatever is set.
 
-| Mode | One finger | Right button | Wheel |
-|---|---|---|---|
-| Direct | The pointer jumps to the finger. The left button goes down when the finger moved 10 points or lifts, so that a drag and a tap both work | Held for half a second without moving | Two fingers moved up or down |
-| Trackpad | The finger moves the pointer by its motion, 1.5 counts per point. A tap clicks. A tap followed by a drag holds the left button | A tap with two fingers | Two fingers moved up or down |
-| Off | Nothing | | |
+A program that is no title, as those of the console, gets the mouse of a new preset: the pointer goes to the finger, a tap clicks, and staying holds. `play.touch`, which chose one of three modes before, stays in the files and is not read any more (C-0008 section 2).
 
-A tap is a touch of at most 0.25 s and 10 points. A trackpad drag starts with a touch within 0.3 s of a tap. The wheel starts after two fingers moved 10 points and turns one notch for each 30 points; fingers that move down turn it away from the user, so the content follows them. A cancelled touch never clicks. Positions are clamped to the game's picture. The default mode is direct, because launchers and dialogs need a click (recelilious decides, pending).
-
-**The picture.** A position counts over the game's picture, which is the whole game view, or, for a title whose `graphics.aspectRatio` names another shape, the rectangle in the middle of it with black beside it ([display-driver.md](display-driver.md) section 3, S8.4.7). In direct mode a touch that begins on that black does nothing, so that a thumb that misses a button does not click at the picture's edge, while a drag that leaves the picture stays at its edge. The trackpad's motion is relative, so in that mode a touch counts wherever it begins. Not yet verified on device.
+**The picture.** A position counts over the game's picture, which is the whole game view, or, for a title whose `graphics.aspectRatio` names another shape, the rectangle in the middle of it with black beside it ([display-driver.md](display-driver.md) section 3, S8.4.7). A control preset can make the picture smaller, also while the game runs (S8.5.10); `GameView.PictureMoved` tells the touches, and the border around it counts as that black. In direct mode a touch that begins on that black does nothing, so that a thumb that misses a button does not click at the picture's edge, while a drag that leaves the picture stays at its edge. The trackpad's motion is relative, so in that mode a touch counts wherever it begins. Not yet verified on device.
 
 ## 10. The layout field of C-0008
 

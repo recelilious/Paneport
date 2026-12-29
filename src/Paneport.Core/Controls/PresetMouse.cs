@@ -35,6 +35,10 @@ public sealed record PresetMouse
     /// <summary>Gets whether the wheel moves the page with the finger, and not against it.</summary>
     public bool WheelFollowsFinger { get; init; } = true;
 
+    // Whether two fingers that slide on the picture turn the wheel.
+    internal bool TurnsWheelWithTwo =>
+        Movement is MouseMovement.Direct or MouseMovement.Trackpad && Clicks != MouseClicks.ControlsOnly;
+
     // A finger that points cannot say with its half of the screen which button it means, and while it turns the
     // view the other thumb is on the screen as well.
     internal bool ClicksFit => Movement switch
@@ -45,4 +49,26 @@ public sealed record PresetMouse
         MouseMovement.Off => Clicks is MouseClicks.ControlsOnly,
         _ => false,
     };
+
+    // The ways to click that fit a movement, in the order of the enum.
+    internal static IReadOnlyList<MouseClicks> ClicksFor(MouseMovement movement) =>
+    [
+        .. Enum.GetValues<MouseClicks>()
+            .Where(clicks => new PresetMouse { Movement = movement, Clicks = clicks }.ClicksFit),
+    ];
+
+    // Moves the finger another way, and keeps how it clicks where that still fits.
+    internal PresetMouse With(MouseMovement movement)
+    {
+        var next = this with { Movement = movement };
+        return next.ClicksFit ? next : next with
+        {
+            Clicks = movement switch
+            {
+                MouseMovement.Direct => MouseClicks.TapAndHold,
+                MouseMovement.Trackpad => MouseClicks.Fingers,
+                _ => MouseClicks.ControlsOnly,
+            },
+        };
+    }
 }

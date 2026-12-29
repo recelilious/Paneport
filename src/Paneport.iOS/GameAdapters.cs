@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.ComponentModel;
 using Foundation;
 using Metal;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -149,9 +151,9 @@ internal sealed class DeviceGameSession : IGameSession
     });
 }
 
-// The screen of a running game: the overlay with the on-screen controls over the game view, whose layer goes to
-// the host for the session (GameDisplay), the menu and the texts over both (OverGameView), and the input that the
-// game gets while it shows (DeviceGameInput).
+// The screen of a running game: the game view, whose layer goes to the host for the session (GameDisplay), what UIKit
+// draws over it (OverGameView), and the input that the game gets while it shows (DeviceGameInput). Between the two lies
+// Avalonia's view with the old on-screen gamepad, only while the developer mode asks for that.
 internal sealed class DeviceGameScreen : IGameScreen, IDisposable
 {
     private readonly Func<RootViewController?> _root;
@@ -190,15 +192,18 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
 
     public Task HoldLandscapeAsync(CancellationToken cancellationToken) => _landscape.HoldAsync(cancellationToken);
 
-    // The touch mode is the title's, or the user's default, which is read before anything on screen
-    // changes. A failure after that undoes what was done, so that Hide has nothing left to reverse.
-    public async Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null)
+    // What a finger on the picture does is the title's, by its preset. A failure undoes what was done, so that Hide has
+    // nothing left to reverse.
+    public Task ShowAsync(GameGraphics graphics, PresetMouse? touch = null)
     {
         _graphics = graphics;
-        var mode = touch ?? await _input.LoadModeAsync();
+
+        // Before the view model is made, which knows what a title's controls leave of it.
+        _input.Router.TouchMouse = touch ?? new PresetMouse();
         try
         {
-            Show(mode);
+            Show();
+            return Task.CompletedTask;
         }
         catch (Exception)
         {
@@ -207,19 +212,23 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
         }
     }
 
-    private void Show(TouchMouseMode mode)
+    private void Show()
     {
         var root = _root() ?? throw new InvalidOperationException("There is no screen to show the game on.");
         _viewModel = _overlay();
-        var overlayView = new GameOverlayView { DataContext = _viewModel, SafeArea = root.SafeAreaInsets };
-        _overGame = new OverGameView(_viewModel, root);
-        _display.Show(overlayView, _graphics, _overGame);
-        _overlayView = overlayView;
+        _overlayView = new GameOverlayView { DataContext = _viewModel };
+        _overGame = new OverGameView(_viewModel, root, _input.Router);
+        _display.Show(_overlayView, _graphics, _overGame);
         _shownOn = root;
-        root.SafeAreaChanged += OnSafeAreaChanged;
+        root.SafeAreaChanged += OnScreenChanged;
+        root.GameView.SizeChanged += OnScreenChanged;
+        _viewModel.PropertyChanged += OnModelChanged;
+        Fit();
+        root.SetOverlayDrawn(_viewModel.IsGamepadShown);
 
         // The game has its picture and its display; now it may have input.
-        _input.Start(root, mode);
+        _input.Deactivated += OnDeactivated;
+        _input.Start(root);
         _rateLink = new GameRateLink(_monitor(), _log);
     }
 
@@ -228,16 +237,22 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
     public void Hide()
     {
         _input.Stop();
+        _input.Deactivated -= OnDeactivated;
         _rateLink?.Dispose();
         _rateLink = null;
         if (_shownOn is { } root)
         {
             _shownOn = null;
-            root.SafeAreaChanged -= OnSafeAreaChanged;
+            root.SafeAreaChanged -= OnScreenChanged;
+            root.GameView.SizeChanged -= OnScreenChanged;
         }
 
         _display.Hide();
-        _viewModel?.Dispose();
+        if (_viewModel is { } viewModel)
+        {
+            viewModel.PropertyChanged -= OnModelChanged;
+            viewModel.Dispose();
+        }
 
         // The view model let go of its question, so an alert that still asks it goes too, and the pages can come.
         _overGame?.Leave();
@@ -250,12 +265,29 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
     // The screen lasts as long as the app; disposing it ends a game that it shows, with its rate link.
     public void Dispose() => Hide();
 
-    // The overlay keeps its controls out of the safe area, which a rotation changes.
-    private void OnSafeAreaChanged(object? sender, EventArgs e)
+    private void OnScreenChanged(object? sender, EventArgs e) => Fit();
+
+    // iOS may end an app that is left without another word, and what the open panel has changed would go with it.
+    private void OnDeactivated(object? sender, EventArgs e) => _viewModel?.Controls.KeepChange();
+
+    // The controls count from the safe area, which a rotation changes.
+    private void Fit()
     {
-        if (_shownOn is { } root && _overlayView is { } overlayView)
+        if (_shownOn is { View: { } view } root)
         {
-            overlayView.SafeArea = root.SafeAreaInsets;
+            _overGame?.Controls.Fit(view.Bounds.Size, root.SafeAreaInsets);
+            if (_overlayView is { } overlayView)
+            {
+                overlayView.SafeArea = root.SafeAreaInsets;
+            }
+        }
+    }
+
+    private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(GameOverlayViewModel.IsGamepadShown) && _viewModel is { } viewModel)
+        {
+            _shownOn?.SetOverlayDrawn(viewModel.IsGamepadShown);
         }
     }
 }

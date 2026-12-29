@@ -2,9 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 using CoreGraphics;
+using Foundation;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
+using Paneport.Core.Library;
 using Paneport.Core.Sessions;
+using Paneport.Core.Texts;
+using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS;
 using Paneport.IOS.Pages;
@@ -12,8 +17,8 @@ using UIKit;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// The menu over a running game, on the app's own screen of a game (docs/design/native-pages.md section 26). What it
-// changes reaches the input at once, and the next start of the title finds it.
+// What lies over a running game, on the app's own screen of a game (docs/design/native-pages.md section 26). What its
+// menu and its panel change reaches the input and the controls at once, and the next start of the title finds it.
 internal sealed partial class NativePageWalk
 {
     // What WCAG asks of a text (1.4.3). The game shines through the glass, so that most titles on it stand out less
@@ -32,10 +37,13 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => GameDiffers(root, over), "The game");
         await OpenTheMenuAsync(over);
         await ShowTheNumbersAsync(over);
+        await TurnTheTouchMouseOnAsync(over);
         await HideTheControlsAsync(over);
-        await ChooseTheTouchesAsync(over);
         Tap(over.Beside);
         await UntilAsync(() => GameDiffers(root, over), "The game after a touch beside the menu");
+        await AdjustTheControlsAsync(root, over);
+        await ChangeThePresetAsync(root, over);
+        await ChangeASharedPresetAsync(root, over);
         await UseAControllerAsync(root, over);
         await EndTheGameAsync(root, over);
         if (_differences > 0)
@@ -58,29 +66,60 @@ internal sealed partial class NativePageWalk
             () => MenuDiffers(over) ?? NumbersDiffer(over), "The numbers beside the menu");
     }
 
+    // A gamepad alone leaves the touches on the picture without a mouse until the player wants one.
+    private async Task TurnTheTouchMouseOnAsync(OverGameView over)
+    {
+        await UntilAsync(
+            () => MouseDiffers(MouseMovement.Off),
+            "The touches without a mouse");
+        Flip(over, GamePictures.SwitchOf(over.Model.Menu, OverlayTexts.DisableTouchMouse));
+        await UntilAsync(
+            () => MouseDiffers(MouseMovement.Direct) ?? MenuDiffers(over),
+            "The touches with a mouse");
+        await LookForItsOwnAsync(
+            entry => entry?.ControlPresets?.Gamepad?.TouchMouse == true, "The touch mouse in the title's settings");
+    }
+
     private async Task HideTheControlsAsync(OverGameView over)
     {
         Flip(over, over.Model.Menu.Rows.OfType<SwitchRowViewModel>().First());
         await UntilAsync(
-            () => Router.IsOnScreenGamepadVisible || over.Model.IsGamepadShown || GamePictures.HasDrawnControls(over)
+            () => Router.IsOnScreenGamepadVisible || !over.Controls.Hidden || GamePictures.HasDrawnControls(over)
                 ? "they still show"
                 : MenuDiffers(over),
             "The game without the on-screen controls");
         await LookForItsOwnAsync(
-            play => play?.Controls == ControlsMode.TouchOnly, "The hidden controls in the title's settings");
+            entry => entry?.Play?.Controls == ControlsMode.TouchOnly, "The hidden controls in the title's settings");
     }
 
-    private async Task ChooseTheTouchesAsync(OverGameView over)
+    // The controls come back, and grow and fade as the sliders move. The preset that the app ships stays as it is, so
+    // the title gets one of its own.
+    private async Task AdjustTheControlsAsync(RootViewController root, OverGameView over)
     {
-        const TouchMouseMode Wanted = TouchMouseMode.Trackpad;
-        var row = over.Model.Menu.Rows.OfType<ChoiceRowViewModel>().Single();
-        var segments = AllIn<UISegmentedControl>(over.Menu).Single();
-        segments.SelectedSegment = row.Chosen + 1;
-        segments.SendActionForControlEvents(UIControlEvent.ValueChanged);
+        const int Size = 130, Opacity = 70;
+        await OpenTheMenuAsync(over);
+        Flip(over, over.Model.Menu.Rows.OfType<SwitchRowViewModel>().First());
         await UntilAsync(
-            () => Router.TouchMode != Wanted ? $"the input has {Router.TouchMode}" : MenuDiffers(over),
-            "The other way of the touches");
-        await LookForItsOwnAsync(play => play?.Touch == Wanted, "The way of the touches in the title's settings");
+            () => MouseDiffers(MouseMovement.Direct) ?? MenuDiffers(over),
+            "The menu with the on-screen controls");
+        Tap(over.Beside);
+        await UntilAsync(() => GameDiffers(root, over), "The game with the on-screen controls");
+        await UntilAsync(() => TouchesDiffer(over.Controls), "A finger on each of the on-screen controls");
+        await GamePictures.AdjustAsync(over, Size, Opacity);
+        await UntilAsync(() => PanelDiffers(over, Size, Opacity), "The panel of the on-screen controls");
+        await AdjustOneControlAsync(over);
+        await AdjustAStickAsync(over);
+        await AddAControlAsync(over);
+        await WriteOnAControlAsync(root, over);
+        await MakeThePictureSmallerAsync(root, over);
+        await ChangeTheMouseAsync(over);
+        await TryTheControlsAsync(over);
+        PressOn(over, over.Model.Controls.Editor.Done);
+        await UntilAsync(
+            () => !over.Panel.Hidden ? "the panel still shows" : GameDiffers(root, over), "The game after the panel");
+        await LookForItsOwnAsync(
+            entry => entry?.ControlPresets?.Gamepad?.Preset is { } preset && !ShippedPresets.Names.Contains(preset),
+            "The preset of the title's own");
     }
 
     // View and Menu held together open the menu and close it, which a player with a controller alone needs.
@@ -108,8 +147,9 @@ internal sealed partial class NativePageWalk
         over.Button.PerformPrimaryAction();
         await UntilAsync(
             () => over.Menu.Hidden ? "the menu does not show"
-                : GamePictures.HasKeyboard(over) ? null
-                : "the phone's keyboard is gone",
+                : !GamePictures.HasKeyboard(over) ? "the phone's keyboard is gone"
+                : ButtonsIn(over.Menu).Any(button => button.Configuration?.Title == OverlayTexts.CloseKeyboard) ? null
+                : "its button does not say that it hides the keyboard",
             "The menu above the phone's keyboard");
         foreach (var yes in (bool[])[false, true])
         {
@@ -153,24 +193,373 @@ internal sealed partial class NativePageWalk
             : null;
     }
 
+    // A finger takes A along, which shows where it stood, and undo brings it back.
+    private async Task AdjustOneControlAsync(OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        ControlPlace placeOf() => over.Controls.Touches.Places.All[IndexOf(over, ControlFace.A)];
+        var before = placeOf();
+        GamePictures.Drag(over, ControlFace.A, across: -70, down: -60);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.One ? $"the panel shows {editor.Page}"
+                : Math.Abs(before.X - 70 - placeOf().X) > 6 || Math.Abs(before.Y - 60 - placeOf().Y) > 6
+                    ? $"it went from {before} to {placeOf()}"
+                : PageDiffers(over),
+            "The control that a finger moved");
+        GamePictures.Set(((OneControlPage)over.Panel.Shown).Size, 150);
+        await UntilAsync(
+            () => Math.Abs((placeOf().Width / before.Width) - 1.5) > 0.01 ? $"it is {placeOf().Width} wide"
+                : PageDiffers(over),
+            "The larger control");
+        PressOn(over, editor.Undo);
+        PressOn(over, editor.Undo);
+        await UntilAsync(
+            () => placeOf() != before ? $"it stands at {placeOf()} and not at {before}" : PageDiffers(over),
+            "The control after both steps back");
+
+        // To the middle at the top, where the panel stands.
+        GamePictures.Drag(over, ControlFace.A, ((double)over.Bounds.Width / 2) - before.X, 60 - before.Y);
+        await UntilAsync(
+            () => over.Panel.Frame.Contains(new CGPoint(placeOf().X, placeOf().Y)) ? "the panel covers it"
+                : PageDiffers(over),
+            "The panel beside the control");
+        PressOn(over, editor.Undo);
+    }
+
+    private async Task AdjustAStickAsync(OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        GamePictures.Drag(over, ControlFace.LeftStick, 0, 0);
+        editor.Feel.Command.Run();
+        editor.Curve.Choose(2);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.Stick ? $"the panel shows {editor.Page}"
+                : over.Model.Controls.Preset.LeftStick.Curve != StickCurve.Fine ? "the curve is not the fine one"
+                : PageDiffers(over),
+            "The feel of a stick");
+        editor.DeadZone.Choose(4);
+        await UntilAsync(() => PageDiffers(over), "The dead zone of the player's own");
+        PressOn(over, editor.Back);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.One ? $"the panel shows {editor.Page}" : PageDiffers(over),
+            "The stick after the way back");
+    }
+
+    // One more of a kind, which goes again.
+    private async Task AddAControlAsync(OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        var before = over.Model.Controls.Preset.Controls.Count;
+        editor.Controls.Choose(-1);
+        await UntilAsync(() => PageDiffers(over), "The panel for all controls");
+        PressOn(over, editor.Add);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.Add ? $"the panel shows {editor.Page}" : PageDiffers(over),
+            "The controls that can be added");
+        editor.Faces[0].Command.Run();
+        await UntilAsync(
+            () => over.Model.Controls.Preset.Controls.Count != before + 1 ? "it is not there"
+                : over.Controls.Touches.Places.All.Count != before + 1 ? "the screen does not show it"
+                : PageDiffers(over),
+            "The added control");
+        PressOn(over, editor.Remove);
+        await UntilAsync(
+            () => over.Model.Controls.Preset.Controls.Count != before ? "it is still there" : PageDiffers(over),
+            "The controls without it");
+    }
+
+    // A word of the player's own, which iOS's alert asks for over the game.
+    private async Task WriteOnAControlAsync(RootViewController root, OverGameView over)
+    {
+        const string Word = "Jump";
+        var editor = over.Model.Controls.Editor;
+        GamePictures.Drag(over, ControlFace.A, 0, 0);
+        editor.Word.Command.Run();
+        await UntilAsync(
+            () => root.PresentedViewController is not UIAlertController { ViewIfLoaded.Window: not null } alert
+                ? "no question shows"
+                : alert.GetTransitionCoordinator() is not null ? "the question still comes"
+                : alert.Title != editor.Word.Name ? $"it asks for {alert.Title}"
+                : null,
+            "The question for the word on a control");
+        root.PresentedViewController?.DismissViewController(true, () => over.Panel.AnswerWord(Word));
+        await UntilAsync(
+            () => root.PresentedViewController is not null ? "the question still shows"
+                : editor.Title != Word ? $"the control is called {editor.Title}"
+                : editor.Word.ButtonText != Word ? $"its word is {editor.Word.ButtonText}"
+                : PageDiffers(over),
+            "The control with the player's word");
+        PressOn(over, editor.Undo);
+    }
+
+    // The picture makes room for the controls, and the menu's button goes above it. Then it has the screen again.
+    private async Task MakeThePictureSmallerAsync(RootViewController root, OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        var view = root.GameView;
+        var (whole, size) = (view.Bounds, view.MetalLayer.Bounds.Size);
+        string? layerDiffers(CGRect frame) =>
+            !GameView.SameFrame(view.MetalLayer.Frame, frame, view.ContentScaleFactor)
+                ? $"the picture is at {view.MetalLayer.Frame}"
+                : view.MetalLayer.Bounds.Size != size ? $"its layer is {view.MetalLayer.Bounds.Size} large"
+                : PageDiffers(over);
+        editor.Controls.Choose(-1);
+        editor.Picture.Command.Run();
+        editor.PictureWay.Choose(1);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.Picture ? $"the panel shows {editor.Page}"
+                : view.PictureFrame.Width > whole.Width * 0.7f ? $"it is {view.PictureFrame.Width} wide"
+                : layerDiffers(view.PictureFrame),
+            "The smaller picture");
+        await UntilAsync(
+            () => PlaceOfTheButton(over).Place != MenuButtonPlace.Middle ? "its place is not above the picture"
+                : IsAt(over.Button, PlaceOfTheButton(over).At) ? null
+                : $"the button of the menu is at {over.Button.Frame}",
+            "The button of the menu above the picture");
+        var before = view.PictureFrame.Width;
+        GamePictures.Set(((PicturePage)over.Panel.Shown).Size, 120);
+        await UntilAsync(
+            () => Math.Abs((double)(view.PictureFrame.Width / before) - 1.2) > 0.02
+                ? $"it is {view.PictureFrame.Width} wide and was {before}"
+                : layerDiffers(view.PictureFrame),
+            "The picture at 120 percent");
+        editor.PictureWay.Choose(0);
+        await UntilAsync(
+            () => layerDiffers(whole),
+            "The picture on the whole screen");
+        PressOn(over, editor.Back);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.All ? $"the panel shows {editor.Page}" : PageDiffers(over),
+            "The panel after the way back from the picture");
+        await PutAControlUnderTheButtonAsync(over);
+    }
+
+    // The button of the menu gives way to a control that is moved to where it stands.
+    private async Task PutAControlUnderTheButtonAsync(OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        var (usual, at) = PlaceOfTheButton(over);
+        var control = over.Controls.Touches.Places.All[IndexOf(over, ControlFace.A)];
+        GamePictures.Drag(
+            over, ControlFace.A, ((at.Left + at.Right) / 2) - control.X, ((at.Top + at.Bottom) / 2) - control.Y);
+        await UntilAsync(
+            () => PlaceOfTheButton(over).Place == usual ? "its place is still under the control"
+                : !IsAt(over.Button, PlaceOfTheButton(over).At) ? $"the button of the menu is at {over.Button.Frame}"
+                : null,
+            "The button of the menu beside a control that took its place");
+        PressOn(over, editor.Undo);
+        editor.Controls.Choose(-1);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.All ? $"the panel shows {editor.Page}"
+                : !IsAt(over.Button, at) ? $"the button of the menu is at {over.Button.Frame}"
+                : PageDiffers(over),
+            "The button of the menu at its own place again");
+    }
+
+    // Where the rule puts the button of the menu among the controls that show now.
+    private static (MenuButtonPlace Place, PadRect At) PlaceOfTheButton(OverGameView over)
+    {
+        var (controls, safe, width) = (over.Model.Controls, over.SafeAreaInsets, (double)over.Bounds.Width);
+        var isSmaller = controls.Picture.IsBesideControls;
+        var place = controls.AreShown
+            ? OverGamePlaces.PlaceOfTheMenuButton(
+                isSmaller,
+                controls.Editor.Controls.Places,
+                width,
+                (double)safe.Left,
+                (double)safe.Top,
+                (double)safe.Right)
+            : isSmaller ? MenuButtonPlace.Middle : MenuButtonPlace.Right;
+        return (place, OverGamePlaces.MenuButtonAt(
+            place, width, (double)safe.Left, (double)safe.Top, (double)safe.Right));
+    }
+
+    // What a finger on the picture does reaches the input at once. The ways to click go by the movement, and the switch
+    // takes the rest of the page away and gives it back.
+    private async Task ChangeTheMouseAsync(OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        editor.Mouse.Command.Run();
+        await UntilAsync(
+            () => editor.Page != ControlsPage.Mouse ? $"the panel shows {editor.Page}" : PageDiffers(over),
+            "The page for the mouse");
+        foreach (var (at, movement) in new[]
+        {
+            (2, MouseMovement.Look), (0, MouseMovement.Direct), (1, MouseMovement.Trackpad),
+        })
+        {
+            Choose(((MousePage)over.Panel.Shown).Movement, at);
+            await UntilAsync(() => MouseDiffers(movement) ?? PageDiffers(over), $"The mouse that is {movement}");
+        }
+
+        GamePictures.Set(((MousePage)over.Panel.Shown).Speed, 80);
+        Choose(((MousePage)over.Panel.Shown).Clicks, 2);
+        await UntilAsync(
+            () => Router.TouchMouse is not { Speed: 80, Clicks: MouseClicks.Halves }
+                ? $"the input has {Router.TouchMouse}"
+                : PageDiffers(over),
+            "The speed and the way to click");
+        foreach (var disabled in (bool[])[true, false])
+        {
+            var control = AllIn<UISwitch>(over.Panel)
+                .First(control => control.AccessibilityLabel == editor.NoMouse.Name);
+            control.SetState(disabled, false);
+            control.SendActionForControlEvents(UIControlEvent.ValueChanged);
+            await UntilAsync(
+                () => MouseDiffers(disabled ? MouseMovement.Off : MouseMovement.Trackpad) ?? PageDiffers(over),
+                $"The page {(disabled ? "without" : "with")} the mouse");
+        }
+
+        PressOn(over, editor.Back);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.All ? $"the panel shows {editor.Page}" : PageDiffers(over),
+            "The panel after the way back from the mouse");
+    }
+
+    private string? MouseDiffers(MouseMovement movement) =>
+        Router.TouchMouse.Movement == movement ? null : $"the input has {Router.TouchMouse}";
+
+    private static void Choose(ChoiceView view, int at)
+    {
+        var segments = AllIn<UISegmentedControl>(view).Single();
+        segments.SelectedSegment = at;
+        segments.SendActionForControlEvents(UIControlEvent.ValueChanged);
+    }
+
+    // The game gets the touches while the player tries, and the panel comes back with its steps.
+    private async Task TryTheControlsAsync(OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        PressOn(over, editor.Try);
+        await UntilAsync(
+            () => !over.Panel.Hidden || !over.Adjusting.Hidden ? "the panel still shows"
+                : over.Continue.Hidden || !over.Button.Hidden ? "there is no way back to the panel"
+                : Router.IsBlocked ? "the input is held back"
+                : over.HitTest(over.Continue.Center, null) is { } hit && hit.IsDescendantOfView(over.Continue) ? null
+                : "a touch on the way back misses it",
+            "The trial of the controls");
+        over.Continue.PerformPrimaryAction();
+        await UntilAsync(
+            () => over.Panel.Hidden || !over.Continue.Hidden ? "the panel does not show"
+                : !editor.Undo.Command.CanExecute(null) ? "the steps are gone"
+                : PageDiffers(over),
+            "The panel after the trial");
+    }
+
+    // Every text of the page can be read and reached.
+    private static string? PageDiffers(OverGameView over)
+    {
+        var (panel, page) = (over.Panel, over.Panel.Shown);
+        return panel.Hidden || page.Window is null ? "the page does not show"
+            : panel.Frame.Bottom > over.Bounds.Height || panel.Frame.Y < 0 ? $"the panel is at {panel.Frame}"
+            : ButtonsDiffer(panel) ?? OutOfReach(over, LabelsBesideChoices(panel));
+    }
+
+    // The parts of iOS's segments are its own.
+    private static IEnumerable<UILabel> LabelsBesideChoices(UIView view) =>
+        view.Hidden || view is UISegmentedControl ? []
+        : view is UILabel label ? [label]
+        : view.Subviews.SelectMany(LabelsBesideChoices);
+
+    private static int IndexOf(OverGameView over, ControlFace face) =>
+        over.Controls.Touches.Places.Preset.Controls.ToList().FindIndex(control => control.Face == face);
+
+    // A button of the panel, by its words or, for a sign, by what VoiceOver says.
+    private static void PressOn(OverGameView over, ShelfMenuItem item) => ButtonsIn(over.Panel)
+        .First(button => button.Configuration?.Title == item.Text || button.AccessibilityLabel == item.Text)
+        .PerformPrimaryAction();
+
     // The pages are gone, the button stands where the on-screen controls leave room for it, and every other touch
-    // goes to them and the game.
+    // goes to them or to the game.
     private string? GameDiffers(RootViewController root, OverGameView over)
     {
         var (view, button) = (root.View!, over.Button);
-        var safe = view.SafeAreaInsets;
-        var wanted = OverGamePlaces.MenuButton((double)view.Bounds.Width, (double)safe.Top, (double)safe.Right);
+        var wanted = PlaceOfTheButton(over).At;
         return controller.ViewIfLoaded?.Window is not null ? "the pages still show"
             : root.GameView.Hidden || over.Frame != view.Bounds ? "the screen of the game does not fill the phone"
             : button.Hidden || !over.Beside.Hidden || !over.Menu.Hidden ? "the menu shows, or its button does not"
             : !IsAt(button, wanted) ? $"the button is at {button.Frame}, and its place is {wanted}"
             : over.HitTest(over.Center, null) is not null ? "a touch in the middle does not reach the game"
-            : over.HitTest(button.Center, null) is null ? "a touch on the button goes through it"
+            : !ReferenceEquals(over.HitTest(button.Center, null), button) ? "a touch on the button misses it"
             : Router.IsBlocked ? "the input is held back"
-            : over.Model.IsGamepadShown != Router.IsOnScreenGamepadVisible
-                || GamePictures.HasDrawnControls(over) != over.Model.IsGamepadShown
-                ? $"the on-screen controls {(over.Model.IsGamepadShown ? "do not show" : "still show")}"
-            : null;
+            : over.Controls.Hidden == Router.IsOnScreenGamepadVisible
+                || GamePictures.HasDrawnControls(over) == over.Controls.Hidden
+                ? $"the on-screen controls {(over.Controls.Hidden ? "still show" : "do not show")}"
+            : over.Controls.Hidden ? null
+            : over.Controls.Touches.Places.All
+                .Where(place => !ReferenceEquals(over.HitTest(new CGPoint(place.X, place.Y), null), over.Controls))
+                .Select(place => $"a touch at {place.X}, {place.Y} misses its control")
+                .FirstOrDefault();
+    }
+
+    // The view passes a finger on a control on, its end above all: a control that stayed held would stay down in the
+    // game. iOS hands out its touches itself, so the walk makes one of its own.
+    private static string? TouchesDiffer(GameControlsView view)
+    {
+        var touches = view.Touches;
+        for (var at = 0; at < touches.Places.All.Count; at++)
+        {
+            var (control, place) = (touches.Places.Preset.Controls[at], touches.Places.All[at]);
+            if (control.Action.Kind == ControlActionKind.App)
+            {
+                continue;
+            }
+
+            var isStick = control.Face is ControlFace.LeftStick or ControlFace.RightStick or ControlFace.Stick;
+            foreach (var isCancelled in (bool[])[false, true])
+            {
+                using var finger = new Finger { Place = new CGPoint(place.X, place.Y) };
+                using var set = new NSSet(finger);
+                view.TouchesBegan(set, null);
+                var isHeld = touches.ShownBy(at).IsHeld;
+                finger.Place = new CGPoint(place.X + 20, place.Y);
+                view.TouchesMoved(set, null);
+                var push = touches.ShownBy(at).PushX;
+                if (isCancelled)
+                {
+                    view.TouchesCancelled(set, null);
+                }
+                else
+                {
+                    view.TouchesEnded(set, null);
+                }
+
+                if (!isHeld)
+                {
+                    return $"a finger does not hold the {control.Face}";
+                }
+
+                if (isStick && !(push > 0))
+                {
+                    return $"a finger does not push the {control.Face}";
+                }
+
+                if (touches.ShownBy(at).IsHeld)
+                {
+                    return $"the {control.Face} stays held after {(isCancelled ? "a cancelled" : "an ended")} touch";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // It leaves the lower part of the screen free, and the controls have changed already.
+    private string? PanelDiffers(OverGameView over, int size, int opacity)
+    {
+        var (panel, editor) = (over.Panel, over.Model.Controls.Editor);
+        var preset = over.Controls.Touches.Places.Preset;
+        return panel.Hidden || !over.Menu.Hidden || !over.Button.Hidden || !Router.IsBlocked
+                ? "the panel does not show"
+            : panel.Frame.Bottom > over.Bounds.Height * 0.9f ? $"it is at {panel.Frame}"
+            : (preset.Size, preset.Strength) != (size, opacity)
+                ? $"the controls have {preset.Size} and {preset.Strength}"
+            : TextsDiffer(
+                panel,
+                [editor.Title, editor.Detail, editor.Try.Text, editor.Done.Text, editor.Size.Name, editor.Size.Value,
+                    editor.Opacity.Name, editor.Opacity.Value, editor.Add.Text, editor.Mirror.Text,
+                    ControlsEditorViewModel.RestoreText])
+                ?? PageDiffers(over);
     }
 
     // It hangs from the place of its button and covers the controls behind it up to their edge, all of it can be
@@ -187,7 +576,11 @@ internal sealed partial class NativePageWalk
         var wrong = switches.FirstOrDefault(row => SwitchOf(over, row).On != row.IsOn);
         var rows = AllIn<GameMenuRow>(menu).ToList();
         var right = over.Bounds.Width - (nfloat)OverGamePlaces.RightOfTheMenu((double)over.SafeAreaInsets.Right);
-        string[] texts = [model.Resume.Text, model.End.Text, model.Note, .. model.Rows.SelectMany(TextsOf)];
+        string[] texts =
+        [
+            model.Resume.Text, model.End.Text, model.Note, model.CanAdjust ? model.Adjust.ButtonText : string.Empty,
+            model.Keys!.ButtonText, .. model.Rows.SelectMany(TextsOf),
+        ];
         return !NearlySame(menu.Frame.Right, right) || !NearlySame(menu.Frame.Top, button.Frame.Top)
                 ? $"the menu is at {menu.Frame}, and should end at {right}, as high as its button at {button.Frame}"
             : !over.SafeAreaLayoutGuide.LayoutFrame.Inset(-1, -1).Contains(menu.Frame) ? $"it is at {menu.Frame}"
@@ -195,8 +588,9 @@ internal sealed partial class NativePageWalk
                 ? "a touch beside the menu goes through"
             : rows.Count != model.Rows.Count ? $"it has {rows.Count} rows"
             : wrong is not null ? $"the switch of \"{wrong.Name}\" is wrong"
-            : AllIn<UISegmentedControl>(menu).Single().SelectedSegment
-                != model.Rows.OfType<ChoiceRowViewModel>().Single().Chosen ? "another way of the touches shows"
+            : AllIn<UISegmentedControl>(menu).SingleOrDefault()?.SelectedSegment
+                != model.Rows.OfType<ChoiceRowViewModel>().SingleOrDefault()?.Chosen
+                ? "another way of the touches shows"
             : TextsDiffer(menu, texts)
                 ?? ButtonsDiffer(menu)
                 ?? OutOfReach(over, rows.SelectMany(row => LabelsIn(row.ArrangedSubviews[0])))
@@ -239,16 +633,26 @@ internal sealed partial class NativePageWalk
     private static bool NearlySame(nfloat first, nfloat second) => Math.Abs((double)(first - second)) < 1;
 
     // What the next start of the title would find.
-    private async Task LookForItsOwnAsync(Func<PlaySettings?, bool> isKept, string what)
+    private Task LookForItsOwnAsync(Func<TitleEntry?, bool> isKept, string what) =>
+        LookForItsOwnAsync(SampleTitles.AddedId, isKept, what);
+
+    private async Task LookForItsOwnAsync(TitleId title, Func<TitleEntry?, bool> isKept, string what)
     {
-        PlaySettings? play = null;
-        for (var attempt = 0; attempt < 40 && !isKept(play); attempt++)
+        TitleEntry? entry = null;
+        for (var attempt = 0; attempt < 40 && !isKept(entry); attempt++)
         {
             await Task.Delay(50);
-            var title = await services.Games!.Compat.LoadAsync(SampleTitles.AddedId, CancellationToken.None);
-            play = title.Device.Entry?.Play;
+            entry = (await services.Games!.Compat.LoadAsync(title, CancellationToken.None)).Device.Entry;
         }
 
-        await UntilAsync(() => isKept(play) ? null : $"it has {play}", what);
+        await UntilAsync(() => isKept(entry) ? null : $"it has {entry?.Play} and {entry?.ControlPresets}", what);
+    }
+
+    // A finger of the walk's own, which says where it is.
+    private sealed class Finger : UITouch
+    {
+        public CGPoint Place { get; set; }
+
+        public override CGPoint LocationInView(UIView? view) => Place;
     }
 }

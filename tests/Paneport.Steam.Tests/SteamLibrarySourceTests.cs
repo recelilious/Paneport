@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Steam;
+using Paneport.Steam.Library;
 using Paneport.Steam.Ports;
 using Paneport.Steam.Session;
 using Paneport.Steam.Tests.Fakes;
@@ -549,6 +550,37 @@ public sealed class SteamLibrarySourceTests : IDisposable
         {
             Assert.DoesNotContain(forbidden, text, StringComparison.Ordinal);
         }
+    }
+
+    // What the third round of the Dock test compares with: whether the licenses hold app 7, and its
+    // name.
+    [Theory]
+    [InlineData(true, "Steam Client", true, true)]
+    [InlineData(true, "Steam", true, false)]
+    [InlineData(false, "Steam Client", null, true)]
+    [InlineData(true, null, true, null)]
+    public async Task TheKnownAppIsLookedAt(bool owned, string? name, bool? isOwned, bool? hasName)
+    {
+        await OwnAsync(Package, owned ? [DockKnownAppLook.AppId] : [App], [Depot]);
+        if (name is not null)
+        {
+            _kit.Apps.Infos[DockKnownAppLook.AppId] = Section("appinfo", Section("common", Value("name", name)));
+        }
+
+        var look = new DockKnownAppLook((SteamLibrarySource)_kit.Library, _kit.Apps, _kit.AppLog);
+
+        Assert.Equal(new DockKnownApp(isOwned, hasName), await look.LookAsync(Token));
+    }
+
+    [Fact]
+    public async Task AKnownAppThatCannotBeAskedIsNotKnownAndOnlyTheKindOfTheFaultIsLogged()
+    {
+        _kit.Apps.AppInfoFailure = new InvalidOperationException("Lantern secret");
+        var look = new DockKnownAppLook((SteamLibrarySource)_kit.Library, _kit.Apps, _kit.AppLog);
+
+        Assert.Equal(new DockKnownApp(null, null), await look.LookAsync(Token));
+        Assert.Contains(_kit.AppLog.Lines, line => line.Message.EndsWith("InvalidOperationException.", StringComparison.Ordinal));
+        Assert.DoesNotContain(_kit.AppLog.Lines, line => line.Message.Contains("Lantern", StringComparison.Ordinal));
     }
 
     private static PackageContent Package_(uint package, uint app, uint depot) => LibrarySamples.Package(package, [app], [depot]);

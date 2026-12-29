@@ -16,8 +16,8 @@ namespace Paneport.Core.ViewModels;
 
 /// <summary>
 /// What lies over a running game: the button of the in-game menu, the menu, the numbers, what happens and the
-/// on-screen gamepad (docs/design/session-flow.md sections 5 and 6). While the menu is open, the input is held
-/// back from the game; the game itself keeps running.
+/// on-screen controls (docs/design/session-flow.md sections 5 and 6). While the menu or the panel that adjusts the
+/// controls is open, the input is held back from the game; the game itself keeps running.
 /// </summary>
 public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 {
@@ -26,6 +26,9 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     // The same for the notice that no picture has come yet.
     private const int PictureNoticeReadings = 20;
+
+    // The same for what something else says (Say).
+    private const int SaidReadings = 20;
 
     private const double MegabytesPerGigabyte = 1024;
 
@@ -39,6 +42,10 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     private int _criticalNoticeLeft;
     private bool _pictureMissing;
     private int _pictureNoticeLeft;
+    private string _said = string.Empty;
+    private int _saidLeft;
+    private bool _isOldGamepadUsed;
+    private bool _isDisposed;
     private GameSessionConfig? _config;
 
     /// <summary>Creates the overlay of one session screen.</summary>
@@ -61,18 +68,20 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _monitor = monitor;
         _input = input;
         _keyboard = keyboard;
+        Controls = new(this, input, keyboard, kept);
         Menu = new(this, controller, monitor, input, keyboard, kept);
         _controller.PropertyChanged += OnControllerChanged;
         _monitor.Updated += OnMonitorUpdated;
         _input.MenuRequested += OnMenuRequested;
         _input.OnScreenGamepadChanged += OnGamepadChanged;
+        _input.TouchIgnored += OnTouchIgnored;
         if (_keyboard is not null)
         {
             _keyboard.Changed += OnKeyboardChanged;
         }
 
         ShowPhase();
-        ShowGamepad();
+        ShowControls();
         ShowReadings();
     }
 
@@ -85,6 +94,9 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     /// <summary>Gets the menu.</summary>
     public GameMenuViewModel Menu { get; }
+
+    /// <summary>Gets the on-screen controls of the title's control preset.</summary>
+    public GameControlsViewModel Controls { get; }
 
     /// <summary>Gets whether the menu is open.</summary>
     [ObservableProperty]
@@ -130,11 +142,22 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     public bool IsTopPanelShown => HudText.Length > 0 || NoticeText.Length > 0 || KeyboardNoticeText.Length > 0;
 
     /// <summary>
-    /// Gets whether the on-screen gamepad is drawn: the input says it is visible, the game runs, and the
-    /// phone's keyboard, which would cover its lower half, is closed.
+    /// Gets whether the old on-screen gamepad is drawn: the developer's switch asks for it, the input says it is
+    /// visible, the game runs, and the phone's keyboard, which would cover its lower half, is closed.
     /// </summary>
     [ObservableProperty]
     public partial bool IsGamepadShown { get; private set; }
+
+    // The developer's switch, for a comparison. It is not kept and is off at each launch.
+    internal bool IsOldGamepadUsed
+    {
+        get => _isOldGamepadUsed;
+        set
+        {
+            _isOldGamepadUsed = value;
+            ShowControls();
+        }
+    }
 
     /// <inheritdoc/>
     public void Dispose()
@@ -143,12 +166,16 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _monitor.Updated -= OnMonitorUpdated;
         _input.MenuRequested -= OnMenuRequested;
         _input.OnScreenGamepadChanged -= OnGamepadChanged;
+        _input.TouchIgnored -= OnTouchIgnored;
         if (_keyboard is not null)
         {
             _keyboard.Changed -= OnKeyboardChanged;
             _keyboard.Close();
         }
 
+        _isDisposed = true;
+        Controls.EndAdjusting();
+        Controls.EndTrying();
         CloseMenu();
     }
 
@@ -167,13 +194,65 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _input.IsBlocked = true;
         Menu.Refresh();
         IsMenuOpen = true;
+        Controls.EndAdjusting();
+        Controls.EndTrying();
+        _ = Menu.ReadPresetsAsync();
     }
 
     internal void CloseMenu()
     {
         IsMenuOpen = false;
         Menu.Leave();
-        _input.IsBlocked = false;
+        UpdateBlocked();
+    }
+
+    internal void UpdateBlocked() => _input.IsBlocked = IsMenuOpen || Controls.IsAdjusting || Menu.IsAskingForAll;
+
+    // Whether a question can stand over the game now. A game that goes, or whose controls are away, asks nothing.
+    internal bool CanAsk => !_isDisposed && IsRunning && _input.IsOnScreenGamepadVisible;
+
+    // The menu closes and the panel opens with the input held back all along.
+    internal void Adjust()
+    {
+        if (!IsRunning || !Menu.CanAdjust)
+        {
+            return;
+        }
+
+        _keyboard?.Close();
+        Controls.BeginAdjusting();
+        CloseMenu();
+    }
+
+    // The menu closes first in both cases: the keyboard opens only while the game has the input, and a player who
+    // hides it wants to play on.
+    internal void ToggleKeyboard()
+    {
+        CloseMenu();
+        if (_keyboard is { IsOpen: true })
+        {
+            _keyboard.Close();
+        }
+        else
+        {
+            _keyboard?.Open();
+        }
+    }
+
+    // Shows a text at once for some seconds. Only the notice of memory that is nearly full goes before it.
+    internal void Say(string text)
+    {
+        if (!IsRunning)
+        {
+            return;
+        }
+
+        _said = text;
+        _saidLeft = SaidReadings;
+        if (_monitor.Memory is not { Pressure: MemoryPressure.Critical })
+        {
+            NoticeText = text;
+        }
     }
 
     // The menu closes first, so that the keys that ask the game to close reach it.
@@ -193,7 +272,15 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     // A controller has nothing else to close it with.
     private void OnMenuRequested(object? sender, EventArgs e)
     {
-        if (IsMenuOpen)
+        if (Menu.IsAskingForAll)
+        {
+            Menu.DropPresetQuestion();
+        }
+        else if (Controls.IsAdjusting)
+        {
+            Controls.EndAdjusting();
+        }
+        else if (IsMenuOpen)
         {
             CloseMenu();
         }
@@ -203,19 +290,33 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void OnGamepadChanged(object? sender, EventArgs e) => ShowGamepad();
+    private void OnGamepadChanged(object? sender, EventArgs e) => ShowControls();
+
+    private void OnTouchIgnored(object? sender, EventArgs e) => Controls.NoteIgnoredTouch();
 
     private void OnKeyboardChanged(object? sender, EventArgs e)
     {
         OnPropertyChanged(nameof(KeyboardNoticeText));
         OnPropertyChanged(nameof(IsTopPanelShown));
-        ShowGamepad();
+        ShowControls();
     }
 
-    private void ShowGamepad()
+    // Whatever changes what is drawn or what a touch is comes here.
+    private void ShowControls()
     {
+        // A controller that connects takes the controls away, and the panel with them.
+        if (!_input.IsOnScreenGamepadVisible)
+        {
+            Controls.EndAdjusting();
+            Controls.EndTrying();
+            Menu.DropPresetQuestion();
+        }
+
+        var shown = IsRunning && _input.IsOnScreenGamepadVisible && _keyboard is not { IsOpen: true };
+        IsGamepadShown = shown && IsOldGamepadUsed;
+        Controls.Show(shown && !IsOldGamepadUsed, _input.IsOnScreenGamepadVisible && !IsOldGamepadUsed);
+        Controls.ApplyTouchMode();
         Menu.Refresh();
-        IsGamepadShown = IsRunning && _input.IsOnScreenGamepadVisible && _keyboard is not { IsOpen: true };
     }
 
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
@@ -274,6 +375,11 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         {
             NoticeText = OverlayTexts.MemoryNearlyFull;
         }
+        else if (_saidLeft > 0)
+        {
+            _saidLeft--;
+            NoticeText = _said;
+        }
         else if (_criticalNoticeLeft > 0)
         {
             _criticalNoticeLeft--;
@@ -309,6 +415,10 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         if (_controller.Config is { } config && !ReferenceEquals(config, _config))
         {
             _config = config;
+            _saidLeft = 0;
+            _isOldGamepadUsed = false;
+            Menu.ForgetPresets();
+            Controls.Take(config);
             _input.ShowsOnScreenGamepad = TitlePlaySettings.ShowsOnScreenControls(config.Controls);
         }
     }
@@ -319,10 +429,13 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         IsRunning = _controller.Phase == GameLaunchPhase.Running;
         if (!IsRunning)
         {
+            Controls.EndAdjusting();
+            Controls.EndTrying();
+            Menu.DropPresetQuestion();
             _keyboard?.Close();
         }
 
-        ShowGamepad();
+        ShowControls();
 
         // A running game has no message, except on the Dock path until a process of the title runs.
         StatusText = _controller.Phase is GameLaunchPhase.Starting or GameLaunchPhase.Launching

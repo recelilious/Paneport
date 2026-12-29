@@ -238,10 +238,13 @@ internal sealed partial class NativePageWalk
                 : alert.GetTransitionCoordinator() is not null ? "the alert still comes"
                 : null,
             "The alert with a name");
-        if (Alert() is { } shown && Page() is FolderController asking)
+        Action<string>? answer = Page() switch
         {
-            shown.DismissViewController(true, () => asking.AnswerName(name));
-        }
+            FolderController folder => folder.AnswerName,
+            RowsPageController { Presets: { } presets } => presets.AnswerName,
+            _ => null,
+        };
+        Alert()?.DismissViewController(true, () => answer?.Invoke(name));
 
         await UntilAsync(() => Alert() is null ? null : "it still shows", "No alert after the name");
     }

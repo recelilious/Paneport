@@ -56,8 +56,7 @@ static void block(void) {
     }
 }
 
-// Ends the session, as the Wine fork does when the title quits or the player stops.
-static void end_session(void) {
+void pp_stub_end_session(void) {
     char name[PP_STUB_END_NAME_MAX];
     pp_stub_end_name(name);
     HANDLE event = OpenEventA(EVENT_MODIFY_STATE, FALSE, name);
@@ -90,7 +89,7 @@ struct pp_stub *pp_stub_open(void) {
     }
     const bool refused = pp_stub_scenario_is(&scenario, "end_in_open_refused");
     if (refused || pp_stub_scenario_is(&scenario, "end_in_open")) {
-        end_session();
+        pp_stub_end_session();
     }
     if (refused) {
         return NULL;
@@ -176,7 +175,7 @@ static bool texts_are_gone(void) {
 
 // Ends the session inside the sign-in call, whose caller can do nothing until it returns.
 static void end_session_during_sign_in(void) {
-    end_session();
+    pp_stub_end_session();
     bool gone = texts_are_gone();
     for (unsigned waited = 0U; !gone && waited < WIPE_TIME; waited += WIPE_ROUND) {
         Sleep(WIPE_ROUND);
@@ -216,7 +215,7 @@ int pp_stub_sign_in(struct pp_stub *stub, const char *name, const char *token) {
 
 int pp_stub_sign_in_answer(struct pp_stub *stub) {
     if (plays(stub, "end_in_sign_in_answer")) {
-        end_session();
+        pp_stub_end_session();
         return PP_STUB_WAIT;
     }
     if (!due(stub, "sign_in_silent")) {
@@ -238,7 +237,7 @@ int pp_stub_license(struct pp_stub *stub, uint32_t app) {
         stub->rounds = 0U;
         say_app("license of app", app);
         if (plays(stub, "end_in_license") || plays(stub, "end_twice")) {
-            end_session();
+            pp_stub_end_session();
         }
     }
     if (!due(stub, "license_silent")) {
@@ -259,7 +258,7 @@ int pp_stub_license(struct pp_stub *stub, uint32_t app) {
 int pp_stub_prepare(struct pp_stub *stub, uint32_t app) {
     say_app("prepare app", app);
     if (plays(stub, "end_in_prepare")) {
-        end_session();
+        pp_stub_end_session();
     }
     stub->rounds = 0U;
     return PP_STUB_WAIT;
@@ -275,7 +274,7 @@ int pp_stub_prepare_answer(struct pp_stub *stub) {
     say("prepared");
     if (plays(stub, "end_before_launch")) {
         // The last request before the launch succeeds, and the launch may not follow.
-        end_session();
+        pp_stub_end_session();
     }
     return PP_STUB_YES;
 }
@@ -299,7 +298,7 @@ int pp_stub_launch(struct pp_stub *stub, uint32_t app) {
     pp_test_line(&run, "stub: a library of the program's folder: %s", found(PP_STUB_AWAY_NAME));
     if (plays(stub, "end_in_launch")) {
         // As when the session ends between the caller's last check and this call.
-        end_session();
+        pp_stub_end_session();
     }
     stub->rounds = 0U;
     return plays(stub, "launch_not_taken") ? PP_STUB_NO : PP_STUB_WAIT;
@@ -312,7 +311,7 @@ int pp_stub_title(struct pp_stub *stub) {
             // The title still runs for this library, which is asked again when nobody notices.
             if (!stub->end_said) {
                 stub->end_said = true;
-                end_session();
+                pp_stub_end_session();
             }
             return PP_STUB_YES;
         }
@@ -350,7 +349,7 @@ void pp_stub_sign_off(struct pp_stub *stub) {
     const bool blocks = plays(stub, "end_in_sign_off_blocks");
     if (blocks || plays(stub, "end_in_sign_off") || plays(stub, "end_in_sign_off_refused") ||
         plays(stub, "end_twice")) {
-        end_session();
+        pp_stub_end_session();
     }
     if (blocks) {
         block();
@@ -363,13 +362,13 @@ void pp_stub_sign_off(struct pp_stub *stub) {
 int pp_stub_close(struct pp_stub *stub) {
     say("close");
     if (plays(stub, "end_in_close_blocks")) {
-        end_session();
+        pp_stub_end_session();
         block();
     }
     if (plays(stub, "end_at_limit")) {
         // Comes back at about the caller's limit, where its two threads both want to end the
         // process.
-        end_session();
+        pp_stub_end_session();
         Sleep(END_LIMIT);
     }
     if (plays(stub, "close_blocks")) {
@@ -380,7 +379,7 @@ int pp_stub_close(struct pp_stub *stub) {
     return answer;
 }
 
-// The modes --try and --second-round. The object holds the address of the table and nothing else.
+// The modes of try.h. The object holds the address of the table and nothing else.
 static uintptr_t table[PP_STUB_ENTRIES];
 static const uintptr_t *object;
 
@@ -553,7 +552,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
         }
         const bool blocks = pp_stub_scenario_is(&scenario, "end_in_load_blocks");
         if (blocks || pp_stub_scenario_is(&scenario, "end_in_load")) {
-            end_session();
+            pp_stub_end_session();
         }
         if (blocks) {
             block();

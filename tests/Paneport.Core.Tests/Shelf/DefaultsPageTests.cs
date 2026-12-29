@@ -52,7 +52,7 @@ public sealed class DefaultsPageTests : IDisposable
         Assert.Equal(
             ["Resolution", "Frame rate limit", "Frame rate when hot", "Upscaling", "Aspect ratio"],
             page.Groups[0].Rows.Select(row => row.Name));
-        Assert.Equal(["On-screen controls", "Touches on the game", "Program language"], page.Groups[1].Rows.Select(row => row.Name));
+        Assert.Equal(["On-screen controls", "Program language"], page.Groups[1].Rows.Select(row => row.Name));
         Assert.Equal(["How programs run", "Translation memory", "Windows files"], page.Groups[2].Rows.Select(row => row.Name));
         Assert.Equal(DefaultsTexts.HeatExplained, page.Groups[0].Footer);
         Assert.Equal(string.Empty, page.Groups[1].Footer);
@@ -65,7 +65,6 @@ public sealed class DefaultsPageTests : IDisposable
     [InlineData("Upscaling", "Automatic", "Automatic")]
     [InlineData("Aspect ratio", "Automatic", "Automatic")]
     [InlineData("On-screen controls", "Automatic", "Automatic")]
-    [InlineData("Touches on the game", "Automatic", "Automatic")]
     [InlineData("Program language", "Automatic", "Automatic")]
     [InlineData("How programs run", "Safe", "Safe")]
     [InlineData("Translation memory", "Automatic", "Automatic")]
@@ -84,7 +83,6 @@ public sealed class DefaultsPageTests : IDisposable
     [InlineData("Upscaling", "Plain")]
     [InlineData("Aspect ratio", "Fill the screen")]
     [InlineData("On-screen controls", "Shown")]
-    [InlineData("Touches on the game", "Direct")]
     [InlineData("Program language", "English (United States)")]
     public async Task TheEntryAutomaticSaysWhatTheAppTakes(string name, string appsOwn)
     {
@@ -101,7 +99,6 @@ public sealed class DefaultsPageTests : IDisposable
     [InlineData("Frame rate limit", "40", "Automatic", """{"graphics":{"frameRateCap":40}}""")]
     [InlineData("Upscaling", "Sharper", "Automatic", """{"graphics":{"metalFx":"spatial"}}""")]
     [InlineData("Aspect ratio", "4:3", "Automatic", """{"graphics":{"aspectRatio":"4:3"}}""")]
-    [InlineData("Touches on the game", "Trackpad", "Automatic", """{"play":{"touch":"trackpad"}}""")]
     [InlineData("Program language", "Japanese (Japan)", "Automatic", """{"play":{"locale":"ja-JP"}}""")]
     [InlineData("How programs run", "Faster", "Safe", """{"translator":{"TSOEnabled":"0"}}""")]
     [InlineData("Translation memory", "512 MB", "Automatic", """{"jitPoolMiB":512}""")]
@@ -134,7 +131,6 @@ public sealed class DefaultsPageTests : IDisposable
     [InlineData("Upscaling", "Plain", """{"graphics":{"metalFx":"off"}}""")]
     [InlineData("Aspect ratio", "Fill the screen", """{"graphics":{"aspectRatio":"screen"}}""")]
     [InlineData("On-screen controls", "Shown", """{"play":{"controls":"auto"}}""")]
-    [InlineData("Touches on the game", "Direct", """{"play":{"touch":"direct"}}""")]
     [InlineData("Program language", "English (United States)", """{"play":{"locale":"en-US"}}""")]
     public async Task AChoiceThatEqualsTheAppsOwnIsStored(string name, string choice, string member)
     {

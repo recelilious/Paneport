@@ -8,7 +8,7 @@ using UIKit;
 namespace Paneport.IOS.Pages;
 
 // The name that a page asks for, as an alert with a text field over it; never two at once.
-internal sealed class NameAlert(UIViewController page, FolderPageViewModel model)
+internal sealed class NameAlert(UIViewController page, Func<NameQuestion?> asked)
 {
     private const long LookAgainNanoseconds = 100_000_000;
 
@@ -16,9 +16,12 @@ internal sealed class NameAlert(UIViewController page, FolderPageViewModel model
     private NameQuestion? _asked;
     private bool _shown;
 
+    // The look of the alert, where it is not the app's.
+    public UIUserInterfaceStyle Look { get; init; }
+
     public void Show()
     {
-        var question = model.NameQuestion;
+        var question = asked();
         if (_alert is { } old)
         {
             // As for a question: one that was asked for counts as there until it was shown.
@@ -60,6 +63,7 @@ internal sealed class NameAlert(UIViewController page, FolderPageViewModel model
         }
 
         var alert = UIAlertController.Create(question.Title, null, UIAlertControllerStyle.Alert);
+        alert.OverrideUserInterfaceStyle = Look;
         UITextField? field = null;
         alert.AddTextField(made =>
         {
@@ -69,6 +73,10 @@ internal sealed class NameAlert(UIViewController page, FolderPageViewModel model
             made.AutocorrectionType = UITextAutocorrectionType.No;
             made.SmartQuotesType = UITextSmartQuotesType.No;
             made.SmartDashesType = UITextSmartDashesType.No;
+            if (question.MaxLength > 0)
+            {
+                made.EditingChanged += (sender, _) => Cut((UITextField)sender!, question.MaxLength);
+            }
         });
         alert.AddAction(UIAlertAction.Create(question.CancelText, UIAlertActionStyle.Cancel, _ => Cancel()));
         var ok = UIAlertAction.Create(
@@ -106,6 +114,15 @@ internal sealed class NameAlert(UIViewController page, FolderPageViewModel model
         {
             _alert = null;
             question.Cancel.Run();
+        }
+    }
+
+    // Not while an input method still composes, because its letters become fewer characters.
+    private static void Cut(UITextField field, int length)
+    {
+        if (field.MarkedTextRange is null && field.Text is { } text && text.Length > length)
+        {
+            field.Text = text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
         }
     }
 

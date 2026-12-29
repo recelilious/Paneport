@@ -124,6 +124,9 @@ public sealed class GameImporter : IDisposable
     /// <returns>Whether there is one.</returns>
     public bool HasOwnControlPresets(TitleId id) => _presets?.HasAnyOf(id) == true;
 
+    // The user's own control presets, which the pages of the presets work on, or null.
+    internal ControlPresetStore? Presets => _presets;
+
     // Whether the title is a copy that has not taken its place: one that runs, or one that the next
     // sweep deletes with its entry.
     internal bool IsUnfinishedCopy(TitleId id) =>

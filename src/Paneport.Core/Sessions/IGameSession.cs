@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Diagnostics.CodeAnalysis;
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
 
 namespace Paneport.Core.Sessions;
@@ -83,11 +84,11 @@ public interface IGameScreen
     /// (<see cref="GameGraphics.HostScale"/>).
     /// </param>
     /// <param name="touch">
-    /// How touches on the game become mouse input, from the title's effective settings; null for a program
-    /// that is no title, which takes the user's default.
+    /// What a finger on the picture does as the mouse, from the title's control preset; null for a program that is
+    /// no title, which takes the usual <see cref="PresetMouse"/>.
     /// </param>
     /// <returns>A task that completes once the layer is attached.</returns>
-    Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null);
+    Task ShowAsync(GameGraphics graphics, PresetMouse? touch = null);
 
     /// <summary>
     /// Detaches the layer, takes the game screen away and allows every orientation again. It also ends a hold

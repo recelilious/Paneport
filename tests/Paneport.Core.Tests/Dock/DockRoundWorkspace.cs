@@ -17,13 +17,18 @@ using Paneport.Tests.Fakes;
 
 namespace Paneport.Core.Tests.Dock;
 
-// Not a test: a made-up iPhone for both rounds of the first try. Its files stay from one launch of the app to
-// the next, and everything else is new in each launch, as the app has one session in a launch. No test
-// opens a network connection.
-internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, IDockTryUnpacker, IDockTokenChannel
+// Not a test: a made-up iPhone for the rounds of the first try. Its files and its saved sign-in
+// stay from one launch of the app to the next, and everything else is new in each launch, as the
+// app has one session in a launch. No test opens a network connection, and the account is made up.
+internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, IDockTryUnpacker, IDockTokenChannel,
+    IDockSteamHandoff, IDockKnownApp
 {
     public const ulong Program = 7;
     public const string Version = "1700000000";
+
+    // Values that a test looks for in everything that is written.
+    public const string AccountName = "made-up-walrus";
+    public const string SignInSecret = "made-up-91f2c7-value";
 
     // A whole report of a first round that went through.
     public static readonly IReadOnlyList<string> FirstRoundReport =
@@ -103,6 +108,33 @@ internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, ID
 
     public FakeValveClientCacheCleaner Cleaner { get; private set; } = null!;
 
+    // What follows is for the third round. The step is that of the next launch's package.
+    public DockThirdRoundStep Step { get; set; }
+
+    public FakeSteamService Steam { get; private set; } = null!;
+
+    public DockKnownApp Known { get; set; } = new(true, true);
+
+    public DockTokenHandover Handover { get; set; } = DockTokenHandover.HandedOver;
+
+    // Runs while Paneport signs off, and while its sign-in is handed over.
+    public Action? DuringSignOff { get; set; }
+
+    public Action? DuringHandover { get; set; }
+
+    // What the service's status is after the lease ended.
+    public SteamSessionStatus StatusAfterTheLease { get; set; } = SignedOn;
+
+    public bool HasLease { get; private set; }
+
+    public bool HostHasToken { get; private set; }
+
+    public static SteamSessionStatus SignedOn => SteamSessionStatus.Initial with { State = SteamSessionState.LoggedOn, SignInSaved = true };
+
+    // The account signs in to Paneport, which its later launches find.
+    public Task SignInAsync(CancellationToken cancellationToken) =>
+        new SecureTokenStore(Items, Log).WriteAsync(new SavedSignIn(AccountName, new Secret(SignInSecret)), cancellationToken);
+
     // A candidate with Valve's names and sizes that no test downloads.
     public void SetCandidate(params (string Name, long Size)[] packages) => Candidate = DockTryCandidate.Create(
         s_server,
@@ -124,6 +156,12 @@ internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, ID
         Session = new FakeGameSession { Process = Program };
         LaunchSession = new LaunchSession();
         SignIns = new SecureTokenStore(Items, Log);
+        HasLease = false;
+        HostHasToken = false;
+        Steam = new FakeSteamService
+        {
+            Status = Items.Items.Count > 0 ? SignedOn : SteamSessionStatus.Initial with { State = SteamSessionState.SignedOut, SignInSaved = false },
+        };
         Cleaner = new FakeValveClientCacheCleaner { OnCall = () => Calls.Add("CleanCache") };
         var shaders = Path.Combine(Root, "shaders");
         Try = new DockTry(Candidate, new DockTryParts
@@ -144,6 +182,12 @@ internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, ID
             Arguments = DockTryBuild.Arguments,
             SecondRoundArguments = DockTryBuild.SecondRoundArguments,
             SecondRoundPrefix = new DockRoundPrefix(_installer, shaders, Log),
+            ThirdRoundStep = Step,
+            ThirdRoundArguments = DockTryBuild.ThirdRoundArguments,
+            ThirdRoundPrefix = new DockRoundPrefix(_installer, shaders, Log, DockRoundPrefix.ThirdName),
+            Handoff = this,
+            Steam = Steam,
+            KnownApp = this,
             Redactor = new PersonalDataRedactor(["nimbus.bundle"]),
             DeviceNames = ["Nimbus Seven"],
             LaunchSession = LaunchSession,
@@ -162,6 +206,21 @@ internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, ID
         Launch();
         return run;
     }
+
+    // Rounds 1 and 2 pass, signed out, then the account signs in, and the app is opened with a
+    // package of the step.
+    public async Task ReadyForTheThirdRoundAsync(DockThirdRoundStep step, CancellationToken cancellationToken)
+    {
+        await PassFirstRoundAsync(cancellationToken);
+        Session.DuringLaunch = () => End(81, Report("dockhost_second_round"));
+        await FinishAsync(Try.StartSecondRoundAsync, cancellationToken);
+        await SignInAsync(cancellationToken);
+        Step = step;
+        Launch();
+    }
+
+    // The lines of a case of the harness.
+    public static IReadOnlyList<string> Report(string name) => DockGrammar.Outputs(DockGrammar.ReadCase(name).Expected).First();
 
     // Runs the UI thread until the work has ended. The task that comes back has completed, so an await of
     // it does not leave the test's thread.
@@ -218,9 +277,65 @@ internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, ID
         return Unpacking;
     }
 
-    bool IDockTokenChannel.SetToken(ReadOnlyMemory<byte> token) => throw new InvalidOperationException("No round sets a token.");
+    // Only the hand-off sets a token, and only while Paneport is signed off for the third round.
+    bool IDockTokenChannel.SetToken(ReadOnlyMemory<byte> token)
+    {
+        if (!HasLease)
+        {
+            throw new InvalidOperationException("A token is set without a sign-off.");
+        }
 
-    void IDockTokenChannel.Clear() => Calls.Add("ClearToken");
+        Calls.Add("SetToken");
+        HostHasToken = true;
+        return true;
+    }
+
+    void IDockTokenChannel.Clear()
+    {
+        Calls.Add("ClearToken");
+        HostHasToken = false;
+    }
+
+    Task<IAsyncDisposable> IDockSteamHandoff.SignOffForDockAsync(CancellationToken cancellationToken)
+    {
+        Calls.Add("SignOff");
+        DuringSignOff?.Invoke();
+        cancellationToken.ThrowIfCancellationRequested();
+        HasLease = true;
+        Steam.Status = Steam.Status with { State = SteamSessionState.SignedOut };
+        return Task.FromResult<IAsyncDisposable>(new Lease(this));
+    }
+
+    async Task<DockTokenHandover> IDockSteamHandoff.HandTokenOverAsync(CancellationToken cancellationToken)
+    {
+        Calls.Add("HandOver");
+        if (Handover == DockTokenHandover.HandedOver)
+        {
+            var saved = await SignIns.ReadAsync(cancellationToken) ?? throw new InvalidOperationException("Nothing is saved.");
+            _ = ((IDockTokenChannel)this).SetToken(Encoding.UTF8.GetBytes(saved.AccountName + "\0" + saved.RefreshToken.Reveal()));
+        }
+
+        DuringHandover?.Invoke();
+        return Handover;
+    }
+
+    Task<DockKnownApp> IDockKnownApp.LookAsync(CancellationToken cancellationToken)
+    {
+        Calls.Add("LookAtTheKnownApp");
+        return Task.FromResult(Known);
+    }
+
+    private sealed class Lease(DockRoundWorkspace owner) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            ((IDockTokenChannel)owner).Clear();
+            owner.Calls.Add("EndLease");
+            owner.HasLease = false;
+            owner.Steam.Status = owner.StatusAfterTheLease;
+            return ValueTask.CompletedTask;
+        }
+    }
 
     private static ClientPackagePin Pin(string file, byte[] bytes) =>
         new(file, bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes)));

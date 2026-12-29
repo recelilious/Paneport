@@ -1,88 +1,144 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using Buttons = Paneport.Core.Input.MouseButton;
+using Paneport.Core.Controls;
 
 namespace Paneport.Core.Input;
 
 /// <summary>
-/// Turns the touches on the game view into mouse input (docs/design/input.md section 9). It looks
-/// only at touches that the game view owns, and talks to the <see cref="GameInputRouter"/>. A position
-/// is counted over the game's picture, which may stand in the middle of the view with a bar on two sides.
-/// Used from the main thread only.
+/// Turns the touches on the game view into mouse input, as the control preset in use says (<see cref="PresetMouse"/>;
+/// docs/design/input.md section 9). It looks only at touches that the game view owns, and talks to the
+/// <see cref="GameInputRouter"/>. A position is counted over the game's picture, which may stand in the middle of the
+/// view with a bar on two sides. Used from the main thread only.
 /// </summary>
+/// <remarks>
+/// A gesture begins with the first finger and ends when all have lifted. A button that a finger clicks or holds is
+/// held together with the controls on the screen, so that neither lets go of the other's, and stays down and up for
+/// the shortest press (C-0008 section 7).
+/// </remarks>
 public sealed class TouchToMouse : ITouchObserver
 {
     /// <summary>How far a finger may move, in points, and still be a tap, or not yet a drag.</summary>
     public const double MoveSlop = 10;
 
-    /// <summary>How long a touch may last and still be a tap.</summary>
+    /// <summary>How long a touch of one finger may last and still be a tap.</summary>
     public static readonly TimeSpan TapTime = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>How long a finger rests, in direct mode, for the right button.</summary>
+    /// <summary>Within which time all fingers of a tap of several come and go.</summary>
+    public static readonly TimeSpan SeveralTapTime = TimeSpan.FromMilliseconds(350);
+
+    /// <summary>How long a finger rests until it holds a button.</summary>
+    public static readonly TimeSpan HoldTime = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>How long a finger rests for the right button, where staying clicks it.</summary>
     public static readonly TimeSpan LongPress = TimeSpan.FromMilliseconds(500);
 
     /// <summary>How soon after a tap a trackpad touch counts as the start of a drag.</summary>
     public static readonly TimeSpan DragWindow = TimeSpan.FromMilliseconds(300);
 
-    /// <summary>The counts that a point of a finger's motion moves the pointer by in trackpad mode.</summary>
+    /// <summary>The counts that a point of a finger's motion moves the mouse by at the usual speed.</summary>
     public const double CountsPerPoint = 1.5;
 
     /// <summary>The points that two fingers move for one notch of the wheel.</summary>
     public const double PointsPerNotch = 30;
 
+    private const double UsualSpeed = 50;
+
+    // A finger that is slower than the first speed, in points a second, is aiming at something, and stays exact. From
+    // the second one on it wants to cross the screen, and the mouse goes this many times as far.
+    private const double FasterFrom = 300;
+    private const double FastestFrom = 1800;
+    private const double FastestFactor = 2.5;
+
+    // How far above the finger the pointer stands, so that the finger does not hide it. This near the lower edge of the
+    // picture it comes closer to the finger, evenly, because it would never get to that edge otherwise.
+    private const double AboveTheFinger = 36;
+    private const double CloserWithin = 72;
+
+    // After a tap the next finger holds the button once it has gone this far, or has rested for the time below. Until
+    // then a second one may come: two that touch together do not come at the same moment.
+    private const double LeastDragAfterATap = 2;
+    private static readonly TimeSpan s_together = TimeSpan.FromMilliseconds(80);
+
+    private static readonly ControlAction s_left = ControlAction.Mouse(MousePart.Left);
+    private static readonly ControlAction s_right = ControlAction.Mouse(MousePart.Right);
+    private static readonly ControlAction s_middle = ControlAction.Mouse(MousePart.Middle);
+
     private readonly GameInputRouter _router;
     private readonly TimeProvider _time;
     private readonly Func<TimeSpan, Action, IDisposable> _runLater;
+    private readonly ControlOutput _output;
     private readonly List<Finger> _fingers = [];
-    private TouchMouseMode _mode;
+    private PresetMouse _mouse;
     private PadRect _picture;
-    private IDisposable? _longPress;
-    private bool _leftHeld;
-    private bool _consumed;
-    private bool _scrolling;
-    private bool _rightDone;
-    private long _twoFingerStart;
-    private double _scrollOrigin;
-    private double _scrollLast;
+    private IDisposable? _rest;
+    private (Finger By, ControlAction Button)? _held;
     private long? _lastTap;
+
+    // How often everything had been let go of when the touches in flight began.
+    private int _round;
+
+    // The gesture: its first finger, how many took part, when it began, and what has become of it.
+    private Finger? _first;
+    private int _count;
+    private long _began;
+    private bool _moved;
+    private bool _spent;
+    private bool _lifted;
+    private bool _afterATap;
+    private bool _bothHalves;
+    private Pair _pair;
+    private double _wheelOrigin;
+    private double _wheelLast;
 
     /// <summary>Creates the converter.</summary>
     /// <param name="router">Where the mouse input goes.</param>
     /// <param name="picture">Where the game's picture stands in the game view, in points.</param>
-    /// <param name="mode">The mode.</param>
+    /// <param name="mouse">What a finger does.</param>
     /// <param name="time">The clock, for the duration of a touch.</param>
     /// <param name="runLater">Runs an action on the UI thread after a delay; disposing what it returns cancels it.</param>
     public TouchToMouse(
         GameInputRouter router,
         PadRect picture,
-        TouchMouseMode mode,
+        PresetMouse mouse,
         TimeProvider time,
         Func<TimeSpan, Action, IDisposable> runLater)
     {
         ArgumentNullException.ThrowIfNull(router);
+        ArgumentNullException.ThrowIfNull(mouse);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(runLater);
         _router = router;
         _time = time;
         _runLater = runLater;
+        _output = router.OutputFor(time, runLater);
+        _round = _output.Round;
         _picture = picture;
-        _mode = mode;
+        _mouse = mouse;
+    }
+
+    // What two fingers turned out to do: nothing yet, turn the wheel, or one rests while the other moves.
+    private enum Pair
+    {
+        Open,
+        Wheel,
+        Rest,
     }
 
     /// <summary>
-    /// Gets or sets the mode. A change drops the touches in flight and releases a button that they
+    /// Gets or sets what a finger does. Another value drops the touches in flight and releases a button that they
     /// hold.
     /// </summary>
-    public TouchMouseMode Mode
+    public PresetMouse Mouse
     {
-        get => _mode;
+        get => _mouse;
         set
         {
-            if (value != _mode)
+            ArgumentNullException.ThrowIfNull(value);
+            if (value != _mouse)
             {
                 ReleaseAll();
-                _mode = value;
+                _mouse = value;
             }
         }
     }
@@ -91,32 +147,38 @@ public sealed class TouchToMouse : ITouchObserver
     /// <param name="picture">The picture, in points.</param>
     public void SetPicture(PadRect picture) => _picture = picture;
 
-    /// <summary>Drops the touches in flight and releases the button that they hold.</summary>
+    /// <summary>Drops the touches in flight and releases at once the buttons that they hold or click.</summary>
     public void ReleaseAll()
     {
-        _longPress?.Dispose();
-        _longPress = null;
+        StopResting();
         _fingers.Clear();
-        if (_leftHeld)
-        {
-            _leftHeld = false;
-            Hold(Buttons.Left, false);
-        }
-
-        _consumed = false;
-        _scrolling = false;
-        _rightDone = false;
         _lastTap = null;
+        Unhold();
+        _output.Hurry(s_left);
+        _output.Hurry(s_right);
+        _output.Hurry(s_middle);
+        _round = _output.Round;
     }
 
     /// <inheritdoc/>
     public void OnTouch(in TouchSample sample)
     {
-        if (sample.Owner != TouchOwner.GameView || _mode == TouchMouseMode.Off)
+        if (sample.Owner != TouchOwner.GameView)
         {
             return;
         }
 
+        if (_mouse.Movement == MouseMovement.Off)
+        {
+            if (sample.Phase == TouchPhase.Began)
+            {
+                _router.IgnoreTouch();
+            }
+
+            return;
+        }
+
+        DropWhatWasLetGo();
         switch (sample.Phase)
         {
             case TouchPhase.Began:
@@ -126,10 +188,10 @@ public sealed class TouchToMouse : ITouchObserver
                 Move(sample);
                 break;
             case TouchPhase.Ended:
-                End(sample, cancelled: false);
+                End(sample.Id, cancelled: false);
                 break;
             case TouchPhase.Cancelled:
-                End(sample, cancelled: true);
+                End(sample.Id, cancelled: true);
                 break;
         }
     }
@@ -142,87 +204,118 @@ public sealed class TouchToMouse : ITouchObserver
         {
             if (index < _fingers.Count && !ids.Contains(_fingers[index].Id))
             {
-                var lost = _fingers[index];
-                End(new TouchSample(lost.Id, TouchOwner.GameView, TouchPhase.Cancelled, lost.X, lost.Y, 0), cancelled: true);
+                End(_fingers[index].Id, cancelled: true);
             }
         }
     }
+
+    // Whatever let everything go, such as a controller that connects or another preset, ended the touches in flight as
+    // well: a finger that is still down counts again only after it was lifted, as on a control.
+    private void DropWhatWasLetGo()
+    {
+        if (_round != _output.Round)
+        {
+            ReleaseAll();
+        }
+    }
+
+    // The counts that a point of a finger's motion moves the mouse by. A control that turns the view counts the same.
+    internal static double CountsFor(PresetMouse mouse) => CountsPerPoint * mouse.Speed / UsualSpeed;
 
     private static double Distance(double x0, double y0, double x1, double y1) =>
         Math.Sqrt(((x1 - x0) * (x1 - x0)) + ((y1 - y0) * (y1 - y0)));
 
     private void Begin(in TouchSample sample)
     {
-        if (Find(sample.Id) is not null || _fingers.Count >= 2)
+        if (Find(sample.Id) is not null || _fingers.Count >= 3)
         {
             return;
         }
 
         // A thumb that misses a button beside the picture must not click at the picture's edge. A
         // trackpad's motion is relative, so there a touch counts wherever it begins.
-        if (_mode == TouchMouseMode.Direct && IsOnBar(sample.X, sample.Y))
+        if (_mouse.Movement == MouseMovement.Direct && IsOnBar(sample.X, sample.Y))
         {
             return;
         }
 
-        var finger = new Finger(sample.Id, sample.X, sample.Y, _time.GetTimestamp());
+        var finger = new Finger(sample.Id, sample.X, sample.Y, _time.GetTimestamp()) { At = sample.TimestampSeconds };
         if (_fingers.Count == 0)
         {
-            _consumed = false;
-            _scrolling = false;
-            _rightDone = false;
             _fingers.Add(finger);
             BeginFirst(finger);
             return;
         }
 
-        if (_leftHeld)
+        // A second finger turns the touch into a gesture of several, whatever the first one meant.
+        StopResting();
+        _afterATap = false;
+        _bothHalves |= IsInRightHalf(finger) != IsInRightHalf(_first!);
+        _fingers.Add(finger);
+        _count++;
+        foreach (var one in _fingers)
         {
-            // A drag is under way, and a second finger must not let go of it.
-            return;
+            (one.JoinX, one.JoinY, one.WasPast) = (one.X, one.Y, false);
         }
 
-        // A second finger turns the touch into a gesture of two, whatever the first one meant.
-        _longPress?.Dispose();
-        _longPress = null;
-        _fingers.Add(finger);
-        _consumed = true;
-        _twoFingerStart = finger.StartStamp;
-        _scrollOrigin = (_fingers[0].Y + finger.Y) / 2;
-        _scrollLast = _scrollOrigin;
+        if (_count == 2)
+        {
+            _wheelOrigin = _wheelLast = (_fingers[0].Y + finger.Y) / 2;
+        }
     }
 
     private void BeginFirst(Finger finger)
     {
-        if (_mode == TouchMouseMode.Direct)
+        _first = finger;
+        _count = 1;
+        _began = finger.StartStamp;
+        _moved = _spent = _lifted = _bothHalves = false;
+        _pair = Pair.Open;
+        var (movement, clicks) = (_mouse.Movement, _mouse.Clicks);
+        if (movement == MouseMovement.Direct)
         {
-            Position(finger.StartX, finger.StartY);
-            _longPress = _runLater(LongPress, () => FireLongPress(finger));
-            return;
+            Point(finger.X, finger.Y);
         }
 
-        if (_lastTap is { } tapped && _time.GetElapsedTime(tapped) <= DragWindow)
-        {
-            // A tap and then a touch that stays down: the button is held for as long as it lasts.
-            _leftHeld = true;
-            Hold(Buttons.Left, true);
-        }
-
+        var tapped = _lastTap;
         _lastTap = null;
+        _afterATap = tapped is { } at && _time.GetElapsedTime(at) <= DragWindow;
+        if (_afterATap)
+        {
+            // A tap and then a touch that stays down or moves: the button is held for as long as it lasts.
+            _rest = _runLater(s_together, () => Rested(finger, clicksRight: false));
+        }
+        else if (clicks is MouseClicks.TapAndHold or MouseClicks.Halves
+            || (clicks == MouseClicks.Fingers && movement == MouseMovement.Direct))
+        {
+            var staysRight = clicks == MouseClicks.TapAndHold && _mouse.LongPressClicksRight;
+            _rest = _runLater(staysRight ? LongPress : HoldTime, () => Rested(finger, staysRight));
+        }
     }
 
-    private void FireLongPress(Finger finger)
+    private void Rested(Finger finger, bool clicksRight)
     {
-        _longPress = null;
-        if (_fingers.Count != 1 || _fingers[0] != finger || finger.Exceeded || _leftHeld || _consumed)
+        _rest = null;
+        DropWhatWasLetGo();
+        if (_count != 1 || !_fingers.Contains(finger) || finger.Exceeded || _held is not null)
         {
             return;
         }
 
-        _rightDone = true;
-        Position(finger.StartX, finger.StartY);
-        Hold(Buttons.Right, true);
-        Hold(Buttons.Right, false);
+        if (_mouse.Movement == MouseMovement.Direct)
+        {
+            Point(finger.StartX, finger.StartY);
+        }
+
+        if (clicksRight)
+        {
+            _spent = finger.IsDone = true;
+            Click(s_right);
+        }
+        else
+        {
+            Hold(finger, ButtonOf(finger));
+        }
     }
 
     private void Move(in TouchSample sample)
@@ -232,123 +325,237 @@ public sealed class TouchToMouse : ITouchObserver
             return;
         }
 
-        var previousX = finger.X;
-        var previousY = finger.Y;
-        finger.X = sample.X;
-        finger.Y = sample.Y;
+        var (dx, dy) = (sample.X - finger.X, sample.Y - finger.Y);
+        var factor = FactorOf(dx, dy, sample.TimestampSeconds - finger.At);
+        (finger.X, finger.Y, finger.At) = (sample.X, sample.Y, sample.TimestampSeconds);
         finger.Exceeded |= Distance(finger.StartX, finger.StartY, finger.X, finger.Y) >= MoveSlop;
-        if (_fingers.Count == 2)
-        {
-            Scroll();
-            return;
-        }
-
-        if (_consumed || _rightDone)
+        _moved |= finger.Exceeded;
+        if (finger.IsDone)
         {
             return;
         }
 
-        if (_mode == TouchMouseMode.Trackpad)
+        if (_afterATap)
         {
-            _router.MouseMove((float)((finger.X - previousX) * CountsPerPoint), (float)((finger.Y - previousY) * CountsPerPoint));
-            return;
-        }
-
-        if (!_leftHeld && finger.Exceeded)
-        {
-            _longPress?.Dispose();
-            _longPress = null;
-            _leftHeld = true;
-            Position(finger.StartX, finger.StartY);
-            Hold(Buttons.Left, true);
-        }
-
-        if (_leftHeld)
-        {
-            Position(finger.X, finger.Y);
-        }
-    }
-
-    private void Scroll()
-    {
-        var centerY = (_fingers[0].Y + _fingers[1].Y) / 2;
-        if (!_scrolling)
-        {
-            if (Math.Abs(centerY - _scrollOrigin) < MoveSlop)
+            (dx, dy) = (finger.X - finger.StartX, finger.Y - finger.StartY);
+            if (Distance(0, 0, dx, dy) < LeastDragAfterATap)
             {
                 return;
             }
 
-            _scrolling = true;
+            StopResting();
+            Hold(finger, s_left);
         }
 
-        // Fingers dragged down reveal what lies above, as on the phone, so the wheel turns away.
-        _router.MouseWheel(0, (float)((centerY - _scrollLast) / PointsPerNotch));
-        _scrollLast = centerY;
+        if (_mouse.Clicks == MouseClicks.ControlsOnly)
+        {
+            if (finger == _first)
+            {
+                Follow(finger, dx, dy, factor);
+            }
+        }
+        else if (_mouse.Movement == MouseMovement.Look)
+        {
+            Follow(finger, dx, dy, factor);
+        }
+        else if (_held is { } held)
+        {
+            // Of two on the halves of the screen, the one that holds the button rests and the other one moves.
+            var others = _mouse.Clicks == MouseClicks.Halves && _fingers.Count > 1;
+            if (others ? finger != held.By : finger == held.By)
+            {
+                Follow(finger, dx, dy, factor);
+            }
+        }
+        else if (_count > 1)
+        {
+            if (_count == 2 && !_lifted)
+            {
+                MoveTwo(finger);
+            }
+        }
+        else if (_mouse.Movement != MouseMovement.Direct)
+        {
+            Follow(finger, dx, dy, factor);
+        }
+        else if (finger.Exceeded)
+        {
+            StopResting();
+            Point(finger.StartX, finger.StartY);
+            Hold(finger, s_left);
+            Point(finger.X, finger.Y);
+        }
     }
 
-    private void End(in TouchSample sample, bool cancelled)
+    private void MoveTwo(Finger finger)
     {
-        if (Find(sample.Id) is not { } finger)
+        var (one, two) = (_fingers[0], _fingers[1]);
+        var center = (one.Y + two.Y) / 2;
+        if (_pair == Pair.Open)
+        {
+            var turns = Math.Abs(center - _wheelOrigin) >= MoveSlop;
+            if (_mouse.Clicks == MouseClicks.Halves)
+            {
+                // The samples of two fingers come one after another. So only a finger that was past the slop a sample
+                // ago shows that the other one really rests, and the wheel wants both of them to have moved.
+                var other = finger == one ? two : one;
+                if (finger.WasPast && Distance(other.JoinX, other.JoinY, other.X, other.Y) < MoveSlop / 2)
+                {
+                    _pair = Pair.Rest;
+                    _spent = true;
+                    Hold(other, ButtonOf(other));
+                    Follow(finger, finger.X - finger.JoinX, finger.Y - finger.JoinY, factor: 1);
+                    return;
+                }
+
+                finger.WasPast = Distance(finger.JoinX, finger.JoinY, finger.X, finger.Y) >= MoveSlop;
+                var (first, second) = (one.Y - one.JoinY, two.Y - two.JoinY);
+                turns &= first * second > 0 && Math.Min(Math.Abs(first), Math.Abs(second)) >= MoveSlop / 2;
+            }
+
+            if (turns)
+            {
+                _pair = Pair.Wheel;
+                _spent = true;
+            }
+        }
+
+        if (_pair == Pair.Wheel)
+        {
+            // Fingers dragged down reveal what lies above, as on the phone, so the wheel turns away.
+            var notches = (center - _wheelLast) / PointsPerNotch;
+            _router.MouseWheel(0, (float)(_mouse.WheelFollowsFinger ? notches : -notches));
+            _wheelLast = center;
+        }
+    }
+
+    private void End(long id, bool cancelled)
+    {
+        if (Find(id) is not { } finger)
         {
             return;
         }
 
-        var wasTwo = _fingers.Count == 2;
         _fingers.Remove(finger);
-        if (wasTwo)
+        _lifted = true;
+        _spent |= cancelled;
+        if (_held is { } held && held.By == finger)
         {
-            // Only a trackpad has a right button for two fingers, and only a quick, still tap counts.
-            if (!cancelled && _mode == TouchMouseMode.Trackpad && !_scrolling && !finger.Exceeded && !_fingers[0].Exceeded
-                && _time.GetElapsedTime(_twoFingerStart) <= TapTime)
+            if (!cancelled && _mouse.Movement == MouseMovement.Direct)
             {
-                Hold(Buttons.Right, true);
-                Hold(Buttons.Right, false);
+                Point(finger.X, finger.Y);
             }
 
-            _scrolling = false;
+            _spent = true;
+            Unhold();
+        }
+
+        if (_fingers.Count > 0)
+        {
             return;
         }
 
-        _longPress?.Dispose();
-        _longPress = null;
-        if (_leftHeld)
+        StopResting();
+        if (_spent || _mouse.Clicks == MouseClicks.ControlsOnly)
         {
-            if (!cancelled && _mode == TouchMouseMode.Direct)
+            return;
+        }
+
+        if (_count == 1)
+        {
+            Tap(finger);
+        }
+        else if (!_moved && _time.GetElapsedTime(_began) <= SeveralTapTime)
+        {
+            if (_mouse.Clicks == MouseClicks.Fingers)
             {
-                Position(finger.X, finger.Y);
+                Click(_count == 2 ? s_right : s_middle);
             }
-
-            _leftHeld = false;
-            Hold(Buttons.Left, false);
-            return;
+            else if (_mouse.Clicks == MouseClicks.Halves && _count == 2)
+            {
+                Click(_bothHalves ? s_middle : ButtonOf(finger));
+            }
         }
+    }
 
-        if (cancelled || _consumed || _rightDone)
+    private void Tap(Finger finger)
+    {
+        if (_mouse.Movement == MouseMovement.Direct)
         {
-            return;
-        }
-
-        if (_mode == TouchMouseMode.Direct)
-        {
-            // The touch lifted before it became a drag, however long it lasted.
-            Position(finger.StartX, finger.StartY);
-            Click(Buttons.Left);
+            // The touch lifted before it became a drag or held the button, however long it lasted.
+            Point(finger.StartX, finger.StartY);
+            Click(s_left);
         }
         else if (!finger.Exceeded && _time.GetElapsedTime(finger.StartStamp) <= TapTime)
         {
-            Click(Buttons.Left);
-            _lastTap = _time.GetTimestamp();
+            Click(ButtonOf(finger));
+            if (_mouse.Movement == MouseMovement.Trackpad
+                && _mouse.Clicks is MouseClicks.TapAndHold or MouseClicks.Fingers)
+            {
+                _lastTap = _time.GetTimestamp();
+            }
         }
     }
 
-    private void Click(Buttons button)
+    // With the halves of the screen, the half in which a finger began says which button it is.
+    private ControlAction ButtonOf(Finger finger) =>
+        _mouse.Clicks == MouseClicks.Halves && IsInRightHalf(finger) ? s_right : s_left;
+
+    private bool IsInRightHalf(Finger finger) => finger.StartX >= _picture.Left + (_picture.Width / 2);
+
+    private void Click(ControlAction button)
     {
-        Hold(button, true);
-        Hold(button, false);
+        _output.Press(button);
+        _output.Release(button);
     }
 
-    private void Hold(Buttons button, bool down) => _router.MouseButton(button, down, InputHolders.Picture);
+    private void Hold(Finger finger, ControlAction button)
+    {
+        _afterATap = false;
+        _held = (finger, button);
+        _output.Press(button);
+    }
+
+    // What was let go of with everything else in the meantime is not released a second time.
+    private void Unhold()
+    {
+        if (_held is { } held && _round == _output.Round)
+        {
+            _output.Release(held.Button);
+        }
+
+        _held = null;
+    }
+
+    private void StopResting()
+    {
+        _rest?.Dispose();
+        _rest = null;
+    }
+
+    // The pointer goes to the finger, or the mouse as far as the finger did.
+    private void Follow(Finger finger, double dx, double dy, double factor)
+    {
+        if (_mouse.Movement == MouseMovement.Direct)
+        {
+            Point(finger.X, finger.Y);
+            return;
+        }
+
+        var counts = CountsFor(_mouse) * factor;
+        _router.MouseMove((float)(dx * counts), (float)(dy * counts));
+    }
+
+    private double FactorOf(double dx, double dy, double seconds)
+    {
+        if (_mouse.Movement != MouseMovement.Trackpad || !_mouse.FastGoesFurther || !(seconds > 0))
+        {
+            return 1;
+        }
+
+        var speed = Math.Sqrt((dx * dx) + (dy * dy)) / seconds;
+        return 1 + ((FastestFactor - 1) * Math.Clamp((speed - FasterFrom) / (FastestFrom - FasterFrom), 0, 1));
+    }
 
     // The view begins at 0, so a picture that begins further in has a bar on that side, and one on the
     // other side, since it stands in the middle. Without bars no touch is on one.
@@ -357,30 +564,22 @@ public sealed class TouchToMouse : ITouchObserver
         || (_picture.Top > 0 && (y < _picture.Top || y >= _picture.Bottom));
 
     // A drag that leaves the picture stays at its edge.
-    private void Position(double x, double y)
+    private void Point(double x, double y)
     {
         if (_picture.Width <= 0 || _picture.Height <= 0)
         {
             return;
         }
 
+        var above = _mouse.PointerAboveFinger
+            ? AboveTheFinger * Math.Clamp((_picture.Bottom - y) / CloserWithin, 0, 1)
+            : 0;
         _router.MousePosition(
             (float)Math.Clamp((x - _picture.Left) / _picture.Width, 0, 1),
-            (float)Math.Clamp((y - _picture.Top) / _picture.Height, 0, 1));
+            (float)Math.Clamp((y - above - _picture.Top) / _picture.Height, 0, 1));
     }
 
-    private Finger? Find(long id)
-    {
-        foreach (var finger in _fingers)
-        {
-            if (finger.Id == id)
-            {
-                return finger;
-            }
-        }
-
-        return null;
-    }
+    private Finger? Find(long id) => _fingers.Find(finger => finger.Id == id);
 
     private sealed class Finger(long id, double x, double y, long stamp)
     {
@@ -396,6 +595,19 @@ public sealed class TouchToMouse : ITouchObserver
 
         public double Y { get; set; } = y;
 
+        // When it was at X and Y, by the clock of the touches.
+        public double At { get; set; }
+
         public bool Exceeded { get; set; }
+
+        // It does nothing any more, after it clicked the right button by staying.
+        public bool IsDone { get; set; }
+
+        // Where it was when the latest finger joined, and whether it was past the slop from there.
+        public double JoinX { get; set; }
+
+        public double JoinY { get; set; }
+
+        public bool WasPast { get; set; }
     }
 }

@@ -5,9 +5,10 @@
 // Runs the Dock host's cases of tests/runtime/cases (dockhost*.json) natively on Windows, without
 // Wine, over the programs that eng/mac/build-dockhost.sh built, and compares their output and exit
 // codes as the harness of tests/runtime does. It adds what the harness cannot say: that no output
-// holds the name or the token of the tests, that the program that ships writes nothing to either stream, how a
-// run ends when the client's library faults, what overwrites the token then, and that every line of
-// the reports of --try and --second-round has the form of docs/design/dock-host.md sections 7.5 and 7.6.
+// holds the name, the tokens or the made-up account's ID of the tests, that the program that ships
+// writes nothing to either stream, how a run ends when the client's library faults, what overwrites
+// the token then, and that every line of the reports of --try, --second-round and --third-round has
+// the form of docs/design/dock-host.md sections 7.5 to 7.7.
 // src/guest/dockhost/README.md describes it.
 //
 //   dotnet run tools/RunDockHostCases.cs                    every case
@@ -60,18 +61,34 @@ if (secrets.Length != 2)
     return 2;
 }
 
-// The two grammars of the reports, from the one place that also the app's side is built from.
+// The token of the third round is a made-up one, which tests/win32/dockhost/stub_token.h builds at run time so
+// that neither it nor its ID stands in the source. The same rule gives what no output may hold: the ID, also
+// as hexadecimal digits, and each part of the token.
+var accountNumber = Regex.Match(File.ReadAllText("tests/win32/dockhost/stub_token.h"), "#define PP_STUB_ACCOUNT_NUMBER 0x([0-9A-F]{8})U").Groups[1].Value;
+if (accountNumber.Length == 0)
+{
+    Console.Error.WriteLine("stub_token.h does not name the number of the made-up account.");
+    return 2;
+}
+var account = (0x01100001UL << 32) | Convert.ToUInt64(accountNumber, 16);
+secrets = [.. secrets, $"{account}", accountNumber, .. new[] { "{\"typ\":\"none\"}", $"{{\"sub\":\"{account}\"}}", "paneport-test-signature" }.Select(base64UrlOf)];
+
+// The three grammars of the reports, from the one place that also the app's side is built from.
 Dictionary<string, Form> forms = [];
 foreach (Match match in Regex.Matches(File.ReadAllText("docs/design/dock-host.md"), @"^\^dock-try: \((version [0-9]+)\|.*\$(?=\r?$)", RegexOptions.Multiline))
 {
-    var isFirst = match.Groups[1].Value == "version 1";
-    forms.Add(match.Groups[1].Value, new(new Regex(match.Value[..^1] + @"\z", RegexOptions.CultureInvariant),
-        isFirst ? factsOfFirstRound() : factsOfSecondRound(), isFirst ? 160 : 240));
+    var (facts, maxLines) = match.Groups[1].Value switch
+    {
+        "version 1" => (factsOfFirstRound(), 160),
+        "version 2" => (factsOfSecondRound(), 240),
+        _ => (factsOfThirdRound(), 320),
+    };
+    forms.Add(match.Groups[1].Value, new(new Regex(match.Value[..^1] + @"\z", RegexOptions.CultureInvariant), facts, maxLines));
 }
 
-if (!forms.Keys.Order(StringComparer.Ordinal).SequenceEqual(["version 1", "version 2"], StringComparer.Ordinal))
+if (!forms.Keys.Order(StringComparer.Ordinal).SequenceEqual(["version 1", "version 2", "version 3"], StringComparer.Ordinal))
 {
-    Console.Error.WriteLine("dock-host.md sections 7.5 and 7.6 do not hold one expression each for the lines of a report.");
+    Console.Error.WriteLine("dock-host.md sections 7.5 to 7.7 do not hold one expression each for the lines of a report.");
     return 2;
 }
 
@@ -194,6 +211,24 @@ if (ran > 1)
     playNatively("a fault in X2 of the second round", "x2_faults", Fault,
         ["dock-try: call x2", "stub: x2, on the object: pass, with zeros: pass",
             "test: the token is there when a fault arrives: fail", overwritten[1]], second);
+    // The third round. Its hanging calls are cases, but a fault's status is none of their exit codes. The token is
+    // in the buffer while U1 and U2 run, unless it was to be overwritten right after U1, and it is gone before U10
+    // and U19.
+    string[] signIn = ["--third-round", "sign-in", "--library", "stub", "--build", "1700000001"];
+    string[] licenses = ["--third-round", "licenses", "--wipe", "after-u1", "--library", "stub", "--build", "1700000001"];
+    playFault("u1", signIn, "pass");
+    playFault("u2", signIn, "pass");
+    playFault("u2", licenses, "fail");
+    playFault("u10", licenses, "fail");
+    playFault("u19", signIn, "fail");
+
+    void playFault(string id, string[] mode, string tokenIsThere)
+    {
+        playNatively($"a fault in {id.ToUpperInvariant()} of the third round in the mode {mode[1]} keeps the lines before it", id + "_faults", Fault,
+            [$"dock-try: call {id}", $"stub: {id}, on the object: pass, with zeros: pass",
+                $"test: the token is there when a fault arrives: {tokenIsThere}", overwritten[1]], mode);
+    }
+
     // The harness always reads, so only here does nobody. The limit is 4 s and the end may take 3 s more.
     playUnread("a library that hangs in a write that nobody reads", "output_filled");
     playUnread("a report that hangs in a line that nobody reads", "output_filled_aside");
@@ -251,7 +286,7 @@ void report(string name, Result run, List<string> problems)
     }
     if (secrets.Any(secret => run.Output.Contains(secret, StringComparison.Ordinal) || run.Errors.Contains(secret, StringComparison.Ordinal)))
     {
-        problems.Add("an output holds the name or the token");
+        problems.Add("an output holds the name, a token or the account's ID");
     }
     problems.AddRange(problemsOfReport(linesOf(run.Output), run.Arguments));
     if (problems.Count == 0)
@@ -272,7 +307,7 @@ void report(string name, Result run, List<string> problems)
 // become patterns of the harness.
 static string expectationOf(string line)
 {
-    var match = Regex.Match(line, "^(dock-try: (?:library-size|library-sha256|time-[a-z]+|threads-[a-z]+|modules)) [0-9a-f]+$");
+    var match = Regex.Match(line, "^(dock-try: (?:library-size|library-sha256|time-[a-z-]+|threads-[a-z]+|modules)) [0-9a-f]+$");
     if (!match.Success)
     {
         return "= " + line;
@@ -309,7 +344,21 @@ static string[] factsOfSecondRound() =>
     "threads-before", "threads-after", "modules",
 ];
 
-// Checks the lines of a report against its grammar in docs/design/dock-host.md section 7.5 or 7.6: the form
+// Everything of the second round, and what comes after the sign-in.
+static string[] factsOfThirdRound() =>
+[
+    .. factsOfSecondRound(), "mode", "token", "token-wiped", "events-dropped",
+    "answer-x2-in", "answer-b1-in", "answer-sizes-in", "size-event-in", "answer-u2", "value-u2",
+    "refusal", "refusal-result", "refusal-retries", "e5-seen", "answer-e5", "value-u6",
+    "answer-u3-in", "answer-u4-in", "value-u4-in", "value-u5-in", "value-u7", "value-a13", "later-end",
+    "licenses-rest", "answer-i2", "answer-u10-known", "answer-u10-other", "answer-u11", "answer-u11-known", "answer-u10-list",
+    "answer-a1", "layout-a1", "sign-off", "answer-u3-off", "answer-u4-off", "value-u4-off",
+    "time-token", "time-sign-in", "time-signed-in", "time-licenses", "time-sign-off",
+];
+
+static string base64UrlOf(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+// Checks the lines of a report against its grammar in docs/design/dock-host.md sections 7.5 to 7.7: the form
 // of each, the limits, every fact once and in front of the exit code, which comes last. The first line has
 // to name the version of the mode.
 List<string> problemsOfReport(string[] output, string[] arguments)
@@ -322,7 +371,8 @@ List<string> problemsOfReport(string[] output, string[] arguments)
         return problems;
     }
 
-    var version = arguments.Contains("--second-round") && !arguments.Contains("--try") ? "version 2" : "version 1";
+    var version = arguments.Contains("--try") || !arguments.Any(argument => argument is "--second-round" or "--third-round") ? "version 1"
+        : arguments.Contains("--second-round") ? "version 2" : "version 3";
     var form = forms[version];
     problems.AddRange(lines.Where(line => !form.Grammar.IsMatch(line)).Select(line => $"no form for \"{line}\""));
     if (lines[0] != Mark + version || lines.Length > form.MaxLines || lines.Any(line => line.Length + 1 > 128))

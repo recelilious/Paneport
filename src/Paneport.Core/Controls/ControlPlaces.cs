@@ -12,9 +12,6 @@ public sealed class ControlPlaces
     // A finger finds a control a little beside what is drawn as well.
     private const double Around = 5;
 
-    // What stays free between a control and the edge of the screen.
-    private const double Edge = 3;
-
     private readonly ControlPlace[] _all;
 
     /// <summary>Places the controls on a screen.</summary>
@@ -36,35 +33,8 @@ public sealed class ControlPlaces
     {
         ArgumentNullException.ThrowIfNull(preset);
         Preset = preset;
-        _all = [.. preset.Controls.Select(place)];
-
-        ControlPlace place(PresetControl control)
-        {
-            var size = ControlSizes.Of(control);
-            var scale = preset.Size / 100.0 * control.Size / 100.0;
-            var (drawnWidth, drawnHeight) = (size.Width * scale, size.Height * scale);
-            var x = control.Anchor switch
-            {
-                ControlAnchor.BottomLeft or ControlAnchor.TopLeft => left + control.X,
-                ControlAnchor.BottomRight or ControlAnchor.TopRight => width - right - control.X,
-                _ => ((left + width - right) / 2) + control.X,
-            };
-            var y = control.Anchor is ControlAnchor.TopLeft or ControlAnchor.TopRight or ControlAnchor.TopMiddle
-                ? top + control.Y
-                : height - bottom - control.Y;
-
-            // A preset from a larger phone may name a place outside this screen. Beside the camera there is room for
-            // a control, and below the safe area there is none.
-            return new ControlPlace(
-                within(x, (drawnWidth / 2) + Edge, width - (drawnWidth / 2) - Edge),
-                within(y, (drawnHeight / 2) + Edge, Math.Min(height - (drawnHeight / 2) - Edge, height - bottom)),
-                drawnWidth,
-                drawnHeight,
-                size.Width == size.Height && control.Face != ControlFace.Key);
-        }
-
-        static double within(double value, double from, double to) =>
-            from <= to ? Math.Clamp(value, from, to) : (from + to) / 2;
+        var screen = new ControlScreen(width, height, left, top, right, bottom);
+        _all = [.. preset.Controls.Select(control => screen.Place(preset, control))];
     }
 
     /// <summary>Gets the preset.</summary>

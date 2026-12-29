@@ -14,5 +14,15 @@ public abstract class RowViewModel : ObservableObject
     private protected RowViewModel(string name) => Name = name;
 
     /// <summary>Gets what the row is about.</summary>
-    public string Name { get; }
+    public string Name { get; private set; }
+
+    // For a row whose words follow what it is about just now.
+    internal void Rename(string name)
+    {
+        if (name != Name)
+        {
+            Name = name;
+            OnPropertyChanged(nameof(Name));
+        }
+    }
 }

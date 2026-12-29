@@ -80,7 +80,7 @@ internal static class NativePageShow
 
     private static bool IsPage(string name) => TitlePictures.Has(Upright(name)) || SettingsPictures.Has(Upright(name))
         || StartPictures.Has(Upright(name)) || PlayPictures.Has(Upright(name)) || FilePictures.Has(Upright(name))
-        || GamePictures.Has(Upright(name))
+        || GamePictures.Has(Upright(name)) || PresetPictures.Has(Upright(name))
         || Upright(name) is "shelf" or "scrolled" or "covers" or "covers-end" or "empty" or "search" or "nothing-found"
             or "walk";
 
@@ -236,6 +236,15 @@ internal static class NativePageShow
             await FilePictures.OpenAsync(name, frame, controller);
         }
 
+        if (name == PresetPictures.Walk)
+        {
+            await new NativePageWalk(services, frame, controller, steam, Append).RunPresetsAsync();
+        }
+        else if (PresetPictures.Has(name))
+        {
+            await PresetPictures.OpenAsync(name, frame, controller);
+        }
+
         if (root is RootViewController screen)
         {
             await (name == GamePictures.Walk
@@ -247,7 +256,8 @@ internal static class NativePageShow
         await SayReadyAsync(fullName, root.TraitCollection);
     }
 
-    private static async Task TurnAsync(UIWindow window, bool onItsSide)
+    // For the walk as well.
+    internal static async Task TurnAsync(UIWindow window, bool onItsSide)
     {
         if (window.Bounds.Width > window.Bounds.Height == onItsSide)
         {
@@ -255,14 +265,27 @@ internal static class NativePageShow
         }
 
         var mask = onItsSide ? UIInterfaceOrientationMask.LandscapeRight : UIInterfaceOrientationMask.Portrait;
-        string? refused = null;
-        window.WindowScene!.RequestGeometryUpdate(
-            new UIWindowSceneGeometryPreferencesIOS(mask), error => refused = error.LocalizedDescription);
-        await UntilAsync(
-            () => refused is not null || window.Bounds.Width > window.Bounds.Height == onItsSide, "The turned window");
-        if (refused is not null)
+
+        // iOS refuses while a sheet comes or goes, so it is asked more than once.
+        for (var attempt = 1; ; attempt++)
         {
-            throw new InvalidOperationException($"iOS did not turn the window: {refused}");
+            string? refused = null;
+            window.WindowScene!.RequestGeometryUpdate(
+                new UIWindowSceneGeometryPreferencesIOS(mask), error => refused = error.LocalizedDescription);
+            await UntilAsync(
+                () => refused is not null || window.Bounds.Width > window.Bounds.Height == onItsSide,
+                "The turned window");
+            if (refused is null)
+            {
+                return;
+            }
+
+            if (attempt == 6)
+            {
+                throw new InvalidOperationException($"iOS did not turn the window: {refused}");
+            }
+
+            await Task.Delay(500);
         }
     }
 

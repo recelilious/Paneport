@@ -29,6 +29,35 @@ public sealed class TitleControlPresetsTests : IDisposable
         _folder.Dispose();
     }
 
+    // What the input takes. Where a finger has to be the mouse, beside the switch and where it is always the mouse, a
+    // mouse that is off points and clicks, with the preset's other values.
+    [Theory]
+    [InlineData(MouseMovement.Trackpad, false, false, false, MouseMovement.Trackpad)]
+    [InlineData(MouseMovement.Trackpad, true, false, false, MouseMovement.Trackpad)]
+    [InlineData(MouseMovement.Trackpad, true, true, false, MouseMovement.Off)]
+    [InlineData(MouseMovement.Trackpad, true, true, true, MouseMovement.Trackpad)]
+    [InlineData(MouseMovement.Off, true, false, false, MouseMovement.Direct)]
+    [InlineData(MouseMovement.Off, false, true, false, MouseMovement.Off)]
+    [InlineData(MouseMovement.Off, false, false, true, MouseMovement.Direct)]
+    [InlineData(MouseMovement.Off, true, true, true, MouseMovement.Direct)]
+    public void TheTouchMouseIsThePresetsUnlessTheSwitchCounts(
+        MouseMovement movement, bool hasSwitch, bool isDisabled, bool isAlwaysMouse, MouseMovement expected)
+    {
+        var clicks = movement == MouseMovement.Off ? MouseClicks.ControlsOnly : MouseClicks.Fingers;
+        var preset = ShippedPresets.Find(ShippedPresets.FullScreen)! with
+        {
+            Mouse = new PresetMouse { Movement = movement, Clicks = clicks, WheelFollowsFinger = false },
+        };
+
+        var mouse = preset.TouchMouseFor(hasSwitch, isDisabled, isAlwaysMouse);
+
+        Assert.Equal((expected, false), (mouse.Movement, mouse.WheelFollowsFinger));
+        if (movement == MouseMovement.Off && expected == MouseMovement.Direct)
+        {
+            Assert.Equal(MouseClicks.TapAndHold, mouse.Clicks);
+        }
+    }
+
     [Fact]
     public async Task WithoutASettingTheShippedOnesApply()
     {

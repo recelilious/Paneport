@@ -68,8 +68,13 @@ internal sealed class ControlPlay : IInputSink, IDisposable
     public void Stall(double milliseconds) => _time.Advance(TimeSpan.FromMilliseconds(milliseconds));
 
     // A finger on a control's middle, or beside it by so many points, right and down positive.
-    public bool Touch(int control, long finger = 1, double x = 0, double y = 0) =>
-        Touches.Began(finger, Touches.Places.All[control].X + x, Touches.Places.All[control].Y + y);
+    public bool Touch(int control, long finger = 1, double x = 0, double y = 0)
+    {
+        var place = Touches.Places.All[control];
+        var isOnControl = Touches.IsOnControl(place.X + x, place.Y + y);
+        var began = Touches.Began(finger, place.X + x, place.Y + y);
+        return began == isOnControl ? began : throw new InvalidOperationException($"It began: {began}.");
+    }
 
     public void Move(int control, long finger = 1, double x = 0, double y = 0) =>
         Touches.Moved(finger, Touches.Places.All[control].X + x, Touches.Places.All[control].Y + y);

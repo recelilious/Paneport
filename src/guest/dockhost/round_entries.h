@@ -3,10 +3,11 @@
 
 // Every function of an object of the client's library that the second round calls, and every event
 // that it knows, by the IDs of the interface record (docs/design/dock-interfaces.md). The round has
-// no other way to a function of an object. A test compares both lists with the record: each value
-// is the one of its entry, no position of the record's section 14.5 is here, and the functions are
-// the ones that its step T4 names (tests/Paneport.Core.Tests/Dock/DockRoundEntriesTests.cs). It
-// reads the lines below as they stand, so each keeps its form.
+// no other way to a function of an object. The third round calls these too, and beside them those
+// of account_entries.h. A test compares both lists with the record: each value is the one of its
+// entry, no position of the record's section 14.5 is here, and the functions are the ones that its
+// step T4 names (tests/Paneport.Core.Tests/Dock/DockRoundEntriesTests.cs). It reads the lines below
+// as they stand, so each keeps its form.
 
 #ifndef DOCK_ROUND_ENTRIES_H
 #define DOCK_ROUND_ENTRIES_H

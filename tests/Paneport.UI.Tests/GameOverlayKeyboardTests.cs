@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Paneport.Core.Input;
+using Paneport.Core.Settings;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
 using Paneport.UI.Input;
@@ -26,8 +27,8 @@ public sealed class GameOverlayKeyboardTests
         using var game = new GameFixture();
         using var overlay = await OverlayWindow.StartAsync(game);
         var menu = overlay.ViewModel.Menu;
-        var row = menu.Keys();
-        Assert.Equal("Open", row.ButtonText);
+        var row = menu.Keys!;
+        Assert.Equal("Open keyboard", row.ButtonText);
 
         overlay.OpenMenu();
         Assert.True(overlay.Router.IsBlocked);
@@ -36,22 +37,22 @@ public sealed class GameOverlayKeyboardTests
         Assert.True(overlay.Panel.IsShown);
         Assert.False(overlay.ViewModel.IsMenuOpen);
         Assert.False(overlay.Router.IsBlocked);
-        Assert.Equal("Hide", row.ButtonText);
+        Assert.Equal("Hide keyboard", row.ButtonText);
 
-        // The menu leaves the keyboard open, so that its row can close it.
+        // The menu leaves the keyboard open, so that its button can close it.
         overlay.OpenMenu();
         Assert.True(overlay.Panel.IsShown);
         row.Command.Execute(null);
         overlay.Settle();
         Assert.False(overlay.Panel.IsShown);
         Assert.False(overlay.ViewModel.IsMenuOpen);
-        Assert.Equal("Open", row.ButtonText);
+        Assert.Equal("Open keyboard", row.ButtonText);
 
-        // The keyboard's own key closes it, and the row says so.
+        // The keyboard's own key closes it, and the button says so.
         overlay.Keyboard.Open();
-        Assert.Equal("Hide", row.ButtonText);
+        Assert.Equal("Hide keyboard", row.ButtonText);
         overlay.Keyboard.Close();
-        Assert.Equal("Open", row.ButtonText);
+        Assert.Equal("Open keyboard", row.ButtonText);
         Assert.Empty(warnings.Entries);
     }
 
@@ -68,7 +69,7 @@ public sealed class GameOverlayKeyboardTests
         menu.End.Command.Execute(null);
 
         Assert.False(overlay.Panel.IsShown);
-        Assert.Equal("Open", menu.Keys().ButtonText);
+        Assert.Equal("Open keyboard", menu.Keys!.ButtonText);
         menu.Question!.No.Execute(null);
         Assert.False(overlay.Keyboard.IsOpen);
     }
@@ -96,7 +97,9 @@ public sealed class GameOverlayKeyboardTests
     public async Task TheOnScreenGamepadMakesRoomForTheKeyboard()
     {
         using var game = new GameFixture();
+        game.Fakes.Settings.Saved = AppSettings.Default with { DeveloperMode = true };
         using var overlay = await OverlayWindow.StartAsync(game);
+        overlay.ViewModel.UseOldGamepad();
         overlay.Settle();
         var gamepad = overlay.Find<OnScreenGamepad>("Gamepad");
         Assert.True(gamepad.IsVisible);
@@ -134,13 +137,13 @@ public sealed class GameOverlayKeyboardTests
     }
 
     [AvaloniaFact]
-    public async Task WithoutAKeyboardThereIsNoRow()
+    public async Task WithoutAKeyboardThereIsNoButton()
     {
         using var game = new GameFixture();
         await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
         using var viewModel = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
 
-        Assert.DoesNotContain(viewModel.Menu.Rows, row => row.Name == "Keyboard");
+        Assert.Null(viewModel.Menu.Keys);
         Assert.Empty(viewModel.KeyboardNoticeText);
     }
 

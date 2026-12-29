@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
@@ -59,7 +60,8 @@ public sealed class SessionMonitorTests : IDisposable
             Path.Combine(_workspace.Root, "shader-caches"),
             _dispatcher,
             TimeProvider.System,
-            _workspace.Log);
+            _workspace.Log,
+            ownPresets: _workspace.Presets);
         _recordFolder = Path.Combine(_workspace.Root, "sessions");
         _records = new SessionRecordStore(_recordFolder, _workspace.Log);
         _router = new GameInputRouter(new RecordingInputSink(), _time, new ManualScheduler(_time).Schedule);
@@ -470,7 +472,14 @@ public sealed class SessionMonitorTests : IDisposable
     [Fact]
     public async Task TheExportHoldsTheSettingsOfTheSession()
     {
-        _workspace.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Trackpad } };
+        _workspace.UserDefaults.Saved = new()
+        {
+            ControlPresets = new()
+            {
+                Kind = ControlPresetKind.KeyboardMouse,
+                KeyboardMouse = new() { Preset = ShippedPresets.Trackpad },
+            },
+        };
         _session.RefreshRate = 120;
         _session.Pixels = new ScreenPixels(2622, 1206);
         await RunAsync(new GraphicsSettings
@@ -518,7 +527,7 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Contains("| Upscaling with MetalFX | off |", table, StringComparison.Ordinal);
         Assert.Contains("| Aspect ratio | screen |", table, StringComparison.Ordinal);
         Assert.Contains("| Frame rate limit | none |", table, StringComparison.Ordinal);
-        Assert.Contains("| Touch mode | direct |", table, StringComparison.Ordinal);
+        Assert.Contains("| Touch mode | off |", table, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -527,7 +536,7 @@ public sealed class SessionMonitorTests : IDisposable
         var started = new DateTimeOffset(2026, 12, 22, 22, 15, 30, TimeSpan.FromHours(11));
         var header = new SessionHeader(
             started.AddDays(3), "steam-4100000100", "100", "0.1.0", Commit, "Release", "iPhone18,1", "26.1", "23B85", [], null, null, null,
-            "en_US.UTF-8", GameGraphics.Default, TouchMouseMode.Off,
+            "en_US.UTF-8", GameGraphics.Default, MouseMovement.Look,
             new SteamScanCost(840, 2113, 1572864),
             new DownloadTimes(started, started.AddHours(25).AddSeconds(7)));
         _records.Create(header)!.End(1, "The game was quit.", 0);

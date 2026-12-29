@@ -167,6 +167,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
                 TitlePageContents.SettingsSection,
                 [
                     .. Enumerable.Range(0, settings.Rows.Count).Select(row => $"{TitlePageContents.SettingItem}{row}"),
+                    .. settings.Presets is null ? Array.Empty<string>() : [TitlePageContents.PresetsItem],
                     TitlePageContents.AdvancedItem,
                 ]));
             if (settings.CanReset)

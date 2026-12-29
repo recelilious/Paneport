@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -35,18 +36,18 @@ public sealed class GameMenuViewModelTests
         await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
         overlay.OpenMenuCommand.Execute(null);
 
-        List<string> expected = ["On-screen controls", "Touches on the game", "Performance numbers"];
-        if (hasKeyboard)
-        {
-            expected.Insert(0, "Keyboard");
-        }
-
+        // The title's preset sends the gamepad alone, so the switch of the touch mouse stands for the touches.
+        List<string> expected = ["On-screen controls", "Disable the touch mouse", "Performance numbers"];
         if (developer)
         {
-            expected.Add("Measure for 10 minutes");
+            expected.AddRange(["Measure for 10 minutes", "Old on-screen controls"]);
         }
 
         Assert.Equal(expected, overlay.Menu.Rows.Select(row => row.Name));
+        Assert.Equal(("Adjust controls", "Adjust controls"), (overlay.Menu.Adjust.Name, overlay.Menu.Adjust.ButtonText));
+        Assert.Equal(
+            hasKeyboard ? ("Keyboard", "Open keyboard") : (null, null),
+            (overlay.Menu.Keys?.Name, overlay.Menu.Keys?.ButtonText));
         Assert.Equal(("Resume", "End", true), (overlay.Menu.Resume.Text, overlay.Menu.End.Text, overlay.Menu.End.IsDestructive));
     }
 
@@ -95,38 +96,32 @@ public sealed class GameMenuViewModelTests
         Assert.True(game.Input.ShowsOnScreenGamepad);
         Assert.True(controls.IsOn);
 
-        // One change is kept after another, so one of the controls would be in the file before that of the touches.
-        overlay.Menu.Touches().Choose(overlay.Menu.Touches().Choices.ToList().IndexOf("Trackpad"));
-        await StoredAsync(game, id, play => play?.Touch == TouchMouseMode.Trackpad);
-        Assert.Null((await game.Workspace.Compat.LoadAsync(id, Token)).Device.Entry!.Play!.Controls);
+        // One change is kept after another, so one of the controls would be in the file before that of the switch.
+        overlay.Menu.NoMouse().Change(false);
+        await UntilAsync(async () => (await game.Workspace.Compat.LoadAsync(id, Token))
+            .Device.Entry!.ControlPresets?.Gamepad?.TouchMouse == true);
+        Assert.Null((await game.Workspace.Compat.LoadAsync(id, Token)).Device.Entry!.Play);
 
         game.Input.HasOnScreenGamepad = true;
         Assert.Equal((true, string.Empty), (controls.CanChange, controls.Detail));
     }
 
     [Fact]
-    public async Task TheTouchesChangeTheInputAndAreKeptForTheTitle()
+    public async Task TheButtonOfTheAdjustingIsThereWhileTheControlsAreVisible()
     {
         using var game = new GameFixture();
-        var id = await game.PlayableAsync();
         using var overlay = Overlay(game);
-        await game.Controller.LaunchAsync(id, Token);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
         overlay.OpenMenuCommand.Execute(null);
-        var touches = overlay.Menu.Touches();
-        var trackpad = touches.Choices.ToList().IndexOf("Trackpad");
-        var direct = touches.Choices.ToList().IndexOf("Direct");
-        Assert.Equal(direct, touches.Chosen);
+        Assert.True(overlay.Menu.CanAdjust);
 
-        touches.Choose(trackpad);
+        game.Input.HasOnScreenGamepad = false;
+        Assert.False(overlay.Menu.CanAdjust);
 
-        Assert.Equal(TouchMouseMode.Trackpad, game.Input.TouchMode);
-        Assert.Equal(trackpad, touches.Chosen);
-        await StoredAsync(game, id, play => play?.Touch == TouchMouseMode.Trackpad);
-
-        touches.Choose(direct);
-
-        Assert.Equal(TouchMouseMode.Direct, game.Input.TouchMode);
-        await StoredAsync(game, id, play => play is null);
+        // Nothing happens with it then.
+        overlay.Menu.Adjust.Command.Execute(null);
+        Assert.False(overlay.Controls.IsAdjusting);
+        Assert.True(overlay.IsMenuOpen);
     }
 
     [Fact]
@@ -292,7 +287,7 @@ public sealed class GameMenuViewModelTests
         await game.Controller.LaunchAsync(id, Token);
 
         Assert.Equal(shown, game.Input.ShowsOnScreenGamepad);
-        Assert.Equal(shown, overlay.IsGamepadShown);
+        Assert.Equal(shown, overlay.Controls.AreShown);
 
         // Once for a launch: a later change stays.
         game.Input.ShowsOnScreenGamepad = !shown;
@@ -356,11 +351,14 @@ public sealed class GameMenuViewModelTests
 // The rows of the menu, by their names.
 internal static class MenuRowsOfTheGame
 {
-    public static ButtonRowViewModel Keys(this GameMenuViewModel menu) => Row<ButtonRowViewModel>(menu, "Keyboard");
+    public static SwitchRowViewModel NoMouse(this GameMenuViewModel menu) =>
+        Row<SwitchRowViewModel>(menu, "Disable the touch mouse");
+
+    // The old on-screen gamepad stands behind a switch of the developer mode, which the test turns on before.
+    public static void UseOldGamepad(this GameOverlayViewModel overlay) =>
+        Row<SwitchRowViewModel>(overlay.Menu, "Old on-screen controls").Change(true);
 
     public static SwitchRowViewModel Controls(this GameMenuViewModel menu) => Row<SwitchRowViewModel>(menu, "On-screen controls");
-
-    public static ChoiceRowViewModel Touches(this GameMenuViewModel menu) => Row<ChoiceRowViewModel>(menu, "Touches on the game");
 
     public static SwitchRowViewModel Numbers(this GameMenuViewModel menu) => Row<SwitchRowViewModel>(menu, "Performance numbers");
 

@@ -89,11 +89,11 @@ internal sealed partial class NativePageWalk
     // A title that has been started changes its Windows files only after a yes.
     private async Task WorkOnTheAdvancedSettingsAsync()
     {
-        // The row stands after those of the settings, in their section.
+        // The row stands after those of the settings and that of the presets, in their section.
         const int Section = 1;
-        var rows = TitlePage().Settings!.Rows.Count;
-        var list = ScrollTheListTo(Section, rows);
-        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(rows, Section));
+        var place = TitlePage().Settings!.Rows.Count + 1;
+        var list = ScrollTheListTo(Section, place);
+        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(place, Section));
         await UntilAsync(() => RowsDiffer(pages: 3) ?? MenusDiffer(), "The advanced settings");
 
         var programs = (SettingRowViewModel)Group("compatibility").Rows[0];
@@ -379,11 +379,14 @@ internal sealed partial class NativePageWalk
             return "another page shows";
         }
 
+        // Every page with rows has some. Before its first reading it has none, and the view shows none either.
         var groups = Rows().Groups;
-        return PlacesDiffer(view, [.. groups.Select(group => group.Rows.Select(NameOn).ToList())])
-            ?? TextsDiffer(view, groups.SelectMany(TextsOf))
-            ?? ButtonsDiffer(view)
-            ?? ControlsDiffer(ListOf(view)!);
+        return groups.Count == 0
+            ? "the page has no rows yet"
+            : PlacesDiffer(view, [.. groups.Select(group => group.Rows.Select(NameOn).ToList())])
+                ?? TextsDiffer(view, groups.SelectMany(TextsOf))
+                ?? ButtonsDiffer(view)
+                ?? ControlsDiffer(ListOf(view)!);
     }
 
     // A switch and a stepper stand in their row, beside its texts.
@@ -409,9 +412,14 @@ internal sealed partial class NativePageWalk
             ? "a row has no menu yet"
             : null;
 
-    // What a cell is known by. The one of the curve does not say its name, which is that of the page.
-    private static string NameOn(RowViewModel row) =>
-        row is HeatCurveRowViewModel curve ? SettingsTexts.Rate(curve.Points.Normal) : row.Name;
+    // What a cell is known by. The one of the curve does not say its name, which is that of the page, and segments
+    // only say what can be chosen.
+    private static string NameOn(RowViewModel row) => row switch
+    {
+        HeatCurveRowViewModel curve => SettingsTexts.Rate(curve.Points.Normal),
+        ChoiceRowViewModel choice => choice.Choices[choice.Chosen],
+        _ => row.Name,
+    };
 
     private static IEnumerable<string> TextsOf(RowGroup group) =>
         [group.Header, group.Footer, .. group.Rows.SelectMany(TextsOf)];
@@ -425,6 +433,9 @@ internal sealed partial class NativePageWalk
         StepperRowViewModel stepper => [stepper.Name, stepper.Value],
         HeatCurveRowViewModel curve =>
             [SettingsTexts.Rate(curve.Points.Normal), SettingsTexts.Rate(curve.Points.High)],
+        ChoiceRowViewModel choice => [.. choice.Choices],
+        PresetRowViewModel preset =>
+            [preset.Name, preset.Detail, preset.IsChosen ? ControlPresetTexts.Default : string.Empty],
         _ => [row.Name],
     };
 

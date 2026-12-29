@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using Paneport.Core;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
@@ -50,7 +51,11 @@ internal static class SampleGames
         storage.Run();
         var own = storage.PathOf(StorageLayout.Compat);
         var compat = new CompatDatabase(new BundledSnapshot(reviewed), new DeviceLayerStore(own), userDefaults);
-        var importer = new GameImporter(container, storage, compat, _ => FreeBytes, running.Log);
+        var presets = new ControlPresetStore(
+            storage.PathOf(StorageLayout.Controls), new PhysicalFileSystem(), running.Log);
+        phone.Presets = presets;
+        var importer = new GameImporter(
+            container, storage, compat, _ => FreeBytes, running.Log, presets: presets);
 
         SaveTheSteamTitle(reviewed, own);
         SaveTheAddedProgram(importer, own);
@@ -67,7 +72,8 @@ internal static class SampleGames
             Path.Combine(folder, "shaders"),
             dispatcher,
             phone,
-            running.Log);
+            running.Log,
+            ownPresets: presets);
         var records = new SessionRecordStore(Path.Combine(folder, RecordsFolderName), running.Log);
         var monitor = new SessionMonitor(
             controller,
@@ -88,7 +94,7 @@ internal static class SampleGames
             var router = new GameInputRouter(new Nowhere(), phone, DeviceGameInput.RunLater);
             var keyboard = new GameKeyboard(
                 router, new GameKeyboardPanel(screen, running.Log), DeviceGameInput.RunLater);
-            var kept = new TitlePlaySettings(compat, running.Log);
+            var kept = new TitlePlaySettings(compat, running.Log, presets, settings);
             input = router;
 
             // What is plugged into the Mac goes to a router of its own, because it must not change a picture. The
@@ -102,7 +108,7 @@ internal static class SampleGames
                 screen,
                 () => new GameOverlayViewModel(controller, monitor, router, keyboard, kept),
                 () => monitor,
-                new DeviceGameInput(router, capture, compat, new AppLifecycle(), running.Log),
+                new DeviceGameInput(router, capture, new AppLifecycle()),
                 running.Log);
         }
 

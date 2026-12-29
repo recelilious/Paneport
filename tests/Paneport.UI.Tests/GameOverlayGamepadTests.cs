@@ -8,6 +8,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Paneport.Core.Input;
+using Paneport.Core.Settings;
 using Paneport.Core.ViewModels;
 using Paneport.UI.Input;
 using Paneport.UI.Views;
@@ -63,6 +64,7 @@ public sealed class GameOverlayGamepadTests
     public async Task TheGamepadIsNotDrawnBeforeTheGameRuns()
     {
         using var game = new GameFixture();
+        game.Fakes.Settings.Saved = AppSettings.Default with { DeveloperMode = true };
         game.Input.ShowsOnScreenGamepad = true;
         using var overlay = new OverlayFixture(game);
 
@@ -71,6 +73,7 @@ public sealed class GameOverlayGamepadTests
 
         var id = await game.PlayableAsync();
         await game.Controller.LaunchAsync(id, CancellationToken.None);
+        overlay.ViewModel.UseOldGamepad();
         overlay.Settle();
 
         Assert.True(overlay.ViewModel.IsGamepadShown);
@@ -130,6 +133,7 @@ public sealed class GameOverlayGamepadTests
     {
         // The head builds the overlay once, before any title starts, as the iOS composition root does.
         using var game = new GameFixture();
+        game.Fakes.Settings.Saved = AppSettings.Default with { DeveloperMode = true };
         game.Input.ShowsOnScreenGamepad = true;
         using var overlay = new OverlayFixture(game);
         Assert.Same(PadLayout.Standard, overlay.Gamepad.Layout);
@@ -138,6 +142,7 @@ public sealed class GameOverlayGamepadTests
         await game.Workspace.Device.UpdateAsync(
             id, entry => entry! with { TouchLayout = PadLayout.StandardName }, CancellationToken.None);
         await game.Controller.LaunchAsync(id, CancellationToken.None);
+        overlay.ViewModel.UseOldGamepad();
         overlay.Settle();
 
         Assert.Equal(PadLayout.StandardName, game.Controller.Config!.TouchLayout);
@@ -332,6 +337,7 @@ public sealed class GameOverlayGamepadTests
             string? touchLayout = null)
         {
             var id = await game.PlayableAsync();
+            game.Fakes.Settings.Saved = AppSettings.Default with { DeveloperMode = true };
             if (touchLayout is not null)
             {
                 await game.Workspace.Device.UpdateAsync(
@@ -340,6 +346,7 @@ public sealed class GameOverlayGamepadTests
 
             await game.Controller.LaunchAsync(id, CancellationToken.None);
             var overlay = new OverlayFixture(game, width, height, safeArea);
+            overlay.ViewModel.UseOldGamepad();
             overlay.Settle();
             return overlay;
         }

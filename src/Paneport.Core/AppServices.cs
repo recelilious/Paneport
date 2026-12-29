@@ -3,6 +3,7 @@
 
 using Paneport.Core.About;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Files;
 using Paneport.Core.Hosting;
@@ -15,6 +16,7 @@ using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
+using Paneport.Core.ViewModels.Shelf;
 
 namespace Paneport.Core;
 
@@ -120,6 +122,21 @@ public sealed class AppServices
     public PlayedPrefixNotes? PrefixNotes =>
         _prefixNotes ??= Games is { } games && LastUsed is { } used
             ? new PlayedPrefixNotes(games.Compat, used, Settings, games.Importer.HasOwnWindowsFiles, Log)
+            : null;
+
+    /// <summary>
+    /// Gets what puts a text in the phone's clipboard, or null in a head or a test that has none.
+    /// </summary>
+    public ITextClipboard? TextClipboard { get; init; }
+
+    private PresetPages? _presetPages;
+
+    // What the pages of the control presets are made of, or null in a head or a test that keeps no presets. The
+    // copied preset is one for the app, so this is made once.
+    internal PresetPages? PresetPages =>
+        _presetPages ??= Games is { Importer.Presets: { } presets } games
+            ? new PresetPages(
+                new ControlPresetLibrary(games.Compat, presets, Log), new ControlPresetDesk(), TextClipboard)
             : null;
 
     /// <summary>

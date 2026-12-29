@@ -23,5 +23,5 @@ internal static class ControlFaces
         _ => face.IsStick() ? ControlGesture.Direction : ControlGesture.Press,
     };
 
-    private static bool IsPad(this ControlFace face) => face <= ControlFace.RightStick;
+    public static bool IsPad(this ControlFace face) => face <= ControlFace.RightStick;
 }

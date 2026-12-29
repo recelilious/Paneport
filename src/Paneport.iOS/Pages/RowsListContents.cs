@@ -25,11 +25,13 @@ internal sealed class RowsListContents
 
     public static void Register(UICollectionView list)
     {
+        list.RegisterClassForCell(typeof(ChoiceCell), nameof(ChoiceRowViewModel));
         list.RegisterClassForCell(typeof(DownloadCell), nameof(DownloadItemViewModel));
         list.RegisterClassForCell(typeof(HeatCurveCell), nameof(HeatCurveRowViewModel));
         list.RegisterClassForCell(typeof(InputCheckTextCell), nameof(InputCheckTextRow));
         list.RegisterClassForCell(typeof(PadCell), nameof(InputCheckPadViewModel));
         list.RegisterClassForCell(typeof(PlainRowCell), nameof(PlainRowViewModel));
+        list.RegisterClassForCell(typeof(PresetCell), nameof(PresetRowViewModel));
         list.RegisterClassForCell(typeof(SettingCell), nameof(SettingRowViewModel));
         list.RegisterClassForCell(typeof(StepperCell), nameof(StepperRowViewModel));
         list.RegisterClassForCell(typeof(SwitchCell), nameof(SwitchRowViewModel));
@@ -82,11 +84,16 @@ internal sealed class RowsListContents
     {
         PlainRowViewModel row => row.Command,
         DownloadItemViewModel download => download.OpenCommand,
+        PresetRowViewModel preset => preset.Choose,
         _ => null,
     };
 
-    public IReadOnlyList<ShelfMenuItem> MenuAt(NSIndexPath path) =>
-        RowAt(path) is DownloadItemViewModel download ? download.Menu : [];
+    public UIMenu? MenuAt(NSIndexPath path) => RowAt(path) switch
+    {
+        DownloadItemViewModel { Menu: { Count: > 0 } menu } => MenuActions.Sections([menu]),
+        PresetRowViewModel preset => MenuActions.Sections(preset.Menu),
+        _ => null,
+    };
 
     public UICollectionViewCell CreateCell(UICollectionView collection, NSIndexPath indexPath, NSObject identifier)
     {
@@ -94,6 +101,9 @@ internal sealed class RowsListContents
         var cell = (UICollectionViewCell)collection.DequeueReusableCell(row.GetType().Name, indexPath);
         switch (row)
         {
+            case ChoiceRowViewModel choice:
+                ((ChoiceCell)cell).Show(choice);
+                break;
             case DownloadItemViewModel download:
                 ((DownloadCell)cell).Show(download);
                 break;
@@ -111,6 +121,9 @@ internal sealed class RowsListContents
                 break;
             case PlainRowViewModel plain:
                 ((PlainRowCell)cell).Show(plain);
+                break;
+            case PresetRowViewModel preset:
+                ((PresetCell)cell).Show(preset);
                 break;
             case SettingRowViewModel setting:
                 ((SettingCell)cell).Show(setting);
@@ -182,11 +195,10 @@ internal sealed class RowsListContents
         return section;
     }
 
-    // The entries of the row's menu once more, with the last one at the edge. None runs from a long swipe alone.
+    // The entries of a download's menu once more, with the last one at the edge. None runs from a long swipe alone.
     private UISwipeActionsConfiguration? SwipesAt(NSIndexPath indexPath)
     {
-        var menu = MenuAt(indexPath);
-        if (menu.Count == 0)
+        if (RowAt(indexPath) is not DownloadItemViewModel { Menu: { Count: > 0 } menu })
         {
             return null;
         }

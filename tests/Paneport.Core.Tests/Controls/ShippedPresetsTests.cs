@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Controls;
+using Paneport.Core.Sessions;
 using Paneport.Tests.Shared;
 using Xunit;
 
@@ -58,6 +60,22 @@ public sealed class ShippedPresetsTests
     public void EachKindHasOneToFallBackOn() => Assert.All(
         Enum.GetValues<ControlPresetKind>(),
         kind => Assert.Equal(kind, ShippedPresets.Find(ShippedPresets.FallbackOf(kind))!.Kind));
+
+    // On the two target phones, whose screens have three pixels to a point.
+    [Theory]
+    [InlineData(874, 402)]
+    [InlineData(956, 440)]
+    public void NoControlBesideThePictureHasItsMiddleOnIt(double width, double height)
+    {
+        var preset = ShippedPresets.Find(ShippedPresets.BesidePicture)!;
+        var picture = PictureArea.Of(ScreenPixels.Of(width, height, 3), AspectRatio.Ratio16x9, preset.Picture);
+        var places = new ControlPlaces(preset, width, height, 62, 0, 62, 21);
+
+        Assert.All(places.All, place => Assert.False(
+            place.X * 3 >= picture.X && place.X * 3 <= picture.X + picture.Width
+                && place.Y * 3 >= picture.Y && place.Y * 3 <= picture.Y + picture.Height,
+            $"{place} lies on {picture}"));
+    }
 
     // The switch of the mouse by touch exists for the two gamepads alone. The third one sends keys and the mouse.
     [Fact]

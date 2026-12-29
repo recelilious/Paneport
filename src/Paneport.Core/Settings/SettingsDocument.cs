@@ -55,6 +55,10 @@ internal sealed class SettingsDocument
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? PreparationWorked { get; set; }
 
+    [JsonPropertyName("touchMouseExplained")]
+    [JsonConverter(typeof(LenientBooleanConverter))]
+    public bool? TouchMouseExplained { get; set; }
+
     [JsonPropertyName("prefixesNoted")]
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? PrefixesNoted { get; set; }

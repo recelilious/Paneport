@@ -119,6 +119,10 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
 
     // The apps and depots of the packages that the licenses give, from the last read when the
     // license list is still the same one.
+    // True when the account's licenses hold the app, and null when they do not say so.
+    internal async Task<bool?> HasAppAsync(uint appId, CancellationToken cancellationToken) =>
+        (await OwnedAsync(cancellationToken).ConfigureAwait(false)).Apps.Contains(appId) ? true : null;
+
     private async Task<OwnedSets> OwnedAsync(CancellationToken cancellationToken)
     {
         if (!_session.IsLoggedOn)

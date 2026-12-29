@@ -28,10 +28,27 @@ public static class OverlayTexts
     public static string Keyboard => UiLanguage.Pick("Keyboard", "键盘");
 
     /// <summary>The button that opens the phone's keyboard.</summary>
-    public static string OpenKeyboard => UiLanguage.Pick("Open", "打开");
+    public static string OpenKeyboard => UiLanguage.Pick("Open keyboard", "打开键盘");
 
     /// <summary>The button that closes the phone's keyboard.</summary>
-    public static string CloseKeyboard => UiLanguage.Pick("Hide", "收起");
+    public static string CloseKeyboard => UiLanguage.Pick("Hide keyboard", "收起键盘");
+
+    /// <summary>The button that opens the panel of the on-screen controls' size and opacity.</summary>
+    public static string AdjustControls => UiLanguage.Pick("Adjust controls", "调整按键");
+
+    /// <summary>The panel's row of the opacity of all controls.</summary>
+    public static string Opacity => UiLanguage.Pick("Opacity", "不透明度");
+
+    /// <summary>The switch that keeps touches on the picture from being the mouse.</summary>
+    public static string DisableTouchMouse => UiLanguage.Pick("Disable the touch mouse", "禁用触摸鼠标");
+
+    /// <summary>The developer mode's switch that brings the old on-screen controls back for a comparison.</summary>
+    public static string OldControls => UiLanguage.Pick("Old on-screen controls", "旧的屏幕按键");
+
+    /// <summary>The notice of the first touch on the picture that did nothing.</summary>
+    public static string TouchMouseIsOff => UiLanguage.Pick(
+        "Touching the picture is not the mouse now. To use it, turn off “Disable the touch mouse” in the menu.",
+        "点画面不会触发鼠标。要用的话，在菜单里关掉“禁用触摸鼠标”。");
 
     /// <summary>Why the on-screen controls do not show and cannot be turned on.</summary>
     public static string ControllerConnected => UiLanguage.Pick(

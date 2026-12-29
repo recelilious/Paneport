@@ -396,6 +396,8 @@ static void check_limits(struct pp_test_run *run) {
 #define WATCH_LONGER 900000U
 // How often the checks of the watch look for what its thread does, a millisecond or more apart.
 #define WATCH_ROUNDS 5000U
+// A nap that the clock of GetTickCount64 notices, in milliseconds.
+#define WATCH_NAP 50U
 
 // The limit and the code of a session's end stand, whatever the steps ask for after it.
 // A code that was decided before the session ended stands, and so does its limit.
@@ -484,6 +486,7 @@ static void check_watch(struct pp_test_run *run) {
     dock_watch_follow(&watch, event, WATCH_LONG);
     dock_watch_arm(&watch, WATCH_LONGER, DOCK_EXIT_LICENSE_TIMEOUT);
     (void)pp_test_check(run, is_false(dock_watch_pause(&watch, 1U)), "the session goes on");
+    (void)pp_test_check(run, dock_watch_since_end(&watch) == 0U, "no time since an end");
     token.bytes[0] = 'x';
     (void)SetEvent(event);
     (void)pp_test_check(run, dock_watch_pause(&watch, WATCH_LONG), "the session ends");
@@ -499,6 +502,14 @@ static void check_watch(struct pp_test_run *run) {
         "the code of the end");
     (void)pp_test_check(run, watch.armed, "the limit is not taken away");
     (void)pp_test_check(run, watch.deadline == deadline, "the limit is not moved");
+    // The end is one limit before the deadline, and the time since then goes on.
+    Sleep(WATCH_NAP);
+    const ULONGLONG passed = GetTickCount64() + WATCH_LONG - deadline;
+    const DWORD since_end = dock_watch_since_end(&watch);
+    (void)pp_test_check(run, passed != 0U, "some time after the end");
+    (void)pp_test_check(run, since_end >= passed, "the time since the end");
+    (void)pp_test_check(run, since_end <= GetTickCount64() + WATCH_LONG - deadline,
+                        "no more time than that since the end");
     check_decided_code(run);
     check_end_at_a_limit(run);
     check_unusable_event(run);

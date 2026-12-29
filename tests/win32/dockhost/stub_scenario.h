@@ -83,11 +83,12 @@
 // u10_other_yes, u10_list_no, u11_zero, u11_changes, u11_many, u11_without_known, a1_unlicensed,
 // a1_place_16, a1_neither, u4_off_late, u4_off_stays, end_in_licenses and end_in_u19_blocks.
 #define PP_STUB_ACCOUNT_SCENARIOS                                                                  \
-    "e3_before_u1", "u1_blocks", "u1_faults", "u2_refused", "u2_blocks", "u2_faults",              \
-        "e2_refused", "e2_retries", "e3_refused", "e5_none", "e5_servers_only", "e5_other_user",   \
-        "e5_short", "e3_later", "e3_later_signed_in", "u3_stays_no", "u4_stays_3", "u10_blocks",   \
-        "u19_blocks", "u3_off_stays", "u4_off_connected", "end_before_u1", "end_in_u1",            \
-        "end_in_u2", "end_in_wait", "end_signed_in", "end_in_u19"
+    "e3_before_u1", "u1_blocks", "u1_faults", "u2_refused", "u2_pending", "u2_slow", "u2_blocks",  \
+        "u2_faults", "e2_refused", "e2_retries", "e3_refused", "e5_none", "e5_servers_only",       \
+        "e5_other_user", "e5_short", "e3_later", "e3_later_signed_in", "e3_long_signed_in",        \
+        "u3_stays_no", "u4_stays_3", "u10_slow", "u10_blocks", "u19_slow", "u19_blocks",           \
+        "e3_long_after_u19", "u3_off_stays", "u4_off_connected", "end_before_u1", "end_in_u1",     \
+        "end_in_u2", "end_in_wait", "end_in_wait_late", "end_signed_in", "end_in_u19"
 
 struct pp_stub_scenario {
     char name[PP_STUB_SCENARIO_MAX];

@@ -8,13 +8,19 @@
 //   sign-in   the queue emptied, U1, U2, the wait for E5
 //   signed-in U3 and U4 until both say so, U5, U7, A13
 //   licenses  only in the mode of that name: the wait, I2, U10, U11, A1
-//   sign-off  U3 and U4 once more, U19, the wait until nobody is signed in
+//   sign-off  U3 and U4 until they are plain, U19, the wait until nobody is signed in
 //   shutdown  C12, C13, C1
 //
-// Four rules hold in all of it:
+// Six rules hold in all of it:
 // - U1 and U2 are called only when every answer of T4 was right in this process and nothing ends.
-// - U19 is called only right after U3 said yes and U4 gave 4, in whatever way the round came there.
-//   T4 had U3 say no before, so the answer changed with the sign-in.
+// - U19 is called only right after U3 said yes and U4 gave 4. T4 had U3 say no before, so the
+//   answer changed with the sign-in.
+// - Once U2 was called, every way out goes through the step "sign-off", whatever U2 answered and
+//   whatever ended the round, and a sign-in that is still on its way gets a short time there. So
+//   nobody stays signed in who could be signed off.
+// - From the step "sign-in" on a call has its whole limit, whatever the ones before it took. The
+//   steps look at their own time between two calls, so that they end by way of the sign-off. Only a
+//   call that does not come back lets the watch end the process.
 // - The token is overwritten at the latest when the sign-in is decided, and always before the
 //   sign-off and the shutdown. Once the session ends, the watch overwrites it at once.
 // - No name, no ID, no list and no number that could come from one is reported.
@@ -97,12 +103,19 @@ struct third {
     const struct dock_third_secrets *secrets;
     enum phase phase;
     enum seen seen;
+    // When the time of the step is over, by GetTickCount64.
+    ULONGLONG step_until;
     // E2 and E3 that came before U1 and were dropped.
     uint32_t dropped;
     // Whether messages were asked for since T4, whether one came, and whether the record knows one.
     bool is_served;
     bool any_message;
     bool any_known;
+    // A message was not what the record says: its data could not be read, or an event that the
+    // round reads had another size. That ends the round.
+    bool has_wrong_message;
+    // The library wrote past the block of a message, so none is asked for any more.
+    bool has_overrun;
     // An event of the record that the round does not read, and whose size was another one.
     bool has_other_size;
     enum dock_event other_size;
@@ -116,7 +129,7 @@ struct third {
     uint32_t later_end;
     // When E6 came last, or the sign-in was complete, by GetTickCount64.
     ULONGLONG licenses_moved;
-    // U2 started a sign-in, so that somebody may be signed in.
+    // U2 was called. From then on somebody may be signed in, whatever it answered.
     bool is_started;
 };
 
@@ -187,7 +200,7 @@ enum dock_exit dock_third_round_take_token(const struct dock_host *host, struct 
     return code;
 }
 
-// Whether the round reads the data of an event. A wrong size of one of these ends it.
+// Whether the round reads the data of an event. Another size of one of these ends the round.
 static bool is_read(enum dock_event event) {
     switch (event) {
     case DOCK_EVENT_E2:
@@ -243,25 +256,33 @@ static void read_end(struct third *third, const struct dock_block *block, enum d
     }
 }
 
-// Takes one message. The size decides before the data is read. False when it ends the round.
+static void refuse_message(struct third *third, enum dock_fact fact) {
+    third->has_wrong_message = true;
+    (void)dock_round_judge_known(&third->round, fact, false);
+}
+
+// Takes one message. The size decides before the data is read. A wrong one ends the round, but not
+// the fetching: it is given back like any other, because the sign-off needs the ones behind it.
 static bool take_message(void *context, const struct dock_block *block, enum dock_event event) {
     struct third *third = context;
     third->any_message = true;
     if (!dock_round_is_readable(block)) {
-        return dock_round_judge_known(&third->round, DOCK_FACT_ANSWER_B1_IN, false);
+        refuse_message(third, DOCK_FACT_ANSWER_B1_IN);
+        return true;
     }
     if (event == DOCK_EVENT_UNKNOWN) {
         return true;
     }
     third->any_known = true;
     if (!dock_round_has_size(block, event)) {
-        if (!is_read(event)) {
+        if (is_read(event)) {
+            dock_report_id(DOCK_FACT_SIZE_EVENT_IN, dock_round_event_id(event));
+            refuse_message(third, DOCK_FACT_ANSWER_SIZES_IN);
+        } else {
             third->has_other_size = true;
             third->other_size = event;
-            return true;
         }
-        dock_report_id(DOCK_FACT_SIZE_EVENT_IN, dock_round_event_id(event));
-        return dock_round_judge_known(&third->round, DOCK_FACT_ANSWER_SIZES_IN, false);
+        return true;
     }
     if (third->phase == PHASE_BEFORE) {
         // Nothing answers a sign-in that has not begun. An E2 or E3 here belongs to the client's
@@ -287,51 +308,74 @@ static bool take_message(void *context, const struct dock_block *block, enum doc
     return true;
 }
 
-// Lets the client work and fetches its messages. False when a message ends the round. to_the_end
-// demands that none is left afterwards.
+// Lets the client work and fetches its messages. False once a message was wrong, which ends the
+// round. to_the_end demands that none is left afterwards.
 static bool serve(struct third *third, bool to_the_end) {
     struct dock_round *round = &third->round;
     third->is_served = true;
     (void)dock_round_call(round, DOCK_ENTRY_C9, 0U, 0U, 0U);
+    if (third->has_overrun) {
+        return false;
+    }
     switch (dock_round_fetch(round, to_the_end, take_message, third)) {
-    case DOCK_FETCH_DONE:
-        return true;
     case DOCK_FETCH_TOO_MANY:
         // The next turn takes the rest, and the limit of the wait stands.
         if (to_the_end) {
             return dock_round_judge_expected(round, DOCK_FACT_ANSWER_X2_IN, false);
         }
-        return true;
+        break;
     case DOCK_FETCH_OVERRUN:
+        // The next message could be longer still, and overwrite what is this program's own.
+        third->has_overrun = true;
         return dock_round_judge_known(round, DOCK_FACT_ANSWER_B1_IN, false);
+    case DOCK_FETCH_DONE:
     case DOCK_FETCH_STOPPED:
     default:
-        return false;
+        break;
     }
-}
-
-// One turn of a wait: serves the client, and pauses. False when the wait is over, because a message
-// ended the round, because the session ends, or because the connection of a complete sign-in did.
-static bool turn(struct third *third) {
-    struct dock_round *round = &third->round;
-    if (!serve(third, false)) {
-        return false;
-    }
-    if (third->has_later_end) {
-        dock_round_report_small(DOCK_FACT_LATER_END, third->later_end);
-        dock_round_end_at(round, "e3", DOCK_EXIT_SIGN_IN);
-        return false;
-    }
-    if (dock_round_pause(round, TURN_PAUSE)) {
+    if (third->has_wrong_message) {
         return false;
     }
     return true;
 }
 
-// Gives a step the time of its wait, and that of one call that begins at the end of it.
+// One turn of a wait: serves the client, and pauses. False when the wait for an answer is over,
+// because a message ended the round, because the session ends, or because the connection of a
+// complete sign-in did. The way out takes its turns whatever this says.
+static bool turn(struct third *third) {
+    struct dock_round *round = &third->round;
+    bool goes_on = serve(third, false);
+    if (third->has_later_end) {
+        dock_round_report_small(DOCK_FACT_LATER_END, third->later_end);
+        dock_round_end_at(round, "e3", DOCK_EXIT_SIGN_IN);
+        goes_on = false;
+    }
+    if (dock_round_pause(round, TURN_PAUSE)) {
+        goes_on = false;
+    }
+    return goes_on;
+}
+
+// Begins the wait of a step and says when it is over. The step as a whole has the time of one call
+// more, for what it asks after the wait.
 static ULONGLONG begin_wait(struct third *third, DWORD wait) {
-    dock_round_give_time(&third->round, wait + third->round.host->limits->try_round);
-    return GetTickCount64() + wait;
+    const ULONGLONG until = GetTickCount64() + wait;
+    third->step_until = until + third->round.host->limits->try_round;
+    return until;
+}
+
+// Whether a step may make its next call. Not once the session ends, since the sign-off needs what
+// is left of the time, and not when the time of the step is over, which ends the round.
+static bool may_ask(struct third *third) {
+    struct dock_round *round = &third->round;
+    if (dock_round_ends(round)) {
+        return false;
+    }
+    if (GetTickCount64() < third->step_until) {
+        return true;
+    }
+    dock_round_end_at(round, "time", DOCK_EXIT_TRY_TIMEOUT);
+    return false;
 }
 
 static bool ask_user(struct third *third, enum dock_entry entry) {
@@ -427,7 +471,6 @@ static bool sign_in(void *context) {
 
     // The client may have tried to connect by itself since T4. Its E2 or E3 has to be gone before
     // U1, or it would read as Steam's answer to this sign-in.
-    (void)begin_wait(third, 0U);
     const bool is_empty = serve(third, true);
     dock_report_number(DOCK_FACT_EVENTS_DROPPED, third->dropped);
     if (!is_empty) {
@@ -460,6 +503,7 @@ static bool sign_in(void *context) {
         return false;
     }
     third->phase = PHASE_SIGNING_IN;
+    third->is_started = true;
     const uint32_t result = (uint32_t)dock_round_call(round, DOCK_ENTRY_U2, account, 0U, 0U);
     SecureZeroMemory(&account, sizeof account);
     dock_round_report_small(DOCK_FACT_VALUE_U2, result);
@@ -474,7 +518,6 @@ static bool sign_in(void *context) {
         return false;
     }
     dock_report_word(DOCK_FACT_ANSWER_U2, "passed");
-    third->is_started = true;
 
     const bool goes_on = await_sign_in(third);
     forget_in_round(third, "after-answer");
@@ -500,17 +543,23 @@ static bool confirm_sign_in(void *context) {
     dock_round_report_small(DOCK_FACT_VALUE_U4_IN, standing.state);
     const bool is_in = dock_round_judge_known(round, DOCK_FACT_ANSWER_U3_IN, standing.is_in);
     if (!dock_round_judge_known(round, DOCK_FACT_ANSWER_U4_IN, standing.state == STATE_SIGNED_IN) ||
-        !is_in) {
+        !is_in || !may_ask(third)) {
         return false;
     }
     report_yes_or_no(DOCK_FACT_VALUE_U5_IN, ask_user(third, DOCK_ENTRY_U5));
-    report_yes_or_no(DOCK_FACT_VALUE_U7, ask_user(third, DOCK_ENTRY_U7));
-    if (round->has_folder) {
-        // A3 lies above it and supports it.
-        report_yes_or_no(DOCK_FACT_VALUE_A13, ask_user(third, DOCK_ENTRY_A13));
-    } else {
-        dock_report_word(DOCK_FACT_VALUE_A13, "not-asked");
+    if (!may_ask(third)) {
+        return false;
     }
+    report_yes_or_no(DOCK_FACT_VALUE_U7, ask_user(third, DOCK_ENTRY_U7));
+    if (!round->has_folder) {
+        // A3 lies above A13, and only its answer supports it.
+        dock_report_word(DOCK_FACT_VALUE_A13, "not-asked");
+        return true;
+    }
+    if (!may_ask(third)) {
+        return false;
+    }
+    report_yes_or_no(DOCK_FACT_VALUE_A13, ask_user(third, DOCK_ENTRY_A13));
     return true;
 }
 
@@ -563,12 +612,15 @@ static bool judge_list(struct third *third, const uint32_t apps[APPS_MAX], uint3
     }
     dock_report_word(DOCK_FACT_ANSWER_U11_KNOWN, holds_known ? "expected" : "unexpected");
     // Each of the three is asked, so that a wrong answer leaves no doubt about the others.
-    const bool first = has_app(third, apps[0]);
-    const bool middle = has_app(third, apps[count / 2U]);
-    const bool last = has_app(third, apps[count - 1U]);
-    bool all = first;
-    if (!middle || !last) {
-        all = false;
+    const uint32_t places[] = {0U, count / 2U, count - 1U};
+    bool all = true;
+    for (size_t index = 0; index < sizeof places / sizeof places[0]; index++) {
+        if (!may_ask(third)) {
+            return false;
+        }
+        if (!has_app(third, apps[places[index]])) {
+            all = false;
+        }
     }
     return dock_round_judge_known(&third->round, DOCK_FACT_ANSWER_U10_LIST, all);
 }
@@ -585,6 +637,9 @@ static bool ask_list(struct third *third) {
     }
     if (count == 0U) {
         return dock_round_judge_known(round, DOCK_FACT_ANSWER_U11, false);
+    }
+    if (!may_ask(third)) {
+        return false;
     }
     const uint32_t listed = (uint32_t)dock_round_call(
         round, DOCK_ENTRY_U11, dock_round_number_of(apps), APPS_MAX, LIST_FLAG);
@@ -606,11 +661,14 @@ static bool is_owner_at(const unsigned char *state, size_t offset) {
 }
 
 // A1 for the known app. The layout of its block is the most doubtful one of the record, so what it
-// says is written down and ends nothing.
-static void ask_app_state(struct third *third) {
+// says is written down and ends nothing. False when the step may not ask any more.
+static bool ask_app_state(struct third *third) {
     if (!third->round.has_folder) {
         dock_report_word(DOCK_FACT_ANSWER_A1, "open");
-        return;
+        return true;
+    }
+    if (!may_ask(third)) {
+        return false;
     }
     unsigned char state[APP_STATE_SIZE] = {0U};
     const bool given = dock_round_is_yes(
@@ -627,6 +685,7 @@ static void ask_app_state(struct third *third) {
     }
     dock_report_word(DOCK_FACT_LAYOUT_A1, layout);
     SecureZeroMemory(state, sizeof state);
+    return true;
 }
 
 // The step "licenses". What the client says about the known app is only written down, since nobody
@@ -635,77 +694,109 @@ static void ask_app_state(struct third *third) {
 static bool ask_licenses(void *context) {
     struct third *third = context;
     struct dock_round *round = &third->round;
-    if (!await_licenses(third)) {
+    if (!await_licenses(third) || !may_ask(third)) {
         return false;
     }
     dock_report_word(DOCK_FACT_ANSWER_U10_KNOWN,
                      has_app(third, KNOWN_APP) ? "expected" : "unexpected");
+    if (!may_ask(third)) {
+        return false;
+    }
     bool is_refused = true;
     if (has_app(third, NO_APP)) {
         is_refused = false;
     }
-    if (!dock_round_judge_known(round, DOCK_FACT_ANSWER_U10_OTHER, is_refused) ||
-        dock_round_ends(round) || !ask_list(third) || dock_round_ends(round)) {
+    if (!dock_round_judge_known(round, DOCK_FACT_ANSWER_U10_OTHER, is_refused) || !may_ask(third) ||
+        !ask_list(third)) {
         return false;
     }
-    ask_app_state(third);
-    return true;
+    return ask_app_state(third);
 }
 
-// Waits after U19 until U3 and U4 say that nobody is signed in, and gives what they said last. When
-// the session ends, half of the process's last seconds are left for the shutdown. False when a
-// message ended the round.
-static bool await_sign_off(struct third *third, struct standing *standing) {
-    struct dock_round *round = &third->round;
-    const struct dock_limits *limits = round->host->limits;
-    const ULONGLONG until = begin_wait(third, limits->sign_off_try);
-    ULONGLONG until_end = 0U;
+// How long an undecided sign-in may take once the session ends. The process has limits->sign_off
+// from that moment on: a quarter for this, half for U19 and its wait, and so a quarter at least for
+// the shutdown.
+static DWORD settle_share(const struct third *third) {
+    return third->round.host->limits->sign_off / 4U;
+}
+
+// When U19 and its wait have to be over, in milliseconds after the session's end. Asked right
+// before U19: when the session has ended by then, their half begins now, but no later than the
+// quarter before it is over.
+static DWORD sign_off_share(const struct third *third) {
+    const DWORD passed = dock_watch_since_end(third->round.watch);
+    const DWORD settling = settle_share(third);
+    return (passed < settling ? passed : settling) + (third->round.host->limits->sign_off / 2U);
+}
+
+// Whether a wait of the way out is over: at its limit, or share milliseconds after the session's
+// end.
+static bool is_over(struct third *third, ULONGLONG until, DWORD share) {
+    if (GetTickCount64() >= until) {
+        return true;
+    }
+    if (!dock_round_ends(&third->round)) {
+        return false;
+    }
+    return dock_watch_since_end(third->round.watch) >= share;
+}
+
+// Asks U3 and U4 until they say plainly whether somebody is signed in, and gives what they said
+// last. Whatever ended the round, the answer to the sign-in may still be on its way, and then the
+// account would be signed in a moment after the client was left. With a no and a state of 0, 1 or 2
+// none is, and to go on waiting would only let the client begin one.
+static struct standing settle(struct third *third) {
+    const ULONGLONG until = GetTickCount64() + third->round.host->limits->settle;
+    struct standing standing = ask_standing(third);
+    while (!is_signed_in(standing) && !is_nobody(standing) &&
+           !is_over(third, until, settle_share(third))) {
+        (void)turn(third);
+        standing = ask_standing(third);
+    }
+    return standing;
+}
+
+// Waits after U19 until U3 and U4 say that nobody is signed in, and gives what they said last. No
+// message cuts this short: the end of the connection is what it waits for.
+static struct standing await_sign_off(struct third *third, DWORD share) {
+    const ULONGLONG until = GetTickCount64() + third->round.host->limits->sign_off_try;
     for (;;) {
-        // The end of the connection is what this waits for, so only a wrong message ends it.
-        if (!serve(third, false)) {
-            return false;
-        }
-        *standing = ask_standing(third);
-        const ULONGLONG now = GetTickCount64();
-        if (dock_round_pause(round, TURN_PAUSE) && until_end == 0U) {
-            until_end = now + (limits->sign_off / 2U);
-        }
-        if (is_nobody(*standing) || now >= until || (until_end != 0U && now >= until_end)) {
-            return true;
+        (void)turn(third);
+        const struct standing standing = ask_standing(third);
+        if (is_nobody(standing) || is_over(third, until, share)) {
+            return standing;
         }
     }
 }
 
-// The step "sign-off", the only place with U19. Every way out of a sign-in that was started leads
-// here: a complete one, a refusal, no answer in time, and the end of the session.
+// The step "sign-off", the only place with U19. Every way out leads here once U2 was called: after
+// a complete sign-in, a refusal, also one by U2 itself, no answer in time, a wrong message, a step
+// without time, and the end of the session.
 static bool sign_off(void *context) {
     struct third *third = context;
     struct dock_round *round = &third->round;
-    (void)begin_wait(third, 0U);
-    dock_report_word(DOCK_FACT_LATER_END, "none");
 
-    const struct standing before = ask_standing(third);
-    // After a wait without an answer nobody asked yet. A no settles nothing then.
+    const struct standing before = settle(third);
+    dock_report_word(DOCK_FACT_LATER_END, "none");
+    // The step "signed-in" judged these two if the round got there. Otherwise a no settles nothing.
     dock_round_report_small(DOCK_FACT_VALUE_U4_IN, before.state);
     dock_report_word(DOCK_FACT_ANSWER_U3_IN, before.is_in ? "passed" : "open");
     dock_report_word(DOCK_FACT_ANSWER_U4_IN, before.state == STATE_SIGNED_IN ? "passed" : "open");
     if (!is_signed_in(before)) {
         dock_report_word(DOCK_FACT_SIGN_OFF, "left-out");
         if (round->code == DOCK_EXIT_OK && !dock_round_ends(round)) {
-            // Everything before went through, and now nobody is signed in any more.
+            // Everything before went through, and now the two do not say any more that somebody is
+            // signed in.
             dock_round_report_small(DOCK_FACT_VALUE_U4_OFF, before.state);
             (void)dock_round_judge_expected(round, DOCK_FACT_ANSWER_U3_OFF, false);
         }
         return false;
     }
 
+    const DWORD share = sign_off_share(third);
     third->phase = PHASE_SIGNED_OFF;
     (void)dock_round_call(round, DOCK_ENTRY_U19, 0U, 0U, 0U);
-    struct standing after = before;
-    if (!await_sign_off(third, &after)) {
-        dock_report_word(DOCK_FACT_SIGN_OFF, "part");
-        return false;
-    }
+    const struct standing after = await_sign_off(third, share);
     dock_report_word(DOCK_FACT_SIGN_OFF, is_nobody(after) ? "whole" : "part");
     dock_round_report_small(DOCK_FACT_VALUE_U4_OFF, after.state);
     bool is_out = true;
@@ -753,8 +844,11 @@ enum dock_exit dock_third_round_run(const struct dock_host *host, struct dock_wa
     // T4: every answer has to be right in this process. Among them are the build of the client and
     // the name that U22 gives back, which stands above the positions of U1, U2 and U19.
     const bool is_known = dock_round_ask_known(round);
-    // From here on the round asks in loops, and a report has a limit of lines.
+    // From here on the round asks in loops, and a report has a limit of lines. And somebody may be
+    // signed in, whom only an orderly end signs off: a call that got too little time because the
+    // ones before it were slow would let the watch end the process.
     round->calls_once = true;
+    round->shares_time = false;
 
     if (is_known && !dock_round_ends(round) &&
         dock_round_step(round, "sign-in", DOCK_FACT_TIME_SIGN_IN, sign_in, &third) &&
@@ -774,7 +868,6 @@ enum dock_exit dock_third_round_run(const struct dock_host *host, struct dock_wa
     if (third.is_served) {
         report_messages(&third);
     }
-    (void)begin_wait(&third, host->limits->try_round);
     dock_round_shut_down(round);
     return dock_round_result(round);
 }

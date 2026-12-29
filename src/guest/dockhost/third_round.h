@@ -74,9 +74,9 @@ void dock_third_round_forget(struct dock_watch *watch, const struct dock_third_s
 // Goes through the round and reports it. The secrets are gone when it returns. Returns
 // DOCK_EXIT_TRY_DONE when all of it went through, DOCK_EXIT_TRY_ANSWER or
 // DOCK_EXIT_CLIENT_INTERFACE as the second round does, DOCK_EXIT_SIGN_IN when Steam refused or
-// ended the sign-in, DOCK_EXIT_SIGN_IN_TIMEOUT when it did not answer, and DOCK_EXIT_OK when the
-// session ended. The watch ends the process when a call takes too long, and 4 s after the session's
-// end.
+// ended the sign-in, DOCK_EXIT_SIGN_IN_TIMEOUT when it did not answer, DOCK_EXIT_TRY_TIMEOUT when a
+// step had no time left for its next call, and DOCK_EXIT_OK when the session ended. The watch ends
+// the process when a call takes too long, and 4 s after the session's end.
 enum dock_exit dock_third_round_run(const struct dock_host *host, struct dock_watch *watch,
                                     const struct dock_third_round *arguments);
 

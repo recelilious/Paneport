@@ -35,9 +35,10 @@ struct dock_limits {
     // The second round from its first session on, and the same part of the third. Its calls have
     // try_round each.
     DWORD second_round;
-    // The third round: how long U3 and U4 may take to follow a complete sign-in, how long the
-    // client may take to learn about the account's licenses, and how long the sign-off may take
-    // while the session goes on, so that the round can tell how long it really takes.
+    // The third round: how long U3 and U4 may take to follow a complete sign-in, and once more
+    // before the sign-off while they are undecided; how long the client may take to learn about the
+    // account's licenses; and how long the sign-off may take while the session goes on, so that the
+    // round can tell how long it really takes.
     DWORD settle;
     DWORD licenses;
     DWORD sign_off_try;

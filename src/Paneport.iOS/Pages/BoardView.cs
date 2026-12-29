@@ -178,10 +178,12 @@ internal sealed class BoardView : UIView
         {
             _key = key;
             AccessibilityLabel = key.Name;
-            AccessibilityTraits = UIAccessibilityTrait.KeyboardKey;
+            AccessibilityTraits = (ulong)UIAccessibilityTrait.KeyboardKey;
         }
 
-        public override bool AccessibilityActivate()
+        // The binding of an element has no method for it, so this one takes UIKit's name.
+        [Export("accessibilityActivate")]
+        public bool Activate()
         {
             if (AccessibilityContainer is not BoardView view)
             {

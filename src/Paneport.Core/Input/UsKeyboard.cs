@@ -12,9 +12,6 @@ public static class UsKeyboard
     /// <summary>The usage of the left Shift key.</summary>
     public const int LeftShift = 0xe1;
 
-    /// <summary>The Backspace key.</summary>
-    public static readonly UsKey Backspace = new(0x2a);
-
     private const int FirstLetter = 0x04;
     private const int Return = 0x28;
     private const int Tab = 0x2b;

@@ -7,6 +7,7 @@ using CoreGraphics;
 using Foundation;
 using Paneport.Core.Input;
 using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
 using UIKit;
 
 namespace Paneport.IOS.Pages;

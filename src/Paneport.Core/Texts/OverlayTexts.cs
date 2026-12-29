@@ -45,9 +45,6 @@ public static class OverlayTexts
     /// <summary>The button that moves it to the bottom.</summary>
     public static string MoveDown => UiLanguage.Pick("Move down", "放下面");
 
-    /// <summary>What a screen reader calls the button that types what was copied.</summary>
-    public static string PasteText => UiLanguage.Pick("Paste", "粘贴");
-
     /// <summary>The button that closes the app's keyboard.</summary>
     public static string CloseKeyboard => UiLanguage.Pick("Hide keyboard", "收起键盘");
 

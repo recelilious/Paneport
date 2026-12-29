@@ -85,7 +85,6 @@ public sealed partial class UsKeyboardTests
     {
         Assert.True(UsKeyboard.TryFind(character, out var key));
         Assert.Equal(new UsKey(usage), key);
-        Assert.Equal(new UsKey(0x2a), UsKeyboard.Backspace);
     }
 
     // An accent, a Chinese character, a curly quote, a no-break space, half of an emoji, and the
@@ -113,7 +112,7 @@ public sealed partial class UsKeyboardTests
         {
             var character = (char)Hex(row.Groups["character"].Value);
             typed.Add(character);
-            var key = UsKeyboard.Backspace;
+            var key = new UsKey(0x2a);
             Assert.True(character == '\b' || UsKeyboard.TryFind(character, out key), $"U+{(int)character:X4}");
             Assert.Equal(Key(Hex(row.Groups["usage"].Value), row.Groups["shifted"].Success), key);
         }

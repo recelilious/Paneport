@@ -22,6 +22,9 @@ internal static class DockSecondRoundTexts
 
     private static readonly string[] s_exports = ["x1", "x2", "x3"];
 
+    // What a pass needs beside the facts that make a round whole, as the first round's pass does.
+    private static readonly string[] s_found = ["library-size", "library-sha256", "failure-code"];
+
     private const string Uncertain = " A line of the report was damaged or lost, so the last step and the last call are uncertain.";
 
     // What the exit code of the process says alone, without the report.
@@ -52,6 +55,15 @@ internal static class DockSecondRoundTexts
         // A whole round names no last step.
         return report.IsUncertain && !IsWhole(report, process) ? said + Uncertain : said;
     }
+
+    // Whether round 2 passed, for its note: the report is valid, has every fact of a round that went through,
+    // agrees with itself and knows each thing that the round looked for.
+    public static bool SaysThatTheRoundPassed(DockSecondRoundReport report, long? process) =>
+        report.State == DockTryReportState.Valid
+        && DockSecondRoundReport.FactNames.All(report.Facts.ContainsKey)
+        && IsWhole(report, process)
+        && AgreesWithItself(report, DockTryTexts.Done)
+        && s_found.All(name => report.Fact(name) != DockSecondRoundReport.Unknown);
 
     private static bool IsWhole(DockSecondRoundReport report, long? process) =>
         report.ExitCode == DockTryTexts.Done && process == DockTryTexts.Done && FindUnknown(report) is null;

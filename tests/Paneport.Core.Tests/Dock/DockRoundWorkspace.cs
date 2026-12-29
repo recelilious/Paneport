@@ -61,6 +61,8 @@ internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, ID
 
     public string PassFile => Path.Combine(Root, "Library", "Application Support", "Paneport", "runtime", "dock-try", "first-round.txt");
 
+    public string SecondPassFile => Path.Combine(Path.GetDirectoryName(PassFile)!, "second-round.txt");
+
     public string PackageFile(string name) =>
         Path.Combine(Root, "Library", "Application Support", "Paneport", "runtime", "steam-client", Version, name);
 

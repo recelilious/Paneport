@@ -10,9 +10,10 @@ using Paneport.Core.Storage;
 
 namespace Paneport.Core.Dock;
 
-// The note that the first round passed, which the second one asks for (docs/design/dock-host.md section 10).
-// Between the two lies a relaunch of the app. It is a small text file of a form of our own, and every line
-// ends in one line feed:
+// The note that a round passed (docs/design/dock-host.md section 10), one for each round under a name of its
+// own. The second round asks for that of the first, and a later round can ask for both. Between two rounds
+// lies a relaunch of the app. It is a small text file of a form of our own, and every line ends in one line
+// feed. That of the first round, first-round.txt:
 //
 //   paneport-dock-first-round 1
 //   version <the candidate's version>
@@ -22,21 +23,37 @@ namespace Paneport.Core.Dock;
 //   exit 81
 //   report 1
 //
+// That of the second round, second-round.txt, has "second" in its first line and ends in "report 2".
+//
 // The packages are named so that another candidate is known before anything is unpacked. The two values
 // after it are compared once the unpacking has given them again.
 //
 // Every Windows program can reach the file through Wine's Unix paths, so it proves nothing. It only keeps
-// the page from offering a round too early; what the round loads is checked against the candidate itself.
-internal sealed partial class DockRoundPass(string containerRoot)
+// the page from offering a round too early; what a round loads is checked against the candidate itself.
+internal sealed partial class DockRoundPass
 {
     internal const int MaxBytes = 1024;
 
-    internal string Path { get; } =
-        System.IO.Path.Combine(StorageLayout.PathOf(containerRoot, StorageLayout.Runtime), "dock-try", "first-round.txt");
+    // What names the round in the file's name and first line, and the version of its report.
+    private readonly string _round;
+    private readonly string _report;
+
+    public DockRoundPass(string containerRoot, DockTryRound round)
+    {
+        (_round, _report) = round switch
+        {
+            DockTryRound.First => ("first-round", "1"),
+            DockTryRound.Second => ("second-round", "2"),
+            _ => throw new ArgumentOutOfRangeException(nameof(round)),
+        };
+        Path = System.IO.Path.Combine(StorageLayout.PathOf(containerRoot, StorageLayout.Runtime), "dock-try", _round + ".txt");
+    }
+
+    internal string Path { get; }
 
     public DockRoundPassState Read(ClientBuildPin build) => Find(build).State;
 
-    // Whether the unpacking gave the library and the files with which the first round passed.
+    // Whether the unpacking gave the library and the files with which the round passed.
     public bool IsFor(ClientBuildPin build, DockTryClient client) =>
         Find(build) is (DockRoundPassState.Passed, var library, var list) && library == client.LibrarySha256 && list == client.ListSha256;
 
@@ -65,8 +82,8 @@ internal sealed partial class DockRoundPass(string containerRoot)
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 
-    internal static string TextOf(string version, string packages, string library, string list) =>
-        $"paneport-dock-first-round 1\nversion {version}\npackages {packages}\nlibrary {library}\nunpacked-files {list}\nexit 81\nreport 1\n";
+    private string TextOf(string version, string packages, string library, string list) =>
+        $"paneport-dock-{_round} 1\nversion {version}\npackages {packages}\nlibrary {library}\nunpacked-files {list}\nexit 81\nreport {_report}\n";
 
     private (DockRoundPassState State, string Library, string List) Find(ClientBuildPin build)
     {
@@ -93,7 +110,8 @@ internal sealed partial class DockRoundPass(string containerRoot)
             return (DockRoundPassState.Damaged, string.Empty, string.Empty);
         }
 
-        if (Form().Match(text) is not { Success: true } match)
+        // The note of another round, under this one's name, is none.
+        if (Form().Match(text) is not { Success: true } match || match.Groups["round"].Value != _round || match.Groups["report"].Value != _report)
         {
             return (DockRoundPassState.Damaged, string.Empty, string.Empty);
         }
@@ -105,7 +123,7 @@ internal sealed partial class DockRoundPass(string containerRoot)
     }
 
     [GeneratedRegex(
-        @"\Apaneport-dock-first-round 1\nversion (?<version>[A-Za-z0-9._-]{1,128})\npackages (?<packages>[0-9a-f]{64})\nlibrary (?<library>[0-9a-f]{64})\nunpacked-files (?<list>[0-9a-f]{64})\nexit 81\nreport 1\n\z",
+        @"\Apaneport-dock-(?<round>first-round|second-round) 1\nversion (?<version>[A-Za-z0-9._-]{1,128})\npackages (?<packages>[0-9a-f]{64})\nlibrary (?<library>[0-9a-f]{64})\nunpacked-files (?<list>[0-9a-f]{64})\nexit 81\nreport (?<report>[12])\n\z",
         RegexOptions.CultureInvariant)]
     private static partial Regex Form();
 }

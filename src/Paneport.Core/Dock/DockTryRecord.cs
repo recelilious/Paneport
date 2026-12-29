@@ -56,7 +56,13 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
 
     public string Stopped => round == DockTryRound.First ? DockTryTexts.Stopped : DockSecondRoundTexts.Stopped;
 
-    public bool HasPassedTheFirstRound => Output?.Read() is DockTryReport report && report.SaysThatTheRoundPassed(ExitCode);
+    // Whether this round passed, so that its note is written.
+    public bool HasPassed => Output?.Read() switch
+    {
+        DockTryReport report => report.SaysThatTheRoundPassed(ExitCode),
+        DockSecondRoundReport report => DockSecondRoundTexts.SaysThatTheRoundPassed(report, ExitCode),
+        _ => false,
+    };
 
     public string DescribeExit(long code) =>
         round == DockTryRound.First ? DockTryTexts.DescribeExit(code) : DockSecondRoundTexts.DescribeExit(code);

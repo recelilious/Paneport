@@ -40,7 +40,8 @@ public sealed partial class DockTry : ObservableObject
     private readonly DockTryParts _parts;
     private readonly ClientPackageDownloader? _packages;
     private readonly DockClientDownload? _download;
-    private readonly DockRoundPass _pass;
+    private readonly DockRoundPass _firstPass;
+    private readonly DockRoundPass _secondPass;
     private DockTryRound _round;
     private CancellationTokenSource? _stop;
     private bool _sessionLeft;
@@ -53,7 +54,8 @@ public sealed partial class DockTry : ObservableObject
         ArgumentNullException.ThrowIfNull(parts);
         Candidate = candidate;
         _parts = parts;
-        _pass = new DockRoundPass(parts.ContainerRoot);
+        _firstPass = new DockRoundPass(parts.ContainerRoot, DockTryRound.First);
+        _secondPass = new DockRoundPass(parts.ContainerRoot, DockTryRound.Second);
         if (candidate is null)
         {
             Status = DockTryTexts.NoCandidate;
@@ -215,9 +217,11 @@ public sealed partial class DockTry : ObservableObject
 
         record.Client = client;
         cancellationToken.ThrowIfCancellationRequested();
-        if (record.Round == DockTryRound.Second && !_pass.IsFor(build, client))
+        if (record.Round == DockTryRound.Second && !_firstPass.IsFor(build, client))
         {
-            _pass.Forget();
+            // A pass of round 2 says as little about these files.
+            _firstPass.Forget();
+            _secondPass.Forget();
             return DockTryTexts.FilesDiffer;
         }
 
@@ -306,11 +310,8 @@ public sealed partial class DockTry : ObservableObject
             {
                 UseSession();
 
-                if (record.Round == DockTryRound.First)
-                {
-                    // A first round that runs again has to pass again.
-                    _pass.Forget();
-                }
+                // A round that runs again has to pass again. The other round's note stays.
+                PassOf(record.Round).Forget();
 
                 // Before the program starts, and for the rest of this launch of the app: a program that could
                 // not be stopped can still write.
@@ -454,9 +455,9 @@ public sealed partial class DockTry : ObservableObject
             _parts.Log.Write(LogLevel.Warning, LogSource, $"Cleaning Valve's cached login state failed with {exception.GetType().Name}.");
         }
 
-        if (record.HasPassedTheFirstRound)
+        if (record.HasPassed)
         {
-            NoteThePass(client);
+            NoteThePass(record.Round, client);
         }
     }
 

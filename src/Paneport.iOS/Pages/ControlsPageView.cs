@@ -15,7 +15,6 @@ internal abstract class ControlsPageView : UIStackView
     {
         Model = model;
         Axis = UILayoutConstraintAxis.Vertical;
-        Hidden = true;
     }
 
     public virtual double Width => 344;

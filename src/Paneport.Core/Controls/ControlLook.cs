@@ -79,6 +79,12 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
             : name;
     }
 
+    // As a step of a macro sends it, which is on no control.
+    internal static string Sends(ControlAction action, ControlPreset preset) =>
+        preset.Kind != ControlPresetKind.Gamepad && action.Kind == ControlActionKind.Pad
+            ? ControlPresetTexts.OfTheGamepad(NameOf(action, preset))
+            : NameOf(action, preset);
+
     private static ControlSign SignOf(ControlAction action) => action.Kind switch
     {
         ControlActionKind.Macro => ControlSign.Macro,

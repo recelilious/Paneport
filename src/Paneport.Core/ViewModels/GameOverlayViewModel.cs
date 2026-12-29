@@ -45,6 +45,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     private string _said = string.Empty;
     private int _saidLeft;
     private bool _isOldGamepadUsed;
+    private bool _isDisposed;
     private GameSessionConfig? _config;
 
     /// <summary>Creates the overlay of one session screen.</summary>
@@ -172,7 +173,9 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
             _keyboard.Close();
         }
 
+        _isDisposed = true;
         Controls.EndAdjusting();
+        Controls.EndTrying();
         CloseMenu();
     }
 
@@ -193,6 +196,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         IsMenuOpen = true;
         Controls.EndAdjusting();
         Controls.EndTrying();
+        _ = Menu.ReadPresetsAsync();
     }
 
     internal void CloseMenu()
@@ -202,7 +206,10 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         UpdateBlocked();
     }
 
-    internal void UpdateBlocked() => _input.IsBlocked = IsMenuOpen || Controls.IsAdjusting;
+    internal void UpdateBlocked() => _input.IsBlocked = IsMenuOpen || Controls.IsAdjusting || Menu.IsAskingForAll;
+
+    // Whether a question can stand over the game now. A game that goes, or whose controls are away, asks nothing.
+    internal bool CanAsk => !_isDisposed && IsRunning && _input.IsOnScreenGamepadVisible;
 
     // The menu closes and the panel opens with the input held back all along.
     internal void Adjust()
@@ -265,7 +272,11 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     // A controller has nothing else to close it with.
     private void OnMenuRequested(object? sender, EventArgs e)
     {
-        if (Controls.IsAdjusting)
+        if (Menu.IsAskingForAll)
+        {
+            Menu.DropPresetQuestion();
+        }
+        else if (Controls.IsAdjusting)
         {
             Controls.EndAdjusting();
         }
@@ -297,6 +308,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         if (!_input.IsOnScreenGamepadVisible)
         {
             Controls.EndAdjusting();
+            Controls.EndTrying();
+            Menu.DropPresetQuestion();
         }
 
         var shown = IsRunning && _input.IsOnScreenGamepadVisible && _keyboard is not { IsOpen: true };
@@ -404,6 +417,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
             _config = config;
             _saidLeft = 0;
             _isOldGamepadUsed = false;
+            Menu.ForgetPresets();
             Controls.Take(config);
             _input.ShowsOnScreenGamepad = TitlePlaySettings.ShowsOnScreenControls(config.Controls);
         }
@@ -416,6 +430,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         if (!IsRunning)
         {
             Controls.EndAdjusting();
+            Controls.EndTrying();
+            Menu.DropPresetQuestion();
             _keyboard?.Close();
         }
 

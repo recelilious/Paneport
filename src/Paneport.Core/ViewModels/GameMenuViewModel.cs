@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
@@ -35,6 +37,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     private readonly IGameInput _input;
     private readonly GameKeyboard? _keyboard;
     private readonly TitlePlaySettings? _kept;
+    private readonly SettingRowViewModel _preset = new(ControlPresetTexts.Preset);
     private readonly SwitchRowViewModel _controls;
     private readonly SwitchRowViewModel _noMouse;
     private readonly ChoiceRowViewModel _touch;
@@ -42,6 +45,13 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     private readonly SwitchRowViewModel _numbers;
     private readonly ButtonRowViewModel _measurement;
     private readonly SwitchRowViewModel _old;
+
+    // The question about a changed shared preset, while it stands: true for the change in all titles.
+    private TaskCompletionSource<bool>? _forAll;
+
+    // The name of the preset in use as the latest list has it, which a copy that was kept can differ in.
+    private string? _presetName;
+    private int _presetsRound;
 
     // The player has said yes to the end once, so the game is asked to close and the next tap ends it.
     private bool _isAsked;
@@ -100,8 +110,8 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     public ButtonRowViewModel? Keys { get; }
 
     /// <summary>
-    /// Gets the rows below the buttons: the on-screen controls, the switch of the touch mouse where it counts, the
-    /// touches, the numbers and, in the developer mode, the measurement and the old on-screen controls.
+    /// Gets the rows below the buttons: the preset, the on-screen controls, the switch of the touch mouse where it
+    /// counts, the touches, the numbers and, in the developer mode, the measurement and the old on-screen controls.
     /// </summary>
     [ObservableProperty]
     public partial IReadOnlyList<RowViewModel> Rows { get; private set; } = [];
@@ -125,6 +135,8 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
 
         var controls = _overlay.Controls;
         CanAdjust = _input.IsOnScreenGamepadVisible && !_overlay.IsOldGamepadUsed;
+        _preset.Value = _presetName ?? controls.Preset.Name;
+        _preset.CanChange = _preset.Menu.Count > 0;
         _controls.IsOn = _input.ShowsOnScreenGamepad;
         _controls.CanChange = hasControls;
         _controls.Detail = hasControls ? string.Empty : OverlayTexts.ControllerConnected;
@@ -142,6 +154,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         var developer = _controller.Config is { IsDeveloperModeOn: true };
         RowViewModel?[] rows =
         [
+            _kept?.Library is not null && _controller.Config is not null && CanAdjust ? _preset : null,
             _controls,
             hasSwitch ? _noMouse : null,
             !hasSwitch ? _touch : controls.IsTouchMouseDisabled ? null : _mouseWay,
@@ -156,11 +169,105 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         }
     }
 
+    // Another launch has other presets.
+    internal void ForgetPresets()
+    {
+        _presetsRound++;
+        _presetName = null;
+        _preset.Menu = [];
+    }
+
     // The menu is closed, however that came.
     internal void Leave()
     {
+        DropPresetQuestion();
         Question = null;
         Note = string.Empty;
+    }
+
+    internal bool IsAskingForAll => _forAll is not null;
+
+    // Asks whom a change of a shared preset is for. It shows over the game, whether or not the menu is open.
+    internal Task<bool> AskForAllAsync(string name, int titles, bool defaults)
+    {
+        DropPresetQuestion();
+        var answer = _forAll = new TaskCompletionSource<bool>();
+        ICommand give(bool all) => new RelayCommand(() =>
+        {
+            if (ReferenceEquals(_forAll, answer))
+            {
+                _forAll = null;
+                Question = null;
+                _overlay.UpdateBlocked();
+                answer.TrySetResult(all);
+            }
+        });
+        Question = new(
+            ControlPresetTexts.ChangeForAllQuestion,
+            ControlPresetTexts.ChangeForAllExplained(name, titles, defaults),
+            ControlPresetTexts.ChangeForAll,
+            give(true),
+            ControlPresetTexts.ChangeOnlyHere,
+            give(false),
+            IsDestructive: false);
+        _overlay.UpdateBlocked();
+        return answer.Task;
+    }
+
+    // Takes the question away without an answer, which counts as the change for this title alone.
+    internal void DropPresetQuestion()
+    {
+        if (_forAll is { } answer)
+        {
+            _forAll = null;
+            Question = null;
+            _overlay.UpdateBlocked();
+            answer.TrySetResult(false);
+        }
+    }
+
+    // Reads the presets for the menu of their row, once all that is being kept is kept.
+    internal async Task ReadPresetsAsync()
+    {
+        var round = ++_presetsRound;
+        if (_kept?.Library is not { } library
+            || _controller.Config is not { } config
+            || _overlay.Controls.Used is not { } pending)
+        {
+            return;
+        }
+
+        var used = await pending;
+        if (await library.ListAsync(config.Id, CancellationToken.None) is not { } list || round != _presetsRound)
+        {
+            return;
+        }
+
+        _presetName = list.Find(used.Name)?.Preset.Name;
+        List<IReadOnlyList<ShelfMenuItem>> menu =
+        [
+            .. new[] { list.Gamepad, list.KeyboardMouse }.Select(group => (IReadOnlyList<ShelfMenuItem>)
+            [
+                .. group.Presets.Select(preset => new ShelfMenuItem(
+                    preset.Preset.Name,
+                    new RelayCommand(() => ChoosePreset(new(preset.Name, preset.Preset, group.TouchMouse))),
+                    preset.Name == used.Name,
+                    ControlPresetTexts.OfTheKind(group.Kind))),
+            ]),
+        ];
+
+        // Always the new list: its commands hold the presets as they are now.
+        _preset.Menu = menu;
+        Refresh();
+    }
+
+    private void ChoosePreset(UsedControlPreset next)
+    {
+        var written = _overlay.Controls.ChangeTo(next);
+        _presetName = null;
+        Refresh();
+        _ = ShowKeptAsync(written);
+        _ = ReadPresetsAsync();
     }
 
     internal static string Clock(TimeSpan time) => time.ToString(@"m\:ss", CultureInfo.InvariantCulture);

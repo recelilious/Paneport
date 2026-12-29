@@ -252,4 +252,198 @@ public static class ControlPresetTexts
     /// <summary>The switch of the double tap, by the button that it presses.</summary>
     public static string DoubleTap(string button) =>
         UiLanguage.Pick($"Double tap presses {button}", $"双击等于按下 {button}");
+
+    /// <summary>The page of a title's control presets, and the row that opens it.</summary>
+    public static string Presets => UiLanguage.Pick("Presets", "操作预设");
+
+    /// <summary>The row of the preset in the menu of a running game.</summary>
+    public static string Preset => UiLanguage.Pick("Preset", "操作预设");
+
+    /// <summary>Above the kind of presets that a title is played with.</summary>
+    public static string WhilePlaying => UiLanguage.Pick("While playing", "玩的时候用");
+
+    /// <summary>The name of a kind of presets.</summary>
+    public static string OfTheKind(ControlPresetKind kind) => kind == ControlPresetKind.Gamepad
+        ? UiLanguage.Pick("Gamepad controls", "手柄按键")
+        : UiLanguage.Pick("Keyboard and mouse controls", "键鼠按键");
+
+    /// <summary>Below the switch of the touch mouse.</summary>
+    public static string TouchMouseExplained => UiLanguage.Pick(
+        "A touch on the picture does not move or click the mouse.", "点画面不会触发鼠标。");
+
+    /// <summary>Marks the default of a kind.</summary>
+    public static string Default => UiLanguage.Pick("Default", "默认");
+
+    /// <summary>A preset that the app ships.</summary>
+    public static string BuiltIn => UiLanguage.Pick("Built in", "自带");
+
+    /// <summary>A preset of one title alone.</summary>
+    public static string OnlyForThisTitle => UiLanguage.Pick("Only for this title", "只给这个游戏");
+
+    /// <summary>A preset that all titles share.</summary>
+    public static string Shared => UiLanguage.Pick("Shared", "共用");
+
+    /// <summary>How many controls a preset has.</summary>
+    public static string ControlsOf(int count) => UiLanguage.Pick(
+        count == 1 ? "1 control" : $"{count} controls", $"{count} 个按键");
+
+    /// <summary>Which places use a shared preset, or an empty text when none does.</summary>
+    public static string UsedBy(int titles, bool defaults) => (titles, defaults) switch
+    {
+        (0, false) => string.Empty,
+        (0, true) => UiLanguage.Pick("the defaults use it", "默认设定在用"),
+        (1, false) => UiLanguage.Pick("1 title uses it", "1 个游戏在用"),
+        (_, false) => UiLanguage.Pick($"{titles} titles use it", $"{titles} 个游戏在用"),
+        (1, true) => UiLanguage.Pick("the defaults and 1 title use it", "默认设定和 1 个游戏在用"),
+        _ => UiLanguage.Pick($"the defaults and {titles} titles use it", $"默认设定和 {titles} 个游戏在用"),
+    };
+
+    /// <summary>Makes a preset the default of its kind.</summary>
+    public static string UseAsDefault => UiLanguage.Pick("Use as default", "设为默认");
+
+    /// <summary>Copies a preset, so that it can be pasted in another title.</summary>
+    public static string Copy => UiLanguage.Pick("Copy", "复制");
+
+    /// <summary>Pastes the copied preset.</summary>
+    public static string Paste(string name) => UiLanguage.Pick($"Paste “{name}”", $"粘贴“{name}”");
+
+    /// <summary>Shows a preset as a text.</summary>
+    public static string ExportCode => UiLanguage.Pick("Export code", "导出代码");
+
+    /// <summary>Takes a preset from a text.</summary>
+    public static string ImportCode => UiLanguage.Pick("Import a code", "导入代码");
+
+    /// <summary>In the empty field for a code.</summary>
+    public static string PasteHere => UiLanguage.Pick("Paste a code here", "把代码粘贴到这里");
+
+    /// <summary>Makes a preset of one title a shared one.</summary>
+    public static string ShareWithAll => UiLanguage.Pick("Share with all titles", "共用给所有游戏");
+
+    /// <summary>Renames a preset.</summary>
+    public static string Rename => UiLanguage.Pick("Rename", "改名");
+
+    /// <summary>Deletes a preset.</summary>
+    public static string Delete => UiLanguage.Pick("Delete", "删除");
+
+    /// <summary>Names the button of the plus for a screen reader.</summary>
+    public static string AddPreset => UiLanguage.Pick("Add a preset", "添加预设");
+
+    /// <summary>Makes a new preset of the gamepad's kind.</summary>
+    public static string NewGamepad => UiLanguage.Pick("New gamepad controls", "新的手柄按键");
+
+    /// <summary>Makes a new preset of keys and mouse.</summary>
+    public static string NewKeys => UiLanguage.Pick("New keyboard and mouse controls", "新的键鼠按键");
+
+    /// <summary>The name of a new preset of a kind.</summary>
+    public static string NewNameOf(ControlPresetKind kind) => kind == ControlPresetKind.Gamepad
+        ? UiLanguage.Pick("My gamepad", "我的手柄")
+        : UiLanguage.Pick("My keys", "我的键鼠");
+
+    /// <summary>Below the presets of keys.</summary>
+    public static string PresetsExplained => UiLanguage.Pick(
+        "Built-in presets do not change: a change of one becomes your own. A change of a shared one counts for every "
+        + "title that uses it. Places and sizes are changed in the game, with “Adjust controls” in its menu.",
+        "自带的预设不会变，改了就成为你自己的一份。改共用的预设，用它的游戏都跟着变。"
+        + "按键的位置和大小，在游戏的菜单里用“调整按键”改。");
+
+    /// <summary>Said after a preset was copied.</summary>
+    public static string CopiedForPasting => UiLanguage.Pick(
+        "Copied. You can paste it on the page of another title.", "复制好了，可以到别的游戏的页面里粘贴。");
+
+    /// <summary>A change of the presets that could not be written.</summary>
+    public static string NotSaved => UiLanguage.Pick("The change could not be saved.", "这个改动没能存下来。");
+
+    /// <summary>A name that another preset has.</summary>
+    public static string NameTaken => UiLanguage.Pick(
+        "There is already a preset with this name.", "已经有同名的预设了。");
+
+    /// <summary>A name that cannot be a preset's.</summary>
+    public static string BadName => UiLanguage.Pick("This name cannot be used.", "这个名字不能用。");
+
+    /// <summary>The question before a preset is deleted.</summary>
+    public static string DeleteQuestion(string name) => UiLanguage.Pick($"Delete “{name}”?", $"删除“{name}”？");
+
+    /// <summary>What the title uses after the preset in use is deleted.</summary>
+    public static string ThenThisTitleUses(string name) => UiLanguage.Pick(
+        $"This title then uses “{name}”.", $"删掉后，这个游戏改用“{name}”。");
+
+    /// <summary>What titles use after a default of all titles is deleted.</summary>
+    public static string ThenTitlesUse(string name) => UiLanguage.Pick(
+        $"Titles without their own choice then use “{name}”.", $"删掉后，没有自己选过的游戏改用“{name}”。");
+
+    /// <summary>A deletion that nothing else follows from.</summary>
+    public static string CannotBeUndone => UiLanguage.Pick("This cannot be undone.", "删掉就找不回来了。");
+
+    /// <summary>Which places use a shared preset, as a sentence.</summary>
+    public static string SharedIsUsed(int titles, bool defaults) => UiLanguage.Pick(
+        $"It is shared: {UsedBy(titles, defaults)}.", $"这是共用的预设：{UsedBy(titles, defaults)}。");
+
+    /// <summary>The question after a shared preset was changed in a game.</summary>
+    public static string ChangeForAllQuestion => UiLanguage.Pick("Change it for all?", "要一起改吗？");
+
+    /// <summary>What that question says.</summary>
+    public static string ChangeForAllExplained(string name, int titles, bool defaults) => UiLanguage.Pick(
+        $"“{name}” is shared. Besides this title, {UsedBy(titles, defaults)}.",
+        $"“{name}”是共用的预设，除了这个游戏，还有{UsedBy(titles, defaults)}。");
+
+    /// <summary>The change counts for every title.</summary>
+    public static string ChangeForAll => UiLanguage.Pick("Change it for all", "一起改");
+
+    /// <summary>The change counts for this title alone.</summary>
+    public static string ChangeOnlyHere => UiLanguage.Pick("Only for this title", "只改这个游戏");
+
+    /// <summary>How long a code is and what it holds.</summary>
+    public static string AboutTheCode(int characters) => UiLanguage.Pick(
+        $"{characters} characters. It holds only the name, the controls, their places and numbers.",
+        $"{characters} 个字符。里面只有名字、按键、按键的位置和数值。");
+
+    /// <summary>Gives a code to the clipboard.</summary>
+    public static string CopyCode => UiLanguage.Pick("Copy code", "复制代码");
+
+    /// <summary>The code is in the clipboard.</summary>
+    public static string Copied => UiLanguage.Pick("Copied", "复制好了");
+
+    /// <summary>Takes an imported preset in and uses it.</summary>
+    public static string UseFor(string title) => UiLanguage.Pick($"Use for “{title}”", $"给“{title}”用");
+
+    /// <summary>Takes an imported preset in.</summary>
+    public static string OnlyKeep => UiLanguage.Pick("Only keep it", "只存起来");
+
+    /// <summary>Why a pasted text gives no preset, and for one that does, that it was read.</summary>
+    public static string Refused(ControlPresetCodeProblem problem) => problem switch
+    {
+        ControlPresetCodeProblem.TooLong => UiLanguage.Pick(
+            "The text is too long to be a code.", "文字太长了，不是一段代码。"),
+        ControlPresetCodeProblem.NoPreset => UiLanguage.Pick(
+            "There is no code of a preset in this text.", "这段文字里没有预设代码。"),
+        ControlPresetCodeProblem.Newer => UiLanguage.Pick(
+            "A newer version of Paneport made this code. Update the app to use it.",
+            "这段代码是新版本的 Paneport 生成的，更新 App 后才能用。"),
+        ControlPresetCodeProblem.Damaged => UiLanguage.Pick(
+            "A part of the code is missing or changed. Copy the whole code again.",
+            "代码缺了一部分，或者被改动过。请重新完整复制。"),
+        ControlPresetCodeProblem.NotUnderstood => UiLanguage.Pick(
+            "The code holds something that this version does not know.", "代码里有这个版本不认识的内容。"),
+        _ => UiLanguage.Pick("The code was read.", "代码读出来了。"),
+    };
+
+    /// <summary>How many macros a preset has.</summary>
+    public static string MacrosOf(int count) => UiLanguage.Pick(
+        count == 1 ? "1 macro" : $"{count} macros", $"{count} 个宏");
+
+    /// <summary>A preset whose touches on the picture are no mouse.</summary>
+    public static string NoMouse => UiLanguage.Pick("No mouse", "不用鼠标");
+
+    /// <summary>A finger that turns the view.</summary>
+    public static string TurnsTheView => UiLanguage.Pick("Turns the view", "转视角");
+
+    /// <summary>A step of a macro that keeps a key or button down.</summary>
+    public static string HoldDown(string what) => UiLanguage.Pick($"hold {what}", $"按住 {what}");
+
+    /// <summary>A step of a macro that lets a key or button go.</summary>
+    public static string LetGo(string what) => UiLanguage.Pick($"release {what}", $"松开 {what}");
+
+    /// <summary>A pause of a macro.</summary>
+    public static string Pause(int milliseconds) => UiLanguage.Pick(
+        $"wait {milliseconds} ms", $"等 {milliseconds} 毫秒");
 }

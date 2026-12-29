@@ -14,4 +14,8 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// <param name="CancelText">The button that changes nothing.</param>
 /// <param name="Cancel">Changes nothing.</param>
 public sealed record NameQuestion(
-    string Title, string Text, int Selected, string OkText, ICommand Ok, string CancelText, ICommand Cancel);
+    string Title, string Text, int Selected, string OkText, ICommand Ok, string CancelText, ICommand Cancel)
+{
+    /// <summary>Gets the greatest length of the name, or 0 where the field has none.</summary>
+    public int MaxLength { get; init; }
+}

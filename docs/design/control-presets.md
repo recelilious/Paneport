@@ -111,8 +111,8 @@ The merged settings (`EffectiveControlPresets`, [compat-db.md](compat-db.md) sec
 | While the game runs | A finger on the picture |
 |---|---|
 | The preset sends a gamepad alone, and `touchMouse` is off | Nothing. The first time that this happens to a player, a notice says where the switch is, and never again (`touchMouseExplained` in the app's settings) |
-| The same, with the app's keyboard open | The mouse, in the title's way |
-| The user has turned the controls off, `touchMouse` is on, or the preset sends more than a gamepad | The title's way of the touches, which can be none. Where the menu offers the switch, a way that is none counts as direct |
+| The same, with the app's keyboard open | The mouse, as the preset says (section 14) |
+| The user has turned the controls off, `touchMouse` is on, or the preset sends more than a gamepad | The mouse, as the preset says, which can be none. Where the menu offers the switch, none counts as going to the finger |
 
 A controller that is connected changes nothing in that: the controls are away, and the switch stays.
 
@@ -276,16 +276,43 @@ A preset says whether the game's picture fills the screen or stands beside the c
 - **In a running game** another preset counts at once: its controls, its picture and its touch mouse. A control that asks for another preset changes to the title's default of the other kind.
 - **A shared preset that is changed in a game** is changed for all where nobody else uses it. Where another title or the defaults name it, the player is asked once the panel has closed: change it for all, or only for this title, which makes a copy as a shipped preset does (section 4). Until the answer the game gets no input. While the player tries the controls the question waits. A game that ends before the answer, or whose controls are gone, gets the copy.
 
-## 14. Not there yet
+## 14. The mouse by touch
+
+A preset says what a finger on the picture does as the mouse (`PresetMouse`, S8.5.17). The movement comes first, and only the ways to click that fit it can be chosen; a movement that the present way does not fit brings its first one, which is marked.
+
+| Movement | What a finger does | Ways to click |
+|---|---|---|
+| Point (点哪到哪) | The pointer goes to the finger, or stands 36 points above it, so that the finger does not hide it | **Tap and hold**, by fingers, buttons only |
+| Trackpad (触控板) | The pointer goes as far as the finger does | Tap and hold, **by fingers**, by halves, buttons only |
+| Turn the view (转视角) | The mouse moves without going to a place, as a 3D game wants it | Tap and hold, **buttons only** |
+| Off (关) | Nothing. Only for a preset that sends more than a gamepad, because the switch "Disable the touch mouse" does the same for the others | |
+
+| Way to click | What it is |
+|---|---|
+| Tap and hold (轻点和长按) | A tap clicks left. A finger that stays for 0.3 s holds left until it lifts, or, where the player chose that, clicks right after 0.5 s. With the pointer at the finger, a finger that moves drags at once |
+| By fingers (按手指数) | A tap of one finger clicks left, of two right, of three in the middle |
+| By halves (左右分区) | The left half of the picture is the left button, the right half the right one, both together the middle one. One finger rests and holds its button, and another one moves: that drags |
+| Buttons only (只用按钮) | Neither sliding nor tapping clicks |
+
+- **A tap** lasts 0.25 s at most and stays within 10 points; one of several fingers has 0.35 s. On the trackpad a tap and a touch within 0.3 s after it hold the left button while the touch lasts, as on a laptop.
+- **The wheel**: two fingers that move up or down together, one notch for each 30 points, except with "Turn the view" and "Buttons only". It follows the fingers, or goes against them, for these and for a wheel on the screen.
+- **How far**: 1.5 counts for each point at a speed of 50, and as much more or less as the speed says. On the trackpad a fast finger goes further, up to 2.5 times as far, evenly between 300 and 1,800 points a second. It can be turned off.
+- **From a button on the screen**: with "Turn the view" a finger that holds a button turns the view too as it moves, so that a thumb can fire and aim. It then keeps its button and does not slide over to the next one (section 9).
+- **The shortest press** counts here too: a click stays down for at least 50 ms and up for as long before the next. A finger on the picture and a button on the screen that hold the same mouse button do not let go of each other's.
+- A cancelled touch never clicks. After a gesture of several fingers, those that are left do nothing new until all have lifted. A second finger does not end a drag.
+- **The page of the panel** (`MousePage`) has the switch of section 5 at the top where it counts. While that is on, there is nothing else. On the left stand the movement and the way to click, each with a line that says what it does, and on the right what fits the two.
+- **Where the numbers come from**: the slop, the tap, the drag and the wheel are those of the two ways before S8.5.17, and the rest are first guesses. The iPhone has to show whether the speed is right.
+
+## 15. Not there yet
 
 - What a control sends cannot be changed yet, and neither can a key be added (S8.5.18, S8.5.19).
-- A control that starts a macro does nothing yet (S8.5.20). What a finger does on the picture by a preset, and turning the view with a finger that holds a button, come with S8.5.17. Until then every preset has the title's way of the touches.
+- A control that starts a macro does nothing yet (S8.5.20).
 - What a thumb and an eye have to judge: whether the controls can be read on bright and on dark games, the sizes of section 8, and in section 9 the way of a stick, the reach beside it, the time of a double tap, and the speed of the mouse and the wheel.
 - A title whose preset has the smaller picture draws in that size also when a controller is connected at its start, and its picture is then scaled up. Whether that can be seen, and how sharp a picture is whose size was changed while the game ran, is for the iPhone.
 - What the new controls cost beside the old ones: frame rate and heat on the iPhone. Until that is known the old gamepad stays.
-- `touchLayout` belongs to the old gamepad and goes with it. `play.touch` is read until S8.5.17, and nothing uses `play.display`, which the picture of a preset replaces. There is no conversion of old values.
+- `touchLayout` belongs to the old gamepad and goes with it. Nothing reads `play.touch` and `play.display`, whose places the mouse and the picture of a preset have taken. There is no conversion of old values.
 
-## 15. Tests
+## 16. Tests
 
 | What | Tests |
 |---|---|
@@ -304,6 +331,7 @@ A preset says whether the game's picture fills the screen or stands beside the c
 | The controls of a running game: when they show, the panel and each way in which it closes, what is kept and what is not, the touch mouse and its notice, what a control asks of the app | `GameControlsViewModelTests` |
 | The place of the smaller picture in four shapes and three sizes on both target screens, the size that a start gives the monitor and MetalFX, and that no control beside it stands on it | `PictureAreaTests`, `GameSessionConfigTests`, `GameSessionControllerTests`, `ShippedPresetsTests` |
 | What a change leaves in the title's file and among the presets | `TitlePlaySettingsTests` |
+| Each movement with each way to click that fits it, both ends of every time and distance, the speed, the shortest press, random fingers after which nothing is down, and a button that turns the view | `TouchToMouseTests`, `ControlTouchesTests` |
 | What a title and the defaults can use, who names a shared preset, what each change writes for both, free names, what a deletion leaves, a file that cannot be read, and a save that fails | `ControlPresetLibraryTests` |
 | The page: its rows and their menus, copying to another title, a name that is refused, the question before a deletion, and both sheets of a code with each reason of a refusal | `PresetsPageTests` |
 | Another preset in a running game, the control that asks for one, and the question about a shared one with each way in which it ends | `GamePresetTests` |
@@ -314,6 +342,6 @@ A preset says whether the game's picture fills the screen or stands beside the c
 
 Not verified on a device: nothing of this has run on an iPhone.
 
-## 16. Sources
+## 17. Sources
 
 C-0008 sections 1, 2, 5 and 7, C-0004 section 4 and C-0001 section 6, and recelilious's request and decisions of 2026-12-28. The usages of the keys are those of [input.md](input.md). CRC-32 is written from its definition, and the constants of the row of numbers are a widely printed pair by D. E. Knuth and H. W. Lewis. The curve follows F. N. Fritsch and R. E. Carlson, "Monotone Piecewise Cubic Interpolation" (1980), and F. N. Fritsch and J. Butland, "A Method for Constructing Local Monotone Piecewise Cubic Interpolants" (1984), and is written from the formulas. The layouts, the look, the words and the form of the text are Paneport's own. No layout, code or program of another product was consulted.

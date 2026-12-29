@@ -58,7 +58,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.14 | The gamepad in its new look | Small | In progress: only the run on the iPhone is left | `feat/m8-5-control-look` | 2026-12-29 |
 | S8.5.15 | Adjusting the controls in a game | Small | In progress: only the run on the iPhone is left | `feat/m8-5-adjust-controls` | 2026-12-29 |
 | S8.5.16 | Presets of a program: lists, copy and paste, codes | Small | In progress: only the run on the iPhone is left | `feat/m8-5-preset-lists` | 2026-12-29 |
-| S8.5.17 | The mouse by touch | Small | Planned | | |
+| S8.5.17 | The mouse by touch | Small | In progress: only the run on the iPhone is left | `feat/m8-5-touch-mouse` | 2026-12-29 |
 | S8.5.18 | Keys on the screen, and a keyboard of our own | Small | Planned | | |
 | S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | Planned | | |
 | S8.5.20 | Macros | Small | Planned | | |
@@ -1265,3 +1265,9 @@ Back to the [development plan](../development-plan.md).
   - **The clipboard** is only written to. A code comes in through iOS's own paste button or by typing.
   - **Verification.** On Windows: 7082 Core tests (8 skipped), 390 Steam tests (1 skipped) and 511 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. RUN16
   - **Not yet verified on device.** On the iPhone it has to show a code that comes from another app, and how the pictures of the presets read at the size of the phone.
+- **2026-12-29 (UTC), branch `feat/m8-5-touch-mouse`, based on `feat/m8-5-preset-lists`: S8.5.17, the mouse by touch.** Claude Opus 5.6 planned it and made the native views, the pictures, the walk and the documents. Claude Sonnet 5.6 wrote the gestures, the way of the preset's mouse to the input and the view model of the page, with their tests.
+  - **Done.** The preset says how a finger on the picture moves the mouse and how it clicks, and the panel over the game has a page for it ([control-presets.md](../control-presets.md) section 14). With "Turn the view" a finger that holds a button on the screen aims as well.
+  - **Gone:** the rows "Touches on the game" on a title's page, on the page of the defaults and in the menu of a game. `play.touch` stays in the files and is not read (C-0008 section 2), and nothing is converted.
+  - **A finger that stays now holds the left button** and does not click right any more, as recelilious agreed on 2026-12-28 with the design; the right click by staying is a switch.
+  - **Verification.** On Windows: 7120 Core tests (8 skipped), 390 Steam tests (1 skipped) and 518 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. RUN17
+  - **Not yet verified on device.** On the iPhone it has to show whether the speed is right, and how turning the view feels in a 3D game.

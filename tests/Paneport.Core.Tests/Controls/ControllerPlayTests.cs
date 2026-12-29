@@ -494,6 +494,23 @@ public sealed class ControllerPlayTests
     }
 
     [Fact]
+    public void AControllerThatGoesTakesTheKeysOfTheOthersWithIt()
+    {
+        var rig = new Rig(s_all);
+        var two = new object();
+        rig.Router.Connected(two);
+        rig.Send(new PadState(PadButtons.A | PadButtons.B | PadButtons.Y));
+        Assert.Equal(["key 15", "key 16"], rig.Down);
+
+        rig.Router.Disconnected(two);
+
+        Assert.Empty(rig.Down);
+        Assert.Equal(PadButtons.Y, rig.Pads[0].Buttons);
+        rig.After(500);
+        Assert.Empty(rig.Down);
+    }
+
+    [Fact]
     public void AGameSeesNoGamepadWhileThePresetSendsNone()
     {
         var keys = TestPresets.With(TestPresets.Control(ControlFace.A, ControlAction.Key(KeyR)));

@@ -8,7 +8,8 @@ namespace Paneport.Core.Controls;
 /// (C-0008 section 7).
 /// </summary>
 /// <remarks>
-/// It holds words that the user chose, so nothing writes it to a log.
+/// It holds words that the user chose, so nothing writes it to a log. Two presets are the same when
+/// <see cref="ControlPresetCode"/> gives the same text for them: the lists make a record's own comparison useless.
 /// </remarks>
 /// <param name="Name">The name.</param>
 /// <param name="Kind">The kind, by the faces of the controls.</param>

@@ -16,5 +16,11 @@
     "heatPreset": "performance"
   },
   "prefix": "shared",
-  "touchLayout": "not-shipped-yet"
+  "touchLayout": "not-shipped-yet",
+  "controlPresets": {
+    "kind": "keyboardMouse",
+    "keyboardMouse": {
+      "preset": "own-nine-kites"
+    }
+  }
 }

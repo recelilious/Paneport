@@ -44,6 +44,7 @@ internal static class UserDefaultsJson
             Graphics = defaults.Graphics,
             Prefix = defaults.Prefix,
             TouchLayout = defaults.TouchLayout,
+            ControlPresets = defaults.ControlPresets,
             Play = defaults.Play,
         };
         var problems = new List<CompatProblem>();
@@ -74,6 +75,7 @@ internal static class UserDefaultsJson
         Graphics = entry.Graphics,
         Prefix = entry.Prefix,
         TouchLayout = entry.TouchLayout,
+        ControlPresets = entry.ControlPresets,
         Play = entry.Play,
     };
 }

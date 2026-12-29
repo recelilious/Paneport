@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -40,7 +41,8 @@ public sealed partial class TitleSchemaTests
             [
                 "schemaVersion", "id", "name", "executable", "architecture", "drm", "launch", "graphicsApi",
                 "runtimes", "memoryEstimateMiB", "jitPoolMiB", "translator", "graphics", "environment",
-                "helperPolicy", "prefix", "touchLayout", "play", "rating", "reports",
+                "helperPolicy", "prefix", "touchLayout", "controlPresets", "play", "rating",
+                "reports",
             ],
             PropertyNames(s_schema));
         Assert.Equal(["steamAppId", "exeSha256", "slug"], PropertyNames(Definition("id")));
@@ -49,6 +51,8 @@ public sealed partial class TitleSchemaTests
         Assert.Equal(
             ["renderScale", "metalFx", "frameRateCap", "aspectRatio", "heatPreset"],
             PropertyNames(Definition("graphics")));
+        Assert.Equal(["kind", "gamepad", "keyboardMouse"], PropertyNames(Definition("controlPresets")));
+        Assert.Equal(["preset", "touchMouse"], PropertyNames(Definition("controlPreset")));
         Assert.Equal(["display", "controls", "touch", "locale"], PropertyNames(Definition("play")));
         Assert.Equal(["blockedExecutables", "helperExecutables"], PropertyNames(Definition("helperPolicy")));
         Assert.Equal(
@@ -61,7 +65,10 @@ public sealed partial class TitleSchemaTests
             ["date", "device", "iosVersion", "paneportVersion", "gameBuild", "rating", "evidence"],
             Strings(Definition("report")["required"]));
 
-        string[] objects = ["id", "executable", "drm", "graphics", "helperPolicy", "report"];
+        string[] objects =
+        [
+            "id", "executable", "drm", "graphics", "controlPresets", "controlPreset", "helperPolicy", "report",
+        ];
         Assert.False((bool)s_schema["additionalProperties"]!);
         Assert.All(objects, name => Assert.False((bool)Definition(name)["additionalProperties"]!));
     }
@@ -87,6 +94,10 @@ public sealed partial class TitleSchemaTests
         Assert.Equal(
             PropertyNames(Definition("graphics")),
             PropertyNames(written["graphics"]!).Union(PropertyNames(device["graphics"]!)));
+        var presets = written["controlPresets"]!;
+        Assert.Equal(PropertyNames(Definition("controlPresets")), PropertyNames(presets));
+        Assert.Equal(PropertyNames(Definition("controlPreset")), PropertyNames(presets["gamepad"]!));
+        Assert.Equal(PropertyNames(Definition("controlPreset")), PropertyNames(presets["keyboardMouse"]!));
         Assert.Equal(PropertyNames(Definition("play")), PropertyNames(written["play"]!));
         Assert.Equal(PropertyNames(Definition("helperPolicy")), PropertyNames(written["helperPolicy"]!));
         Assert.Equal(PropertyNames(Definition("report")), PropertyNames(written["reports"]![0]!));
@@ -215,6 +226,52 @@ public sealed partial class TitleSchemaTests
         Assert.Equal(
             [PadLayout.StandardName, "a", "7", "left-handed", "left-handed-2", "a1-b2-c3", new string('a', maxLength)],
             accepted);
+    }
+
+    [Fact]
+    public void PresetNameFormAgreesWithTheCode()
+    {
+        // As for the layout name, for a reviewed entry, which names no preset of the user's own.
+        var clause = Definition("presetName");
+        var pattern = (string)clause["pattern"]!;
+        var forbidden = (string)clause["not"]!["pattern"]!;
+        var maxLength = (int)clause["maxLength"]!;
+        RegexOptions[] dialects = [RegexOptions.None, RegexOptions.ECMAScript];
+        string[] samples =
+        [
+            "a", "standard", "left-handed-2", "own", "owner", "my-own-keys", new('a', maxLength),
+            new('a', maxLength + 1), string.Empty, "Standard", "left_handed", "left handed", "-left", "left-",
+            "own-", "own-keys", "own-0123456789abcdef0123456789abcdef",
+        ];
+
+        var disagreements = new List<string>();
+        var accepted = new List<string>();
+        foreach (var sample in samples)
+        {
+            var entry = TestEntries.Steam() with
+            {
+                ControlPresets = new() { Gamepad = new() { Preset = sample } },
+            };
+            var readsInCode = TitleEntryJson.Validate(entry, CompatLayer.Bundled).Count == 0;
+            if (readsInCode)
+            {
+                accepted.Add(sample);
+            }
+
+            foreach (var dialect in dialects)
+            {
+                var readsInSchema = sample.Length <= maxLength && Regex.IsMatch(sample, pattern, dialect)
+                    && !Regex.IsMatch(sample, forbidden, dialect);
+                if (readsInSchema != readsInCode)
+                {
+                    disagreements.Add($"'{sample}' ({dialect}): schema {readsInSchema}, code {readsInCode}");
+                }
+            }
+        }
+
+        Assert.Empty(disagreements);
+        Assert.Equal(
+            ["a", "standard", "left-handed-2", "own", "owner", "my-own-keys", new string('a', maxLength)], accepted);
     }
 
     [Fact]
@@ -380,6 +437,14 @@ public sealed partial class TitleSchemaTests
         CompatLayer.Device);
 
     [Fact]
+    public void ControlPresetKindsAgree() => AssertAgree(
+        Strings(Definition("controlPresets")["properties"]!["kind"]!["enum"]),
+        value => $"\"controlPresets\": {{ \"kind\": \"{value}\" }}",
+        Enum.GetValues<ControlPresetKind>().Select(
+            value => TestEntries.Steam() with { ControlPresets = new() { Kind = value } }),
+        written => (string?)written["controlPresets"]!["kind"]);
+
+    [Fact]
     public void DisplayModesAgree() => AssertAgree(
         Strings(Definition("play")["properties"]!["display"]!["enum"]),
         value => $"\"play\": {{ \"display\": \"{value}\" }}",
@@ -520,6 +585,12 @@ public sealed partial class TitleSchemaTests
         HelperPolicy = new HelperPolicy { BlockedExecutables = ["Reporter.exe"], HelperExecutables = ["Updater.exe"] },
         Prefix = PrefixMode.Isolated,
         TouchLayout = PadLayout.StandardName,
+        ControlPresets = new ControlPresetSettings
+        {
+            Kind = ControlPresetKind.KeyboardMouse,
+            Gamepad = new() { Preset = "beside-picture", TouchMouse = true },
+            KeyboardMouse = new() { Preset = "orchard-keys", TouchMouse = false },
+        },
         Play = new PlaySettings
         {
             Display = DisplayMode.Side,

@@ -3,6 +3,7 @@
 
 using System.Text;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Heat;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -51,6 +52,12 @@ public sealed class FileUserDefaultsStoreTests : IDisposable
             },
             Prefix = PrefixMode.Isolated,
             TouchLayout = "standard",
+            ControlPresets = new()
+            {
+                Kind = ControlPresetKind.KeyboardMouse,
+                Gamepad = new() { Preset = "beside-picture", TouchMouse = true },
+                KeyboardMouse = new() { Preset = "own-orchard", TouchMouse = false },
+            },
             Play = new()
             {
                 Display = DisplayMode.Side,

@@ -60,7 +60,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.16 | Presets of a program: lists, copy and paste, codes | Small | In progress: only the run on the iPhone is left | `feat/m8-5-preset-lists` | 2026-12-29 |
 | S8.5.17 | The mouse by touch | Small | In progress: only the run on the iPhone is left | `feat/m8-5-touch-mouse` | 2026-12-29 |
 | S8.5.18 | Keys on the screen, and a keyboard of our own | Small | In progress: only the run on the iPhone is left | `feat/m8-5-own-keyboard` | 2026-12-29 |
-| S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | Planned | | |
+| S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | In progress: only the run on the iPhone is left | `feat/m8-5-real-controller` | 2026-12-29 |
 | S8.5.20 | Macros | Small | Planned | | |
 | S8.5.21 | Covers from Steam | Small | In progress: only the run on the iPhone is left | [#290](https://github.com/recelilious/Paneport/pull/290) | 2026-12-28 |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
@@ -1277,3 +1277,9 @@ Back to the [development plan](../development-plan.md).
   - **NumLock.** Windows starts with it off, and then the digits of a number pad move the cursor. The first of them in a session, from whatever keyboard, turns it on before it goes down.
   - **Verification.** On Windows: 7169 Core tests (8 skipped), 390 Steam tests (1 skipped) and 528 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. RUN18
   - **Not yet verified on device.** On the iPhone it has to show whether two thumbs hit the keys, whether a launcher gets each character once, and whether iOS's paste button works over a running game.
+- **2026-12-29 (UTC), branch `feat/m8-5-real-controller`, based on `feat/m8-5-own-keyboard`: S8.5.19, a real controller works by the title's gamepad preset.** Claude Opus 5.6 planned it, went over the code, and made the menu's row, the walk and the documents. Claude Sonnet 5.6 wrote the rules, their way through the input and the view models, with their tests.
+  - **Done.** Each part of a real controller does what the same button on the screen does by the preset: itself, a key, the mouse, another part of a gamepad, or something of the app, held, locked or repeated ([control-presets.md](../control-presets.md) section 16). With the shipped preset "Keyboard and mouse" (发键盘和鼠标) a game that knows no gamepad can be played with one. That a button on the screen can send a key came with S8.5.18.
+  - **The menu of a game** keeps its row of the preset while a controller is connected, for the presets of the gamepad. The page of the presets says below that group that a real controller works by its default.
+  - **A stick of a real controller now has the preset's dead zone,** 10 percent with the usual feel, as recelilious agreed for the design. "None" on the page of the stick gives the game the stick as it is.
+  - **Verification.** On Windows: 7262 Core tests (8 skipped), 390 Steam tests (1 skipped) and 534 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. RUN19
+  - **Not yet verified on device.** A real controller on the iPhone: with the usual preset nothing may feel slower than before, and with "Keyboard and mouse" a game without a gamepad has to be playable.

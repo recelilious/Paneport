@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-29T07:24Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-29T10:56Z |
 
 Back to the [design index](README.md).
 
@@ -520,7 +520,7 @@ While a game runs, UIKit draws what lies over it: the on-screen controls ([contr
 | End (结束) | Asks "End the game?" (结束游戏？), because progress that was not saved is lost, and ends it after a yes | |
 | Adjust controls (调整按键) | Closes the menu and opens the panel below. Only while the on-screen controls show | |
 | Open keyboard (打开键盘), Hide keyboard (收起键盘) | Opens the app's own keyboard, or hides it ([input.md](input.md) section 7.1). It stands beside the other one above the rows, so that it is in reach above an open one | Until the game ends |
-| Preset (操作预设) | Its button names the preset in use and opens a menu with all that the title can use, those of the gamepad first. Another one counts at once ([control-presets.md](control-presets.md) section 13). Only while the on-screen controls show | Kept for this title |
+| Preset (操作预设) | Its button names the preset in use and opens a menu with all that the title can use, those of the gamepad first. Another one counts at once ([control-presets.md](control-presets.md) section 13). Only while the on-screen controls show or a controller is connected, which has the presets of the gamepad alone ([control-presets.md](control-presets.md) section 16) | Kept for this title |
 | On-screen controls (屏幕按键) | Shows or hides them. While a controller is connected there are none, and the switch cannot be moved and says so | Kept for this title |
 | Disable the touch mouse (禁用触摸鼠标) | While it is on, a finger on the picture does nothing ([control-presets.md](control-presets.md) section 5). recelilious wanted it to be there only where the controls send a gamepad and nothing else, and to be on at first for the kind gamepad. It goes with the controls, too | Kept for this title and this kind of controls |
 | Performance numbers (流畅度数字) | Shows or hides the numbers at the top ([session-flow.md](session-flow.md) section 6) | Until the game ends |
@@ -548,7 +548,7 @@ While a game runs, UIKit draws what lies over it: the on-screen controls ([contr
 - **The question** is iOS's alert over the game, before the end and about a change of a shared preset, which can come while the menu is closed ([control-presets.md](control-presets.md) section 13). It closes the app's keyboard first. When the game ends meanwhile, the alert goes with the menu, and the pages come back.
 - **The app's own keyboard** (`GameKeyboardView`, S8.5.18) is a bar with iOS's own buttons, slider and paste button over the keys, which are one picture ([input.md](input.md) section 7.1). It is no glass: a dark ground, the keys and their words fade together as the slider says, and the bar stays as it is, so that the way back can always be seen. The menu's button stays, and stands below it while the keyboard is at the top. The panel shows the same keys (`BoardView`), at full strength.
 - **Nothing here runs code of ours while UIKit lays it out**; why, and what that rules out, is in [game-view-and-overlay.md](game-view-and-overlay.md) section 3.
-- **Not yet seen on an iPhone**: what the glass of the open menu costs beside a running game, whether a thumb reaches the button without the triggers, and what [control-presets.md](control-presets.md) section 16 lists for the controls.
+- **Not yet seen on an iPhone**: what the glass of the open menu costs beside a running game, whether a thumb reaches the button without the triggers, and what [control-presets.md](control-presets.md) section 17 lists for the controls.
 
 ## 27. The presets of a program
 

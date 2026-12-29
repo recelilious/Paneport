@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-29T07:24Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-29T10:56Z |
 
 Back to the [design index](README.md).
 
@@ -31,6 +31,8 @@ game view touches -> TouchToMouse -/            gamepads: a state per slot   the
 | The app's own keyboard (section 7.1) | `KeyboardLayout`, `GameKeyboard`, `KeySender` and `UsKeyboard` in `src/Paneport.Core/Input/`, `KeyboardViewModel`; `BoardView.cs` and `GameKeyboardView.cs` in `src/Paneport.iOS/Pages/` |
 | The gamepad path, keyboard, mouse and cursor | `dlls/xinput1_3`, `dlls/windows.gaming.input`, `dlls/dinput`, `dlls/win32u` and `dlls/wineios.drv` of the fork (part 2) |
 
+Between a real controller and its slot stands the title's preset of the gamepad since S8.5.19 (`ControllerPlay`, [control-presets.md](control-presets.md) section 16), so that a button of it can send a key.
+
 `GameInputRouter` is the one place that decides what reaches the game. It implements `IGameInput` of M6.5. All of it runs on the main thread.
 
 ## 2. Events
@@ -46,7 +48,7 @@ game view touches -> TouchToMouse -/            gamepads: a state per slot   the
 | Mouse button, wheel | Buttons 1 to 5; 120 for one notch | `GCMouse`, touches |
 | Touch | Finger, phase, position | Nobody yet. C-0005 section 2 names touches; games get them as the mouse |
 
-**Conversion.** An axis value *v* from -1 to 1 becomes `round(v * 32767)`, and a trigger from 0 to 1 becomes `round(v * 255)`; values outside are clamped, and a value that is no number counts as 0. Up is positive for sticks in both GameController and XInput. A controller's own sticks get no dead zone here, because games apply their own. Motion that is less than a count is kept and added to the next one.
+**Conversion.** An axis value *v* from -1 to 1 becomes `round(v * 32767)`, and a trigger from 0 to 1 becomes `round(v * 255)`; values outside are clamped, and a value that is no number counts as 0. Up is positive for sticks in both GameController and XInput. The mapping gives a controller's own sticks no dead zone, because games apply their own; the title's preset has one, which the player can turn off ([control-presets.md](control-presets.md) section 16). Motion that is less than a count is kept and added to the next one.
 
 ## 3. The host
 

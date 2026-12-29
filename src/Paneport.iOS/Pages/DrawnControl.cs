@@ -219,9 +219,6 @@ internal sealed class DrawnStick : DrawnControl
 // A d-pad, whose arms light up one by one, or two at once.
 internal sealed class DrawnCross : DrawnControl
 {
-    // From how far on an arm shows as pushed.
-    private const double LeastPush = 0.3;
-
     private readonly CAShapeLayer[] _arms;
 
     public DrawnCross(PresetControl control, ControlPlace place, ControlLook look, double scale)
@@ -244,10 +241,11 @@ internal sealed class DrawnCross : DrawnControl
 
     public override void Show(in ControlShown shown)
     {
-        Light(_arms[0], shown.PushY > LeastPush);
-        Light(_arms[1], shown.PushX > LeastPush);
-        Light(_arms[2], shown.PushY < -LeastPush);
-        Light(_arms[3], shown.PushX < -LeastPush);
+        // In the order of the arms' bits, which is that of the layers.
+        for (var at = 0; at < _arms.Length; at++)
+        {
+            Light(_arms[at], (shown.Arms & (1 << at)) != 0);
+        }
     }
 }
 

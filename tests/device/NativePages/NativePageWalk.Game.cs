@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using CoreGraphics;
+using Foundation;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
 using Paneport.Core.Input;
@@ -103,6 +104,7 @@ internal sealed partial class NativePageWalk
             "The menu with the on-screen controls");
         Tap(over.Beside);
         await UntilAsync(() => GameDiffers(root, over), "The game with the on-screen controls");
+        await UntilAsync(() => TouchesDiffer(over.Controls), "A finger on each of the on-screen controls");
         await GamePictures.AdjustAsync(over, Size, Opacity);
         await UntilAsync(() => PanelDiffers(over, Size, Opacity), "The panel of the on-screen controls");
         await AdjustOneControlAsync(over);
@@ -145,8 +147,9 @@ internal sealed partial class NativePageWalk
         over.Button.PerformPrimaryAction();
         await UntilAsync(
             () => over.Menu.Hidden ? "the menu does not show"
-                : GamePictures.HasKeyboard(over) ? null
-                : "the phone's keyboard is gone",
+                : !GamePictures.HasKeyboard(over) ? "the phone's keyboard is gone"
+                : ButtonsIn(over.Menu).Any(button => button.Configuration?.Title == OverlayTexts.CloseKeyboard) ? null
+                : "its button does not say that it hides the keyboard",
             "The menu above the phone's keyboard");
         foreach (var yes in (bool[])[false, true])
         {
@@ -449,6 +452,58 @@ internal sealed partial class NativePageWalk
                 .FirstOrDefault();
     }
 
+    // The view passes a finger on a control on, its end above all: a control that stayed held would stay down in the
+    // game. iOS hands out its touches itself, so the walk makes one of its own.
+    private static string? TouchesDiffer(GameControlsView view)
+    {
+        var touches = view.Touches;
+        for (var at = 0; at < touches.Places.All.Count; at++)
+        {
+            var (control, place) = (touches.Places.Preset.Controls[at], touches.Places.All[at]);
+            if (control.Action.Kind == ControlActionKind.App)
+            {
+                continue;
+            }
+
+            var isStick = control.Face is ControlFace.LeftStick or ControlFace.RightStick or ControlFace.Stick;
+            foreach (var isCancelled in (bool[])[false, true])
+            {
+                using var finger = new Finger { Place = new CGPoint(place.X, place.Y) };
+                using var set = new NSSet(finger);
+                view.TouchesBegan(set, null);
+                var isHeld = touches.ShownBy(at).IsHeld;
+                finger.Place = new CGPoint(place.X + 20, place.Y);
+                view.TouchesMoved(set, null);
+                var push = touches.ShownBy(at).PushX;
+                if (isCancelled)
+                {
+                    view.TouchesCancelled(set, null);
+                }
+                else
+                {
+                    view.TouchesEnded(set, null);
+                }
+
+                if (!isHeld)
+                {
+                    return $"a finger does not hold the {control.Face}";
+                }
+
+                if (isStick && !(push > 0))
+                {
+                    return $"a finger does not push the {control.Face}";
+                }
+
+                if (touches.ShownBy(at).IsHeld)
+                {
+                    return $"the {control.Face} stays held after {(isCancelled ? "a cancelled" : "an ended")} touch";
+                }
+            }
+        }
+
+        return null;
+    }
+
     // It leaves the lower part of the screen free, and the controls have changed already.
     private string? PanelDiffers(OverGameView over, int size, int opacity)
     {
@@ -551,5 +606,13 @@ internal sealed partial class NativePageWalk
         }
 
         await UntilAsync(() => isKept(entry) ? null : $"it has {entry?.Play} and {entry?.ControlPresets}", what);
+    }
+
+    // A finger of the walk's own, which says where it is.
+    private sealed class Finger : UITouch
+    {
+        public CGPoint Place { get; set; }
+
+        public override CGPoint LocationInView(UIView? view) => Place;
     }
 }

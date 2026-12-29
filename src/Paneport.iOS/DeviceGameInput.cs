@@ -29,6 +29,9 @@ internal sealed class DeviceGameInput
     // back first (DeviceInputCheck). IsStarted is true by then.
     public event EventHandler? Starting;
 
+    // Raised when the app is no longer active while a game shows, after everything that was held is let go of.
+    public event EventHandler? Deactivated;
+
     public GameInputRouter Router { get; }
 
     public GameInputCapture Capture { get; }
@@ -116,7 +119,11 @@ internal sealed class DeviceGameInput
 
     // A scene that goes inactive may not report the release of a key or a button, so everything that
     // is held is let go of (docs/design/input.md section 7).
-    private void OnDeactivated(object? sender, EventArgs e) => Router.ReleaseAll();
+    private void OnDeactivated(object? sender, EventArgs e)
+    {
+        Router.ReleaseAll();
+        Deactivated?.Invoke(this, EventArgs.Empty);
+    }
 
     // The router let go of the button that a touch held, so the touches in flight are dropped too: when
     // the scene deactivates, when the menu opens and when the phone's keyboard opens.

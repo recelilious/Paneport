@@ -419,6 +419,8 @@ internal sealed partial class NativePageWalk
         var (panel, page) = (over.Panel, over.Panel.Shown);
         return panel.Hidden || page.Window is null ? "the page does not show"
             : panel.Frame.Bottom > over.Bounds.Height || panel.Frame.Y < 0 ? $"the panel is at {panel.Frame}"
+            : Math.Abs((double)panel.Frame.Width - page.Width) > 1
+                ? $"the panel is {panel.Frame.Width} wide and not {page.Width}"
             : ButtonsDiffer(panel) ?? OutOfReach(over, LabelsBesideChoices(panel));
     }
 

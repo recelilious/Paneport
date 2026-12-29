@@ -108,15 +108,25 @@ public sealed class TitlePlaySettings
     internal Task<bool> ChangeAsync(TitleId id, Func<CompatTitle, TitleEntry, TitleEntry> change) =>
         AfterTheLast(() => ChangeEntryAsync(id, change));
 
+    /// <summary>Keeps where the app's keyboard stands and how strongly it is drawn, for every title.</summary>
+    /// <param name="atTheTop">Whether it stands at the top.</param>
+    /// <param name="opacity">Its strength in percent.</param>
+    /// <returns>A task that completes once it is kept, or could not be.</returns>
+    public Task KeepKeyboardAsync(bool atTheTop, int opacity) => NoteAsync(
+        saved => saved with { KeyboardAtTheTop = atTheTop, KeyboardOpacity = opacity });
+
     /// <summary>Notes that the player has been told where the switch of the touch mouse is.</summary>
     /// <returns>A task that completes once it is noted, or could not be.</returns>
-    public Task NoteTouchMouseExplainedAsync() => AfterTheLast(async () =>
+    public Task NoteTouchMouseExplainedAsync() => NoteAsync(saved => saved with { TouchMouseExplained = true });
+
+    // A change of the app's own settings. It does not fail.
+    private Task<bool> NoteAsync(Func<AppSettings, AppSettings> change) => AfterTheLast(async () =>
     {
         try
         {
             if (_settings is not null)
             {
-                await _settings.UpdateAsync(saved => saved with { TouchMouseExplained = true }, CancellationToken.None);
+                await _settings.UpdateAsync(change, CancellationToken.None);
             }
         }
         catch (Exception exception)

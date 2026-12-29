@@ -65,6 +65,33 @@ public static class ControlPresetTexts
     /// <summary>On a control that sends nothing.</summary>
     public static string Nothing => UiLanguage.Pick("Off", "不发");
 
+    /// <summary>The row of what a control sends.</summary>
+    public static string SendsRow => UiLanguage.Pick("Sends", "发送");
+
+    /// <summary>The title of the page of what a control sends.</summary>
+    public static string SendsTitle => UiLanguage.Pick("What it sends", "发什么");
+
+    /// <summary>The group of the parts of a gamepad.</summary>
+    public static string GamepadGroup => UiLanguage.Pick("Gamepad", "手柄");
+
+    /// <summary>The group of the main keys.</summary>
+    public static string KeysGroup => UiLanguage.Pick("Keyboard", "键盘");
+
+    /// <summary>The group of the keys of the second page.</summary>
+    public static string MoreKeysGroup => UiLanguage.Pick("More keys", "小键盘");
+
+    /// <summary>The last group of what a control sends.</summary>
+    public static string MouseAndApp => UiLanguage.Pick("Mouse and app", "鼠标和应用");
+
+    /// <summary>The last group of the controls that are added.</summary>
+    public static string MouseAndMore => UiLanguage.Pick("Mouse and more", "鼠标和其他");
+
+    /// <summary>The row of what a stick holds down as well at its edge.</summary>
+    public static string Edge => UiLanguage.Pick("At the edge also", "推到底再按");
+
+    /// <summary>A button that sends nothing yet.</summary>
+    public static string EmptyButton => UiLanguage.Pick("Empty button", "空按键");
+
     /// <summary>A part of the gamepad, on a key.</summary>
     public static string OfTheGamepad(string part) => UiLanguage.Pick($"Pad {part}", $"手柄 {part}");
 

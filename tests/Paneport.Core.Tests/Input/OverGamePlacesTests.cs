@@ -132,4 +132,32 @@ public sealed class OverGamePlacesTests
     [Fact]
     public void TheTextsHaveNoWidthWithoutASafeArea() =>
         Assert.Equal(0, OverGamePlaces.WidestTexts(100, 60, 60));
+
+    [Theory]
+    [InlineData(874, 402, 62, 0, 62, 21)]
+    [InlineData(956, 440, 62, 0, 62, 21)]
+    [InlineData(667, 375, 0, 0, 0, 0)]
+    public void TheKeyboardStandsInTheSafeAreaAndLeavesRoomOnItsOtherSide(
+        double width, double height, double left, double top, double right, double bottom)
+    {
+        var safe = new PadRect(left, top, width - left - right, height - top - bottom);
+        foreach (var page in new[] { KeyboardPage.Main, KeyboardPage.More })
+        {
+            var low = OverGamePlaces.Keyboard(width, height, left, top, right, bottom, page, isAtTheTop: false);
+            var high = OverGamePlaces.Keyboard(width, height, left, top, right, bottom, page, isAtTheTop: true);
+
+            Assert.True(safe.Encloses(low.Whole) && safe.Encloses(high.Whole));
+            Assert.Equal((safe.Bottom - 4, safe.Top + 4), (low.Whole.Bottom, high.Whole.Top));
+            Assert.True(low.Whole.Top - safe.Top >= 60);
+            Assert.True(safe.Bottom - high.Whole.Bottom >= 60);
+            Assert.True(low.UnitHeight >= 34);
+            Assert.Equal(safe.Left + (safe.Width / 2), low.Whole.Center.X, 6);
+            Assert.True(low.Whole.Width <= (16 * 52) + 16);
+            Assert.Equal(low.Whole.Top + OverGamePlaces.HeightOfTheKeyboardBar, low.Board.Top);
+            Assert.Equal((low.Whole.Left + 8, low.Whole.Bottom - 8), (low.Board.Left, low.Board.Bottom));
+            Assert.Equal(low.Board.Width / 16, low.UnitWidth);
+            Assert.Equal(KeyboardLayout.RowsOf(page) * low.UnitHeight, low.Board.Height, 6);
+            Assert.Equal(high.Whole.Bottom + 8, OverGamePlaces.TopBelowTheKeyboard(high));
+        }
+    }
 }

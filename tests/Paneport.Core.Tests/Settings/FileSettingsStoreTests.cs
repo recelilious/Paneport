@@ -45,7 +45,7 @@ public sealed class FileSettingsStoreTests
 
         await store.SaveAsync(German, TestContext.Current.CancellationToken);
 
-        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\",\n  \"heatPreset\": \"balanced\",\n  \"heatNormalRate\": 80,\n  \"heatHighRate\": 40,\n  \"shelfView\": \"list\",\n  \"shelfSource\": \"all\",\n  \"shelfShowsTools\": false,\n  \"developerMode\": false,\n  \"preparationWorked\": false,\n  \"touchMouseExplained\": false,\n  \"prefixesNoted\": false\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\",\n  \"heatPreset\": \"balanced\",\n  \"heatNormalRate\": 80,\n  \"heatHighRate\": 40,\n  \"shelfView\": \"list\",\n  \"shelfSource\": \"all\",\n  \"shelfShowsTools\": false,\n  \"developerMode\": false,\n  \"preparationWorked\": false,\n  \"touchMouseExplained\": false,\n  \"keyboardAtTheTop\": false,\n  \"keyboardOpacity\": 85,\n  \"prefixesNoted\": false\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
     }
 
     [Theory]
@@ -202,6 +202,24 @@ public sealed class FileSettingsStoreTests
 
         Assert.Contains("\"touchMouseExplained\": true", Encoding.UTF8.GetString(files.Content(FilePath)!));
         Assert.Equal(settings, await store.LoadAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(20, 20)]
+    [InlineData(100, 100)]
+    [InlineData(19, 85)]
+    [InlineData(101, 85)]
+    public async Task TheKeyboardsPlaceAndStrengthRoundTripAndAStrengthOutOfRangeGivesTheDefault(int saved, int read)
+    {
+        var files = new FakeFileSystem();
+        using var store = new FileSettingsStore(Folder, files, new RecordingLog());
+
+        await store.SaveAsync(
+            German with { KeyboardAtTheTop = true, KeyboardOpacity = saved }, TestContext.Current.CancellationToken);
+        var loaded = await store.LoadAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains("\"keyboardAtTheTop\": true", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal((true, read), (loaded.KeyboardAtTheTop, loaded.KeyboardOpacity));
     }
 
     [Fact]

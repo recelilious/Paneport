@@ -22,6 +22,19 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     private const int LeftAltUsage = 0xE2;
     private const int F4Usage = 0x3D;
 
+    // CapsLock, NumLock, and the keys of the number pad that need NumLock: the digits 1 to 0 and the point.
+    private const int CapsLockUsage = 0x39;
+    private const int NumLockUsage = 0x53;
+    private const int FirstPadDigit = 0x59;
+    private const int PadPoint = 0x63;
+
+    // In the order in which they go down with a key.
+    private static readonly (KeyModifiers Modifier, int Usage)[] s_modifiers =
+    [
+        (KeyModifiers.Control, 0xE0), (KeyModifiers.Shift, UsKeyboard.LeftShift), (KeyModifiers.Alt, LeftAltUsage),
+        (KeyModifiers.Windows, 0xE3),
+    ];
+
     private readonly IInputSink _sink;
     private readonly Func<TimeSpan, Action, IDisposable> _runLater;
     private readonly PlayerSlots _slots = new();
@@ -46,6 +59,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     private bool _isActive;
     private bool _isBlocked;
     private bool _isTyping;
+    private bool _isNumLockPressed;
     private bool _showsOnScreenGamepad = true;
     private bool _onScreenSendsGamepad = true;
     private bool _menuPending;
@@ -117,7 +131,14 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 
             var before = Snapshot();
             _isActive = value;
-            if (!value)
+            if (value)
+            {
+                // A game starts with both off, and another game is another Windows.
+                IsCapsLockOn = false;
+                IsNumLockOn = false;
+                _isNumLockPressed = false;
+            }
+            else
             {
                 ReleaseHeld();
             }
@@ -160,9 +181,8 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     }
 
     /// <summary>
-    /// Gets or sets whether the phone's keyboard types (<see cref="TypeKey"/>). The keys of a hardware
-    /// keyboard are dropped meanwhile, because iOS gives them to the text view as well, and the game would
-    /// get each one twice. A change lets go of what is held, so that nothing stays pressed.
+    /// Gets or sets whether the app's keyboard is open. The on-screen controls are away meanwhile. A change lets go of
+    /// what is held, so that nothing stays pressed.
     /// </summary>
     public bool IsTyping
     {
@@ -186,6 +206,12 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             }
         }
     }
+
+    /// <summary>Gets whether Windows takes CapsLock for on: each press that reached the game turned it.</summary>
+    public bool IsCapsLockOn { get; private set; }
+
+    /// <summary>Gets whether Windows takes NumLock for on, by the same rule.</summary>
+    public bool IsNumLockOn { get; private set; }
 
     /// <inheritdoc/>
     public bool HasOnScreenGamepad => _isActive && _slots.Connected == 0;
@@ -338,14 +364,14 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     }
 
     /// <summary>
-    /// Takes a key of a hardware keyboard. A key that is already down, a release of one that is not, and
-    /// every key while <see cref="IsTyping"/> is true are dropped.
+    /// Takes a key of a hardware keyboard, or one that a control or the app's keyboard holds. A key that is already
+    /// down and a release of one that is not are dropped.
     /// </summary>
     /// <param name="usage">The usage on the HID page 7, 1 to 65535.</param>
     /// <param name="down">Whether it went down.</param>
     public void Key(int usage, bool down)
     {
-        if (!Passing || _isTyping || usage is < 1 or > ushort.MaxValue)
+        if (!Passing || usage is < 1 or > ushort.MaxValue)
         {
             return;
         }
@@ -355,8 +381,8 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     }
 
     /// <summary>
-    /// Takes a key of the phone's keyboard while <see cref="IsTyping"/> is true. Shift goes down before
-    /// the key and up after it, in one batch with it.
+    /// Takes a key that the app's keyboard types while <see cref="IsTyping"/> is true. What is held with it goes down
+    /// before it and up after it, in one batch with it.
     /// </summary>
     /// <param name="key">The key.</param>
     /// <param name="down">Whether it went down.</param>
@@ -367,15 +393,27 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             return;
         }
 
-        if (down && key.Shift)
+        if (down)
         {
-            SetKey(UsKeyboard.LeftShift, true);
+            foreach (var (modifier, usage) in s_modifiers)
+            {
+                if (key.Modifiers.HasFlag(modifier))
+                {
+                    SetKey(usage, true);
+                }
+            }
         }
 
         SetKey(key.Usage, down);
-        if (!down && key.Shift)
+        if (!down)
         {
-            SetKey(UsKeyboard.LeftShift, false);
+            for (var at = s_modifiers.Length - 1; at >= 0; at--)
+            {
+                if (key.Modifiers.HasFlag(s_modifiers[at].Modifier))
+                {
+                    SetKey(s_modifiers[at].Usage, false);
+                }
+            }
         }
 
         Finish();
@@ -383,7 +421,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 
     /// <summary>
     /// Lets go of what is held, then presses Alt and F4 and releases them, in one batch, also while the
-    /// phone's keyboard types. No key stays held.
+    /// app's keyboard is open. No key stays held.
     /// </summary>
     /// <returns>False, with nothing sent, when no input passes to the game.</returns>
     public bool TryAskToClose()
@@ -563,7 +601,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
         }
     }
 
-    // The overlay leaves the on-screen gamepad out while the phone's keyboard is open.
+    // The overlay leaves the on-screen gamepad out while the app's keyboard is open.
     private void TrackOnScreen()
     {
         if (IsOnScreenGamepadVisible && !_isTyping)
@@ -638,10 +676,29 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 
     private void SetKey(int usage, bool down)
     {
-        if (down ? _heldKeys.Add(usage) : _heldKeys.Remove(usage))
+        // Windows starts with NumLock off, and without it the digits of the number pad move the cursor.
+        if (down && usage is >= FirstPadDigit and <= PadPoint && !_isNumLockPressed)
         {
-            Emit(InputEvent.Key(usage, down));
+            SetKey(NumLockUsage, true);
+            SetKey(NumLockUsage, false);
         }
+
+        if (!(down ? _heldKeys.Add(usage) : _heldKeys.Remove(usage)))
+        {
+            return;
+        }
+
+        if (down && usage == CapsLockUsage)
+        {
+            IsCapsLockOn = !IsCapsLockOn;
+        }
+        else if (down && usage == NumLockUsage)
+        {
+            IsNumLockOn = !IsNumLockOn;
+            _isNumLockPressed = true;
+        }
+
+        Emit(InputEvent.Key(usage, down));
     }
 
     private void ReleaseHeld()

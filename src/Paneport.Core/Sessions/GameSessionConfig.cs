@@ -123,6 +123,12 @@ public sealed record GameSessionConfig(
     /// <summary>Gets the control presets that the title uses.</summary>
     public TitleControlPresets Presets { get; init; } = TitleControlPresets.Default;
 
+    /// <summary>Gets whether the app's keyboard stands at the top of the screen.</summary>
+    public bool IsKeyboardAtTheTop { get; init; }
+
+    /// <summary>Gets how strongly the app's keyboard is drawn, in percent.</summary>
+    public int KeyboardOpacity { get; init; } = AppSettings.Default.KeyboardOpacity;
+
     /// <summary>Gets whether the player has already been told where the switch of the touch mouse is.</summary>
     public bool IsTouchMouseExplained { get; init; }
 

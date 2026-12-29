@@ -564,7 +564,7 @@ public sealed class GameControlsViewModelTests
     {
         static IDisposable never(TimeSpan delay, Action action) => new GameOverlayKeyboardTests.NoTimer();
         var router = new GameInputRouter(new GameOverlayKeyboardTests.NoSink(), game.Fakes.Time, never) { IsActive = true };
-        return (router, new GameKeyboard(router, new FakeKeyboardPanel(), never));
+        return (router, new GameKeyboard(router, game.Fakes.Time, never));
     }
 
     private static async Task UseKeysAsync(GameFixture game, TitleId id) => await game.Workspace.Device.UpdateAsync(

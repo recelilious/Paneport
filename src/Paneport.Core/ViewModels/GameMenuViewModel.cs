@@ -90,7 +90,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     [ObservableProperty]
     public partial bool CanAdjust { get; private set; }
 
-    /// <summary>Gets the button of the phone's keyboard, or null where there is none.</summary>
+    /// <summary>Gets the button of the app's keyboard, or null where there is none.</summary>
     public ButtonRowViewModel? Keys { get; }
 
     /// <summary>
@@ -261,7 +261,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
             return;
         }
 
-        // The phone takes the keyboard from the game for an alert, and may give it back afterwards.
+        // The keyboard would lie over the question.
         _keyboard?.Close();
         Question = new(
             OverlayTexts.EndQuestion,

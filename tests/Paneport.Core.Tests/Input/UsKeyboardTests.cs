@@ -73,7 +73,7 @@ public sealed partial class UsKeyboardTests
             var (usage, cap) = s_caps.Single(entry => entry.Value.Contains(character, StringComparison.Ordinal));
 
             Assert.True(UsKeyboard.TryFind(character, out var key), $"U+{(int)character:X4}");
-            Assert.Equal(new UsKey(usage, cap.IndexOf(character, StringComparison.Ordinal) == 1), key);
+            Assert.Equal(Key(usage, cap.IndexOf(character, StringComparison.Ordinal) == 1), key);
         }
     }
 
@@ -84,8 +84,7 @@ public sealed partial class UsKeyboardTests
     public void ReturnAndTabHaveTheirKeys(char character, int usage)
     {
         Assert.True(UsKeyboard.TryFind(character, out var key));
-        Assert.Equal(new UsKey(usage, false), key);
-        Assert.Equal(new UsKey(0x2a, false), UsKeyboard.Backspace);
+        Assert.Equal(new UsKey(usage), key);
     }
 
     // An accent, a Chinese character, a curly quote, a no-break space, half of an emoji, and the
@@ -113,13 +112,15 @@ public sealed partial class UsKeyboardTests
         {
             var character = (char)Hex(row.Groups["character"].Value);
             typed.Add(character);
-            var key = UsKeyboard.Backspace;
+            var key = new UsKey(0x2a);
             Assert.True(character == '\b' || UsKeyboard.TryFind(character, out key), $"U+{(int)character:X4}");
-            Assert.Equal(new UsKey(Hex(row.Groups["usage"].Value), row.Groups["shifted"].Success), key);
+            Assert.Equal(Key(Hex(row.Groups["usage"].Value), row.Groups["shifted"].Success), key);
         }
 
         Assert.Equal(['\b', '\t', '\r', .. Enumerable.Range(' ', '~' - ' ' + 1).Select(value => (char)value)], typed.Order());
     }
+
+    private static UsKey Key(int usage, bool shifted) => new(usage, shifted ? KeyModifiers.Shift : KeyModifiers.None);
 
     private static int Hex(string digits) => int.Parse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
 

@@ -38,6 +38,9 @@ public sealed class KeySender
         _runLater = runLater;
     }
 
+    /// <summary>Gets whether a key is down or waits, or the pause after the last one still runs.</summary>
+    public bool IsBusy => _timer is not null;
+
     /// <summary>Queues keys, all of them or none.</summary>
     /// <param name="keys">The keys, in order.</param>
     /// <returns>False when more than <see cref="MaxWaiting"/> would wait.</returns>

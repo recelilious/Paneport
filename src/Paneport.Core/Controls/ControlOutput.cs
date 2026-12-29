@@ -96,6 +96,21 @@ internal sealed class ControlOutput(
         }
     }
 
+    // How long a key or button that was let go of stays down yet, so that what was held with it can go up after it.
+    public TimeSpan TimeLeft(ControlAction action)
+    {
+        if (!_held.TryGetValue(action, out var held) || !held.IsToChange || held.ChangedAt is not { } changedAt)
+        {
+            return TimeSpan.Zero;
+        }
+
+        var wait = s_shortest - time.GetElapsedTime(changedAt);
+        wait = wait > TimeSpan.Zero ? wait : TimeSpan.Zero;
+
+        // One that has yet to go down is down for the shortest press after that.
+        return held.IsDown ? wait : wait + s_shortest;
+    }
+
     // Everything goes up at once, and nothing that waited is sent any more.
     public void LetGo()
     {

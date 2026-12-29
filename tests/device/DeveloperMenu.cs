@@ -147,15 +147,20 @@ internal static partial class CompositionRoot
             }
         };
 
-        // One try for the life of the app, made when its page first opens. What a second round left that did
-        // not come to its end is deleted now, whether or not somebody opens the page.
-        var secondRound = new DockRoundPrefix(context.Prefixes, Path.Combine(context.CachesFolder, "shaders"), log);
+        // One try for the life of the app, made when its page first opens. What a second or third
+        // round left that did not come to its end is deleted now, whether or not somebody opens the
+        // page.
+        var shaders = Path.Combine(context.CachesFolder, "shaders");
+        var secondRound = new DockRoundPrefix(context.Prefixes, shaders, log);
+        var thirdRound = new DockRoundPrefix(context.Prefixes, shaders, log, DockRoundPrefix.ThirdName);
         _ = secondRound.DeleteAsync();
+        _ = thirdRound.DeleteAsync();
+
         // The device's names are asked for here, on the main thread, as for the redactor. The names of files
         // on this page and on the next one are masked with them.
         string[] deviceNames = [UIDevice.CurrentDevice.Name, Environment.MachineName];
         var dockTry = new Lazy<DockTryViewModel>(
-            () => new DockTryViewModel(ComposeDockTry(context, secondRound, dispatcher, redactor, deviceNames), log));
+            () => new DockTryViewModel(ComposeDockTry(context, secondRound, thirdRound, dispatcher, redactor, deviceNames), log));
 
         // One page of the prefix's files for the life of the app: armed, it follows a session from behind
         // the game's screen. Its texts lie beside the diagnostics exports' folder, so that neither pushes
@@ -261,11 +266,13 @@ internal static partial class CompositionRoot
         };
     }
 
-    // The first try of Valve's client library (docs/design/dock-host.md section 10). It shares the launch
-    // flow's Dock host folder and token channel, and asks the launch flow whether a game has the session.
+    // The first try of Valve's client library (docs/design/dock-host.md section 10). It shares the
+    // launch flow's Dock host folder, token channel and sign-off, and asks the launch flow whether
+    // a game has the session.
     private static DockTry ComposeDockTry(
         DeveloperContext context,
         DockRoundPrefix secondRound,
+        DockRoundPrefix thirdRound,
         AvaloniaUiDispatcher dispatcher,
         PersonalDataRedactor redactor,
         IReadOnlyList<string> deviceNames)
@@ -297,6 +304,12 @@ internal static partial class CompositionRoot
                 Arguments = DockTryBuild.Arguments,
                 SecondRoundArguments = DockTryBuild.SecondRoundArguments,
                 SecondRoundPrefix = secondRound,
+                ThirdRoundStep = DockTryBuild.ThirdRoundStep,
+                ThirdRoundArguments = DockTryBuild.ThirdRoundArguments,
+                ThirdRoundPrefix = thirdRound,
+                Handoff = dock.Handoff,
+                Steam = context.Steam?.Service,
+                KnownApp = context.Steam?.KnownApp,
                 Redactor = redactor,
                 DeviceNames = deviceNames,
                 LaunchSession = controller.LaunchSession,

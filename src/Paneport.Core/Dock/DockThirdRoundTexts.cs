@@ -12,6 +12,20 @@ internal static class DockThirdRoundTexts
 {
     public const string Stopped = "The round was stopped.";
 
+    public const string SecondRoundFirst = "Round 2 has to pass first.";
+
+    public const string SignInRoundFirst = "\"Sign in and sign off\" has to pass first.";
+
+    public const string SignInFirst = "Sign in to Steam in Paneport first, then open Paneport again.";
+
+    public const string NotSignedOn = "Paneport is not signed on to Steam. Check the connection.";
+
+    public const string RefusedTwice = "Steam refused two tries in a row. Do not try again; send the result to Claude first.";
+
+    public const string LookFirst = "The last try did not end as planned. Send its result to Claude before you try again.";
+
+    public const string OnePerLaunch = "Each try needs a launch of its own: close Paneport in the app switcher and open it again.";
+
     public const string SignedInAndOff = "The client signed in and signed off.";
 
     public const string LicensesRight = "The client signed in, and what it says about licenses is right.";

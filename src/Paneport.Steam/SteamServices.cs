@@ -86,7 +86,9 @@ public sealed class SteamServices : IDisposable
             new TestDownloadFolder(options.DownloadsFolder),
             options.Time,
             log);
-        LibrarySource = new SteamLibrarySource(Service.Session, apps, log);
+        var library = new SteamLibrarySource(Service.Session, apps, log);
+        LibrarySource = library;
+        KnownApp = new DockKnownAppLook(library, apps, log);
         _depotContent = new DepotContentSource(Service.Session, apps, _content, options.Time, log);
         log.Write(
             LogLevel.Information,
@@ -104,6 +106,12 @@ public sealed class SteamServices : IDisposable
 
     /// <summary>Gets the account's library as Steam knows it, over the one session of <see cref="Service"/>.</summary>
     public ISteamLibrarySource LibrarySource { get; }
+
+    /// <summary>
+    /// Gets what says whether the account holds the app that the Dock host's third round asks
+    /// Valve's client about.
+    /// </summary>
+    public IDockKnownApp KnownApp { get; }
 
     /// <summary>Gets the manifests and chunks of Steam's content servers, over the one session of <see cref="Service"/>.</summary>
     public IDepotContentSource ContentSource => _depotContent;

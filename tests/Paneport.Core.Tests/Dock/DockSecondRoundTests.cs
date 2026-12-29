@@ -401,8 +401,12 @@ public sealed class DockSecondRoundTests : IDisposable
             """.ReplaceLineEndings("\n"),
             await File.ReadAllTextAsync(_phone.SecondPassFile, Token));
         Assert.Equal((first, written), (await File.ReadAllTextAsync(_phone.PassFile, Token), File.GetLastWriteTimeUtc(_phone.PassFile)));
+        // Beside the note of round 2 stands what U20 gave, which the page of round 3 says before
+        // its tap.
+        var emptyFolder = Path.Combine(Path.GetDirectoryName(_phone.PassFile)!, "second-round-u20.txt");
+        Assert.Equal("expected\n", await File.ReadAllTextAsync(emptyFolder, Token));
         Assert.Equal(
-            [_phone.PassFile, _phone.SecondPassFile],
+            [_phone.PassFile, emptyFolder, _phone.SecondPassFile],
             Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(_phone.PassFile)!).Order(StringComparer.Ordinal));
         Assert.Equal(DockRoundPassState.Passed, SecondPass().Read(_phone.Candidate.Build));
         Assert.True(SecondPass().IsFor(_phone.Candidate.Build, _phone.Unpacking.Client!));

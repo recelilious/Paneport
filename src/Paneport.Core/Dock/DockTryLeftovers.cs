@@ -13,14 +13,31 @@ internal static class DockTryLeftovers
 {
     internal const int MaxNames = 300;
 
+    // After a round with an account, a folder that the packages did not bring is named and nothing
+    // of what is in it, not even how much: the files of a sign-in carry the account's number, and
+    // their number says how many games it has.
     public static IReadOnlyList<string> Find(
-        string clientFolder, IEnumerable<string> unpacked, PersonalDataRedactor redactor, PrefixKnownNames names)
+        string clientFolder, IEnumerable<string> unpacked, PersonalDataRedactor redactor, PrefixKnownNames names,
+        bool hidesNewFolders = false)
     {
         var known = unpacked.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var list = new PrefixFileLister(TimeProvider.System).List(clientFolder, CancellationToken.None);
         var mask = new PrefixNameMask([list], redactor, names);
-        string[] files = [.. list.Files.Where(file => !known.Contains(file.Path)).Select(mask.Mask)];
-        List<string> shown = [.. files.Take(MaxNames)];
+        var left = list.Files.Where(file => !known.Contains(file.Path));
+        List<string> shown = [];
+        if (hidesNewFolders)
+        {
+            var brought = known.SelectMany(Folders).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            bool isBrought(string path) => Parent(path) is var parent && (parent.Length == 0 || brought.Contains(parent));
+            shown.AddRange(list.Folders
+                .Where(folder => !brought.Contains(folder) && isBrought(folder))
+                .Select(folder => mask.Mask(folder, isLink: true) + "/: present")
+                .Order(StringComparer.Ordinal));
+            left = left.Where(file => isBrought(file.Path));
+        }
+
+        string[] files = [.. left.Select(mask.Mask)];
+        shown.AddRange(files.Take(MaxNames));
         if (files.Length > MaxNames)
         {
             shown.Add($"and {files.Length - MaxNames} more");
@@ -32,5 +49,16 @@ internal static class DockTryLeftovers
         }
 
         return shown;
+    }
+
+    private static string Parent(string path) => path.LastIndexOf('/') is var at and >= 0 ? path[..at] : string.Empty;
+
+    // Every folder above a file.
+    private static IEnumerable<string> Folders(string file)
+    {
+        for (var folder = Parent(file); folder.Length > 0; folder = Parent(folder))
+        {
+            yield return folder;
+        }
     }
 }

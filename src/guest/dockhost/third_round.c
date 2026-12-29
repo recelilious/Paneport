@@ -282,7 +282,11 @@ static bool take_message(void *context, const struct dock_block *block, enum doc
             third->has_other_size = true;
             third->other_size = event;
         }
-        return true;
+        // Only the coming of E6 counts. Were one of another size passed over here, U10 and U11
+        // could be asked while the licenses are still on their way.
+        if (event != DOCK_EVENT_E6) {
+            return true;
+        }
     }
     if (third->phase == PHASE_BEFORE) {
         // Nothing answers a sign-in that has not begun. An E2 or E3 here belongs to the client's

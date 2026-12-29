@@ -219,9 +219,9 @@ internal sealed class GameKeyboardView : UIView
     {
         var configuration = GameMenuRow.PaleButton();
         configuration.ButtonSize = UIButtonConfigurationSize.Small;
-        // Lower than a finger wants it, which the button itself is not.
+        // Lower than a finger wants it, which the button itself is not, and as high as the paste button.
         var ground = configuration.Background;
-        ground.BackgroundInsets = new NSDirectionalEdgeInsets(6, 0, 6, 0);
+        ground.BackgroundInsets = new NSDirectionalEdgeInsets(5, 0, 5, 0);
         configuration.Background = ground;
         var button = UIButton.GetButton(
             configuration, UIAction.Create(string.Empty, null, null, _ => item().Command.Run()));
@@ -242,10 +242,10 @@ internal sealed class GameKeyboardView : UIView
     }
 
     // iOS shows this button itself, so that it asks nothing before the app gets what was copied. It works only while it
-    // can be read, so its ground does not let the game through.
-    private UIPasteControl PasteButton()
-    {
-        var paste = new UIPasteControl(new UIPasteControlConfiguration
+    // can be read, so its ground does not let the game through. Its height is its own: iOS leaves the word out of one
+    // that is lower, and draws only its ground.
+    private UIPasteControl PasteButton() =>
+        new(new UIPasteControlConfiguration
         {
             DisplayMode = UIPasteControlDisplayMode.LabelOnly,
             CornerStyle = UIButtonConfigurationCornerStyle.Capsule,
@@ -255,9 +255,6 @@ internal sealed class GameKeyboardView : UIView
         {
             Target = this,
         };
-        paste.HeightAnchor.ConstraintEqualTo(32).Active = true;
-        return paste;
-    }
 
     private static UIView Gap()
     {

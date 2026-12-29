@@ -89,6 +89,8 @@ internal sealed partial class NativePageWalk
                 $"The choices of group {group + 1}");
         }
 
+        const int Keys = 1;
+        editor.Choice.Group.Choose(Keys);
         editor.Choice.Choose(KeyboardLayout.KeysToChoose(KeyboardPage.Main).First(key => key.Usages[0] == KeySpace));
         await UntilAsync(
             () => ActionOf(over, ControlFace.A) != ControlAction.Key(KeySpace) ? "the button does not send it"
@@ -120,6 +122,9 @@ internal sealed partial class NativePageWalk
 
     private static ControlAction ActionOf(OverGameView over, ControlFace face) =>
         over.Model.Controls.Preset.Controls[IndexOf(over, face)].Action;
+
+    private static UIPasteControl? PasteOf(UIView view) =>
+        view as UIPasteControl ?? view.Subviews.Select(PasteOf).FirstOrDefault(found => found is not null);
 
     private string? HeldDiffer(params int[] wanted) =>
         Input.Held.Order().SequenceEqual(wanted.Select(usage => (uint)usage).Order())
@@ -154,6 +159,8 @@ internal sealed partial class NativePageWalk
             : button.Hidden || button.Frame.IntersectsWith(view.Frame) ? $"the menu's button is at {button.Frame}"
             : !ReferenceEquals(over.HitTest(button.Center, null), button) ? "a touch on the menu's button misses it"
             : over.HitTest(beside, null) is not null ? "a touch beside the keyboard does not reach the game"
+            : PasteOf(view) is not { } paste ? "no button to paste shows"
+            : paste.Bounds.Height < paste.IntrinsicContentSize.Height ? "the button to paste is too low for its word"
             : ButtonsDiffer(view);
     }
 

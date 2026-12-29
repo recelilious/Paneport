@@ -337,6 +337,9 @@ internal sealed partial class NativePageWalk
             () => layerDiffers(whole),
             "The picture on the whole screen");
         PressOn(over, editor.Back);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.All ? $"the panel shows {editor.Page}" : PageDiffers(over),
+            "The panel after the way back from the picture");
     }
 
     // The game gets the touches while the player tries, and the panel comes back with its steps.

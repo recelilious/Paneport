@@ -35,19 +35,7 @@ public sealed class ControlTouches : IDisposable
     // From how far around its place a stick is taken up that has its middle where the finger lands.
     private const double ReachOfAFollower = 120;
 
-    // From which part of its way on a stick or a d-pad presses a direction.
-    private const double DirectionFrom = 0.25;
-
-    // Where a stick counts as pushed to its edge, and until where it still does, so that a finger that rests there
-    // does not press and let go again and again.
-    private const double EdgeFrom = 0.97;
-    private const double EdgeUntil = 0.9;
-
     private const double PointsOfANotch = 13;
-
-    // What a stick that is pushed all the way moves the mouse in a second, at the usual speed.
-    private const double CountsOfASecond = 900;
-    private const double UsualSpeed = 50;
 
     private static readonly TimeSpan s_doubleTap = TimeSpan.FromMilliseconds(320);
 
@@ -381,27 +369,19 @@ public sealed class ControlTouches : IDisposable
     private void Push(Finger finger, PresetControl control)
     {
         var way = WayOfAStick * Places.All[finger.Control].Width;
-        var (x, y) = ((finger.X - finger.Middle.X) / way, (finger.Middle.Y - finger.Y) / way);
-        var length = Math.Sqrt((x * x) + (y * y));
-        if (length > 1)
-        {
-            (x, y, length) = (x / length, y / length, 1);
-        }
-
-        (finger.PushX, finger.PushY) = (x, y);
-        var hasDirection = length >= DirectionFrom;
-        var answer = control.Face.IsStick() ? FeelOf(control.Face).AnswerTo(length) : hasDirection ? 1 : 0;
+        var push = StickPush.Within((finger.X - finger.Middle.X) / way, (finger.Middle.Y - finger.Y) / way);
+        (finger.PushX, finger.PushY) = (push.X, push.Y);
+        var answer = StickPush.Answer(control.Face.IsStick() ? FeelOf(control.Face) : null, push.Length);
         if (ControlDirections.Of(control.Action) is { } directions)
         {
-            finger.IsAtEdge = length >= (finger.IsAtEdge ? EdgeUntil : EdgeFrom);
-            var wanted = hasDirection && answer > 0 ? ControlDirections.At(directions, x, y) : [];
-            HoldDirections(
-                finger, finger.IsAtEdge && control.EdgeAction != ControlAction.None ? [.. wanted, control.EdgeAction] : wanted);
+            var isAtEdge = finger.IsAtEdge;
+            var wanted = StickPush.Held(directions, control.EdgeAction, push, answer, ref isAtEdge);
+            finger.IsAtEdge = isAtEdge;
+            HoldDirections(finger, wanted);
             return;
         }
 
-        var share = length > 0 ? answer / length : 0;
-        (finger.SentX, finger.SentY) = (x * share, y * share);
+        (finger.SentX, finger.SentY) = StickPush.Sent(push.X, push.Y, push.Length, answer);
         Steer(control.Action);
     }
 
@@ -409,7 +389,7 @@ public sealed class ControlTouches : IDisposable
     private void HoldDirections(Finger finger, ControlAction[] wanted)
     {
         var before = finger.Directions;
-        finger.Directions = [.. wanted.Distinct()];
+        finger.Directions = wanted;
         foreach (var action in before.Except(finger.Directions))
         {
             _output.Release(action);
@@ -432,8 +412,8 @@ public sealed class ControlTouches : IDisposable
         var (x, y) = last is null ? (0, 0) : (last.SentX, last.SentY);
         if (action == ControlAction.Mouse(MousePart.Move))
         {
-            var speed = CountsOfASecond * Places.Preset.Mouse.Speed / UsualSpeed;
-            _output.Move(x * speed, -y * speed);
+            var (across, down) = StickPush.MouseSpeed(x, y, Places.Preset.Mouse);
+            _output.Move(across, down);
         }
         else if (ThumbOf(action) is not null)
         {

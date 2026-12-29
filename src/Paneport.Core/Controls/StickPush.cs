@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+namespace Paneport.Core.Controls;
+
+// What a push of a stick or a d-pad gives, for a finger on the screen and for a real controller alike
+// (docs/design/control-presets.md section 9). A push counts from -1 to 1, right and up positive.
+internal static class StickPush
+{
+    // From which part of its way on a stick or a d-pad presses a direction.
+    private const double DirectionFrom = 0.25;
+
+    // Where a stick counts as pushed to its edge, and until where it still does, so that one that rests there
+    // does not press and let go again and again.
+    private const double EdgeFrom = 0.97;
+    private const double EdgeUntil = 0.9;
+
+    // What a stick that is pushed all the way moves the mouse in a second, at the usual speed.
+    private const double CountsOfASecond = 900;
+    private const double UsualSpeed = 50;
+
+    // A push that does not go further than all the way, and how far it goes.
+    public static (double X, double Y, double Length) Within(double x, double y)
+    {
+        var length = Math.Sqrt((x * x) + (y * y));
+        return length > 1 ? (x / length, y / length, 1) : (x, y, length);
+    }
+
+    // What the title gets for how far: by the feel of a stick, and all or nothing without one, as for a d-pad.
+    public static double Answer(StickFeel? feel, double length) =>
+        feel?.AnswerTo(length) ?? (length >= DirectionFrom ? 1 : 0);
+
+    // Where a stick or the mouse goes.
+    public static (double X, double Y) Sent(double x, double y, double length, double answer)
+    {
+        var share = length > 0 ? answer / length : 0;
+        return (x * share, y * share);
+    }
+
+    // The keys or buttons that the push holds, each of them once.
+    public static ControlAction[] Held(
+        ControlAction[] directions, ControlAction edge, (double X, double Y, double Length) push, double answer,
+        ref bool isAtEdge)
+    {
+        isAtEdge = push.Length >= (isAtEdge ? EdgeUntil : EdgeFrom);
+        var wanted = push.Length >= DirectionFrom && answer > 0 ? ControlDirections.At(directions, push.X, push.Y) : [];
+        return isAtEdge && edge != ControlAction.None ? [.. wanted.Append(edge).Distinct()] : wanted;
+    }
+
+    // The motion of the mouse in counts a second, right and down positive.
+    public static (double X, double Y) MouseSpeed(double x, double y, PresetMouse mouse)
+    {
+        var speed = CountsOfASecond * mouse.Speed / UsualSpeed;
+        return (x * speed, -y * speed);
+    }
+}

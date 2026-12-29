@@ -51,6 +51,12 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     private readonly Dictionary<object, string> _categories = [];
     private readonly Dictionary<InputEventKind, long> _taken = [];
     private ControlOutput? _output;
+    private readonly ControllerPlay?[] _plays = new ControllerPlay?[PlayerSlots.Count];
+    private readonly ControllerMouse _controllerMouse = new();
+    private ControllerParts _parts = new(null);
+
+    // While this is true, what a controller's play makes of the gamepad is not sent at once but with what follows.
+    private bool _isPlaying;
     private long? _onScreenSince;
     private TimeSpan _onScreenTime;
     private long _controllerStates;
@@ -141,6 +147,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             else
             {
                 ReleaseHeld();
+                LetGoAll();
             }
 
             Apply(before);
@@ -167,6 +174,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             if (value)
             {
                 ReleaseHeld();
+                LetGoAll();
             }
 
             UpdateAll();
@@ -203,6 +211,9 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             else
             {
                 ReleaseKeys();
+
+                // The keys that the controllers hold went up with the others.
+                LetGoOfControllers();
             }
         }
     }
@@ -270,12 +281,60 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     /// <inheritdoc/>
     public event EventHandler? TouchIgnored;
 
+    /// <inheritdoc/>
+    public event EventHandler<AppControlEventArgs>? ControllerAsked;
+
+    /// <inheritdoc/>
+    public ControlPreset? ControllerPreset
+    {
+        get => _parts.Preset;
+        set
+        {
+            if (ReferenceEquals(value, _parts.Preset))
+            {
+                return;
+            }
+
+            var before = _parts;
+            _parts = new ControllerParts(value);
+            var changed = _parts.ChangedFrom(before);
+            for (var slot = 0; slot < PlayerSlots.Count; slot++)
+            {
+                if (_controllers[slot] is { } state)
+                {
+                    // A button that does something else from now on counts only after it was up.
+                    _ignored[slot] |= state.Buttons & (PadButtons)changed;
+                    LetGo(slot);
+                }
+            }
+
+            UpdateAll();
+            Finish();
+        }
+    }
+
     private bool Passing => _isActive && !_isBlocked;
 
     // The one holder of the keys and buttons that the controls and the fingers on the picture press, so that neither
     // lets go of what the other holds.
     internal ControlOutput OutputFor(TimeProvider time, Func<TimeSpan, Action, IDisposable> runLater) =>
         _output ??= new ControlOutput(this, time, runLater);
+
+    // The shared output let everything go, which takes what the controllers hold by the preset with it.
+    internal void LetGoOfControllers()
+    {
+        _controllerMouse.Forget();
+        for (var slot = 0; slot < PlayerSlots.Count; slot++)
+        {
+            if (_plays[slot] is { HoldsAnything: true })
+            {
+                LetGo(slot);
+                UpdateSlot(slot);
+            }
+        }
+
+        Finish();
+    }
 
     // What turns the touches into mouse input tells of a finger that it leaves alone.
     internal void IgnoreTouch() => TouchIgnored?.Invoke(this, EventArgs.Empty);
@@ -286,10 +345,17 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     public void Connected(object key, string? category = null)
     {
         var before = Snapshot();
+        var isNew = _slots.SlotOf(key) < 0;
         var slot = _slots.Connect(key);
         if (slot < 0)
         {
             return;
+        }
+
+        // What the controllers hold by the preset is let go when another one connects.
+        if (isNew)
+        {
+            LetGoAll();
         }
 
         if (category is not null)
@@ -321,8 +387,13 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
         }
 
         FeedChord(_chords[slot], state.Buttons);
+        var asked = Play(slot, state);
         UpdateSlot(slot);
         Finish();
+        foreach (var control in asked)
+        {
+            ControllerAsked?.Invoke(this, new AppControlEventArgs(control));
+        }
     }
 
     /// <summary>Frees a controller's slot. When it was the last controller, the on-screen gamepad may return.</summary>
@@ -336,6 +407,8 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             return;
         }
 
+        LetGo(slot);
+        _plays[slot] = null;
         _controllers[slot] = null;
         _categories.Remove(key);
         ResetChord(_chords[slot]);
@@ -531,6 +604,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     public void ReleaseAll()
     {
         ReleaseHeld();
+        LetGoAll();
         for (var slot = 0; slot < PlayerSlots.Count; slot++)
         {
             if (SourceState(slot) is not { } state)
@@ -581,6 +655,78 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 
     private static int ToPosition(float value) =>
         (int)Math.Round(Math.Clamp(value, 0f, 1f) * PositionMax, MidpointRounding.AwayFromZero);
+
+    private ControllerPlay PlayOf(int slot) => _plays[slot] ??= new ControllerPlay(
+        this,
+        _time,
+        _runLater,
+        OutputFor(_time, _runLater),
+        _controllerMouse,
+        () =>
+        {
+            if (!_isPlaying)
+            {
+                UpdateSlot(slot);
+                Finish();
+            }
+        });
+
+    // Takes a controller's new state into the preset. What it gives back is what it asks of the app.
+    private List<AppControl> Play(int slot, PadState state)
+    {
+        List<AppControl> asked = [];
+        if (_parts.Preset is null)
+        {
+            return asked;
+        }
+
+        if (!Passing)
+        {
+            LetGo(slot);
+            return asked;
+        }
+
+        var wasPlaying = _isPlaying;
+        _isPlaying = true;
+        try
+        {
+            PlayOf(slot).Take(state, _parts, asked);
+        }
+        finally
+        {
+            _isPlaying = wasPlaying;
+        }
+
+        return asked;
+    }
+
+    // Lets go of what a slot's controller holds by the preset. The caller brings the slot up to date.
+    private void LetGo(int slot)
+    {
+        if (_controllers[slot] is not { } state || (_plays[slot] is null && _parts.Preset is null))
+        {
+            return;
+        }
+
+        var wasPlaying = _isPlaying;
+        _isPlaying = true;
+        try
+        {
+            PlayOf(slot).LetGo(state);
+        }
+        finally
+        {
+            _isPlaying = wasPlaying;
+        }
+    }
+
+    private void LetGoAll()
+    {
+        for (var slot = 0; slot < PlayerSlots.Count; slot++)
+        {
+            LetGo(slot);
+        }
+    }
 
     private (bool Has, bool Visible) Snapshot() => (HasOnScreenGamepad, IsOnScreenGamepadVisible);
 
@@ -658,6 +804,19 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             if (_isActive)
             {
                 target = _isBlocked ? PadState.Neutral : source with { Buttons = source.Buttons & ~_ignored[slot] };
+            }
+
+            if (kind == Source.Controller && _parts.Preset is not null)
+            {
+                // While the preset sends no part of a gamepad, the game sees none in this slot.
+                if (!_parts.SendsGamepad)
+                {
+                    target = null;
+                }
+                else if (target is { } plain && !_isBlocked)
+                {
+                    target = PlayOf(slot).Compose(plain, _parts);
+                }
             }
         }
         else

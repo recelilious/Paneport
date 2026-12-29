@@ -44,6 +44,15 @@ public interface IGameInput
     /// </summary>
     event EventHandler? TouchIgnored;
 
+    /// <summary>
+    /// Gets or sets the preset by which real controllers work (docs/design/control-presets.md), the title's preset of
+    /// the kind <see cref="ControlPresetKind.Gamepad"/>, or null where every controller goes through as it is.
+    /// </summary>
+    ControlPreset? ControllerPreset { get; set; }
+
+    /// <summary>Raised when a real controller asks the app for something that the preset gives one of its parts.</summary>
+    event EventHandler<AppControlEventArgs>? ControllerAsked;
+
     /// <summary>Takes the state of the on-screen gamepad. It counts only while that gamepad is visible.</summary>
     /// <param name="state">The state that the touches make.</param>
     void UpdateOnScreen(PadState state);
@@ -78,6 +87,21 @@ public sealed class NoGameInput : IGameInput
 
     /// <inheritdoc/>
     public PresetMouse TouchMouse { get; set; } = new();
+
+    /// <inheritdoc/>
+    public ControlPreset? ControllerPreset { get; set; }
+
+    /// <inheritdoc/>
+    public event EventHandler<AppControlEventArgs>? ControllerAsked
+    {
+        add
+        {
+        }
+
+        remove
+        {
+        }
+    }
 
     /// <inheritdoc/>
     public event EventHandler? TouchIgnored

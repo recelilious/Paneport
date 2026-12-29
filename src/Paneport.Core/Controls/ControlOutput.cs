@@ -9,9 +9,11 @@ namespace Paneport.Core.Controls;
 // What the controls and the fingers on the picture hold down, as the title gets it (docs/design/control-presets.md
 // sections 9 and 14). A key or button stays down for the shortest press, and up as long before it goes down again, so
 // that a title that looks 24 times a second sees each press and each pause. Only what lets everything go does not wait.
+// An output with a gamepad of its own serves one real controller, whose parts of the gamepad go to its slot.
 // Used from the main thread.
 internal sealed class ControlOutput(
-    GameInputRouter router, TimeProvider time, Func<TimeSpan, Action, IDisposable> runLater)
+    GameInputRouter router, TimeProvider time, Func<TimeSpan, Action, IDisposable> runLater,
+    Action<PadState>? toPad = null)
 {
     private static readonly TimeSpan s_shortest = TimeSpan.FromMilliseconds(ControlPresetRules.ShortestPressMilliseconds);
 
@@ -129,6 +131,12 @@ internal sealed class ControlOutput(
         }
 
         SendPad(PadState.Neutral);
+
+        // What real controllers held here is gone as well. An output with a gamepad of its own has nothing of theirs.
+        if (toPad is null)
+        {
+            router.LetGoOfControllers();
+        }
     }
 
     // Brings a key or button to where it should be, one step at a time, with the shortest time between two steps.
@@ -188,7 +196,7 @@ internal sealed class ControlOutput(
         if (pad != _pad)
         {
             _pad = pad;
-            router.UpdateOnScreen(pad);
+            (toPad ?? router.UpdateOnScreen)(pad);
         }
     }
 

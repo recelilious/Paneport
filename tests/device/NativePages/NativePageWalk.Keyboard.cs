@@ -153,7 +153,7 @@ internal sealed partial class NativePageWalk
             ? over.Bounds.Height - over.SafeAreaInsets.Bottom - 8
             : place.Whole.Top - 8);
         return !IsAt(view, place.Whole) ? $"the keyboard is at {view.Frame}, and its place is {place.Whole}"
-            : board.Keys.Count < 50 ? $"it has {board.Keys.Count} keys"
+            : !board.Keys.SequenceEqual(over.Model.Keyboard!.Layout) ? "it has the keys of another page"
             : missed is not null ? $"a touch misses the key {missed.Name}"
             : !over.Controls.Hidden ? "the on-screen controls still show"
             : button.Hidden || button.Frame.IntersectsWith(view.Frame) ? $"the menu's button is at {button.Frame}"

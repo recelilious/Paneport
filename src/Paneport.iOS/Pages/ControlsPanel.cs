@@ -54,7 +54,7 @@ internal sealed class ControlsPanel : OverGameSheet
         _pages =
         [
             new AllControlsPage(model), new OneControlPage(model), new StickPage(model), new AddControlsPage(model),
-            new PicturePage(model),
+            new PicturePage(model), new MousePage(model),
         ];
         _all = new UIStackView([_steps, _way, _title])
         {
@@ -129,14 +129,14 @@ internal sealed class ControlsPanel : OverGameSheet
             }
 
             _shown = page;
-            _width.Constant = (nfloat)_pages[(int)page].Width;
             _all.AddArrangedSubview(_pages[(int)page]);
-            _steps.Hidden = page is ControlsPage.Stick or ControlsPage.Add or ControlsPage.Picture;
+            _steps.Hidden = page is not (ControlsPage.All or ControlsPage.One);
             _way.Hidden = !_steps.Hidden;
             _title.Hidden = _steps.Hidden;
             _scroll.ContentOffset = CoreGraphics.CGPoint.Empty;
         }
 
+        _width.Constant = (nfloat)_pages[(int)page].Width;
         _pageTitle.Text = _model.Title;
         _title.Draw();
         _pages[(int)page].Draw();

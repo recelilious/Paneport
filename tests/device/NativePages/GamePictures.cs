@@ -44,9 +44,9 @@ internal static class GamePictures
 
     public static bool Has(string name) => name is Walk or Developer or Old or "game" or "game-bright" or "game-held"
         or "game-beside" or "game-keys" or "game-adjust" or "game-adjust-one" or "game-adjust-crowd"
-        or "game-adjust-stick" or "game-adjust-add" or "game-adjust-picture" or "game-try" or "game-starting"
-        or "game-hot" or "game-menu" or "game-menu-bright" or "game-menu-controller" or "game-menu-keyboard"
-        or "game-question";
+        or "game-adjust-stick" or "game-adjust-add" or "game-adjust-picture" or "game-adjust-mouse" or "game-try"
+        or "game-starting" or "game-hot" or "game-menu" or "game-menu-bright" or "game-menu-controller"
+        or "game-menu-keyboard" or "game-question";
 
     public static async Task OpenAsync(string name, AppServices services, RootViewController root)
     {
@@ -99,6 +99,12 @@ internal static class GamePictures
                 over.Model.Controls.Editor.Picture.Command.Run();
                 over.Model.Controls.Editor.PictureWay.Choose(1);
                 over.Model.Controls.Editor.Borders[3].Command.Execute(null);
+                return;
+            case "game-adjust-mouse":
+                await OpenThePanelAsync(over);
+                over.Model.Controls.Editor.Mouse.Command.Run();
+                over.Model.Controls.Editor.NoMouse.Change(false);
+                over.Model.Controls.Editor.Movement.Choose(1);
                 return;
             case "game-adjust-add":
                 await OpenThePanelAsync(over);

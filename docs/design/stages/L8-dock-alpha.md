@@ -54,7 +54,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.10 | Controls beside the picture | Small | Planned | | |
 | S8.5.11 | Control presets: what one holds, and where it is kept | Small | Done | `feat/m8-5-control-presets` | 2026-12-29 |
 | S8.5.12 | The code that carries a preset | Small | Done | `feat/m8-5-control-presets` | 2026-12-29 |
-| S8.5.13 | What a touch on a control sends | Small | Planned | | |
+| S8.5.13 | What a touch on a control sends | Small | Done | `feat/m8-5-control-touches` | 2026-12-29 |
 | S8.5.14 | The gamepad in its new look | Small | Planned | | |
 | S8.5.15 | Adjusting the controls in a game | Small | Planned | | |
 | S8.5.16 | Presets of a program: lists, copy and paste, codes | Small | Planned | | |
@@ -1231,3 +1231,10 @@ Back to the [development plan](../development-plan.md).
   - **The form was read a second time.** A small reader in JavaScript, which shares no code with the app, gave the presets of the two texts that the tests hold.
   - **Verification.** On Windows: 6789 Core tests (8 skipped), 390 Steam tests (1 skipped) and 433 UI tests, none failed, no warning, strict format clean, the self-test of `CheckCompat` with 722 cases passed, personal-data scan 0 findings. `src/Paneport.iOS/CompositionRoot.cs`, which makes the store, is compiled only by the `ios` job.
   - **Not yet verified on device.** Nothing of it has run on an iPhone. There is nothing to see before S8.5.14.
+
+- **2026-12-29 (UTC), branch `feat/m8-5-control-touches`, based on `feat/m8-5-control-presets` at `425a4e1e`: S8.5.13, what a touch on a control sends.** By Claude Opus 5.6.
+  - **Done.** Where the controls of a preset stand on a screen, which one a finger means, and what the title gets of it: the gamepad, keys and the mouse, held, locked or repeated, sticks with their curve and dead zone, directions and the wheel ([control-presets.md](../control-presets.md) sections 8 and 9). `GameInputRouter` can leave slot 0 empty while the controls that show send no gamepad. The app does not use it yet, so nothing that a player sees changes.
+  - **Nothing stays pressed.** Each case of C-0008 section 7 has a test with one of everything held. 300 random presets under random fingers leave nothing down, and no press and no pause of theirs is shorter than 50 ms.
+  - **Found while building.** When the menu opened in the middle of a finger's move, which can happen after a moment in which the main thread was busy, the button that the finger reached next stayed dead until everything was let go again. `AMenuThatOpensWhileAFingerMovesLeavesNothingPressed` failed before the repair.
+  - **Verification.** On Windows: 6929 Core tests (8 skipped), 390 Steam tests (1 skipped) and 433 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings.
+  - **Not yet verified on device.** Nothing of it has run on an iPhone. The sizes, the way of a stick and the speeds are numbers that a thumb has to judge, from S8.5.14 on.

@@ -23,4 +23,21 @@ public readonly record struct StickCurve(int X1, int Y1, int X2, int Y2)
 
     /// <summary>Gets the curve that gives much for a small push.</summary>
     public static StickCurve Fast { get; } = new(25, 45, 60, 82);
+
+    // What the curve gives, both from 0 to 1. Between two points it is a cubic whose slope at a point is the harmonic
+    // mean of the slopes on both sides, so that it never falls and has no corner.
+    internal double At(double part)
+    {
+        ReadOnlySpan<double> xs = [0, X1 / 100.0, X2 / 100.0, 1];
+        ReadOnlySpan<double> ys = [0, Y1 / 100.0, Y2 / 100.0, 1];
+        var at = part < xs[1] ? 0 : part < xs[2] ? 1 : 2;
+        var width = xs[at + 1] - xs[at];
+        var slope = (ys[at + 1] - ys[at]) / width;
+        var before = at == 0 ? slope : mean((ys[at] - ys[at - 1]) / (xs[at] - xs[at - 1]), slope);
+        var after = at == 2 ? slope : mean(slope, (ys[at + 2] - ys[at + 1]) / (xs[at + 2] - xs[at + 1]));
+        var u = (part - xs[at]) / width;
+        return ys[at] + (width * u * (before + (u * ((3 * slope) - (2 * before) - after + (u * (before + after - (2 * slope)))))));
+
+        static double mean(double one, double other) => one * other <= 0 ? 0 : 2 * one * other / (one + other);
+    }
 }

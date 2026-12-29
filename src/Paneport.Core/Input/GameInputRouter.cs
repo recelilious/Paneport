@@ -45,6 +45,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     private bool _isBlocked;
     private bool _isTyping;
     private bool _showsOnScreenGamepad = true;
+    private bool _onScreenSendsGamepad = true;
     private bool _menuPending;
     private bool _screenChangedPending;
     private double _moveX;
@@ -211,6 +212,26 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     /// </summary>
     public bool IsOnScreenGamepadVisible => HasOnScreenGamepad && _showsOnScreenGamepad;
 
+    /// <summary>
+    /// Gets or sets whether the controls on the screen send a gamepad. While they send only keys and the mouse, the game
+    /// sees no controller in slot 0, so that it does not take its player for one who holds a controller.
+    /// </summary>
+    public bool OnScreenSendsGamepad
+    {
+        get => _onScreenSendsGamepad;
+        set
+        {
+            if (value != _onScreenSendsGamepad)
+            {
+                _onScreenSendsGamepad = value;
+                _onScreen = PadState.Neutral;
+                ResetChord(_onScreenChord);
+                UpdateSlot(0);
+                Finish();
+            }
+        }
+    }
+
     /// <inheritdoc/>
     /// <remarks>The router does nothing with it. What turns the touches into mouse input asks for it at each touch.</remarks>
     public TouchMouseMode TouchMode { get; set; }
@@ -289,7 +310,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     /// <param name="state">The state.</param>
     public void UpdateOnScreen(PadState state)
     {
-        if (!IsOnScreenGamepadVisible)
+        if (!IsOnScreenGamepadVisible || !_onScreenSendsGamepad)
         {
             return;
         }
@@ -547,7 +568,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             return Source.Controller;
         }
 
-        return slot == 0 && IsOnScreenGamepadVisible ? Source.OnScreen : Source.None;
+        return slot == 0 && IsOnScreenGamepadVisible && _onScreenSendsGamepad ? Source.OnScreen : Source.None;
     }
 
     private PadState? SourceState(int slot) => SourceOf(slot) switch

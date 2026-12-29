@@ -43,30 +43,19 @@ public sealed record ControlPreset(string Name, ControlPresetKind Kind)
     /// Gets whether the title gets the gamepad and nothing else from the controls. Only then can the user turn the
     /// mouse by touch off and on (<c>touchMouse</c> of C-0008 section 2).
     /// </summary>
-    public bool SendsGamepadAlone
-    {
-        get
-        {
-            var sends = false;
-            foreach (var action in Controls.SelectMany(control => Sent(control.Action).Append(control.EdgeAction)))
-            {
-                switch (action.Kind)
-                {
-                    case ControlActionKind.Pad:
-                        sends = true;
-                        break;
-                    case ControlActionKind.None or ControlActionKind.App:
-                        break;
-                    default:
-                        return false;
-                }
-            }
+    public bool SendsGamepadAlone => SendsGamepad
+        && Sent.All(action => action.Kind is ControlActionKind.Pad or ControlActionKind.None or ControlActionKind.App);
 
-            return sends;
-        }
-    }
+    /// <summary>
+    /// Gets whether any control sends the gamepad. Where none does, the title gets no gamepad at all
+    /// (<see cref="Input.GameInputRouter.OnScreenSendsGamepad"/>).
+    /// </summary>
+    public bool SendsGamepad => Sent.Any(action => action.Kind == ControlActionKind.Pad);
 
-    private IEnumerable<ControlAction> Sent(ControlAction action) =>
+    // Everything that the controls can send, with the steps of the macros that they start.
+    private IEnumerable<ControlAction> Sent => Controls.SelectMany(control => SentBy(control.Action).Append(control.EdgeAction));
+
+    private IEnumerable<ControlAction> SentBy(ControlAction action) =>
         action.Kind != ControlActionKind.Macro ? [action]
         : (uint)action.Value < (uint)Macros.Count ? Macros[action.Value].Steps.Select(step => step.Action)
         : [];

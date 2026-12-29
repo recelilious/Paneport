@@ -142,7 +142,7 @@ A launcher asks for an account, and a game asks for a name. The row "Keyboard" o
 
 ## 8. The on-screen gamepad
 
-It is one controller. It takes slot 0 when a game shows and no controller is connected, hides when one connects, and comes back when the last one is gone. The menu can hide it, after which the game sees no controller in slot 0. From S8.5.14 on, a control preset says what stands on the screen, in place of this gamepad and its layout ([control-presets.md](control-presets.md)); so far nothing in a game reads one.
+It is one controller. It takes slot 0 when a game shows and no controller is connected, hides when one connects, and comes back when the last one is gone. The menu can hide it, after which the game sees no controller in slot 0. From S8.5.14 on, a control preset says what stands on the screen, in place of this gamepad and its layout ([control-presets.md](control-presets.md)); so far nothing in a game reads one. With a preset that sends no gamepad, slot 0 stays empty while its controls show (`GameInputRouter.OnScreenSendsGamepad`).
 
 **Shown or hidden at the start** (S8.5.8). The title's effective `play.controls` decides (C-0008 section 2): with `auto`, `onScreen` or no value it shows, with `controller` or `touchOnly` it does not. It counts once for each launch, so what the player changes during a game stays until its end. The pages and the menu offer two of the four, Shown (`auto`) and Hidden (`touchOnly`), because the other two come down to the same for now.
 

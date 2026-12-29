@@ -24,7 +24,7 @@ internal sealed class GameMenuRow : UIStackView
     private readonly UIView _control;
     private IReadOnlyList<IReadOnlyList<ShelfMenuItem>>? _menu;
 
-    public GameMenuRow(RowViewModel row)
+    public GameMenuRow(RowViewModel row, int least = Least)
     {
         _row = row;
         _follower = new ModelFollower(Draw);
@@ -41,7 +41,7 @@ internal sealed class GameMenuRow : UIStackView
         _detail.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
         AddArrangedSubview(new UIStackView([_name, _detail]) { Axis = UILayoutConstraintAxis.Vertical });
         AddArrangedSubview(_control);
-        HeightAnchor.ConstraintGreaterThanOrEqualTo(Least).Active = true;
+        HeightAnchor.ConstraintGreaterThanOrEqualTo(least).Active = true;
         Arrange();
         _follower.Start(row);
     }

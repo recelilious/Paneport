@@ -14,6 +14,7 @@ namespace Paneport.IOS.Pages;
 internal sealed class ControlsPanel : OverGameSheet
 {
     private const int Edge = 16;
+    private const int AboveAndBelow = 8;
     private const int LeastHeight = 44;
     private const int Narrow = 344;
 
@@ -80,10 +81,10 @@ internal sealed class ControlsPanel : OverGameSheet
             height,
             _width,
             content.WidthAnchor.ConstraintEqualTo(frame.WidthAnchor),
-            _all.TopAnchor.ConstraintEqualTo(content.TopAnchor, 10),
+            _all.TopAnchor.ConstraintEqualTo(content.TopAnchor, AboveAndBelow),
             _all.LeadingAnchor.ConstraintEqualTo(content.LeadingAnchor, Edge),
             _all.TrailingAnchor.ConstraintEqualTo(content.TrailingAnchor, -Edge),
-            _all.BottomAnchor.ConstraintEqualTo(content.BottomAnchor, -10),
+            _all.BottomAnchor.ConstraintEqualTo(content.BottomAnchor, -AboveAndBelow),
         ]);
         model.Controls.Changed += OnChanged;
         _follower.Start(model);

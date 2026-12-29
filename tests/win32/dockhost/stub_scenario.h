@@ -74,21 +74,22 @@
 
 // The last group is for the session with an account in the mode --third-round (stub_account.c).
 // Without a scenario the whole round goes through. Each name begins with the ID of the function or
-// event that is another one than the round needs, and those with "end_" let the session end.
-//
-// These names are for faults that nothing plays yet. They stay out of the list, so that a case with
-// one of them fails and does not pass as a whole round: token_plain, token_no_id, token_other_kind,
-// token_long_id, x2_endless_before_u1, u1_keeps_address, u2_large, e2_short, e3_long, e5_part,
-// e5_long, e6_other_size, b1_overrun_after_u2, a13_no, i2_empty, i2_late, i2_other, u10_known_no,
-// u10_other_yes, u10_list_no, u11_zero, u11_changes, u11_many, u11_without_known, a1_unlicensed,
-// a1_place_16, a1_neither, u4_off_late, u4_off_stays, end_in_licenses and end_in_u19_blocks.
+// event that is another one than the round needs, and those with "end_" let the session end. Those
+// with "token_" are played by the test build, which gives a token that holds no ID of a player.
 #define PP_STUB_ACCOUNT_SCENARIOS                                                                  \
-    "e3_before_u1", "u1_blocks", "u1_faults", "u2_refused", "u2_pending", "u2_slow", "u2_blocks",  \
-        "u2_faults", "e2_refused", "e2_retries", "e3_refused", "e5_none", "e5_servers_only",       \
-        "e5_other_user", "e5_short", "e3_later", "e3_later_signed_in", "e3_long_signed_in",        \
-        "u3_stays_no", "u4_stays_3", "u10_slow", "u10_blocks", "u19_slow", "u19_blocks",           \
-        "e3_long_after_u19", "u3_off_stays", "u4_off_connected", "end_before_u1", "end_in_u1",     \
-        "end_in_u2", "end_in_wait", "end_in_wait_late", "end_signed_in", "end_in_u19"
+    "token_plain", "token_no_id", "token_other_kind", "token_long_id", "x2_endless_before_u1",     \
+        "e3_before_u1", "u1_blocks", "u1_faults", "u1_keeps_address", "u2_refused", "u2_large",    \
+        "u2_pending", "u2_slow", "u2_blocks", "u2_faults", "e2_refused", "e2_retries", "e2_short", \
+        "e3_refused", "e3_long", "e5_none", "e5_servers_only", "e5_other_user", "e5_part",         \
+        "e5_short", "e5_long", "e6_other_size", "e3_later", "e3_later_signed_in",                  \
+        "e3_long_signed_in", "b1_overrun_after_u2", "u3_stays_no", "u4_stays_3", "a13_no",         \
+        "i2_empty", "i2_late", "i2_other", "u10_known_no", "u10_other_yes", "u10_list_no",         \
+        "u10_slow", "u10_blocks", "u11_zero", "u11_changes", "u11_many", "u11_without_known",      \
+        "a1_unlicensed", "a1_place_16", "a1_neither", "u19_slow", "u19_blocks", "u19_faults",      \
+        "u10_faults", "e3_long_after_u19", "u3_off_stays", "u4_off_connected", "u4_off_late",      \
+        "u4_off_stays", "end_before_u1", "end_in_u1", "end_in_u2", "end_in_wait",                  \
+        "end_in_wait_late", "end_in_wait_silent", "end_by_harness_wait", "end_signed_in",          \
+        "end_in_licenses", "end_in_u19", "end_in_u19_blocks"
 
 struct pp_stub_scenario {
     char name[PP_STUB_SCENARIO_MAX];

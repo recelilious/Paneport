@@ -211,6 +211,24 @@ if (ran > 1)
     playNatively("a fault in X2 of the second round", "x2_faults", Fault,
         ["dock-try: call x2", "stub: x2, on the object: pass, with zeros: pass",
             "test: the token is there when a fault arrives: fail", overwritten[1]], second);
+    // The third round. Its hanging calls are cases, but a fault's status is none of their exit codes. The token is
+    // in the buffer while U1 and U2 run, unless it was to be overwritten right after U1, and it is gone before U10
+    // and U19.
+    string[] signIn = ["--third-round", "sign-in", "--library", "stub", "--build", "1700000001"];
+    string[] licenses = ["--third-round", "licenses", "--wipe", "after-u1", "--library", "stub", "--build", "1700000001"];
+    playFault("u1", signIn, "pass");
+    playFault("u2", signIn, "pass");
+    playFault("u2", licenses, "fail");
+    playFault("u10", licenses, "fail");
+    playFault("u19", signIn, "fail");
+
+    void playFault(string id, string[] mode, string tokenIsThere)
+    {
+        playNatively($"a fault in {id.ToUpperInvariant()} of the third round in the mode {mode[1]} keeps the lines before it", id + "_faults", Fault,
+            [$"dock-try: call {id}", $"stub: {id}, on the object: pass, with zeros: pass",
+                $"test: the token is there when a fault arrives: {tokenIsThere}", overwritten[1]], mode);
+    }
+
     // The harness always reads, so only here does nobody. The limit is 4 s and the end may take 3 s more.
     playUnread("a library that hangs in a write that nobody reads", "output_filled");
     playUnread("a report that hangs in a line that nobody reads", "output_filled_aside");

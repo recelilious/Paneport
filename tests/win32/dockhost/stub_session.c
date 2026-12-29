@@ -297,8 +297,14 @@ uint64_t pp_stub_session_message(uint64_t pipe, void *block, uint64_t third, uin
     if (pp_stub_plays("x2_blocks") || pp_stub_plays("x2_faults")) {
         pp_stub_enter("x2", true, 0U);
     }
-    if (pp_stub_plays("b1_overrun")) {
+    static bool has_overrun;
+    if (has_overrun) {
+        say("a message is asked for after the library wrote past the block");
+    }
+    if (pp_stub_plays("b1_overrun") ||
+        (pp_stub_plays("b1_overrun_after_u2") && pp_stub_account_has_begun())) {
         // Four bytes more than the block has, with no message.
+        has_overrun = true;
         memset(block, 1, 28U);
         return pp_stub_yes_or_no(false);
     }

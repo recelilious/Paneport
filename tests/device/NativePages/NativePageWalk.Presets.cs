@@ -111,11 +111,19 @@ internal sealed partial class NativePageWalk
         await UntilAsync(
             () => ReferenceEquals(Presets.Import, turned) ? null : "the page has forgotten its sheet",
             "The page below the sheet on a turned phone");
+
+        // The player turns the phone back while the sheet is open.
+        Find<UITextView>(Sheet()!.View!).InsertText("PP1");
+        await NativePageShow.TurnAsync(window, onItsSide: false);
+        await UntilAsync(
+            () => !ReferenceEquals(Presets.Import, turned) ? "the page has forgotten its sheet"
+                : SheetDiffers<PresetImportController>([])
+                    ?? (Find<UITextView>(Sheet()!.View!).Text == "PP1" ? null : "the text has gone"),
+            "The open sheet on a phone that was turned back");
         await SwipeTheSheetAwayAsync();
         await UntilAsync(
             () => SheetIsLeft() ?? (Presets.Import is null ? null : "the page still takes a code in"),
             "The page after the sheet on a turned phone");
-        await NativePageShow.TurnAsync(window, onItsSide: false);
 
         var import = await PresetPictures.OpenTheImportAsync(Presets);
         await UntilAsync(() => SheetDiffers<PresetImportController>([]), "The sheet for a code");

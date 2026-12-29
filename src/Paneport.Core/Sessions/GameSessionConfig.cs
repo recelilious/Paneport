@@ -261,12 +261,8 @@ public sealed record GameSessionConfig(
         {
             if (pixels.IsKnown)
             {
-                var picture = PictureArea.Fit(pixels, graphics.AspectRatio);
                 environment[DxmtUpscaling] = "1";
-                AddDxmtOption(
-                    environment,
-                    DxmtUpscaleSizeOption,
-                    string.Create(CultureInfo.InvariantCulture, $"{picture.Width}x{picture.Height}"));
+                SetUpscaleSize(environment, PictureArea.Fit(pixels, graphics.AspectRatio));
             }
             else
             {
@@ -302,6 +298,52 @@ public sealed record GameSessionConfig(
         {
             WorkingFolder = workingFolder,
         }, null);
+    }
+
+    /// <summary>
+    /// Gives the configuration for a start with a control preset's picture. A smaller picture changes the shape
+    /// of the screen to 16:9, because that shape is meant to fill the screen, and MetalFX upscales to it.
+    /// </summary>
+    /// <param name="picture">Where the preset in use wants the picture.</param>
+    /// <param name="pixels">The pixels that <see cref="Create"/> got.</param>
+    /// <returns>The configuration, which is this one for a full picture.</returns>
+    internal GameSessionConfig WithPicture(PresetPicture picture, ScreenPixels pixels)
+    {
+        ArgumentNullException.ThrowIfNull(picture);
+        if (!picture.IsBesideControls)
+        {
+            return this;
+        }
+
+        var graphics = Graphics with
+        {
+            AspectRatio = Graphics.AspectRatio == AspectRatio.Screen ? AspectRatio.Ratio16x9 : Graphics.AspectRatio,
+            Picture = picture,
+        };
+        if (graphics.MetalFx != MetalFxMode.Spatial)
+        {
+            return this with { Graphics = graphics };
+        }
+
+        var environment = new SortedDictionary<string, string>(Environment.ToDictionary(), StringComparer.Ordinal);
+        SetUpscaleSize(environment, PictureArea.Of(pixels, graphics.AspectRatio, picture));
+        return this with { Environment = [.. environment], Graphics = graphics };
+    }
+
+    // Writes the size that MetalFX upscales to, in place of one that is there.
+    private static void SetUpscaleSize(SortedDictionary<string, string> environment, PictureArea picture)
+    {
+        if (environment.TryGetValue(DxmtConfig, out var configured))
+        {
+            environment[DxmtConfig] = string.Join(';', configured
+                .Split(';')
+                .Where(entry => !entry.StartsWith(DxmtUpscaleSizeOption + "=", StringComparison.Ordinal)));
+        }
+
+        AddDxmtOption(
+            environment,
+            DxmtUpscaleSizeOption,
+            string.Create(CultureInfo.InvariantCulture, $"{picture.Width}x{picture.Height}"));
     }
 
     // Adds an option to DXMT_CONFIG. DXMT reads the variable as entries apart by semicolons and keeps the
@@ -448,6 +490,12 @@ public sealed record GameGraphics(
 
     /// <summary>Gets the largest scale that the host takes for the size of a display.</summary>
     public const double MaxHostScale = 8;
+
+    /// <summary>
+    /// Gets where the picture stands at the start, which the monitor has the size of: over the whole screen, or
+    /// smaller where the control preset of the start leaves room for its controls.
+    /// </summary>
+    public PresetPicture Picture { get; init; } = new();
 
     /// <summary>Gets the settings of a game whose entry sets none: full scale, no MetalFX and no cap.</summary>
     public static GameGraphics Default { get; } = new(1, MetalFxMode.Off, null);

@@ -66,8 +66,23 @@ internal sealed class SampleRuntime(SamplePhone? phone = null)
         await (Screen?.HoldLandscapeAsync(cancellationToken) ?? Task.CompletedTask);
     }
 
-    public Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null) =>
-        Screen?.ShowAsync(graphics, touch) ?? Task.CompletedTask;
+    // The launch only says that it failed, so what the app's screen threw is kept for the script.
+    public async Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null)
+    {
+        try
+        {
+            await (Screen?.ShowAsync(graphics, touch) ?? Task.CompletedTask);
+        }
+        catch (Exception exception)
+        {
+            if (phone is not null)
+            {
+                phone.Failure = exception;
+            }
+
+            throw;
+        }
+    }
 
     public void Hide() => Screen?.Hide();
 

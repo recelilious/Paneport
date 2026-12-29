@@ -51,12 +51,12 @@ Back to the [development plan](../development-plan.md).
 | S8.5.7 | Frame rate by temperature | Small | In progress: only the run on the iPhone is left | [#286](https://github.com/recelilious/Paneport/pull/286) | 2026-12-28 |
 | S8.5.8 | Game menu | Small | In progress: only the run on the iPhone is left | [#288](https://github.com/recelilious/Paneport/pull/288) | 2026-12-28 |
 | S8.5.9 | File manager | Small | In progress: only the run on the iPhone is left | [#283](https://github.com/recelilious/Paneport/pull/283) | 2026-12-27 |
-| S8.5.10 | Controls beside the picture | Small | Planned | | |
+| S8.5.10 | Controls beside the picture | Small | In progress: only the run on the iPhone is left | `feat/m8-5-controls-beside` | 2026-12-29 |
 | S8.5.11 | Control presets: what one holds, and where it is kept | Small | Done | `feat/m8-5-control-presets` | 2026-12-29 |
 | S8.5.12 | The code that carries a preset | Small | Done | `feat/m8-5-control-presets` | 2026-12-29 |
 | S8.5.13 | What a touch on a control sends | Small | Done | `feat/m8-5-control-touches` | 2026-12-29 |
 | S8.5.14 | The gamepad in its new look | Small | In progress: only the run on the iPhone is left | `feat/m8-5-control-look` | 2026-12-29 |
-| S8.5.15 | Adjusting the controls in a game | Small | Planned | | |
+| S8.5.15 | Adjusting the controls in a game | Small | In progress: only the run on the iPhone is left | `feat/m8-5-adjust-controls` | 2026-12-29 |
 | S8.5.16 | Presets of a program: lists, copy and paste, codes | Small | Planned | | |
 | S8.5.17 | The mouse by touch | Small | Planned | | |
 | S8.5.18 | Keys on the screen, and a keyboard of our own | Small | Planned | | |
@@ -1245,3 +1245,16 @@ Back to the [development plan](../development-plan.md).
   - **Nothing is drawn while the game runs.** Each control is drawn twice for its size, at rest and lit, and a touch only moves a layer or changes its opacity. As with the menu, no code of ours runs while UIKit lays the controls out ([game-view-and-overlay.md](../game-view-and-overlay.md) section 3).
   - **Verification.** On Windows: 6954 Core tests (8 skipped), 390 Steam tests (1 skipped) and 455 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. In CI's simulator, iOS 27.0: the type check of the native pages passed without a warning, the walk through a game passed at its first attempt, and all 21 pictures of the pages over a game came ([run 52463180319](https://github.com/recelilious/Paneport/actions/runs/52463180319), a branch for tests that never goes to main).
   - **Not yet verified on device.** Nothing of it has run on an iPhone. There it has to show whether the controls can be read over bright and dark games, whether several fingers work at once, and the frame rate and the heat beside the old gamepad.
+
+- **2026-12-29 (UTC), branch `feat/m8-5-adjust-controls`, based on `feat/m8-5-control-look` at `953808f2`: S8.5.15, adjusting the controls in a game, and the feel of a stick.** Claude Opus 5.6 planned it and made the native views, the pictures, the walk and the documents. Claude Sonnet 5.6 wrote the editor and the view model of the panel, with their tests.
+  - **Done.** Over the running game a finger moves a control, which comes to stand in line with the others, and sizes it by a dot or with two fingers. The panel changes one control or all of them, copies, deletes and adds one, lets all change sides, brings back a preset that the app ships, and can take the last 100 steps back ([control-presets.md](../control-presets.md) section 11, [native-pages.md](../native-pages.md) section 26). A page has the feel of a stick: the drawn curve, whose two points a finger drags, the dead zone, and a stick to try it. "Try it" gives the game the input for a while without losing the steps.
+  - **The panel gets out of the way.** It moves to the other side when it would cover the chosen control, and only after the finger has let go.
+  - **Dragging draws nothing.** A control keeps its pictures as long as only its place changes. The views of S8.5.14 drew all controls anew for each change.
+  - **Verification.** On Windows: 7016 Core tests (8 skipped), 390 Steam tests (1 skipped) and 495 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. RUN
+  - **Not yet verified on device.** Nothing of it has run on an iPhone. There it has to show whether a thumb can move a control where it is wanted, whether the dot is large enough, whether the panel is in the way, and whether the game stays smooth meanwhile.
+- **2026-12-29 (UTC), branch `feat/m8-5-controls-beside`, based on `feat/m8-5-adjust-controls` at `40b12332`: S8.5.10, the controls beside the picture.** Claude Opus 5.6 planned it and made the native views, the pictures, the walk and the documents. Claude Sonnet 5.6 wrote the place of the picture, the start with it and the view model of its page, with their tests.
+  - **Done.** A preset can make the game's picture smaller, so that the controls stand beside it and the thumbs cover nothing. The panel has a page for it with the two ways, the size from 80 to 120 percent and five colors around the picture, and what the player chooses shows at once ([control-presets.md](../control-presets.md) section 12). The button of the menu goes to the middle of the upper edge, and the notices below it. Gamepad controls that nobody has moved change to the arrangement that belongs to the other way.
+  - **The resolution stays while a game runs.** The app only scales the layer, with the cursor and the windows on it, and the next start draws in the new size.
+  - **A controller takes the picture back to the whole screen,** because then no control needs room.
+  - **Verification.** On Windows: 7060 Core tests (8 skipped), 390 Steam tests (1 skipped) and 503 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. RUN
+  - **Not yet verified on device.** On the iPhone it has to show how sharp the smaller picture is, also after its size was changed while the game ran, whether a touch lands where the finger is, and whether the thumbs reach everything.

@@ -84,9 +84,9 @@ internal sealed class GameDisplay
     }
 
     // Shows the overlay over the game view, with what UIKit draws over it where that is given, and attaches the
-    // layer. The graphics settings give the layer the shape of the game's picture, and their render scale makes
-    // the monitor that the game sees smaller than that picture (Size). It throws when that fails, and the caller
-    // then calls Hide, as after a run.
+    // layer. The graphics settings give the layer the shape and the size of the game's picture, and their render
+    // scale makes the monitor that the game sees smaller than that picture (Size). It throws when that fails, and
+    // the caller then calls Hide, as after a run.
     public void Show(Control overlay, GameGraphics graphics, UIView? overGame = null)
     {
         var root = _root();
@@ -102,7 +102,7 @@ internal sealed class GameDisplay
 
         // The view fills the screen already; this lays it out before its size is read.
         root.View?.LayoutIfNeeded();
-        _ = root.GameView.TakeLayer(this, graphics.AspectRatio);
+        _ = root.GameView.TakeLayer(this, graphics.AspectRatio, graphics.Picture);
         _tookLayer = true;
         try
         {
@@ -217,14 +217,15 @@ internal sealed class GameDisplay
     internal static string OffMainLayoutLine(int gameView, int overlay) =>
         FormattableString.Invariant($"The display was laid out off the main thread {gameView} times for the game view and {overlay} times for the overlay.");
 
-    // The size that the host turns into the monitor of the game: the picture's points, at the scale of the
-    // screen's pixels times the title's render scale. The layer stretches the smaller image over the
-    // picture, and a touch maps by its place in the picture, so the scale touches neither
-    // (display-driver.md section 3).
+    // The size that the host turns into the monitor of the game: the points of the picture at the start, at the
+    // scale of the screen's pixels times the title's render scale. The layer stretches the smaller image over
+    // the picture, and a touch maps by its place in the picture, so the scale touches neither
+    // (display-driver.md section 3). The player may change the size of the picture while the game runs, but some
+    // games fail when their resolution changes.
     private HostDisplaySize Size(RootViewController root)
     {
         var view = root.GameView;
-        var picture = view.PictureFrame;
+        var picture = view.StartFrame;
         return new HostDisplaySize(
             (double)picture.Width,
             (double)picture.Height,

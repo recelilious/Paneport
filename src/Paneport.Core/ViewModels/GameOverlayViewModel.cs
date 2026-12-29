@@ -301,7 +301,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
         var shown = IsRunning && _input.IsOnScreenGamepadVisible && _keyboard is not { IsOpen: true };
         IsGamepadShown = shown && IsOldGamepadUsed;
-        Controls.Show(shown && !IsOldGamepadUsed);
+        Controls.Show(shown && !IsOldGamepadUsed, _input.IsOnScreenGamepadVisible && !IsOldGamepadUsed);
         Controls.ApplyTouchMode();
         Menu.Refresh();
     }

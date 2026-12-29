@@ -336,19 +336,159 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((100, PressMode.Hold), (panel.Preset.Controls[A].Size, panel.Preset.Controls[A].Press));
     }
 
+    [Fact]
+    public async Task ThePageOfThePictureShowsWhatThePresetHasAndBackLeavesIt()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        Assert.Equal(("Picture", "Full screen"), (editor.Picture.Name, editor.Picture.ButtonText));
+
+        editor.Picture.Command.Execute(null);
+
+        Assert.Equal((ControlsPage.Picture, "Picture", ""), (editor.Page, editor.Title, editor.Detail));
+        Assert.Equal(["Full screen", "Beside the picture"], editor.PictureWay.Choices);
+        Assert.Equal((0, false, PictureBorder.Graphite), (
+            editor.PictureWay.Chosen, editor.IsPictureSmaller, editor.Border));
+        Assert.Equal(("Size of the picture", 80, 120), (
+            editor.PictureSize.Name, editor.PictureSize.Minimum, editor.PictureSize.Maximum));
+        Assert.Equal("Border", ControlsEditorViewModel.BorderText);
+        Assert.Equal(
+            ["Black", "Graphite", "Tomato", "Sea blue", "Matcha"], editor.Borders.Select(choice => choice.Name));
+        Assert.Equal(Enum.GetValues<PictureBorder>(), editor.Borders.Select(choice => choice.Border));
+        editor.Back.Command.Execute(null);
+        Assert.Equal(ControlsPage.All, editor.Page);
+    }
+
+    [Fact]
+    public async Task ThePageOfThePictureStaysUntilAControlIsChosen()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.Choose(A);
+        editor.Picture.Command.Execute(null);
+
+        editor.Controls.Choose(-1);
+        Assert.Equal(ControlsPage.Picture, editor.Page);
+        editor.Controls.Choose(View);
+
+        Assert.Equal((ControlsPage.One, "View button"), (editor.Page, editor.Title));
+    }
+
+    [Fact]
+    public async Task TheOtherWayBringsTheShippedControlsAlongInOneStep()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        var full = ShippedPresets.Find(ShippedPresets.FullScreen)!.Controls;
+        var beside = ShippedPresets.Find(ShippedPresets.BesidePicture)!.Controls;
+        editor.Size.Change(90);
+        editor.Picture.Command.Execute(null);
+
+        editor.PictureWay.Choose(1);
+
+        Assert.Equal(beside, panel.Preset.Controls);
+        Assert.Equal((90, "Full screen", true), (panel.Preset.Size, panel.Preset.Name, editor.IsPictureSmaller));
+        Assert.Equal("Beside the picture", editor.Picture.ButtonText);
+        editor.PictureWay.Choose(0);
+        Assert.Equal(full, panel.Preset.Controls);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal(beside, panel.Preset.Controls);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((false, 90), (panel.Preset.Picture.IsBesideControls, panel.Preset.Size));
+        Assert.Equal(full, panel.Preset.Controls);
+        Assert.Equal(ControlsPage.Picture, editor.Page);
+    }
+
+    [Fact]
+    public async Task MovedControlsAndAPresetOfKeysChangeTheirPictureAlone()
+    {
+        foreach (var kind in Enum.GetValues<ControlPresetKind>())
+        {
+            using var panel = await Panel.OpenAsync(kind);
+            var editor = panel.Editor;
+            editor.Controls.Choose(0);
+            editor.OwnSize.Change(110);
+            editor.Controls.Choose(-1);
+            var moved = panel.Preset.Controls;
+
+            editor.PictureWay.Choose(1);
+
+            Assert.True(panel.Preset.Picture.IsBesideControls);
+            Assert.Equal(moved, panel.Preset.Controls);
+        }
+    }
+
+    [Fact]
+    public async Task SlidingTheSizeIsOneStepAndEachColorIsItsOwn()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.PictureWay.Choose(1);
+
+        editor.PictureSize.Change(90);
+        editor.PictureSize.Change(200);
+        editor.Borders[2].Command.Execute(null);
+        editor.Borders[4].Command.Execute(null);
+
+        Assert.Equal((120, "120%", PictureBorder.Green), (
+            editor.PictureSize.Number, editor.PictureSize.Value, editor.Border));
+        editor.Undo.Command.Execute(null);
+        Assert.Equal(PictureBorder.Red, editor.Border);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((120, PictureBorder.Graphite), (editor.PictureSize.Number, editor.Border));
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((100, true), (editor.PictureSize.Number, editor.IsPictureSmaller));
+    }
+
+    // The game's monitor was made for the picture of its start.
+    [Fact]
+    public async Task ANoteSaysThatAnotherSizeCountsFromTheNextStart()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        const string Next = "The game draws in the new size from its next start";
+
+        editor.PictureSize.Change(80);
+        Assert.Equal("", editor.PictureNote);
+        editor.PictureWay.Choose(1);
+        Assert.Equal(Next, editor.PictureNote);
+        editor.PictureWay.Choose(0);
+        Assert.Equal("", editor.PictureNote);
+    }
+
+    [Fact]
+    public async Task ABorderCountsAtOnceAndASizeAtTheNextStart()
+    {
+        using var panel = await Panel.OpenAsync(preset: ShippedPresets.BesidePicture);
+        var editor = panel.Editor;
+
+        editor.Borders[0].Command.Execute(null);
+        Assert.Equal("", editor.PictureNote);
+        editor.PictureSize.Change(110);
+        Assert.NotEqual("", editor.PictureNote);
+        editor.PictureSize.Change(100);
+        Assert.Equal("", editor.PictureNote);
+    }
+
     private sealed class Panel(GameFixture game, GameOverlayViewModel overlay) : IDisposable
     {
         public ControlsEditorViewModel Editor => overlay.Controls.Editor;
 
         public ControlPreset Preset => overlay.Controls.Preset;
 
-        public static async Task<Panel> OpenAsync(ControlPresetKind kind = ControlPresetKind.Gamepad)
+        public static async Task<Panel> OpenAsync(
+            ControlPresetKind kind = ControlPresetKind.Gamepad, string? preset = null)
         {
             var token = TestContext.Current.CancellationToken;
             var game = new GameFixture();
             var id = await game.PlayableAsync();
             await game.Workspace.Device.UpdateAsync(
-                id, entry => entry! with { ControlPresets = new() { Kind = kind } }, token);
+                id,
+                entry => entry! with
+                {
+                    ControlPresets = new() { Kind = kind, Gamepad = new() { Preset = preset } },
+                },
+                token);
             var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
             await game.Controller.LaunchAsync(id, token);
             overlay.Controls.Editor.Controls.Fit(874, 402, 62, 0, 62, 21);

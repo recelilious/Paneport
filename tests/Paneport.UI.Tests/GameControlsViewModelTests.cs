@@ -279,6 +279,40 @@ public sealed class GameControlsViewModelTests
         Assert.Equal(TouchMouseMode.Direct, router.TouchMode);
     }
 
+    // A controller needs no room beside the picture. The phone's keyboard takes the controls away for a while only.
+    [Fact]
+    public async Task ThePictureLeavesRoomForTheControlsWhileTheyAreUsed()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        await game.Workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with { ControlPresets = new() { Gamepad = new() { Preset = ShippedPresets.BesidePicture } } },
+            Token);
+        var (router, keyboard) = Keyboard(game);
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, router, keyboard, Kept(game));
+        var controls = overlay.Controls;
+        Assert.False(controls.Picture.IsBesideControls);
+
+        await game.Controller.LaunchAsync(id, Token);
+        Assert.Equal(controls.Preset.Picture, controls.Picture);
+        Assert.True(controls.Picture.IsBesideControls);
+
+        keyboard.Open();
+        Assert.Equal((false, true), (controls.AreShown, controls.Picture.IsBesideControls));
+        keyboard.Close();
+
+        var controller = new object();
+        router.Connected(controller);
+        Assert.Equal((false, false), (controls.AreShown, controls.Picture.IsBesideControls));
+        router.Disconnected(controller);
+        Assert.Equal((true, true), (controls.AreShown, controls.Picture.IsBesideControls));
+
+        Adjust(overlay);
+        controls.Editor.PictureSize.Change(120);
+        Assert.Equal(120, controls.Picture.Size);
+    }
+
     // A way that is off counts as direct beside the switch, and as itself without it.
     [Fact]
     public async Task AWayThatIsOffIsDirectWhileTheSwitchIsOff()

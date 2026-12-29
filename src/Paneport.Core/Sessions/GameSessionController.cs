@@ -758,6 +758,13 @@ public sealed partial class GameSessionController : ObservableObject
                 : await _ownRates.LoadAsync(config.Id, cancellationToken),
         };
 
+        // A preset that leaves room for its controls makes the picture, and so the game's monitor, smaller. Where
+        // the controls are turned off there is nothing to leave room for.
+        if (TitlePlaySettings.ShowsOnScreenControls(config.Controls))
+        {
+            config = config.WithPicture(config.Presets.Of(config.Presets.Kind).Preset.Picture, pixels);
+        }
+
         // Noted before the start, so that an app that ends during the first play has noted it all the same.
         await NotePrefixAsync(title, cancellationToken);
         return (config, prefixFolder);

@@ -17,4 +17,7 @@ public enum ControlsPage
 
     /// <summary>The controls that can be added.</summary>
     Add,
+
+    /// <summary>Where the game's picture stands.</summary>
+    Picture,
 }

@@ -73,6 +73,25 @@ public sealed class NativeRuntimeHostLinesTests
         Assert.Throws<InvalidOperationException>(() => _host.TakeProgramLines(_ => { }));
     }
 
+    // A round with an account signed in: a line of the runtime can name a file of the account, with
+    // and without the prefix of a captured one.
+    [Fact]
+    public void TheRuntimesLinesGoToTheReceiverAloneWhenItAsksForThem()
+    {
+        List<string> taken = [];
+        _host.TakeProgramLines(line => taken.Add($"{line.Source}:{line.Text}"), withRuntime: true);
+
+        _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "the runtime's", HostLineSource.Runtime));
+        _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, HostLogEntry.CapturedPrefix + "captured", HostLineSource.Runtime));
+        _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "the program's", HostLineSource.GuestOutput, 3));
+        _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "the host's"));
+        _dispatcher.RunPending();
+
+        Assert.Equal(["Runtime:the runtime's", "Runtime:stderr: captured", "GuestOutput:the program's"], taken);
+        Assert.Equal(["line:Host:the host's"], _seen);
+        Assert.Equal(["the host's"], _log.Lines.Select(line => line.Message));
+    }
+
     [Fact]
     public void ManyLinesPostOneDrainAtATime()
     {

@@ -22,8 +22,13 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
     // Who gets the programs' lines instead of LinesReceived; null until someone took them.
     public Action<HostLogEntry>? ProgramLines { get; private set; }
 
-    public void TakeProgramLines(Action<HostLogEntry> receiver) =>
+    public void TakeProgramLines(Action<HostLogEntry> receiver, bool withRuntime = false)
+    {
         ProgramLines = ProgramLines is null ? receiver : throw new InvalidOperationException("The lines already have a receiver.");
+        TakesRuntimeLines = withRuntime;
+    }
+
+    public bool TakesRuntimeLines { get; private set; }
 
     public string ImplementationName { get; init; } = "Fake host for tests";
 

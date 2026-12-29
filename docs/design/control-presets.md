@@ -2,13 +2,13 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-29T05:30Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-29T06:13Z |
 
 Back to the [design index](README.md).
 
-A control preset says what stands on the screen while a title runs, what each control sends, and what touches on the picture do. This document records what a preset holds, where it is kept, which one a title uses, how it becomes a text, where its controls stand and what a touch on one sends, as `src/Paneport.Core/Controls/` has it (stages S8.5.11 to S8.5.13). It applies C-0008 sections 2 and 7 and C-0004 section 4. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+A control preset says what stands on the screen while a title runs, what each control sends, and what touches on the picture do. This document records what a preset holds, where it is kept, which one a title uses, how it becomes a text, where its controls stand, what a touch on one sends, and how they look. The rules are in `src/Paneport.Core/Controls/`, and `src/Paneport.iOS/Pages/` draws them (stages S8.5.11 to S8.5.14). It applies C-0008 sections 2 and 7 and C-0004 section 4. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
-Nothing in a game reads a preset yet. Today's on-screen gamepad and touch mouse stay as [input.md](input.md) sections 8 and 9 have them until the stages from S8.5.14 on take their place.
+Since S8.5.14 the controls of a title's preset lie over its game. The on-screen gamepad from before, [input.md](input.md) section 8, stays for a comparison that the developer mode offers, until the new controls have shown on the iPhone that they are no slower. What a finger does on the picture is still that document's section 9.
 
 ## 1. What a preset holds
 
@@ -98,12 +98,23 @@ The rules beyond the ranges:
 - **A file that cannot be read** counts as missing and stays where it is, because a newer version of the app may have written it. Nothing writes over it, since a new preset has a new id.
 - **Sharing** a preset moves its file and keeps its id, so the title's setting still names it.
 - **The log** says that a preset could not be read and why, never its name, its id or what is in it.
+- **A change that comes from a game** (`TitlePlaySettings.KeepPresetAsync`). A shipped preset stays as it is, and so does a shared one. The first change makes a preset for this title alone, with the old name and the next free number, and the title's own settings name it. Every later change goes into the same file. Nothing is written for a title whose own file this build cannot read. If the preset is saved and the title's file then is not, the preset stays behind without a use, and the menu says that the change holds only until the game ends.
 
 ## 5. Which preset a title uses
 
 The merged settings (`EffectiveControlPresets`, [compat-db.md](compat-db.md) section 4) hold, for each kind, the names that the layers give, the highest layer first, and `touchMouse`. `TitleControlPresets.FindAsync` takes the first name that has a preset for this title: a shipped one, one of its own or a shared one, of the right kind. A name without one counts as not set (C-0008 section 7): its preset is missing or damaged, belongs to another title or is of the other kind. After the last name comes `full-screen` or `direct`. So there is always one of each kind, and nothing about a preset stops a launch.
 
-`UsedControlPreset.TouchIsMouse` says whether a touch on the picture is the mouse: always, except where the preset turns the mouse off, or where it sends a gamepad alone and `touchMouse` is off. The app's keyboard and controls that are turned off bring the mouse back. That is for the code that shows them.
+`UsedControlPreset.TouchIsMouse` says whether a touch on the picture is the mouse: always, except where the preset turns the mouse off, or where it sends a gamepad alone and `touchMouse` is off. The app's keyboard and controls that are turned off bring the mouse back.
+
+**In a game.** `GameSessionController` finds both presets last of all, right before the game's screen comes, so that a launch has what was set until then (`GameSessionConfig.Presets`). `GameControlsViewModel` takes the one of the kind in use and says what a finger on the picture is:
+
+| While the game runs | A finger on the picture |
+|---|---|
+| The preset sends a gamepad alone, and `touchMouse` is off | Nothing. The first time that this happens to a player, a notice says where the switch is, and never again (`touchMouseExplained` in the app's settings) |
+| The same, with the app's keyboard open | The mouse, in the title's way |
+| The user has turned the controls off, `touchMouse` is on, or the preset sends more than a gamepad | The title's way of the touches, which can be none. Where the menu offers the switch, a way that is none counts as direct |
+
+A controller that is connected changes nothing in that: the controls are away, and the switch stays.
 
 ## 6. When a title is removed
 
@@ -202,15 +213,39 @@ On the screens of the four target devices, 874 by 402 and 956 by 440 points, eve
 
 It forgets the fingers and the locks, stops every timer, sends what is down up, and brings the gamepad to rest. A finger that is still down counts again only after it was lifted. That holds as well when it happens in the middle of a finger's move, because what the finger lets go can be what opens the menu.
 
-## 10. Not there yet
+## 10. How the controls look
 
-- Everything that the user sees (S8.5.14 to S8.5.20, and S8.5.10 for the picture beside the controls). The app still hands the touches to today's gamepad. The code that takes its place makes `ControlTouches` before the title begins. Otherwise a title with a preset of keys alone would see a gamepad for a moment.
-- A control that starts a macro does nothing yet (S8.5.20). What a finger does on the picture, and turning the view with a finger that holds a button, come with S8.5.17.
-- What a thumb has to judge: the sizes of section 8, and in section 9 the way of a stick, the reach beside it, the time of a double tap, and the speed of the mouse and the wheel.
-- Nothing writes `controlPresets` yet. The stage that adds the first page for it also lets "Use the defaults for all" in `TitleSettingsViewModel` take it back, and counts it there.
-- `touchLayout`, `play.display` and `play.touch` are read until the new controls replace today's. There is no conversion of old values.
+recelilious asked for controls that cover little of the picture. So a control is a **thin bright edge** with a soft dark line around it, next to nothing inside, and a white word with a shadow. The bright edge can be seen on a dark picture and the dark line on a bright one. What belongs to a gamepad or a mouse is round, a key is a square with round corners, and the bumpers, the triggers and a blank have round ends.
 
-## 11. Tests
+- **While a finger holds it,** a control is filled with light. The light goes on at once and fades in 0.12 s, so that a short tap is seen. The knob of a stick goes with the finger, and an arc on its ring shows the way. On a d-pad the pushed arms light up, and the notches of the wheel go with the finger.
+- **What stands on it** (`ControlLook`), in the language of the app:
+
+| Control | At rest | When it sends something else |
+|---|---|---|
+| A button of the gamepad | Its name, or the sign of View and Menu | That below it, smaller: A with Space |
+| A stick | Nothing | That in its middle: WASD |
+| The d-pad | Four arrows | The digits or letters that its arms send |
+| A key, a blank | The name of what it sends, as on a keyboard | |
+| Whatever sends a button of the mouse, the app's keyboard or a macro | A sign: a mouse with that button filled, a keyboard, an arrow | |
+
+- **The user's own word** takes the place of the name. What the control sends then stands below it, smaller, or its sign above it. A word that is too wide for its control gets smaller.
+- **The strength** of a control is its opacity. At 0 it is not seen and still works.
+- **Drawn once.** `ControlPictures` draws each control for its size, once at rest and once lit, with Core Graphics, iOS's rounded font and Apple's own signs. `DrawnControl` keeps both as layers. A touch then moves a layer or changes its opacity, and nothing is drawn while the game runs. The controls take no more of the screen than they need, where the view of the old gamepad covers all of it. It is hidden while that gamepad does not show.
+- **No code of ours runs while UIKit lays them out** ([game-view-and-overlay.md](game-view-and-overlay.md) section 3). So the screen of the game tells `GameControlsView` its size and safe area, and the layers have no delegate.
+- **Touches.** The view is there only where `ControlTouches` finds a control (`IsOnControl`), so every other touch goes on to the game's view. A click of a mouse that is connected is no touch on a control.
+- **The menu's button** has the same look, always at its full strength.
+
+How a player changes the size and the strength of all of them during a game is in [native-pages.md](native-pages.md) section 26.
+
+## 11. Not there yet
+
+- Another preset for a title, and one of the keyboard and mouse, can only come from a reviewed entry or a changed file so far (S8.5.16). S8.5.15 moves and changes single controls, and S8.5.10 puts the picture beside them.
+- A control that starts a macro does nothing yet (S8.5.20), and neither does one that changes the preset (S8.5.16). What a finger does on the picture by a preset, and turning the view with a finger that holds a button, come with S8.5.17. Until then every preset has the title's way of the touches.
+- What a thumb and an eye have to judge: whether the controls can be read on bright and on dark games, the sizes of section 8, and in section 9 the way of a stick, the reach beside it, the time of a double tap, and the speed of the mouse and the wheel.
+- What the new controls cost beside the old ones: frame rate and heat on the iPhone. Until that is known the old gamepad stays.
+- `touchLayout` belongs to the old gamepad and goes with it. `play.display` and `play.touch` are read until S8.5.10 and S8.5.17. There is no conversion of old values.
+
+## 12. Tests
 
 | What | Tests |
 |---|---|
@@ -223,11 +258,15 @@ It forgets the fingers and the locks, stops every timer, sends what is down up, 
 | The curves through their points, never falling, and both ends of a dead zone | `StickFeelTests` |
 | Each part of a gamepad and a mouse, keys, the shortest press and pause, locking, repeating, sliding, both kinds of sticks, directions, the edge, the wheel, what the app does | `ControlTouchesTests` |
 | Each case in which everything is let go, with one of everything held, no timer left and old fingers without effect; a menu that opens in the middle of a move; 300 random presets under random fingers, after which nothing is down and no press or pause was shorter than 50 ms | `ControlLetGoTests` |
+| What stands on a control: its own face, something else, a word of the user's, signs, every key, and that every shipped control says what it is in both languages | `ControlLookTests` |
+| The controls of a running game: when they show, the panel and each way in which it closes, what is kept and what is not, the touch mouse and its notice, what a control asks of the app | `GameControlsViewModelTests` |
+| What a change leaves in the title's file and among the presets | `TitlePlaySettingsTests` |
+| Where the controls stand on the screen of the simulator, that a touch on each of them reaches them, the panel and the switch of the touch mouse; pictures at rest, held, over a bright game, of keys, of the panel and of the old gamepad | The walk `game-walk` and the pictures `game`, `game-*` ([native-pages.md](native-pages.md) section 8) |
 | The field in the settings | `ControlPresetFieldTests`, and the tests that [compat-db.md](compat-db.md) names |
 | The removal and its question | `GameImporterTests`, `AddedTitlePageTests`, `SteamTitlePageTests`, `TitleDetailsViewModelTests` |
 
-Not verified on a device: nothing of this has run on an iPhone. The app makes the folder and the store there, and nothing writes a preset before the pages come.
+Not verified on a device: nothing of this has run on an iPhone.
 
-## 12. Sources
+## 13. Sources
 
 C-0008 sections 1, 2, 5 and 7, C-0004 section 4 and C-0001 section 6, and recelilious's request and decisions of 2026-12-28. The usages of the keys are those of [input.md](input.md). CRC-32 is written from its definition, and the constants of the row of numbers are a widely printed pair by D. E. Knuth and H. W. Lewis. The curve follows F. N. Fritsch and R. E. Carlson, "Monotone Piecewise Cubic Interpolation" (1980), and F. N. Fritsch and J. Butland, "A Method for Constructing Local Monotone Piecewise Cubic Interpolants" (1984), and is written from the formulas. The layouts, the look, the words and the form of the text are Paneport's own. No layout, code or program of another product was consulted.

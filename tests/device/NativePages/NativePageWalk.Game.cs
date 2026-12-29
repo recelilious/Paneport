@@ -116,6 +116,14 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => GameDiffers(root, over), "The game with the on-screen controls");
         await GamePictures.AdjustAsync(over, Size, Opacity);
         await UntilAsync(() => PanelDiffers(over, Size, Opacity), "The panel of the on-screen controls");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        for (var change = 0; change < 40; change++)
+        {
+            over.Panel.Size.SetValue(change == 39 ? Size : 80 + change, false);
+            over.Panel.Size.SendActionForControlEvents(UIControlEvent.ValueChanged);
+        }
+
+        say($"a change of the size takes {clock.Elapsed.TotalMilliseconds / 40:0.0} ms");
         ButtonsIn(over.Panel).First(button => button.Configuration?.Title == over.Model.Controls.Done.Text)
             .PerformPrimaryAction();
         await UntilAsync(

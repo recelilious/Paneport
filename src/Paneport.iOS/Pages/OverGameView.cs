@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CoreGraphics;
 using Foundation;
 using Paneport.Core.Input;
@@ -318,7 +318,7 @@ internal sealed class OverGameView : UIView
         return label;
     }
 
-    private static UIColor Of(ISolidColorBrush brush)
+    private static UIColor Of(ImmutableSolidColorBrush brush)
     {
         var color = brush.Color;
         return UIColor.FromRGBA(color.R, color.G, color.B, color.A);

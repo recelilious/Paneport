@@ -101,6 +101,7 @@ internal sealed class GameControlsView : UIView
     {
         _follower.Stop();
         _touches.Dispose();
+        AtOnce(Clear);
     }
 
     // UIKit keeps the same object for a finger as long as it is down.
@@ -147,11 +148,7 @@ internal sealed class GameControlsView : UIView
         _touches.Show(places);
         AtOnce(() =>
         {
-            foreach (var drawn in _drawn)
-            {
-                drawn.Layer.RemoveFromSuperLayer();
-            }
-
+            Clear();
             _drawn = [.. _preset.Controls.Select((control, at) => DrawnControl.Of(control, places.All[at], _preset))];
             foreach (var drawn in _drawn)
             {
@@ -160,6 +157,16 @@ internal sealed class GameControlsView : UIView
 
             Strengthen();
         });
+    }
+
+    private void Clear()
+    {
+        foreach (var drawn in _drawn)
+        {
+            drawn.Dispose();
+        }
+
+        _drawn = [];
     }
 
     private void Strengthen()

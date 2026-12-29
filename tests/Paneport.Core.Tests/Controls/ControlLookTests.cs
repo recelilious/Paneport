@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Paneport.Core.Tests.Controls;
 
-// docs/design/control-presets.md section 9: what stands on a control.
+// docs/design/control-presets.md section 10: what stands on a control.
 public sealed class ControlLookTests
 {
     private static readonly ControlAction s_a = ControlAction.Pad(PadPart.A);

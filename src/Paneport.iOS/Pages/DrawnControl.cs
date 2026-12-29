@@ -10,7 +10,10 @@ namespace Paneport.IOS.Pages;
 
 // An on-screen control as layers: its picture, which is drawn once, and over it what shows only while it is held. A
 // touch then moves layers and changes how strong they are, and draws nothing.
-internal class DrawnControl
+//
+// The pictures are megabytes, of which the runtime sees only small objects. So they are given back at once, and not
+// when it comes to that: a finger that drags the size makes new ones again and again.
+internal class DrawnControl : IDisposable
 {
     // A light goes on at once and fades, so that a short tap is seen.
     private const double SecondsToFade = 0.12;
@@ -63,6 +66,13 @@ internal class DrawnControl
         }
     }
 
+    public void Dispose()
+    {
+        Layer.RemoveFromSuperLayer();
+        Release(Layer);
+        GC.SuppressFinalize(this);
+    }
+
     protected static void Light(CALayer layer, bool isOn)
     {
         if (isOn == (layer.Opacity > 0))
@@ -77,12 +87,19 @@ internal class DrawnControl
         CATransaction.Commit();
     }
 
-    protected static CALayer Picture(UIImage image) => new()
+    protected static CALayer Picture(UIImage image)
     {
-        Contents = image.CGImage,
-        ContentsScale = image.CurrentScale,
-        Bounds = new CGRect(CGPoint.Empty, image.Size),
-    };
+        using (image)
+        using (var drawn = image.CGImage)
+        {
+            return new CALayer
+            {
+                Contents = drawn,
+                ContentsScale = image.CurrentScale,
+                Bounds = new CGRect(CGPoint.Empty, image.Size),
+            };
+        }
+    }
 
     // A picture that waits for its light.
     protected static CALayer Dark(UIImage image)
@@ -100,6 +117,16 @@ internal class DrawnControl
         {
             Layer.AddSublayer(layer);
         }
+    }
+
+    private static void Release(CALayer layer)
+    {
+        foreach (var part in layer.Sublayers ?? [])
+        {
+            Release(part);
+        }
+
+        layer.Dispose();
     }
 }
 

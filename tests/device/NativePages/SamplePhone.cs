@@ -39,6 +39,9 @@ internal sealed class SamplePhone(IRuntimeHost running) : TimeProvider, IRuntime
     // Holds a started game back until it is set, where a picture shows the start.
     public TaskCompletionSource? Starting { get; set; }
 
+    // What the app's screen of a game threw as it was to come.
+    public Exception? Failure { get; set; }
+
     // Whether the helper app opens, and how often it was asked for.
     public bool HasTheHelper { get; set; } = true;
 

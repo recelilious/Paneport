@@ -42,7 +42,8 @@ internal abstract class ControlsPageView : UIStackView
         return view;
     }
 
-    // The names of the sliders are as wide as the widest, so that the sliders begin at the same place.
+    // The names of the sliders are as wide as the widest, so that the sliders begin at the same place. They have to
+    // stand in one view already, or iOS throws.
     protected static void Align(params SliderLine[] sliders)
     {
         foreach (var slider in sliders[1..])
@@ -172,7 +173,6 @@ internal sealed class StickPage : ControlsPageView
         _test = new TestStick(_chart.ShowPush);
         _rows = [new GameMenuRow(model.Curve), new GameMenuRow(model.DeadZone), new GameMenuRow(model.DoubleTap)];
         _own = [new SliderLine(model.Inner), new SliderLine(model.Outer), new SliderLine(model.Start)];
-        Align(_own);
         _doubleTap = _rows[2];
         var words = GameMenuRow.SmallText();
         words.Text = ControlsEditorViewModel.TestText;
@@ -189,6 +189,7 @@ internal sealed class StickPage : ControlsPageView
         {
             Axis = UILayoutConstraintAxis.Vertical,
         };
+        Align(_own);
         right.SetCustomSpacing(6, _doubleTap);
         AddArrangedSubview(new UIStackView([left, right]) { Alignment = UIStackViewAlignment.Top, Spacing = 20 });
         _hint.Text = ControlsEditorViewModel.PointsText;

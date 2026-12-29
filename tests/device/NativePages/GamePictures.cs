@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Runtime.ExceptionServices;
 using CoreGraphics;
 using Paneport.Core;
 using Paneport.Core.Compat;
@@ -147,7 +148,16 @@ internal static class GamePictures
         _ = games.Controller.LaunchAsync(SampleTitles.AddedId, CancellationToken.None);
         var wanted = phone.Starting is null ? GameLaunchPhase.Running : GameLaunchPhase.Launching;
         await NativePageShow.UntilAsync(
-            () => games.Controller.Phase == wanted && root.PresentedViewController is null, "The game");
+            () =>
+            {
+                if (phone.Failure is { } failure)
+                {
+                    ExceptionDispatchInfo.Throw(failure);
+                }
+
+                return games.Controller.Phase == wanted && root.PresentedViewController is null;
+            },
+            "The game");
 
         // The app turns the phone for it, as on an iPhone.
         await NativePageShow.UntilAsync(

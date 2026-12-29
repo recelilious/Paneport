@@ -355,6 +355,11 @@ internal static class GamePictures
 
         const int KeyW = 0x1a, KeyShift = 0xe1, KeySpace = 0x2c;
         macro.Record.Command.Run();
+
+        // The first key takes so long on a slow Mac that it counts as held. After an undo the recording begins anew.
+        Record(over, KeyW);
+        over.Model.Controls.Editor.Controls.Undo();
+        await Task.Delay(120);
         foreach (var usage in (int[])[KeyW, KeyW, KeySpace])
         {
             Record(over, usage);

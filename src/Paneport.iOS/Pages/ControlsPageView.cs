@@ -97,7 +97,6 @@ internal sealed class AllControlsPage : ControlsPageView
     {
         _size.Draw();
         _opacity.Draw();
-        _add.Hidden = !Model.CanAddFaces;
         _add.Enabled = Model.Add.Command.CanExecute(null);
 
         // The view may be there before the game's own preset is.
@@ -121,6 +120,8 @@ internal sealed class OneControlPage : ControlsPageView
     private readonly SliderLine _size;
     private readonly SliderLine _opacity;
     private readonly UIView _follow;
+    private readonly GameMenuRow _sends;
+    private readonly GameMenuRow _edge;
     private readonly GameMenuRow _press;
     private readonly GameMenuRow _middle;
     private readonly GameMenuRow _feel;
@@ -135,7 +136,8 @@ internal sealed class OneControlPage : ControlsPageView
         // It comes while the finger is on the slider above, which stays where it is.
         _follow = new UIStackView([Gap(), ControlsPanel.Words(model.FollowOpacity, GameMenuRow.PaleButton())]);
         AddArrangedSubview(_follow);
-        (_press, _middle, _feel, _word) = (Row(model.Press), Row(model.Middle), Row(model.Feel), Row(model.Word));
+        (_sends, _edge, _press) = (Row(model.Sends), Row(model.Edge), Row(model.Press));
+        (_middle, _feel, _word) = (Row(model.Middle), Row(model.Feel), Row(model.Word));
     }
 
     public UISlider Size => _size.Slider;
@@ -147,6 +149,8 @@ internal sealed class OneControlPage : ControlsPageView
         _size.Draw();
         _opacity.Draw(isFaint: !Model.HasOwnOpacity);
         _follow.Hidden = !Model.HasOwnOpacity;
+        _sends.Hidden = !Model.HasSends;
+        _edge.Hidden = !Model.HasEdge;
         _press.Hidden = !Model.HasPress;
         _middle.Hidden = _feel.Hidden = !Model.IsStick;
         _word.Hidden = !Model.HasWord;
@@ -154,7 +158,7 @@ internal sealed class OneControlPage : ControlsPageView
 
     public override void Leave()
     {
-        foreach (var row in (GameMenuRow[])[_press, _middle, _feel, _word])
+        foreach (var row in (GameMenuRow[])[_sends, _edge, _press, _middle, _feel, _word])
         {
             row.Leave();
         }

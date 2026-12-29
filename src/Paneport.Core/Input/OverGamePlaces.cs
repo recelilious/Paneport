@@ -31,6 +31,66 @@ public static class OverGamePlaces
     /// <summary>The widest texts, as a share of the width of the safe area.</summary>
     public const double ShareOfTheTexts = 0.47;
 
+    /// <summary>The height of the bar with the buttons of the app's keyboard.</summary>
+    public const double HeightOfTheKeyboardBar = 44;
+
+    // What the keyboard keeps beside and below its keys, the gap to the safe area's edge, what stays free on its other
+    // side, and how high a key is at the most.
+    private const double BesideTheKeys = 8;
+    private const double GapOfTheKeyboard = 4;
+    private const double FreeBesideTheKeyboard = 60;
+    private const double HighestKey = 40;
+    private const double WidestKey = 52;
+
+    /// <summary>Gives where the app's keyboard stands.</summary>
+    /// <param name="width">The width of the screen.</param>
+    /// <param name="height">Its height.</param>
+    /// <param name="left">The safe area's inset at the left.</param>
+    /// <param name="top">The safe area's inset at the top.</param>
+    /// <param name="right">The safe area's inset at the right.</param>
+    /// <param name="bottom">The safe area's inset at the bottom.</param>
+    /// <param name="page">The page of its keys.</param>
+    /// <param name="isAtTheTop">Whether it stands at the top.</param>
+    /// <returns>The place.</returns>
+    public static KeyboardPlace Keyboard(
+        double width,
+        double height,
+        double left,
+        double top,
+        double right,
+        double bottom,
+        KeyboardPage page,
+        bool isAtTheTop)
+    {
+        var safeWidth = width - left - right;
+        var wide = Math.Min(
+            (KeyboardLayout.Columns * WidestKey) + (2 * BesideTheKeys), safeWidth - (2 * BesideTheKeys));
+
+        // The same on both pages: the six rows of the first one fit.
+        var unitHeight = Math.Min(
+            HighestKey,
+            (height - top - bottom - BesideTheKeys - HeightOfTheKeyboardBar - (3 * GapOfTheKeyboard)
+                - FreeBesideTheKeyboard) / KeyboardLayout.RowsOf(KeyboardPage.Main));
+        var keys = KeyboardLayout.RowsOf(page) * unitHeight;
+        var high = HeightOfTheKeyboardBar + keys + BesideTheKeys;
+        var whole = new PadRect(
+            left + ((safeWidth - wide) / 2),
+            isAtTheTop ? top + GapOfTheKeyboard : height - bottom - GapOfTheKeyboard - high,
+            wide,
+            high);
+        var board = new PadRect(
+            whole.Left + BesideTheKeys, whole.Top + HeightOfTheKeyboardBar, wide - (2 * BesideTheKeys), keys);
+        return new(whole, board, board.Width / KeyboardLayout.Columns, unitHeight);
+    }
+
+    /// <summary>
+    /// Gives how far below the top of the screen the button of the menu and the texts stand while the keyboard is at the
+    /// top.
+    /// </summary>
+    /// <param name="place">Where the keyboard stands.</param>
+    /// <returns>The distance.</returns>
+    public static double TopBelowTheKeyboard(KeyboardPlace place) => place.Whole.Bottom + Edge;
+
     /// <summary>Gives the place of the menu button on a screen.</summary>
     /// <param name="width">The width of the screen.</param>
     /// <param name="safeTop">The safe area's inset at the top.</param>

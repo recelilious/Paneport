@@ -13,7 +13,7 @@ public static class UsKeyboard
     public const int LeftShift = 0xe1;
 
     /// <summary>The Backspace key.</summary>
-    public static readonly UsKey Backspace = new(0x2a, false);
+    public static readonly UsKey Backspace = new(0x2a);
 
     private const int FirstLetter = 0x04;
     private const int Return = 0x28;
@@ -28,6 +28,20 @@ public static class UsKeyboard
         (0x33, ";'`,./", ":\"~<>?"),
     ];
 
+    // The sign that Shift makes on a key that is no letter, or an empty text.
+    internal static string Above(int usage)
+    {
+        foreach (var (first, _, shifted) in s_rows)
+        {
+            if (usage >= first && usage < first + shifted.Length)
+            {
+                return shifted[usage - first].ToString();
+            }
+        }
+
+        return string.Empty;
+    }
+
     /// <summary>Finds the key of a character.</summary>
     /// <param name="character">The character; a line feed or a carriage return is Return.</param>
     /// <param name="key">The key, when there is one.</param>
@@ -37,19 +51,19 @@ public static class UsKeyboard
         switch (character)
         {
             case >= 'a' and <= 'z':
-                key = new UsKey(FirstLetter + character - 'a', false);
+                key = new UsKey(FirstLetter + character - 'a');
                 return true;
             case >= 'A' and <= 'Z':
-                key = new UsKey(FirstLetter + character - 'A', true);
+                key = new UsKey(FirstLetter + character - 'A', KeyModifiers.Shift);
                 return true;
             case ' ':
-                key = new UsKey(Space, false);
+                key = new UsKey(Space);
                 return true;
             case '\t':
-                key = new UsKey(Tab, false);
+                key = new UsKey(Tab);
                 return true;
             case '\r' or '\n':
-                key = new UsKey(Return, false);
+                key = new UsKey(Return);
                 return true;
         }
 
@@ -57,13 +71,13 @@ public static class UsKeyboard
         {
             if (plain.IndexOf(character) is >= 0 and var at)
             {
-                key = new UsKey(first + at, false);
+                key = new UsKey(first + at);
                 return true;
             }
 
             if (shifted.IndexOf(character) is >= 0 and var above)
             {
-                key = new UsKey(first + above, true);
+                key = new UsKey(first + above, KeyModifiers.Shift);
                 return true;
             }
         }

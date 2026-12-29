@@ -107,7 +107,7 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
     private static string NameOf(ControlAction action, ControlPreset preset) => action.Kind switch
     {
         ControlActionKind.Pad => NameOf((PadPart)action.Value),
-        ControlActionKind.Key => NameOfKey(action.Value),
+        ControlActionKind.Key => WordOfKey(action.Value),
         ControlActionKind.Mouse => ControlPresetTexts.OfTheMouse((MousePart)action.Value),
         ControlActionKind.DirectionKeys => (DirectionKeys)action.Value switch
         {
@@ -141,7 +141,7 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
     };
 
     // As short as on a keyboard, whose two Shift keys say the same.
-    private static string NameOfKey(int usage) => usage switch
+    internal static string WordOfKey(int usage) => usage switch
     {
         0x29 => "Esc",
         0x2a => "⌫",

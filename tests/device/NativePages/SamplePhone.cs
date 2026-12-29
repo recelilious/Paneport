@@ -40,6 +40,9 @@ internal sealed class SamplePhone(IRuntimeHost running) : TimeProvider, IRuntime
     // Holds a started game back until it is set, where a picture shows the start.
     public TaskCompletionSource? Starting { get; set; }
 
+    // Where the input of the sample game ends.
+    public SampleInput? Input { get; set; }
+
     // What the app's screen of a game threw as it was to come.
     public Exception? Failure { get; set; }
 

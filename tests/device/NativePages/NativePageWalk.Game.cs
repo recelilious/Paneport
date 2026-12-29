@@ -43,6 +43,7 @@ internal sealed partial class NativePageWalk
         await AdjustTheControlsAsync(root, over);
         await ChangeThePresetAsync(root, over);
         await ChangeASharedPresetAsync(root, over);
+        await TypeOnTheKeyboardAsync(root, over);
         await UseAControllerAsync(root, over);
         await EndTheGameAsync(root, over);
         if (_differences > 0)
@@ -108,6 +109,7 @@ internal sealed partial class NativePageWalk
         await AdjustOneControlAsync(over);
         await AdjustAStickAsync(over);
         await AddAControlAsync(over);
+        await ChangeWhatAControlSendsAsync(over);
         await WriteOnAControlAsync(root, over);
         await MakeThePictureSmallerAsync(root, over);
         await ChangeTheMouseAsync(over);
@@ -138,7 +140,7 @@ internal sealed partial class NativePageWalk
         Router.Disconnected(pad);
     }
 
-    // With the phone's keyboard open, which the question closes for good.
+    // With the app's keyboard open, which the question closes for good.
     private async Task EndTheGameAsync(RootViewController root, OverGameView over)
     {
         await GamePictures.OpenTheKeyboardAsync(over);
@@ -146,8 +148,8 @@ internal sealed partial class NativePageWalk
         await UntilAsync(
             () => over.Menu.Hidden ? "the menu does not show"
                 : GamePictures.HasKeyboard(over) ? null
-                : "the phone's keyboard is gone",
-            "The menu above the phone's keyboard");
+                : "the keyboard is gone",
+            "The menu above the keyboard");
         foreach (var yes in (bool[])[false, true])
         {
             ButtonOf(over, over.Model.Menu.End).PerformPrimaryAction();
@@ -166,11 +168,9 @@ internal sealed partial class NativePageWalk
                         : MenuDiffers(over),
                     "The menu after \"no\"");
 
-                // iOS gives the keyboard back only once the question is gone.
-                await Task.Delay(500);
                 await UntilAsync(
-                    () => GamePictures.HasKeyboard(over) ? "the phone's keyboard is back" : MenuDiffers(over),
-                    "The menu without the phone's keyboard");
+                    () => GamePictures.HasKeyboard(over) ? "the keyboard is back" : MenuDiffers(over),
+                    "The menu without the keyboard");
             }
         }
 

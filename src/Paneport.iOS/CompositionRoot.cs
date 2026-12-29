@@ -448,7 +448,7 @@ internal static partial class CompositionRoot
         // gives it to the host (docs/design/input.md section 1).
         var input = new GameInputRouter(new HostInputSink(log), TimeProvider.System, DeviceGameInput.RunLater);
         gameInput = new DeviceGameInput(input, new GameInputCapture(input, log), parts.Lifecycle);
-        var keyboard = new GameKeyboard(input, new GameKeyboardPanel(screen, log), DeviceGameInput.RunLater);
+        var keyboard = new GameKeyboard(input, TimeProvider.System, DeviceGameInput.RunLater);
         var kept = new TitlePlaySettings(parts.Compat, log, parts.ControlPresets, parts.Settings);
         GameSessionController? controller = null;
         SessionMonitor? monitor = null;

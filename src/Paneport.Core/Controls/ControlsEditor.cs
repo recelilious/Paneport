@@ -275,11 +275,14 @@ public sealed class ControlsEditor
     /// where it lies on no other control.
     /// </summary>
     /// <param name="face">Its face, one of the preset's kind.</param>
-    public void Add(ControlFace face) => Tell(() =>
+    public void Add(ControlFace face) => Add(face, face.OwnAction());
+
+    // The same with something else to send.
+    internal void Add(ControlFace face, ControlAction action) => Tell(() =>
     {
         if (CanAdd && Enum.IsDefined(face) && face.BelongsTo(Preset.Kind))
         {
-            var control = FreePlaceFor(new(face, ControlAnchor.BottomMiddle, 0, 0, face.OwnAction()));
+            var control = FreePlaceFor(new(face, ControlAnchor.BottomMiddle, 0, 0, action));
             Commit(null, Preset with { Controls = [.. Preset.Controls, control] }, Preset.Controls.Count);
         }
     });
@@ -370,6 +373,7 @@ public sealed class ControlsEditor
     private void Commit(string? what, ControlPreset next, int chosen)
     {
         ArgumentNullException.ThrowIfNull(next);
+        next = WithAMouseThatFits(Preset, next);
         if (Same(Preset, next) || ControlPresetRules.BrokenBy(next) is not null)
         {
             return;
@@ -387,6 +391,13 @@ public sealed class ControlsEditor
         Place();
         DropEmptyStep();
     }
+
+    // A preset that sends a gamepad alone has a switch for the mouse instead of the mouse turned off. Where a change of
+    // what is sent leaves such a preset behind, the mouse goes to the finger again in the same step.
+    private static ControlPreset WithAMouseThatFits(ControlPreset before, ControlPreset next) =>
+        next.Mouse == before.Mouse && next.Mouse.Movement == MouseMovement.Off && next.SendsGamepadAlone
+            ? next with { Mouse = next.Mouse.With(MouseMovement.Direct) }
+            : next;
 
     private void Remember()
     {

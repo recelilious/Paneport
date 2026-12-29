@@ -132,7 +132,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
         Editor.Controls.Take(Preset);
     }
 
-    // The controls can be in use and yet not shown: the phone's keyboard needs their place for a while.
+    // The controls can be in use and yet not shown: the app's keyboard needs their place for a while.
     internal void Show(bool shown, bool areInUse)
     {
         AreShown = shown;

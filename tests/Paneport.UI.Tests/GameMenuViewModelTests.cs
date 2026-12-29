@@ -31,7 +31,7 @@ public sealed class GameMenuViewModelTests
         using var game = new GameFixture();
         game.Fakes.Settings.Saved = AppSettings.Default with { DeveloperMode = developer };
         var router = new GameInputRouter(new GameOverlayKeyboardTests.NoSink(), game.Fakes.Time, NeverLater);
-        var keyboard = hasKeyboard ? new GameKeyboard(router, new FakeKeyboardPanel(), NeverLater) : null;
+        var keyboard = hasKeyboard ? new GameKeyboard(router, game.Fakes.Time, NeverLater) : null;
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input, keyboard);
         await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
         overlay.OpenMenuCommand.Execute(null);

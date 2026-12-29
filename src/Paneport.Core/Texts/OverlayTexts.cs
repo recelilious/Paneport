@@ -24,13 +24,31 @@ public static class OverlayTexts
     /// <summary>What the end of the game brings.</summary>
     public static string EndExplained => UiLanguage.Pick("Progress that you have not saved is lost.", "没有存的进度会丢。");
 
-    /// <summary>The row of the phone's keyboard.</summary>
+    /// <summary>The row of the keyboard.</summary>
     public static string Keyboard => UiLanguage.Pick("Keyboard", "键盘");
 
-    /// <summary>The button that opens the phone's keyboard.</summary>
+    /// <summary>The button that opens the app's keyboard.</summary>
     public static string OpenKeyboard => UiLanguage.Pick("Open keyboard", "打开键盘");
 
-    /// <summary>The button that closes the phone's keyboard.</summary>
+    /// <summary>The button on the keyboard that closes it.</summary>
+    public static string HideTheKeys => UiLanguage.Pick("Hide", "收起");
+
+    /// <summary>The button that turns to the second page of the keys.</summary>
+    public static string NumberPadAndCombinations => UiLanguage.Pick("Number pad and combinations", "小键盘和组合键");
+
+    /// <summary>The button that turns back to the first page.</summary>
+    public static string MainKeys => UiLanguage.Pick("Main keyboard", "主键盘");
+
+    /// <summary>The button that moves the keyboard to the top of the screen.</summary>
+    public static string MoveUp => UiLanguage.Pick("Move up", "放上面");
+
+    /// <summary>The button that moves it to the bottom.</summary>
+    public static string MoveDown => UiLanguage.Pick("Move down", "放下面");
+
+    /// <summary>What a screen reader calls the button that types what was copied.</summary>
+    public static string PasteText => UiLanguage.Pick("Paste", "粘贴");
+
+    /// <summary>The button that closes the app's keyboard.</summary>
     public static string CloseKeyboard => UiLanguage.Pick("Hide keyboard", "收起键盘");
 
     /// <summary>The button that opens the panel of the on-screen controls' size and opacity.</summary>

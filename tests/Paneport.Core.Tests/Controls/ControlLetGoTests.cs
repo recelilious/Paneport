@@ -229,7 +229,13 @@ public sealed class ControlLetGoTests
             }
 
             var (at, name) = (double.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), parts[1][1..]);
-            Assert.True(!changed.TryGetValue(name, out var before) || at - before >= 50, $"{seed}: {line} after {before}");
+            // The NumLock that goes before a digit of the number pad is down and up in one batch.
+            var known = changed.TryGetValue(name, out var before);
+            if (name != "key 53" || !known || at != before)
+            {
+                Assert.True(!known || at - before >= 50, $"{seed}: {line} after {before}");
+            }
+
             changed[name] = at;
         }
     }

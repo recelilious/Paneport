@@ -4,6 +4,7 @@
 using CoreGraphics;
 using Foundation;
 using Paneport.Core.Controls;
+using Paneport.Core.Input;
 using UIKit;
 
 namespace Paneport.IOS.Pages;
@@ -94,6 +95,24 @@ internal static class ControlPictures
         var place = full with { Width = full.Width * scale, Height = full.Height * scale };
         return Of(control, ControlLook.Of(control, preset), place, scale, isLit: false);
     }
+
+    // The keys of a keyboard, each at its place. The dark ground behind them sets them off from the game, so they need
+    // no soft line of their own.
+    public static UIImage Keys(IEnumerable<(BoardKey Key, CGRect Place)> keys, double width, double height) =>
+        Draw(width, height, 0, context =>
+        {
+            foreach (var (key, place) in keys)
+            {
+                context.SaveState();
+                context.TranslateCTM(
+                    place.X + (place.Width / 2) - (nfloat)(width / 2),
+                    place.Y + (place.Height / 2) - (nfloat)(height / 2));
+                DrawKey(context, key, (double)place.Width, (double)place.Height);
+                context.RestoreState();
+            }
+        });
+
+    public static double CornerOfAKey(double height) => Math.Min(9, height * 0.24);
 
     // The notches of a wheel, which the finger moves. They fade towards both ends.
     public static UIImage Notches(double scale) => Draw(14 * scale, 28 * scale, Margin, context =>
@@ -207,6 +226,34 @@ internal static class ControlPictures
 
         path.CloseSubpath();
         return path;
+    }
+
+    private static void DrawKey(CGContext context, BoardKey key, double width, double height)
+    {
+        // A key that is two rows high has the words of the others.
+        var scale = Math.Min(height, 40) / 36;
+        var corner = (nfloat)CornerOfAKey(Math.Min(height, 40));
+        using var shape = CGPath.FromRoundedRect(Around(width, height), corner, corner);
+        context.AddPath(shape);
+        context.SetFillColor(1, 0.08f);
+        context.FillPath();
+        context.AddPath(shape);
+        context.SetStrokeColor(1, 0.36f);
+        context.SetLineWidth(1);
+        context.StrokePath();
+        var hasAbove = key.Above.Length > 0;
+        DrawWord(
+            context,
+            key.Word,
+            hasAbove ? 3 * scale : 0,
+            (key.Word.Length == 1 ? 17 : 12) * scale,
+            StrengthOfTheWords,
+            width - 6);
+        if (hasAbove)
+        {
+            context.TranslateCTM((nfloat)((width / 2) - (8 * scale)), 0);
+            DrawWord(context, key.Above, (-height / 2) + (8 * scale), 10 * scale, StrengthOfTheSecondWord, 14 * scale);
+        }
     }
 
     private static void DrawShape(CGContext context, CGPath shape, double width, double height, bool isLit)

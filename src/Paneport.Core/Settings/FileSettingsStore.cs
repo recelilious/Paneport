@@ -171,6 +171,8 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
             DeveloperMode = settings.DeveloperMode,
             PreparationWorked = settings.PreparationWorked,
             TouchMouseExplained = settings.TouchMouseExplained,
+            KeyboardAtTheTop = settings.KeyboardAtTheTop,
+            KeyboardOpacity = settings.KeyboardOpacity,
             PrefixesNoted = settings.PrefixesNoted,
             FirstStart = settings.FirstStart switch
             {
@@ -217,6 +219,9 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
             DeveloperMode = document.DeveloperMode ?? false,
             PreparationWorked = document.PreparationWorked ?? false,
             TouchMouseExplained = document.TouchMouseExplained ?? false,
+            KeyboardAtTheTop = document.KeyboardAtTheTop ?? false,
+            KeyboardOpacity = document.KeyboardOpacity is >= AppSettings.MinKeyboardOpacity and <= AppSettings.MaxKeyboardOpacity
+                and var opacity ? opacity : AppSettings.Default.KeyboardOpacity,
             PrefixesNoted = document.PrefixesNoted ?? false,
             FirstStart = document.FirstStart switch
             {

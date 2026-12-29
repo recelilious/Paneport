@@ -749,6 +749,8 @@ public sealed partial class GameSessionController : ObservableObject
                 ? config.Presets
                 : await TitleControlPresets.FindAsync(id, latest.ControlPresets, _ownPresets, cancellationToken),
             IsTouchMouseExplained = settings.TouchMouseExplained,
+            IsKeyboardAtTheTop = settings.KeyboardAtTheTop,
+            KeyboardOpacity = settings.KeyboardOpacity,
             IsDeveloperModeOn = settings.DeveloperMode,
             HeatPreset = latest.HeatPreset ?? HeatPreset.Balanced,
             CustomHeatPoints = settings.CustomHeatPoints,

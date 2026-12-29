@@ -59,6 +59,14 @@ internal sealed class SettingsDocument
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? TouchMouseExplained { get; set; }
 
+    [JsonPropertyName("keyboardAtTheTop")]
+    [JsonConverter(typeof(LenientBooleanConverter))]
+    public bool? KeyboardAtTheTop { get; set; }
+
+    [JsonPropertyName("keyboardOpacity")]
+    [JsonConverter(typeof(LenientInt32Converter))]
+    public int? KeyboardOpacity { get; set; }
+
     [JsonPropertyName("prefixesNoted")]
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? PrefixesNoted { get; set; }

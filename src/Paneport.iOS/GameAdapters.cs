@@ -270,7 +270,7 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
     {
         if (_shownOn is { View: { } view } root)
         {
-            _overGame?.Controls.Fit(view.Bounds.Size, root.SafeAreaInsets);
+            _overGame?.Fit(view.Bounds.Size, root.SafeAreaInsets);
             if (_overlayView is { } overlayView)
             {
                 overlayView.SafeArea = root.SafeAreaInsets;

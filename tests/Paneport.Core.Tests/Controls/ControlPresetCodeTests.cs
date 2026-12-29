@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using Paneport.Core.Controls;
 using Xunit;
 
@@ -100,6 +101,31 @@ public sealed class ControlPresetCodeTests
         Assert.Equal(
             "PP1-0sPRct1MSPhbEXzDmOAe6Iqzchr1Vn4f44GGx0fDBNsbsqUnOZLpSSm5", ControlPresetCode.Write(TestPresets.Orchard));
         Assert.Equal(Everything.ReplaceLineEndings(string.Empty), ControlPresetCode.Write(s_everything));
+    }
+
+    // The bits hold a member's number, so another order would give a text that somebody copied another meaning. The
+    // texts above would not show it, because the presets of the test are made of the members themselves.
+    [Fact]
+    public void AMemberKeepsItsNumber()
+    {
+        HoldsInOrder<ControlPresetKind>("Gamepad KeyboardMouse");
+        HoldsInOrder<ControlFace>(
+            "A B X Y LeftShoulder RightShoulder LeftTrigger RightTrigger LeftThumb RightThumb View Menu DPad LeftStick "
+            + "RightStick Key MouseButton Wheel Stick Blank");
+        HoldsInOrder<ControlActionKind>("None Pad Key Mouse DirectionKeys App Macro");
+        HoldsInOrder<PadPart>(
+            "A B X Y LeftShoulder RightShoulder LeftTrigger RightTrigger LeftThumb RightThumb View Menu DPad LeftStick "
+            + "RightStick DPadUp DPadDown DPadLeft DPadRight");
+        HoldsInOrder<MousePart>("Left Right Middle Extra1 Extra2 NotchUp NotchDown Wheel Move");
+        HoldsInOrder<DirectionKeys>("Wasd Arrows Digits");
+        HoldsInOrder<AppControl>("Keyboard ChangePreset Menu");
+        HoldsInOrder<ControlAnchor>("BottomLeft BottomRight BottomMiddle TopLeft TopRight TopMiddle");
+        HoldsInOrder<PressMode>("Hold Lock Repeat");
+        HoldsInOrder<PictureBorder>("Black Graphite Red Blue Green");
+        HoldsInOrder<MouseMovement>("Direct Trackpad Look Off");
+        HoldsInOrder<MouseClicks>("TapAndHold Fingers Halves ControlsOnly");
+        HoldsInOrder<MacroPlay>("Once WhileHeld UntilNextTouch");
+        HoldsInOrder<MacroStepKind>("Tap Down Up Wait");
     }
 
     [Fact]
@@ -255,5 +281,14 @@ public sealed class ControlPresetCodeTests
             Assert.Equal(pair.First.Steps, pair.Second.Steps);
         });
         Assert.Equal(expected with { Controls = [], Macros = [] }, actual with { Controls = [], Macros = [] });
+    }
+
+    private static void HoldsInOrder<T>(string members)
+        where T : struct, Enum
+    {
+        var values = Enum.GetValues<T>();
+        Assert.Equal(members.Split(' '), values.Select(value => value.ToString()));
+        Assert.Equal(
+            Enumerable.Range(0, values.Length), values.Select(value => Convert.ToInt32(value, CultureInfo.InvariantCulture)));
     }
 }

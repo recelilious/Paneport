@@ -112,7 +112,8 @@ internal static class ControlPresetRules
     };
 
     // Words that the user chose. A pasted preset shows its own as well, so nothing that a reader cannot see may stand
-    // in them or turn the line around. Only what joins the parts of an emoji may.
+    // in them or turn the line around. Two things may that show nothing by themselves: what joins the parts of an
+    // emoji, between two characters, and what chooses the form of a character, behind one.
     private static bool AreWords(string text, int maxLength)
     {
         if (text.Length == 0 || text.Length > maxLength || char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[^1]))
@@ -120,18 +121,37 @@ internal static class ControlPresetRules
             return false;
         }
 
+        var before = 0;
         for (var at = 0; at < text.Length;)
         {
-            if (Rune.DecodeFromUtf16(text.AsSpan(at), out var rune, out var length) != OperationStatus.Done
-                || (rune.Value != EmojiJoiner && Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control
-                    or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator))
+            if (Rune.DecodeFromUtf16(text.AsSpan(at), out var rune, out var length) != OperationStatus.Done)
             {
                 return false;
             }
 
+            var stands = rune.Value switch
+            {
+                EmojiJoiner => at > 0 && before != EmojiJoiner && at + length < text.Length,
+                (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF) => at > 0,
+                _ => !IsUnseen(rune),
+            };
+            if (!stands)
+            {
+                return false;
+            }
+
+            before = rune.Value;
             at += length;
         }
 
         return true;
     }
+
+    // What shows nothing, and the letters and marks that are blank although their category does not say so: the
+    // joiner of graphemes, the fillers of Hangul, two vowels of Khmer, the selectors of Mongolian and the empty
+    // pattern of Braille.
+    private static bool IsUnseen(Rune rune) =>
+        Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+        || rune.Value is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F) or 0x2800 or 0x3164 or 0xFFA0;
 }

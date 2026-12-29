@@ -4,6 +4,7 @@
 using CoreGraphics;
 using Paneport.Core.Controls;
 using Paneport.Core.Input;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using UIKit;
 
@@ -143,7 +144,12 @@ internal sealed class ChoicePage : ControlsPageView
     {
         var configuration = GameMenuRow.PaleButton();
         configuration.CornerStyle = UIButtonConfigurationCornerStyle.Large;
-        var control = new PresetControl(choice.Face, ControlAnchor.BottomMiddle, 0, 0, choice.Action);
+        var control = new PresetControl(choice.Face, ControlAnchor.BottomMiddle, 0, 0, choice.Action)
+        {
+            Label = Model.Page == ControlsPage.Add && choice.Action == ControlAction.None
+                ? ControlPresetTexts.Empty
+                : null,
+        };
         configuration.Image = ControlPictures.Small(control, Model.Controls.Preset, 72, 48);
         configuration.ContentInsets = new NSDirectionalEdgeInsets(6, 4, 6, 4);
         if (choice.IsChosen)

@@ -3,6 +3,7 @@
 
 using CoreGraphics;
 using Paneport.Core.Controls;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
@@ -12,6 +13,9 @@ namespace Paneport.IOS.Pages;
 // A page of the panel that adjusts the on-screen controls. The panel draws the one that shows with every change.
 internal abstract class ControlsPageView : UIStackView
 {
+    // A little lower than in the menu, so that all of a button's page is in sight on a phone 402 points high.
+    private const int HeightOfARow = 44;
+
     protected ControlsPageView(ControlsEditorViewModel model)
     {
         Model = model;
@@ -30,7 +34,7 @@ internal abstract class ControlsPageView : UIStackView
 
     protected GameMenuRow Row(RowViewModel row)
     {
-        var view = new GameMenuRow(row);
+        var view = new GameMenuRow(row, HeightOfARow);
         AddArrangedSubview(view);
         return view;
     }
@@ -264,7 +268,8 @@ internal sealed class AddControlsPage : ControlsPageView
 
         foreach (var line in Model.Faces.Chunk(InALine))
         {
-            AddArrangedSubview(new UIStackView([.. line.Select(ButtonFor)])
+            var room = Enumerable.Range(0, InALine - line.Length).Select(_ => new UIView());
+            AddArrangedSubview(new UIStackView([.. line.Select(ButtonFor), .. room])
             {
                 Distribution = UIStackViewDistribution.FillEqually,
                 Spacing = 8,
@@ -276,7 +281,9 @@ internal sealed class AddControlsPage : ControlsPageView
     {
         var configuration = GameMenuRow.PaleButton();
         configuration.CornerStyle = UIButtonConfigurationCornerStyle.Large;
-        configuration.Image = ControlPictures.Small(addition.Control, s_plain, 72, 52);
+        var control = addition.Face != ControlFace.Blank ? addition.Control
+            : addition.Control with { Label = ControlPresetTexts.Empty };
+        configuration.Image = ControlPictures.Small(control, s_plain, 72, 52);
         configuration.ContentInsets = new NSDirectionalEdgeInsets(6, 4, 6, 4);
         var button = UIButton.GetButton(
             configuration, UIAction.Create(string.Empty, null, null, _ => addition.Command.Run()));

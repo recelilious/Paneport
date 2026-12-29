@@ -92,6 +92,9 @@ public static class ControlPresetTexts
     /// <summary>A button that sends nothing yet.</summary>
     public static string EmptyButton => UiLanguage.Pick("Empty button", "空按键");
 
+    /// <summary>The word on that button where it can be added.</summary>
+    public static string Empty => UiLanguage.Pick("Empty", "空的");
+
     /// <summary>A part of the gamepad, on a key.</summary>
     public static string OfTheGamepad(string part) => UiLanguage.Pick($"Pad {part}", $"手柄 {part}");
 

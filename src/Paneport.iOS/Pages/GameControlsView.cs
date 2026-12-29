@@ -3,6 +3,7 @@
 
 using Avalonia;
 using CoreAnimation;
+using CoreFoundation;
 using CoreGraphics;
 using Foundation;
 using Paneport.Core.Controls;
@@ -22,6 +23,9 @@ internal sealed class GameControlsView : UIView
     // While they are adjusted, one that is not seen in the game can be found all the same.
     private const int LeastWhileAdjusting = 20;
 
+    // How long a size rests before the controls are drawn in it.
+    private const long RestNanoseconds = 150_000_000;
+
     private readonly GameControlsViewModel _model;
     private readonly TouchReporter _reporter;
     private readonly ControlTouches _touches;
@@ -31,6 +35,8 @@ internal sealed class GameControlsView : UIView
     private Thickness _safeArea;
     private DrawnControl[] _drawn = [];
     private bool _isAdjusting;
+    private bool _isStretched;
+    private int _round;
 
     public GameControlsView(GameControlsViewModel model, GameInputRouter router, TouchReporter reporter)
     {
@@ -116,6 +122,7 @@ internal sealed class GameControlsView : UIView
         _touches.Dispose();
         AtOnce(() => GiveBack(_drawn));
         _drawn = [];
+        _round++;
     }
 
     // UIKit keeps the same object for a finger as long as it is down.
@@ -154,10 +161,30 @@ internal sealed class GameControlsView : UIView
     {
         var places = Places();
         _touches.Show(places);
+        Draw(places, canStretch: _isAdjusting);
+
+        // To draw all of them takes longer than a frame. So a finger on the slider stretches them, and they are drawn
+        // once the size has rested.
+        var round = ++_round;
+        if (_isStretched)
+        {
+            DispatchQueue.MainQueue.DispatchAfter(new DispatchTime(DispatchTime.Now, RestNanoseconds), () =>
+            {
+                if (round == _round)
+                {
+                    Draw(Places(), canStretch: false);
+                }
+            });
+        }
+    }
+
+    private void Draw(ControlPlaces places, bool canStretch)
+    {
+        _isStretched = false;
         AtOnce(() =>
         {
             var (before, old) = (_drawn, _drawn.ToList());
-            _drawn = [.. _preset.Controls.Select((control, at) => DrawnFor(control, places.All[at], old))];
+            _drawn = [.. _preset.Controls.Select((control, at) => DrawnFor(control, places.All[at], old, canStretch))];
             GiveBack(old);
             var stay = _drawn.SequenceEqual(before);
             foreach (var drawn in _drawn)
@@ -174,10 +201,17 @@ internal sealed class GameControlsView : UIView
     }
 
     // A control that only stands elsewhere keeps its pictures, so that dragging one draws nothing.
-    private DrawnControl DrawnFor(PresetControl control, ControlPlace place, List<DrawnControl> old)
+    private DrawnControl DrawnFor(PresetControl control, ControlPlace place, List<DrawnControl> old, bool canStretch)
     {
         var look = ControlLook.Of(control, _preset);
-        if (old.Find(drawn => drawn.Fits(control, place, look)) is not { } same)
+        var same = old.Find(drawn => drawn.Fits(control, look) && drawn.HasTheSizeOf(place));
+        if (same is null && canStretch)
+        {
+            same = old.Find(drawn => drawn.Fits(control, look));
+            _isStretched |= same is not null;
+        }
+
+        if (same is null)
         {
             return DrawnControl.Of(control, place, _preset);
         }

@@ -355,6 +355,9 @@ internal sealed partial class NativePageWalk
             () => layerDiffers(whole),
             "The picture on the whole screen");
         PressOn(over, editor.Back);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.All ? $"the panel shows {editor.Page}" : PageDiffers(over),
+            "The panel after the way back from the picture");
     }
 
     // The game gets the touches while the player tries, and the panel comes back with its steps.
@@ -380,7 +383,7 @@ internal sealed partial class NativePageWalk
     private static string? PageDiffers(OverGameView over)
     {
         var (panel, page) = (over.Panel, over.Panel.Shown);
-        return panel.Hidden || page.Hidden ? "the page does not show"
+        return panel.Hidden || page.Window is null ? "the page does not show"
             : panel.Frame.Bottom > over.Bounds.Height || panel.Frame.Y < 0 ? $"the panel is at {panel.Frame}"
             : ButtonsDiffer(panel) ?? OutOfReach(over, LabelsBesideChoices(panel));
     }

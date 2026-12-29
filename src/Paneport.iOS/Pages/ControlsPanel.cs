@@ -27,6 +27,7 @@ internal sealed class ControlsPanel : OverGameSheet
     private readonly UILabel _pageTitle = Styles.Text(UIFontTextStyle.Headline, UIColor.White);
     private readonly ControlTitleView _title;
     private readonly ControlsPageView[] _pages;
+    private readonly UIStackView _all;
     private ControlsPage? _shown;
 
     public ControlsPanel(ControlsEditorViewModel model, UIViewController screen)
@@ -55,7 +56,7 @@ internal sealed class ControlsPanel : OverGameSheet
             new AllControlsPage(model), new OneControlPage(model), new StickPage(model), new AddControlsPage(model),
             new PicturePage(model),
         ];
-        var all = new UIStackView([_steps, _way, _title, .. _pages])
+        _all = new UIStackView([_steps, _way, _title])
         {
             Axis = UILayoutConstraintAxis.Vertical,
             TranslatesAutoresizingMaskIntoConstraints = false,
@@ -66,7 +67,7 @@ internal sealed class ControlsPanel : OverGameSheet
         _scroll.DelaysContentTouches = false;
         _scroll.Layer.CornerRadius = Radius;
         _scroll.ClipsToBounds = true;
-        _scroll.AddSubview(all);
+        _scroll.AddSubview(_all);
         Content.AddSubview(_scroll);
         var (content, frame) = (_scroll.ContentLayoutGuide, _scroll.FrameLayoutGuide);
         var height = frame.HeightAnchor.ConstraintEqualTo(content.HeightAnchor);
@@ -78,10 +79,10 @@ internal sealed class ControlsPanel : OverGameSheet
             height,
             _width,
             content.WidthAnchor.ConstraintEqualTo(frame.WidthAnchor),
-            all.TopAnchor.ConstraintEqualTo(content.TopAnchor, 10),
-            all.LeadingAnchor.ConstraintEqualTo(content.LeadingAnchor, Edge),
-            all.TrailingAnchor.ConstraintEqualTo(content.TrailingAnchor, -Edge),
-            all.BottomAnchor.ConstraintEqualTo(content.BottomAnchor, -10),
+            _all.TopAnchor.ConstraintEqualTo(content.TopAnchor, 10),
+            _all.LeadingAnchor.ConstraintEqualTo(content.LeadingAnchor, Edge),
+            _all.TrailingAnchor.ConstraintEqualTo(content.TrailingAnchor, -Edge),
+            _all.BottomAnchor.ConstraintEqualTo(content.BottomAnchor, -10),
         ]);
         model.Controls.Changed += OnChanged;
         _follower.Start(model);
@@ -120,13 +121,16 @@ internal sealed class ControlsPanel : OverGameSheet
         var page = _model.Page;
         if (page != _shown)
         {
-            _shown = page;
-            _width.Constant = (nfloat)_pages[(int)page].Width;
-            for (var at = 0; at < _pages.Length; at++)
+            // Only one page is there at a time: a hidden one would still ask for its width, which made the panel wider
+            // than it is meant to be and let it cover the chosen control.
+            if (_shown is { } last)
             {
-                _pages[at].Hidden = at != (int)page;
+                _pages[(int)last].RemoveFromSuperview();
             }
 
+            _shown = page;
+            _width.Constant = (nfloat)_pages[(int)page].Width;
+            _all.AddArrangedSubview(_pages[(int)page]);
             _steps.Hidden = page is ControlsPage.Stick or ControlsPage.Add or ControlsPage.Picture;
             _way.Hidden = !_steps.Hidden;
             _title.Hidden = _steps.Hidden;

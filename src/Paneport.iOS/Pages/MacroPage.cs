@@ -173,7 +173,7 @@ internal sealed class MacroPage : ControlsPageView
 
         var choose = UIButton.GetButton(
             configuration, UIAction.Create(string.Empty, null, null, _ => step.Choose.Run()));
-        choose.ContentHorizontalAlignment = UIControlContentHorizontalAlignment.Leading;
+        choose.HorizontalAlignment = UIControlContentHorizontalAlignment.Leading;
         choose.AccessibilityTraits = step.IsChosen
             ? UIAccessibilityTrait.Button | UIAccessibilityTrait.Selected
             : UIAccessibilityTrait.Button;

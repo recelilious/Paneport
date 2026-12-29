@@ -66,7 +66,11 @@ internal static class GamePictures
         var menu = over.Model.Menu;
         switch (name)
         {
-            case "game" or "game-bright" or "game-keys" or "game-point" or "game-beside" or "game-starting":
+            case "game" or "game-bright" or "game-point" or "game-beside" or "game-starting":
+                return;
+            case "game-keys":
+                SwitchOf(menu, OverlayTexts.PerformanceNumbers).Change(true);
+                PlayOn(services);
                 return;
             case "game-held":
                 Hold(over.Controls.Touches);

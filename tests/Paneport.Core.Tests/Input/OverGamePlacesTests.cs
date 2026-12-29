@@ -129,6 +129,42 @@ public sealed class OverGamePlacesTests
         Assert.Equal(200, OverGamePlaces.MiddleOfThePanel(0, 400, 344, 200, 190, 230));
     }
 
+    // On all four target devices (C-0001 section 2), which have two sizes, with the widest text of one line.
+    [Theory]
+    [InlineData(874, 402)]
+    [InlineData(956, 440)]
+    public void TheTextsStandOnNoControlOfTheShippedPresets(double width, double height)
+    {
+        Assert.All(ShippedPresets.Names, name =>
+        {
+            var places = new ControlPlaces(ShippedPresets.Find(name)!, width, height, 62, 0, 62, 21);
+            var top = places.Preset.Picture.IsBesideControls ? OverGamePlaces.TopOfTextsOnPicture : OverGamePlaces.Edge;
+            var found = OverGamePlaces.TopOfTheTexts(top, width, height, 62, 0, 62, places.All);
+
+            var reach = OverGamePlaces.WidestTexts(width, 62, 62) / 2;
+            Assert.DoesNotContain(places.All, place =>
+                Math.Abs(place.X - (width / 2)) < reach + (place.Width / 2)
+                && Math.Abs(place.Y - (found + 15)) < 15 + (place.Height / 2));
+
+            // Only the keys 1 to 3 stand in their way.
+            Assert.Equal(name == ShippedPresets.Shooter ? OverGamePlaces.Edge + 56 : top, found, 6.0);
+        });
+    }
+
+    [Fact]
+    public void TheTextsStayWhereTheUpperHalfHasNoRoomForThem()
+    {
+        ControlPlace[] all = [.. Enumerable.Range(0, 5).Select(row => new ControlPlace(437, 25 + (row * 50), 44, 44, false))];
+
+        Assert.Equal(8, OverGamePlaces.TopOfTheTexts(8, 874, 402, 62, 0, 62, all));
+        Assert.Equal(105, OverGamePlaces.TopOfTheTexts(8, 874, 402, 62, 0, 62, all[..2]));
+        Assert.Equal(8, OverGamePlaces.TopOfTheTexts(8, 874, 402, 62, 0, 62, []));
+
+        // A control at the side is in nobody's way, and with an inset at the top everything counts from below it.
+        Assert.Equal(8, OverGamePlaces.TopOfTheTexts(8, 874, 402, 62, 0, 62, [new ControlPlace(150, 25, 44, 44, false)]));
+        Assert.Equal(35, OverGamePlaces.TopOfTheTexts(8, 874, 402, 62, 20, 62, all[..1]));
+    }
+
     [Fact]
     public void TheTextsHaveNoWidthWithoutASafeArea() =>
         Assert.Equal(0, OverGamePlaces.WidestTexts(100, 60, 60));

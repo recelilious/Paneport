@@ -34,12 +34,18 @@ internal sealed class SwitchCell : FollowingCell
             return;
         }
 
-        var content = UIListContentConfiguration.CellConfiguration;
+        var hasDetail = row.Detail.Length > 0;
+        var content = hasDetail
+            ? UIListContentConfiguration.SubtitleCellConfiguration
+            : UIListContentConfiguration.CellConfiguration;
         content.Text = row.Name;
+        content.SecondaryText = hasDetail ? row.Detail : null;
+        content.SecondaryTextProperties.Color = UIColor.SecondaryLabel;
         ContentConfiguration = content;
         _switch ??= Build();
         _switch.SetState(row.IsOn, Window is not null);
         _switch.AccessibilityLabel = row.Name;
+        _switch.AccessibilityHint = hasDetail ? row.Detail : null;
     }
 
     private UISwitch Build()

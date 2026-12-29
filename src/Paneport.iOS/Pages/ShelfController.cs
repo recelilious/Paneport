@@ -3,6 +3,7 @@
 
 using Paneport.Core.Logging;
 using Paneport.Core.Settings;
+using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
 
@@ -17,7 +18,7 @@ internal sealed class ShelfController : UIViewController
     private readonly EmptyList _empty;
     private readonly UIBarButtonItem _more;
     private readonly RefusalAlert _refusal;
-    private readonly AddingSheet _adding;
+    private readonly ModelSheet _adding;
     private IReadOnlyList<IReadOnlyList<ShelfMenuItem>>? _menu;
     private IReadOnlyList<ShelfGroup>? _groups;
 
@@ -28,7 +29,11 @@ internal sealed class ShelfController : UIViewController
         _list.Reads(model.RefreshCommand, log);
         _follower = new ModelFollower(Draw);
         _refusal = new RefusalAlert(this, model);
-        _adding = new AddingSheet(model, _refusal.Show);
+        _adding = new ModelSheet(
+            () => model.Adding,
+            adding => new AddProgramController((ImportViewModel)adding, model.CloseAddingCommand),
+            model.CloseAddingCommand.Run,
+            _refusal.Show);
 
         NavigationItem.Title = model.Header;
         NavigationItem.LargeTitle = model.Header;

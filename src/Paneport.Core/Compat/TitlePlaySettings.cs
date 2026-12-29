@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using System.Globalization;
 using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -41,6 +40,13 @@ public sealed class TitlePlaySettings
         _presets = presets;
         _settings = settings;
     }
+
+    // The presets as the menu in a game lists them, or null where none are kept.
+    internal ControlPresetLibrary? Library => _presets is null ? null : new ControlPresetLibrary(this, _presets);
+
+    internal CompatDatabase Compat => _compat;
+
+    internal ILog Log => _log;
 
     /// <summary>Tells whether the on-screen controls show with a choice, while no controller is connected.</summary>
     /// <param name="controls">The choice, or null for the app's own.</param>
@@ -101,6 +107,15 @@ public sealed class TitlePlaySettings
         ArgumentNullException.ThrowIfNull(changed);
         return AfterTheLast(() => SavePresetAsync(id, used, changed));
     }
+
+    // Keeps a changed preset that all titles share in its own file, so that the change counts for each title that
+    // uses it. What the title names stays.
+    internal Task<UsedControlPreset?> KeepSharedAsync(TitleId id, UsedControlPreset used, ControlPreset changed) =>
+        AfterTheLast(() => SaveSharedAsync(id, used, changed));
+
+    // A change of a title's own settings, in its order among those of this object.
+    internal Task<bool> ChangeAsync(TitleId id, Func<CompatTitle, TitleEntry, TitleEntry> change) =>
+        AfterTheLast(() => ChangeEntryAsync(id, change));
 
     /// <summary>Notes that the player has been told where the switch of the touch mouse is.</summary>
     /// <returns>A task that completes once it is noted, or could not be.</returns>
@@ -183,10 +198,17 @@ public sealed class TitlePlaySettings
             }
 
             var own = await _presets.FindAsync(used.Name, id, CancellationToken.None);
+            // A game renames nothing, and a copy that got a number keeps it.
             var kept = own?.Title is not null
-                ? new OwnPreset(own.Id, id, changed)
+                ? new OwnPreset(own.Id, id, changed with { Name = own.Preset.Name })
                 : new OwnPreset(
-                    ControlPresetNames.NewOwn(), id, changed with { Name = await FreeNameAsync(_presets, id, changed.Name) });
+                    ControlPresetNames.NewOwn(),
+                    id,
+                    changed with
+                    {
+                        // A copy that a change in a game makes always gets a number.
+                        Name = await _presets.FreeNameAsync(id, changed.Name, numbered: true, CancellationToken.None),
+                    });
             await _presets.SaveAsync(kept, CancellationToken.None);
             var written = await WriteEntryAsync(id, title, entry => OwnEntry.WithControlPreset(
                 entry, changed.Kind, choice => choice with { Preset = kept.Id }));
@@ -199,35 +221,34 @@ public sealed class TitlePlaySettings
         }
     }
 
-    // The name with the first number from 2 on that no preset which the title could use has.
-    private static async Task<string> FreeNameAsync(ControlPresetStore presets, TitleId id, string name)
+    private async Task<UsedControlPreset?> SaveSharedAsync(TitleId id, UsedControlPreset used, ControlPreset changed)
     {
-        var own = await presets.ListAsync(id, CancellationToken.None);
-        var shared = await presets.ListAsync(null, CancellationToken.None);
-        var taken = ShippedPresets.Names.Select(shipped => ShippedPresets.Find(shipped)!.Name)
-            .Concat(own.Concat(shared).Select(preset => preset.Preset.Name))
-            .ToHashSet(StringComparer.Ordinal);
-        for (var number = 2; ; number++)
+        if (_presets is null)
         {
-            var suffix = string.Create(CultureInfo.InvariantCulture, $" {number}");
-            var length = Math.Min(name.Length, ControlPresetRules.MaxNameLength - suffix.Length);
+            return null;
+        }
 
-            // Half of a surrogate pair is no character.
-            if (length < name.Length && char.IsHighSurrogate(name[length - 1]))
+        try
+        {
+            if (!CanBeWritten(await _compat.LoadAsync(id, CancellationToken.None))
+                || await _presets.FindAsync(used.Name, id, CancellationToken.None) is not { Title: null } shared)
             {
-                length--;
+                return null;
             }
 
-            var free = name[..length].TrimEnd() + suffix;
-            if (!taken.Contains(free))
-            {
-                return free;
-            }
+            var kept = changed with { Name = shared.Preset.Name };
+            await _presets.SaveAsync(shared with { Preset = kept }, CancellationToken.None);
+            return used with { Preset = kept };
+        }
+        catch (Exception exception)
+        {
+            LogFailure(exception);
+            return null;
         }
     }
 
     // A file that this build cannot read stays as it is: a change would lose what it holds (compat-db.md section 6).
-    private bool CanBeWritten(CompatTitle title)
+    internal bool CanBeWritten(CompatTitle title)
     {
         if (title.Device.Status != TitleEntryStatus.Rejected)
         {

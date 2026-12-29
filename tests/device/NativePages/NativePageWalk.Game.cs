@@ -5,6 +5,7 @@ using CoreGraphics;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
 using Paneport.Core.Input;
+using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
@@ -41,6 +42,8 @@ internal sealed partial class NativePageWalk
         Tap(over.Beside);
         await UntilAsync(() => GameDiffers(root, over), "The game after a touch beside the menu");
         await AdjustTheControlsAsync(root, over);
+        await ChangeThePresetAsync(root, over);
+        await ChangeASharedPresetAsync(root, over);
         await UseAControllerAsync(root, over);
         await EndTheGameAsync(root, over);
         if (_differences > 0)
@@ -117,24 +120,6 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => GameDiffers(root, over), "The game with the on-screen controls");
         await GamePictures.AdjustAsync(over, Size, Opacity);
         await UntilAsync(() => PanelDiffers(over, Size, Opacity), "The panel of the on-screen controls");
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        for (var change = 0; change < 40; change++)
-        {
-            GamePictures.Set(((AllControlsPage)over.Panel.Shown).Size, change == 39 ? Size : 80 + change);
-        }
-
-        say($"measured: a change of the size takes {clock.Elapsed.TotalMilliseconds / 40:0.0} ms");
-        var place = over.Controls.Touches.Places.All[IndexOf(over, ControlFace.A)];
-        over.Model.Controls.Editor.Controls.Began(5, place.X, place.Y);
-        clock.Restart();
-        for (var step = 1; step <= 40; step++)
-        {
-            over.Model.Controls.Editor.Controls.Moved(5, place.X - (step == 40 ? 0 : step), place.Y);
-        }
-
-        say($"measured: a step of a drag takes {clock.Elapsed.TotalMilliseconds / 40:0.0} ms");
-        over.Model.Controls.Editor.Controls.Ended(5);
-        over.Model.Controls.Editor.Controls.Choose(-1);
         await AdjustOneControlAsync(over);
         await AdjustAStickAsync(over);
         await AddAControlAsync(over);
@@ -515,13 +500,16 @@ internal sealed partial class NativePageWalk
     private static bool NearlySame(nfloat first, nfloat second) => Math.Abs((double)(first - second)) < 1;
 
     // What the next start of the title would find.
-    private async Task LookForItsOwnAsync(Func<TitleEntry?, bool> isKept, string what)
+    private Task LookForItsOwnAsync(Func<TitleEntry?, bool> isKept, string what) =>
+        LookForItsOwnAsync(SampleTitles.AddedId, isKept, what);
+
+    private async Task LookForItsOwnAsync(TitleId title, Func<TitleEntry?, bool> isKept, string what)
     {
         TitleEntry? entry = null;
         for (var attempt = 0; attempt < 40 && !isKept(entry); attempt++)
         {
             await Task.Delay(50);
-            entry = (await services.Games!.Compat.LoadAsync(SampleTitles.AddedId, CancellationToken.None)).Device.Entry;
+            entry = (await services.Games!.Compat.LoadAsync(title, CancellationToken.None)).Device.Entry;
         }
 
         await UntilAsync(() => isKept(entry) ? null : $"it has {entry?.Play} and {entry?.ControlPresets}", what);

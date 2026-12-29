@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using System.Text;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
@@ -200,6 +201,34 @@ public sealed class ControlPresetStore : IDisposable
         {
             return true;
         }
+    }
+
+    // The name itself where no preset that the place could use has it, unless a number is wanted in any case, else
+    // with the first number from 2 on that none has. The place is a title, or null for the user's defaults.
+    internal async Task<string> FreeNameAsync(
+        TitleId? title, string name, bool numbered, CancellationToken cancellationToken)
+    {
+        var own = title is null ? [] : await ListAsync(title, cancellationToken).ConfigureAwait(false);
+        var shared = await ListAsync(null, cancellationToken).ConfigureAwait(false);
+        var taken = ShippedPresets.Names.Select(shipped => ShippedPresets.Find(shipped)!.Name)
+            .Concat(own.Concat(shared).Select(preset => preset.Preset.Name))
+            .ToHashSet(StringComparer.Ordinal);
+        var free = name;
+        for (var number = 2; (numbered && free == name) || taken.Contains(free); number++)
+        {
+            var suffix = string.Create(CultureInfo.InvariantCulture, $" {number}");
+            var length = Math.Min(name.Length, ControlPresetRules.MaxNameLength - suffix.Length);
+
+            // Half of a surrogate pair is no character.
+            if (length < name.Length && char.IsHighSurrogate(name[length - 1]))
+            {
+                length--;
+            }
+
+            free = name[..length].TrimEnd() + suffix;
+        }
+
+        return free;
     }
 
     /// <inheritdoc />

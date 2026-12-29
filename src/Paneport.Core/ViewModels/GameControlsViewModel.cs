@@ -36,6 +36,14 @@ public sealed partial class GameControlsViewModel : ObservableObject
     private bool _isExplained;
     private bool _areInUse;
 
+    // The try that a change waits for before it can be asked about: true once the try ends by itself, and false when
+    // the player goes on adjusting.
+    private TaskCompletionSource<bool>? _trial;
+
+    // The player went on adjusting after a try, so what the panel closes with is kept in any case.
+    private bool _isContinued;
+    private bool _isChanging;
+
     internal GameControlsViewModel(
         GameOverlayViewModel overlay, IGameInput input, GameKeyboard? keyboard, TitlePlaySettings? kept)
     {
@@ -108,7 +116,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
                 _overlay.OpenMenuCommand.Execute(null);
                 break;
             case AppControl.ChangePreset:
-                // A later stage brings the choice of another preset.
+                _ = ChangeKindAsync();
                 break;
         }
     }
@@ -119,6 +127,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
         EndAdjusting();
         EndTrying();
         var used = config.Presets.Of(config.Presets.Kind);
+        _isContinued = false;
         _config = config;
         _used = Task.FromResult(used);
         _way = config.TouchMode;
@@ -150,7 +159,9 @@ public sealed partial class GameControlsViewModel : ObservableObject
     }
 
     // Closes the panel, however that came, and keeps what was changed.
-    internal void EndAdjusting()
+    internal void EndAdjusting() => EndAdjusting(forATry: false);
+
+    private void EndAdjusting(bool forATry)
     {
         if (!IsAdjusting)
         {
@@ -161,13 +172,15 @@ public sealed partial class GameControlsViewModel : ObservableObject
         Editor.Close();
         IsAdjusting = false;
         _overlay.UpdateBlocked();
-        if (_begun is { } begun && !ControlsEditor.Same(begun, Preset))
+        if (_begun is { } begun && (_isContinued || !ControlsEditor.Same(begun, Preset)))
         {
             // The preset may now send other things, which says whether the switch of the touch mouse counts.
             ApplyTouchMode();
+            _isContinued = false;
             if (_kept is { } kept && _config is { } config && _used is { } used)
             {
-                _used = KeepAsync(kept, config, used, Preset);
+                _trial = forATry ? new TaskCompletionSource<bool>() : null;
+                _used = KeepAsync(kept, config, used, Preset, _trial?.Task);
             }
         }
 
@@ -179,12 +192,17 @@ public sealed partial class GameControlsViewModel : ObservableObject
     {
         if (IsAdjusting)
         {
-            EndAdjusting();
+            EndAdjusting(forATry: true);
             IsTrying = true;
         }
     }
 
-    internal void EndTrying() => IsTrying = false;
+    internal void EndTrying()
+    {
+        IsTrying = false;
+        _trial?.TrySetResult(true);
+        _trial = null;
+    }
 
     // The preset is what the editor holds while the panel is open.
     internal void Follow()
@@ -246,6 +264,10 @@ public sealed partial class GameControlsViewModel : ObservableObject
 
     private void ContinueAdjusting()
     {
+        // A change that waits for the end of the try is left to the panel's next close.
+        _isContinued = _trial is not null;
+        _trial?.TrySetResult(false);
+        _trial = null;
         IsTrying = false;
         IsAdjusting = true;
         _overlay.UpdateBlocked();
@@ -253,12 +275,120 @@ public sealed partial class GameControlsViewModel : ObservableObject
         Editor.Open(anew: false);
     }
 
+    // Changes to another preset while the game runs, as if the title had started with it, and keeps the choice. What
+    // gives back whether it was kept does not fail.
+    internal Task<bool> ChangeTo(UsedControlPreset next)
+    {
+        if (_config is not { } config || _used is not { } before)
+        {
+            return Task.FromResult(true);
+        }
+
+        EndTrying();
+        _isContinued = false;
+        IsTouchMouseDisabled = !next.TouchMouse;
+        _begun = next.Preset;
+        Editor.Controls.Take(next.Preset);
+        Preset = next.Preset;
+        ApplyTouchMode();
+        var written = KeepChoiceAsync(config, before, next);
+        _used = ThenAsync(written, next);
+        return written;
+    }
+
+    // The preset in use, once all that was to be kept is kept.
+    internal Task<UsedControlPreset>? Used => _used;
+
+    private static async Task<UsedControlPreset> ThenAsync(Task<bool> before, UsedControlPreset next)
+    {
+        await before;
+        return next;
+    }
+
+    private async Task<bool> KeepChoiceAsync(
+        GameSessionConfig config, Task<UsedControlPreset> before, UsedControlPreset next)
+    {
+        // After what was changed in the preset before, which would else name its copy last.
+        await before;
+        return _kept?.Library is not { } library || await library.ChooseAndUseAsync(config.Id, next.Name);
+    }
+
+    // A control that asks for another preset changes to the title's default of the other kind.
+    private async Task ChangeKindAsync()
+    {
+        if (_isChanging || _config is not { } config || _used is not { } used)
+        {
+            return;
+        }
+
+        _isChanging = true;
+        try
+        {
+            var kind = Preset.Kind == ControlPresetKind.Gamepad
+                ? ControlPresetKind.KeyboardMouse
+                : ControlPresetKind.Gamepad;
+            await used;
+            var next = config.Presets.Of(kind);
+            if (_kept?.Library is { } library
+                && await library.ListAsync(config.Id, CancellationToken.None) is { } list)
+            {
+                var group = list.Of(kind);
+                next = new(group.InForce.Name, group.InForce.Preset, group.TouchMouse);
+            }
+
+            if (ReferenceEquals(config, _config) && _overlay.IsRunning && !IsAdjusting && !await ChangeTo(next))
+            {
+                _overlay.Say(OverlayTexts.NotKept);
+            }
+        }
+        finally
+        {
+            _isChanging = false;
+        }
+    }
+
     // Does not fail, because a change that could not be kept is an answer. It holds until the game ends then.
     private async Task<UsedControlPreset> KeepAsync(
-        TitlePlaySettings kept, GameSessionConfig config, Task<UsedControlPreset> before, ControlPreset changed)
+        TitlePlaySettings kept,
+        GameSessionConfig config,
+        Task<UsedControlPreset> before,
+        ControlPreset changed,
+        Task<bool>? trial)
     {
         var used = await before;
-        if (await kept.KeepPresetAsync(config.Id, used, changed) is { } now)
+
+        // As it is stored already, as after a change that was taken back.
+        if (ControlsEditor.Same(used.Preset with { Name = changed.Name }, changed))
+        {
+            return used;
+        }
+
+        UsedControlPreset? now;
+        if (kept.Library is { } library && await library.OthersUsingAsync(config.Id, used.Name) is { } others)
+        {
+            // A preset that all titles share: where another place uses it too, the player says whom it is for.
+            var forAll = others is { Titles: 0, Defaults: false };
+            if (!forAll)
+            {
+                if (trial is not null && !await trial)
+                {
+                    return used;
+                }
+
+                forAll = _overlay.CanAsk && ReferenceEquals(config, _config)
+                    && await _overlay.Menu.AskForAllAsync(used.Preset.Name, others.Titles, others.Defaults);
+            }
+
+            now = forAll
+                ? await kept.KeepSharedAsync(config.Id, used, changed)
+                : await kept.KeepPresetAsync(config.Id, used, changed);
+        }
+        else
+        {
+            now = await kept.KeepPresetAsync(config.Id, used, changed);
+        }
+
+        if (now is not null)
         {
             return now;
         }

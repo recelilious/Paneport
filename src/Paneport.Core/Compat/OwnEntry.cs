@@ -32,14 +32,19 @@ internal static class OwnEntry
 
     // The same for what is chosen for one kind of control presets.
     public static TitleEntry WithControlPreset(
-        TitleEntry entry, ControlPresetKind kind, Func<ControlPresetChoice, ControlPresetChoice> change)
+        TitleEntry entry, ControlPresetKind kind, Func<ControlPresetChoice, ControlPresetChoice> change) =>
+        entry with { ControlPresets = With(entry.ControlPresets, kind, change) };
+
+    // The control presets of a layer with what is chosen for one kind changed, or null where nothing is left.
+    public static ControlPresetSettings? With(
+        ControlPresetSettings? settings, ControlPresetKind kind, Func<ControlPresetChoice, ControlPresetChoice> change)
     {
-        var settings = entry.ControlPresets ?? new ControlPresetSettings();
+        settings ??= new ControlPresetSettings();
         var changed = change(settings.Of(kind) ?? new ControlPresetChoice());
         var choice = changed == new ControlPresetChoice() ? null : changed;
         settings = kind == ControlPresetKind.Gamepad
             ? settings with { Gamepad = choice }
             : settings with { KeyboardMouse = choice };
-        return entry with { ControlPresets = settings == new ControlPresetSettings() ? null : settings };
+        return settings == new ControlPresetSettings() ? null : settings;
     }
 }

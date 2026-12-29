@@ -4,6 +4,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Heat;
 using Paneport.Core.Input;
 using Paneport.Core.Logging;
@@ -47,6 +48,9 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     private readonly SettingRowViewModel _memory = new(DefaultsTexts.TranslationMemory);
     private readonly SettingRowViewModel _files = new(DefaultsTexts.WindowsFiles);
 
+    private readonly PresetPages? _presetPages;
+    private readonly PlainRowViewModel? _presets;
+
     private bool _shownBefore;
 
     internal DefaultsPageViewModel(
@@ -55,11 +59,15 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         double refreshRate,
         PlayedPrefixNotes? notes,
         INavigator navigator,
-        ILog log)
+        ILog log,
+        PresetPages? presets = null)
         : base(log)
     {
         _stored = new(store, settings, refreshRate, log);
         _notes = notes;
+        _presetPages = presets;
+        _presets = presets is null ? null : new(ControlPresetTexts.Presets, RowKind.Page, new AsyncRelayCommand(
+            token => navigator.PushAsync(presets.Open(null, DefaultsTexts.Header, log), token)));
         _heat = new(TitlePageTexts.FrameRateWhenHot, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(new HeatPageViewModel(_stored, log), token)));
 
@@ -73,11 +81,15 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     // The latest save, which does not fail; tests await it.
     internal Task Saved => _stored.Saved;
 
+    // The latest reading of the preset in use, which does not fail; tests await it.
+    internal Task PresetsRead { get; private set; } = Task.CompletedTask;
+
     // The reading that the latest return to the page started, which nothing else awaits; tests do.
     internal Task Reload { get; private set; } = Task.CompletedTask;
 
     /// <inheritdoc/>
-    protected override Task OnLoadAsync(CancellationToken cancellationToken) => _stored.ReadAsync(cancellationToken);
+    protected override Task OnLoadAsync(CancellationToken cancellationToken) =>
+        Task.WhenAll(_stored.ReadAsync(cancellationToken), PresetsRead);
 
     /// <inheritdoc/>
     protected override void OnShown()
@@ -90,6 +102,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
             Reload = ReloadAsync();
         }
 
+        PresetsRead = ReadPresetsAsync();
         _shownBefore = true;
     }
 
@@ -102,6 +115,16 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         catch (Exception exception)
         {
             Log.Write(LogLevel.Warning, nameof(DefaultsPageViewModel), $"Reading the defaults failed with {exception.GetType().Name}.");
+        }
+    }
+
+    // The name of the preset in use at the end of its row.
+    private async Task ReadPresetsAsync()
+    {
+        if (_presetPages is { } pages && _presets is { } row
+            && await pages.Library.ListAsync(null, CancellationToken.None) is { } list)
+        {
+            row.Value = list.Of(list.Kind).InForce.Preset.Name;
         }
     }
 
@@ -143,7 +166,10 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
                 DefaultsTexts.Picture,
                 [_resolution, _limit, _heat, _upscaling, _shape],
                 _stored.SaveFailed ? SettingsTexts.SaveFailed : heatNote),
-            new("controls", DefaultsTexts.ControlsAndLanguage, [_controls, _touch, _locale]),
+            new(
+                "controls",
+                DefaultsTexts.ControlsAndLanguage,
+                _presets is null ? [_controls, _touch, _locale] : [_controls, _presets, _touch, _locale]),
             new(
                 "advanced",
                 DefaultsTexts.Advanced,

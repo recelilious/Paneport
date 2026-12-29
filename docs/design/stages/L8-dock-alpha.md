@@ -61,7 +61,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.17 | The mouse by touch | Small | In progress: only the run on the iPhone is left | `feat/m8-5-touch-mouse` | 2026-12-29 |
 | S8.5.18 | Keys on the screen, and a keyboard of our own | Small | In progress: only the run on the iPhone is left | `feat/m8-5-own-keyboard` | 2026-12-29 |
 | S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | In progress: only the run on the iPhone is left | `feat/m8-5-real-controller` | 2026-12-29 |
-| S8.5.20 | Macros | Small | Planned | | |
+| S8.5.20 | Macros | Small | In progress: only the run on the iPhone is left | `feat/m8-5-macros` | 2026-12-29 |
 | S8.5.21 | Covers from Steam | Small | In progress: only the run on the iPhone is left | [#290](https://github.com/recelilious/Paneport/pull/290) | 2026-12-28 |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
@@ -1283,3 +1283,8 @@ Back to the [development plan](../development-plan.md).
   - **A stick of a real controller now has the preset's dead zone,** 10 percent with the usual feel, as recelilious agreed for the design. "None" on the page of the stick gives the game the stick as it is.
   - **Verification.** On Windows: 7262 Core tests (8 skipped), 390 Steam tests (1 skipped) and 534 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. RUN19
   - **Not yet verified on device.** A real controller on the iPhone: with the usual preset nothing may feel slower than before, and with "Keyboard and mouse" a game without a gamepad has to be playable.
+- **2026-12-29 (UTC), branch `feat/m8-5-macros`, based on `feat/m8-5-real-controller`: S8.5.20, macros.** Claude Opus 5.6 planned it, went over the code, and made the native pages, the pictures, the walk and the documents. Claude Sonnet 5.6 wrote what plays and records a macro and the view model of its page, with their tests.
+  - **Done.** A control on the screen and a button of a real controller can start a macro: once for each press, again and again while they are held, or from one press to the next. The player records one on the app's own keyboard with the pauses in between, or puts it together from keys and waits, and changes each step on a page over the game ([control-presets.md](../control-presets.md) section 17). The shipped macro of the preset for shooters, "Swap" (快切), runs now.
+  - **Nothing stays pressed:** whatever lets the controls go ends every macro at once, with nothing left down (C-0008 section 7).
+  - **Verification.** On Windows: 7281 Core tests (8 skipped), 390 Steam tests (1 skipped) and 545 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. RUN20
+  - **Not yet verified on device.** One macro in a game on the iPhone: whether the game takes each step, and whether recording it with thumbs is easy enough.

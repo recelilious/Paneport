@@ -2,11 +2,11 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-29T10:56Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-29T11:18Z |
 
 Back to the [design index](README.md).
 
-A control preset says what stands on the screen while a title runs, what each control sends, and what touches on the picture do. This document records what a preset holds, where it is kept, which one a title uses, how it becomes a text, where its controls stand, what a touch on one sends, how they look, and how a player adjusts them. The rules are in `src/Paneport.Core/Controls/`, and `src/Paneport.iOS/Pages/` draws them (stages S8.5.11 to S8.5.19). It applies C-0008 sections 2 and 7 and C-0004 section 4. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+A control preset says what stands on the screen while a title runs, what each control sends, and what touches on the picture do. This document records what a preset holds, where it is kept, which one a title uses, how it becomes a text, where its controls stand, what a touch on one sends, how they look, and how a player adjusts them. The rules are in `src/Paneport.Core/Controls/`, and `src/Paneport.iOS/Pages/` draws them (stages S8.5.11 to S8.5.20). It applies C-0008 sections 2 and 7 and C-0004 section 4. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
 Since S8.5.14 the controls of a title's preset lie over its game. The on-screen gamepad from before, [input.md](input.md) section 8, stays for a comparison that the developer mode offers, until the new controls have shown on the iPhone that they are no slower. What a finger does on the picture is still that document's section 9.
 
@@ -328,16 +328,43 @@ Since S8.5.19 a real controller works by the title's preset of the kind `gamepad
 - **What only the app does** happens as the button goes up.
 - **In the menu of a game** the row of the preset stays while a controller is connected. It names the default of the kind `gamepad` and offers that kind alone. Another one counts for the controller at once and is kept for the title, and the kind on the screen stays for when the controller has gone.
 
-## 17. Not there yet
+## 17. Macros
+
+A macro is a row of steps that one press plays (S8.5.20). A preset holds up to 8 of them within the limits of section 2, a code carries them along, and whoever takes a code in sees each step first (section 13).
+
+**Playing** (`MacroPlayer`). Whatever can press a key can start one: a control on the screen, or a button of a real controller.
+
+| It runs (`MacroPlay`) | What a press does |
+|---|---|
+| Once (一次) | One run. A press while it runs does nothing |
+| While held (按住重复) | Run after run until the finger lifts, which ends the run at once |
+| On and off (点开点停) | Run after run until the next press, which ends it at once |
+
+- **A step** taps something, holds it down, lets go of it, or waits. What goes down or up keeps the shortest press and pause of section 9, and the steps after it wait for that, so that their order stays. A part of a gamepad goes where those of the control that started the macro go: to the gamepad of the screen, or to the slot of the controller.
+- **At the end of a run** whatever it still holds goes up. Between two runs there are at least 50 ms.
+- **A run never takes longer than 10 seconds.** The limits see to that, and the player measures it as well.
+- **Everything that lets the controls go** (section 9) ends every macro at once, lets go of what it holds and forgets the steps that are left. Only a new press starts it again.
+- **Two macros** can run at the same time. A key that both hold is up once neither holds it.
+- A control stays lit for as long as its macro runs.
+
+**Making one.** On the page of what a control sends (section 15) the group "Macros" (宏) has those of the preset and "New macro" (新的宏), which opens the page of an empty one at once. On the page of a control that sends one, "Edit macro" (改宏) opens it again.
+
+- **The steps** stand on the left in their order. A tap chooses one, and right below it comes what can be changed: whether it taps, holds or lets go, or the length of the pause, on a slider whose low numbers have the most room. What is added goes after the chosen step, or to the end.
+- **Record** (录一遍) takes the keys as the player presses them, on the app's own keyboard or among the parts of a gamepad and a mouse, in place of all steps. A pause of 30 ms and more becomes a step. Two keys that are down at the same time become a hold and a let go each, and so does one that is held longer than a quarter of a second.
+- **Add keys** (加按键) opens the same page and adds without pauses. **Add a wait** (加等待) adds 100 ms.
+- **On the right** are also the name, the three ways to run with a line on the chosen one, and "Delete macro" (删掉宏). A control that sent a macro that is gone sends nothing.
+- **What the page says of itself:** at most 32 steps and 10 seconds; what stops a macro; and that some online games do not allow macros. Paneport does not know which ones, so it asks and blocks nothing.
+- One visit to the page of the keys is one step of undo, and so is every other change.
+
+## 18. Not there yet
 
 - With a controller connected the panel of section 11 does not open, because the controls that it shows are away. To change what a button of the controller sends, the player takes the controller away for a moment.
-- A control that starts a macro does nothing yet (S8.5.20).
 - What a thumb and an eye have to judge: whether the controls can be read on bright and on dark games, the sizes of section 8, and in section 9 the way of a stick, the reach beside it, the time of a double tap, and the speed of the mouse and the wheel.
 - A title whose preset has the smaller picture draws in that size also when a controller is connected at its start, and its picture is then scaled up. Whether that can be seen, and how sharp a picture is whose size was changed while the game ran, is for the iPhone.
 - What the new controls cost beside the old ones: frame rate and heat on the iPhone. Until that is known the old gamepad stays.
 - `touchLayout` belongs to the old gamepad and goes with it. Nothing reads `play.touch` and `play.display`, whose places the mouse and the picture of a preset have taken. There is no conversion of old values.
 
-## 18. Tests
+## 19. Tests
 
 | What | Tests |
 |---|---|
@@ -361,6 +388,8 @@ Since S8.5.19 a real controller works by the title's preset of the kind `gamepad
 | The page: its rows and their menus, copying to another title, a name that is refused, the question before a deletion, and both sheets of a code with each reason of a refusal | `PresetsPageTests` |
 | Another preset in a running game, also for a controller, the control that asks for one, and the question about a shared one with each way in which it ends | `GamePresetTests` |
 | A real controller by a preset: each part with its own action and with another one, parts without a control, a trigger at both ends, a stick through every feel as a finger has it, the edge, the mouse, locking and repeating, the menu's two buttons, each case in which everything is let go, random input of a controller after which nothing is down, two controllers, and a title that sees no gamepad | `ControllerPlayTests` |
+| Macros: each way to run on a clock of its own, both ends of each time, the order of steps that have to wait, what is held at the end, every reason to stop, two at once, the ten seconds, from the screen and from a controller, random ones after which nothing is down | `MacroPlayerTests` |
+| The page of a macro: recording with keys that overlap, long keys, pauses and the limits, adding after a step, changing one, undo, a new macro, and removing one of several | `MacroEditorViewModelTests` |
 | Where the controls stand on the screen of the simulator, that a touch on each of them reaches them, the pages of the panel, a control that is moved, sized, named, added and deleted, the trial, and the switch of the touch mouse; pictures at rest, held, over a bright game, of keys, of each page of the panel and of the old gamepad | The walk `game-walk` and the pictures `game`, `game-*` ([native-pages.md](native-pages.md) section 8) |
 | The page of the presets with its sheets, a code through iOS's paste button and the clipboard, and another and a shared preset in a game | The walks `presets-walk` and `game-walk`, and the pictures `presets`, `presets-*` |
 | The field in the settings | `ControlPresetFieldTests`, and the tests that [compat-db.md](compat-db.md) names |
@@ -368,6 +397,6 @@ Since S8.5.19 a real controller works by the title's preset of the kind `gamepad
 
 Not verified on a device: nothing of this has run on an iPhone.
 
-## 19. Sources
+## 20. Sources
 
 C-0008 sections 1, 2, 5 and 7, C-0004 section 4 and C-0001 section 6, and recelilious's request and decisions of 2026-12-28. The usages of the keys are those of [input.md](input.md). CRC-32 is written from its definition, and the constants of the row of numbers are a widely printed pair by D. E. Knuth and H. W. Lewis. The curve follows F. N. Fritsch and R. E. Carlson, "Monotone Piecewise Cubic Interpolation" (1980), and F. N. Fritsch and J. Butland, "A Method for Constructing Local Monotone Piecewise Cubic Interpolants" (1984), and is written from the formulas. The layouts, the look, the words and the form of the text are Paneport's own. No layout, code or program of another product was consulted.

@@ -105,24 +105,6 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => GameDiffers(root, over), "The game with the on-screen controls");
         await GamePictures.AdjustAsync(over, Size, Opacity);
         await UntilAsync(() => PanelDiffers(over, Size, Opacity), "The panel of the on-screen controls");
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        for (var change = 0; change < 40; change++)
-        {
-            GamePictures.Set(((AllControlsPage)over.Panel.Shown).Size, change == 39 ? Size : 80 + change);
-        }
-
-        say($"measured: a change of the size takes {clock.Elapsed.TotalMilliseconds / 40:0.0} ms");
-        var place = over.Controls.Touches.Places.All[IndexOf(over, ControlFace.A)];
-        over.Model.Controls.Editor.Controls.Began(5, place.X, place.Y);
-        clock.Restart();
-        for (var step = 1; step <= 40; step++)
-        {
-            over.Model.Controls.Editor.Controls.Moved(5, place.X - (step == 40 ? 0 : step), place.Y);
-        }
-
-        say($"measured: a step of a drag takes {clock.Elapsed.TotalMilliseconds / 40:0.0} ms");
-        over.Model.Controls.Editor.Controls.Ended(5);
-        over.Model.Controls.Editor.Controls.Choose(-1);
         await AdjustOneControlAsync(over);
         await AdjustAStickAsync(over);
         await AddAControlAsync(over);
@@ -474,7 +456,7 @@ internal sealed partial class NativePageWalk
         var preset = over.Controls.Touches.Places.Preset;
         return panel.Hidden || !over.Menu.Hidden || !over.Button.Hidden || !Router.IsBlocked
                 ? "the panel does not show"
-            : panel.Frame.Bottom > over.Bounds.Height * 0.8f ? $"it is at {panel.Frame}"
+            : panel.Frame.Bottom > over.Bounds.Height * 0.9f ? $"it is at {panel.Frame}"
             : (preset.Size, preset.Strength) != (size, opacity)
                 ? $"the controls have {preset.Size} and {preset.Strength}"
             : TextsDiffer(

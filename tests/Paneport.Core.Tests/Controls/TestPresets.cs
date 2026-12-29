@@ -20,6 +20,18 @@ internal static class TestPresets
         ],
     };
 
+    // A preset with these controls, whose sticks give what is pushed.
+    public static ControlPreset With(params PresetControl[] controls) => new("Copper Orchard", ControlPresetKind.Gamepad)
+    {
+        Controls = controls,
+        LeftStick = new() { DeadZone = StickDeadZone.None },
+        RightStick = new() { DeadZone = StickDeadZone.None },
+    };
+
+    // A control over the middle of the lower edge, or beside it.
+    public static PresetControl Control(ControlFace face, ControlAction action, int x = 0) =>
+        new(face, ControlAnchor.BottomMiddle, x, 150, action);
+
     // The preset with the longest text: every list full, every member set and every word as long as it may be.
     public static ControlPreset Largest { get; } = new(Wide, ControlPresetKind.KeyboardMouse)
     {

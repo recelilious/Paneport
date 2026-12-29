@@ -107,8 +107,8 @@ public static class ShippedPresets
         _ => null,
     };
 
-    // The places count from the safe area, as those of every preset. The menu's button stands in the upper right
-    // corner, which stays free.
+    // The places count from the safe area, as those of every preset. The place of the menu's button stays free: the
+    // upper right corner, or the middle of the upper edge above a smaller picture.
     private static IReadOnlyList<PresetControl> GamepadOverPicture() =>
     [
         Pad(ControlFace.LeftStick, ControlAnchor.BottomLeft, 82, 112),

@@ -57,7 +57,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.13 | What a touch on a control sends | Small | Done | `feat/m8-5-control-touches` | 2026-12-29 |
 | S8.5.14 | The gamepad in its new look | Small | In progress: only the run on the iPhone is left | `feat/m8-5-control-look` | 2026-12-29 |
 | S8.5.15 | Adjusting the controls in a game | Small | In progress: only the run on the iPhone is left | `feat/m8-5-adjust-controls` | 2026-12-29 |
-| S8.5.16 | Presets of a program: lists, copy and paste, codes | Small | Planned | | |
+| S8.5.16 | Presets of a program: lists, copy and paste, codes | Small | In progress: only the run on the iPhone is left | `feat/m8-5-preset-lists` | 2026-12-29 |
 | S8.5.17 | The mouse by touch | Small | Planned | | |
 | S8.5.18 | Keys on the screen, and a keyboard of our own | Small | Planned | | |
 | S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | Planned | | |
@@ -1258,3 +1258,10 @@ Back to the [development plan](../development-plan.md).
   - **A controller takes the picture back to the whole screen,** because then no control needs room.
   - **Verification.** On Windows: 7060 Core tests (8 skipped), 390 Steam tests (1 skipped) and 503 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. RUN
   - **Not yet verified on device.** On the iPhone it has to show how sharp the smaller picture is, also after its size was changed while the game ran, whether a touch lands where the finger is, and whether the thumbs reach everything.
+- **2026-12-29 (UTC), branch `feat/m8-5-preset-lists`, based on `feat/m8-5-controls-beside` at `0df7e1c6`: S8.5.16, the presets of a program.** Claude Opus 5.6 planned it and made the native views, the pictures, the walk and the documents. Claude Sonnet 5.6 wrote the list with its changes, the view models of the page and what a running game does with another preset, with their tests.
+  - **Done.** The page of a title and the defaults have a row that opens the presets of their controls: which kind is played with, the presets of both kinds as small pictures, and the default of each. A preset can be copied to another title, shared with all, renamed, deleted, given away as a text and taken in from one ([native-pages.md](../native-pages.md) section 27, [control-presets.md](../control-presets.md) section 13).
+  - **In a game** the menu has a row that changes to another preset at once, and a control can change between both kinds.
+  - **A shared preset** that is changed in a game asks whom the change is for where somebody else uses it, as C-0008 section 7 says.
+  - **The clipboard** is only written to. A code comes in through iOS's own paste button or by typing.
+  - **Verification.** On Windows: 7082 Core tests (8 skipped), 390 Steam tests (1 skipped) and 511 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. RUN16
+  - **Not yet verified on device.** On the iPhone it has to show a code that comes from another app, and how the pictures of the presets read at the size of the phone.

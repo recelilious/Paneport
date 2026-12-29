@@ -59,6 +59,7 @@ internal sealed class AllControlsPage : ControlsPageView
     private readonly SliderLine _size;
     private readonly SliderLine _opacity;
     private readonly GameMenuRow _picture;
+    private readonly GameMenuRow _mouse;
     private readonly UIButton _add;
     private readonly UIButton _restore;
     private ControlPresetKind? _kind;
@@ -69,6 +70,7 @@ internal sealed class AllControlsPage : ControlsPageView
         (_size, _opacity) = (Slider(model.Size), Slider(model.Opacity));
         Align(_size, _opacity);
         _picture = Row(model.Picture);
+        _mouse = Row(model.Mouse);
         _add = ControlsPanel.Words(model.Add, GameMenuRow.PaleButton());
         var restoring = GameMenuRow.PaleButton();
         restoring.Title = ControlsEditorViewModel.RestoreText;
@@ -80,7 +82,7 @@ internal sealed class AllControlsPage : ControlsPageView
             Distribution = UIStackViewDistribution.FillProportionally,
             Spacing = 8,
         };
-        SetCustomSpacing(6, _picture);
+        SetCustomSpacing(6, _mouse);
         AddArrangedSubview(tools);
     }
 
@@ -106,7 +108,11 @@ internal sealed class AllControlsPage : ControlsPageView
         }
     }
 
-    public override void Leave() => _picture.Leave();
+    public override void Leave()
+    {
+        _picture.Leave();
+        _mouse.Leave();
+    }
 }
 
 // What belongs to the chosen control alone.

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
@@ -68,7 +69,7 @@ internal sealed class FakeGameInput : IGameInput
 
     public bool IsOnScreenGamepadVisible => _hasOnScreenGamepad && _showsOnScreenGamepad;
 
-    public TouchMouseMode TouchMode { get; set; }
+    public PresetMouse TouchMouse { get; set; } = new();
 
     public void UpdateOnScreen(PadState state) => _onScreenStates.Add(state);
 

@@ -310,7 +310,6 @@ public sealed class TitleAdvancedTests : IDisposable
             Play = new()
             {
                 Controls = ControlsMode.TouchOnly,
-                Touch = Paneport.Core.Input.TouchMouseMode.Off,
                 Locale = "de-DE",
             },
             JitPoolMiB = 512,
@@ -318,7 +317,7 @@ public sealed class TitleAdvancedTests : IDisposable
         };
         await SetOwnAsync(all);
         await OpenAsync();
-        Assert.Equal(TitlePageTexts.SomeAreOwn(10), _title!.Note);
+        Assert.Equal(TitlePageTexts.SomeAreOwn(9), _title!.Note);
 
         await SetOwnAsync(all with { Prefix = PrefixMode.Isolated });
         await OpenAsync();

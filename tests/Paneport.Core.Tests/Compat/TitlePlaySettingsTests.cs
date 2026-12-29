@@ -84,35 +84,12 @@ public sealed class TitlePlaySettingsTests : IDisposable
             Token);
 
         await _kept.KeepControlsAsync(_id, shown: false);
-        await _kept.KeepTouchAsync(_id, TouchMouseMode.Trackpad);
 
         var entry = (await OwnAsync())!;
         Assert.Equal(
-            new PlaySettings { Locale = "ja-JP", Controls = ControlsMode.TouchOnly, Touch = TouchMouseMode.Trackpad },
+            new PlaySettings { Locale = "ja-JP", Controls = ControlsMode.TouchOnly },
             entry.Play);
         Assert.Equal(new GraphicsSettings { RenderScale = 0.6 }, entry.Graphics);
-    }
-
-    [Fact]
-    public async Task DirectTouchesTakeTheOwnValueAway()
-    {
-        await _kept.KeepTouchAsync(_id, TouchMouseMode.Trackpad);
-        Assert.Equal(TouchMouseMode.Trackpad, (await OwnAsync())!.Play!.Touch);
-
-        await _kept.KeepTouchAsync(_id, TouchMouseMode.Direct);
-        Assert.Null((await OwnAsync())!.Play);
-    }
-
-    [Fact]
-    public async Task WithADefaultOfTheTrackpadDirectTouchesAreStored()
-    {
-        _workspace.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Trackpad } };
-
-        await _kept.KeepTouchAsync(_id, TouchMouseMode.Direct);
-        Assert.Equal(TouchMouseMode.Direct, (await OwnAsync())!.Play!.Touch);
-
-        await _kept.KeepTouchAsync(_id, TouchMouseMode.Trackpad);
-        Assert.Null((await OwnAsync())!.Play);
     }
 
     [Theory]
@@ -184,10 +161,9 @@ public sealed class TitlePlaySettingsTests : IDisposable
         await File.WriteAllBytesAsync(file, newer, Token);
 
         Assert.False(await _kept.KeepControlsAsync(_id, shown: false));
-        Assert.False(await _kept.KeepTouchAsync(_id, TouchMouseMode.Trackpad));
 
         Assert.Equal(newer, await File.ReadAllBytesAsync(file, Token));
-        Assert.Equal([LogLevel.Warning, LogLevel.Warning], _log.Lines.Select(line => line.Level));
+        Assert.Equal([LogLevel.Warning], _log.Lines.Select(line => line.Level));
     }
 
     // Each layer below the title's own gives what takes the own value away: the user's defaults, then the reviewed

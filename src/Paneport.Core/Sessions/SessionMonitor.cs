@@ -1056,7 +1056,7 @@ public sealed class SessionMonitor : IDisposable
             status is { JitPoolBytes: > 0 } jit ? jit.JitPoolBytes / (1024 * 1024) : null,
             locale,
             config.Graphics,
-            config.TouchMode,
+            config.TouchMouse.Movement,
             config.ScanCost,
             config.LastDownload,
             ShaderCacheSize.Of(config.ShaderCacheFolder))

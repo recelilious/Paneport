@@ -178,7 +178,8 @@ The shelf's view, its source, the switch for tools, the developer mode, whether 
 | The notice after a crash or a session that was cut off, and its export | One line on top of the shelf | S8.5.5 |
 | The prompt to relaunch after a game | The page after a game | S8.5.5 |
 | Defaults, own settings, frame rate by heat | Settings, the page of the defaults and that of the frame rate by heat, and the title's page | S8.5.6, S8.5.7 |
-| Touches on the game, program language | The page of the defaults, and the title's page | S8.5.6 |
+| Program language | The page of the defaults, and the title's page | S8.5.6 |
+| Touches on the game | The mouse of the control preset, in the panel over the game (section 26) | S8.5.17 |
 | How programs run, translation memory, Windows files | The page of the defaults, and a title's advanced settings | S8.5.6 |
 | The menu in a game, keyboard, performance numbers | The game | S8.5.8 |
 | The measurement of ten minutes | The menu in a game, while the developer mode is on | S8.5.8 |
@@ -201,7 +202,7 @@ One page for every title, a Steam game or an added program. It offers what Panep
 | Head | The cover, the name and one grey line: "From a file" (从文件添加), or "Steam" and, behind a middle dot, the size once it is known. Below it the rating, as a shape and words |
 | Main button | One filled button over the whole width, which says what a tap does now |
 | The line under it | Why the title cannot start, what the latest request answered, or how the last session ended. Without such a thing there is no line |
-| Settings | Resolution, frame rate limit, frame rate when hot, upscaling, aspect ratio, touches on the game and program language, one row each, and below them the rows that open the presets of its controls (section 27) and the advanced settings. Only for a title that is on the phone |
+| Settings | Resolution, frame rate limit, frame rate when hot, upscaling, aspect ratio and program language, one row each, and below them the rows that open the presets of its controls (section 27) and the advanced settings. Only for a title that is on the phone |
 | Program | Only for an added program: which file starts, when its folder holds more than one, and the player's word that it has no Steam copy protection |
 | ⋯ | What is needed rarely: pause or cancel a download, and remove the title. Without an entry there is no button |
 
@@ -237,7 +238,7 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 - Each row shows the value that the next start uses, on a pop-up button. A value that the player set for this title carries the mark "Changed" (已改), and one that comes from the title's reviewed entry carries "Recommended" (推荐). The value stands at the end of the row, and a long one, such as the name of a file, wraps before the name of the row does. With the largest text sizes it stands below that name.
 - The first entry of a row's menu takes the title's own value away, and names what this gives: "Use the default (100%)", or "Use the recommended one (75%)" where the reviewed entry has a value. A value that the user's defaults set wins over the reviewed one (C-0008 section 1), so the row then shows it, without the mark, and the entry reads "Use the default". The other entries are the values that the Avalonia page offers. The entry in force is ticked. Choosing the value that the default gives makes it the title's own all the same, so that it stays when the default changes one day. The menu in a game does otherwise (section 26).
 - A frame rate limit in force holds the frame rate however hot the phone gets. The row "Frame rate when hot" then says "Not used", cannot be opened, and the note under the rows says why.
-- **On-screen controls, touches on the game and program language** read and write `play.controls`, `play.touch` and `play.locale` of the title's device entry. All three are preferences: the title's own value, then the user's default, then the reviewed value, then the app's own (`auto`, `direct`, `en-US`). Of the four values of `play.controls` the row offers two, Shown (显示) and Hidden (不显示), and shows `onScreen` and `controller` as what they come down to ([input.md](input.md) section 8).
+- **On-screen controls and program language** read and write `play.controls` and `play.locale` of the title's device entry. Both are preferences: the title's own value, then the user's default, then the reviewed value, then the app's own (`auto`, `en-US`). Of the four values of `play.controls` the row offers two, Shown (显示) and Hidden (不显示), and shows `onScreen` and `controller` as what they come down to ([input.md](input.md) section 8).
 - The note under the rows counts the settings of this page and of the advanced settings. It says how many of them are the title's own, or that all follow the defaults, and "all of them are this title's own" only when every one of them is. When a change could not be saved, it says that instead, and the row goes back.
 - "Use the defaults for all" (全部改回默认) stands below while there is something for it to take away. It takes the title's own `graphics`, `play`, `controlPresets`, `jitPoolMiB` and the translator's key `TSOEnabled`, and nothing else, so that the presets themselves stay: not another option of the translator, not the program that starts, and not `prefix`, because the title's saves lie in those Windows files. So the note can still count them when the button has gone.
 - A change is saved at once and counts from the next start.
@@ -446,7 +447,6 @@ The settings that every game and program starts with, and that each of them can 
 | | Upscaling | Automatic | Plain, Sharper |
 | | Aspect ratio | Automatic | The four shapes |
 | Controls and language (操作和语言) | On-screen controls | Automatic | Shown (显示), Hidden (不显示) |
-| | Touches on the game | Automatic | The three modes |
 | | Program language | Automatic | The 13 languages |
 | | Presets (操作预设) | None | No menu: the row names the default of the kind in use and opens the page of section 27 |
 | Advanced (高级) | How programs run (运行方式) | None | Safe (稳妥), Faster (更快) |
@@ -523,7 +523,6 @@ While a game runs, UIKit draws what lies over it: the on-screen controls ([contr
 | Preset (操作预设) | Its button names the preset in use and opens a menu with all that the title can use, those of the gamepad first. Another one counts at once ([control-presets.md](control-presets.md) section 13). Only while the on-screen controls show | Kept for this title |
 | On-screen controls (屏幕按键) | Shows or hides them. While a controller is connected there are none, and the switch cannot be moved and says so | Kept for this title |
 | Disable the touch mouse (禁用触摸鼠标) | While it is on, a finger on the picture does nothing ([control-presets.md](control-presets.md) section 5). recelilious wanted it to be there only where the controls send a gamepad and nothing else, and to be on at first for the kind gamepad. It goes with the controls, too | Kept for this title and this kind of controls |
-| Touches on the game (手指点画面) | The three modes of [input.md](input.md) section 9. Beside the switch above it is there only while that is off, and then without the mode Off. With the largest texts a menu takes the place of iOS's segments, whose names do not grow | Kept for this title |
 | Performance numbers (流畅度数字) | Shows or hides the numbers at the top ([session-flow.md](session-flow.md) section 6) | Until the game ends |
 | Measure for 10 minutes (记录 10 分钟性能数据) | Starts or stops the measurement ([session-flow.md](session-flow.md) section 7). Only while the developer mode is on | |
 | Old on-screen controls (旧的屏幕按键) | Shows the gamepad from before S8.5.14, to compare the two on the iPhone. Only while the developer mode is on, for a preset that sends a gamepad | Until the game ends |
@@ -532,11 +531,12 @@ While a game runs, UIKit draws what lies over it: the on-screen controls ([contr
 
 | Page of the panel | What it holds |
 |---|---|
-| All controls | The preset's name; the size of all, 50 to 150 percent, and their opacity, 0 to 100, on iOS's sliders; Picture (画面), a button that says where the picture stands and opens its page; Add a control (加按键), Swap sides (左右对调), and Restore (恢复成), a menu with the presets that the app ships |
+| All controls | The preset's name; the size of all, 50 to 150 percent, and their opacity, 0 to 100, on iOS's sliders; Picture (画面) and Mouse (鼠标), each a button that says what is set and opens its page; Add a control (加按键), Swap sides (左右对调), and Restore (恢复成), a menu with the presets that the app ships |
 | The chosen control | Its picture, its name and what it sends, with buttons that copy and delete it; its own size; its opacity, which is that of all, and fainter, until it has one of its own; how long a press holds; the word on it, which iOS's alert asks for. For a stick, where its middle is and its feel |
 | The feel of a stick | On the left the chart of its curve, 196 points wide, and on the right the names of the curves and dead zones, on iOS's segments, the numbers of the player's own, the switch of the double tap and a stick to try |
 | Add a control | The faces of the gamepad as they look on the screen |
 | Picture (S8.5.10) | Full screen or beside the picture, on iOS's segments; for the smaller picture its size, 80 to 120 percent, on a slider, and the five colors of its border; and a line which says that the game draws in the new size from its next start |
+| Mouse (S8.5.17) | The switch of the touch mouse where it counts; how a finger moves the mouse and how it clicks, each on iOS's segments with a line that explains it; and beside them the speed and the switches that fit ([control-presets.md](control-presets.md) section 14) |
 
 - **Undo, redo and Try it** (试一下) stand at the top of the first two pages, beside Done. While the player tries, the panel is gone, the game has the input, and a button "Continue adjusting" (继续调整) stands in the place of the menu's button.
 - **What shows the chosen control** (`AdjustingView`) is a yellow frame with a dot at its lower right corner, which a finger drags for the size. The frame is orange while the control lies on another one. A line shows where a dragged control stands in line, and the phone lets the finger feel it. Each line has a dark one under it, so that it can be seen on a bright game too. This view takes every touch beside the panel while the panel is open.
@@ -546,7 +546,7 @@ While a game runs, UIKit draws what lies over it: the on-screen controls ([contr
 - **The texts** stand at the top in the middle: the notices above the numbers. While the menu is open they stand in the middle of what it leaves free, and their ground lets almost nothing through, because the lines of the developer mode reach down to the left shoulder buttons there. VoiceOver says a notice as soon as it comes. The texts over the game stop growing at the first of iOS's accessibility sizes, because larger ones would cover the game; the menu grows with every size.
 - **The question** is iOS's alert over the game, before the end and about a change of a shared preset, which can come while the menu is closed ([control-presets.md](control-presets.md) section 13). It closes the phone's keyboard first, because iOS takes the keyboard from the game for an alert and may give it back afterwards. When the game ends meanwhile, the alert goes with the menu, and the pages come back.
 - **Nothing here runs code of ours while UIKit lays it out**; why, and what that rules out, is in [game-view-and-overlay.md](game-view-and-overlay.md) section 3.
-- **Not yet seen on an iPhone**: what the glass of the open menu costs beside a running game, whether a thumb reaches the button without the triggers, and what [control-presets.md](control-presets.md) section 14 lists for the controls.
+- **Not yet seen on an iPhone**: what the glass of the open menu costs beside a running game, whether a thumb reaches the button without the triggers, and what [control-presets.md](control-presets.md) section 15 lists for the controls.
 
 ## 27. The presets of a program
 

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
@@ -46,14 +47,13 @@ internal sealed class ConsoleScreen : IGameScreen
     // The console's programs keep every orientation: the steps of the device runs turn the phone on purpose.
     public Task HoldLandscapeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    // The touch mode is read before anything on screen changes. A failure after that undoes what was done,
-    // because the console hides only a screen that was shown.
-    public async Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null)
+    // A failure undoes what was done, because the console hides only a screen that was shown.
+    public Task ShowAsync(GameGraphics graphics, PresetMouse? touch = null)
     {
-        var mode = touch ?? await _input.LoadModeAsync();
         try
         {
-            Show(graphics, mode);
+            Show(graphics, touch ?? new PresetMouse());
+            return Task.CompletedTask;
         }
         catch
         {
@@ -85,7 +85,7 @@ internal sealed class ConsoleScreen : IGameScreen
         _view = null;
     }
 
-    private void Show(GameGraphics graphics, TouchMouseMode mode)
+    private void Show(GameGraphics graphics, PresetMouse touch)
     {
         var root = _root() ?? throw new InvalidOperationException("There is no screen to show the program on.");
         _viewModel = _status();
@@ -99,7 +99,7 @@ internal sealed class ConsoleScreen : IGameScreen
         // connected, and the program would report a controller that nobody can press.
         _wantedOnScreenGamepad = _input.Router.ShowsOnScreenGamepad;
         _input.Router.ShowsOnScreenGamepad = false;
-        _input.Router.TouchMode = mode;
+        _input.Router.TouchMouse = touch;
         _input.Start(root);
     }
 

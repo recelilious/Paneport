@@ -470,9 +470,119 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal("", editor.PictureNote);
     }
 
+    // The switches in the order: staying clicks right, fast goes further, pointer above, wheel follows.
+    [Theory]
+    [InlineData(MouseMovement.Direct, true, false, true, false, true, true)]
+    [InlineData(MouseMovement.Trackpad, true, true, true, true, false, true)]
+    [InlineData(MouseMovement.Look, true, true, true, false, false, true)]
+    [InlineData(MouseMovement.Off, false, false, false, false, false, true)]
+    public async Task TheMousePageHasTheRowsThatFitTheMouse(
+        MouseMovement movement, bool clicks, bool speed, bool staying, bool fast, bool above, bool wheel)
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse);
+        var editor = panel.Editor;
+        editor.Mouse.Command.Execute(null);
+        Assert.Equal((ControlsPage.Mouse, "Mouse", false, true), (editor.Page, editor.Title, editor.HasNoMouse, editor.HasMouse));
+
+        editor.Movement.Choose((int)movement);
+
+        Assert.Equal(
+            (clicks, speed, staying, fast, above, wheel),
+            (editor.HasClicks, editor.HasMouseSpeed, editor.HasLongPressRight, editor.HasFastGoesFurther,
+                editor.HasPointerAbove, editor.HasWheelFollows));
+        Assert.Equal(movement, panel.Preset.Mouse.Movement);
+        Assert.Equal(panel.Preset.Mouse, panel.Reaching);
+        editor.Back.Command.Execute(null);
+        Assert.Equal(ControlsPage.All, editor.Page);
+    }
+
+    [Theory]
+    [InlineData(ShippedPresets.Trackpad, MouseMovement.Direct, MouseClicks.Fingers)]
+    [InlineData(ShippedPresets.Trackpad, MouseMovement.Look, MouseClicks.ControlsOnly)]
+    [InlineData(ShippedPresets.Halves, MouseMovement.Direct, MouseClicks.TapAndHold)]
+    [InlineData(ShippedPresets.Shooter, MouseMovement.Direct, MouseClicks.ControlsOnly)]
+    [InlineData(ShippedPresets.Shooter, MouseMovement.Trackpad, MouseClicks.ControlsOnly)]
+    public async Task AnotherMovementKeepsTheClicksOrTakesItsOwnAndUndoneIsOneStep(
+        string preset, MouseMovement movement, MouseClicks clicks)
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse, preset);
+        var editor = panel.Editor;
+        var before = panel.Preset.Mouse;
+        editor.Mouse.Command.Execute(null);
+
+        editor.Movement.Choose((int)movement);
+
+        Assert.Equal((movement, clicks), (panel.Preset.Mouse.Movement, panel.Preset.Mouse.Clicks));
+        Assert.Equal(ControlPresetTexts.OfTheClicks(clicks), editor.Clicks.Choices[editor.Clicks.Chosen]);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal(before, panel.Preset.Mouse);
+        Assert.Equal(before, panel.Reaching);
+        Assert.False(editor.Undo.Command.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task TheValuesOfTheMouseReachTheInputAtOnce()
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse, ShippedPresets.Trackpad);
+        var editor = panel.Editor;
+        editor.Mouse.Command.Execute(null);
+
+        editor.MouseSpeed.Change(80);
+        editor.FastGoesFurther.Change(false);
+        editor.WheelFollows.Change(false);
+        editor.Clicks.Choose(0);
+        editor.LongPressRight.Change(true);
+
+        var expected = new PresetMouse
+        {
+            Movement = MouseMovement.Trackpad,
+            Clicks = MouseClicks.TapAndHold,
+            Speed = 80,
+            FastGoesFurther = false,
+            WheelFollowsFinger = false,
+            LongPressClicksRight = true,
+        };
+        Assert.Equal(expected, panel.Preset.Mouse);
+        Assert.Equal(expected, panel.Reaching);
+    }
+
+    [Fact]
+    public async Task ThePageOfAGamepadHasTheSwitchOfTheMenuAndNothingElseWhileItIsOn()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        var before = panel.Preset;
+        Assert.Equal("Off", editor.Mouse.ButtonText);
+        editor.Mouse.Command.Execute(null);
+        Assert.Equal((true, true, false), (editor.HasNoMouse, editor.NoMouse.IsOn, editor.HasMouse));
+        Assert.Equal((false, false, false), (editor.HasClicks, editor.HasPointerAbove, editor.HasWheelFollows));
+
+        editor.NoMouse.Change(false);
+
+        Assert.True(editor.HasMouse);
+        Assert.Equal(before.Mouse, panel.Reaching);
+        Assert.Same(before, panel.Preset);
+        Assert.False(editor.Undo.Command.CanExecute(null));
+        Assert.Equal(["Point", "Trackpad", "Turn the view"], editor.Movement.Choices);
+        editor.Done.Command.Execute(null);
+        panel.Overlay.OpenMenuCommand.Execute(null);
+        Assert.False(panel.Overlay.Menu.NoMouse().IsOn);
+
+        panel.Overlay.Menu.NoMouse().Change(true);
+        panel.Overlay.Menu.Adjust.Command.Execute(null);
+        editor.Mouse.Command.Execute(null);
+        Assert.Equal((true, false), (editor.NoMouse.IsOn, editor.HasMouse));
+        Assert.Equal(MouseMovement.Off, panel.Reaching.Movement);
+    }
+
     private sealed class Panel(GameFixture game, GameOverlayViewModel overlay) : IDisposable
     {
         public ControlsEditorViewModel Editor => overlay.Controls.Editor;
+
+        public GameOverlayViewModel Overlay => overlay;
+
+        // The mouse that the input has.
+        public PresetMouse Reaching => game.Input.TouchMouse;
 
         public ControlPreset Preset => overlay.Controls.Preset;
 
@@ -486,7 +596,9 @@ public sealed class ControlsEditorViewModelTests
                 id,
                 entry => entry! with
                 {
-                    ControlPresets = new() { Kind = kind, Gamepad = new() { Preset = preset } },
+                    ControlPresets = kind == ControlPresetKind.Gamepad
+                        ? new() { Kind = kind, Gamepad = new() { Preset = preset } }
+                        : new() { Kind = kind, KeyboardMouse = new() { Preset = preset } },
                 },
                 token);
             var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);

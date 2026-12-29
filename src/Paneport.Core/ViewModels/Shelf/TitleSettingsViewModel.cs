@@ -36,7 +36,6 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     private readonly SettingRowViewModel _upscaling = new(GraphicsTexts.Upscaling);
     private readonly SettingRowViewModel _shape = new(GraphicsTexts.AspectRatioHeading);
     private readonly SettingRowViewModel _controls = new(SettingsTexts.ControlsHeading);
-    private readonly SettingRowViewModel _touch = new(SettingsTexts.TouchHeading);
     private readonly SettingRowViewModel _locale = new(SettingsTexts.LocaleHeading);
 
     internal TitleSettingsViewModel(
@@ -55,7 +54,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         _presetPages = presets;
         Presets = presets is null ? null : new(ControlPresetTexts.Presets, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(presets.Open(id, name, log), token)));
-        Rows = [_resolution, _limit, _whenHot, _upscaling, _shape, _controls, _touch, _locale];
+        Rows = [_resolution, _limit, _whenHot, _upscaling, _shape, _controls, _locale];
         Advanced = new(DefaultsTexts.AdvancedSettings, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(new TitleAdvancedViewModel(this, _graphics, notes, log), token)));
     }
@@ -65,7 +64,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
 
     /// <summary>
     /// Gets the rows: the resolution, the frame rate limit, the frame rate when hot, the upscaling, the
-    /// aspect ratio, the on-screen controls, the touches on the game and the program's language.
+    /// aspect ratio, the on-screen controls and the program's language.
     /// </summary>
     public IReadOnlyList<SettingRowViewModel> Rows { get; }
 
@@ -236,15 +235,6 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             (entry, value) => OwnEntry.WithPlay(entry, play => play with { Controls = value }),
             ControlsDetail);
         ShowRow(
-            _touch,
-            ownPlay.Touch,
-            userPlay.Touch is null ? reviewedPlay.Touch : null,
-            userPlay.Touch ?? TouchMouseMode.Direct,
-            TouchModeOption.Supported.Select(option => option.Mode),
-            mode => TouchModeOption.Find(mode).Name,
-            (entry, value) => OwnEntry.WithPlay(entry, play => play with { Touch = value }),
-            TouchDetail);
-        ShowRow(
             _locale,
             LanguageOf(ownPlay.Locale),
             userPlay.Locale is null ? LanguageOf(reviewedPlay.Locale) : null,
@@ -255,7 +245,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
 
         var owned = (own.RenderScale is null ? 0 : 1) + (own.FrameRateCap is null ? 0 : 1)
             + (own.HeatPreset is null ? 0 : 1) + (own.MetalFx is null ? 0 : 1) + (own.AspectRatio is null ? 0 : 1)
-            + (ownPlay.Controls is null ? 0 : 1) + (ownPlay.Touch is null ? 0 : 1) + (ownPlay.Locale is null ? 0 : 1)
+            + (ownPlay.Controls is null ? 0 : 1) + (ownPlay.Locale is null ? 0 : 1)
             + (title.Device.Entry?.JitPoolMiB is null ? 0 : 1) + (TitleAdvancedViewModel.HasOwnWayToRun(title) ? 1 : 0);
 
         // The Windows files are counted, and the reset leaves them.
@@ -360,11 +350,6 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     internal static string ControlsDetail(ControlsMode controls) => TitlePlaySettings.ShowsOnScreenControls(controls)
         ? SettingsTexts.ControlsShownExplained
         : SettingsTexts.ControlsHiddenExplained;
-
-    // Beside a way that is a mouse stands that the on-screen gamepad turns it off at first.
-    internal static string TouchDetail(TouchMouseMode mode) => mode == TouchMouseMode.Off
-        ? TouchModeOption.Find(mode).Description
-        : $"{TouchModeOption.Find(mode).Description}\n{SettingsTexts.TouchBesideGamepad}";
 
     private static Language? LanguageOf(string? tag) => tag is null ? null : new Language(tag);
 

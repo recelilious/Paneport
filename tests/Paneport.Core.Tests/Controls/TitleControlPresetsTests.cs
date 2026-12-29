@@ -29,6 +29,26 @@ public sealed class TitleControlPresetsTests : IDisposable
         _folder.Dispose();
     }
 
+    // What the input takes: beside the switch a mouse that is off is direct with the preset's other values.
+    [Theory]
+    [InlineData(MouseMovement.Trackpad, false, false, MouseMovement.Trackpad)]
+    [InlineData(MouseMovement.Trackpad, true, false, MouseMovement.Trackpad)]
+    [InlineData(MouseMovement.Trackpad, true, true, MouseMovement.Off)]
+    [InlineData(MouseMovement.Off, true, false, MouseMovement.Direct)]
+    [InlineData(MouseMovement.Off, false, true, MouseMovement.Off)]
+    public void TheTouchMouseIsThePresetsUnlessTheSwitchCounts(
+        MouseMovement movement, bool hasSwitch, bool isDisabled, MouseMovement expected)
+    {
+        var preset = ShippedPresets.Find(ShippedPresets.FullScreen)! with
+        {
+            Mouse = new PresetMouse { Movement = movement, WheelFollowsFinger = false },
+        };
+
+        var mouse = preset.TouchMouseFor(hasSwitch, isDisabled);
+
+        Assert.Equal((expected, false), (mouse.Movement, mouse.WheelFollowsFinger));
+    }
+
     [Fact]
     public async Task WithoutASettingTheShippedOnesApply()
     {

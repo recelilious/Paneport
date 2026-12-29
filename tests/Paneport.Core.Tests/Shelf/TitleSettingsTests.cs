@@ -25,8 +25,7 @@ public sealed class TitleSettingsTests : IDisposable
     private const int Upscaling = 3;
     private const int Shape = 4;
     private const int Controls = 5;
-    private const int Touch = 6;
-    private const int Language = 7;
+    private const int Language = 6;
 
     private readonly ImportWorkspace _workspace = new();
     private readonly RecordingLog _log = new();
@@ -192,7 +191,7 @@ public sealed class TitleSettingsTests : IDisposable
     public async Task TheRowsStandInTheirOrder() => Assert.Equal(
         [
             "Resolution", "Frame rate limit", "Frame rate when hot", "Upscaling", "Aspect ratio",
-            "On-screen controls", "Touches on the game", "Program language",
+            "On-screen controls", "Program language",
         ],
         (await OpenAsync()).Rows.Select(row => row.Name));
 
@@ -237,18 +236,6 @@ public sealed class TitleSettingsTests : IDisposable
         Assert.Equal(TitlePageTexts.AllFollow, page.Note);
         Assert.False(page.CanReset);
         Assert.Single(await _workspace.Presets.ListAsync(_id, Token));
-    }
-
-    [Fact]
-    public async Task TheTouchesThatAreAMouseSayThatTheOnScreenGamepadTurnsItOffAtFirst()
-    {
-        var offered = (await OpenAsync()).Rows[Touch].Menu[1];
-
-        const string Sentence =
-            "While the on-screen gamepad shows, touches are no mouse until you allow that in the game's menu.";
-        Assert.Equal(
-            [true, true, false],
-            offered.Select(item => item.Detail.EndsWith(Sentence, StringComparison.Ordinal)));
     }
 
     // A read that starts beside a save must not show what the file held before it, and entries that did
@@ -341,23 +328,18 @@ public sealed class TitleSettingsTests : IDisposable
         Assert.Equal(first, Assert.Single(shown.Menu[0]).Text);
     }
 
-    // The controls, touches and the language: the title's own value, the user's default, the reviewed value, the app's own.
+    // The controls and the language: the title's own value, the user's default, the reviewed value, the app's own.
     [Theory]
     [InlineData(Controls, false, false, false, "Shown", SettingMark.None, "Use the default (Shown)")]
     [InlineData(Controls, true, false, false, "Hidden", SettingMark.Recommended, "Use the recommended one (Hidden)")]
     [InlineData(Controls, true, true, false, "Shown", SettingMark.None, "Use the default (Shown)")]
     [InlineData(Controls, true, true, true, "Hidden", SettingMark.Own, "Use the default (Shown)")]
     [InlineData(Controls, true, false, true, "Hidden", SettingMark.Own, "Use the recommended one (Hidden)")]
-    [InlineData(Touch, false, false, false, "Direct", SettingMark.None, "Use the default (Direct)")]
-    [InlineData(Touch, true, false, false, "Trackpad", SettingMark.Recommended, "Use the recommended one (Trackpad)")]
-    [InlineData(Touch, true, true, false, "Off", SettingMark.None, "Use the default (Off)")]
-    [InlineData(Touch, true, true, true, "Direct", SettingMark.Own, "Use the default (Off)")]
-    [InlineData(Touch, true, false, true, "Direct", SettingMark.Own, "Use the recommended one (Trackpad)")]
     [InlineData(Language, false, false, false, "English (United States)", SettingMark.None, "Use the default (English (United States))")]
     [InlineData(Language, true, false, false, "Japanese (Japan)", SettingMark.Recommended, "Use the recommended one (Japanese (Japan))")]
     [InlineData(Language, true, true, false, "French (France)", SettingMark.None, "Use the default (French (France))")]
     [InlineData(Language, true, true, true, "German (Germany)", SettingMark.Own, "Use the default (French (France))")]
-    public async Task TouchesAndTheLanguageGoByTheOrderOfThePreferences(
+    public async Task TheControlsAndTheLanguageGoByTheOrderOfThePreferences(
         int row, bool reviewed, bool chosen, bool own, string value, SettingMark mark, string first)
     {
         if (reviewed)
@@ -366,7 +348,7 @@ public sealed class TitleSettingsTests : IDisposable
             {
                 Id = EntryId,
                 Name = "Orchard",
-                Play = new() { Controls = ControlsMode.Controller, Touch = TouchMouseMode.Trackpad, Locale = "ja-JP" },
+                Play = new() { Controls = ControlsMode.Controller, Locale = "ja-JP" },
             });
         }
 
@@ -374,7 +356,7 @@ public sealed class TitleSettingsTests : IDisposable
         {
             _workspace.UserDefaults.Saved = new()
             {
-                Play = new() { Controls = ControlsMode.OnScreen, Touch = TouchMouseMode.Off, Locale = "fr-FR" },
+                Play = new() { Controls = ControlsMode.OnScreen, Locale = "fr-FR" },
             };
         }
 
@@ -384,7 +366,7 @@ public sealed class TitleSettingsTests : IDisposable
                 new TitleEntry
                 {
                     Id = EntryId,
-                    Play = new() { Controls = ControlsMode.TouchOnly, Touch = TouchMouseMode.Direct, Locale = "de-DE" },
+                    Play = new() { Controls = ControlsMode.TouchOnly, Locale = "de-DE" },
                 },
                 Token);
         }
@@ -399,7 +381,6 @@ public sealed class TitleSettingsTests : IDisposable
 
     [Theory]
     [InlineData(Controls, "Hidden")]
-    [InlineData(Touch, "Trackpad")]
     [InlineData(Language, "Japanese (Japan)")]
     public async Task ARowOfThePreferencesSetsTheTitlesOwnAndTakesItAway(int row, string text)
     {
@@ -412,7 +393,6 @@ public sealed class TitleSettingsTests : IDisposable
             row switch
             {
                 Controls => new PlaySettings { Controls = ControlsMode.TouchOnly },
-                Touch => new PlaySettings { Touch = TouchMouseMode.Trackpad },
                 _ => new PlaySettings { Locale = "ja-JP" },
             },
             play);

@@ -44,8 +44,33 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
         Done = new(FileTexts.Done, command(owner.EndAdjusting, () => true));
         Back = new(CommonTexts.Back, command(
             () => Turn(Controls.Chosen < 0 ? ControlsPage.All : ControlsPage.One),
-            () => Page is ControlsPage.Stick or ControlsPage.Add or ControlsPage.Picture));
+            () => Page is ControlsPage.Stick or ControlsPage.Add or ControlsPage.Picture or ControlsPage.Mouse));
         Picture = new(ControlPresetTexts.Picture, command(() => Turn(ControlsPage.Picture), () => true));
+        Mouse = new(ControlPresetTexts.Mouse, command(() => Turn(ControlsPage.Mouse), () => true));
+        NoMouse = new(OverlayTexts.DisableTouchMouse, DisableTouchMouse);
+        Movement = new(
+            ControlPresetTexts.Mouse,
+            [],
+            index => ChangeMouseOnce("movement", mouse => mouse.With((MouseMovement)index)));
+        Clicks = new(ControlPresetTexts.Mouse, [], ChooseClicks);
+        MouseSpeed = new(
+            ControlPresetTexts.MouseSpeed,
+            ControlPresetRules.MinSpeed,
+            ControlPresetRules.MaxSpeed,
+            number => number.ToString(CultureInfo.InvariantCulture),
+            speed => Controls.Change("mouse speed", now => now with { Mouse = now.Mouse with { Speed = speed } }));
+        LongPressRight = new(
+            ControlPresetTexts.StayingClicksRight,
+            on => ChangeMouseOnce("staying", mouse => mouse with { LongPressClicksRight = on }));
+        FastGoesFurther = new(
+            ControlPresetTexts.FastGoesFurther,
+            on => ChangeMouseOnce("fast", mouse => mouse with { FastGoesFurther = on }));
+        PointerAbove = new(
+            ControlPresetTexts.PointerAbove,
+            on => ChangeMouseOnce("above", mouse => mouse with { PointerAboveFinger = on }));
+        WheelFollows = new(
+            ControlPresetTexts.WheelFollows,
+            on => ChangeMouseOnce("wheel", mouse => mouse with { WheelFollowsFinger = on }));
         PictureWay = new(
             ControlPresetTexts.Picture,
             [ControlPresetTexts.FullScreen, ControlPresetTexts.BesidePicture],
@@ -183,7 +208,7 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
     /// <summary>Gets the button that closes the panel and keeps the change.</summary>
     public ShelfMenuItem Done { get; }
 
-    /// <summary>Gets the button that leaves the page of a stick or of the additions.</summary>
+    /// <summary>Gets the button that leaves a page that another one opened.</summary>
     public ShelfMenuItem Back { get; }
 
     /// <summary>Gets the button that opens the page of the picture, which says where it stands now.</summary>
@@ -212,6 +237,78 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
     /// <summary>Gets what says that the game takes a change at its next start, or an empty text.</summary>
     [ObservableProperty]
     public partial string PictureNote { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the button that opens the page of the mouse by touch, which says how a finger moves the mouse now.
+    /// </summary>
+    public ButtonRowViewModel Mouse { get; }
+
+    /// <summary>
+    /// Gets the switch "Disable the touch mouse", which is the same as that of the menu. It changes no preset and is
+    /// no step.
+    /// </summary>
+    public SwitchRowViewModel NoMouse { get; }
+
+    /// <summary>Gets whether <see cref="NoMouse"/> shows: the preset sends a gamepad alone.</summary>
+    [ObservableProperty]
+    public partial bool HasNoMouse { get; private set; }
+
+    /// <summary>Gets whether the page shows more than <see cref="NoMouse"/>: that switch is not on.</summary>
+    [ObservableProperty]
+    public partial bool HasMouse { get; private set; }
+
+    /// <summary>Gets how a finger moves the mouse, in the order of <see cref="MouseMovement"/>.</summary>
+    public ChoiceRowViewModel Movement { get; }
+
+    /// <summary>Gets what says what the chosen movement does.</summary>
+    [ObservableProperty]
+    public partial string MovementDetail { get; private set; } = string.Empty;
+
+    /// <summary>Gets how a finger clicks: the ways that fit the movement.</summary>
+    public ChoiceRowViewModel Clicks { get; }
+
+    /// <summary>Gets what says what the chosen way does.</summary>
+    [ObservableProperty]
+    public partial string ClicksDetail { get; private set; } = string.Empty;
+
+    /// <summary>Gets whether <see cref="Clicks"/> shows.</summary>
+    [ObservableProperty]
+    public partial bool HasClicks { get; private set; }
+
+    /// <summary>Gets how far the mouse goes for the same way of the finger.</summary>
+    public StepperRowViewModel MouseSpeed { get; }
+
+    /// <summary>Gets whether <see cref="MouseSpeed"/> shows.</summary>
+    [ObservableProperty]
+    public partial bool HasMouseSpeed { get; private set; }
+
+    /// <summary>Gets whether a finger that stays clicks the right button.</summary>
+    public SwitchRowViewModel LongPressRight { get; }
+
+    /// <summary>Gets whether <see cref="LongPressRight"/> shows.</summary>
+    [ObservableProperty]
+    public partial bool HasLongPressRight { get; private set; }
+
+    /// <summary>Gets whether a fast finger goes further.</summary>
+    public SwitchRowViewModel FastGoesFurther { get; }
+
+    /// <summary>Gets whether <see cref="FastGoesFurther"/> shows.</summary>
+    [ObservableProperty]
+    public partial bool HasFastGoesFurther { get; private set; }
+
+    /// <summary>Gets whether the pointer stands above the finger.</summary>
+    public SwitchRowViewModel PointerAbove { get; }
+
+    /// <summary>Gets whether <see cref="PointerAbove"/> shows.</summary>
+    [ObservableProperty]
+    public partial bool HasPointerAbove { get; private set; }
+
+    /// <summary>Gets whether the wheel follows the finger.</summary>
+    public SwitchRowViewModel WheelFollows { get; }
+
+    /// <summary>Gets whether <see cref="WheelFollows"/> shows: two fingers or a control turn the wheel.</summary>
+    [ObservableProperty]
+    public partial bool HasWheelFollows { get; private set; }
 
     /// <summary>Gets the size of all controls, in percent.</summary>
     public StepperRowViewModel Size { get; }
@@ -460,6 +557,59 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
         }
     }
 
+    private void ChangeMouseOnce(string what, Func<PresetMouse, PresetMouse> change) =>
+        ChangePresetOnce(what, preset => preset with { Mouse = change(preset.Mouse) });
+
+    private void ChooseClicks(int index) => ChangeMouseOnce(
+        "clicks", mouse => mouse with { Clicks = PresetMouse.ClicksFor(mouse.Movement)[index] });
+
+    private void DisableTouchMouse(bool disabled)
+    {
+        if (_isOpen)
+        {
+            _ = _owner.SayIfNotKept(_owner.DisableTouchMouse(disabled));
+            Show();
+        }
+    }
+
+    private void ShowMouse(ControlPreset preset)
+    {
+        var mouse = preset.Mouse;
+        HasNoMouse = _owner.HasTouchMouseSwitch;
+        NoMouse.IsOn = _owner.IsTouchMouseDisabled;
+        var isOff = HasNoMouse && _owner.IsTouchMouseDisabled;
+        HasMouse = !isOff;
+        Mouse.ButtonText = ControlPresetTexts.OfTheMovement(isOff ? MouseMovement.Off : mouse.Movement);
+
+        // "Off" is the last movement. A preset of a gamepad alone has the switch in its place.
+        Movement.Offer(
+        [
+            .. Enum.GetValues<MouseMovement>()
+                .Where(movement => movement != MouseMovement.Off || !preset.SendsGamepadAlone)
+                .Select(ControlPresetTexts.OfTheMovement),
+        ]);
+        Movement.Chosen = (int)mouse.Movement;
+        MovementDetail = ControlPresetTexts.MovementExplained(mouse.Movement);
+        var ways = PresetMouse.ClicksFor(mouse.Movement);
+        Clicks.Offer([.. ways.Select(ControlPresetTexts.OfTheClicks)]);
+        Clicks.Chosen = ways.ToList().IndexOf(mouse.Clicks);
+        ClicksDetail = ControlPresetTexts.ClicksExplained(mouse.Clicks, mouse.LongPressClicksRight);
+        var moves = HasMouse && mouse.Movement != MouseMovement.Off;
+        HasClicks = moves;
+        HasMouseSpeed = moves && mouse.Movement != MouseMovement.Direct;
+        MouseSpeed.Number = mouse.Speed;
+        HasLongPressRight = moves && mouse.Clicks == MouseClicks.TapAndHold;
+        LongPressRight.IsOn = mouse.LongPressClicksRight;
+        HasFastGoesFurther = moves && mouse.Movement == MouseMovement.Trackpad;
+        FastGoesFurther.IsOn = mouse.FastGoesFurther;
+        HasPointerAbove = moves && mouse.Movement == MouseMovement.Direct;
+        PointerAbove.IsOn = mouse.PointerAboveFinger;
+        HasWheelFollows = HasMouse
+            && (mouse.TurnsWheelWithTwo
+                || preset.Controls.Any(control => control.Face.Gesture() == ControlGesture.Turn));
+        WheelFollows.IsOn = mouse.WheelFollowsFinger;
+    }
+
     private PresetControl? ChosenControl() => Controls.Chosen < 0 ? null : Controls.Preset.Controls[Controls.Chosen];
 
     private void Turn(ControlsPage page)
@@ -614,7 +764,8 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
         PictureNote = _owner.LaunchPicture is { } started && AsStarted(started) != AsStarted(picture)
             ? ControlPresetTexts.PictureNextStart
             : string.Empty;
-        StepperRowViewModel[] rows = [Size, Opacity, PictureSize, OwnSize, OwnOpacity, Inner, Outer, Start];
+        ShowMouse(preset);
+        StepperRowViewModel[] rows = [Size, Opacity, PictureSize, MouseSpeed, OwnSize, OwnOpacity, Inner, Outer, Start];
         foreach (var row in rows)
         {
             row.CanChange = _isOpen;
@@ -650,6 +801,7 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             ControlsPage.One => NameOf(control!, preset),
             ControlsPage.Stick => ControlPresetTexts.FeelOf(NameOf(control!, preset)),
             ControlsPage.Picture => ControlPresetTexts.Picture,
+            ControlsPage.Mouse => ControlPresetTexts.Mouse,
             _ => ControlPresetTexts.AddControl,
         };
         Detail = Page switch

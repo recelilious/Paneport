@@ -222,6 +222,69 @@ public static class ControlPresetTexts
     /// <summary>Where the title's picture stands.</summary>
     public static string Picture => UiLanguage.Pick("Picture", "画面");
 
+    /// <summary>The page of the mouse by touch, and the row that opens it.</summary>
+    public static string Mouse => UiLanguage.Pick("Mouse", "鼠标");
+
+    /// <summary>A way of moving the mouse with a finger, in a few letters.</summary>
+    public static string OfTheMovement(MouseMovement movement) => movement switch
+    {
+        MouseMovement.Direct => UiLanguage.Pick("Point", "点哪到哪"),
+        MouseMovement.Trackpad => Trackpad,
+        MouseMovement.Look => UiLanguage.Pick("Turn the view", "转视角"),
+        _ => UiLanguage.Pick("Off", "关"),
+    };
+
+    /// <summary>What that way does.</summary>
+    public static string MovementExplained(MouseMovement movement) => movement switch
+    {
+        MouseMovement.Direct => UiLanguage.Pick("The pointer goes to the finger.", "手指点哪，鼠标就到哪。"),
+        MouseMovement.Trackpad => UiLanguage.Pick(
+            "The pointer goes as far as the finger does, as on a laptop.", "像笔记本，滑多少走多少。"),
+        MouseMovement.Look => UiLanguage.Pick(
+            "For 3D games: sliding turns the view, also from a button that you hold.",
+            "3D 游戏用，滑动就转头，按着键滑也能转。"),
+        _ => UiLanguage.Pick("Touches on the picture do nothing.", "点画面没有反应。"),
+    };
+
+    /// <summary>A way of clicking with a finger, in a few words.</summary>
+    public static string OfTheClicks(MouseClicks clicks) => clicks switch
+    {
+        MouseClicks.TapAndHold => UiLanguage.Pick("Tap and hold", "轻点和长按"),
+        MouseClicks.Fingers => UiLanguage.Pick("By fingers", "按手指数"),
+        MouseClicks.Halves => UiLanguage.Pick("By halves", "左右分区"),
+        _ => UiLanguage.Pick("Buttons only", "只用按钮"),
+    };
+
+    /// <summary>What that way does, where a finger that stays may click the right button.</summary>
+    public static string ClicksExplained(MouseClicks clicks, bool stayingClicksRight) => clicks switch
+    {
+        MouseClicks.TapAndHold => stayingClicksRight
+            ? UiLanguage.Pick("A tap clicks left, and staying clicks right.", "点是左键，按久一点是右键。")
+            : UiLanguage.Pick("A tap clicks left, and staying holds it.", "点是左键，按住就不放。"),
+        MouseClicks.Fingers => UiLanguage.Pick(
+            "One finger left, two right, three middle. Two that slide turn the wheel.",
+            "一指左键，两指右键，三指中键，两指滑是滚轮。"),
+        MouseClicks.Halves => UiLanguage.Pick(
+            "Left half left, right half right, both middle. Two that slide turn the wheel.",
+            "左边左键，右边右键，一起点中键，两指滑是滚轮。"),
+        _ => UiLanguage.Pick("Neither sliding nor tapping clicks.", "滑动和轻点都不会点出去。"),
+    };
+
+    /// <summary>How fast the mouse goes.</summary>
+    public static string MouseSpeed => UiLanguage.Pick("Speed", "速度");
+
+    /// <summary>The switch of the right button by staying.</summary>
+    public static string StayingClicksRight => UiLanguage.Pick("Staying clicks right", "长按点右键");
+
+    /// <summary>The switch of the mouse that goes further for a fast finger.</summary>
+    public static string FastGoesFurther => UiLanguage.Pick("A fast finger goes further", "滑得快走得更远");
+
+    /// <summary>The switch of the pointer that stands above the finger.</summary>
+    public static string PointerAbove => UiLanguage.Pick("Pointer above the finger", "鼠标在手指上方");
+
+    /// <summary>The switch of the direction of the wheel.</summary>
+    public static string WheelFollows => UiLanguage.Pick("The wheel follows the finger", "滚轮跟着手指");
+
     /// <summary>How large the smaller picture is.</summary>
     public static string PictureSize => UiLanguage.Pick("Size of the picture", "画面大小");
 

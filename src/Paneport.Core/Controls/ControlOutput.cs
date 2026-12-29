@@ -6,9 +6,10 @@ using Buttons = Paneport.Core.Input.MouseButton;
 
 namespace Paneport.Core.Controls;
 
-// What the controls hold down, as the title gets it (docs/design/control-presets.md section 9). A key or button stays
-// down for the shortest press, and up as long before it goes down again, so that a title that looks 24 times a second
-// sees each press and each pause. Only what lets everything go does not wait. Used from the main thread.
+// What the controls and the fingers on the picture hold down, as the title gets it (docs/design/control-presets.md
+// sections 9 and 14). A key or button stays down for the shortest press, and up as long before it goes down again, so
+// that a title that looks 24 times a second sees each press and each pause. Only what lets everything go does not wait.
+// Used from the main thread.
 internal sealed class ControlOutput(
     GameInputRouter router, TimeProvider time, Func<TimeSpan, Action, IDisposable> runLater)
 {
@@ -23,6 +24,9 @@ internal sealed class ControlOutput(
     private (double X, double Y) _motion;
     private long _movedAt;
     private IDisposable? _mover;
+
+    // Counts the times that everything was let go, so that who held something then does not let go of it once more.
+    public int Round { get; private set; }
 
     // One more holds a key or button down, or presses it again and again. Each such call needs one of Release.
     public void Press(ControlAction action, bool repeats = false)
@@ -77,9 +81,25 @@ internal sealed class ControlOutput(
     // Turns the wheel, away from the user positive.
     public void Turn(int notches) => router.MouseWheel(0, notches);
 
+    // What nothing holds any more goes up at once, and a press of it that still waits is not made.
+    public void Hurry(ControlAction action)
+    {
+        if (_held.TryGetValue(action, out var held) && held.Holders + held.Repeaters == 0)
+        {
+            var wasDown = held.IsDown;
+            held.End();
+            _held.Remove(action);
+            if (wasDown)
+            {
+                Send(action, down: false);
+            }
+        }
+    }
+
     // Everything goes up at once, and nothing that waited is sent any more.
     public void LetGo()
     {
+        Round++;
         var down = _held.Where(pair => pair.Value.IsDown).Select(pair => pair.Key).ToList();
         foreach (var held in _held.Values)
         {

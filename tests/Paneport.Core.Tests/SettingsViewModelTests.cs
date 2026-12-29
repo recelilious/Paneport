@@ -49,10 +49,10 @@ public sealed class SettingsViewModelTests
         var fakes = new FakeServices();
         var settings = await LoadAsync(fakes);
 
-        settings.SelectedTouchMode = TouchModeOption.Find(TouchMouseMode.Off);
+        settings.SelectedLocale = LocaleOption.Find("fr-FR");
         await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
 
-        Assert.Equal(new UserDefaults { Play = new() { Touch = TouchMouseMode.Off } }, fakes.UserDefaults.Saved);
+        Assert.Equal(new UserDefaults { Play = new() { Locale = "fr-FR" } }, fakes.UserDefaults.Saved);
     }
 
     // S0.3.5: a setting round-trips through the store, as when the user leaves the page and
@@ -225,48 +225,7 @@ public sealed class SettingsViewModelTests
         Assert.Equal("JIT setup", page.Header);
     }
 
-    // S6.1.5: the way touches on the game act as the mouse is saved at once, like the locale.
-    [Fact]
-    public async Task TheTouchModesAreThreeInPlainWordsAndDirectIsChosenByDefault()
-    {
-        var settings = await LoadAsync(new FakeServices());
-
-        Assert.Equal(["Direct", "Trackpad", "Off"], settings.TouchModes.Select(option => option.Name));
-        Assert.Equal("The pointer jumps to the finger", settings.TouchModes[0].Description);
-        Assert.Equal("The finger moves the pointer", settings.TouchModes[1].Description);
-        Assert.Equal(TouchMouseMode.Direct, settings.SelectedTouchMode?.Mode);
-    }
-
-    [Fact]
-    public async Task ShowsTheSavedTouchModeWithoutSavingIt()
-    {
-        var fakes = new FakeServices();
-        fakes.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Trackpad } };
-
-        var settings = await LoadAsync(fakes);
-
-        Assert.Equal(TouchMouseMode.Trackpad, settings.SelectedTouchMode?.Mode);
-        Assert.Equal(0, fakes.UserDefaults.SaveCount);
-    }
-
-    [Theory]
-    [InlineData(TouchMouseMode.Trackpad)]
-    [InlineData(TouchMouseMode.Off)]
-    public async Task ChoosingATouchModeSavesItAndKeepsTheLocale(TouchMouseMode mode)
-    {
-        var fakes = new FakeServices();
-        fakes.UserDefaults.Saved = German;
-        var settings = await LoadAsync(fakes);
-
-        settings.SelectedTouchMode = TouchModeOption.Find(mode);
-        await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
-
-        Assert.Equal(mode, fakes.UserDefaults.Saved.Play?.Touch);
-        Assert.Equal("de-DE", fakes.UserDefaults.Saved.Play?.Locale);
-        Assert.Equal(1, fakes.UserDefaults.SaveCount);
-        Assert.Equal(mode, (await LoadAsync(fakes)).SelectedTouchMode?.Mode);
-    }
-
+    // The way of the touches, which the page showed once, is from before the control presets and stays as it is.
     [Fact]
     public async Task ChangingTheLocaleKeepsTheSavedTouchMode()
     {
@@ -278,26 +237,6 @@ public sealed class SettingsViewModelTests
         await (settings.SaveCommand.ExecutionTask ?? Task.CompletedTask);
 
         Assert.Equal(TouchMouseMode.Off, fakes.UserDefaults.Saved.Play?.Touch);
-    }
-
-    [Fact]
-    public async Task ChoosingTheShownTouchModeAgainOrOneWhileLoadingDoesNotSave()
-    {
-        var fakes = new FakeServices();
-        var settings = await LoadAsync(fakes);
-        settings.SelectedTouchMode = TouchModeOption.Find(TouchMouseMode.Direct);
-        Assert.Equal(0, fakes.UserDefaults.SaveCount);
-
-        fakes.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Trackpad } };
-        fakes.Settings.LoadGate = new TaskCompletionSource();
-        var loading = fakes.ToSettingsViewModel(new FakeNavigator());
-        var load = loading.LoadAsync(TestContext.Current.CancellationToken);
-        loading.SelectedTouchMode = TouchModeOption.Find(TouchMouseMode.Off);
-        fakes.Settings.LoadGate.SetResult();
-        await load;
-
-        Assert.Equal(0, fakes.UserDefaults.SaveCount);
-        Assert.Equal(TouchMouseMode.Trackpad, loading.SelectedTouchMode?.Mode);
     }
 
     // S8.4.6: which frame rate cap applies in each thermal state.

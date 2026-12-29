@@ -256,27 +256,27 @@ public sealed class GameControlsViewModelTests
         var (router, keyboard) = Keyboard(game);
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, router, keyboard, Kept(game));
         await game.Controller.LaunchAsync(id, Token);
-        Assert.Equal(TouchMouseMode.Off, router.TouchMode);
+        Assert.Equal(MouseMovement.Off, router.TouchMouse.Movement);
 
         keyboard.Open();
-        Assert.Equal(TouchMouseMode.Direct, router.TouchMode);
+        Assert.Equal(MouseMovement.Direct, router.TouchMouse.Movement);
         keyboard.Close();
-        Assert.Equal(TouchMouseMode.Off, router.TouchMode);
+        Assert.Equal(MouseMovement.Off, router.TouchMouse.Movement);
 
         overlay.OpenMenuCommand.Execute(null);
         Assert.True(overlay.Menu.NoMouse().IsOn);
         overlay.Menu.NoMouse().Change(false);
 
-        Assert.Equal(TouchMouseMode.Direct, router.TouchMode);
+        Assert.Equal(MouseMovement.Direct, router.TouchMouse.Movement);
         await UntilAsync(async () => (await EntryAsync(game, id)).ControlPresets?.Gamepad?.TouchMouse == true);
 
         overlay.Menu.NoMouse().Change(true);
-        Assert.Equal(TouchMouseMode.Off, router.TouchMode);
+        Assert.Equal(MouseMovement.Off, router.TouchMouse.Movement);
         await UntilAsync(async () => (await EntryAsync(game, id)).ControlPresets is null);
 
-        // Without the controls there is no switch, and the way of the touches counts.
+        // Without the controls there is no switch, and the mouse of the preset counts as it is.
         overlay.Menu.Controls().Change(false);
-        Assert.Equal(TouchMouseMode.Direct, router.TouchMode);
+        Assert.Equal(MouseMovement.Direct, router.TouchMouse.Movement);
     }
 
     // A controller needs no room beside the picture. The phone's keyboard takes the controls away for a while only.
@@ -313,9 +313,8 @@ public sealed class GameControlsViewModelTests
         Assert.Equal(120, controls.Picture.Size);
     }
 
-    // A way that is off counts as direct beside the switch, and as itself without it.
     [Fact]
-    public async Task AWayThatIsOffIsDirectWhileTheSwitchIsOff()
+    public async Task APresetWithoutTheSwitchTakesItsOwnMouse()
     {
         using var game = new GameFixture();
         var id = await game.PlayableAsync();
@@ -323,32 +322,18 @@ public sealed class GameControlsViewModelTests
             id,
             entry => entry! with
             {
-                Play = new() { Touch = TouchMouseMode.Off },
-                ControlPresets = new() { Gamepad = new() { TouchMouse = true } },
+                ControlPresets = new()
+                {
+                    Kind = ControlPresetKind.KeyboardMouse,
+                    KeyboardMouse = new() { Preset = ShippedPresets.Halves },
+                },
             },
             Token);
         using var overlay = Overlay(game);
 
         await game.Controller.LaunchAsync(id, Token);
-        Assert.Equal(TouchMouseMode.Direct, game.Input.TouchMode);
 
-        game.Input.ShowsOnScreenGamepad = false;
-        Assert.Equal(TouchMouseMode.Off, game.Input.TouchMode);
-    }
-
-    [Fact]
-    public async Task APresetWithoutTheSwitchTakesTheWayOfTheTouches()
-    {
-        using var game = new GameFixture();
-        var id = await game.PlayableAsync();
-        await UseKeysAsync(game, id);
-        await game.Workspace.Device.UpdateAsync(
-            id, entry => entry! with { Play = new() { Touch = TouchMouseMode.Trackpad } }, Token);
-        using var overlay = Overlay(game);
-
-        await game.Controller.LaunchAsync(id, Token);
-
-        Assert.Equal(TouchMouseMode.Trackpad, game.Input.TouchMode);
+        Assert.Equal(ShippedPresets.Find(ShippedPresets.Halves)!.Mouse, game.Input.TouchMouse);
         Assert.DoesNotContain(overlay.Menu.Rows, row => row.Name == "Disable the touch mouse");
     }
 
@@ -370,16 +355,17 @@ public sealed class GameControlsViewModelTests
     }
 
     [Theory]
-    [InlineData(true, TouchMouseMode.Direct)]
-    [InlineData(false, TouchMouseMode.Off)]
-    public async Task NothingIsSaidToOneWhoKnowsOrWhoseMouseIsOffByTheWayOfTheTouches(bool explained, TouchMouseMode way)
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task NothingIsSaidToOneWhoKnowsOrWhoseMouseIsOffByThePreset(bool explained, bool isOffByThePreset)
     {
         using var game = new GameFixture();
         game.Fakes.Settings.Saved = AppSettings.Default with { TouchMouseExplained = explained };
         var id = await game.PlayableAsync();
-        if (way == TouchMouseMode.Off)
+        if (isOffByThePreset)
         {
-            await UseKeysAsync(game, id);
+            var off = new PresetMouse { Movement = MouseMovement.Off, Clicks = MouseClicks.ControlsOnly };
+            await UseOwnAsync(game, id, ControlPresetKind.KeyboardMouse, ShippedPresets.Direct, off);
         }
 
         using var overlay = Overlay(game);
@@ -583,6 +569,19 @@ public sealed class GameControlsViewModelTests
 
     private static async Task UseKeysAsync(GameFixture game, TitleId id) => await game.Workspace.Device.UpdateAsync(
         id, entry => entry! with { ControlPresets = new() { Kind = ControlPresetKind.KeyboardMouse } }, Token);
+
+    // Gives the title a preset of its own: a shipped one with another mouse.
+    private static async Task UseOwnAsync(
+        GameFixture game, TitleId id, ControlPresetKind kind, string shipped, PresetMouse mouse)
+    {
+        var own = new OwnPreset(ControlPresetNames.NewOwn(), id, ShippedPresets.Find(shipped)! with { Mouse = mouse });
+        await game.Workspace.Presets.SaveAsync(own, Token);
+        var choice = new ControlPresetChoice { Preset = own.Id };
+        var presets = kind == ControlPresetKind.Gamepad
+            ? new ControlPresetSettings { Kind = kind, Gamepad = choice }
+            : new ControlPresetSettings { Kind = kind, KeyboardMouse = choice };
+        await game.Workspace.Device.UpdateAsync(id, entry => entry! with { ControlPresets = presets }, Token);
+    }
 
     private static void Adjust(GameOverlayViewModel overlay)
     {

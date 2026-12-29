@@ -65,15 +65,6 @@ public sealed class TitlePlaySettings
             : ControlsMode.TouchOnly,
     });
 
-    /// <summary>Keeps how touches on the game become mouse input.</summary>
-    /// <param name="id">The title.</param>
-    /// <param name="mode">The mode.</param>
-    /// <returns>Whether it was kept.</returns>
-    public Task<bool> KeepTouchAsync(TitleId id, TouchMouseMode mode) => KeepAsync(id, (own, others) => own with
-    {
-        Touch = (others.Touch ?? TouchMouseMode.Direct) == mode ? null : mode,
-    });
-
     /// <summary>Keeps whether a touch on the picture is the mouse beside a preset that sends gamepad input alone.</summary>
     /// <param name="id">The title.</param>
     /// <param name="kind">The kind of preset.</param>
@@ -144,11 +135,7 @@ public sealed class TitlePlaySettings
         {
             var user = title.Defaults.Play;
             var reviewed = title.Bundled.Entry?.Play;
-            var others = new PlaySettings
-            {
-                Controls = user?.Controls ?? reviewed?.Controls,
-                Touch = user?.Touch ?? reviewed?.Touch,
-            };
+            var others = new PlaySettings { Controls = user?.Controls ?? reviewed?.Controls };
             return OwnEntry.WithPlay(entry, own => change(own, others));
         }));
     }

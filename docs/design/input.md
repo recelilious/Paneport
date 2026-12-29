@@ -183,15 +183,9 @@ The menu button and the texts over the game keep clear of the controls (`OverGam
 
 ## 9. Touch-to-mouse
 
-`TouchToMouse` takes the game view's touches from `TouchReporter`. The title's effective `play.touch` chooses the mode (C-0008 section 2; [compat-db.md](compat-db.md) section 4), and without one it is direct. The user sets it for all titles on the page of the defaults, for one title on its page, and during a game in the menu, which keeps it for that title. The router holds the mode of the running game (`IGameInput.TouchMode`), and the next touch follows a change. Beside controls that send a gamepad alone the mode is Off until the player allows the touch mouse ([control-presets.md](control-presets.md) section 5), and the router tells of a finger that this leaves without effect (`TouchIgnored`):
+`TouchToMouse` takes the game view's touches from `TouchReporter`. What a finger does as the mouse belongs to the control preset in use (`PresetMouse`, since S8.5.17): how it moves the mouse, how it clicks, and how fast. The ways, their gestures and their numbers are in [control-presets.md](control-presets.md) section 14. The player changes them in the panel over the game. The router holds them for the running game (`IGameInput.TouchMouse`), and the next touch follows a change. Beside controls that send a gamepad alone a finger on the picture has no effect until the player allows the touch mouse (section 5 there), and the router tells of such a finger (`TouchIgnored`).
 
-| Mode | One finger | Right button | Wheel |
-|---|---|---|---|
-| Direct | The pointer jumps to the finger. The left button goes down when the finger moved 10 points or lifts, so that a drag and a tap both work | Held for half a second without moving | Two fingers moved up or down |
-| Trackpad | The finger moves the pointer by its motion, 1.5 counts per point. A tap clicks. A tap followed by a drag holds the left button | A tap with two fingers | Two fingers moved up or down |
-| Off | Nothing | | |
-
-A tap is a touch of at most 0.25 s and 10 points. A trackpad drag starts with a touch within 0.3 s of a tap. The wheel starts after two fingers moved 10 points and turns one notch for each 30 points; fingers that move down turn it away from the user, so the content follows them. A cancelled touch never clicks. Positions are clamped to the game's picture. The default mode is direct, because launchers and dialogs need a click (recelilious decides, pending).
+A program that is no title, as those of the console, gets the mouse of a new preset: the pointer goes to the finger, a tap clicks, and staying holds. `play.touch`, which chose one of three modes before, stays in the files and is not read any more (C-0008 section 2).
 
 **The picture.** A position counts over the game's picture, which is the whole game view, or, for a title whose `graphics.aspectRatio` names another shape, the rectangle in the middle of it with black beside it ([display-driver.md](display-driver.md) section 3, S8.4.7). A control preset can make the picture smaller, also while the game runs (S8.5.10); `GameView.PictureMoved` tells the touches, and the border around it counts as that black. In direct mode a touch that begins on that black does nothing, so that a thumb that misses a button does not click at the picture's edge, while a drag that leaves the picture stays at its edge. The trackpad's motion is relative, so in that mode a touch counts wherever it begins. Not yet verified on device.
 

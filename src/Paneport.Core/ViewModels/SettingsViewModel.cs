@@ -35,7 +35,6 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     // What the page shows of the settings that the user's defaults hold.
     private string _locale = AppSettings.Default.Locale;
-    private TouchMouseMode _touch = TouchMouseMode.Direct;
     private HeatPreset _heat = HeatPreset.Balanced;
 
     // What the user chose here and no save has written yet. Only that is written, because a value that
@@ -46,7 +45,7 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     /// <summary>Creates the page.</summary>
     /// <param name="store">The settings store, which keeps the numbers of the custom heat preset.</param>
-    /// <param name="userDefaults">The user's defaults, which keep the language, the touch mode and the heat preset.</param>
+    /// <param name="userDefaults">The user's defaults, which keep the language and the heat preset.</param>
     /// <param name="steam">The Steam service, whose sign-in state the page shows.</param>
     /// <param name="jit">The JIT flow, whose state the page shows.</param>
     /// <param name="diagnostics">What the JIT setup page reads besides the flow.</param>
@@ -113,16 +112,6 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// </summary>
     [ObservableProperty]
     public partial LocaleOption? SelectedLocale { get; set; }
-
-    /// <summary>Gets the ways of turning touches on the game into mouse input to choose from.</summary>
-    public IReadOnlyList<TouchModeOption> TouchModes { get; } = TouchModeOption.Supported;
-
-    /// <summary>
-    /// Gets or sets how touches on the game become mouse input (docs/design/input.md section 9).
-    /// Setting it saves the settings, except while the page loads. It is null until the page has loaded.
-    /// </summary>
-    [ObservableProperty]
-    public partial TouchModeOption? SelectedTouchMode { get; set; }
 
     /// <summary>Gets the presets of the frame rate caps to choose from.</summary>
     public IReadOnlyList<HeatPresetOption> HeatPresets { get; } = HeatPresetOption.Supported;
@@ -235,10 +224,8 @@ public sealed partial class SettingsViewModel : PageViewModel
         _settings = await _store.LoadAsync(cancellationToken);
         var defaults = await _userDefaults.LoadAsync(cancellationToken);
         _locale = defaults.Play?.Locale ?? AppSettings.Default.Locale;
-        _touch = defaults.Play?.Touch ?? TouchMouseMode.Direct;
         _heat = defaults.Graphics?.HeatPreset ?? HeatPreset.Balanced;
         SelectedLocale = LocaleOption.Find(_locale);
-        SelectedTouchMode = TouchModeOption.Find(_touch);
         SelectedHeatPreset = HeatPresetOption.Find(_heat);
         CustomNormalRate = _settings.CustomHeatPoints.Normal;
         CustomHighRate = _settings.CustomHeatPoints.High;
@@ -265,19 +252,6 @@ public sealed partial class SettingsViewModel : PageViewModel
 
         _locale = value.Tag;
         _chosenPlay = _chosenPlay with { Locale = value.Tag };
-        SaveCommand.Execute(null);
-    }
-
-    partial void OnSelectedTouchModeChanged(TouchModeOption? value)
-    {
-        // As with the locale, a change while the page loads is not saved.
-        if (IsLoading || value is null || value.Mode == _touch)
-        {
-            return;
-        }
-
-        _touch = value.Mode;
-        _chosenPlay = _chosenPlay with { Touch = value.Mode };
         SaveCommand.Execute(null);
     }
 
@@ -393,7 +367,6 @@ public sealed partial class SettingsViewModel : PageViewModel
             : (saved.Play ?? new()) with
             {
                 Locale = play.Locale ?? saved.Play?.Locale,
-                Touch = play.Touch ?? saved.Play?.Touch,
             },
         Graphics = heat is null ? saved.Graphics : (saved.Graphics ?? new()) with { HeatPreset = heat },
     };
@@ -426,7 +399,7 @@ public sealed partial class SettingsViewModel : PageViewModel
             }
 
             SaveError = null;
-            Log.Write(LogLevel.Information, nameof(SettingsViewModel), $"Saved the settings, locale {_locale}, touch mode {_touch}, heat preset {HeatPresetNames.NameOf(_heat)}.");
+            Log.Write(LogLevel.Information, nameof(SettingsViewModel), $"Saved the settings, locale {_locale}, heat preset {HeatPresetNames.NameOf(_heat)}.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

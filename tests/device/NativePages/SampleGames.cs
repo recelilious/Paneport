@@ -108,7 +108,7 @@ internal static class SampleGames
                 screen,
                 () => new GameOverlayViewModel(controller, monitor, router, keyboard, kept),
                 () => monitor,
-                new DeviceGameInput(router, capture, compat, new AppLifecycle(), running.Log),
+                new DeviceGameInput(router, capture, new AppLifecycle()),
                 running.Log);
         }
 

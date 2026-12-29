@@ -38,7 +38,6 @@ internal sealed partial class NativePageWalk
         await ShowTheNumbersAsync(over);
         await TurnTheTouchMouseOnAsync(over);
         await HideTheControlsAsync(over);
-        await ChooseTheTouchesAsync(over);
         Tap(over.Beside);
         await UntilAsync(() => GameDiffers(root, over), "The game after a touch beside the menu");
         await AdjustTheControlsAsync(root, over);
@@ -70,11 +69,11 @@ internal sealed partial class NativePageWalk
     private async Task TurnTheTouchMouseOnAsync(OverGameView over)
     {
         await UntilAsync(
-            () => Router.TouchMode != TouchMouseMode.Off ? $"the input has {Router.TouchMode}" : null,
+            () => MouseDiffers(MouseMovement.Off),
             "The touches without a mouse");
         Flip(over, GamePictures.SwitchOf(over.Model.Menu, OverlayTexts.DisableTouchMouse));
         await UntilAsync(
-            () => Router.TouchMode != TouchMouseMode.Direct ? $"the input has {Router.TouchMode}" : MenuDiffers(over),
+            () => MouseDiffers(MouseMovement.Direct) ?? MenuDiffers(over),
             "The touches with a mouse");
         await LookForItsOwnAsync(
             entry => entry?.ControlPresets?.Gamepad?.TouchMouse == true, "The touch mouse in the title's settings");
@@ -92,20 +91,6 @@ internal sealed partial class NativePageWalk
             entry => entry?.Play?.Controls == ControlsMode.TouchOnly, "The hidden controls in the title's settings");
     }
 
-    private async Task ChooseTheTouchesAsync(OverGameView over)
-    {
-        const TouchMouseMode Wanted = TouchMouseMode.Trackpad;
-        var row = over.Model.Menu.Rows.OfType<ChoiceRowViewModel>().Single();
-        var segments = AllIn<UISegmentedControl>(over.Menu).Single();
-        segments.SelectedSegment = row.Chosen + 1;
-        segments.SendActionForControlEvents(UIControlEvent.ValueChanged);
-        await UntilAsync(
-            () => Router.TouchMode != Wanted ? $"the input has {Router.TouchMode}" : MenuDiffers(over),
-            "The other way of the touches");
-        await LookForItsOwnAsync(
-            entry => entry?.Play?.Touch == Wanted, "The way of the touches in the title's settings");
-    }
-
     // The controls come back, and grow and fade as the sliders move. The preset that the app ships stays as it is, so
     // the title gets one of its own.
     private async Task AdjustTheControlsAsync(RootViewController root, OverGameView over)
@@ -114,35 +99,18 @@ internal sealed partial class NativePageWalk
         await OpenTheMenuAsync(over);
         Flip(over, over.Model.Menu.Rows.OfType<SwitchRowViewModel>().First());
         await UntilAsync(
-            () => Router.TouchMode != TouchMouseMode.Trackpad ? $"the input has {Router.TouchMode}" : MenuDiffers(over),
+            () => MouseDiffers(MouseMovement.Direct) ?? MenuDiffers(over),
             "The menu with the on-screen controls");
         Tap(over.Beside);
         await UntilAsync(() => GameDiffers(root, over), "The game with the on-screen controls");
         await GamePictures.AdjustAsync(over, Size, Opacity);
         await UntilAsync(() => PanelDiffers(over, Size, Opacity), "The panel of the on-screen controls");
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        for (var change = 0; change < 40; change++)
-        {
-            GamePictures.Set(((AllControlsPage)over.Panel.Shown).Size, change == 39 ? Size : 80 + change);
-        }
-
-        say($"measured: a change of the size takes {clock.Elapsed.TotalMilliseconds / 40:0.0} ms");
-        var place = over.Controls.Touches.Places.All[IndexOf(over, ControlFace.A)];
-        over.Model.Controls.Editor.Controls.Began(5, place.X, place.Y);
-        clock.Restart();
-        for (var step = 1; step <= 40; step++)
-        {
-            over.Model.Controls.Editor.Controls.Moved(5, place.X - (step == 40 ? 0 : step), place.Y);
-        }
-
-        say($"measured: a step of a drag takes {clock.Elapsed.TotalMilliseconds / 40:0.0} ms");
-        over.Model.Controls.Editor.Controls.Ended(5);
-        over.Model.Controls.Editor.Controls.Choose(-1);
         await AdjustOneControlAsync(over);
         await AdjustAStickAsync(over);
         await AddAControlAsync(over);
         await WriteOnAControlAsync(root, over);
         await MakeThePictureSmallerAsync(root, over);
+        await ChangeTheMouseAsync(over);
         await TryTheControlsAsync(over);
         PressOn(over, over.Model.Controls.Editor.Done);
         await UntilAsync(
@@ -361,6 +329,58 @@ internal sealed partial class NativePageWalk
         await UntilAsync(
             () => editor.Page != ControlsPage.All ? $"the panel shows {editor.Page}" : PageDiffers(over),
             "The panel after the way back from the picture");
+    }
+
+    // What a finger on the picture does reaches the input at once. The ways to click go by the movement, and the switch
+    // takes the rest of the page away and gives it back.
+    private async Task ChangeTheMouseAsync(OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        editor.Mouse.Command.Run();
+        await UntilAsync(
+            () => editor.Page != ControlsPage.Mouse ? $"the panel shows {editor.Page}" : PageDiffers(over),
+            "The page for the mouse");
+        foreach (var (at, movement) in new[]
+        {
+            (2, MouseMovement.Look), (0, MouseMovement.Direct), (1, MouseMovement.Trackpad),
+        })
+        {
+            Choose(((MousePage)over.Panel.Shown).Movement, at);
+            await UntilAsync(() => MouseDiffers(movement) ?? PageDiffers(over), $"The mouse that is {movement}");
+        }
+
+        GamePictures.Set(((MousePage)over.Panel.Shown).Speed, 80);
+        Choose(((MousePage)over.Panel.Shown).Clicks, 2);
+        await UntilAsync(
+            () => Router.TouchMouse is not { Speed: 80, Clicks: MouseClicks.Halves }
+                ? $"the input has {Router.TouchMouse}"
+                : PageDiffers(over),
+            "The speed and the way to click");
+        foreach (var disabled in (bool[])[true, false])
+        {
+            var control = AllIn<UISwitch>(over.Panel)
+                .First(control => control.AccessibilityLabel == editor.NoMouse.Name);
+            control.SetState(disabled, false);
+            control.SendActionForControlEvents(UIControlEvent.ValueChanged);
+            await UntilAsync(
+                () => MouseDiffers(disabled ? MouseMovement.Off : MouseMovement.Trackpad) ?? PageDiffers(over),
+                $"The page {(disabled ? "without" : "with")} the mouse");
+        }
+
+        PressOn(over, editor.Back);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.All ? $"the panel shows {editor.Page}" : PageDiffers(over),
+            "The panel after the way back from the mouse");
+    }
+
+    private string? MouseDiffers(MouseMovement movement) =>
+        Router.TouchMouse.Movement == movement ? null : $"the input has {Router.TouchMouse}";
+
+    private static void Choose(ChoiceView view, int at)
+    {
+        var segments = AllIn<UISegmentedControl>(view).Single();
+        segments.SelectedSegment = at;
+        segments.SendActionForControlEvents(UIControlEvent.ValueChanged);
     }
 
     // The game gets the touches while the player tries, and the panel comes back with its steps.

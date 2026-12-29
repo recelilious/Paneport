@@ -5,6 +5,7 @@ using System.ComponentModel;
 using Foundation;
 using Metal;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -191,17 +192,18 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
 
     public Task HoldLandscapeAsync(CancellationToken cancellationToken) => _landscape.HoldAsync(cancellationToken);
 
-    // The touch mode is the title's, or the user's default, which is read before anything on screen
-    // changes. A failure after that undoes what was done, so that Hide has nothing left to reverse.
-    public async Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null)
+    // What a finger on the picture does is the title's, by its preset. A failure undoes what was done, so that Hide has
+    // nothing left to reverse.
+    public Task ShowAsync(GameGraphics graphics, PresetMouse? touch = null)
     {
         _graphics = graphics;
 
         // Before the view model is made, which knows what a title's controls leave of it.
-        _input.Router.TouchMode = touch ?? await _input.LoadModeAsync();
+        _input.Router.TouchMouse = touch ?? new PresetMouse();
         try
         {
             Show();
+            return Task.CompletedTask;
         }
         catch (Exception)
         {

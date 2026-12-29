@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
+
 namespace Paneport.Core.Input;
 
 /// <summary>
@@ -31,12 +33,14 @@ public interface IGameInput
     /// <summary>Raised when <see cref="HasOnScreenGamepad"/> or <see cref="IsOnScreenGamepadVisible"/> changed.</summary>
     event EventHandler? OnScreenGamepadChanged;
 
-    /// <summary>Gets or sets how touches on the game's picture become mouse input (docs/design/input.md section 9).</summary>
-    TouchMouseMode TouchMode { get; set; }
+    /// <summary>
+    /// Gets or sets what a finger on the game's picture does as the mouse (docs/design/input.md section 9).
+    /// </summary>
+    PresetMouse TouchMouse { get; set; }
 
     /// <summary>
     /// Raised on the UI thread when a finger begins on the game's picture and does nothing there, because
-    /// <see cref="TouchMode"/> is <see cref="TouchMouseMode.Off"/>.
+    /// the movement of <see cref="TouchMouse"/> is <see cref="MouseMovement.Off"/>.
     /// </summary>
     event EventHandler? TouchIgnored;
 
@@ -73,7 +77,7 @@ public sealed class NoGameInput : IGameInput
     public bool IsOnScreenGamepadVisible => false;
 
     /// <inheritdoc/>
-    public TouchMouseMode TouchMode { get; set; }
+    public PresetMouse TouchMouse { get; set; } = new();
 
     /// <inheritdoc/>
     public event EventHandler? TouchIgnored

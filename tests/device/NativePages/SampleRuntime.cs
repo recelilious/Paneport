@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using Paneport.Core.Input;
+using Paneport.Core.Controls;
 using Paneport.Core.Launch;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Sessions;
@@ -67,7 +67,7 @@ internal sealed class SampleRuntime(SamplePhone? phone = null)
     }
 
     // The launch only says that it failed, so what the app's screen threw is kept for the script.
-    public async Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null)
+    public async Task ShowAsync(GameGraphics graphics, PresetMouse? touch = null)
     {
         try
         {

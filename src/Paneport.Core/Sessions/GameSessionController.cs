@@ -758,16 +758,16 @@ public sealed partial class GameSessionController : ObservableObject
         };
 
         var used = config.Presets.Of(config.Presets.Kind);
+        var areControlsOff = !TitlePlaySettings.ShowsOnScreenControls(config.Controls);
         config = config with
         {
             TouchMouse = used.Preset.TouchMouseFor(
-                used.Preset.SendsGamepadAlone && TitlePlaySettings.ShowsOnScreenControls(config.Controls),
-                !used.TouchMouse),
+                used.Preset.SendsGamepadAlone && !areControlsOff, !used.TouchMouse, isAlwaysMouse: areControlsOff),
         };
 
         // A preset that leaves room for its controls makes the picture, and so the game's monitor, smaller. Where
         // the controls are turned off there is nothing to leave room for.
-        if (TitlePlaySettings.ShowsOnScreenControls(config.Controls))
+        if (!areControlsOff)
         {
             config = config.WithPicture(used.Preset.Picture, pixels);
         }

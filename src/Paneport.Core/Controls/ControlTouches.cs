@@ -477,7 +477,8 @@ public sealed class ControlTouches : IDisposable
                 finger is { Follows: true } ? finger.Middle : null,
                 finger?.PushX ?? 0,
                 finger?.PushY ?? 0,
-                finger?.Turned ?? 0);
+                finger?.Turned ?? 0,
+                ControlDirections.ArmsOf(finger?.Way ?? ControlDirections.NoWay));
             if (shown != _shown[at])
             {
                 _shown[at] = shown;

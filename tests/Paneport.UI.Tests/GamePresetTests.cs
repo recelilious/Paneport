@@ -137,6 +137,28 @@ public sealed class GamePresetTests
         Assert.Equal(100, (await SharedAsync(game)).Size);
     }
 
+    // Nobody can answer a question in an app that is left, so a change that needs one waits for the panel's close.
+    [Fact]
+    public async Task ASharedPresetThatAnotherPlaceUsesIsNotWrittenWhenTheAppIsLeft()
+    {
+        using var game = new GameFixture();
+        var (id, _) = await ShareAsync(game, otherUses: true);
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        overlay.OpenMenuCommand.Execute(null);
+        overlay.Menu.Adjust.Command.Execute(null);
+        overlay.Controls.Editor.Size.Change(120);
+
+        overlay.Controls.KeepChange();
+        await Task.Delay(200, Token);
+
+        Assert.Null(overlay.Menu.Question);
+        Assert.Empty(await game.Workspace.Presets.ListAsync(id, Token));
+        Assert.Equal(100, (await SharedAsync(game)).Size);
+        overlay.Controls.Editor.Done.Command.Execute(null);
+        await UntilAsync(() => overlay.Menu.Question is not null);
+    }
+
     private static GameOverlayViewModel Overlay(GameFixture game) => new(
         game.Controller, game.Monitor, game.Input,
         kept: new TitlePlaySettings(game.Workspace.Compat, game.Fakes.Log, game.Workspace.Presets, game.Fakes.Settings));

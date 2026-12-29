@@ -61,6 +61,10 @@ internal static class ControlDirections
         return way % 2 == 0 ? [first] : [first, directions[((way / 2) + 1) % 4]];
     }
 
+    // The same as bits: 1 for up, 2 for right, 4 for down and 8 for left.
+    public static int ArmsOf(int way) => way == NoWay ? 0
+        : (1 << (way / 2)) | (way % 2 == 0 ? 0 : 1 << (((way / 2) + 1) % 4));
+
     private static ControlAction[] Keys(string characters) =>
         [.. characters.Select(character => ControlAction.Key(UsKeyboard.TryFind(character, out var key) ? key.Usage : 0))];
 }

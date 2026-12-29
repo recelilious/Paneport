@@ -506,6 +506,32 @@ public sealed class ControlTouchesTests
         Assert.Empty(play.Take());
     }
 
+    // The light of an arm goes by what the title gets, not by how far the finger is out on one side alone.
+    [Fact]
+    public void TheArmsThatShowAreTheDirectionsThatAreSent()
+    {
+        PadButtons[] buttons = [PadButtons.DPadUp, PadButtons.DPadRight, PadButtons.DPadDown, PadButtons.DPadLeft];
+        using var play = new ControlPlay(TestPresets.With(
+            TestPresets.Control(ControlFace.DPad, ControlAction.Pad(PadPart.DPad), 160)));
+        for (var turn = 0; turn < 360; turn += 5)
+        {
+            for (var far = 0; far <= 60; far += 3)
+            {
+                var (up, right) = (far * Math.Cos(turn * Math.PI / 180), far * Math.Sin(turn * Math.PI / 180));
+                Assert.True(play.Touch(0));
+                play.Move(0, x: right, y: -up);
+                play.After(1000);
+
+                var sent = buttons.Select((button, at) => play.Pad!.Value.Buttons.HasFlag(button) ? 1 << at : 0).Sum();
+                Assert.Equal((turn, far, sent), (turn, far, play.Touches.ShownBy(0).Arms));
+
+                play.Lift();
+                play.After(1000);
+                Assert.Equal(0, play.Touches.ShownBy(0).Arms);
+            }
+        }
+    }
+
     [Theory]
     [InlineData(0, -1, "DPadUp", "1a", "52", "1e")]
     [InlineData(1, -1, "DPadRight DPadUp", "07 1a", "4f 52", "1e 1f")]

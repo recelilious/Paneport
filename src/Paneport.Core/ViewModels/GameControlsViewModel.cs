@@ -38,7 +38,8 @@ public sealed partial class GameControlsViewModel : ObservableObject
     // the player goes on adjusting.
     private TaskCompletionSource<bool>? _trial;
 
-    // The player went on adjusting after a try, so what the panel closes with is kept in any case.
+    // The player went on adjusting after a try, or left the app with the panel open, so what the panel closes with is
+    // kept in any case.
     private bool _isContinued;
     private bool _isChanging;
 
@@ -114,6 +115,22 @@ public sealed partial class GameControlsViewModel : ObservableObject
             case AppControl.ChangePreset:
                 _ = ChangeKindAsync();
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Keeps what the open panel has changed so far. Whoever shows the game calls it when the app is no longer active,
+    /// because iOS may end the app without another word. A change of a shared preset that needs the question waits for
+    /// the panel's close, since nobody could answer now.
+    /// </summary>
+    public void KeepChange()
+    {
+        if (IsAdjusting && _begun is { } begun && (_isContinued || !ControlsEditor.Same(begun, Preset))
+            && _kept is { } kept && _config is { } config && _used is { } used)
+        {
+            // Also a change that the player takes back afterwards has to be written then.
+            _isContinued = true;
+            _used = KeepAsync(kept, config, used, Preset, trial: null, isLeaving: true);
         }
     }
 
@@ -231,7 +248,9 @@ public sealed partial class GameControlsViewModel : ObservableObject
         if (_config is not null)
         {
             _input.TouchMouse = Preset.TouchMouseFor(
-                HasTouchMouseSwitch, IsTouchMouseDisabled && _keyboard is not { IsOpen: true });
+                HasTouchMouseSwitch,
+                IsTouchMouseDisabled,
+                isAlwaysMouse: _keyboard is { IsOpen: true } || !_input.ShowsOnScreenGamepad);
         }
     }
 
@@ -349,7 +368,8 @@ public sealed partial class GameControlsViewModel : ObservableObject
         GameSessionConfig config,
         Task<UsedControlPreset> before,
         ControlPreset changed,
-        Task<bool>? trial)
+        Task<bool>? trial,
+        bool isLeaving = false)
     {
         var used = await before;
 
@@ -366,7 +386,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
             var forAll = others is { Titles: 0, Defaults: false };
             if (!forAll)
             {
-                if (trial is not null && !await trial)
+                if (isLeaving || (trial is not null && !await trial))
                 {
                     return used;
                 }

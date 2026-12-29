@@ -37,10 +37,11 @@ public sealed class GameControlsViewModelTests
 
         var controls = overlay.Controls;
         Assert.Equal(ControlPresetKind.KeyboardMouse, controls.Preset.Kind);
-        Assert.Equal((100, 100), (controls.Size.Number, controls.Opacity.Number));
-        Assert.Equal(("100%", 50, 150), (controls.Size.Value, controls.Size.Minimum, controls.Size.Maximum));
-        Assert.Equal((0, 100), (controls.Opacity.Minimum, controls.Opacity.Maximum));
-        Assert.False(controls.Reset.Command.CanExecute(null));
+        var editor = controls.Editor;
+        Assert.Equal((100, 100), (editor.Size.Number, editor.Opacity.Number));
+        Assert.Equal(("100%", 50, 150), (editor.Size.Value, editor.Size.Minimum, editor.Size.Maximum));
+        Assert.Equal((0, 100), (editor.Opacity.Minimum, editor.Opacity.Maximum));
+        Assert.Same(controls.Preset, editor.Controls.Preset);
     }
 
     [Fact]
@@ -69,7 +70,7 @@ public sealed class GameControlsViewModelTests
         overlay.Menu.Adjust.Command.Execute(null);
         Assert.True(game.Input.IsBlocked);
         Assert.True(controls.AreShown);
-        controls.Done.Command.Execute(null);
+        controls.Editor.Done.Command.Execute(null);
 
         overlay.UseOldGamepad();
         Assert.False(controls.AreShown);
@@ -111,7 +112,7 @@ public sealed class GameControlsViewModelTests
         Assert.False(overlay.IsMenuOpen);
         Assert.Equal([true], game.Input.Blocks);
 
-        overlay.Controls.Done.Command.Execute(null);
+        overlay.Controls.Editor.Done.Command.Execute(null);
         Assert.False(overlay.Controls.IsAdjusting);
         Assert.Equal([true, false], game.Input.Blocks);
     }
@@ -126,14 +127,14 @@ public sealed class GameControlsViewModelTests
         var controls = overlay.Controls;
         Adjust(overlay);
 
-        controls.Size.Change(80);
-        controls.Opacity.Change(40);
+        controls.Editor.Size.Change(80);
+        controls.Editor.Opacity.Change(40);
 
         Assert.Equal((80, 40), (controls.Preset.Size, controls.Preset.Strength));
-        Assert.Equal(("80%", "40%"), (controls.Size.Value, controls.Opacity.Value));
+        Assert.Equal(("80%", "40%"), (controls.Editor.Size.Value, controls.Editor.Opacity.Value));
         Assert.Empty(await game.Workspace.Presets.ListAsync(id, Token));
 
-        controls.Done.Command.Execute(null);
+        controls.Editor.Done.Command.Execute(null);
 
         var own = await KeptAsync(game, id, preset => preset.Preset.Size == 80);
         Assert.Equal(40, own.Preset.Strength);
@@ -141,14 +142,14 @@ public sealed class GameControlsViewModelTests
 
         // The next change goes into the same file.
         Adjust(overlay);
-        controls.Size.Change(120);
-        controls.Done.Command.Execute(null);
+        controls.Editor.Size.Change(120);
+        controls.Editor.Done.Command.Execute(null);
 
         Assert.Equal(own.Id, (await KeptAsync(game, id, preset => preset.Preset.Size == 120)).Id);
     }
 
     [Fact]
-    public async Task ResetSetsBothBackAndAChangeThatEndsWhereItBeganWritesNothing()
+    public async Task AChangeThatEndsWhereItBeganWritesNothing()
     {
         using var game = new GameFixture();
         var id = await game.PlayableAsync();
@@ -156,15 +157,15 @@ public sealed class GameControlsViewModelTests
         await game.Controller.LaunchAsync(id, Token);
         var controls = overlay.Controls;
         Adjust(overlay);
-        controls.Size.Change(80);
-        controls.Opacity.Change(40);
-        Assert.True(controls.Reset.Command.CanExecute(null));
+        controls.Editor.Size.Change(80);
+        controls.Editor.Opacity.Change(40);
 
-        controls.Reset.Command.Execute(null);
+        controls.Editor.Undo.Command.Execute(null);
+        controls.Editor.Undo.Command.Execute(null);
 
-        Assert.Equal((100, 100), (controls.Size.Number, controls.Opacity.Number));
-        Assert.False(controls.Reset.Command.CanExecute(null));
-        controls.Done.Command.Execute(null);
+        Assert.Equal((100, 100), (controls.Editor.Size.Number, controls.Editor.Opacity.Number));
+        Assert.False(controls.Editor.Undo.Command.CanExecute(null));
+        controls.Editor.Done.Command.Execute(null);
 
         // What is kept is kept one after another, so this would come after a preset.
         overlay.OpenMenuCommand.Execute(null);
@@ -186,12 +187,12 @@ public sealed class GameControlsViewModelTests
         var overlay = Overlay(game);
         await game.Controller.LaunchAsync(id, Token);
         Adjust(overlay);
-        overlay.Controls.Size.Change(80);
+        overlay.Controls.Editor.Size.Change(80);
 
         switch (way)
         {
             case "done":
-                overlay.Controls.Done.Command.Execute(null);
+                overlay.Controls.Editor.Done.Command.Execute(null);
                 break;
             case "controller's chord":
                 game.Input.RequestMenu();
@@ -226,9 +227,9 @@ public sealed class GameControlsViewModelTests
             game.Workspace.Storage.PathOf(StorageLayout.Compat), "local-*.json", SearchOption.AllDirectories));
         Directory.CreateDirectory(file + ".tmp");
         Adjust(overlay);
-        overlay.Controls.Size.Change(80);
+        overlay.Controls.Editor.Size.Change(80);
 
-        overlay.Controls.Done.Command.Execute(null);
+        overlay.Controls.Editor.Done.Command.Execute(null);
         await UntilAsync(() => Task.FromResult(overlay.NoticeText.Length > 0));
 
         const string NotKept = "The change could not be saved. It holds until the game ends.";
@@ -400,6 +401,136 @@ public sealed class GameControlsViewModelTests
 
         Assert.False(overlay.IsMenuOpen);
         Assert.False(game.Input.IsBlocked);
+    }
+
+    [Fact]
+    public async Task ATryClosesThePanelKeepsTheChangeAndContinuingBringsItBackWithItsSteps()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        var controls = overlay.Controls;
+        Assert.False(controls.Continue.Command.CanExecute(null));
+        Adjust(overlay);
+        controls.Editor.Size.Change(80);
+
+        controls.Editor.Try.Command.Execute(null);
+
+        Assert.Equal((true, false, false), (controls.IsTrying, controls.IsAdjusting, game.Input.IsBlocked));
+        Assert.False(controls.Editor.Undo.Command.CanExecute(null));
+        await KeptAsync(game, id, preset => preset.Preset.Size == 80);
+
+        controls.Continue.Command.Execute(null);
+
+        Assert.Equal((false, true, true), (controls.IsTrying, controls.IsAdjusting, game.Input.IsBlocked));
+        Assert.False(controls.Continue.Command.CanExecute(null));
+        Assert.True(controls.Editor.Undo.Command.CanExecute(null));
+        controls.Editor.Undo.Command.Execute(null);
+        Assert.Equal(100, controls.Preset.Size);
+        controls.Editor.Done.Command.Execute(null);
+        await KeptAsync(game, id, preset => preset.Preset.Size == 100);
+    }
+
+    [Fact]
+    public async Task WhatWasKeptForATryIsNotKeptAgain()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        var controls = overlay.Controls;
+        Adjust(overlay);
+        controls.Editor.Size.Change(80);
+        controls.Editor.Try.Command.Execute(null);
+        var own = await KeptAsync(game, id, preset => preset.Preset.Size == 80);
+        await UntilAsync(async () => (await EntryAsync(game, id)).ControlPresets?.Gamepad?.Preset == own.Id);
+
+        // Another keeping of the preset would fail now, and be said.
+        var file = Assert.Single(Directory.GetFiles(
+            game.Workspace.Storage.PathOf(StorageLayout.Compat), "local-*.json", SearchOption.AllDirectories));
+        Directory.CreateDirectory(file + ".tmp");
+        controls.Continue.Command.Execute(null);
+        controls.Editor.Done.Command.Execute(null);
+        await Task.Delay(200, Token);
+
+        Assert.Empty(overlay.NoticeText);
+    }
+
+    [Theory]
+    [InlineData("the menu")]
+    [InlineData("controller's chord")]
+    [InlineData("controller connected")]
+    [InlineData("switched off")]
+    [InlineData("old controls")]
+    [InlineData("keyboard")]
+    [InlineData("the game ends")]
+    public async Task ATryEndsWhereThePanelCannotComeBack(string way)
+    {
+        using var game = new GameFixture();
+        game.Fakes.Settings.Saved = AppSettings.Default with { DeveloperMode = true };
+        var (router, keyboard) = Keyboard(game);
+        var input = way == "keyboard" ? (IGameInput)router : game.Input;
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, input, keyboard, Kept(game));
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
+        Adjust(overlay);
+        overlay.Controls.Editor.Try.Command.Execute(null);
+        Assert.True(overlay.Controls.IsTrying);
+
+        switch (way)
+        {
+            case "the menu":
+                overlay.OpenMenuCommand.Execute(null);
+                break;
+            case "controller's chord":
+                game.Input.RequestMenu();
+                Assert.True(overlay.IsMenuOpen);
+                break;
+            case "controller connected":
+                game.Input.HasOnScreenGamepad = false;
+                break;
+            case "switched off":
+                game.Input.ShowsOnScreenGamepad = false;
+                break;
+            case "old controls":
+                overlay.UseOldGamepad();
+                break;
+            case "keyboard":
+                keyboard.Open();
+                break;
+            default:
+                game.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, 7, 0));
+                game.Dispatcher.RunPending();
+                break;
+        }
+
+        Assert.False(overlay.Controls.IsTrying);
+        Assert.False(overlay.Controls.Continue.Command.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task ThePanelBeginsAnewFromTheMenuAndKeepsADragThatItsClosingEnds()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        var controls = overlay.Controls;
+        var editor = controls.Editor.Controls;
+        editor.Fit(874, 402, 62, 0, 62, 21);
+        Adjust(overlay);
+        var place = editor.Places.All[0];
+        editor.Began(1, place.X, place.Y);
+        editor.Moved(1, place.X + 40, place.Y - 40);
+        var dragged = controls.Preset.Controls[0];
+
+        game.Input.RequestMenu();
+        Adjust(overlay);
+
+        Assert.Equal(dragged, controls.Preset.Controls[0]);
+        Assert.Equal((-1, false), (editor.Chosen, editor.CanUndo));
+        Assert.Empty(editor.Guides);
+        await KeptAsync(game, id, preset => preset.Preset.Controls[0] == dragged);
     }
 
     private static TitlePlaySettings Kept(GameFixture game) =>

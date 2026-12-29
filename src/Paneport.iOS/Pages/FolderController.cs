@@ -33,7 +33,7 @@ internal sealed class FolderController : UIViewController, IAskingPage
         _model = model;
         _follower = new ModelFollower(Draw);
         _question = new QuestionAlert(this, model);
-        _name = new NameAlert(this, model);
+        _name = new NameAlert(this, () => model.NameQuestion);
         _refusal = new RefusalAlert(this, model);
         NavigationItem.Title = model.Header;
         NavigationItem.LargeTitleDisplayMode = UINavigationItemLargeTitleDisplayMode.Never;

@@ -89,4 +89,144 @@ public static class ControlPresetTexts
         AppControl.ChangePreset => UiLanguage.Pick("Preset", "换预设"),
         _ => UiLanguage.Pick("Menu", "菜单"),
     };
+
+    /// <summary>Takes the latest step back.</summary>
+    public static string Undo => UiLanguage.Pick("Undo", "撤销");
+
+    /// <summary>Does the step that was taken back again.</summary>
+    public static string Redo => UiLanguage.Pick("Redo", "重做");
+
+    /// <summary>Closes the panel for a while.</summary>
+    public static string Try => UiLanguage.Pick("Try it", "试一下");
+
+    /// <summary>Opens the panel again.</summary>
+    public static string Continue => UiLanguage.Pick("Continue adjusting", "继续调整");
+
+    /// <summary>Below the preset's name.</summary>
+    public static string HowToChoose => UiLanguage.Pick("Tap a control to change it alone, or drag it", "点一个按键单独调，按住可以拖走");
+
+    /// <summary>Adds a control.</summary>
+    public static string AddControl => UiLanguage.Pick("Add a control", "加按键");
+
+    /// <summary>Lets every control change sides.</summary>
+    public static string Mirror => UiLanguage.Pick("Swap sides", "左右对调");
+
+    /// <summary>Above the shipped presets.</summary>
+    public static string Restore => UiLanguage.Pick("Restore", "恢复成");
+
+    /// <summary>Takes a control's own strength away.</summary>
+    public static string FollowAll => UiLanguage.Pick("Same as all", "跟随总的");
+
+    /// <summary>How long a control holds down.</summary>
+    public static string OnPress => UiLanguage.Pick("On press", "按下时");
+
+    /// <summary>While the finger is on it.</summary>
+    public static string Hold => UiLanguage.Pick("Hold", "按住");
+
+    /// <summary>From one touch to the next.</summary>
+    public static string Lock => UiLanguage.Pick("Lock", "锁住");
+
+    /// <summary>Again and again.</summary>
+    public static string Repeat => UiLanguage.Pick("Repeat", "连发");
+
+    /// <summary>The user's own word.</summary>
+    public static string Word => UiLanguage.Pick("Word on the control", "显示的字");
+
+    /// <summary>No own word.</summary>
+    public static string Automatic => UiLanguage.Pick("Automatic", "自动");
+
+    /// <summary>How a stick answers.</summary>
+    public static string Feel => UiLanguage.Pick("Feel", "手感");
+
+    /// <summary>Where a stick's middle is.</summary>
+    public static string Middle => UiLanguage.Pick("Middle", "中心");
+
+    /// <summary>Always at the same place.</summary>
+    public static string Fixed => UiLanguage.Pick("Fixed", "固定");
+
+    /// <summary>Where the finger lands.</summary>
+    public static string UnderTheFinger => UiLanguage.Pick("Under the finger", "跟着手指");
+
+    /// <summary>Copies a control.</summary>
+    public static string Duplicate => UiLanguage.Pick("Duplicate", "复制");
+
+    /// <summary>The curve of a stick.</summary>
+    public static string Curve => UiLanguage.Pick("Curve", "曲线");
+
+    /// <summary>What is pushed.</summary>
+    public static string Linear => UiLanguage.Pick("Linear", "直线");
+
+    /// <summary>Finer in the middle.</summary>
+    public static string Soft => UiLanguage.Pick("Soft", "柔和");
+
+    /// <summary>Very fine in the middle.</summary>
+    public static string Fine => UiLanguage.Pick("Fine", "精准");
+
+    /// <summary>Much for a small push.</summary>
+    public static string Fast => UiLanguage.Pick("Fast", "灵敏");
+
+    /// <summary>Numbers of the user's own.</summary>
+    public static string Custom => UiLanguage.Pick("Custom", "自定义");
+
+    /// <summary>Which part of the way counts.</summary>
+    public static string DeadZone => UiLanguage.Pick("Dead zone", "死区");
+
+    /// <summary>No dead zone.</summary>
+    public static string NoDeadZone => UiLanguage.Pick("None", "无");
+
+    /// <summary>A small dead zone.</summary>
+    public static string Small => UiLanguage.Pick("Small", "小");
+
+    /// <summary>The usual dead zone.</summary>
+    public static string Normal => UiLanguage.Pick("Normal", "标准");
+
+    /// <summary>A large dead zone.</summary>
+    public static string Large => UiLanguage.Pick("Large", "大");
+
+    /// <summary>The inner end of the dead zone.</summary>
+    public static string Inner => UiLanguage.Pick("Ignored in the middle", "中间不算的");
+
+    /// <summary>The outer end.</summary>
+    public static string Outer => UiLanguage.Pick("Full from here", "推到这里算满");
+
+    /// <summary>The first value.</summary>
+    public static string Start => UiLanguage.Pick("Given at once", "一动就先给");
+
+    /// <summary>Below the chart.</summary>
+    public static string HowFarPushed => UiLanguage.Pick("How far it is pushed", "推多远");
+
+    /// <summary>Says that the points move.</summary>
+    public static string DragThePoints => UiLanguage.Pick("Drag the two points", "拖图上的两个点");
+
+    /// <summary>Beside a stick to try.</summary>
+    public static string TryTheStick => UiLanguage.Pick("Push it and see where it lands", "推一推，看它落在哪");
+
+    /// <summary>The View button.</summary>
+    public static string ViewButton => UiLanguage.Pick("View button", "View 键");
+
+    /// <summary>The Menu button.</summary>
+    public static string MenuButton => UiLanguage.Pick("Menu button", "Menu 键");
+
+    /// <summary>The left stick.</summary>
+    public static string LeftStick => UiLanguage.Pick("Left stick", "左摇杆");
+
+    /// <summary>The right stick.</summary>
+    public static string RightStick => UiLanguage.Pick("Right stick", "右摇杆");
+
+    /// <summary>A stick beside keys.</summary>
+    public static string Stick => UiLanguage.Pick("Stick", "摇杆");
+
+    /// <summary>What a control sends, below its name.</summary>
+    public static string Sends(string what) => UiLanguage.Pick($"Sends {what}", $"发 {what}");
+
+    /// <summary>The title of the page of a stick.</summary>
+    public static string FeelOf(string stick) => UiLanguage.Pick($"{stick} · feel", $"{stick} · 手感");
+
+    /// <summary>The feel of a stick in a few words, by the names of its curve and dead zone.</summary>
+    public static string FeelInShort(string curve, string deadZone) =>
+        UiLanguage.Pick($"{curve} · dead zone {deadZone.ToLowerInvariant()}", $"{curve} · 死区{deadZone}");
+
+    /// <summary>The switch of the double tap, by the button that it presses.</summary>
+    public static string DoubleTap(string button) =>
+        UiLanguage.Pick($"Double tap presses {button}", $"双击等于按下 {button}");
 }

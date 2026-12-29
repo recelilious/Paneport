@@ -7,6 +7,7 @@ using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Paneport.Core.Sessions;
 using Paneport.Core.Texts;
+using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS;
 using Paneport.IOS.Pages;
@@ -119,13 +120,27 @@ internal sealed partial class NativePageWalk
         var clock = System.Diagnostics.Stopwatch.StartNew();
         for (var change = 0; change < 40; change++)
         {
-            over.Panel.Size.SetValue(change == 39 ? Size : 80 + change, false);
-            over.Panel.Size.SendActionForControlEvents(UIControlEvent.ValueChanged);
+            GamePictures.Set(((AllControlsPage)over.Panel.Shown).Size, change == 39 ? Size : 80 + change);
         }
 
-        say($"a change of the size takes {clock.Elapsed.TotalMilliseconds / 40:0.0} ms");
-        ButtonsIn(over.Panel).First(button => button.Configuration?.Title == over.Model.Controls.Done.Text)
-            .PerformPrimaryAction();
+        say($"measured: a change of the size takes {clock.Elapsed.TotalMilliseconds / 40:0.0} ms");
+        var place = over.Controls.Touches.Places.All[IndexOf(over, ControlFace.A)];
+        over.Model.Controls.Editor.Controls.Began(5, place.X, place.Y);
+        clock.Restart();
+        for (var step = 1; step <= 40; step++)
+        {
+            over.Model.Controls.Editor.Controls.Moved(5, place.X - (step == 40 ? 0 : step), place.Y);
+        }
+
+        say($"measured: a step of a drag takes {clock.Elapsed.TotalMilliseconds / 40:0.0} ms");
+        over.Model.Controls.Editor.Controls.Ended(5);
+        over.Model.Controls.Editor.Controls.Choose(-1);
+        await AdjustOneControlAsync(over);
+        await AdjustAStickAsync(over);
+        await AddAControlAsync(over);
+        await WriteOnAControlAsync(root, over);
+        await TryTheControlsAsync(over);
+        PressOn(over, over.Model.Controls.Editor.Done);
         await UntilAsync(
             () => !over.Panel.Hidden ? "the panel still shows" : GameDiffers(root, over), "The game after the panel");
         await LookForItsOwnAsync(
@@ -203,6 +218,147 @@ internal sealed partial class NativePageWalk
             : null;
     }
 
+    // A finger takes A along, which shows where it stood, and undo brings it back.
+    private async Task AdjustOneControlAsync(OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        ControlPlace placeOf() => over.Controls.Touches.Places.All[IndexOf(over, ControlFace.A)];
+        var before = placeOf();
+        GamePictures.Drag(over, ControlFace.A, across: -70, down: -60);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.One ? $"the panel shows {editor.Page}"
+                : Math.Abs(before.X - 70 - placeOf().X) > 6 || Math.Abs(before.Y - 60 - placeOf().Y) > 6
+                    ? $"it went from {before} to {placeOf()}"
+                : PageDiffers(over),
+            "The control that a finger moved");
+        GamePictures.Set(((OneControlPage)over.Panel.Shown).Size, 150);
+        await UntilAsync(
+            () => Math.Abs((placeOf().Width / before.Width) - 1.5) > 0.01 ? $"it is {placeOf().Width} wide"
+                : PageDiffers(over),
+            "The larger control");
+        PressOn(over, editor.Undo);
+        PressOn(over, editor.Undo);
+        await UntilAsync(
+            () => placeOf() != before ? $"it stands at {placeOf()} and not at {before}" : PageDiffers(over),
+            "The control after both steps back");
+
+        // To the middle at the top, where the panel stands.
+        GamePictures.Drag(over, ControlFace.A, ((double)over.Bounds.Width / 2) - before.X, 60 - before.Y);
+        await UntilAsync(
+            () => over.Panel.Frame.Contains(new CGPoint(placeOf().X, placeOf().Y)) ? "the panel covers it"
+                : PageDiffers(over),
+            "The panel beside the control");
+        PressOn(over, editor.Undo);
+    }
+
+    private async Task AdjustAStickAsync(OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        GamePictures.Drag(over, ControlFace.LeftStick, 0, 0);
+        editor.Feel.Command.Run();
+        editor.Curve.Choose(2);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.Stick ? $"the panel shows {editor.Page}"
+                : over.Model.Controls.Preset.LeftStick.Curve != StickCurve.Fine ? "the curve is not the fine one"
+                : PageDiffers(over),
+            "The feel of a stick");
+        editor.DeadZone.Choose(4);
+        await UntilAsync(() => PageDiffers(over), "The dead zone of the player's own");
+        PressOn(over, editor.Back);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.One ? $"the panel shows {editor.Page}" : PageDiffers(over),
+            "The stick after the way back");
+    }
+
+    // One more of a kind, which goes again.
+    private async Task AddAControlAsync(OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        var before = over.Model.Controls.Preset.Controls.Count;
+        editor.Controls.Choose(-1);
+        await UntilAsync(() => PageDiffers(over), "The panel for all controls");
+        PressOn(over, editor.Add);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.Add ? $"the panel shows {editor.Page}" : PageDiffers(over),
+            "The controls that can be added");
+        editor.Faces[0].Command.Run();
+        await UntilAsync(
+            () => over.Model.Controls.Preset.Controls.Count != before + 1 ? "it is not there"
+                : over.Controls.Touches.Places.All.Count != before + 1 ? "the screen does not show it"
+                : PageDiffers(over),
+            "The added control");
+        PressOn(over, editor.Remove);
+        await UntilAsync(
+            () => over.Model.Controls.Preset.Controls.Count != before ? "it is still there" : PageDiffers(over),
+            "The controls without it");
+    }
+
+    // A word of the player's own, which iOS's alert asks for over the game.
+    private async Task WriteOnAControlAsync(RootViewController root, OverGameView over)
+    {
+        const string Word = "Jump";
+        var editor = over.Model.Controls.Editor;
+        GamePictures.Drag(over, ControlFace.A, 0, 0);
+        editor.Word.Command.Run();
+        await UntilAsync(
+            () => root.PresentedViewController is not UIAlertController { ViewIfLoaded.Window: not null } alert
+                ? "no question shows"
+                : alert.GetTransitionCoordinator() is not null ? "the question still comes"
+                : alert.Title != editor.Word.Name ? $"it asks for {alert.Title}"
+                : null,
+            "The question for the word on a control");
+        root.PresentedViewController?.DismissViewController(true, () => over.Panel.AnswerWord(Word));
+        await UntilAsync(
+            () => root.PresentedViewController is not null ? "the question still shows"
+                : editor.Title != Word ? $"the control is called {editor.Title}"
+                : editor.Word.ButtonText != Word ? $"its word is {editor.Word.ButtonText}"
+                : PageDiffers(over),
+            "The control with the player's word");
+        PressOn(over, editor.Undo);
+    }
+
+    // The game gets the touches while the player tries, and the panel comes back with its steps.
+    private async Task TryTheControlsAsync(OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        PressOn(over, editor.Try);
+        await UntilAsync(
+            () => !over.Panel.Hidden || !over.Adjusting.Hidden ? "the panel still shows"
+                : over.Continue.Hidden || !over.Button.Hidden ? "there is no way back to the panel"
+                : Router.IsBlocked ? "the input is held back"
+                : OutOfReach(over, LabelsIn(over.Continue)),
+            "The trial of the controls");
+        over.Continue.PerformPrimaryAction();
+        await UntilAsync(
+            () => over.Panel.Hidden || !over.Continue.Hidden ? "the panel does not show"
+                : !editor.Undo.Command.CanExecute(null) ? "the steps are gone"
+                : PageDiffers(over),
+            "The panel after the trial");
+    }
+
+    // Every text of the page can be read and reached.
+    private static string? PageDiffers(OverGameView over)
+    {
+        var (panel, page) = (over.Panel, over.Panel.Shown);
+        return panel.Hidden || page.Hidden ? "the page does not show"
+            : panel.Frame.Bottom > over.Bounds.Height || panel.Frame.Y < 0 ? $"the panel is at {panel.Frame}"
+            : ButtonsDiffer(panel) ?? OutOfReach(over, LabelsBesideChoices(panel));
+    }
+
+    // The parts of iOS's segments are its own.
+    private static IEnumerable<UILabel> LabelsBesideChoices(UIView view) =>
+        view.Hidden || view is UISegmentedControl ? []
+        : view is UILabel label ? [label]
+        : view.Subviews.SelectMany(LabelsBesideChoices);
+
+    private static int IndexOf(OverGameView over, ControlFace face) =>
+        over.Controls.Touches.Places.Preset.Controls.ToList().FindIndex(control => control.Face == face);
+
+    // A button of the panel, by its words or, for a sign, by what VoiceOver says.
+    private static void PressOn(OverGameView over, ShelfMenuItem item) => ButtonsIn(over.Panel)
+        .First(button => button.Configuration?.Title == item.Text || button.AccessibilityLabel == item.Text)
+        .PerformPrimaryAction();
+
     // The pages are gone, the button stands where the on-screen controls leave room for it, and every other touch
     // goes to them or to the game.
     private string? GameDiffers(RootViewController root, OverGameView over)
@@ -230,19 +386,19 @@ internal sealed partial class NativePageWalk
     // It leaves the lower part of the screen free, and the controls have changed already.
     private string? PanelDiffers(OverGameView over, int size, int opacity)
     {
-        var (panel, model) = (over.Panel, over.Model.Controls);
+        var (panel, editor) = (over.Panel, over.Model.Controls.Editor);
         var preset = over.Controls.Touches.Places.Preset;
         return panel.Hidden || !over.Menu.Hidden || !over.Button.Hidden || !Router.IsBlocked
                 ? "the panel does not show"
-            : panel.Frame.Bottom > over.Bounds.Height * 0.6f ? $"it is at {panel.Frame}"
+            : panel.Frame.Bottom > over.Bounds.Height * 0.7f ? $"it is at {panel.Frame}"
             : (preset.Size, preset.Strength) != (size, opacity)
                 ? $"the controls have {preset.Size} and {preset.Strength}"
             : TextsDiffer(
                 panel,
-                [OverlayTexts.AdjustControls, model.Reset.Text, model.Done.Text, model.Size.Name, model.Size.Value,
-                    model.Opacity.Name, model.Opacity.Value])
-                ?? ButtonsDiffer(panel)
-                ?? OutOfReach(over, LabelsIn(panel));
+                [editor.Title, editor.Detail, editor.Try.Text, editor.Done.Text, editor.Size.Name, editor.Size.Value,
+                    editor.Opacity.Name, editor.Opacity.Value, editor.Add.Text, editor.Mirror.Text,
+                    ControlsEditorViewModel.RestoreText])
+                ?? PageDiffers(over);
     }
 
     // It hangs from the place of its button and covers the controls behind it up to their edge, all of it can be

@@ -56,4 +56,38 @@ public sealed class StickFeelTests
     [Fact]
     public void AStickInItsMiddleGivesNothing() =>
         Assert.Equal(0, new StickFeel { DeadZone = new(0, 100, 40) }.AnswerTo(0));
+
+    // What the page draws is what it takes back.
+    [Fact]
+    public void APointSetWhereItStandsOnTheChartStaysAsItIs()
+    {
+        foreach (var curve in new[] { StickCurve.Line, StickCurve.Soft, StickCurve.Fine, StickCurve.Fast })
+        {
+            foreach (var zone in new[]
+                { StickDeadZone.None, StickDeadZone.Small, StickDeadZone.Normal, StickDeadZone.Large })
+            {
+                var feel = new StickFeel { Curve = curve, DeadZone = zone };
+                for (var point = 0; point < 2; point++)
+                {
+                    var (across, up) = feel.PointAt(point);
+
+                    Assert.Equal(curve, feel.WithPointAt(point, across, up));
+                    Assert.Equal(up, feel.AnswerTo(across), 9);
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(0, -1, -1, 5, 0, 67, 67)]
+    [InlineData(0, 2, 2, 57, 67, 67, 67)]
+    [InlineData(1, -1, -1, 33, 33, 43, 33)]
+    [InlineData(1, 2, 2, 33, 33, 95, 100)]
+    public void APointStopsAtTheLimitsAndAtTheOtherOne(
+        int point, double across, double up, int x1, int y1, int x2, int y2)
+    {
+        var feel = new StickFeel { DeadZone = StickDeadZone.None };
+
+        Assert.Equal(new StickCurve(x1, y1, x2, y2), feel.WithPointAt(point, across, up));
+    }
 }

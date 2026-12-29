@@ -52,6 +52,32 @@ public static class OverGamePlaces
     /// <returns>The distance.</returns>
     public static double RightOfTheMenu(double safeRight) => Math.Max(LeastRightOfTheMenu, safeRight);
 
+    /// <summary>
+    /// Gives where the panel that adjusts the on-screen controls stands: where it covers the chosen control least.
+    /// It stays where it is if it can, and prefers the middle to a side.
+    /// </summary>
+    /// <param name="from">Where the safe area begins, from the left edge.</param>
+    /// <param name="to">Where it ends.</param>
+    /// <param name="width">The width of the panel.</param>
+    /// <param name="now">Where its middle is now.</param>
+    /// <param name="left">The left side of the chosen control.</param>
+    /// <param name="right">Its right side, the same as the left one where none is chosen.</param>
+    /// <returns>The place of its middle.</returns>
+    public static double MiddleOfThePanel(double from, double to, double width, double now, double left, double right)
+    {
+        var (first, last) = (from + Edge + (width / 2), to - Edge - (width / 2));
+        if (first >= last)
+        {
+            return (first + last) / 2;
+        }
+
+        double[] places = [Math.Clamp(now, first, last), (first + last) / 2, first, last];
+        return places.MinBy(covered);
+
+        double covered(double place) =>
+            Math.Max(0, Math.Min(place + (width / 2), right) - Math.Max(place - (width / 2), left));
+    }
+
     /// <summary>Gives the widest that the texts may be.</summary>
     /// <param name="width">The width of the screen.</param>
     /// <param name="safeLeft">The safe area's inset at the left.</param>

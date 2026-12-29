@@ -334,7 +334,8 @@ internal static class ControlPictures
         }
         else
         {
-            using var wheel = CGPath.FromRoundedRect(new CGRect(-1.7, -7.5, 3.4, 7), 1.7f, 1.7f);
+            // A corner of half the width, as a rounded float, would be too wide, and .NET's binding throws then.
+            using var wheel = CGPath.FromRoundedRect(new CGRect(-1.7, -7.5, 3.4, 7), 1.6f, 1.6f);
             context.AddPath(wheel);
             context.SetFillColor(1, sign == ControlSign.MiddleButton ? (nfloat)StrengthOfTheWords : 0.35f);
             context.FillPath();

@@ -407,7 +407,8 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             return;
         }
 
-        LetGo(slot);
+        // The keys and locks of the other controllers go as well (C-0008 section 7).
+        LetGoAll();
         _plays[slot] = null;
         _controllers[slot] = null;
         _categories.Remove(key);

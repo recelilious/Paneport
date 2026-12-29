@@ -375,6 +375,10 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     internal partial bool IsLaunchLive { get; private set; }
 
+    // Whether the title is being removed with its Windows files, which takes a while.
+    [ObservableProperty]
+    internal partial bool IsRemovingWindowsFiles { get; private set; }
+
     // Whether the page shows how its own launch went.
     [ObservableProperty]
     internal partial bool HasOutcome { get; private set; }
@@ -864,6 +868,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     // While a launch of this title runs, its files must stay: no removal and no update.
     private void Lock(bool busy)
     {
+        busy |= IsRemovingWindowsFiles;
         CanRemove = _removable && !busy;
         CanUpdate = _updatable && !busy;
         ConfirmsRemoval &= CanRemove;
@@ -939,16 +944,39 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private void KeepTitle() => ConfirmsRemoval = false;
 
     [RelayCommand]
-    private async Task RemoveAsync()
+    private Task RemoveAsync() => TakeAwayAsync(withWindowsFiles: false);
+
+    [RelayCommand]
+    private Task RemoveWithWindowsFilesAsync() => TakeAwayAsync(withWindowsFiles: true);
+
+    private async Task TakeAwayAsync(bool withWindowsFiles)
     {
-        if (!ConfirmsRemoval || !CanRemove)
+        if (!ConfirmsRemoval || !CanRemove || (withWindowsFiles && _steam.Games is null))
         {
             return;
         }
 
         ConfirmsRemoval = false;
+        IDisposable? removal = null;
         try
         {
+            if (withWindowsFiles)
+            {
+                // The page is busy and offers nothing until the title has gone.
+                AnswerText = string.Empty;
+                _answerFromCheck = false;
+                IsRemovingWindowsFiles = true;
+                ShowLaunch();
+
+                // The Windows files come first: where they cannot go, the title stays as it is.
+                removal = await _steam.Games!.Controller.DeleteWindowsFilesAsync(TitleId.Steam(_appId), CancellationToken.None);
+                if (removal is null)
+                {
+                    AnswerText = TitleTexts.RemovalFailed;
+                    return;
+                }
+            }
+
             await _steam.Library.RemoveAsync(_appId, CancellationToken.None);
             AnswerText = string.Empty;
             _answerFromCheck = false;
@@ -967,6 +995,15 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         catch (Exception exception)
         {
             Failed("Removing", exception);
+        }
+        finally
+        {
+            removal?.Dispose();
+            if (IsRemovingWindowsFiles)
+            {
+                IsRemovingWindowsFiles = false;
+                ShowLaunch();
+            }
         }
     }
 

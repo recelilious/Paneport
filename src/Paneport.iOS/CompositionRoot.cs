@@ -278,6 +278,7 @@ internal static partial class CompositionRoot
             AddedTitles = imported,
             AddedFolderOf = importer.InstallFolderOf,
             IsBeingRemoved = importer.IsRemoving,
+            IsDriveBeingDeleted = games.Controller.IsRemovingWindowsFiles,
             SteamLibrary = steam.Library,
             GameRuns = gameRuns,
             Gate = fileGate,

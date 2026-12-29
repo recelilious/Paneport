@@ -50,6 +50,7 @@ A path that a manifest names as a program file stays Steam's when the file is mi
 
 - While a Windows session starts or runs. `FileManager.IsSession` says when that is: in the phases of a launch from its check to its stop, and, in the device test flavor, from the moment in which the Console or the first try of Valve's client takes the one session of the app's run.
 - In the folder of a Steam title that has a download, also a paused or failed one, a `download.json` on the disk, or the mark of a removal, and in that of an added title while `GameImporter` removes it.
+- In drive C of a title's own Windows files while they are deleted with it (`GameSessionController.IsRemovingWindowsFiles`). The deletion makes this known and then passes the gate below, before it renames the folder.
 
 Listing, copying out of such a title and sharing still work, also into Imported and Exported, as far as section 2 allows. A listing carries the reason.
 
@@ -127,7 +128,7 @@ The whole archive is refused before anything is written for: an absolute path, a
 | Whole or not at all | `FileRunEndTests`, below. `ARenameThatFailsLeavesTheTargetAndTheSourceAsTheyWere`, `ADeleteThatFailsHalfWayDeletesNothing`, `ACancelInTheMiddleOfACopyLeavesNothing`, `ACancelAfterTheRenamesBeganIsNotTaken` |
 | What stands in the way of the recovery, and who waits for whom | `FileRecoveryTests` |
 | What comes after the last look at the files, and a plan that is wrong | `FileRunTests` |
-| Game runs, title at work | `WhileAGameRunsOrATitleIsUpdatedNoWorkRuns`, `AGameThatStartsWhileFilesAreCopiedStopsTheCopy`, `CopyingOutOfATitleThatIsUpdatedStillWorks`, `FilePlacesTests.ATitleWithADownloadOnTheDiskIsAtWorkBeforeTheLibraryHasReadIt`, `AnAddedTitleThatIsBeingRemovedIsAtWork`, `AnotherUserOfTheOneSessionCountsAsAGame` |
+| Game runs, title at work | `WhileAGameRunsOrATitleIsUpdatedNoWorkRuns`, `AGameThatStartsWhileFilesAreCopiedStopsTheCopy`, `CopyingOutOfATitleThatIsUpdatedStillWorks`, `FilePlacesTests.ATitleWithADownloadOnTheDiskIsAtWorkBeforeTheLibraryHasReadIt`, `AnAddedTitleThatIsBeingRemovedIsAtWork`, `TheDriveOfATitleWhoseWindowsFilesAreBeingDeletedIsAtWork`, `AnotherUserOfTheOneSessionCountsAsAGame`, `WindowsFilesRemovalTests.TheFilesGoOnceTheFileManagerRenamesNothing` |
 | An unfinished update | `FilePlacesTests.AnUnfinishedUpdateLeavesThePlayersFilesToThePlayer`, `OfAnUpdateThatCannotBeReadNothingIsKnown` |
 | Space, afterwards, log | `ACopyNeedsItsBytesAndTheMargin`, `AChangedTitleIsClassifiedAgainAndItsFolderMarkedAgain`, `AFailedWorkClassifiesOnlyWhenSomethingMoved`, `TheLogHoldsNoName` |
 | Import and share | `FileImportShareTests` |

@@ -88,16 +88,30 @@ internal abstract class TitleSide
         return text;
     }
 
-    // keepsOwnFiles is whether the title has Windows files of its own, which nothing in the app deletes.
-    protected static TitleQuestion RemovalQuestion(string name, bool keepsOwnFiles, ICommand yes, ICommand no) =>
-        new(
+    // A title with Windows files of its own has two ways to be removed, as iOS has them for an app:
+    // the one that keeps them stands first, and the yes, which is red, deletes them too.
+    protected static TitleQuestion RemovalQuestion(
+        string name, bool hasOwnFiles, ICommand remove, ICommand removeWithFiles, ICommand no)
+    {
+        var question = new TitleQuestion(
             TitlePageTexts.RemoveQuestion(name),
-            keepsOwnFiles ? TitlePageTexts.RemoveExplainedWithOwnFiles : TitlePageTexts.RemoveExplained,
+            TitlePageTexts.RemoveExplained,
             TitlePageTexts.Remove,
-            yes,
+            remove,
             CommonTexts.Cancel,
             no,
             IsDestructive: true);
+        return hasOwnFiles
+            ? question with
+            {
+                Text = TitlePageTexts.RemoveExplainedWithOwnFiles,
+                OtherText = TitlePageTexts.RemoveOnlyGame,
+                Other = remove,
+                YesText = TitlePageTexts.RemoveWindowsFilesToo,
+                Yes = removeWithFiles,
+            }
+            : question;
+    }
 
     protected static ShelfMenuItem RemovalEntry(ICommand ask) =>
         new(TitlePageTexts.RemoveFromPhone, ask, IsDestructive: true);

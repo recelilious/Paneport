@@ -3,6 +3,7 @@
 
 using Paneport.Core.Compat;
 using Paneport.Core.Library;
+using Paneport.Core.Prefixes;
 using Paneport.Core.Storage;
 using Xunit;
 
@@ -52,6 +53,69 @@ public sealed class RemovedProgramTests : IDisposable
 
         Assert.Equal(ranIn, (await _workspace.Compat.LoadAsync(id, Token)).Effective.Prefix);
         Assert.Null(uses.Snapshot[id].Prefix);
+    }
+
+    // Removed with its Windows files, a program leaves nothing that a later import would find.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AProgramComesBackWithItsOldFilesOnlyWhereTheyStayed(bool filesGoToo)
+    {
+        var id = await AddAsync(_importer);
+        var save = AddOwnFiles(id);
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { Prefix = PrefixMode.Isolated }, Token);
+        await _uses.PlayedAsync(id);
+        using var installer = Installer();
+
+        await (filesGoToo
+            ? _importer.RemoveWithWindowsFilesAsync(
+                id,
+                async token => await installer.DeleteOwnAsync(id, static () => false, token) ? new Hold() : null,
+                Token)
+            : _importer.RemoveAsync(id, Token));
+
+        Assert.Equal(TitleEntryStatus.Missing, (await _workspace.Device.LoadAsync(id, Token)).Status);
+        _workspace.UserDefaults.Saved = new() { Prefix = PrefixMode.Shared };
+        using var uses = Uses();
+        using var importer = Importer(uses);
+        await AddAsync(importer);
+
+        Assert.Equal(!filesGoToo, File.Exists(save));
+        Assert.Equal(
+            filesGoToo ? PrefixMode.Shared : PrefixMode.Isolated,
+            (await _workspace.Compat.LoadAsync(id, Token)).Effective.Prefix);
+        Assert.Equal(
+            filesGoToo ? null : PrefixMode.Isolated,
+            (await _workspace.Device.LoadAsync(id, Token)).Entry!.Prefix);
+
+        // Without a time of use, nothing later takes it for a program that was played in the shared
+        // files.
+        Assert.Null(uses.Snapshot[id].Played);
+        Assert.Null(uses.Snapshot[id].Prefix);
+    }
+
+    [Fact]
+    public async Task AProgramWhoseWindowsFilesCannotGoStaysAsItIs()
+    {
+        var id = await AddAsync(_importer);
+        await _uses.PlayedAsync(id);
+        var played = _uses.Snapshot[id];
+        var during = false;
+
+        await Assert.ThrowsAsync<ImportException>(() => _importer.RemoveWithWindowsFilesAsync(
+            id,
+            _ =>
+            {
+                during = _importer.IsRemoving(id);
+                return Task.FromResult<IDisposable?>(null);
+            },
+            Token));
+
+        Assert.True(during);
+        Assert.False(_importer.IsRemoving(id));
+        Assert.True(Directory.Exists(_importer.InstallFolderOf(id)));
+        Assert.Equal(TitleEntryStatus.Loaded, (await _workspace.Device.LoadAsync(id, Token)).Status);
+        Assert.Equal(played, _uses.Snapshot[id]);
     }
 
     // The file manager changes nothing in its folder meanwhile (C-0004 section 4).
@@ -127,6 +191,18 @@ public sealed class RemovedProgramTests : IDisposable
         Assert.Equal(PrefixMode.Isolated, (await _workspace.Compat.LoadAsync(id, Token)).Effective.Prefix);
     }
 
+    private string AddOwnFiles(TitleId id)
+    {
+        var folder = Path.Combine(_workspace.Storage.PathOf(StorageLayout.Prefixes), id.ToString(), "drive_c");
+        Directory.CreateDirectory(folder);
+        var save = Path.Combine(folder, "slot.sav");
+        File.WriteAllText(save, "a save");
+        return save;
+    }
+
+    private PrefixInstaller Installer() => new(
+        _workspace.Root, Path.Combine(_workspace.Root, "no-template"), new PhysicalPrefixFiles(), _workspace.Marks, _workspace.Log);
+
     private FileLastUsedStore Uses() => new(
         _workspace.Storage.PathOf(StorageLayout.Settings), new PhysicalFileSystem(), TimeProvider.System, _workspace.Log);
 
@@ -137,5 +213,13 @@ public sealed class RemovedProgramTests : IDisposable
     {
         var candidate = await importer.InspectAsync(_workspace.InImport("Orchard", "clean"), Token);
         return await importer.ImportAsync(candidate, SyntheticFolder.MainProgram, "Orchard", null, Token);
+    }
+
+    // What the launch flow holds while the title goes.
+    private sealed class Hold : IDisposable
+    {
+        public void Dispose()
+        {
+        }
     }
 }

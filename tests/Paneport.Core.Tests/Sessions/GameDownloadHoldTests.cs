@@ -210,6 +210,9 @@ public sealed class GameDownloadHoldTests : IDisposable
         }
 
         public string PathOf(string prefixName) => Path.Combine("/prefixes", prefixName);
+
+        public Task<bool> DeleteOwnAsync(TitleId id, Func<bool> isSessionThere, CancellationToken cancellationToken) =>
+            Task.FromResult(true);
     }
 
     private async Task<TitleId> PlayableAsync()

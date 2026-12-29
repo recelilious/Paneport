@@ -11,6 +11,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
+using Paneport.Core.Tests.Saves;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
@@ -579,9 +580,83 @@ public sealed partial class SteamTitlePageTests : IDisposable
         Assert.Empty(_fixture.Library.Calls);
 
         page.Menu[^1].Single().Command.Execute(null);
-        page.Question!.Yes.Execute(null);
+        Assert.Null(page.Question!.OtherText);
+        page.Question.Yes.Execute(null);
         Assert.Null(page.Question);
         Assert.Equal([$"remove {Id}"], _fixture.Library.Calls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WindowsFilesOfItsOwnStayOrGoAsTheAnswerSays(bool filesGoToo)
+    {
+        var id = TitleId.Steam(Id);
+        var save = _games.AddOwnFiles(id);
+        _fixture.Library.Publish(SteamSamples.State([Installed]));
+        var page = await OpenAsync();
+        page.Menu[^1].Single().Command.Execute(null);
+        var question = page.Question!;
+        Assert.Equal(
+            (TitlePageTexts.RemoveExplainedWithOwnFiles, TitlePageTexts.RemoveOnlyGame, TitlePageTexts.RemoveWindowsFilesToo, true),
+            (question.Text, question.OtherText, question.YesText, question.IsDestructive));
+
+        await RunAsync(filesGoToo ? question.Yes : question.Other!);
+
+        Assert.Equal([$"remove {Id}"], _fixture.Library.Calls);
+        Assert.Equal(!filesGoToo, File.Exists(save));
+        Assert.False(_games.Controller.IsRemovingWindowsFiles(id));
+        Assert.False(page.IsBusy);
+
+        // The entry stays, and says where the title's saves were, so that no later look moves it to
+        // the shared files.
+        var entry = (await _games.Workspace.Device.LoadAsync(id, Token)).Entry;
+        Assert.Equal(filesGoToo ? PrefixMode.Isolated : null, entry?.Prefix);
+    }
+
+    [Fact]
+    public async Task WindowsFilesThatCannotBeSetAsideKeepTheTitleAndThePageSaysSo()
+    {
+        var save = _games.AddOwnFiles(TitleId.Steam(Id));
+        _games.Prefixes.Files = _games.Remover(new WatchedPrefixFiles(failMove: 1));
+        _fixture.Library.Publish(SteamSamples.State([Installed]));
+        var page = await OpenAsync();
+        page.Menu[^1].Single().Command.Execute(null);
+
+        await RunAsync(page.Question!.Yes);
+
+        Assert.Empty(_fixture.Library.Calls);
+        Assert.True(File.Exists(save));
+        Assert.Equal((TitleTexts.RemovalFailed, false), (page.Line, page.IsBusy));
+        Assert.NotEmpty(page.Menu);
+    }
+
+    [Fact]
+    public async Task WhileTheWindowsFilesOfASteamTitleGoThePageOffersNothing()
+    {
+        var id = TitleId.Steam(Id);
+        _games.AddOwnFiles(id);
+        await DirectAsync();
+        var page = await OpenAsync();
+        Assert.True(page.CanAct);
+        page.Menu[^1].Single().Command.Execute(null);
+        _games.Prefixes.DeletionGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var removal = RunAsync(page.Question!.Yes);
+
+        Assert.Equal((true, false), (page.IsBusy, page.CanAct));
+        Assert.Empty(page.Menu);
+        Assert.True(_games.Controller.IsRemovingWindowsFiles(id));
+        var start = _games.Controller.LaunchAsync(id, Token);
+        Assert.Equal((GameLaunchPhase.Idle, true), (_games.Controller.Phase, start.IsCompleted));
+        Assert.Empty(_fixture.Library.Calls);
+
+        _games.Prefixes.DeletionGate.SetResult();
+        await removal;
+
+        Assert.Equal([$"remove {Id}"], _fixture.Library.Calls);
+        Assert.False(_games.Controller.IsRemovingWindowsFiles(id));
+        Assert.False(page.IsBusy);
     }
 
     [Fact]

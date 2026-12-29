@@ -7,6 +7,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Storage;
+using Paneport.Core.Tests.Saves;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
@@ -205,25 +206,89 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Null(page.Question);
     }
 
-    // Nothing in the app deletes them, so the question says that they stay.
+    // Windows files of its own give a second way to remove, which stands first and keeps them.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task TheQuestionBeforeARemovalNamesWindowsFilesOfItsOwn(bool hasOwnFiles)
+    public async Task TheQuestionBeforeARemovalOffersToDeleteWindowsFilesOfItsOwn(bool hasOwnFiles)
     {
         var id = await DeclaredAsync();
         if (hasOwnFiles)
         {
-            Directory.CreateDirectory(
-                Path.Combine(_games.Workspace.Storage.PathOf(StorageLayout.Prefixes), id.ToString()));
+            _games.AddOwnFiles(id);
         }
 
         var page = await OpenAsync(id);
         page.Menu.Single().Single().Command.Execute(null);
 
+        var question = page.Question!;
         Assert.Equal(
-            hasOwnFiles ? TitlePageTexts.RemoveExplainedWithOwnFiles : TitlePageTexts.RemoveExplained,
-            page.Question!.Text);
+            hasOwnFiles
+                ? (TitlePageTexts.RemoveExplainedWithOwnFiles, TitlePageTexts.RemoveOnlyGame, TitlePageTexts.RemoveWindowsFilesToo)
+                : (TitlePageTexts.RemoveExplained, null, TitlePageTexts.Remove),
+            (question.Text, question.OtherText, question.YesText));
+        Assert.Equal((hasOwnFiles, true), (question.Other is not null, question.IsDestructive));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheChoiceSaysWhetherTheWindowsFilesGoToo(bool filesGoToo)
+    {
+        var id = await DeclaredAsync();
+        var save = _games.AddOwnFiles(id);
+        var page = await OpenAsync(id);
+        page.Menu.Single().Single().Command.Execute(null);
+
+        await RunAsync(filesGoToo ? page.Question!.Yes : page.Question!.Other!);
+
+        Assert.Same(page, Assert.Single(_navigator.Left));
+        Assert.False(Directory.Exists(_games.Workspace.Importer.InstallFolderOf(id)));
+        Assert.Equal(!filesGoToo, File.Exists(save));
+        Assert.False(_games.Controller.IsRemovingWindowsFiles(id));
+    }
+
+    [Fact]
+    public async Task AProgramWhoseWindowsFilesCannotBeSetAsideStaysAndThePageSaysSo()
+    {
+        var id = await DeclaredAsync();
+        var save = _games.AddOwnFiles(id);
+        _games.Prefixes.Files = _games.Remover(new WatchedPrefixFiles(failMove: 1));
+        var page = await OpenAsync(id);
+        page.Menu.Single().Single().Command.Execute(null);
+
+        await RunAsync(page.Question!.Yes);
+
+        Assert.Empty(_navigator.Left);
+        Assert.Equal(TitleTexts.CouldNotRemove(nameof(ImportException)), page.Line);
+        Assert.True(File.Exists(save));
+        Assert.True(Directory.Exists(_games.Workspace.Importer.InstallFolderOf(id)));
+        Assert.Equal((false, true), (page.IsBusy, page.CanAct));
+        Assert.Single(page.Menu);
+    }
+
+    [Fact]
+    public async Task WhileTheWindowsFilesGoThePageIsBusyAndTheProgramDoesNotStart()
+    {
+        var id = await DeclaredAsync();
+        _games.AddOwnFiles(id);
+        var page = await OpenAsync(id);
+        page.Menu.Single().Single().Command.Execute(null);
+        _games.Prefixes.DeletionGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var removal = RunAsync(page.Question!.Yes);
+
+        Assert.Equal((true, false, false), (page.IsBusy, page.CanAct, page.CanDeclare));
+        Assert.Empty(page.Menu);
+        await TitleDetailsViewModelTests.WaitForAsync(() => _games.Controller.IsRemovingWindowsFiles(id));
+        var start = _games.Controller.LaunchAsync(id, Token);
+        Assert.Equal((GameLaunchPhase.Idle, true), (_games.Controller.Phase, start.IsCompleted));
+
+        _games.Prefixes.DeletionGate.SetResult();
+        await removal;
+
+        Assert.Same(page, Assert.Single(_navigator.Left));
+        Assert.False(_games.Controller.IsRemovingWindowsFiles(id));
     }
 
     [Fact]
@@ -367,6 +432,9 @@ public sealed class AddedTitlePageTests : IDisposable
         page.Menu.Single().Single().Command.Execute(null);
         return ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
     }
+
+    private static Task RunAsync(System.Windows.Input.ICommand command) =>
+        ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)command).ExecuteAsync(null);
 
     private async Task<TitleId> DeclaredAsync()
     {

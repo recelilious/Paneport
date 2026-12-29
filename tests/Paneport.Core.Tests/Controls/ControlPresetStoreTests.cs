@@ -80,7 +80,12 @@ public sealed class ControlPresetStoreTests : IDisposable
     public async Task ASaveThatFailsLeavesTheOldFile()
     {
         var saved = await SaveAsync(s_orchard, "Before");
-        _files.BeforeWrite = _ => throw new IOException("The test fails this write.");
+        _files.BeforeWrite = path =>
+        {
+            // The phone is full after the first bytes.
+            File.WriteAllText(path, "PP1-");
+            throw new IOException("The test fails this write.");
+        };
 
         await Assert.ThrowsAsync<IOException>(
             () => _store.SaveAsync(saved with { Preset = saved.Preset with { Name = "After" } }, Token));
@@ -107,6 +112,38 @@ public sealed class ControlPresetStoreTests : IDisposable
         Assert.Equal(content, await File.ReadAllTextAsync(file, Token));
         Assert.All(_log.Lines, line => Assert.Equal(LogLevel.Warning, line.Level));
         Assert.Equal(2, _log.Lines.Count);
+    }
+
+    // It has a length of its own to be refused by, so that nothing of it is read.
+    [Fact]
+    public async Task AFileThatIsTooLongIsNotRead()
+    {
+        var saved = await SaveAsync(s_orchard, "Orchard keys");
+        var file = Directory.GetFiles(_folder.Path, saved.Id + "*", SearchOption.AllDirectories).Single();
+        await File.WriteAllTextAsync(file, new string('0', ControlPresetCode.MaxTextLength + 1), Token);
+        _files.BeforeRead = _ => Assert.Fail("The file was read.");
+
+        Assert.Null(await _store.FindAsync(saved.Id, s_orchard, Token));
+
+        Assert.Equal("A control preset cannot be read (TooLong) and counts as missing.", Assert.Single(_log.Lines).Message);
+        Assert.True(File.Exists(file));
+    }
+
+    // The message of the system can hold the path.
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task AFileThatTheSystemCannotReadCountsAsMissingAndStays(Type failure)
+    {
+        var saved = await SaveAsync(s_orchard, "Orchard keys");
+        _files.BeforeRead = path => throw (Exception)Activator.CreateInstance(failure, path)!;
+
+        Assert.Null(await _store.FindAsync(saved.Id, s_orchard, Token));
+
+        Assert.Equal(
+            $"Reading a control preset failed with {failure.Name}; it counts as missing.", Assert.Single(_log.Lines).Message);
+        _files.BeforeRead = null;
+        Assert.Equal(["Orchard keys"], await NamesAsync(s_orchard));
     }
 
     // No log holds the name that the user gave a preset (C-0008 section 7), nor its id.

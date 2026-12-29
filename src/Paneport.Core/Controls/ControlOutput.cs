@@ -124,7 +124,7 @@ internal sealed class ControlOutput(
         switch (action.Kind)
         {
             case ControlActionKind.Key:
-                router.Key(action.Value, down);
+                router.Key(action.Value, down, InputHolders.Controls);
                 break;
             case ControlActionKind.Mouse:
                 SendMouse((MousePart)action.Value, down);
@@ -143,7 +143,7 @@ internal sealed class ControlOutput(
                 Turn(part == MousePart.NotchUp ? 1 : -1);
                 break;
             case >= MousePart.Left and <= MousePart.Extra2:
-                router.MouseButton(Buttons.Left + (uint)part, down);
+                router.MouseButton(Buttons.Left + (uint)part, down, InputHolders.Controls);
                 break;
         }
     }
@@ -233,8 +233,9 @@ internal sealed class ControlOutput(
 
         public IDisposable? Timer { get; set; }
 
+        // One that is held stays down, also where another control presses it again and again.
         public bool IsToChange => IsDown
-            ? Holders == 0 || Repeaters > 0 || IsDue
+            ? Holders == 0 || IsDue
             : Holders > 0 || Repeaters > 0 || IsDue;
 
         public void End()

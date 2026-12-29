@@ -82,6 +82,12 @@ public sealed class ControlPresetRulesTests
         ("the time of a macro",
             Steps(MacroStep.Wait(5000), MacroStep.Wait(4900), MacroStep.Tap(s_space)),
             Steps(MacroStep.Wait(5000), MacroStep.Wait(4901), MacroStep.Tap(s_space))),
+        ("the time of a macro",
+            Steps(MacroStep.Wait(5000), MacroStep.Wait(4900), MacroStep.Down(s_space)),
+            Steps(MacroStep.Wait(5000), MacroStep.Wait(4901), MacroStep.Down(s_space))),
+        ("the time of a macro",
+            Steps(MacroStep.Wait(5000), MacroStep.Wait(4950), MacroStep.Up(s_space)),
+            Steps(MacroStep.Wait(5000), MacroStep.Wait(4951), MacroStep.Up(s_space))),
     ];
 
     private delegate ControlPreset Change(ControlPreset preset);
@@ -235,6 +241,21 @@ public sealed class ControlPresetRulesTests
     [InlineData("a\u200Bb", false)]
     [InlineData("a\uFEFFb", false)]
     [InlineData("\U000E0041", false)]
+    [InlineData("\u2764\uFE0F a", true)]
+    [InlineData("\u200D", false)]
+    [InlineData("a\u200D", false)]
+    [InlineData("\u200Da", false)]
+    [InlineData("a\u200D\u200Db", false)]
+    [InlineData("\uFE0F", false)]
+    [InlineData("\U000E0100", false)]
+    [InlineData("a\u034Fb", false)]
+    [InlineData("\u115F", false)]
+    [InlineData("\u1160", false)]
+    [InlineData("\u17B4", false)]
+    [InlineData("\u180B", false)]
+    [InlineData("\u2800", false)]
+    [InlineData("\u3164", false)]
+    [InlineData("\uFFA0", false)]
     public void AWordHoldsNothingThatAReaderCannotSee(string word, bool stands) =>
         Assert.Equal(stands ? null : "the name", ControlPresetRules.BrokenBy(TestPresets.Orchard with { Name = word }));
 

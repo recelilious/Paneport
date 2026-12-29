@@ -215,8 +215,8 @@ public sealed class GameImporter : IDisposable
     public bool IsRemoving(TitleId id) => Volatile.Read(ref _removing) == id;
 
     /// <summary>
-    /// Removes a title: its files, its device entry, the frame rate that it was found to hold and its times of use.
-    /// The saves in its Windows files stay, so an import of the same title gets the same ones again (C-0008
+    /// Removes a title: its files, the control presets that belong to it alone, its device entry, the frame rate that
+    /// it was found to hold and its times of use. The saves in its Windows files stay, so an import of the same title gets the same ones again (C-0008
     /// section 5).
     /// </summary>
     /// <param name="id">A local title's identity.</param>

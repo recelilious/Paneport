@@ -100,7 +100,7 @@ public sealed class TouchToMouse : ITouchObserver
         if (_leftHeld)
         {
             _leftHeld = false;
-            _router.MouseButton(Buttons.Left, false);
+            Hold(Buttons.Left, false);
         }
 
         _consumed = false;
@@ -215,7 +215,7 @@ public sealed class TouchToMouse : ITouchObserver
         {
             // A tap and then a touch that stays down: the button is held for as long as it lasts.
             _leftHeld = true;
-            _router.MouseButton(Buttons.Left, true);
+            Hold(Buttons.Left, true);
         }
 
         _lastTap = null;
@@ -231,8 +231,8 @@ public sealed class TouchToMouse : ITouchObserver
 
         _rightDone = true;
         Position(finger.StartX, finger.StartY);
-        _router.MouseButton(Buttons.Right, true);
-        _router.MouseButton(Buttons.Right, false);
+        Hold(Buttons.Right, true);
+        Hold(Buttons.Right, false);
     }
 
     private void Move(in TouchSample sample)
@@ -270,7 +270,7 @@ public sealed class TouchToMouse : ITouchObserver
             _longPress = null;
             _leftHeld = true;
             Position(finger.StartX, finger.StartY);
-            _router.MouseButton(Buttons.Left, true);
+            Hold(Buttons.Left, true);
         }
 
         if (_leftHeld)
@@ -312,8 +312,8 @@ public sealed class TouchToMouse : ITouchObserver
             if (!cancelled && _mode == TouchMouseMode.Trackpad && !_scrolling && !finger.Exceeded && !_fingers[0].Exceeded
                 && _time.GetElapsedTime(_twoFingerStart) <= TapTime)
             {
-                _router.MouseButton(Buttons.Right, true);
-                _router.MouseButton(Buttons.Right, false);
+                Hold(Buttons.Right, true);
+                Hold(Buttons.Right, false);
             }
 
             _scrolling = false;
@@ -330,7 +330,7 @@ public sealed class TouchToMouse : ITouchObserver
             }
 
             _leftHeld = false;
-            _router.MouseButton(Buttons.Left, false);
+            Hold(Buttons.Left, false);
             return;
         }
 
@@ -354,9 +354,11 @@ public sealed class TouchToMouse : ITouchObserver
 
     private void Click(Buttons button)
     {
-        _router.MouseButton(button, true);
-        _router.MouseButton(button, false);
+        Hold(button, true);
+        Hold(button, false);
     }
+
+    private void Hold(Buttons button, bool down) => _router.MouseButton(button, down, InputHolders.Picture);
 
     // The view begins at 0, so a picture that begins further in has a bar on that side, and one on the
     // other side, since it stands in the middle. Without bars no touch is on one.

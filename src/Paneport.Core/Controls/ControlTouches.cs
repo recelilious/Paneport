@@ -28,8 +28,9 @@ public sealed class ControlTouches : IDisposable
     // The way of a stick from its middle to its edge, as a part of its width.
     private const double WayOfAStick = 0.38;
 
-    // From which part of its way on a stick or a d-pad presses a direction.
+    // From which part of its way on a stick or a d-pad presses a direction, and how much further back it lets go of it.
     private const double DirectionFrom = 0.25;
+    private const double DirectionKeeps = 0.05;
 
     // Where a stick counts as pushed to its edge, and until where it still does, so that a finger that rests there
     // does not press and let go again and again.
@@ -350,6 +351,12 @@ public sealed class ControlTouches : IDisposable
                 _lastTouch = null;
                 _output.Press(thumb);
                 _output.Release(thumb);
+
+                // The button can be what opens the menu, and other controls may show by now.
+                if (!Counts(finger))
+                {
+                    return;
+                }
             }
             else
             {
@@ -371,17 +378,23 @@ public sealed class ControlTouches : IDisposable
         }
 
         (finger.PushX, finger.PushY) = (x, y);
-        var hasDirection = length >= DirectionFrom;
-        var answer = control.Face.IsStick() ? FeelOf(control.Face).AnswerTo(length) : hasDirection ? 1 : 0;
+        var feel = control.Face.IsStick() ? FeelOf(control.Face) : null;
+
+        // The curve of a stick has no say in this, because a key is down or up.
+        var from = Math.Max(DirectionFrom, (feel?.DeadZone.Inner ?? 0) / 100.0);
+        finger.Way = length >= (finger.Way == ControlDirections.NoWay ? from : from - DirectionKeeps)
+            ? ControlDirections.WayOf(x, y, finger.Way)
+            : ControlDirections.NoWay;
         if (ControlDirections.Of(control.Action) is { } directions)
         {
             finger.IsAtEdge = length >= (finger.IsAtEdge ? EdgeUntil : EdgeFrom);
-            var wanted = hasDirection && answer > 0 ? ControlDirections.At(directions, x, y) : [];
+            var wanted = ControlDirections.At(directions, finger.Way);
             HoldDirections(
                 finger, finger.IsAtEdge && control.EdgeAction != ControlAction.None ? [.. wanted, control.EdgeAction] : wanted);
             return;
         }
 
+        var answer = feel?.AnswerTo(length) ?? (finger.Way == ControlDirections.NoWay ? 0 : 1);
         var share = length > 0 ? answer / length : 0;
         (finger.SentX, finger.SentY) = (x * share, y * share);
         Steer(control.Action);
@@ -487,6 +500,8 @@ public sealed class ControlTouches : IDisposable
         public double SentX { get; set; }
 
         public double SentY { get; set; }
+
+        public int Way { get; set; } = ControlDirections.NoWay;
 
         public bool IsAtEdge { get; set; }
 

@@ -63,7 +63,7 @@ The rules beyond the ranges:
 - **Ways to click.** With the pointer at the finger, the halves of the screen do not say which button is meant. While a finger turns the view, the other thumb is on the screen as well, so only a tap or the controls click. A mouse that is off clicks by the controls alone.
 - **The mouse is not off in a preset that sends a gamepad alone.** There the user has the switch `touchMouse`, and two switches for one thing could say different things.
 - **The time of a macro** is what it takes at most. A press may have to wait for the pause after the last one, and a key that is still down at the end stays down for its shortest press (C-0008 section 7). So a tap and a press count 100 ms, letting go counts 50 ms, and a wait its own time.
-- **Words** have no white space at their ends and hold no control, format or line separator character and no half of a surrogate pair. A pasted preset shows its words as well, and nothing in them may be hidden or turn a line around. Only the character that joins the parts of an emoji is allowed.
+- **Words** have no white space at their ends and hold no control, format or line separator character and no half of a surrogate pair. A pasted preset shows its words as well, and nothing in them may be hidden or turn a line around. Letters and marks that show as nothing, such as the fillers of Hangul, are refused as well. Two things that show nothing by themselves are allowed: the character that joins the parts of an emoji, between two characters, and a mark that chooses the form of a character, behind one.
 
 `ControlPreset.SendsGamepadAlone` says whether the title gets the gamepad and nothing else. It looks at every control, at what a stick holds down at its edge, and at the steps of the macros that a control starts. What only the app does counts for nothing.
 
@@ -95,7 +95,7 @@ The rules beyond the ranges:
 - **The id** is `own-` and a time-ordered GUID (version 7). A shipped preset has no such name, so one setting can name either. In ordinal order the ids are the presets in the order in which they were made, which is the order of a list.
 - **The file** holds the text of section 7 and a line break. So there is one strict reader and one writer for files and for pasted texts, and the check sum finds a damaged file.
 - **Writing.** A temporary file takes the file's place in one step. One operation runs at a time. Nothing is written that breaks a limit.
-- **A file that cannot be read** counts as missing and stays where it is, because a newer version of the app may have written it. Nothing writes over it, since a new preset has a new id.
+- **A file that cannot be read** counts as missing and stays where it is, because a newer version of the app may have written it. Nothing writes over it, since a new preset has a new id. One with more than the 4,000 characters of a text counts as such by its length alone, and nothing of it is read.
 - **Sharing** a preset moves its file and keeps its id, so the title's setting still names it.
 - **The log** says that a preset could not be read and why, never its name, its id or what is in it.
 - **A change that comes from a game** (`TitlePlaySettings.KeepPresetAsync`). A shipped preset stays as it is, and so does a shared one. The first change makes a preset for this title alone, with the old name and the next free number, and the title's own settings name it. Every later change goes into the same file. Nothing is written for a title whose own file this build cannot read. If the preset is saved and the title's file then is not, the preset stays behind without a use, and the menu says that the change holds only until the game ends.
@@ -157,7 +157,7 @@ The numbers of an enumeration are the order of its members in the code.
 - A text is taken in whole or not at all: the count of digits, the check sum, the end of the bits and all limits of section 2 have to be right. Then the preset is written again, and has to give the same text. So one preset has one text, and every part of a text is known.
 - `ControlPresetCodeProblem` says why a text gives nothing.
 
-**Changing the form.** Every new part, member of an enumeration or range that needs more bits gets another version in front, and the app goes on reading the old ones. Until a build can hand out a text, the first version may still change. `ControlPresetCodeTests.TheTextsOfTheFirstFormStayAsTheyAre` finds a change that nobody meant.
+**Changing the form.** Every new part, member of an enumeration or range that needs more bits gets another version in front, and the app goes on reading the old ones. Until a build can hand out a text, the first version may still change. `ControlPresetCodeTests.TheTextsOfTheFirstFormStayAsTheyAre` finds a change of the form that nobody meant, and `AMemberKeepsItsNumber` a member that got another number.
 
 ## 8. Where the controls stand
 
@@ -190,15 +190,15 @@ On the screens of the four target devices, 874 by 402 and 956 by 440 points, eve
 - **A finger belongs to the control on which it began,** wherever it goes, until it lifts. Only between A, B, X and Y may it slide, and beside all four it presses none. One of them that locks takes no part in that. A finger that is on no control belongs to the picture.
 - **Hold, lock, repeat.** A control holds down what it sends for as long as its finger, or from one touch to the next, or presses it again and again while the finger is there, 50 ms down and 50 ms up.
 - **The shortest press** (C-0008 section 7). What goes down stays down for at least 50 ms and then up for at least 50 ms. A shorter press is made longer, and a press that comes too early waits. At most one waits: a finger that taps more than ten times a second loses presses, and nothing comes long after it.
-- **Two controls that send the same** hold it down until both are free.
+- **Two controls that send the same** hold it down until both are free, also where one of them presses it again and again. The same goes for a control and a finger on the picture, a mouse or a keyboard: the router keeps who holds a key or a button (`InputHolders`), so nobody takes it from another.
 - **A stick** is pushed all the way when the finger is 0.38 of its width from its middle. `StickFeel.AnswerTo` says what the title gets for a push: nothing up to the inner end of the dead zone, then the first value, then the curve, and everything from the outer end on. Between its points the curve is a cubic, whose slope at a point is the harmonic mean of the slopes on both sides. So it has no corner, never falls and never leaves the range.
 - **A stick whose middle is where the finger lands** is also taken up by a finger up to 120 points beside it that is on no control.
 - **A double tap,** two touches within 320 ms, presses the stick's own button once, for a stick that sends one of the gamepad's.
-- **Directions.** What sends the d-pad or four keys has eight directions of 45° each, from a quarter of the way on, or from the end of the dead zone if that is further out. What a stick holds down at its edge goes down at 97 percent of the way and up below 90, so that a finger that rests there does not press it again and again.
-- **A stick that moves the mouse** does so every 8 ms by the time that has passed: 900 counts a second at its edge with the speed 50, and in proportion with another speed.
+- **Directions.** What sends the d-pad or four keys has eight directions of 45° each, from a quarter of the way on, or from the end of the dead zone if that is further out. The curve has no say there, because a key is down or up. A finger that rests between two ways, or at the first step, does not press again and again: it keeps its way for 5° more, and lets go of it only 5 percent of the way further back. What a stick holds down at its edge goes down at 97 percent of the way and up below 90, so that a finger that rests there does not press it again and again.
+- **A stick that moves the mouse** does so every 8 ms by the time that has passed, 100 ms at most, so that the view does not jump when the app was held up: 900 counts a second at its edge with the speed 50, and in proportion with another speed.
 - **The wheel** turns a notch for every 13 points, up away from the user, as a finger turns a real one. `WheelFollowsFinger` is for two fingers on the picture.
 - **What only the app does** is asked for when the finger lifts while it is on the control (`AppAsked`).
-- **A second finger** on a stick, a d-pad or the wheel does nothing. Of two sticks that send the same, the finger that came last counts.
+- **A second finger** on a stick, a d-pad or the wheel does nothing. Of two that send the same stick of the gamepad, or move the mouse, the finger that came last counts. Keys and the d-pad are held until both are free.
 
 **A title sees a gamepad only when a control sends one** (`GameInputRouter.OnScreenSendsGamepad`). With a preset of keys alone, slot 0 stays empty, so that a title does not take its player for one who holds a controller.
 
@@ -254,9 +254,9 @@ How a player changes the size and the strength of all of them during a game is i
 | Some 400 random presets, the shipped ones, the largest and one with every action, there and back; two texts that never change; every character changed, left out, doubled and swapped; random digits; whole texts with a part outside the limits; a second text for one preset; words and line breaks around a text | `ControlPresetCodeTests` |
 | Own and shared presets, their order, damaged and newer files, a save that fails, sharing, deleting, the log | `ControlPresetStoreTests` |
 | The names of the layers, what counts as not set, and when a touch is the mouse | `TitleControlPresetsTests` |
-| Where the controls stand, what a finger means, and the shipped presets on the screens of the target devices | `ControlPlacesTests` |
+| Where the controls stand, how large each is, what a finger means, and the shipped presets on the screens of the target devices | `ControlPlacesTests` |
 | The curves through their points, never falling, and both ends of a dead zone | `StickFeelTests` |
-| Each part of a gamepad and a mouse, keys, the shortest press and pause, locking, repeating, sliding, both kinds of sticks, directions, the edge, the wheel, what the app does | `ControlTouchesTests` |
+| Each part of a gamepad and a mouse, keys, the shortest press and pause, locking, repeating, sliding, what another source holds as well, both kinds of sticks, directions, the edge, the wheel, what the app does | `ControlTouchesTests` |
 | Each case in which everything is let go, with one of everything held, no timer left and old fingers without effect; a menu that opens in the middle of a move; 300 random presets under random fingers, after which nothing is down and no press or pause was shorter than 50 ms | `ControlLetGoTests` |
 | What stands on a control: its own face, something else, a word of the user's, signs, every key, and that every shipped control says what it is in both languages | `ControlLookTests` |
 | The controls of a running game: when they show, the panel and each way in which it closes, what is kept and what is not, the touch mouse and its notice, what a control asks of the app | `GameControlsViewModelTests` |

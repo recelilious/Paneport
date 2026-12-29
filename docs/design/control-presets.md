@@ -261,7 +261,7 @@ A preset says whether the game's picture fills the screen or stands beside the c
 - **The border** is one of five dark colors, which everything around the picture has. The picture's corners are square, because round ones would cost another pass for each frame.
 - **While a game runs** the picture is only scaled (`GameView.ShowPicture`). The game's monitor keeps the size and the shape of the start, because some games fail when their resolution changes. The panel says that the next start draws in the new size. A title that began on the whole screen therefore keeps the screen's shape when it gets smaller, and is 16:9 from its next start on.
 - **The controls come along.** Where the controls of a gamepad still are those of `full-screen` or `beside-picture`, the other way brings its own, in the same step. Controls that the player changed stay as they are, and so do those of a preset of keys.
-- **Without the controls there is no need for room.** While a controller is connected, and where the on-screen controls are turned off, the picture has the whole screen. The phone's keyboard takes the controls away for a while, too, and changes nothing about the picture.
+- **Without the controls there is no need for room.** While a controller is connected, and where the on-screen controls are turned off, the picture has the whole screen. The app's keyboard takes the controls away for a while, too, and changes nothing about the picture.
 
 ## 13. The lists, copies and codes
 
@@ -303,16 +303,27 @@ A preset says what a finger on the picture does as the mouse (`PresetMouse`, S8.
 - **The page of the panel** (`MousePage`) has the switch of section 5 at the top where it counts. While that is on, there is nothing else. On the left stand the movement and the way to click, each with a line that says what it does, and on the right what fits the two.
 - **Where the numbers come from**: the slop, the tap, the drag and the wheel are those of the two ways before S8.5.17, and the rest are first guesses. The iPhone has to show whether the speed is right.
 
-## 15. Not there yet
+## 15. What a control sends
 
-- What a control sends cannot be changed yet, and neither can a key be added (S8.5.18, S8.5.19).
+Since S8.5.18 the panel over a game can change what a control sends (`ControlChoiceViewModel`), and it adds keys from the same keyboard on which the player types ([input.md](input.md) section 7.1).
+
+- **Adding.** Beside keys the button "Add" opens the keyboard: a tap on a key puts it on the screen. "Mouse and more" (鼠标和其他) has the buttons and the wheel of the mouse, a stick for walking and an empty button. Beside a gamepad there are the faces of section 11 and an empty button. An empty button sends nothing yet, so the page of the next point opens for it at once.
+- **Changing.** The row "Sends" (发送) of a chosen control opens the page "What it sends" (发什么). A button has four groups: gamepad, keyboard, more keys, and mouse and app, where "app" is opening the keyboard, changing the preset and opening the menu. A stick and the d-pad have one list: the sticks, the d-pad, W A S D, the arrows, 1 2 3 4 and moving the mouse. A wheel sends the wheel. What fits is what `ControlPresetRules` allows.
+- **What stays.** The face and the word that the player wrote stay, whatever the control sends, and the kind of the preset stays with the faces (section 1). Locking or repeating goes where the new action cannot be held.
+- **At the edge** (推到底再按): a stick that sends keys holds one more while it is pushed all the way, such as Shift to run.
+- **The touch mouse comes back** where a change leaves a preset that sends a gamepad alone with the mouse turned off, because the switch of section 5 takes its place there.
+- Each change is one step of undo.
+
+## 16. Not there yet
+
+- The buttons of a real controller send what they are, whatever the preset says (S8.5.19).
 - A control that starts a macro does nothing yet (S8.5.20).
 - What a thumb and an eye have to judge: whether the controls can be read on bright and on dark games, the sizes of section 8, and in section 9 the way of a stick, the reach beside it, the time of a double tap, and the speed of the mouse and the wheel.
 - A title whose preset has the smaller picture draws in that size also when a controller is connected at its start, and its picture is then scaled up. Whether that can be seen, and how sharp a picture is whose size was changed while the game ran, is for the iPhone.
 - What the new controls cost beside the old ones: frame rate and heat on the iPhone. Until that is known the old gamepad stays.
 - `touchLayout` belongs to the old gamepad and goes with it. Nothing reads `play.touch` and `play.display`, whose places the mouse and the picture of a preset have taken. There is no conversion of old values.
 
-## 16. Tests
+## 17. Tests
 
 | What | Tests |
 |---|---|
@@ -342,6 +353,6 @@ A preset says what a finger on the picture does as the mouse (`PresetMouse`, S8.
 
 Not verified on a device: nothing of this has run on an iPhone.
 
-## 17. Sources
+## 18. Sources
 
 C-0008 sections 1, 2, 5 and 7, C-0004 section 4 and C-0001 section 6, and recelilious's request and decisions of 2026-12-28. The usages of the keys are those of [input.md](input.md). CRC-32 is written from its definition, and the constants of the row of numbers are a widely printed pair by D. E. Knuth and H. W. Lewis. The curve follows F. N. Fritsch and R. E. Carlson, "Monotone Piecewise Cubic Interpolation" (1980), and F. N. Fritsch and J. Butland, "A Method for Constructing Local Monotone Piecewise Cubic Interpolants" (1984), and is written from the formulas. The layouts, the look, the words and the form of the text are Paneport's own. No layout, code or program of another product was consulted.

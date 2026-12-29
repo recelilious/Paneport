@@ -49,6 +49,15 @@ public sealed class ControlLookTests
     }
 
     [Fact]
+    public void ADirectionOfTheGamepadIsAnArrowThatSaysWhereItIs()
+    {
+        var up = ControlAction.Pad(PadPart.DPadUp);
+        Assert.Equal(new ControlLook(ControlSign.None, "\u2191", "D-pad"), Of(ControlFace.Blank, up));
+        Assert.Equal(new ControlLook(ControlSign.None, "Go", "D-pad \u2191"), Of(ControlFace.Key, up, "Go"));
+        Assert.Equal(new ControlLook(ControlSign.None, "A", "D-pad \u2191"), Of(ControlFace.A, up));
+    }
+
+    [Fact]
     public void TheMouseTheKeyboardAndAMacroHaveASign()
     {
         Assert.Equal(new ControlLook(ControlSign.LeftButton, string.Empty), Of(ControlFace.MouseButton, ControlAction.Mouse(MousePart.Left)));

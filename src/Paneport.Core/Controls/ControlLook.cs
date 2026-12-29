@@ -47,6 +47,13 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
                 sendsItsOwn ? string.Empty : NameOf(action, preset));
         }
 
+        // An arrow key has the same sign, so this one says below it where it is.
+        if (action.Kind == ControlActionKind.Pad && ArrowOf((PadPart)action.Value) is { } arrow)
+        {
+            return new ControlLook(
+                ControlSign.None, label ?? arrow, label is null ? ControlPresetTexts.DPad : NameOf(action, preset));
+        }
+
         // Beside keys, a part of the gamepad says that it is one.
         var name = action.Kind == ControlActionKind.Pad
             ? ControlPresetTexts.OfTheGamepad(NameOf(action, preset))
@@ -120,6 +127,15 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
         _ => ControlPresetTexts.Nothing,
     };
 
+    private static string? ArrowOf(PadPart part) => part switch
+    {
+        PadPart.DPadUp => "↑",
+        PadPart.DPadDown => "↓",
+        PadPart.DPadLeft => "←",
+        PadPart.DPadRight => "→",
+        _ => null,
+    };
+
     private static string NameOf(PadPart part) => part switch
     {
         PadPart.LeftShoulder => "LB",
@@ -131,10 +147,7 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
         PadPart.LeftStick => "LS",
         PadPart.RightStick => "RS",
         PadPart.DPad => ControlPresetTexts.DPad,
-        PadPart.DPadUp => ControlPresetTexts.DPad + " ↑",
-        PadPart.DPadDown => ControlPresetTexts.DPad + " ↓",
-        PadPart.DPadLeft => ControlPresetTexts.DPad + " ←",
-        PadPart.DPadRight => ControlPresetTexts.DPad + " →",
+        _ when ArrowOf(part) is { } arrow => $"{ControlPresetTexts.DPad} {arrow}",
 
         // A, B, X, Y, View and Menu.
         _ => part.ToString(),

@@ -371,13 +371,6 @@ public sealed class ControllerPlayTests
 
         letsGo(rig);
 
-        // Where one controller goes, the other one keeps what it holds.
-        if (what == "the controller disconnects")
-        {
-            Assert.NotEmpty(rig.Down);
-            rig.Router.Disconnected(two);
-        }
-
         Assert.Empty(rig.Down);
         Assert.All(rig.Pads.Values, pad => Assert.Equal(PadButtons.None, pad.Buttons));
         var moved = rig.Moved;

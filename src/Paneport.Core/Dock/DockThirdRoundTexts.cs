@@ -45,7 +45,10 @@ internal static class DockThirdRoundTexts
         + "sign in and off lie next to one that would make the saved sign-in useless: if our record of their places is "
         + "wrong, that is what happens. Nothing is started, bought, installed or changed. The Windows files are made for "
         + "this round alone and deleted afterwards. Close Steam and every Steam game on your other devices first. This "
-        + "sign-in may sign them out, or they may end this try.";
+        + "sign-in may sign them out, or they may end this try. Keep the iPhone unlocked and Paneport in front until the "
+        + "result is there. If the try hangs, tap Stop and wait 60 seconds. Then copy the result if there is one, close "
+        + "Paneport in the app switcher, open it again and look whether it is signed on to Steam. Do not try again; send the "
+        + "result to Claude first.";
 
     internal const string ConsentChinese =
         "本轮会在 Valve 自己的客户端里，用 Paneport 保存的登录信息登录你自己的 Steam 账户。在此期间 Paneport 会先下线，"
@@ -53,7 +56,9 @@ internal static class DockThirdRoundTexts
         + "目前已知最坏的情况是：你需要在 Paneport 里重新登录 Steam，或者 Steam 在一段时间内拒绝登录。登录和登出用到的调用，"
         + "紧挨着一个会让已保存的登录失效的调用：如果我们记录的位置有误，就会发生这种情况。不会启动、购买、安装或更改任何东西。"
         + "Windows 文件只为本轮生成，结束后删除。请先在其他设备上关闭 Steam 和所有 Steam 游戏。这次登录可能让它们掉线，"
-        + "它们也可能让本次尝试中断。";
+        + "它们也可能让本次尝试中断。在结果出现之前，请保持 iPhone 解锁，并让 Paneport 停留在前台。如果本次尝试卡住，"
+        + "请点按 Stop，等待 60 秒；如果有结果，请先复制，然后在 App 切换器中关闭 Paneport，再重新打开，看它是否已登录 Steam。"
+        + "不要再次尝试，请先把结果发给 Claude。";
 
     private const int Interface = (int)DockExitCode.ClientInterface;
 
@@ -129,7 +134,8 @@ internal static class DockThirdRoundTexts
 
     private static string DescribeLastCall(DockThirdRoundReport report)
     {
-        var ran = report.ExitCode is null or DockTryTexts.Timeout
+        // With "time" the round ended between two calls, and every call came back.
+        var ran = report.ExitCode is null || (report.ExitCode == DockTryTexts.Timeout && report.Fact("ended-at") != "time")
             || (report.Fact("shutdown") == DockThirdRoundReport.Unknown && report.Steps.Contains(DockThirdRoundReport.StepNames[^1]));
         if (report.LastCall is not { } call)
         {
@@ -182,10 +188,18 @@ internal static class DockThirdRoundTexts
         var steam = DockSteamResult.Of(report, code);
         var said = code switch
         {
+            // A wrong message, and Steam's no beside it.
+            DockSecondRoundTexts.Answer when steam.IsFromSteam => $"{DescribeAnswer(report)} {DescribeSteam(report, steam)}",
             _ when steam.IsFromSteam => DescribeSteam(report, steam),
             DockTryTexts.Done => DescribeWhole(report),
             0 => SessionEnded,
+            (int)DockExitCode.SignIn when report.Fact("ended-at") == "u2" =>
+                $"The call for the sign-in (U2) gave {report.Fact("value-u2")} and not 1, and the client signed in all the same.",
+            (int)DockExitCode.SignInTimeout when report.SaysSignedIn =>
+                "The client signed in, but the event that says so (E5) did not come within 90 seconds.",
             (int)DockExitCode.SignInTimeout => NoAnswerFromSteam,
+            DockTryTexts.Timeout when report.Fact("ended-at") == "time" =>
+                $"A time limit of Paneport's program ended the round. The step {report.Steps.LastOrDefault(step => step is "signed-in" or "licenses")} took longer than it may, and each of its calls came back.",
             DockTryTexts.Timeout => $"A time limit of Paneport's program ended the round. {LastOf(report)}",
             DockSecondRoundTexts.Answer => DescribeAnswer(report),
             Interface => DescribeGuard(report),
@@ -201,13 +215,16 @@ internal static class DockThirdRoundTexts
             return SignedInAndOff;
         }
 
+        // Without a library folder of the client A1 is not asked, and then it says nothing wrong.
+        var isAsked = report.Fact("answer-a1") != "open";
         var other = s_knownApp
-            .Where(id => report.Fact("answer-" + id) != "expected")
+            .Where(id => report.Fact("answer-" + id) != "expected" && (id != "a1" || isAsked))
             .Select(DockThirdRoundReport.NameOf)
             .ToList();
-        return other.Count == 0
+        var said = other.Count == 0
             ? LicensesRight
             : $"The client signed in and answered about licenses, but not all that it said is what was expected ({string.Join(", ", other)}).";
+        return isAsked ? said : said + " A1 was not asked, because the client named no library folder.";
     }
 
     private static string DescribeSteam(DockThirdRoundReport report, DockSteamResult steam)
@@ -234,6 +251,11 @@ internal static class DockThirdRoundTexts
     private static string DescribeAnswer(DockThirdRoundReport report)
     {
         var at = report.Fact("ended-at");
+        if (at == "u3-off" && report.Fact("sign-off") == "left-out")
+        {
+            return "The client had signed in, but right before the sign-off it did not say so any more.";
+        }
+
         var said = $"An answer of the client was not the expected one ({DockThirdRoundReport.NameOf(at)}).";
         var size = at switch
         {

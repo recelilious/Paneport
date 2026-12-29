@@ -20,7 +20,8 @@ internal enum DockSteamResultKind
 }
 
 // Whether Steam itself did not let the third round in, or let it go again, and with what number. An end by
-// the player, by a time limit of ours or by the end of the session is none of it.
+// the player, by a time limit of ours or by the end of the session is none of it. Too many tries (84 and 87)
+// are Steam's answer whatever ended the round, because they hold the next try back for a day.
 internal readonly record struct DockSteamResult(bool IsFromSteam, int? Result)
 {
     public DockSteamResultKind Kind => KindOf(Result);
@@ -46,12 +47,32 @@ internal readonly record struct DockSteamResult(bool IsFromSteam, int? Result)
             return new(process == (int)DockExitCode.SignIn, null);
         }
 
+        // The answer can come in the same turn as a wrong message or the end of the session, or after the wait
+        // for it was over.
+        var later = report.Number("later-end");
+        if (KindOf(report.RefusalResult) == DockSteamResultKind.TooMany)
+        {
+            return new(true, report.RefusalResult);
+        }
+
+        if (KindOf(later) == DockSteamResultKind.TooMany)
+        {
+            return new(true, later);
+        }
+
         return report.Fact("ended-at") switch
         {
+            // A number of no group, after which the client signed in all the same, is no refusal.
+            "u2" when report.SaysSignedIn && KindOf(report.RefusalResult) == DockSteamResultKind.Other => new(false, null),
             "u2" => new(true, report.RefusalResult),
-            "e5" when report.Fact("refusal") is "e2" or "e3" => new(true, report.RefusalResult),
-            "e3" => new(true, report.Number("later-end")),
+            "e3" => new(true, later),
+            "session-end" => new(false, null),
             DockThirdRoundReport.Unknown => new(process == (int)DockExitCode.SignIn, null),
+            _ when report.Fact("refusal") is "e2" or "e3" => new(true, report.RefusalResult),
+            "e5" when later is not null => new(true, later),
+
+            // An E2 or E3 of another size before the sign-in was complete is a refusal whose number nobody read.
+            "sizes-in" when report.Fact("size-event-in") is "e2" or "e3" && report.Fact("e5-seen") != "complete" => new(true, null),
             _ => new(false, null),
         };
     }

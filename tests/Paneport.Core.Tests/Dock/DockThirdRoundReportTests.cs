@@ -58,7 +58,7 @@ public sealed class DockThirdRoundReportTests
     }
 
     // An end of the session and a time limit of ours are no no from Steam, whatever the report says of a
-    // refusal beside them.
+    // refusal beside them, unless Steam said that there were too many tries.
     [Theory]
     [InlineData("session-end", 0)]
     [InlineData("time", 82)]
@@ -67,9 +67,92 @@ public sealed class DockThirdRoundReportTests
     {
         var report = Read(Change(
             "dockhost_third_round_e2_retries",
-            ("ended-at", at), ("refusal", "u2"), ("exit", code.ToString(CultureInfo.InvariantCulture))));
+            ("ended-at", at), ("refusal", "u2"), ("refusal-result", "5"), ("exit", code.ToString(CultureInfo.InvariantCulture))));
 
         Assert.False(DockSteamResult.Of(report, code).IsFromSteam);
+    }
+
+    // 84 and 87 hold the next try back for a day, so none of them may get lost: beside another end in the same
+    // turn, after the wait for the answer, and after an answer with another number.
+    [Theory]
+    [InlineData("session-end", 0, "e3", "84", "none", 84)]
+    [InlineData("session-end", 0, "u2", "84", "none", 84)]
+    [InlineData("session-end", 0, "none", "none", "87", 87)]
+    [InlineData("sizes-in", 83, "e2", "84", "none", 84)]
+    [InlineData("b1-in", 83, "e3", "87", "none", 87)]
+    [InlineData("time", 82, "none", "none", "84", 84)]
+    [InlineData("u10-list", 83, "none", "none", "84", 84)]
+    [InlineData("e5", 71, "none", "none", "84", 84)]
+    [InlineData("e5", 70, "e2", "3", "84", 84)]
+    [InlineData("u2", 70, "u2", "22", "84", 84)]
+    public void TooManyTriesAreSteamsAnswerWhateverEndedTheRound(string at, int code, string refusal, string result, string later, int number)
+    {
+        var report = Read(Change(
+            "dockhost_third_round_e2_retries",
+            ("ended-at", at), ("refusal", refusal), ("refusal-result", result), ("later-end", later), ("exit", code.ToString(CultureInfo.InvariantCulture))));
+
+        Assert.Equal(new DockSteamResult(true, number), DockSteamResult.Of(report, code));
+    }
+
+    // Any other no beside a wrong message, or after the wait for it, is one too.
+    [Theory]
+    [InlineData("sizes-in", 83, "e3", "5", "none")]
+    [InlineData("b1-in", 83, "e2", "5", "none")]
+    [InlineData("e5", 71, "none", "none", "5")]
+    public void ANoThatDidNotEndTheRoundIsSteamsAnswerToo(string at, int code, string refusal, string result, string later)
+    {
+        var report = Read(Change(
+            "dockhost_third_round_e2_retries",
+            ("ended-at", at), ("answer-" + at, at == "e5" ? "open" : "refuted"), ("refusal", refusal), ("refusal-result", result), ("later-end", later),
+            ("exit", code.ToString(CultureInfo.InvariantCulture))));
+
+        Assert.Equal(new DockSteamResult(true, 5), DockSteamResult.Of(report, code));
+        var said = DockThirdRoundTexts.Conclude(report, code, string.Empty);
+        Assert.Contains("Steam refused the sign-in (result 5).", said, StringComparison.Ordinal);
+        Assert.Equal(code == 83, said.StartsWith("An answer of the client was not the expected one", StringComparison.Ordinal));
+    }
+
+    // An answer that is wrong in the moment in which the session ends did not end the round.
+    [Theory]
+    [InlineData("answer-u2", "unexpected")]
+    [InlineData("answer-x2-in", "unexpected")]
+    [InlineData("answer-u10-other", "refuted")]
+    [InlineData("answer-u11", "refuted")]
+    [InlineData("answer-u10-list", "refuted")]
+    [InlineData("answer-u22", "refuted")]
+    [InlineData("guard-c3", "object")]
+    public void TheEndOfTheSessionStandsBesideAnyWrongAnswer(string fact, string value)
+    {
+        var report = Read(Change("dockhost_third_round_end_in_wait", (fact, value)));
+
+        Assert.StartsWith(DockThirdRoundTexts.SessionEnded, DockThirdRoundTexts.Conclude(report, 0, string.Empty), StringComparison.Ordinal);
+    }
+
+    // What the person agrees to (docs/design/dock-host.md section 10), in both languages.
+    [Theory]
+    [InlineData("signs your own Steam account in, in Valve's own client", "在 Valve 自己的客户端里，用 Paneport 保存的登录信息登录你自己的 Steam 账户")]
+    [InlineData("Paneport signs off for that time and signs on again afterwards", "Paneport 会先下线，结束后再重新登录")]
+    [InlineData("the worst that is known is that you have to sign in to Steam again in Paneport", "目前已知最坏的情况是：你需要在 Paneport 里重新登录 Steam")]
+    [InlineData("next to one that would make the saved sign-in useless", "紧挨着一个会让已保存的登录失效的调用")]
+    [InlineData("Close Steam and every Steam game on your other devices first", "请先在其他设备上关闭 Steam 和所有 Steam 游戏")]
+    [InlineData("Keep the iPhone unlocked and Paneport in front", "请保持 iPhone 解锁，并让 Paneport 停留在前台")]
+    [InlineData("If the try hangs, tap Stop and wait 60 seconds", "如果本次尝试卡住，请点按 Stop，等待 60 秒")]
+    [InlineData("Do not try again", "不要再次尝试")]
+    public void TheConsentSaysWhatTheDesignAsksFor(string english, string chinese)
+    {
+        Assert.Contains(english, DockThirdRoundTexts.ConsentEnglish, StringComparison.Ordinal);
+        Assert.Contains(chinese, DockThirdRoundTexts.ConsentChinese, StringComparison.Ordinal);
+    }
+
+    // The watch ended the process, so the report does not say what ended the round.
+    [Theory]
+    [InlineData(70, true)]
+    [InlineData(82, false)]
+    public void ARefusalAtAnUnknownPlaceHasNoNumber(int code, bool refused)
+    {
+        var report = Read(Change("dockhost_third_round_e3_later", ("ended-at", "unknown"), ("later-end", "unknown")));
+
+        Assert.Equal(new DockSteamResult(refused, null), DockSteamResult.Of(report, code));
     }
 
     // Without the end of a report the exit code is all there is.
@@ -88,7 +171,7 @@ public sealed class DockThirdRoundReportTests
     {
         var report = Read(Change(
             "dockhost_third_round_e2_retries",
-            ("ended-at", "e5"), ("refusal", "none"), ("refusal-result", "none"), ("answer-e5", "open"), ("exit", "71")));
+            ("ended-at", "e5"), ("refusal", "none"), ("refusal-result", "none"), ("answer-e5", "open"), ("answer-u3-in", "open"), ("exit", "71")));
 
         Assert.Equal(said, DockThirdRoundTexts.Conclude(report, code, string.Empty));
         Assert.False(DockSteamResult.Of(report, code).IsFromSteam);
@@ -115,6 +198,16 @@ public sealed class DockThirdRoundReportTests
     [InlineData("token", "unknown")]
     [InlineData("token-wiped", "after-u1")]
     [InlineData("answer-u2", "unexpected")]
+    [InlineData("answer-x2-in", "unknown")]
+    [InlineData("answer-e5", "open")]
+    [InlineData("answer-u3-in", "open")]
+    [InlineData("answer-u4-in", "open")]
+    [InlineData("answer-sizes-in", "open")]
+    [InlineData("value-u2", "22")]
+    [InlineData("value-u4-in", "5")]
+    [InlineData("refusal", "e3")]
+    [InlineData("refusal-result", "84")]
+    [InlineData("refusal-retries", "yes")]
     [InlineData("answer-u3-off", "unknown")]
     [InlineData("answer-b1-in", "open")]
     [InlineData("answer-u4-off", "unknown")]
@@ -130,6 +223,31 @@ public sealed class DockThirdRoundReportTests
 
         Assert.False(report.HasPassed);
         Assert.StartsWith("No result", DockThirdRoundTexts.Conclude(report, 81, string.Empty), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("token-wiped", "session-end")]
+    [InlineData("answer-u10-other", "unknown")]
+    [InlineData("answer-u11", "unknown")]
+    [InlineData("answer-u10-list", "unknown")]
+    public void ALicensesRoundThatDidNotFindAllOfItDoesNotPass(string fact, string value) =>
+        Assert.False(Read(Change("dockhost_third_round_licenses", (fact, value))).HasPassed);
+
+    // Which exit code goes with which end.
+    [Theory]
+    [InlineData("time", 83)]
+    [InlineData("e3", 71)]
+    [InlineData("u2", 83)]
+    [InlineData("unknown", 83)]
+    [InlineData("unknown", 70)]
+    [InlineData("unknown", 71)]
+    [InlineData("guard-c3", 83)]
+    public void AnEndWithAnotherExitCodeIsNoResult(string at, int code)
+    {
+        var bad = at is "u2" ? ("answer-u2", "unexpected") : at is "guard-c3" ? (at, "object") : ("ended-at", at);
+        var report = Read(Change("dockhost_third_round_e3_later", bad, ("ended-at", at), ("exit", code.ToString(CultureInfo.InvariantCulture))));
+
+        Assert.StartsWith("No result: the report contradicts itself", DockThirdRoundTexts.Conclude(report, code, string.Empty), StringComparison.Ordinal);
     }
 
     [Theory]

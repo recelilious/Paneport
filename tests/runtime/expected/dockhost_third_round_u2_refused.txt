@@ -166,20 +166,24 @@
 = stub: u3, on the object: pass, with zeros: pass
 = dock-try: call u4
 = stub: u4, on the object: pass, with zeros: pass
+= dock-try: call c9
+= stub: c9, on the object: pass, with zeros: pass
+= dock-try: call x2
+= dock-try: call x3
 = dock-try: later-end none
 = dock-try: value-u4-in 1
 = dock-try: answer-u3-in open
 = dock-try: answer-u4-in open
 = dock-try: sign-off left-out
 ~ dock-try: time-sign-off [0-9]+
-= dock-try: answer-b1-in open
-= dock-try: answer-sizes-in open
+= dock-try: answer-b1-in passed
+= dock-try: answer-sizes-in passed
 = dock-try: size-event-in none
 = dock-try: step shutdown
 = dock-try: call c12
 = stub: c12, on the object: pass, with zeros: pass
 = stub: its numbers are those of the session: pass
-= stub: messages given 7, given back 7
+= stub: messages given 8, given back 8
 = stub: the caller's name and token are gone: yes
 = dock-try: call c13
 = stub: c13, on the object: pass, with zeros: pass

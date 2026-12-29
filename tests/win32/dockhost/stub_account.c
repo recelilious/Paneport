@@ -42,6 +42,10 @@ static const uint32_t other_apps[] = {440U, 4000000000U, 10U, 70U};
 // How long after the session's end a late sign-in is complete, in milliseconds.
 #define LATE_SIGN_IN 500U
 
+// How long after the start of the connection Steam's late no comes, in milliseconds: after the
+// shortened limit of the wait for it (dockhost_test.c).
+#define LATE_REFUSAL 1500U
+
 // How long after its first chance a late answer comes, in milliseconds: the name of the known app,
 // and the state that says that nobody is signed in.
 #define LATE_ANSWER 3000U
@@ -243,6 +247,23 @@ static const struct plan begun_plans[] = {
             {.turn = 1U, .number = E1, .size = 0U},
         },
     },
+    // A no that comes once the wait for the answer is over.
+    {
+        "e3_late",
+        {
+            {.turn = 1U, .number = E1, .size = 0U},
+            {.turn = 2U, .number = E3, .size = 4U, .result = 84U, .after = LATE_REFUSAL},
+        },
+    },
+    // The connection ends while the caller asks its questions, so the message waits until the
+    // caller lets the client work again.
+    {
+        "e3_in_queue",
+        {
+            {.turn = 2U, .number = E5, .size = 10U, .first = true, .second = true},
+            {.turn = 5U, .number = E3, .size = 4U, .result = 6U},
+        },
+    },
     {
         "e3_later",
         {
@@ -324,7 +345,9 @@ static const void *data_of(const struct planned *planned) {
 bool pp_stub_account_message(struct pp_stub_message *message) {
     // The client's own attempt to connect failed while the caller asked its questions.
     static const struct planned early = {.number = E3, .size = 4U, .result = 3U};
-    const struct planned *planned = &early;
+    static const struct planned early_long = {.number = E3, .size = 5U, .result = 3U};
+    const bool is_long = pp_stub_plays("e3_long_before_u1");
+    const struct planned *planned = is_long ? &early_long : &early;
     if (moment == BEFORE) {
         if (turns < TURN_BEFORE_U1) {
             return false;
@@ -334,10 +357,18 @@ bool pp_stub_account_message(struct pp_stub_message *message) {
         if (pp_stub_plays("x2_endless_before_u1")) {
             return true;
         }
-        if (is_early_given || !pp_stub_plays("e3_before_u1")) {
+        const bool is_unreadable = pp_stub_plays("b1_unreadable_before_u1");
+        if (is_early_given || !(is_long || is_unreadable || pp_stub_plays("e3_before_u1"))) {
             return false;
         }
         is_early_given = true;
+        if (is_unreadable) {
+            message->number = E3;
+            message->size = 4U;
+            message->data = (uint64_t)(uintptr_t)VirtualAlloc(NULL, 1U, MEM_COMMIT | MEM_RESERVE,
+                                                              PAGE_NOACCESS);
+            return true;
+        }
     } else {
         if (next >= PLANNED_MAX) {
             return false;
@@ -367,14 +398,27 @@ static bool is_refused(void) {
         pp_stub_plays("e3_long") || has_lost_texts) {
         return turns >= 2U;
     }
-    return pp_stub_plays("u2_refused") || pp_stub_plays("u2_large");
+    // Here U3 and U4 say so before the caller has fetched the message.
+    if (pp_stub_plays("e3_late")) {
+        if (next == 1U) {
+            return GetTickCount64() - last_given >= LATE_REFUSAL;
+        }
+        return next > 1U;
+    }
+    if (pp_stub_plays("e3_in_queue")) {
+        return is_looked_at;
+    }
+    if (pp_stub_plays("u2_refused") || pp_stub_plays("u2_large")) {
+        return true;
+    }
+    return pp_stub_plays("end_in_u2_refused");
 }
 
 // Whether the client never comes to say yes.
 static bool never_signs_in(void) {
     static const char *const names[] = {
         "u3_stays_no",         "e5_none", "e5_other_user", "e5_part", "end_in_wait_silent",
-        "end_by_harness_wait",
+        "end_by_harness_wait", "e3_late",
     };
     for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
         if (pp_stub_plays(names[index])) {
@@ -413,6 +457,9 @@ static bool is_in(void) {
 bool pp_stub_account_is_in(void) {
     if (moment == BEGUN && is_looked_at && pp_stub_plays("u19_slow")) {
         Sleep(SLOW_CALL);
+    }
+    if (pp_stub_plays("u4_without_u3")) {
+        return false;
     }
     return is_in();
 }
@@ -518,8 +565,11 @@ static uint64_t u2(const void *self, uint64_t account, uint64_t second, uint64_t
     pp_stub_enter("u2", self == pp_stub_session_user(), second | third);
     say_whether("the ID is the one of the test", account == pp_stub_account_id());
     say_texts();
-    has_lost_texts = pp_stub_plays("u1_keeps_address") && texts_are_gone();
-    if (pp_stub_plays("end_in_u2")) {
+    has_lost_texts = false;
+    if (pp_stub_plays("u1_keeps_address")) {
+        has_lost_texts = texts_are_gone();
+    }
+    if (pp_stub_plays("end_in_u2") || pp_stub_plays("end_in_u2_refused")) {
         pp_stub_end_session();
     }
     if (pp_stub_plays("u2_slow")) {
@@ -532,6 +582,9 @@ static uint64_t u2(const void *self, uint64_t account, uint64_t second, uint64_t
     }
     if (pp_stub_plays("u2_large")) {
         return pp_stub_half(1000U);
+    }
+    if (pp_stub_plays("end_in_u2_refused")) {
+        return pp_stub_half(84U);
     }
     return pp_stub_half(pp_stub_plays("u2_refused") ? 5U : 1U);
 }
@@ -632,7 +685,10 @@ static uint64_t a1(const void *self, uint64_t app, unsigned char *state, uint64_
 
 static uint64_t a13(const void *self, uint64_t first, uint64_t second, uint64_t third) {
     pp_stub_enter("a13", self == pp_stub_session_app_manager(), first | second | third);
-    return pp_stub_yes_or_no(!pp_stub_plays("a13_no"));
+    if (pp_stub_plays("a13_no")) {
+        return pp_stub_yes_or_no(false);
+    }
+    return pp_stub_yes_or_no(true);
 }
 
 static uint64_t i2(const void *self, uint64_t app, const char *key, char *buffer, uint64_t size) {
@@ -645,8 +701,10 @@ static uint64_t i2(const void *self, uint64_t app, const char *key, char *buffer
     if (names_asked == 1U) {
         name_first_asked = GetTickCount64();
     }
-    const bool is_late =
-        pp_stub_plays("i2_late") && GetTickCount64() - name_first_asked < LATE_ANSWER;
+    bool is_late = false;
+    if (pp_stub_plays("i2_late")) {
+        is_late = GetTickCount64() - name_first_asked < LATE_ANSWER;
+    }
     // Without the information on the app the wait takes all of its time.
     if (names_asked < 2U || is_late || pp_stub_plays("u10_slow") || pp_stub_plays("i2_empty") ||
         strcmp(key, "common/name") != 0 || size < length) {

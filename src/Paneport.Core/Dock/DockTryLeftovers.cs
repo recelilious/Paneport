@@ -13,9 +13,12 @@ internal static class DockTryLeftovers
 {
     internal const int MaxNames = 300;
 
+    // Where Valve's client keeps what belongs to an account, whether or not a package brought a file there.
+    private static readonly string[] s_accountFolders = ["appcache", "userdata", "steamapps", "config", "logs", "depotcache"];
+
     // After a round with an account, a folder that the packages did not bring is named and nothing
     // of what is in it, not even how much: the files of a sign-in carry the account's number, and
-    // their number says how many games it has.
+    // their number says how many games it has. The same holds for the folders above.
     public static IReadOnlyList<string> Find(
         string clientFolder, IEnumerable<string> unpacked, PersonalDataRedactor redactor, PrefixKnownNames names,
         bool hidesNewFolders = false)
@@ -27,7 +30,9 @@ internal static class DockTryLeftovers
         List<string> shown = [];
         if (hidesNewFolders)
         {
-            var brought = known.SelectMany(Folders).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var brought = known.SelectMany(Folders)
+                .Where(folder => !s_accountFolders.Contains(folder.Split('/')[0], StringComparer.OrdinalIgnoreCase))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             bool isBrought(string path) => Parent(path) is var parent && (parent.Length == 0 || brought.Contains(parent));
             shown.AddRange(list.Folders
                 .Where(folder => !brought.Contains(folder) && isBrought(folder))

@@ -299,6 +299,165 @@ public sealed class DockThirdRoundTests : IDisposable
         Assert.EndsWith(" sign-in none none " + DockRoundWorkspace.Version + "\n", File.ReadAllText(Tries), StringComparison.Ordinal);
     }
 
+    // The files of an earlier round can hold what Valve's client keeps of a sign-in, so none stay beside a new
+    // one.
+    [Fact]
+    public async Task AnEarlierPrefixThatCannotBeDeletedStartsNothing()
+    {
+        await ReadyAsync(DockThirdRoundStep.SignIn);
+        Directory.CreateDirectory(Prefix);
+        var file = Path.Combine(Prefix, "left.txt");
+        await File.WriteAllTextAsync(file, "made up", Token);
+        using var held = OperatingSystem.IsWindows() ? new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None) : null;
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(Prefix, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        Try.IsThirdRoundAgreed = true;
+        try
+        {
+            await FinishAsync(Try.StartThirdRoundAsync);
+        }
+        finally
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(Prefix, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        Assert.StartsWith("The files that an earlier round 3 left could not be deleted (", Try.Status, StringComparison.Ordinal);
+        AssertNothingSignedIn();
+    }
+
+    // Without the name nothing could take it out of the record.
+    [Fact]
+    public async Task AnUnreadableAccountNameStartsNothing()
+    {
+        await ReadyAsync(DockThirdRoundStep.SignIn);
+        Try.IsThirdRoundAgreed = true;
+        var reads = 0;
+        _phone.Items.OnRead = () =>
+        {
+            if (++reads == 2)
+            {
+                throw new IOException("made up");
+            }
+        };
+
+        await FinishAsync(Try.StartThirdRoundAsync);
+
+        Assert.StartsWith("The account name of the saved sign-in cannot be read, so nothing was started.", Try.Status, StringComparison.Ordinal);
+        AssertNothingSignedIn();
+    }
+
+    // A Stop that comes while Paneport signs off ends the try, and the page still says whether Paneport is
+    // signed on.
+    [Fact]
+    public async Task AStopDuringTheSignOffSaysWhetherPaneportIsSignedOn()
+    {
+        await ReadyAsync(DockThirdRoundStep.SignIn);
+        _phone.DuringSignOff = Try.Stop;
+        Try.IsThirdRoundAgreed = true;
+
+        await FinishAsync(Try.StartThirdRoundAsync);
+
+        Assert.Empty(_phone.Session.Calls);
+        Assert.StartsWith(DockThirdRoundTexts.Stopped + " Paneport is signed on to Steam again.", Try.Status, StringComparison.Ordinal);
+        Assert.EndsWith(" sign-in none none " + DockRoundWorkspace.Version + "\n", File.ReadAllText(Tries), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AStopThatComesWithTheHandOverStartsNoSession()
+    {
+        await ReadyAsync(DockThirdRoundStep.SignIn);
+        _phone.DuringHandover = Try.Stop;
+        Try.IsThirdRoundAgreed = true;
+
+        await FinishAsync(Try.StartThirdRoundAsync);
+
+        Assert.Empty(_phone.Session.Calls);
+        Assert.False(_phone.HostHasToken);
+        Assert.Equal(["ClearToken", "EndLease"], _phone.Calls.TakeLast(2));
+        Assert.EndsWith(" sign-in none none " + DockRoundWorkspace.Version + "\n", File.ReadAllText(Tries), StringComparison.Ordinal);
+    }
+
+    // The note of "sign-in" goes when it runs again, and comes back only with a round of its own that
+    // passed.
+    [Theory]
+    [InlineData(83, "dockhost_third_round_e5_short")]
+    [InlineData(81, "dockhost_third_round_licenses")]
+    [InlineData(82, "dockhost_third_round")]
+    public async Task ASignInThatDoesNotPassAgainTakesItsNoteAway(int code, string report)
+    {
+        await ReadyAsync(DockThirdRoundStep.SignIn);
+        await RunAsync(81, "dockhost_third_round");
+        Assert.True(File.Exists(SignInNote));
+        NextTry(TimeSpan.FromHours(1));
+
+        await RunAsync(code, report);
+
+        Assert.False(File.Exists(SignInNote));
+    }
+
+    // Each note is compared with the unpacked files on its own, and all of them go.
+    [Theory]
+    [InlineData("first-round.txt")]
+    [InlineData("second-round.txt")]
+    [InlineData("sign-in.txt")]
+    public async Task ANoteOfOtherFilesForgetsAllOfThem(string note)
+    {
+        await ReadyAsync(DockThirdRoundStep.SignIn);
+        await RunAsync(81, "dockhost_third_round");
+        _phone.Step = DockThirdRoundStep.Licenses;
+        NextTry(TimeSpan.FromHours(1));
+        var folder = Path.GetDirectoryName(_phone.PassFile)!;
+        var file = Path.Combine(folder, note);
+        File.WriteAllText(file, File.ReadAllText(file).Replace(new string('a', 64), new string('e', 64), StringComparison.Ordinal));
+        Try.Refresh();
+        Try.IsThirdRoundAgreed = true;
+        Assert.True(Try.CanStartThirdRound, Try.ThirdRoundNote);
+
+        await FinishAsync(Try.StartThirdRoundAsync);
+
+        Assert.StartsWith(DockTryTexts.FilesDiffer, Try.Status, StringComparison.Ordinal);
+        Assert.DoesNotContain("SignOff", _phone.Calls);
+        Assert.Empty(Directory.EnumerateFiles(folder, "*-round.txt").Concat(Directory.EnumerateFiles(folder, "sign-in.txt")));
+    }
+
+    // Two days later the page says what the last try was, and it offers the next one by itself once a pause is
+    // over.
+    [Fact]
+    public async Task ATryThatHungIsNamedAndThePauseEndsByItself()
+    {
+        await ReadyAsync(DockThirdRoundStep.SignIn);
+        await RunAsync(-1073741819, "dockhost_third_round_e5_short");
+        NextTry(TimeSpan.FromMinutes(59));
+        Try.IsThirdRoundAgreed = true;
+        Assert.False(Try.CanStartThirdRound);
+        Assert.EndsWith(DockThirdRoundTexts.LookFirst, Try.ThirdRoundNote, StringComparison.Ordinal);
+
+        _phone.Time.Advance(TimeSpan.FromMinutes(1));
+        _phone.Dispatcher.RunPending();
+
+        Assert.True(Try.CanStartThirdRound, Try.ThirdRoundNote);
+        Assert.Equal(DockThirdRoundTexts.LookFirst, Try.ThirdRoundNote);
+    }
+
+    // A clock that was turned back leaves a try far in the future, and the page still opens.
+    [Fact]
+    public async Task ATryFarInTheFutureLeavesThePageUsable()
+    {
+        await ReadyAsync(DockThirdRoundStep.SignIn);
+        await File.WriteAllTextAsync(Tries, $"2030-01-01T00:00:00Z sign-in 81 none {DockRoundWorkspace.Version}\n", Token);
+
+        _phone.Launch();
+
+        Assert.True(Try.IsThirdRoundOffered);
+        Assert.StartsWith("The next try is possible from 2030-", Try.ThirdRoundNote, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ASessionThatDidNotStopKeepsThePrefixAndPaneportSignedOff()
     {

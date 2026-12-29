@@ -173,6 +173,8 @@
 = stub: u3, on the object: pass, with zeros: pass
 = dock-try: call u4
 = stub: u4, on the object: pass, with zeros: pass
+= dock-try: call c9
+= dock-try: call x2
 = dock-try: later-end none
 = dock-try: value-u4-in 1
 = dock-try: answer-u3-in open

@@ -111,16 +111,14 @@ internal sealed partial class DockSignInTries(string containerRoot, TimeProvider
             return;
         }
 
-        // A program that started and ended without a code is taken for one that hung or crashed.
-        if (started && code is null)
-        {
-            return;
-        }
-
         var result = !steam.IsFromSteam ? None
             : steam.Result is { } number ? Number(number)
             : Unknown;
-        tries[^1] = last with { Code = code is { } own ? Number(own) : None, Result = result };
+
+        // A program that started and ended without a code is taken for one that hung or crashed. What Steam said
+        // before that stays all the same.
+        var ended = code is { } own ? Number(own) : started ? Begun : None;
+        tries[^1] = last with { Code = ended, Result = result };
         Write(tries);
     }
 
@@ -228,8 +226,13 @@ internal sealed partial class DockSignInTries(string containerRoot, TimeProvider
             // Whatever a Windows program may have put under one of the two names goes as itself.
             SafeTree.DeleteTree(unfinished);
             File.WriteAllText(unfinished, text.ToString());
-            SafeTree.DeleteTree(Path);
-            File.Move(unfinished, Path);
+            if (SafeTree.IsLink(Path) || Directory.Exists(Path))
+            {
+                SafeTree.DeleteTree(Path);
+            }
+
+            // In one step, so that the tries are never gone, whenever the app ends.
+            File.Move(unfinished, Path, overwrite: true);
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

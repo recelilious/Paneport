@@ -112,6 +112,9 @@ internal sealed class DockThirdRoundReport : DockReport
     // Whether U2 was called, from which moment on somebody may have been signed in.
     public bool CalledU2 => Calls.Contains("u2") || Fact("value-u2") != Unknown;
 
+    // Whether U3 and U4 said after the sign-in that somebody is signed in.
+    public bool SaysSignedIn => Fact("answer-u3-in") == "passed" && Fact("answer-u4-in") == "passed";
+
     // The program names a function only at its first call in a step from "sign-in" on, so there the last
     // name does not say which call was made last.
     public string? LastCall => Calls.Count == 0 ? null : Calls[^1] is "x2" or "x3" ? "X2 or X3" : NameOf(Calls[^1]);
@@ -158,12 +161,16 @@ internal sealed class DockThirdRoundReport : DockReport
             .Append(("token", "taken"))
             .Append(("answer-x2-in", "expected"))
             .Append(("answer-u2", "passed"))
+            .Append(("value-u2", "1"))
             .Append(("answer-e5", "passed"))
             .Append(("answer-u3-in", "passed"))
             .Append(("answer-u4-in", "passed"))
+            .Append(("value-u4-in", "4"))
             .Append(("answer-u3-off", "passed"))
             .Append(("answer-b1-in", "passed"))
             .Append(("refusal", "none"))
+            .Append(("refusal-result", "none"))
+            .Append(("refusal-retries", "none"))
             .Append(("e5-seen", "complete"))
             .Append(("later-end", "none"))
             .Append(("sign-off", "whole"))
@@ -235,6 +242,12 @@ internal sealed class DockThirdRoundReport : DockReport
             return code == DockTryTexts.Done && bad.Count == 0 && Fact("shutdown") == "whole";
         }
 
+        // Any answer can be wrong because the session ends, and then that is what ended the round.
+        if (at == "session-end")
+        {
+            return code == 0;
+        }
+
         if (code == DockTryTexts.Done || !bad.All(name => name == at || s_wayOut.Contains(name)))
         {
             return false;
@@ -245,11 +258,6 @@ internal sealed class DockThirdRoundReport : DockReport
             return code is not (DockSecondRoundTexts.Answer or (int)DockExitCode.SignIn or (int)DockExitCode.SignInTimeout)
                 && (code != (int)DockExitCode.ClientInterface || Fact("object") == "none"
                     || s_exports.Any(id => Fact("export-" + id) == "missing"));
-        }
-
-        if (at == "session-end")
-        {
-            return code == 0;
         }
 
         var needed = at switch

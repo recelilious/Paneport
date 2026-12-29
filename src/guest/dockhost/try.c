@@ -336,7 +336,12 @@ static void begin_third(const struct dock_host *host, struct dock_watch *watch,
                         struct dock_third_secrets *secrets) {
     dock_report_word(DOCK_FACT_MODE,
                      arguments->third == DOCK_THIRD_LICENSES ? "licenses" : "sign-in");
-    dock_watch_follow(watch, host->take_session_end(), host->limits->sign_off);
+    HANDLE session_end = host->take_session_end();
+    bool hears_the_end = false;
+    if (session_end != NULL) {
+        hears_the_end = WaitForSingleObject(session_end, 0U) != WAIT_FAILED;
+    }
+    dock_watch_follow(watch, session_end, host->limits->sign_off);
     enum dock_exit code = DOCK_EXIT_OK;
     if (!dock_watch_pause(watch, 0U)) {
         code = dock_third_round_take_token(host, watch, token, secrets);
@@ -344,6 +349,12 @@ static void begin_third(const struct dock_host *host, struct dock_watch *watch,
     if (dock_watch_pause(watch, 0U)) {
         dock_report_word(DOCK_FACT_ENDED_AT, "session-end");
         dock_watch_finish(watch, DOCK_EXIT_OK);
+    }
+    if (code == DOCK_EXIT_OK && !hears_the_end) {
+        // Nothing would tell the round that the session ends, and Wine would then end the process
+        // with the account signed in.
+        dock_third_round_forget(watch, secrets);
+        code = DOCK_EXIT_INTERNAL;
     }
     if (code != DOCK_EXIT_OK) {
         dock_watch_finish(watch, code);

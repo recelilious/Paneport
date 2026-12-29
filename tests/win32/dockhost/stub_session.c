@@ -301,7 +301,8 @@ uint64_t pp_stub_session_message(uint64_t pipe, void *block, uint64_t third, uin
     if (has_overrun) {
         say("a message is asked for after the library wrote past the block");
     }
-    if (pp_stub_plays("b1_overrun") ||
+    // The turn right before U1 is the one after those of the session without an account.
+    if (pp_stub_plays("b1_overrun") || (pp_stub_plays("b1_overrun_before_u1") && turn == 6U) ||
         (pp_stub_plays("b1_overrun_after_u2") && pp_stub_account_has_begun())) {
         // Four bytes more than the block has, with no message.
         has_overrun = true;

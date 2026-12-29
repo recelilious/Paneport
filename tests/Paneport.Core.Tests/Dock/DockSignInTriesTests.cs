@@ -56,6 +56,16 @@ public sealed class DockSignInTriesTests : IDisposable
         Assert.Equal($"{Stamp(_start)} sign-in {written} none {Build}\n", File.ReadAllText(Tries.Path));
     }
 
+    // A program that hung after Steam's answer gives no code, and 84 and 87 count all the same.
+    [Fact]
+    public void WhatSteamSaidStaysWithATryThatGaveNoCode()
+    {
+        One(null, true, 84);
+
+        Assert.Equal($"{Stamp(_start)} sign-in begun 84 {Build}\n", File.ReadAllText(Tries.Path));
+        Assert.Equal(new DockTriesAllowed(_start + TimeSpan.FromHours(24), false, true), Allowed());
+    }
+
     // The pause after one try, by how it ended, in minutes.
     [Theory]
     [InlineData(81L, null, false, 10, false)]
@@ -74,6 +84,7 @@ public sealed class DockSignInTriesTests : IDisposable
     [InlineData(70L, 84, true, 24 * 60, false)]
     [InlineData(70L, 87, true, 24 * 60, false)]
     [InlineData(70L, null, true, 60, true)]
+    [InlineData(83L, null, true, 60, true)]
     [InlineData(82L, null, false, 60, true)]
     [InlineData(3221225477L, null, false, 60, true)]
     [InlineData(null, null, false, 60, true)]
@@ -203,6 +214,28 @@ public sealed class DockSignInTriesTests : IDisposable
 
         _time.Advance(TimeSpan.FromMinutes(10));
         Assert.Null(Allowed().From);
+    }
+
+    [Fact]
+    public void AFolderInTheFilesPlaceCountsAsOneTryJustNowToo()
+    {
+        Directory.CreateDirectory(Path.Combine(Tries.Path, "made-up"));
+
+        Assert.Equal(_start + TimeSpan.FromMinutes(10), Allowed().From);
+
+        Assert.True(File.Exists(Tries.Path));
+        _time.Advance(TimeSpan.FromMinutes(10));
+        Assert.Null(Allowed().From);
+    }
+
+    [Fact]
+    public void OnlyTheTryOfTheSameCandidateIsSettled()
+    {
+        Tries.Begin(DockSignInTries.SignIn, Build);
+
+        Tries.Settle("1700000001", 81, started: true, default);
+
+        Assert.Equal($"{Stamp(_start)} sign-in begun none {Build}\n", File.ReadAllText(Tries.Path));
     }
 
     [Fact]

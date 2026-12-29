@@ -117,6 +117,11 @@ internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, ID
 
     public DockTokenHandover Handover { get; set; } = DockTokenHandover.HandedOver;
 
+    // Runs while Paneport signs off, and while its sign-in is handed over.
+    public Action? DuringSignOff { get; set; }
+
+    public Action? DuringHandover { get; set; }
+
     // What the service's status is after the lease ended.
     public SteamSessionStatus StatusAfterTheLease { get; set; } = SignedOn;
 
@@ -294,6 +299,7 @@ internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, ID
     Task<IAsyncDisposable> IDockSteamHandoff.SignOffForDockAsync(CancellationToken cancellationToken)
     {
         Calls.Add("SignOff");
+        DuringSignOff?.Invoke();
         cancellationToken.ThrowIfCancellationRequested();
         HasLease = true;
         Steam.Status = Steam.Status with { State = SteamSessionState.SignedOut };
@@ -309,6 +315,7 @@ internal sealed class DockRoundWorkspace : IDisposable, IClientPackageSource, ID
             _ = ((IDockTokenChannel)this).SetToken(Encoding.UTF8.GetBytes(saved.AccountName + "\0" + saved.RefreshToken.Reveal()));
         }
 
+        DuringHandover?.Invoke();
         return Handover;
     }
 

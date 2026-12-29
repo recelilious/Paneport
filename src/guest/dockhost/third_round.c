@@ -124,13 +124,16 @@ struct third {
     enum dock_event refusal;
     uint32_t refusal_result;
     bool refusal_retries;
-    // The E3 that came after it, before U19.
+    // The E3 that came after a complete sign-in, or the E2 or E3 that came when the sign-in was
+    // decided already. Both before U19.
     bool has_later_end;
     uint32_t later_end;
     // When E6 came last, or the sign-in was complete, by GetTickCount64.
     ULONGLONG licenses_moved;
     // U2 was called. From then on somebody may be signed in, whatever it answered.
     bool is_started;
+    // The step "sign-off" has begun, so nothing answers the sign-in any more.
+    bool is_leaving;
 };
 
 // Overwrites the token's buffer. The report names the first moment at which this happened. Once the
@@ -240,20 +243,26 @@ static void read_state(struct third *third, const struct dock_block *block) {
     }
 }
 
-// E2 or E3 for this user. After U19 the connection is meant to end, and an E2 after a complete
-// sign-in only says that the client tries to connect again.
+// E2 or E3 for this user. The first one before the sign-in is decided answers it. The number of one
+// that comes later is kept all the same: after some of Steam's answers no new try may follow for a
+// day, whatever ended this one. After U19 the connection is meant to end, and an E2 after a
+// complete sign-in only says that the client tries to connect again.
 static void read_end(struct third *third, const struct dock_block *block, enum dock_event event) {
-    if (third->phase == PHASE_SIGNING_IN && !third->is_refused) {
+    if (third->phase == PHASE_SIGNING_IN && !third->is_refused && !third->is_leaving) {
         third->is_refused = true;
         third->refusal = event;
         third->refusal_result = read_number(block);
         if (event == DOCK_EVENT_E2) {
             third->refusal_retries = read_yes(block, RETRIES_OFFSET);
         }
-    } else if (third->phase == PHASE_SIGNED_IN && event == DOCK_EVENT_E3 && !third->has_later_end) {
-        third->has_later_end = true;
-        third->later_end = read_number(block);
+        return;
     }
+    if (third->phase == PHASE_SIGNED_OFF || third->has_later_end ||
+        (third->phase == PHASE_SIGNED_IN && event != DOCK_EVENT_E3)) {
+        return;
+    }
+    third->has_later_end = true;
+    third->later_end = read_number(block);
 }
 
 static void refuse_message(struct third *third, enum dock_fact fact) {
@@ -351,7 +360,9 @@ static bool turn(struct third *third) {
     bool goes_on = serve(third, false);
     if (third->has_later_end) {
         dock_round_report_small(DOCK_FACT_LATER_END, third->later_end);
-        dock_round_end_at(round, "e3", DOCK_EXIT_SIGN_IN);
+        if (third->phase == PHASE_SIGNED_IN) {
+            dock_round_end_at(round, "e3", DOCK_EXIT_SIGN_IN);
+        }
         goes_on = false;
     }
     if (dock_round_pause(round, TURN_PAUSE)) {
@@ -748,12 +759,16 @@ static bool is_over(struct third *third, ULONGLONG until, DWORD share) {
 // Asks U3 and U4 until they say plainly whether somebody is signed in, and gives what they said
 // last. Whatever ended the round, the answer to the sign-in may still be on its way, and then the
 // account would be signed in a moment after the client was left. With a no and a state of 0, 1 or 2
-// none is, and to go on waiting would only let the client begin one.
+// none is, and to go on waiting would only let the client begin one. But what made the two say so,
+// Steam's no or the end of the connection, also waits in the queue, and its number has to be read.
+// So such a no counts when it still stands after one more turn.
 static struct standing settle(struct third *third) {
     const ULONGLONG until = GetTickCount64() + third->round.host->limits->settle;
     struct standing standing = ask_standing(third);
-    while (!is_signed_in(standing) && !is_nobody(standing) &&
+    bool was_nobody = false;
+    while (!is_signed_in(standing) && !(was_nobody && is_nobody(standing)) &&
            !is_over(third, until, settle_share(third))) {
+        was_nobody = is_nobody(standing);
         (void)turn(third);
         standing = ask_standing(third);
     }
@@ -780,6 +795,7 @@ static bool sign_off(void *context) {
     struct third *third = context;
     struct dock_round *round = &third->round;
 
+    third->is_leaving = true;
     const struct standing before = settle(third);
     dock_report_word(DOCK_FACT_LATER_END, "none");
     // The step "signed-in" judged these two if the round got there. Otherwise a no settles nothing.

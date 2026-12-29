@@ -89,7 +89,9 @@
         "u10_faults", "e3_long_after_u19", "u3_off_stays", "u4_off_connected", "u4_off_late",      \
         "u4_off_stays", "end_before_u1", "end_in_u1", "end_in_u2", "end_in_wait",                  \
         "end_in_wait_late", "end_in_wait_silent", "end_by_harness_wait", "end_signed_in",          \
-        "end_in_licenses", "end_in_u19", "end_in_u19_blocks"
+        "end_in_licenses", "end_in_u19", "end_in_u19_blocks", "e3_late", "e3_in_queue",            \
+        "end_in_u2_refused", "end_none", "u4_without_u3", "e3_long_before_u1",                     \
+        "b1_unreadable_before_u1", "b1_overrun_before_u1"
 
 struct pp_stub_scenario {
     char name[PP_STUB_SCENARIO_MAX];

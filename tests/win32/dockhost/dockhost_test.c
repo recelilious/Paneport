@@ -202,7 +202,7 @@ static void put_account_token(struct dock_token *token, const struct pp_stub_sce
     } else if (pp_stub_scenario_is(scenario, "token_other_kind")) {
         // The same number as an account of another kind than a player's.
         (void)snprintf(middle, sizeof middle, "{\"sub\":\"%llu\"}",
-                       (unsigned long long)(pp_stub_account_id() + (6ULL << 52U)));
+                       pp_stub_account_id() + (6ULL << 52U));
         pp_stub_token_of(text, middle);
     } else if (pp_stub_scenario_is(scenario, "token_long_id")) {
         // The right ID with zeros before it, a digit more than a 64-bit number has.
@@ -262,11 +262,15 @@ static DWORD WINAPI note_session_end(void *parameter) {
 static HANDLE take_test_session_end(void) {
     const struct pp_stub_scenario scenario = pp_stub_scenario_read();
     if (!pp_stub_scenario_ends(&scenario)) {
-        // As when the call fails: the scenarios without an end run as they did.
-        return NULL;
+        // As when the call fails: the scenarios without an end run as they did. The third round
+        // signs nobody in without the event, so it gets one that nobody sets.
+        return pp_stub_plays_account() ? CreateEventW(NULL, TRUE, FALSE, NULL) : NULL;
     }
     struct pp_test_run run = {"test", 0U, false};
     pp_test_line(&run, "test: the event of the session's end is asked for");
+    if (pp_stub_scenario_is(&scenario, "end_none")) {
+        return NULL;
+    }
     if (strncmp(scenario.name, "end_by_harness", sizeof "end_by_harness" - 1U) == 0) {
         session_end = dock_session_end_from_ntdll();
     } else {
@@ -352,6 +356,7 @@ static struct dock_limits limits_for(const struct pp_stub_scenario *scenario) {
         DWORD *limit;
         DWORD wait;
     } waits[] = {
+        {"e3_late", &limits.sign_in, SHORT_WAIT_LIMIT},
         {"e5_none", &limits.sign_in, SHORT_WAIT_LIMIT},
         {"e5_none", &limits.settle, SHORT_WAIT_LIMIT},
         {"e5_servers_only", &limits.sign_in, TURNS_WAIT_LIMIT},
@@ -361,6 +366,7 @@ static struct dock_limits limits_for(const struct pp_stub_scenario *scenario) {
         {"e5_part", &limits.settle, SHORT_WAIT_LIMIT},
         {"u3_stays_no", &limits.settle, SHORT_WAIT_LIMIT},
         {"u4_stays_3", &limits.settle, SHORT_WAIT_LIMIT},
+        {"u4_without_u3", &limits.settle, SHORT_WAIT_LIMIT},
         {"u3_off_stays", &limits.sign_off_try, SHORT_WAIT_LIMIT},
         {"u4_off_stays", &limits.sign_off_try, SHORT_WAIT_LIMIT},
         // The answers about licenses do not depend on how long the client rested.

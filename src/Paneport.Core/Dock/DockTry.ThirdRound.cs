@@ -28,6 +28,10 @@ public sealed partial class DockTry
 
     private static readonly TimeSpan s_progressInterval = TimeSpan.FromSeconds(1);
 
+    // The page looks again at least this often. No timer of .NET runs longer than 49 days, and a clock that was
+    // turned back can have left a try far in the future.
+    private static readonly TimeSpan s_longestPause = TimeSpan.FromDays(1);
+
     private const string LongestTime =
         "Unpacking takes a few minutes. After it the program waits at most 3 minutes for Steam in all, and a whole try takes about 10 minutes at the most.";
 
@@ -209,7 +213,10 @@ public sealed partial class DockTry
         var pause = from - _parts.Time.GetUtcNow();
         _nextTry?.Dispose();
         _nextTry = _parts.Time.CreateTimer(
-            _ => _parts.Dispatcher.Post(Refresh), null, pause > TimeSpan.Zero ? pause : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+            _ => _parts.Dispatcher.Post(Refresh),
+            null,
+            pause > s_longestPause ? s_longestPause : pause > TimeSpan.Zero ? pause : TimeSpan.Zero,
+            Timeout.InfiniteTimeSpan);
     }
 
     // The gate again, at the tap and right before Paneport signs off.
@@ -290,18 +297,22 @@ public sealed partial class DockTry
         }
 
         // A session that may still run keeps the lease: the service must not sign on beside it.
-        if (lease.Lease is not { } held || _sessionLeft)
+        if (!lease.IsAskedFor || _sessionLeft)
         {
             return result;
         }
 
-        try
+        // A sign-off that was stopped or failed has no lease, and the hand-off lets the service sign on again.
+        if (lease.Lease is { } held)
         {
-            await held.DisposeAsync();
-        }
-        catch (Exception exception)
-        {
-            _parts.Log.Write(LogLevel.Warning, LogSource, $"Ending the sign-off failed with {exception.GetType().Name}.");
+            try
+            {
+                await held.DisposeAsync();
+            }
+            catch (Exception exception)
+            {
+                _parts.Log.Write(LogLevel.Warning, LogSource, $"Ending the sign-off failed with {exception.GetType().Name}.");
+            }
         }
 
         record.SignedOn = await SignOnAgainAsync();
@@ -384,6 +395,7 @@ public sealed partial class DockTry
         _phase = "signing Paneport off";
         Status = "Signing Paneport off.";
         _parts.Tokens.Clear();
+        lease.IsAskedFor = true;
         lease.Lease = await _parts.Handoff.SignOffForDockAsync(cancellationToken);
 
         // Before the session starts, which is the only time at which the host takes a token.
@@ -467,6 +479,8 @@ public sealed partial class DockTry
     // The sign-off of the service, which the round that made it ends.
     private sealed class Held
     {
+        public bool IsAskedFor { get; set; }
+
         public IAsyncDisposable? Lease { get; set; }
     }
 }

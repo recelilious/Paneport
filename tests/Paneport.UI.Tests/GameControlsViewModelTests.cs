@@ -149,6 +149,32 @@ public sealed class GameControlsViewModelTests
         Assert.Equal(own.Id, (await KeptAsync(game, id, preset => preset.Preset.Size == 120)).Id);
     }
 
+    // iOS may end an app that the player has left, and the panel with it.
+    [Fact]
+    public async Task WhoeverLeavesTheAppHasKeptTheChangeOfTheOpenPanel()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        var controls = overlay.Controls;
+        controls.KeepChange();
+        Adjust(overlay);
+        controls.KeepChange();
+        controls.Editor.Size.Change(80);
+
+        controls.KeepChange();
+        controls.KeepChange();
+
+        var own = await KeptAsync(game, id, preset => preset.Preset.Size == 80);
+        Assert.True(controls.IsAdjusting);
+
+        // Back at the size of the start, which has to be written now.
+        controls.Editor.Size.Change(100);
+        controls.Editor.Done.Command.Execute(null);
+        Assert.Equal(own.Id, (await KeptAsync(game, id, preset => preset.Preset.Size == 100)).Id);
+    }
+
     [Fact]
     public async Task AChangeThatEndsWhereItBeganWritesNothing()
     {
@@ -236,6 +262,9 @@ public sealed class GameControlsViewModelTests
         const string NotKept = "The change could not be saved. It holds until the game ends.";
         Assert.Equal(NotKept, overlay.NoticeText);
         Assert.Equal(80, overlay.Controls.Preset.Size);
+        // Nothing names the preset that was made for it, so it is gone again.
+        Assert.Empty(await game.Workspace.Presets.ListAsync(id, Token));
+
 
         // Memory that is nearly full goes before it.
         game.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.PressureChanged, (long)MemoryPressure.Critical, 0, 0));
@@ -280,7 +309,99 @@ public sealed class GameControlsViewModelTests
         Assert.Equal(MouseMovement.Direct, router.TouchMouse.Movement);
     }
 
-    // A controller needs no room beside the picture. The phone's keyboard takes the controls away for a while only.
+    // C-0008 section 7: with the keyboard open, and with the controls turned off, a touch is the mouse, also where the
+    // preset's own mouse is off.
+    [Theory]
+    [InlineData(ControlPresetKind.Gamepad, ShippedPresets.ToKeyboardMouse)]
+    [InlineData(ControlPresetKind.KeyboardMouse, ShippedPresets.Direct)]
+    public async Task AMouseThatThePresetHasOffIsTheMouseWithTheKeyboardOpenOrWithoutTheControls(
+        ControlPresetKind kind, string shipped)
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        var off = new PresetMouse { Movement = MouseMovement.Off, Clicks = MouseClicks.ControlsOnly };
+        await UseOwnAsync(game, id, kind, shipped, off);
+        var (router, keyboard) = Keyboard(game);
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, router, keyboard, Kept(game));
+        await game.Controller.LaunchAsync(id, Token);
+        (MouseMovement, MouseClicks) reaching() => (router.TouchMouse.Movement, router.TouchMouse.Clicks);
+        var (none, mouse) = ((MouseMovement.Off, MouseClicks.ControlsOnly), (MouseMovement.Direct, MouseClicks.TapAndHold));
+        Assert.Equal(none, reaching());
+
+        keyboard.Open();
+        Assert.Equal(mouse, reaching());
+        keyboard.Close();
+        Assert.Equal(none, reaching());
+
+        router.ShowsOnScreenGamepad = false;
+        Assert.Equal(mouse, reaching());
+    }
+
+    // What the controls send says whether there is the switch, and not their kind.
+    [Fact]
+    public async Task ButtonsOfAGamepadThatSendKeysHaveNoSwitch()
+    {
+        using var game = new GameFixture();
+        game.Fakes.Settings.Saved = AppSettings.Default with { DeveloperMode = true };
+        var id = await game.PlayableAsync();
+        await game.Workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with
+            {
+                ControlPresets = new() { Gamepad = new() { Preset = ShippedPresets.ToKeyboardMouse } },
+            },
+            Token);
+        using var overlay = Overlay(game);
+
+        await game.Controller.LaunchAsync(id, Token);
+        overlay.OpenMenuCommand.Execute(null);
+
+        Assert.Equal(MouseMovement.Trackpad, game.Input.TouchMouse.Movement);
+        Assert.DoesNotContain(
+            overlay.Menu.Rows, row => row.Name is "Disable the touch mouse" or "Old on-screen controls");
+        overlay.Menu.Resume.Command.Execute(null);
+        game.Input.TouchThePictureWithoutEffect();
+        Assert.Empty(overlay.NoticeText);
+    }
+
+    // Until the user changes it the touches are the mouse beside keys, and what they choose is kept for this kind.
+    [Fact]
+    public async Task KeysThatSendAGamepadAloneHaveTheSwitchOfTheirKind()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        var key = new PresetControl(
+            ControlFace.Key, ControlAnchor.BottomLeft, 100, 100, ControlAction.Pad(PadPart.A));
+        var preset = new OwnPreset(
+            ControlPresetNames.NewOwn(),
+            id,
+            new ControlPreset("Lantern", ControlPresetKind.KeyboardMouse) { Controls = [key] });
+        await game.Workspace.Presets.SaveAsync(preset, Token);
+        await game.Workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with
+            {
+                ControlPresets = new()
+                {
+                    Kind = ControlPresetKind.KeyboardMouse,
+                    KeyboardMouse = new() { Preset = preset.Id },
+                },
+            },
+            Token);
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        Assert.Equal(MouseMovement.Direct, game.Input.TouchMouse.Movement);
+        overlay.OpenMenuCommand.Execute(null);
+        Assert.False(overlay.Menu.NoMouse().IsOn);
+
+        overlay.Menu.NoMouse().Change(true);
+
+        Assert.Equal(MouseMovement.Off, game.Input.TouchMouse.Movement);
+        await UntilAsync(async () => (await EntryAsync(game, id)).ControlPresets?.KeyboardMouse?.TouchMouse == false);
+        Assert.Null((await EntryAsync(game, id)).ControlPresets!.Gamepad);
+    }
+
+    // A controller needs no room beside the picture. The app's keyboard takes the controls away for a while only.
     [Fact]
     public async Task ThePictureLeavesRoomForTheControlsWhileTheyAreUsed()
     {
@@ -648,7 +769,7 @@ public sealed class GameControlsViewModelTests
     private static GameOverlayViewModel Overlay(GameFixture game) =>
         new(game.Controller, game.Monitor, game.Input, kept: Kept(game));
 
-    // The phone's keyboard needs the router, which then is the overlay's input too.
+    // The app's keyboard needs the router, which then is the overlay's input too.
     private static (GameInputRouter Router, GameKeyboard Keyboard) Keyboard(GameFixture game)
     {
         static IDisposable never(TimeSpan delay, Action action) => new GameOverlayKeyboardTests.NoTimer();

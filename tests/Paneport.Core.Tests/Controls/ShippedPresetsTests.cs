@@ -31,6 +31,20 @@ public sealed class ShippedPresetsTests
         Assert.Equal(english.Kind, chinese.Kind);
     }
 
+    // A setting on a phone holds the name, so one that was released stays, with its kind.
+    [Fact]
+    public void TheNamesStayAsTheyAre() => Assert.Equal(
+        [
+            ("full-screen", ControlPresetKind.Gamepad),
+            ("beside-picture", ControlPresetKind.Gamepad),
+            ("to-keyboard-mouse", ControlPresetKind.Gamepad),
+            ("direct", ControlPresetKind.KeyboardMouse),
+            ("trackpad", ControlPresetKind.KeyboardMouse),
+            ("halves", ControlPresetKind.KeyboardMouse),
+            ("shooter", ControlPresetKind.KeyboardMouse),
+        ],
+        ShippedPresets.Names.Select(name => (name, ShippedPresets.Find(name)!.Kind)));
+
     // Reviewed entries name them, so a name has the form of one and is no id of the user's own.
     [Fact]
     public void EachHasANameOfItsOwnThatASettingCanHold()

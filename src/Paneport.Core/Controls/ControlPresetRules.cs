@@ -124,12 +124,14 @@ internal static class ControlPresetRules
     public static string? WordOf(string typed, int maxLength = MaxLabelLength)
     {
         var seen = new StringBuilder();
-        foreach (var rune in typed.Trim().EnumerateRunes())
+        var before = 0;
+        foreach (var rune in typed.EnumerateRunes())
         {
             // Half of a character comes out as the sign for an unknown one.
-            if (rune != Rune.ReplacementChar && IsSeen(rune))
+            if (rune != Rune.ReplacementChar && Stands(rune, before) && (before != 0 || !Rune.IsWhiteSpace(rune)))
             {
                 seen.Append(rune.ToString());
+                before = rune.Value;
             }
         }
 
@@ -140,12 +142,18 @@ internal static class ControlPresetRules
             word.Append(parts.GetTextElement());
         }
 
-        var fits = word.ToString().Trim();
-        return fits.Length == 0 ? null : fits;
+        // What stood before something that did not fit, or that nobody sees, is no end of a word.
+        while (word.Length > 0 && (char.IsWhiteSpace(word[^1]) || word[^1] == EmojiJoiner))
+        {
+            word.Length--;
+        }
+
+        return word.Length == 0 ? null : word.ToString();
     }
 
     // Words that the user chose. A pasted preset shows its own as well, so nothing that a reader cannot see may stand
-    // in them or turn the line around. Only what joins the parts of an emoji may.
+    // in them or turn the line around. Two things may that show nothing by themselves: what joins the parts of an
+    // emoji, between two characters, and what chooses the form of a character, behind one.
     private static bool AreWords(string text, int maxLength)
     {
         if (text.Length == 0 || text.Length > maxLength || char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[^1]))
@@ -153,21 +161,35 @@ internal static class ControlPresetRules
             return false;
         }
 
+        var before = 0;
         for (var at = 0; at < text.Length;)
         {
             if (Rune.DecodeFromUtf16(text.AsSpan(at), out var rune, out var length) != OperationStatus.Done
-                || !IsSeen(rune))
+                || !Stands(rune, before))
             {
                 return false;
             }
 
+            before = rune.Value;
             at += length;
         }
 
-        return true;
+        return before != EmojiJoiner;
     }
 
-    private static bool IsSeen(Rune rune) => rune.Value == EmojiJoiner || Rune.GetUnicodeCategory(rune) is not
-        (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator
-            or UnicodeCategory.ParagraphSeparator);
+    // Whether a character may stand behind another one, or at the beginning, where that is 0.
+    private static bool Stands(Rune rune, int before) => rune.Value switch
+    {
+        EmojiJoiner => before is not (0 or EmojiJoiner),
+        (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF) => before != 0,
+        _ => !IsUnseen(rune),
+    };
+
+    // What shows nothing, and the letters and marks that are blank although their category does not say so: the
+    // joiner of graphemes, the fillers of Hangul, two vowels of Khmer, the selectors of Mongolian and the empty
+    // pattern of Braille.
+    private static bool IsUnseen(Rune rune) =>
+        Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+        || rune.Value is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F) or 0x2800 or 0x3164 or 0xFFA0;
 }

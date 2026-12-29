@@ -157,6 +157,30 @@ public sealed class ControlLetGoTests
         void moveOn(Action<int, long, double, double> move) => move(isDPad ? 2 : 3, 3, 0, isDPad ? -30 : 0);
     }
 
+    // The same between the button of a double tap and the push of its stick, and with a menu that shows other controls.
+    [Fact]
+    public void AMenuThatADoubleTapOpensMayShowFewerControls()
+    {
+        using var play = new ControlPlay(TestPresets.With(
+            TestPresets.Control(ControlFace.View, ControlAction.Pad(PadPart.View), -200),
+            TestPresets.Control(ControlFace.Menu, ControlAction.Pad(PadPart.Menu), -120),
+            TestPresets.Control(ControlFace.LeftStick, ControlAction.Pad(PadPart.LeftStick), 60)));
+        var fewer = ControlPlay.On(TestPresets.With(TestPresets.Control(ControlFace.A, ControlAction.Pad(PadPart.A))));
+        play.Router.MenuRequested += (_, _) => play.Touches.Show(fewer);
+        play.Touch(0, finger: 1);
+        play.Touch(1, finger: 2);
+        play.After(400);
+        play.Touch(2, finger: 3);
+        play.Lift(3);
+        play.Stall(200);
+
+        Assert.True(play.Touch(2, finger: 4, x: 30));
+
+        Assert.Same(fewer, play.Touches.Places);
+        Assert.Empty(play.Down);
+        Assert.Equal(0, play.Later.Pending);
+    }
+
     // A few hundred games of fingers that do anything: whatever they did, nothing stays down after them, no press and
     // no pause is shorter than 50 ms unless everything was let go, and no control still shows a finger.
     [Fact]

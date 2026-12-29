@@ -368,6 +368,12 @@ public sealed class ControlTouches : IDisposable
                 _lastTouch = null;
                 _output.Press(thumb);
                 _output.Release(thumb);
+
+                // The button can be what opens the menu, and other controls may show by now.
+                if (!Counts(finger))
+                {
+                    return;
+                }
             }
             else
             {
@@ -383,16 +389,18 @@ public sealed class ControlTouches : IDisposable
         var way = WayOfAStick * Places.All[finger.Control].Width;
         var push = StickPush.Within((finger.X - finger.Middle.X) / way, (finger.Middle.Y - finger.Y) / way);
         (finger.PushX, finger.PushY) = (push.X, push.Y);
-        var answer = StickPush.Answer(control.Face.IsStick() ? FeelOf(control.Face) : null, push.Length);
+        var feel = control.Face.IsStick() ? FeelOf(control.Face) : null;
+        finger.Way = StickPush.WayOf(push, feel, finger.Way);
         if (ControlDirections.Of(control.Action) is { } directions)
         {
             var isAtEdge = finger.IsAtEdge;
-            var wanted = StickPush.Held(directions, control.EdgeAction, push, answer, ref isAtEdge);
+            var wanted = StickPush.Held(directions, control.EdgeAction, push.Length, finger.Way, ref isAtEdge);
             finger.IsAtEdge = isAtEdge;
             HoldDirections(finger, wanted);
             return;
         }
 
+        var answer = StickPush.Answer(feel, push.Length, finger.Way);
         (finger.SentX, finger.SentY) = StickPush.Sent(push.X, push.Y, push.Length, answer);
         Steer(control.Action);
     }
@@ -456,7 +464,8 @@ public sealed class ControlTouches : IDisposable
                 finger is { Follows: true } ? finger.Middle : null,
                 finger?.PushX ?? 0,
                 finger?.PushY ?? 0,
-                finger?.Turned ?? 0);
+                finger?.Turned ?? 0,
+                ControlDirections.ArmsOf(finger?.Way ?? ControlDirections.NoWay));
             if (shown != _shown[at])
             {
                 _shown[at] = shown;
@@ -500,6 +509,8 @@ public sealed class ControlTouches : IDisposable
         public double SentX { get; set; }
 
         public double SentY { get; set; }
+
+        public int Way { get; set; } = ControlDirections.NoWay;
 
         public bool IsAtEdge { get; set; }
 

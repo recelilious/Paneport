@@ -8,6 +8,13 @@ namespace Paneport.Core.Controls;
 // The keys or buttons of an action that has one for each direction.
 internal static class ControlDirections
 {
+    // No way at all.
+    public const int NoWay = -1;
+
+    // How far a push may leave the 45 degrees of its way before it takes the next one, as a part of them: 5 degrees.
+    // A finger that rests between two ways does not press and let go again and again.
+    private const double Beyond = 5 / 45.0;
+
     private static readonly ControlAction[] s_dpad =
     [
         ControlAction.Pad(PadPart.DPadUp), ControlAction.Pad(PadPart.DPadRight),
@@ -32,14 +39,31 @@ internal static class ControlDirections
         _ => null,
     };
 
-    // The one or two of them for a push, whose y counts up. Each of the eight ways has 45 degrees.
-    public static ControlAction[] At(ControlAction[] directions, double x, double y)
+    // Which of the eight ways a push goes, whose y counts up: 0 for up, then on to the right. Each has 45 degrees, and
+    // the one that the same finger went before has a little more.
+    public static int WayOf(double x, double y, int before)
     {
-        var way = (int)Math.Round(Math.Atan2(x, y) / (Math.PI / 4), MidpointRounding.AwayFromZero);
-        var eighth = ((way % 8) + 8) % 8;
-        var first = directions[eighth / 2];
-        return eighth % 2 == 0 ? [first] : [first, directions[((eighth / 2) + 1) % 4]];
+        var turn = Math.Atan2(x, y) / (Math.PI / 4);
+        return before != NoWay && Math.Abs(Math.IEEERemainder(turn - before, 8)) <= 0.5 + Beyond
+            ? before
+            : ((int)Math.Round(turn, MidpointRounding.AwayFromZero) + 8) % 8;
     }
+
+    // The one or two of the directions that a way has.
+    public static ControlAction[] At(ControlAction[] directions, int way)
+    {
+        if (way == NoWay)
+        {
+            return [];
+        }
+
+        var first = directions[way / 2];
+        return way % 2 == 0 ? [first] : [first, directions[((way / 2) + 1) % 4]];
+    }
+
+    // The same as bits: 1 for up, 2 for right, 4 for down and 8 for left.
+    public static int ArmsOf(int way) => way == NoWay ? 0
+        : (1 << (way / 2)) | (way % 2 == 0 ? 0 : 1 << (((way / 2) + 1) % 4));
 
     private static ControlAction[] Keys(string characters) =>
         [.. characters.Select(character => ControlAction.Key(UsKeyboard.TryFind(character, out var key) ? key.Usage : 0))];

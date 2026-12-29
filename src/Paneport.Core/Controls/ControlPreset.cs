@@ -52,12 +52,15 @@ public sealed record ControlPreset(string Name, ControlPresetKind Kind)
     /// </summary>
     public bool SendsGamepad => Sent.Any(action => action.Kind == ControlActionKind.Pad);
 
-    // What a finger on the picture does as the mouse, where the switch "Disable the touch mouse" counts or not. With
-    // the switch off a finger is always the mouse.
-    internal PresetMouse TouchMouseFor(bool hasSwitch, bool isDisabled) =>
-        !hasSwitch ? Mouse
-        : isDisabled ? Mouse.With(MouseMovement.Off) with { Clicks = MouseClicks.ControlsOnly }
-        : Mouse.Movement == MouseMovement.Off ? Mouse.With(MouseMovement.Direct)
+    // What a finger on the picture does as the mouse. While the app's keyboard is open, or while the user has turned
+    // the on-screen controls off, it is always the mouse (C-0008 section 7), and else unless the switch "Disable the
+    // touch mouse" counts and is on. A preset's mouse that is off has no way to click of its own, so where a finger
+    // has to be the mouse all the same, it points, and taps and holds click.
+    internal PresetMouse TouchMouseFor(bool hasSwitch, bool isDisabled, bool isAlwaysMouse) =>
+        hasSwitch && isDisabled && !isAlwaysMouse
+            ? Mouse.With(MouseMovement.Off) with { Clicks = MouseClicks.ControlsOnly }
+        : (hasSwitch || isAlwaysMouse) && Mouse.Movement == MouseMovement.Off
+            ? Mouse with { Movement = MouseMovement.Direct, Clicks = MouseClicks.TapAndHold }
         : Mouse;
 
     // Everything that the controls can send, with the steps of the macros that they start.

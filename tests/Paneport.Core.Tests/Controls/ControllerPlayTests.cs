@@ -264,6 +264,44 @@ public sealed class ControllerPlayTests
         Assert.Equal(PadState.Neutral, rig.Pads[0]);
     }
 
+    // A real stick never rests quite still.
+    [Fact]
+    public void AStickThatRestsWhereADirectionBeginsKeepsWhatItHolds()
+    {
+        var rig = new Rig(s_all);
+        push(0.26, 0);
+        Assert.Equal(["key 1a"], rig.Down);
+        foreach (var (length, degrees) in new[] { (0.24, 0), (0.21, 5), (0.25, 0), (0.6, 21), (0.6, 26), (0.6, 20) })
+        {
+            push(length, degrees);
+            Assert.Equal(["key 1a"], rig.Down);
+        }
+
+        push(0.6, 29);
+        Assert.Equal(["key 07", "key 1a"], rig.Down);
+        push(0.6, 19);
+        Assert.Equal(["key 07", "key 1a"], rig.Down);
+        push(0.21, 0);
+        Assert.Equal(["key 1a"], rig.Down);
+
+        // Once everything was let go, it has to go as far as at first.
+        rig.Router.ReleaseAll();
+        push(0.22, 0);
+        Assert.Empty(rig.Down);
+        push(0.26, 0);
+        Assert.Equal(["key 1a"], rig.Down);
+        push(0.19, 0);
+        Assert.Empty(rig.Down);
+
+        void push(double length, double degrees)
+        {
+            var (across, up) = Math.SinCos(degrees * Math.PI / 180);
+            rig.Send(new PadState(
+                LeftX: PadMapping.ToAxis((float)(length * across)), LeftY: PadMapping.ToAxis((float)(length * up))));
+            rig.After(60);
+        }
+    }
+
     [Fact]
     public void TheDPadHoldsDirectionKeysOrPushesAStick()
     {

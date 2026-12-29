@@ -7,8 +7,9 @@ namespace Paneport.Core.Controls;
 // (docs/design/control-presets.md section 9). A push counts from -1 to 1, right and up positive.
 internal static class StickPush
 {
-    // From which part of its way on a stick or a d-pad presses a direction.
+    // From which part of its way on a stick or a d-pad presses a direction, and how much further back it lets go of it.
     private const double DirectionFrom = 0.25;
+    private const double DirectionKeeps = 0.05;
 
     // Where a stick counts as pushed to its edge, and until where it still does, so that one that rests there
     // does not press and let go again and again.
@@ -26,9 +27,19 @@ internal static class StickPush
         return length > 1 ? (x / length, y / length, 1) : (x, y, length);
     }
 
+    // Which of the eight ways a push goes (ControlDirections), after the one that the same push went before. The curve
+    // of a stick has no say in this, because a key is down or up.
+    public static int WayOf((double X, double Y, double Length) push, StickFeel? feel, int before)
+    {
+        var from = Math.Max(DirectionFrom, (feel?.DeadZone.Inner ?? 0) / 100.0);
+        return push.Length >= (before == ControlDirections.NoWay ? from : from - DirectionKeeps)
+            ? ControlDirections.WayOf(push.X, push.Y, before)
+            : ControlDirections.NoWay;
+    }
+
     // What the title gets for how far: by the feel of a stick, and all or nothing without one, as for a d-pad.
-    public static double Answer(StickFeel? feel, double length) =>
-        feel?.AnswerTo(length) ?? (length >= DirectionFrom ? 1 : 0);
+    public static double Answer(StickFeel? feel, double length, int way) =>
+        feel?.AnswerTo(length) ?? (way == ControlDirections.NoWay ? 0 : 1);
 
     // Where a stick or the mouse goes.
     public static (double X, double Y) Sent(double x, double y, double length, double answer)
@@ -39,11 +50,10 @@ internal static class StickPush
 
     // The keys or buttons that the push holds, each of them once.
     public static ControlAction[] Held(
-        ControlAction[] directions, ControlAction edge, (double X, double Y, double Length) push, double answer,
-        ref bool isAtEdge)
+        ControlAction[] directions, ControlAction edge, double length, int way, ref bool isAtEdge)
     {
-        isAtEdge = push.Length >= (isAtEdge ? EdgeUntil : EdgeFrom);
-        var wanted = push.Length >= DirectionFrom && answer > 0 ? ControlDirections.At(directions, push.X, push.Y) : [];
+        isAtEdge = length >= (isAtEdge ? EdgeUntil : EdgeFrom);
+        var wanted = ControlDirections.At(directions, way);
         return isAtEdge && edge != ControlAction.None ? [.. wanted.Append(edge).Distinct()] : wanted;
     }
 

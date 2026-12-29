@@ -210,6 +210,8 @@ internal sealed class OverGameView : UIView
 
     public UIControl Beside => _beside;
 
+    public UIView Texts => _top;
+
     public GameMenuPanel Menu => _menu;
 
     // How large the screen is, and what of it iOS keeps free.
@@ -269,6 +271,7 @@ internal sealed class OverGameView : UIView
     private void Draw()
     {
         PlaceThePicture();
+        PlaceTheButton();
         var controls = _model.Controls;
         _button.Hidden = !_model.IsRunning || _model.IsMenuOpen || controls.IsAdjusting || controls.IsTrying;
         _continue.Hidden = !_model.IsRunning || !controls.IsTrying;
@@ -316,13 +319,13 @@ internal sealed class OverGameView : UIView
         var isSmaller = picture.IsBesideControls;
         NSLayoutConstraint.DeactivateConstraints(isSmaller ? _overThePicture : _abovePicture);
         NSLayoutConstraint.ActivateConstraints(isSmaller ? _abovePicture : _overThePicture);
-        PlaceTheButton();
 
         // The menu stays at the right, where its left corner is beside the button in the middle.
         _menu.GrowsFrom = isSmaller ? -1 : 1;
     }
 
-    // The button of the menu and the texts stand below the keyboard while that is at the top.
+    // The button of the menu and the texts stand below the keyboard while that is at the top, and the texts below the
+    // controls that are there, too.
     private void PlaceTheButton()
     {
         var top = _keyboard is not null && _model.Keyboard is { IsShown: true, IsAtTheTop: true }
@@ -330,9 +333,18 @@ internal sealed class OverGameView : UIView
             : OverGamePlaces.Edge;
         _topOfTheButton.Constant = (nfloat)top;
         // Above a smaller picture the button stands in the middle, and the texts below it.
-        _topOfTheTexts.Constant = (nfloat)(top + (_picture is { IsBesideControls: true }
+        var below = top + (_picture is { IsBesideControls: true }
             ? OverGamePlaces.ButtonHeight + OverGamePlaces.Edge
-            : 0));
+            : 0);
+        var safe = SafeAreaInsets;
+        _topOfTheTexts.Constant = (nfloat)OverGamePlaces.TopOfTheTexts(
+            below,
+            (double)Bounds.Width,
+            (double)Bounds.Height,
+            (double)safe.Left,
+            (double)safe.Top,
+            (double)safe.Right,
+            _model.Controls.AreShown ? _controls.Touches.Places.All : []);
     }
 
     // For another control, another page and another screen, and when a finger has let go of a control. It would be

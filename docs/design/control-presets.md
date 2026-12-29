@@ -235,6 +235,7 @@ recelilious asked for controls that cover little of the picture. So a control is
 - **No code of ours runs while UIKit lays them out** ([game-view-and-overlay.md](game-view-and-overlay.md) section 3). So the screen of the game tells `GameControlsView` its size and safe area, and the layers have no delegate.
 - **Touches.** The view is there only where `ControlTouches` finds a control (`IsOnControl`), so every other touch goes on to the game's view. A click of a mouse that is connected is no touch on a control.
 - **The menu's button** has the same look, always at its full strength.
+- **The numbers and the notices** in the middle of the upper edge stand below the controls that are there, such as the keys 1 to 3 of `shooter` (`OverGamePlaces.TopOfTheTexts`). Where the upper half has no room, they stay at the edge.
 
 ## 11. Adjusting them in a game
 
@@ -361,7 +362,6 @@ A macro is a row of steps that one press plays (S8.5.20). A preset holds up to 8
 ## 18. Not there yet
 
 - With a controller connected the panel of section 11 does not open, because the controls that it shows are away. To change what a button of the controller sends, the player takes the controller away for a moment.
-- The numbers and the notices stand over the keys 1 to 3 of `shooter`, which a player can choose. The keys work, but cannot be read under them. Either the texts or these keys need another place. That is recelilious's choice, because the places of the controls were seen and approved.
 - What a thumb and an eye have to judge: whether the controls can be read on bright and on dark games, the sizes of section 8, and in section 9 the way of a stick, the reach beside it, the time of a double tap, and the speed of the mouse and the wheel.
 - A title whose preset has the smaller picture draws in that size also when a controller is connected at its start, and its picture is then scaled up. Whether that can be seen, and how sharp a picture is whose size was changed while the game ran, is for the iPhone.
 - What the new controls cost beside the old ones: frame rate and heat on the iPhone. Until that is known the old gamepad stays.

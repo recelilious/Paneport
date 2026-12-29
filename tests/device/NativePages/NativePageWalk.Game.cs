@@ -459,11 +459,18 @@ internal sealed partial class NativePageWalk
                 || GamePictures.HasDrawnControls(over) == over.Controls.Hidden
                 ? $"the on-screen controls {(over.Controls.Hidden ? "still show" : "do not show")}"
             : over.Controls.Hidden ? null
-            : over.Controls.Touches.Places.All
+            : TextsOnAControl(over) ?? over.Controls.Touches.Places.All
                 .Where(place => !ReferenceEquals(over.HitTest(new CGPoint(place.X, place.Y), null), over.Controls))
                 .Select(place => $"a touch at {place.X}, {place.Y} misses its control")
                 .FirstOrDefault();
     }
+
+    private static string? TextsOnAControl(OverGameView over) => over.Texts.Hidden ? null
+        : over.Controls.Touches.Places.All
+            .Where(place => over.Texts.Frame.IntersectsWith(new CGRect(
+                place.X - (place.Width / 2), place.Y - (place.Height / 2), place.Width, place.Height)))
+            .Select(place => $"the texts at {over.Texts.Frame} lie on the control at {place.X}, {place.Y}")
+            .FirstOrDefault();
 
     // The view passes a finger on a control on, its end above all: a control that stayed held would stay down in the
     // game. iOS hands out its touches itself, so the walk makes one of its own.

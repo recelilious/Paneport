@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
+
 namespace Paneport.Core.Input;
 
 /// <summary>
@@ -30,6 +32,9 @@ public static class OverGamePlaces
 
     /// <summary>The widest texts, as a share of the width of the safe area.</summary>
     public const double ShareOfTheTexts = 0.47;
+
+    // One line of the texts with the ground behind it.
+    private const double LineOfTheTexts = 30;
 
     /// <summary>The height of the bar with the buttons of the app's keyboard.</summary>
     public const double HeightOfTheKeyboardBar = 44;
@@ -154,6 +159,39 @@ public static class OverGamePlaces
 
         double covered(double place) =>
             Math.Max(0, Math.Min(place + (width / 2), right) - Math.Max(place - (width / 2), left));
+    }
+
+    /// <summary>
+    /// Gives how far below the top of the safe area the texts begin: below the controls that stand there, so that they
+    /// cover none of them.
+    /// </summary>
+    /// <param name="top">Where they begin without a control in the way.</param>
+    /// <param name="width">The width of the screen.</param>
+    /// <param name="height">The height of the screen.</param>
+    /// <param name="safeLeft">The safe area's inset at the left.</param>
+    /// <param name="safeTop">The safe area's inset at the top.</param>
+    /// <param name="safeRight">The safe area's inset at the right.</param>
+    /// <param name="controls">The controls that show.</param>
+    /// <returns>The distance, or <paramref name="top"/> where the upper half has no room for a line.</returns>
+    public static double TopOfTheTexts(
+        double top, double width, double height, double safeLeft, double safeTop, double safeRight,
+        IEnumerable<ControlPlace> controls)
+    {
+        var middle = (safeLeft + width - safeRight) / 2;
+        var half = WidestTexts(width, safeLeft, safeRight) / 2;
+        var place = safeTop + top;
+        foreach (var control in controls
+            .Where(control => Math.Abs(control.X - middle) < half + (control.Width / 2))
+            .OrderBy(control => control.Y - (control.Height / 2)))
+        {
+            var bottom = control.Y + (control.Height / 2);
+            if (bottom > place && bottom - control.Height < place + LineOfTheTexts)
+            {
+                place = bottom + Edge;
+            }
+        }
+
+        return place + LineOfTheTexts <= height / 2 ? place - safeTop : top;
     }
 
     /// <summary>Gives the widest that the texts may be.</summary>

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.ObjectModel;
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
 
@@ -18,10 +19,11 @@ namespace Paneport.Core.Compat;
 /// <remarks>
 /// <para>
 /// A value the higher layer sets replaces the lower layer's. Lists, and <c>executable</c> as a
-/// whole, are replaced; the members of <c>graphics</c>, <c>play</c> and <c>helperPolicy</c> are replaced one by
-/// one; the keys of <c>translator</c> and <c>environment</c> are replaced key by key. Their
-/// allow-lists are enforced where an entry is read or written (<see cref="TitleEntryJson"/>), not in
-/// the merge, which takes checked entries as <see cref="CompatDatabase"/> passes them.
+/// whole, are replaced; the members of <c>graphics</c>, <c>controlPresets</c> (also inside each kind),
+/// <c>play</c> and <c>helperPolicy</c> are replaced one by one; the keys of <c>translator</c> and
+/// <c>environment</c> are replaced key by key. Their allow-lists are enforced where an entry is read or
+/// written (<see cref="TitleEntryJson"/>), not in the merge, which takes checked entries as
+/// <see cref="CompatDatabase"/> passes them.
 /// </para>
 /// <para>
 /// The device entry of an imported title names the program that the user chose and nothing else. While a
@@ -104,6 +106,7 @@ public static class CompatPrecedence
 
             // No reviewed entry states a heat preset.
             HeatPreset = device?.Graphics?.HeatPreset ?? user.Graphics?.HeatPreset,
+            ControlPresets = MergeControlPresets(device?.ControlPresets, user.ControlPresets, bundled?.ControlPresets),
             Play = new PlaySettings
             {
                 Display = device?.Play?.Display ?? user.Play?.Display ?? bundled?.Play?.Display,
@@ -235,6 +238,33 @@ public static class CompatPrecedence
         };
 
         return merged is { SteamApi: null, SteamStub: null, SteamAppIdFile: null, Ceg: null } ? null : merged;
+    }
+
+    private static EffectiveControlPresets MergeControlPresets(
+        ControlPresetSettings? device, ControlPresetSettings? user, ControlPresetSettings? bundled)
+    {
+        return new EffectiveControlPresets
+        {
+            Kind = device?.Kind ?? user?.Kind ?? bundled?.Kind ?? EffectiveControlPresets.Default.Kind,
+            Gamepad = MergeControlPreset(ControlPresetKind.Gamepad, device, user, bundled),
+            KeyboardMouse = MergeControlPreset(ControlPresetKind.KeyboardMouse, device, user, bundled),
+        };
+    }
+
+    private static EffectiveControlPreset MergeControlPreset(
+        ControlPresetKind kind,
+        ControlPresetSettings? device,
+        ControlPresetSettings? user,
+        ControlPresetSettings? bundled)
+    {
+        var (top, middle, bottom) = (device?.Of(kind), user?.Of(kind), bundled?.Of(kind));
+        string?[] names = [top?.Preset, middle?.Preset, bottom?.Preset];
+        return new EffectiveControlPreset
+        {
+            Names = [.. names.OfType<string>().Distinct(StringComparer.Ordinal)],
+            TouchMouse = top?.TouchMouse ?? middle?.TouchMouse ?? bottom?.TouchMouse
+                ?? EffectiveControlPresets.Default.Of(kind).TouchMouse,
+        };
     }
 
     private static IReadOnlyDictionary<string, string> MergeKeys(

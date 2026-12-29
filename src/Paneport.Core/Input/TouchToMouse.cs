@@ -112,8 +112,18 @@ public sealed class TouchToMouse : ITouchObserver
     /// <inheritdoc/>
     public void OnTouch(in TouchSample sample)
     {
-        if (sample.Owner != TouchOwner.GameView || _mode == TouchMouseMode.Off)
+        if (sample.Owner != TouchOwner.GameView)
         {
+            return;
+        }
+
+        if (_mode == TouchMouseMode.Off)
+        {
+            if (sample.Phase == TouchPhase.Began)
+            {
+                _router.IgnoreTouch();
+            }
+
             return;
         }
 

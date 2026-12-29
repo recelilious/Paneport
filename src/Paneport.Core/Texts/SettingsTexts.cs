@@ -106,6 +106,11 @@ public static class SettingsTexts
     /// <summary>What the off mode does.</summary>
     public static string TouchOffExplained => UiLanguage.Pick("Touches on the game do nothing", "点游戏画面没有反应");
 
+    /// <summary>What a way of the touches that is a mouse means beside the on-screen gamepad.</summary>
+    public static string TouchBesideGamepad => UiLanguage.Pick(
+        "While the on-screen gamepad shows, touches are no mouse until you allow that in the game's menu.",
+        "屏幕上有手柄时，点画面默认不触发鼠标，可以在游戏的菜单里改。");
+
     /// <summary>The heading over the input check.</summary>
     public static string InputHeading => UiLanguage.Pick("Controllers, keyboard and mouse", "手柄、键盘和鼠标");
 

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "steamAppId": 4100000663,
+    "slug": "fixture-own-preset"
+  },
+  "name": "Fixture Own Preset",
+  "controlPresets": {
+    "gamepad": {
+      "preset": "own-fixture-keys"
+    }
+  }
+}

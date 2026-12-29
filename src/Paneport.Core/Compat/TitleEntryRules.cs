@@ -4,6 +4,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.RegularExpressions;
+using Paneport.Core.Controls;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
 
@@ -114,6 +115,13 @@ internal static partial class TitleEntryRules
 
         CheckNamed(entry.Prefix, CompatNames.Prefix, "$.prefix", problems);
         CheckLayoutName(entry.TouchLayout, "$.touchLayout", problems);
+        if (entry.ControlPresets is { } presets)
+        {
+            CheckNamed(presets.Kind, CompatNames.ControlPresetKind, "$.controlPresets.kind", problems);
+            CheckPresetName(presets.Gamepad?.Preset, "$.controlPresets.gamepad.preset", problems);
+            CheckPresetName(presets.KeyboardMouse?.Preset, "$.controlPresets.keyboardMouse.preset", problems);
+        }
+
         if (entry.Play is { } play)
         {
             CheckNamed(play.Display, CompatNames.Display, "$.play.display", problems);
@@ -371,6 +379,21 @@ internal static partial class TitleEntryRules
                 "$.graphics.heatPreset",
                 "A title's heat preset is the user's choice, which only the device layer holds (C-0008 section 2)."));
         }
+
+        CheckShipped(entry.ControlPresets?.Gamepad?.Preset, "$.controlPresets.gamepad.preset", problems);
+        CheckShipped(entry.ControlPresets?.KeyboardMouse?.Preset, "$.controlPresets.keyboardMouse.preset", problems);
+    }
+
+    // A preset of the user's own lies on one device, so only a layer of that device can name it.
+    private static void CheckShipped(string? preset, string path, List<CompatProblem> problems)
+    {
+        if (ControlPresetNames.IsOwn(preset))
+        {
+            problems.Add(new CompatProblem(
+                CompatRule.BundledLayer,
+                path,
+                "A reviewed entry names no preset of the user's own (C-0008 section 2)."));
+        }
     }
 
     // The device layer holds the computed classification and the user's overrides (C-0008 section 1).
@@ -428,6 +451,17 @@ internal static partial class TitleEntryRules
             problems.Add(Invalid(
                 path,
                 "A layout name is lowercase ASCII letters and digits joined by single hyphens, at most 64 characters long."));
+        }
+    }
+
+    private static void CheckPresetName(string? name, string path, List<CompatProblem> problems)
+    {
+        if (name is not null && !ControlPresetNames.IsName(name))
+        {
+            problems.Add(Invalid(
+                path,
+                "A preset's name is lowercase ASCII letters and digits joined by single hyphens, "
+                + "at most 64 characters long."));
         }
     }
 

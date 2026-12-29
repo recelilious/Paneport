@@ -9,6 +9,7 @@ using Foundation;
 using Paneport.Core;
 using Paneport.Core.About;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Covers;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
@@ -204,7 +205,10 @@ internal static partial class CompositionRoot
         var ownRates = new FileOwnRateStore(storage.PathOf(StorageLayout.Settings), files, log);
         // When each title was last used, which orders the native shelf (native-pages.md section 7).
         var lastUsed = new FileLastUsedStore(storage.PathOf(StorageLayout.Settings), files, TimeProvider.System, log);
-        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates, lastUsed);
+        // The user's own control presets (docs/design/control-presets.md).
+        var controlPresets = new ControlPresetStore(storage.PathOf(StorageLayout.Controls), files, log);
+        var importer = new GameImporter(
+            root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates, lastUsed, controlPresets);
         // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
         // section 4). It only reads the prefixes, so it needs no wait for their install.
         var saveExporter = new SaveExporter(root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log);
@@ -257,7 +261,7 @@ internal static partial class CompositionRoot
         // Keeps the renames of the file manager and a launch apart.
         var fileGate = new FileWorkGate();
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens, fileGate),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens, fileGate, controlPresets),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -401,7 +405,8 @@ internal static partial class CompositionRoot
         CrashRecordStore CrashRecords,
         IOwnRateStore OwnRates,
         SecureTokenStore Tokens,
-        FileWorkGate Files);
+        FileWorkGate Files,
+        ControlPresetStore ControlPresets);
 
     // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
     // build without it, or whose pin table is empty, starts no title on this path.
@@ -444,7 +449,7 @@ internal static partial class CompositionRoot
         gameInput = new DeviceGameInput(
             input, new GameInputCapture(input, log), parts.Compat, parts.Lifecycle, log);
         var keyboard = new GameKeyboard(input, new GameKeyboardPanel(screen, log), DeviceGameInput.RunLater);
-        var kept = new TitlePlaySettings(parts.Compat, log);
+        var kept = new TitlePlaySettings(parts.Compat, log, parts.ControlPresets, parts.Settings);
         GameSessionController? controller = null;
         SessionMonitor? monitor = null;
         var gameScreen = new DeviceGameScreen(
@@ -473,7 +478,8 @@ internal static partial class CompositionRoot
             frames: frames,
             closer: input,
             ownRates: parts.OwnRates,
-            files: parts.Files);
+            files: parts.Files,
+            ownPresets: parts.ControlPresets);
         var records = new SessionRecordStore(Path.Combine(caches, "sessions"), log);
         monitor = new SessionMonitor(
             controller,

@@ -196,7 +196,11 @@ internal sealed class AddedTitleSide : TitleSide
         if (_model.ConfirmsRemoval)
         {
             return RemovalQuestion(
-                _model.Header, _model.HasOwnWindowsFiles, _model.RemoveCommand, _model.KeepTitleCommand);
+                _model.Header,
+                _model.HasOwnWindowsFiles,
+                _model.HasOwnControlPresets,
+                _model.RemoveCommand,
+                _model.KeepTitleCommand);
         }
 
         if (_asksToStart is not { } start || !_model.CanDeclare || !CanChange)

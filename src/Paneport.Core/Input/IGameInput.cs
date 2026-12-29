@@ -34,6 +34,12 @@ public interface IGameInput
     /// <summary>Gets or sets how touches on the game's picture become mouse input (docs/design/input.md section 9).</summary>
     TouchMouseMode TouchMode { get; set; }
 
+    /// <summary>
+    /// Raised on the UI thread when a finger begins on the game's picture and does nothing there, because
+    /// <see cref="TouchMode"/> is <see cref="TouchMouseMode.Off"/>.
+    /// </summary>
+    event EventHandler? TouchIgnored;
+
     /// <summary>Takes the state of the on-screen gamepad. It counts only while that gamepad is visible.</summary>
     /// <param name="state">The state that the touches make.</param>
     void UpdateOnScreen(PadState state);
@@ -68,6 +74,18 @@ public sealed class NoGameInput : IGameInput
 
     /// <inheritdoc/>
     public TouchMouseMode TouchMode { get; set; }
+
+    /// <inheritdoc/>
+    public event EventHandler? TouchIgnored
+    {
+        add
+        {
+        }
+
+        remove
+        {
+        }
+    }
 
     /// <inheritdoc/>
     public event EventHandler? OnScreenGamepadChanged

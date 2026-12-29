@@ -21,10 +21,13 @@ public sealed class GameOverlayViewModelTests
     public async Task TheGamepadIsShownWhenTheInputSaysSoAndTheGameRuns()
     {
         using var game = new GameFixture();
+        TurnOnDeveloperMode(game);
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
         Assert.False(overlay.IsGamepadShown);
 
         await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        Assert.False(overlay.IsGamepadShown);
+        overlay.UseOldGamepad();
         Assert.True(overlay.IsGamepadShown);
 
         game.Input.HasOnScreenGamepad = false;
@@ -39,8 +42,10 @@ public sealed class GameOverlayViewModelTests
     public async Task TheMenusSwitchFollowsTheInputWhenItChangesTheGamepad()
     {
         using var game = new GameFixture();
+        TurnOnDeveloperMode(game);
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
         await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        overlay.UseOldGamepad();
         var controls = overlay.Menu.Controls();
         game.Input.ShowsOnScreenGamepad = false;
         Assert.False(controls.IsOn);
@@ -354,8 +359,10 @@ public sealed class GameOverlayViewModelTests
     public async Task ADisposedViewModelFollowsTheInputNoMore()
     {
         using var game = new GameFixture();
+        TurnOnDeveloperMode(game);
         var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
         await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        overlay.UseOldGamepad();
         overlay.Dispose();
         var changed = new List<string?>();
         overlay.PropertyChanged += (_, change) => changed.Add(change.PropertyName);

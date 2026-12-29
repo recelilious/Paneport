@@ -99,7 +99,8 @@ internal sealed class ConsoleScreen : IGameScreen
         // connected, and the program would report a controller that nobody can press.
         _wantedOnScreenGamepad = _input.Router.ShowsOnScreenGamepad;
         _input.Router.ShowsOnScreenGamepad = false;
-        _input.Start(root, mode);
+        _input.Router.TouchMode = mode;
+        _input.Start(root);
     }
 
     private void OnSafeAreaChanged(object? sender, EventArgs e)

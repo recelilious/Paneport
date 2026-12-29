@@ -3,6 +3,7 @@
 
 using System.Text;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
@@ -188,6 +189,137 @@ public sealed class TitlePlaySettingsTests : IDisposable
         Assert.Equal(newer, await File.ReadAllBytesAsync(file, Token));
         Assert.Equal([LogLevel.Warning, LogLevel.Warning], _log.Lines.Select(line => line.Level));
     }
+
+    // Each layer below the title's own gives what takes the own value away: the user's defaults, then the reviewed
+    // entry, then the app's own, which is off for a gamepad and on for keys.
+    [Theory]
+    [InlineData(ControlPresetKind.Gamepad, null, null, false)]
+    [InlineData(ControlPresetKind.KeyboardMouse, null, null, true)]
+    [InlineData(ControlPresetKind.Gamepad, null, true, true)]
+    [InlineData(ControlPresetKind.Gamepad, false, true, false)]
+    [InlineData(ControlPresetKind.Gamepad, true, false, true)]
+    public async Task AValueOfTheTouchMouseThatTheTitleWouldHaveAnywayLeavesNothingBehind(
+        ControlPresetKind kind, bool? user, bool? reviewed, bool without)
+    {
+        static ControlPresetSettings? settings(ControlPresetKind kind, bool? on) => on is null ? null
+            : kind == ControlPresetKind.Gamepad ? new() { Gamepad = new() { TouchMouse = on } }
+            : new() { KeyboardMouse = new() { TouchMouse = on } };
+        _workspace.UserDefaults.Saved = new() { ControlPresets = settings(kind, user) };
+        await ReviewEntryAsync(new()
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = "orchard" },
+            Name = "Orchard",
+            ControlPresets = settings(kind, reviewed),
+        });
+
+        Assert.True(await _kept.KeepTouchMouseAsync(_id, kind, !without));
+        Assert.Equal(!without, (await OwnAsync())!.ControlPresets!.Of(kind)!.TouchMouse);
+
+        Assert.True(await _kept.KeepTouchMouseAsync(_id, kind, without));
+        Assert.Null((await OwnAsync())!.ControlPresets);
+    }
+
+    [Fact]
+    public async Task AChangedShippedPresetBecomesOneOfTheTitlesOwnWhichTheNextChangeWrites()
+    {
+        var kept = WithPresets();
+        var used = TitleControlPresets.Default.Gamepad;
+        var changed = used.Preset with { Size = 80 };
+
+        var now = await kept.KeepPresetAsync(_id, used, changed);
+
+        Assert.NotNull(now);
+        var own = Assert.Single(await _workspace.Presets.ListAsync(_id, Token));
+        Assert.Equal((now.Name, "Full screen 2", 80), (own.Id, own.Preset.Name, own.Preset.Size));
+        Assert.Equal((false, "Full screen 2"), (now.TouchMouse, now.Preset.Name));
+        Assert.Equal(new ControlPresetChoice { Preset = own.Id }, (await OwnAsync())!.ControlPresets!.Gamepad);
+        Assert.Empty(await _workspace.Presets.ListAsync(null, Token));
+
+        var again = await kept.KeepPresetAsync(_id, now, now.Preset with { Strength = 40 });
+
+        Assert.Equal(own.Id, again!.Name);
+        var written = Assert.Single(await _workspace.Presets.ListAsync(_id, Token));
+        Assert.Equal((own.Id, "Full screen 2", 80, 40), (written.Id, written.Preset.Name, written.Preset.Size, written.Preset.Strength));
+    }
+
+    [Fact]
+    public async Task ASharedPresetIsCopiedUnderAFreeNameAndStaysAsItIs()
+    {
+        var shared = new OwnPreset(
+            ControlPresetNames.NewOwn(), null, TitleControlPresets.Default.KeyboardMouse.Preset with { Name = "Lantern" });
+        await _workspace.Presets.SaveAsync(shared, Token);
+        await _workspace.Presets.SaveAsync(
+            new OwnPreset(ControlPresetNames.NewOwn(), _id, shared.Preset with { Name = "Lantern 2" }), Token);
+
+        var now = await WithPresets().KeepPresetAsync(
+            _id, new UsedControlPreset(shared.Id, shared.Preset, true), shared.Preset with { Size = 70 });
+
+        Assert.Equal("Lantern 3", now!.Preset.Name);
+        Assert.Equal(100, Assert.Single(await _workspace.Presets.ListAsync(null, Token)).Preset.Size);
+        Assert.Equal(now.Name, (await OwnAsync())!.ControlPresets!.KeyboardMouse!.Preset);
+        Assert.Null((await OwnAsync())!.ControlPresets!.Gamepad);
+    }
+
+    [Theory]
+    [InlineData("abcdefghijklmnopqrst", "abcdefghijklmnopqr 2")]
+    [InlineData("abcdefghijklmnopq\U0001F350z", "abcdefghijklmnopq 2")]
+    public async Task ALongNameIsCutToFitItsNumber(string name, string expected)
+    {
+        var used = TitleControlPresets.Default.Gamepad;
+
+        var now = await WithPresets().KeepPresetAsync(_id, used, used.Preset with { Name = name });
+
+        Assert.Equal(expected, now!.Preset.Name);
+    }
+
+    [Fact]
+    public async Task ForATitlesFileThatCannotBeReadNoPresetIsWritten()
+    {
+        var file = Path.Combine(_workspace.Storage.PathOf(StorageLayout.Compat), $"steam-{AppId}.json");
+        await File.WriteAllTextAsync(file, """{ "schemaVersion": 2 }""", Token);
+        var used = TitleControlPresets.Default.Gamepad;
+
+        Assert.Null(await WithPresets().KeepPresetAsync(_id, used, used.Preset with { Size = 80 }));
+
+        Assert.Empty(await _workspace.Presets.ListAsync(_id, Token));
+        Assert.Equal("""{ "schemaVersion": 2 }""", await File.ReadAllTextAsync(file, Token));
+    }
+
+    [Fact]
+    public async Task APresetThatCannotBeStoredGivesNullAndOneLineWithoutAPath()
+    {
+        // A file stands where the folder of the presets would be made.
+        await File.WriteAllTextAsync(
+            Path.Combine(_workspace.Storage.PathOf(StorageLayout.Controls), _id.ToString()), "", Token);
+        var used = TitleControlPresets.Default.Gamepad;
+
+        Assert.Null(await WithPresets().KeepPresetAsync(_id, used, used.Preset with { Size = 80 }));
+
+        var line = Assert.Single(_log.Lines);
+        Assert.DoesNotContain(_workspace.Root, line.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(await OwnAsync());
+    }
+
+    [Fact]
+    public async Task ThatTheTouchMouseWasExplainedIsNotedAndAStoreThatFailsIsNotFatal()
+    {
+        var settings = new FakeSettingsStore { SaveFailure = new IOException() };
+        var kept = new TitlePlaySettings(_workspace.Compat, _log, settings: settings);
+        await kept.NoteTouchMouseExplainedAsync();
+        Assert.Single(_log.Lines);
+
+        settings.SaveFailure = null;
+        await kept.NoteTouchMouseExplainedAsync();
+
+        Assert.True(settings.Saved!.TouchMouseExplained);
+    }
+
+    private TitlePlaySettings WithPresets() => new(_workspace.Compat, _log, _workspace.Presets);
+
+    private Task ReviewEntryAsync(TitleEntry entry) => File.WriteAllBytesAsync(
+        Path.Combine(_workspace.BundledFolder, $"steam-{AppId}.json"),
+        TitleEntryJson.Write(entry, CompatLayer.Bundled),
+        Token);
 
     private async Task<TitleEntry?> OwnAsync() => (await _workspace.Compat.LoadAsync(_id, Token)).Device.Entry;
 

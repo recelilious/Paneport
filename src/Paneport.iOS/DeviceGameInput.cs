@@ -63,12 +63,12 @@ internal sealed class DeviceGameInput
         }
     }
 
-    public void Start(RootViewController root, TouchMouseMode mode)
+    // The way of the touches is the router's, which whoever shows the game has set.
+    public void Start(RootViewController root)
     {
         Stop();
         _root = root;
         Starting?.Invoke(this, EventArgs.Empty);
-        Router.TouchMode = mode;
         _touch = new GameTouchInput(Router, PictureOf(root.GameView), RunLater);
 
         // The controllers connect first, so that the router has them when it turns on.

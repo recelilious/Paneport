@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -118,6 +119,12 @@ public sealed record GameSessionConfig(
 
     /// <summary>Gets which controls the title starts with.</summary>
     public ControlsMode Controls { get; init; }
+
+    /// <summary>Gets the control presets that the title uses.</summary>
+    public TitleControlPresets Presets { get; init; } = TitleControlPresets.Default;
+
+    /// <summary>Gets whether the player has already been told where the switch of the touch mouse is.</summary>
+    public bool IsTouchMouseExplained { get; init; }
 
     /// <summary>
     /// Gets whether the developer mode is on, which adds the measurement to the menu in the game and the details

@@ -88,11 +88,15 @@ internal abstract class TitleSide
         return text;
     }
 
-    // keepsOwnFiles is whether the title has Windows files of its own, which nothing in the app deletes.
-    protected static TitleQuestion RemovalQuestion(string name, bool keepsOwnFiles, ICommand yes, ICommand no) =>
+    // keepsOwnFiles is whether the title has Windows files of its own, which nothing in the app deletes, and
+    // losesPresets whether control presets go with it.
+    protected static TitleQuestion RemovalQuestion(
+        string name, bool keepsOwnFiles, bool losesPresets, ICommand yes, ICommand no) =>
         new(
             TitlePageTexts.RemoveQuestion(name),
-            keepsOwnFiles ? TitlePageTexts.RemoveExplainedWithOwnFiles : TitlePageTexts.RemoveExplained,
+            UiLanguage.Sentences(
+                keepsOwnFiles ? TitlePageTexts.RemoveExplainedWithOwnFiles : TitlePageTexts.RemoveExplained,
+                losesPresets ? TitlePageTexts.OwnControlPresetsGo : string.Empty),
             TitlePageTexts.Remove,
             yes,
             CommonTexts.Cancel,

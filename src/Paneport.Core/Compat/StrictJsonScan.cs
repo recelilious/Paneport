@@ -26,6 +26,8 @@ internal static class StrictJsonScan
         Executable,
         Drm,
         Graphics,
+        ControlPresets,
+        ControlPreset,
         Play,
         HelperPolicy,
         Report,
@@ -43,6 +45,8 @@ internal static class StrictJsonScan
             [Shape.Executable] = NamesOf(CompatJsonContext.Default.ExecutableDocument),
             [Shape.Drm] = NamesOf(CompatJsonContext.Default.DrmDocument),
             [Shape.Graphics] = NamesOf(CompatJsonContext.Default.GraphicsDocument),
+            [Shape.ControlPresets] = NamesOf(CompatJsonContext.Default.ControlPresetsDocument),
+            [Shape.ControlPreset] = NamesOf(CompatJsonContext.Default.ControlPresetDocument),
             [Shape.Play] = NamesOf(CompatJsonContext.Default.PlayDocument),
             [Shape.HelperPolicy] = NamesOf(CompatJsonContext.Default.HelperPolicyDocument),
             [Shape.Report] = NamesOf(CompatJsonContext.Default.ReportDocument),
@@ -165,16 +169,18 @@ internal static class StrictJsonScan
 
     // The shape of the value of a field: the objects of the schema, the two maps whose keys the
     // allow-lists check later, and the reports.
-    private static Shape ShapeOf(Shape parent, string name) => parent != Shape.Root ? Shape.Free : name switch
+    private static Shape ShapeOf(Shape parent, string name) => (parent, name) switch
     {
-        "id" => Shape.Id,
-        "executable" => Shape.Executable,
-        "drm" => Shape.Drm,
-        "graphics" => Shape.Graphics,
-        "play" => Shape.Play,
-        "helperPolicy" => Shape.HelperPolicy,
-        "translator" or "environment" => Shape.Map,
-        "reports" => Shape.Reports,
+        (Shape.Root, "id") => Shape.Id,
+        (Shape.Root, "executable") => Shape.Executable,
+        (Shape.Root, "drm") => Shape.Drm,
+        (Shape.Root, "graphics") => Shape.Graphics,
+        (Shape.Root, "controlPresets") => Shape.ControlPresets,
+        (Shape.ControlPresets, "gamepad" or "keyboardMouse") => Shape.ControlPreset,
+        (Shape.Root, "play") => Shape.Play,
+        (Shape.Root, "helperPolicy") => Shape.HelperPolicy,
+        (Shape.Root, "translator" or "environment") => Shape.Map,
+        (Shape.Root, "reports") => Shape.Reports,
         _ => Shape.Free,
     };
 

@@ -289,6 +289,24 @@ public sealed class CoverStoreTests : IDisposable
         Assert.Empty(_log.Lines);
     }
 
+    // A row asks once, so it has to hear when the game that held its cover back did not start.
+    [Fact]
+    public async Task TryAgainAsksForWhatNoLoadMightBeginFor()
+    {
+        var store = Store();
+        _mayLoad = false;
+        Assert.Null(await OpenAsync(store));
+        Assert.Equal(0, store.Round);
+        _mayLoad = true;
+
+        store.TryAgain();
+        Assert.Equal(1, store.Round);
+
+        store.TryAgain();
+        Assert.Equal(1, store.Round);
+        Assert.Empty(_log.Lines);
+    }
+
     [Fact]
     public async Task TheCoversThatWereNotShownForTheLongestTimeGoFirst()
     {

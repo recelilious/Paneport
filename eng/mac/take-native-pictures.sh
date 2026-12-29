@@ -14,7 +14,7 @@
 #               The script takes over <file>.stopped, the list of the services that are stopped in it,
 #               ends them at the end and removes that file
 #   --budget    how long one attempt may take, 1300 seconds by default
-#   --pages     only the pictures of these pages, by their names with commas between them
+#   --pages     only the pictures of these pages, by their names with commas or spaces between them
 #
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
@@ -99,7 +99,7 @@ while [ $# -gt 0 ]; do
             ;;
         --pages)
             [ $# -ge 2 ] && [ -n "$2" ] || fail "$usage"
-            pages=$2
+            pages=${2// /,}
             shift 2
             ;;
         -*) fail "$usage" ;;

@@ -105,6 +105,29 @@ public sealed class SteamLibrarySignOutTests
         Assert.Equal(LibraryTexts.SignInNotDeleted, failure.Message);
     }
 
+    // The steps delete what belongs to the titles, such as their covers, and a page must not ask for it again.
+    [Fact]
+    public async Task TheListIsGoneBeforeTheStepsOfASignOutRun()
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(Game());
+        workspace.LogOn();
+        var library = await workspace.StartAsync();
+        using var watcher = new StateWatcher(library);
+        await watcher.WhenAsync(state => state.SyncedAt is not null && !state.IsSyncing);
+        SteamLibraryState? seen = null;
+        library.AddSignOutStep(_ =>
+        {
+            seen = library.State;
+            return Task.CompletedTask;
+        });
+        Assert.NotNull(library.State.TitleOf(AppId));
+
+        await library.SignOutAsync(Token);
+
+        Assert.Empty(seen!.Titles);
+    }
+
     [Fact]
     public async Task WhileASignOutRunsNoSyncStartsNoInstallIsQueuedAndNoDownloadIsResumed()
     {

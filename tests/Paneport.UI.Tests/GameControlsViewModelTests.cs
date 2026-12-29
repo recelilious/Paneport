@@ -1,0 +1,454 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Compat;
+using Paneport.Core.Controls;
+using Paneport.Core.Hosting;
+using Paneport.Core.Input;
+using Paneport.Core.Library;
+using Paneport.Core.Memory;
+using Paneport.Core.Sessions;
+using Paneport.Core.Settings;
+using Paneport.Core.Storage;
+using Paneport.Core.ViewModels;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.UI.Tests;
+
+// S8.5.14: the on-screen controls of a title's preset over a running game, the panel that adjusts them, and whether
+// a touch on the picture is the mouse.
+public sealed class GameControlsViewModelTests
+{
+    private const string Explained =
+        "Touching the picture is not the mouse now. To use it, turn off “Disable the touch mouse” in the menu.";
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task ALaunchTakesThePresetOfTheKindInUse()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        await UseKeysAsync(game, id);
+        using var overlay = Overlay(game);
+
+        await game.Controller.LaunchAsync(id, Token);
+
+        var controls = overlay.Controls;
+        Assert.Equal(ControlPresetKind.KeyboardMouse, controls.Preset.Kind);
+        Assert.Equal((100, 100), (controls.Size.Number, controls.Opacity.Number));
+        Assert.Equal(("100%", 50, 150), (controls.Size.Value, controls.Size.Minimum, controls.Size.Maximum));
+        Assert.Equal((0, 100), (controls.Opacity.Minimum, controls.Opacity.Maximum));
+        Assert.False(controls.Reset.Command.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task TheControlsShowWhileTheGameRunsAndNothingTakesTheirPlace()
+    {
+        using var game = new GameFixture();
+        game.Fakes.Settings.Saved = AppSettings.Default with { DeveloperMode = true };
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        var controls = overlay.Controls;
+        Assert.False(controls.AreShown);
+
+        await game.Controller.LaunchAsync(id, Token);
+        Assert.True(controls.AreShown);
+        Assert.False(overlay.IsGamepadShown);
+
+        game.Input.HasOnScreenGamepad = false;
+        Assert.False(controls.AreShown);
+        game.Input.HasOnScreenGamepad = true;
+        game.Input.ShowsOnScreenGamepad = false;
+        Assert.False(controls.AreShown);
+        game.Input.ShowsOnScreenGamepad = true;
+
+        // While the panel is open the input is held back, and they show all the same.
+        overlay.OpenMenuCommand.Execute(null);
+        overlay.Menu.Adjust.Command.Execute(null);
+        Assert.True(game.Input.IsBlocked);
+        Assert.True(controls.AreShown);
+        controls.Done.Command.Execute(null);
+
+        overlay.UseOldGamepad();
+        Assert.False(controls.AreShown);
+        Assert.True(overlay.IsGamepadShown);
+        Assert.False(overlay.Menu.CanAdjust);
+    }
+
+    [Fact]
+    public async Task TheKeyboardTakesTheirPlaceAndClosesBeforeThePanelOpens()
+    {
+        using var game = new GameFixture();
+        var (router, keyboard) = Keyboard(game);
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, router, keyboard);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
+        keyboard.Open();
+        Assert.False(overlay.Controls.AreShown);
+        overlay.OpenMenuCommand.Execute(null);
+
+        overlay.Menu.Adjust.Command.Execute(null);
+
+        Assert.False(keyboard.IsOpen);
+        Assert.False(overlay.IsMenuOpen);
+        Assert.True(overlay.Controls.IsAdjusting);
+        Assert.True(overlay.Controls.AreShown);
+        Assert.True(router.IsBlocked);
+    }
+
+    [Fact]
+    public async Task BetweenTheMenuAndThePanelTheInputIsNeverFree()
+    {
+        using var game = new GameFixture();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
+        overlay.OpenMenuCommand.Execute(null);
+
+        overlay.Menu.Adjust.Command.Execute(null);
+
+        Assert.True(overlay.Controls.IsAdjusting);
+        Assert.False(overlay.IsMenuOpen);
+        Assert.Equal([true], game.Input.Blocks);
+
+        overlay.Controls.Done.Command.Execute(null);
+        Assert.False(overlay.Controls.IsAdjusting);
+        Assert.Equal([true, false], game.Input.Blocks);
+    }
+
+    [Fact]
+    public async Task AChangeShowsAtOnceAndIsKeptWhenThePanelCloses()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        var controls = overlay.Controls;
+        Adjust(overlay);
+
+        controls.Size.Change(80);
+        controls.Opacity.Change(40);
+
+        Assert.Equal((80, 40), (controls.Preset.Size, controls.Preset.Strength));
+        Assert.Equal(("80%", "40%"), (controls.Size.Value, controls.Opacity.Value));
+        Assert.Empty(await game.Workspace.Presets.ListAsync(id, Token));
+
+        controls.Done.Command.Execute(null);
+
+        var own = await KeptAsync(game, id, preset => preset.Preset.Size == 80);
+        Assert.Equal(40, own.Preset.Strength);
+        await UntilAsync(async () => (await EntryAsync(game, id)).ControlPresets?.Gamepad?.Preset == own.Id);
+
+        // The next change goes into the same file.
+        Adjust(overlay);
+        controls.Size.Change(120);
+        controls.Done.Command.Execute(null);
+
+        Assert.Equal(own.Id, (await KeptAsync(game, id, preset => preset.Preset.Size == 120)).Id);
+    }
+
+    [Fact]
+    public async Task ResetSetsBothBackAndAChangeThatEndsWhereItBeganWritesNothing()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        var controls = overlay.Controls;
+        Adjust(overlay);
+        controls.Size.Change(80);
+        controls.Opacity.Change(40);
+        Assert.True(controls.Reset.Command.CanExecute(null));
+
+        controls.Reset.Command.Execute(null);
+
+        Assert.Equal((100, 100), (controls.Size.Number, controls.Opacity.Number));
+        Assert.False(controls.Reset.Command.CanExecute(null));
+        controls.Done.Command.Execute(null);
+
+        // What is kept is kept one after another, so this would come after a preset.
+        overlay.OpenMenuCommand.Execute(null);
+        overlay.Menu.NoMouse().Change(false);
+        await UntilAsync(async () => (await EntryAsync(game, id)).ControlPresets?.Gamepad?.TouchMouse == true);
+        Assert.Empty(await game.Workspace.Presets.ListAsync(id, Token));
+    }
+
+    [Theory]
+    [InlineData("done")]
+    [InlineData("controller's chord")]
+    [InlineData("controller connected")]
+    [InlineData("the game ends")]
+    [InlineData("disposed")]
+    public async Task EveryWayOfClosingThePanelKeepsTheChange(string way)
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        Adjust(overlay);
+        overlay.Controls.Size.Change(80);
+
+        switch (way)
+        {
+            case "done":
+                overlay.Controls.Done.Command.Execute(null);
+                break;
+            case "controller's chord":
+                game.Input.RequestMenu();
+                Assert.False(overlay.IsMenuOpen);
+                break;
+            case "controller connected":
+                game.Input.HasOnScreenGamepad = false;
+                break;
+            case "the game ends":
+                game.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, 7, 0));
+                game.Dispatcher.RunPending();
+                break;
+            default:
+                overlay.Dispose();
+                break;
+        }
+
+        Assert.False(overlay.Controls.IsAdjusting);
+        Assert.False(game.Input.IsBlocked);
+        await KeptAsync(game, id, preset => preset.Preset.Size == 80);
+        overlay.Dispose();
+    }
+
+    [Fact]
+    public async Task AChangeThatCannotBeKeptHoldsAndIsSaidForSomeSeconds()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        var file = Assert.Single(Directory.GetFiles(
+            game.Workspace.Storage.PathOf(StorageLayout.Compat), "local-*.json", SearchOption.AllDirectories));
+        Directory.CreateDirectory(file + ".tmp");
+        Adjust(overlay);
+        overlay.Controls.Size.Change(80);
+
+        overlay.Controls.Done.Command.Execute(null);
+        await UntilAsync(() => Task.FromResult(overlay.NoticeText.Length > 0));
+
+        const string NotKept = "The change could not be saved. It holds until the game ends.";
+        Assert.Equal(NotKept, overlay.NoticeText);
+        Assert.Equal(80, overlay.Controls.Preset.Size);
+
+        // Memory that is nearly full goes before it.
+        game.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.PressureChanged, (long)MemoryPressure.Critical, 0, 0));
+        Tick(game, 2);
+        Assert.Contains("Save your game now", overlay.NoticeText, StringComparison.Ordinal);
+        game.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.PressureChanged, (long)MemoryPressure.Normal, 0, 0));
+        Tick(game, 2);
+        Assert.Equal(NotKept, overlay.NoticeText);
+
+        Tick(game, 40);
+        Assert.Empty(overlay.NoticeText);
+    }
+
+    [Fact]
+    public async Task TheSwitchTurnsTheMouseOffExceptWhileTheKeyboardIsOpenAndIsKept()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        var (router, keyboard) = Keyboard(game);
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, router, keyboard, Kept(game));
+        await game.Controller.LaunchAsync(id, Token);
+        Assert.Equal(TouchMouseMode.Off, router.TouchMode);
+
+        keyboard.Open();
+        Assert.Equal(TouchMouseMode.Direct, router.TouchMode);
+        keyboard.Close();
+        Assert.Equal(TouchMouseMode.Off, router.TouchMode);
+
+        overlay.OpenMenuCommand.Execute(null);
+        Assert.True(overlay.Menu.NoMouse().IsOn);
+        overlay.Menu.NoMouse().Change(false);
+
+        Assert.Equal(TouchMouseMode.Direct, router.TouchMode);
+        await UntilAsync(async () => (await EntryAsync(game, id)).ControlPresets?.Gamepad?.TouchMouse == true);
+
+        overlay.Menu.NoMouse().Change(true);
+        Assert.Equal(TouchMouseMode.Off, router.TouchMode);
+        await UntilAsync(async () => (await EntryAsync(game, id)).ControlPresets is null);
+
+        // Without the controls there is no switch, and the way of the touches counts.
+        overlay.Menu.Controls().Change(false);
+        Assert.Equal(TouchMouseMode.Direct, router.TouchMode);
+    }
+
+    // A way that is off counts as direct beside the switch, and as itself without it.
+    [Fact]
+    public async Task AWayThatIsOffIsDirectWhileTheSwitchIsOff()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        await game.Workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with
+            {
+                Play = new() { Touch = TouchMouseMode.Off },
+                ControlPresets = new() { Gamepad = new() { TouchMouse = true } },
+            },
+            Token);
+        using var overlay = Overlay(game);
+
+        await game.Controller.LaunchAsync(id, Token);
+        Assert.Equal(TouchMouseMode.Direct, game.Input.TouchMode);
+
+        game.Input.ShowsOnScreenGamepad = false;
+        Assert.Equal(TouchMouseMode.Off, game.Input.TouchMode);
+    }
+
+    [Fact]
+    public async Task APresetWithoutTheSwitchTakesTheWayOfTheTouches()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        await UseKeysAsync(game, id);
+        await game.Workspace.Device.UpdateAsync(
+            id, entry => entry! with { Play = new() { Touch = TouchMouseMode.Trackpad } }, Token);
+        using var overlay = Overlay(game);
+
+        await game.Controller.LaunchAsync(id, Token);
+
+        Assert.Equal(TouchMouseMode.Trackpad, game.Input.TouchMode);
+        Assert.DoesNotContain(overlay.Menu.Rows, row => row.Name == "Disable the touch mouse");
+    }
+
+    [Fact]
+    public async Task TheFirstTouchThatDoesNothingSaysOnceWhereTheSwitchIs()
+    {
+        using var game = new GameFixture();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
+
+        game.Input.TouchThePictureWithoutEffect();
+
+        Assert.Equal(Explained, overlay.NoticeText);
+        await UntilAsync(() => Task.FromResult(game.Fakes.Settings.Saved?.TouchMouseExplained == true));
+        Tick(game, 40);
+        Assert.Empty(overlay.NoticeText);
+        game.Input.TouchThePictureWithoutEffect();
+        Assert.Empty(overlay.NoticeText);
+    }
+
+    [Theory]
+    [InlineData(true, TouchMouseMode.Direct)]
+    [InlineData(false, TouchMouseMode.Off)]
+    public async Task NothingIsSaidToOneWhoKnowsOrWhoseMouseIsOffByTheWayOfTheTouches(bool explained, TouchMouseMode way)
+    {
+        using var game = new GameFixture();
+        game.Fakes.Settings.Saved = AppSettings.Default with { TouchMouseExplained = explained };
+        var id = await game.PlayableAsync();
+        if (way == TouchMouseMode.Off)
+        {
+            await UseKeysAsync(game, id);
+        }
+
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+
+        game.Input.TouchThePictureWithoutEffect();
+
+        Assert.Empty(overlay.NoticeText);
+    }
+
+    [Fact]
+    public async Task AControlCanAskForTheKeyboardAndTheMenu()
+    {
+        using var game = new GameFixture();
+        var (router, keyboard) = Keyboard(game);
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, router, keyboard);
+        var controls = overlay.Controls;
+        controls.Ask(AppControl.Keyboard);
+        Assert.False(keyboard.IsOpen);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
+
+        controls.Ask(AppControl.Keyboard);
+        Assert.True(keyboard.IsOpen);
+        controls.Ask(AppControl.Keyboard);
+        Assert.False(keyboard.IsOpen);
+
+        controls.Ask(AppControl.ChangePreset);
+        Assert.False(overlay.IsMenuOpen);
+        Assert.False(router.IsBlocked);
+
+        controls.Ask(AppControl.Menu);
+        Assert.True(overlay.IsMenuOpen);
+
+        // Nothing while the menu or the panel is open.
+        controls.Ask(AppControl.Keyboard);
+        Assert.True(overlay.IsMenuOpen);
+        overlay.Menu.Adjust.Command.Execute(null);
+        controls.Ask(AppControl.Menu);
+        controls.Ask(AppControl.Keyboard);
+        Assert.False(overlay.IsMenuOpen);
+        Assert.True(controls.IsAdjusting);
+        Assert.False(keyboard.IsOpen);
+    }
+
+    [Fact]
+    public async Task WithoutAPhonesKeyboardTheControlOfItDoesNothing()
+    {
+        using var game = new GameFixture();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
+
+        overlay.Controls.Ask(AppControl.Keyboard);
+
+        Assert.False(overlay.IsMenuOpen);
+        Assert.False(game.Input.IsBlocked);
+    }
+
+    private static TitlePlaySettings Kept(GameFixture game) =>
+        new(game.Workspace.Compat, game.Fakes.Log, game.Workspace.Presets, game.Fakes.Settings);
+
+    private static GameOverlayViewModel Overlay(GameFixture game) =>
+        new(game.Controller, game.Monitor, game.Input, kept: Kept(game));
+
+    // The phone's keyboard needs the router, which then is the overlay's input too.
+    private static (GameInputRouter Router, GameKeyboard Keyboard) Keyboard(GameFixture game)
+    {
+        static IDisposable never(TimeSpan delay, Action action) => new GameOverlayKeyboardTests.NoTimer();
+        var router = new GameInputRouter(new GameOverlayKeyboardTests.NoSink(), game.Fakes.Time, never) { IsActive = true };
+        return (router, new GameKeyboard(router, new FakeKeyboardPanel(), never));
+    }
+
+    private static async Task UseKeysAsync(GameFixture game, TitleId id) => await game.Workspace.Device.UpdateAsync(
+        id, entry => entry! with { ControlPresets = new() { Kind = ControlPresetKind.KeyboardMouse } }, Token);
+
+    private static void Adjust(GameOverlayViewModel overlay)
+    {
+        overlay.OpenMenuCommand.Execute(null);
+        overlay.Menu.Adjust.Command.Execute(null);
+    }
+
+    private static void Tick(GameFixture game, int times)
+    {
+        for (var index = 0; index < times; index++)
+        {
+            game.Monitor.Tick();
+        }
+    }
+
+    private static async Task<TitleEntry> EntryAsync(GameFixture game, TitleId id) =>
+        (await game.Workspace.Compat.LoadAsync(id, Token)).Device.Entry!;
+
+    // The title's one preset, once it is as wanted: it is written after the call returns.
+    private static async Task<OwnPreset> KeptAsync(GameFixture game, TitleId id, Func<OwnPreset, bool> reached)
+    {
+        await UntilAsync(async () => (await game.Workspace.Presets.ListAsync(id, Token)).Any(reached));
+        return Assert.Single(await game.Workspace.Presets.ListAsync(id, Token));
+    }
+
+    private static async Task UntilAsync(Func<Task<bool>> reached)
+    {
+        for (var tries = 0; !await reached(); tries++)
+        {
+            Assert.True(tries < 3000, "The change never arrived.");
+            await Task.Delay(10, Token);
+        }
+    }
+}

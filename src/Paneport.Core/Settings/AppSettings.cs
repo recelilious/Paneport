@@ -54,6 +54,11 @@ public sealed record AppSettings
     /// <summary>Gets whether the preparation before a game (JIT) has worked once on this phone.</summary>
     public bool PreparationWorked { get; init; }
 
+    /// <summary>
+    /// Gets whether the player has been told once where the switch is that lets touches on the game be the mouse.
+    /// </summary>
+    public bool TouchMouseExplained { get; init; }
+
     /// <summary>Gets how far the first start is.</summary>
     public FirstStartProgress FirstStart { get; init; }
 

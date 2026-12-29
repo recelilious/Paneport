@@ -58,6 +58,11 @@ public static class TitlePageTexts
         "Its files are deleted, and so are saves inside its folder. Saves in the Windows files stay. Its own Windows files stay too, about 700 MB.",
         "它的文件会删掉，它文件夹里的存档也一起删掉。系统环境里的存档会保留。它单独的那份系统环境也会留下，约 700 MB。");
 
+    /// <summary>What else goes with a title that has control presets of its own.</summary>
+    public static string OwnControlPresetsGo => UiLanguage.Pick(
+        "Control presets made only for it are deleted too.",
+        "只给它用的操作预设也会删掉。");
+
     /// <summary>The button that removes the title.</summary>
     public static string Remove => UiLanguage.Pick("Remove", "删除");
 
@@ -159,6 +164,11 @@ public static class TitlePageTexts
     public static string RecommendedExplained => UiLanguage.Pick(
         "\"Recommended\" marks a value that worked in a test of this game.",
         "标“推荐”的，是这个游戏测试过好用的设定。");
+
+    /// <summary>One sentence more of the note, where the title has its own choice of control presets.</summary>
+    public static string ControlsAdjustedToo => UiLanguage.Pick(
+        "The on-screen controls are adjusted for it too.",
+        "屏幕按键也单独调过。");
 
     /// <summary>The button that takes all of the title's own values away.</summary>
     public static string UseDefaultsForAll => UiLanguage.Pick("Use the defaults for all", "全部改回默认");

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Xunit;
 
@@ -58,6 +59,43 @@ public sealed class OverGamePlacesTests
     }
 
     [Theory]
+    [MemberData(nameof(Screens))]
+    public void TheButtonAboveAPictureStandsInTheMiddleOfTheSafeArea(
+        double width, double height, double left, double top, double right, double bottom)
+    {
+        var safe = new PadRect(left, top, width - left - right, height - top - bottom);
+
+        var button = OverGamePlaces.MenuButtonAbovePicture(width, left, top, right);
+
+        Assert.True(safe.Encloses(button), $"The menu button {button} is not in {safe}");
+        Assert.Equal((safe.Center.X, top + 8, 48.0, 44.0), (button.Center.X, button.Top, button.Width, button.Height));
+        Assert.Equal(60, OverGamePlaces.TopOfTextsOnPicture);
+    }
+
+    // What is drawn lies beside the button, and no finger on the button reaches a control.
+    [Theory]
+    [InlineData(874, 402)]
+    [InlineData(956, 440)]
+    public void TheButtonAboveAPictureCoversNoControlBesideIt(double width, double height)
+    {
+        var places = new ControlPlaces(
+            ShippedPresets.Find(ShippedPresets.BesidePicture)!, width, height, 62, 0, 62, 21);
+        var button = OverGamePlaces.MenuButtonAbovePicture(width, 62, 0, 62);
+
+        Assert.All(places.All, place => Assert.False(
+            button.Overlaps(new PadRect(
+                place.X - (place.Width / 2), place.Y - (place.Height / 2), place.Width, place.Height)),
+            $"{button} overlaps {place}"));
+        for (var x = 0.0; x <= button.Width; x += 2)
+        {
+            for (var y = 0.0; y <= button.Height; y += 2)
+            {
+                Assert.Equal(-1, places.At(button.Left + x, button.Top + y));
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(0, 48)]
     [InlineData(40, 48)]
     [InlineData(62, 70)]
@@ -65,6 +103,30 @@ public sealed class OverGamePlacesTests
     {
         Assert.Equal(right, OverGamePlaces.RightOf(safeRight));
         Assert.Equal(new PadRect(800 - right - 48, 28, 48, 44), OverGamePlaces.MenuButton(800, 20, safeRight));
+    }
+
+    // A panel 344 wide on a phone 874 wide: its middle can go from 242 to 632, and 437 is the middle of the screen.
+    [Theory]
+    [InlineData(437, 0, 0, 437)]
+    [InlineData(242, 0, 0, 242)]
+    [InlineData(1000, 0, 0, 632)]
+    [InlineData(437, 100, 150, 437)]
+    [InlineData(437, 421, 453, 242)]
+    [InlineData(437, 300, 420, 632)]
+    [InlineData(242, 200, 250, 437)]
+    [InlineData(242, 250, 300, 632)]
+    [InlineData(632, 600, 640, 242)]
+    public void ThePanelLeavesTheChosenControlInSightAndMovesOnlyForThat(
+        double now, double left, double right, double middle) =>
+        Assert.Equal(middle, OverGamePlaces.MiddleOfThePanel(62, 812, 344, now, left, right));
+
+    [Fact]
+    public void APanelWithoutRoomToMoveStandsInTheMiddle()
+    {
+        Assert.Equal(150, OverGamePlaces.MiddleOfThePanel(0, 300, 344, 20, 0, 0));
+
+        // Every place covers all of it, so it stays.
+        Assert.Equal(200, OverGamePlaces.MiddleOfThePanel(0, 400, 344, 200, 190, 230));
     }
 
     [Fact]

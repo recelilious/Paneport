@@ -18,8 +18,9 @@ internal class DrawnControl : IDisposable
     // A light goes on at once and fades, so that a short tap is seen.
     private const double SecondsToFade = 0.12;
 
-    private readonly PresetControl _control;
     private readonly CALayer? _lit;
+    private PresetControl _control;
+    private ControlLook _look;
 
     protected DrawnControl(PresetControl control, ControlPlace place)
     {
@@ -39,13 +40,13 @@ internal class DrawnControl : IDisposable
     // costs the phone less than to put them together first.
     public CALayer Layer { get; } = new() { AllowsGroupOpacity = false };
 
-    protected ControlPlace Place { get; }
+    protected ControlPlace Place { get; private set; }
 
     public static DrawnControl Of(PresetControl control, ControlPlace place, ControlPreset preset)
     {
         var look = ControlLook.Of(control, preset);
         var scale = preset.Size / 100.0 * control.Size / 100;
-        return control.Face switch
+        DrawnControl drawn = control.Face switch
         {
             ControlFace.LeftStick or ControlFace.RightStick or ControlFace.Stick =>
                 new DrawnStick(control, place, look.Word, scale),
@@ -53,10 +54,30 @@ internal class DrawnControl : IDisposable
             ControlFace.Wheel => new DrawnWheel(control, place, look, scale),
             _ => new DrawnControl(control, place, look, scale),
         };
+        drawn._look = look;
+        return drawn;
     }
 
-    // How strongly it is drawn: as its preset says, or as it says itself.
-    public void SetStrength(int ofThePreset) => Layer.Opacity = (_control.Strength ?? ofThePreset) / 100f;
+    // Whether its pictures are those of this control, which may only stand elsewhere, or have another size.
+    public bool Fits(PresetControl control, ControlLook look) => control.Face == _control.Face && look == _look;
+
+    public bool HasTheSizeOf(ControlPlace place) => (place.Width, place.Height) == (Place.Width, Place.Height);
+
+    // In another size its pictures are stretched. Its place keeps the size in which they were drawn, by which the parts
+    // that a finger moves go.
+    public void Take(PresetControl control, ControlPlace place)
+    {
+        _control = control;
+        Place = Place with { X = place.X, Y = place.Y };
+        Show(default);
+        Layer.Position = new CGPoint(place.X, place.Y);
+        Layer.AffineTransform = CGAffineTransform.MakeScale(
+            (nfloat)(place.Width / Place.Width), (nfloat)(place.Height / Place.Height));
+    }
+
+    // How strongly it is drawn: as its preset says, or as it says itself, but never less than the least.
+    public void SetStrength(int ofThePreset, int least) =>
+        Layer.Opacity = Math.Max(least, _control.Strength ?? ofThePreset) / 100f;
 
     public virtual void Show(in ControlShown shown)
     {

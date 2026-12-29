@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -485,6 +486,43 @@ public sealed class GameSessionConfigTests
         Assert.Equal((shape, scale), (config!.Graphics.AspectRatio, config.Graphics.RenderScale));
         Assert.Contains(
             new KeyValuePair<string, string>("DXMT_CONFIG", "d3d11.metalSpatialUpscaleSize=" + target), config.Environment);
+    }
+
+    // S8.5.10: a smaller picture is 16:9 where the title would take the shape of the screen, and MetalFX
+    // upscales to it in place of the whole screen.
+    [Theory]
+    [InlineData(AspectRatio.Screen, 80, AspectRatio.Ratio16x9, "1390x782")]
+    [InlineData(AspectRatio.Screen, 100, AspectRatio.Ratio16x9, "1736x976")]
+    [InlineData(AspectRatio.Screen, 120, AspectRatio.Ratio16x9, "2084x1172")]
+    [InlineData(AspectRatio.Ratio4x3, 100, AspectRatio.Ratio4x3, "1302x976")]
+    public void ASmallerPictureSetsTheShapeAndWhatMetalFxUpscalesTo(
+        AspectRatio shape, int size, AspectRatio started, string target)
+    {
+        var settings = Settings() with { AspectRatio = shape, MetalFx = MetalFxMode.Spatial };
+        var pixels = new ScreenPixels(2622, 1206);
+        var (config, _) = Create(settings, "en-US", refreshRate: 120, pixels);
+
+        var smaller = config!.WithPicture(new PresetPicture { IsBesideControls = true, Size = size }, pixels);
+
+        Assert.Equal(started, smaller.Graphics.AspectRatio);
+        Assert.Equal(
+            new KeyValuePair<string, string>(
+                "DXMT_CONFIG", "d3d11.preferredMaxFrameRate=60;d3d11.metalSpatialUpscaleSize=" + target),
+            Assert.Single(smaller.Environment, pair => pair.Key == "DXMT_CONFIG"));
+        Assert.Equal(config.Environment.Select(pair => pair.Key), smaller.Environment.Select(pair => pair.Key));
+    }
+
+    [Fact]
+    public void WithoutMetalFxASmallerPictureChangesTheShapeAloneAndAFullOneNothing()
+    {
+        var pixels = new ScreenPixels(2622, 1206);
+        var (config, _) = Create(Settings(), "en-US", refreshRate: 120, pixels);
+
+        var smaller = config!.WithPicture(new PresetPicture { IsBesideControls = true }, pixels);
+
+        Assert.Equal(AspectRatio.Ratio16x9, smaller.Graphics.AspectRatio);
+        Assert.Same(config.Environment, smaller.Environment);
+        Assert.Same(config, config.WithPicture(new PresetPicture { Size = 80 }, pixels));
     }
 
     [Theory]

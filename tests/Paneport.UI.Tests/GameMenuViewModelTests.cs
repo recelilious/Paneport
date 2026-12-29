@@ -96,66 +96,14 @@ public sealed class GameMenuViewModelTests
         Assert.True(game.Input.ShowsOnScreenGamepad);
         Assert.True(controls.IsOn);
 
-        // One change is kept after another, so one of the controls would be in the file before that of the touches.
+        // One change is kept after another, so one of the controls would be in the file before that of the switch.
         overlay.Menu.NoMouse().Change(false);
-        overlay.Menu.Touches().Choose(overlay.Menu.Touches().Choices.ToList().IndexOf("Trackpad"));
-        await StoredAsync(game, id, play => play?.Touch == TouchMouseMode.Trackpad);
-        Assert.Null((await game.Workspace.Compat.LoadAsync(id, Token)).Device.Entry!.Play!.Controls);
+        await UntilAsync(async () => (await game.Workspace.Compat.LoadAsync(id, Token))
+            .Device.Entry!.ControlPresets?.Gamepad?.TouchMouse == true);
+        Assert.Null((await game.Workspace.Compat.LoadAsync(id, Token)).Device.Entry!.Play);
 
         game.Input.HasOnScreenGamepad = true;
         Assert.Equal((true, string.Empty), (controls.CanChange, controls.Detail));
-    }
-
-    [Fact]
-    public async Task TheTouchesChangeTheInputAndAreKeptForTheTitle()
-    {
-        using var game = new GameFixture();
-        var id = await game.PlayableAsync();
-        await game.Workspace.Device.UpdateAsync(
-            id, entry => entry! with { ControlPresets = new() { Kind = ControlPresetKind.KeyboardMouse } }, Token);
-        using var overlay = Overlay(game);
-        await game.Controller.LaunchAsync(id, Token);
-        overlay.OpenMenuCommand.Execute(null);
-        var touches = overlay.Menu.Touches();
-        var trackpad = touches.Choices.ToList().IndexOf("Trackpad");
-        var direct = touches.Choices.ToList().IndexOf("Direct");
-        Assert.Equal(direct, touches.Chosen);
-        Assert.Equal(["Direct", "Trackpad", "Off"], touches.Choices);
-
-        touches.Choose(trackpad);
-
-        Assert.Equal(TouchMouseMode.Trackpad, game.Input.TouchMode);
-        Assert.Equal(trackpad, touches.Chosen);
-        await StoredAsync(game, id, play => play?.Touch == TouchMouseMode.Trackpad);
-
-        touches.Choose(direct);
-
-        Assert.Equal(TouchMouseMode.Direct, game.Input.TouchMode);
-        await StoredAsync(game, id, play => play is null);
-    }
-
-    [Fact]
-    public async Task TheTouchesStandBesideTheSwitchOnlyWhileItIsOffAndAreTwo()
-    {
-        using var game = new GameFixture();
-        var id = await game.PlayableAsync();
-        using var overlay = Overlay(game);
-        await game.Controller.LaunchAsync(id, Token);
-        overlay.OpenMenuCommand.Execute(null);
-        Assert.DoesNotContain(overlay.Menu.Rows, row => row.Name == "Touches on the game");
-
-        overlay.Menu.NoMouse().Change(false);
-
-        Assert.Equal(
-            ["On-screen controls", "Disable the touch mouse", "Touches on the game", "Performance numbers"],
-            overlay.Menu.Rows.Select(row => row.Name));
-        var touches = overlay.Menu.Touches();
-        Assert.Equal(["Direct", "Trackpad"], touches.Choices);
-
-        // Without the controls there is no switch, and the touches have their three ways again.
-        overlay.Menu.Controls().Change(false);
-        Assert.DoesNotContain(overlay.Menu.Rows, row => row.Name == "Disable the touch mouse");
-        Assert.Equal(3, overlay.Menu.Touches().Choices.Count);
     }
 
     [Fact]
@@ -411,8 +359,6 @@ internal static class MenuRowsOfTheGame
         Row<SwitchRowViewModel>(overlay.Menu, "Old on-screen controls").Change(true);
 
     public static SwitchRowViewModel Controls(this GameMenuViewModel menu) => Row<SwitchRowViewModel>(menu, "On-screen controls");
-
-    public static ChoiceRowViewModel Touches(this GameMenuViewModel menu) => Row<ChoiceRowViewModel>(menu, "Touches on the game");
 
     public static SwitchRowViewModel Numbers(this GameMenuViewModel menu) => Row<SwitchRowViewModel>(menu, "Performance numbers");
 

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
 using Buttons = Paneport.Core.Input.MouseButton;
 
 namespace Paneport.Core.Input;
@@ -36,6 +37,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     private readonly TimeProvider _time;
     private readonly Dictionary<object, string> _categories = [];
     private readonly Dictionary<InputEventKind, long> _taken = [];
+    private ControlOutput? _output;
     private long? _onScreenSince;
     private TimeSpan _onScreenTime;
     private long _controllerStates;
@@ -74,6 +76,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
         }
 
         _onScreenChord = new ChordWatch(new MenuChord(time));
+        Released += (_, _) => _output?.LetGo();
     }
 
     /// <inheritdoc/>
@@ -233,13 +236,20 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     }
 
     /// <inheritdoc/>
-    /// <remarks>The router does nothing with it. What turns the touches into mouse input asks for it at each touch.</remarks>
-    public TouchMouseMode TouchMode { get; set; }
+    /// <remarks>
+    /// The router does nothing with it. What turns the touches into mouse input asks for it, and so do the controls.
+    /// </remarks>
+    public PresetMouse TouchMouse { get; set; } = new();
 
     /// <inheritdoc/>
     public event EventHandler? TouchIgnored;
 
     private bool Passing => _isActive && !_isBlocked;
+
+    // The one holder of the keys and buttons that the controls and the fingers on the picture press, so that neither
+    // lets go of what the other holds.
+    internal ControlOutput OutputFor(TimeProvider time, Func<TimeSpan, Action, IDisposable> runLater) =>
+        _output ??= new ControlOutput(this, time, runLater);
 
     // What turns the touches into mouse input tells of a finger that it leaves alone.
     internal void IgnoreTouch() => TouchIgnored?.Invoke(this, EventArgs.Empty);
@@ -650,7 +660,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 
     private void ReleaseHeld()
     {
-        const InputHolders Everybody = InputHolders.Device | InputHolders.Picture | InputHolders.Controls;
+        const InputHolders Everybody = InputHolders.Device | InputHolders.Screen;
         ReleaseHeldKeys(Everybody);
         ReleaseHeldButtons(Everybody);
     }

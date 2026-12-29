@@ -1,0 +1,286 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Foundation;
+using Paneport.Core.Compat;
+using Paneport.Core.Controls;
+using Paneport.Core.Library;
+using Paneport.Core.Texts;
+using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
+using Paneport.IOS;
+using Paneport.IOS.Pages;
+using UIKit;
+
+namespace Paneport.DeviceTest.NativePages;
+
+// The walk through the presets of two programs (docs/design/native-pages.md section 27).
+internal sealed partial class NativePageWalk
+{
+    private static readonly TitleId s_firstTitle = TitleId.Steam(SampleTitles.FirstAppId);
+
+    private PresetsPageViewModel Presets => (PresetsPageViewModel)Rows();
+
+    public async Task RunPresetsAsync()
+    {
+        await OpenThePresetsOfAsync(0);
+        await ChooseAndSwitchAsync();
+        await TakeInACodeAsync();
+        await RenameAsync();
+        await GiveACodeOutAsync();
+        await TakeItToAnotherTitleAsync();
+        await ShareAndDeleteAsync();
+        if (_differences > 0)
+        {
+            throw Differs();
+        }
+    }
+
+    // One of the first rows of the shelf, whose title is on the phone.
+    private async Task OpenThePresetsOfAsync(int row)
+    {
+        TapRow(0, row);
+        await UntilAsync(
+            () => TitleDiffers() ?? (TitlePage().Settings?.Presets is null ? "it has no row for the presets" : null),
+            "The title with its presets");
+
+        // The row stands after those of the settings, in their section.
+        const int Section = 1;
+        var place = TitlePage().Settings!.Rows.Count;
+        var list = ScrollTheListTo(Section, place);
+        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(place, Section));
+        await UntilAsync(() => RowsDiffer(pages: 3), "The presets");
+    }
+
+    private async Task GoToTheShelfAsync()
+    {
+        Navigation().PopToRootViewController(true);
+        await UntilAsync(() => PagesDiffer(1) ?? ShelfDiffers(), "The shelf after the presets");
+    }
+
+    // A tap makes a preset the default of its kind, the segments say which kind is played with, and the switch of the
+    // touch mouse is there only where the preset sends a gamepad alone.
+    private async Task ChooseAndSwitchAsync()
+    {
+        var beside = (PresetRowViewModel)Group("gamepad").Rows[1];
+        Tap(beside);
+        await UntilAsync(() => beside.IsChosen ? RowsDiffer(pages: 3) : "it is not the default", "Another default");
+        await LookForItsOwnAsync(
+            s_firstTitle,
+            entry => entry?.ControlPresets?.Gamepad?.Preset == ShippedPresets.BesidePicture,
+            "The default in the title's settings");
+
+        foreach (var kind in (ControlPresetKind[])[ControlPresetKind.KeyboardMouse, ControlPresetKind.Gamepad])
+        {
+            var segments = Find<UISegmentedControl>(CellOf(Group("use").Rows[0]));
+            segments.SelectedSegment = (int)kind;
+            segments.SendActionForControlEvents(UIControlEvent.ValueChanged);
+            var rows = kind == ControlPresetKind.Gamepad ? 2 : 1;
+            await UntilAsync(
+                () => Group("use").Rows.Count == rows ? RowsDiffer(pages: 3) : $"there are not {rows} rows",
+                $"The kind {kind}");
+        }
+
+        var mouse = (SwitchRowViewModel)Group("use").Rows[1];
+        var wanted = !mouse.IsOn;
+        var control = Find<UISwitch>(CellOf(mouse));
+        control.On = wanted;
+        control.SendActionForControlEvents(UIControlEvent.ValueChanged);
+        await UntilAsync(() => mouse.IsOn == wanted ? RowsDiffer(pages: 3) : "it did not move", "The touch mouse");
+        await LookForItsOwnAsync(
+            s_firstTitle,
+            entry => entry?.ControlPresets?.Gamepad?.TouchMouse == !wanted,
+            "The touch mouse in the title's settings");
+    }
+
+    // A text that lacks its end is refused with a reason. What iOS's paste button gives takes its place.
+    private async Task TakeInACodeAsync()
+    {
+        var code = ControlPresetCode.Write(PresetPictures.Friends);
+        var import = await PresetPictures.OpenTheImportAsync(Presets);
+        await UntilAsync(() => SheetDiffers<PresetImportController>([]), "The sheet for a code");
+        Find<UITextView>(Sheet()!.View!).InsertText(code[..^3]);
+        await UntilAsync(
+            () => import.Problem.Length == 0 || import.Preset is not null ? "the damaged code is taken"
+                : SheetDiffers<PresetImportController>([import.Problem]),
+            "A code without its end");
+
+        using var text = new NSString(code);
+        ((PresetImportController)Sheet()!.TopViewController!).Paste([new NSItemProvider(text)]);
+        await UntilAsync(
+            () => import.Preset is null ? $"it says: {import.Problem}"
+                : SheetDiffers<PresetImportController>([import.Name, import.About, string.Join('\n', import.Macros)]),
+            "A code from the clipboard");
+        Tap(ButtonsIn(Sheet()!.View!).First(button => button.Configuration?.Title == import.Use!.Text));
+        await UntilAsync(
+            () => SheetIsLeft() ?? (OwnRow(PresetPictures.FriendsName) is not { IsChosen: true }
+                ? "it is not the default"
+                : RowsDiffer(pages: 3)),
+            "The preset of a code");
+    }
+
+    private async Task RenameAsync()
+    {
+        PresetPictures.Item(OwnRow(PresetPictures.FriendsName)!, ControlPresetTexts.Rename).Command.Run();
+        await AnswerNameAsync(PresetPictures.OwnName);
+        await UntilAsync(
+            () => OwnRow(PresetPictures.OwnName) is null ? "it has the old name" : RowsDiffer(pages: 3),
+            "The new name of a preset");
+    }
+
+    private async Task GiveACodeOutAsync()
+    {
+        var row = OwnRow(PresetPictures.OwnName)!;
+        PresetPictures.Item(row, ControlPresetTexts.ExportCode).Command.Run();
+        var code = ControlPresetCode.Write(row.Preset);
+        await UntilAsync(
+            () => Presets.Code is not { } shown ? "no code shows"
+                : SheetDiffers<PresetCodeController>([shown.Title, shown.About])
+                    ?? (Find<UITextView>(Sheet()!.View!).Text == code ? null : "another code shows"),
+            "The code of a preset");
+        Tap(ButtonsIn(Sheet()!.View!).First(button => button.Configuration?.Title == ControlPresetTexts.CopyCode));
+        await UntilAsync(
+            () => UIPasteboard.General.String != code ? "the clipboard holds something else"
+                : SheetDiffers<PresetCodeController>([ControlPresetTexts.Copied]),
+            "The copied code");
+        await SwipeTheSheetAwayAsync();
+        await UntilAsync(
+            () => SheetIsLeft() ?? (Presets.Code is null ? RowsDiffer(pages: 3) : "the page still gives a code out"),
+            "The presets after the code");
+    }
+
+    // The copy is a preset of the other title's own, and no default there.
+    private async Task TakeItToAnotherTitleAsync()
+    {
+        PresetPictures.Item(OwnRow(PresetPictures.OwnName)!, ControlPresetTexts.Copy).Command.Run();
+        await UntilAsync(() => RowsDiffer(pages: 3), "The presets after a copy");
+        await GoToTheShelfAsync();
+        await OpenThePresetsOfAsync(1);
+        Presets.Add[0][0].Command.Run();
+        await UntilAsync(
+            () => OwnRow(PresetPictures.OwnName) is not { IsChosen: false } ? "it is not there, or the default"
+                : RowsDiffer(pages: 3),
+            "The copy in another title");
+    }
+
+    // A shared one is on the page of every title. It goes only after a yes.
+    private async Task ShareAndDeleteAsync()
+    {
+        var shared = OwnRow(PresetPictures.OwnName)!;
+        PresetPictures.Item(shared, ControlPresetTexts.ShareWithAll).Command.Run();
+        await UntilAsync(
+            () => IsShared(OwnRow(PresetPictures.OwnName)) ? RowsDiffer(pages: 3) : "it is not shared",
+            "The shared preset");
+        await GoToTheShelfAsync();
+        await OpenThePresetsOfAsync(0);
+        await UntilAsync(
+            () => PresetPictures.Rows(Presets).Any(IsShared) ? RowsDiffer(pages: 3) : "it is not on this page",
+            "The shared preset at another title");
+        foreach (var yes in (bool[])[false, true])
+        {
+            var row = PresetPictures.Rows(Presets).First(IsShared);
+            PresetPictures.Item(row, ControlPresetTexts.Delete).Command.Run();
+            await AnswerAsync(Rows(), yes);
+            await UntilAsync(
+                () => PresetPictures.Rows(Presets).Any(IsShared) == yes ? "the answer was not taken"
+                    : RowsDiffer(pages: 3),
+                $"The shared preset after the {(yes ? "yes" : "no")}");
+        }
+
+        await GoToTheShelfAsync();
+    }
+
+    // In a game, the row of the menu changes to another preset at once, with its picture and its controls, and the
+    // next start of the program finds the choice.
+    private async Task ChangeThePresetAsync(RootViewController root, OverGameView over)
+    {
+        var whole = root.GameView.Bounds.Width;
+        await OpenTheMenuAsync(over);
+        await ChooseInTheMenuAsync(
+            over,
+            ShippedPresets.Find(ShippedPresets.BesidePicture)!.Name,
+            () => root.GameView.PictureFrame.Width > whole * 0.7f ? "the picture is as large as before" : null);
+        await LookForItsOwnAsync(
+            entry => entry?.ControlPresets?.Gamepad?.Preset == ShippedPresets.BesidePicture,
+            "The smaller picture in the title's settings");
+        await ChooseInTheMenuAsync(
+            over,
+            ShippedPresets.Find(ShippedPresets.Shooter)!.Name,
+            () => root.GameView.PictureFrame.Width < whole ? "the picture is as small as before" : null);
+        await LookForItsOwnAsync(
+            entry => entry?.ControlPresets?.Kind == ControlPresetKind.KeyboardMouse,
+            "The keys in the title's settings");
+        await ChooseInTheMenuAsync(over, ShippedPresets.Find(ShippedPresets.FullScreen)!.Name, () => null);
+        await LookForItsOwnAsync(
+            entry => entry is { ControlPresets: null or { Kind: null, Gamepad: null or { Preset: null } } },
+            "The first preset in the title's settings");
+        Tap(over.Beside);
+        await UntilAsync(() => GameDiffers(root, over), "The game after the presets");
+    }
+
+    // A change of a preset that another program uses too: once the panel has closed, the player says whom it is for.
+    private async Task ChangeASharedPresetAsync(RootViewController root, OverGameView over)
+    {
+        var library = new ControlPresetLibrary(
+            services.Games!.Compat, ((SamplePhone)services.Host).Presets!, services.Log);
+        var shared = ShippedPresets.Find(ShippedPresets.FullScreen)! with { Name = PresetPictures.SharedName };
+        var id = await library.AddAsync(null, shared, choose: false)
+            ?? throw new InvalidOperationException("The shared preset was not kept.");
+        await library.ChooseAsync(s_firstTitle, id);
+        await OpenTheMenuAsync(over);
+        await ChooseInTheMenuAsync(over, shared.Name, () => null);
+        Tap(over.Beside);
+        await UntilAsync(() => GameDiffers(root, over), "The game with the shared preset");
+        await GamePictures.AdjustAsync(over, size: 130, opacity: 70);
+        PressOn(over, over.Model.Controls.Editor.Done);
+        await UntilAsync(
+            () => root.PresentedViewController is not UIAlertController { ViewIfLoaded.Window: not null } alert
+                ? "no question shows"
+                : alert.GetTransitionCoordinator() is not null ? "the question still comes"
+                : !Router.IsBlocked ? "the game gets the input"
+                : QuestionDiffers(alert, over.Model.Menu.Question),
+            "The question about a shared preset");
+        root.PresentedViewController?.DismissViewController(true, () => over.Menu.Answer(yes: false));
+        await UntilAsync(
+            () => root.PresentedViewController is not null ? "the question still shows" : GameDiffers(root, over),
+            "The game after the question");
+        await LookForItsOwnAsync(
+            entry => entry?.ControlPresets?.Gamepad?.Preset is { } own && own != id && ControlPresetNames.IsOwn(own),
+            "The copy of the shared preset");
+        await LookForItsOwnAsync(
+            s_firstTitle,
+            entry => entry?.ControlPresets?.Gamepad?.Preset == id,
+            "The shared preset of the other title");
+    }
+
+    // The menu's presets are read as it opens.
+    private async Task ChooseInTheMenuAsync(OverGameView over, string name, Func<string?> differs)
+    {
+        SettingRowViewModel row() => over.Model.Menu.Rows.OfType<SettingRowViewModel>().Single();
+        IEnumerable<ShelfMenuItem> items() => row().Menu.SelectMany(section => section);
+        await UntilAsync(
+            () => items().Any(item => item.Text == name) ? MenuDiffers(over) : "its menu does not have it",
+            $"The menu before the preset {name}");
+        items().First(item => item.Text == name).Command.Run();
+        await UntilAsync(
+            () => row().Value != name ? $"the row says {row().Value}"
+                : over.Controls.Touches.Places.Preset.Name != name ? "the controls are those of another one"
+                : !items().Where(item => item.IsChecked).Select(item => item.Text).SequenceEqual([name])
+                    ? "another one is marked"
+                : differs() ?? MenuDiffers(over),
+            $"The preset {name}");
+    }
+
+    private static bool IsShared(PresetRowViewModel? row) =>
+        row is not null && row.Detail.StartsWith(ControlPresetTexts.Shared, StringComparison.Ordinal);
+
+    private PresetRowViewModel? OwnRow(string name) =>
+        PresetPictures.Rows(Presets).FirstOrDefault(row => row.Name == name);
+
+    // The sheet that shows is the one that was asked for, and says all of this.
+    private string? SheetDiffers<T>(IEnumerable<string> texts)
+        where T : UIViewController =>
+        Sheet() is not { TopViewController: T { ViewIfLoaded: { Window: not null } view } } sheet ? "no sheet shows"
+            : sheet.GetTransitionCoordinator() is not null ? "the sheet still comes"
+            : TextsDiffer(sheet.View!, texts) ?? ButtonsDiffer(view);
+}

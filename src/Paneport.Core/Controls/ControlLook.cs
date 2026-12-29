@@ -63,6 +63,28 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
         };
     }
 
+    /// <summary>Names what a control sends.</summary>
+    /// <param name="control">The control.</param>
+    /// <param name="preset">Its preset, which holds the macros.</param>
+    /// <returns>The name, in the language of the app.</returns>
+    public static string Sends(PresetControl control, ControlPreset preset)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(preset);
+        var name = NameOf(control.Action, preset);
+
+        // As on the control itself: beside keys, a part of the gamepad says that it is one.
+        return !control.Face.IsPad() && control.Action.Kind == ControlActionKind.Pad
+            ? ControlPresetTexts.OfTheGamepad(name)
+            : name;
+    }
+
+    // As a step of a macro sends it, which is on no control.
+    internal static string Sends(ControlAction action, ControlPreset preset) =>
+        preset.Kind != ControlPresetKind.Gamepad && action.Kind == ControlActionKind.Pad
+            ? ControlPresetTexts.OfTheGamepad(NameOf(action, preset))
+            : NameOf(action, preset);
+
     private static ControlSign SignOf(ControlAction action) => action.Kind switch
     {
         ControlActionKind.Macro => ControlSign.Macro,

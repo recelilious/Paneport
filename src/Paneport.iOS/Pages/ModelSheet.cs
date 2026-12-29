@@ -2,28 +2,28 @@
 // SPDX-License-Identifier: MIT
 
 using CoreFoundation;
-using Paneport.Core.ViewModels;
-using Paneport.Core.ViewModels.Shelf;
 using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// The sheet that adds a program. It is there while the shelf's view model says so.
-internal sealed class AddingSheet(ShelfViewModel shelf, Action gone) : UIAdaptivePresentationControllerDelegate
+// A sheet that is there while a page's view model has something to show in it, such as the program that is added.
+internal sealed class ModelSheet(
+    Func<object?> shown, Func<object, UIViewController> pageOf, Action close, Action? gone = null)
+    : UIAdaptivePresentationControllerDelegate
 {
     // iOS tells of the player's swipe in the moment in which the sheet is gone. A sheet that is still missing after
     // this time was taken away by something else.
     private const long LookAgainNanoseconds = 500_000_000;
 
     private UINavigationController? _sheet;
-    private ImportViewModel? _adding;
+    private object? _model;
     private UIViewController? _root;
 
-    // root is the window's, or null while the shelf is not in a window, where a sheet can only be taken away.
+    // root is the window's, or null while the page is not in a window, where a sheet can only be taken away.
     public void Show(UIViewController? root)
     {
-        var model = shelf.Adding;
-        if (_sheet is not null && !ReferenceEquals(model, _adding))
+        var model = shown();
+        if (_sheet is not null && !ReferenceEquals(model, _model))
         {
             // Asked of the controller below, so that what lies over the sheet goes with it. iOS may have
             // taken the sheet away already.
@@ -40,12 +40,9 @@ internal sealed class AddingSheet(ShelfViewModel shelf, Action gone) : UIAdaptiv
             return;
         }
 
-        _adding = model;
+        _model = model;
         _root = root;
-        _sheet = new Sheet(new AddProgramController(model, shelf.CloseAddingCommand), this)
-        {
-            ModalPresentationStyle = UIModalPresentationStyle.PageSheet,
-        };
+        _sheet = new Sheet(pageOf(model), this) { ModalPresentationStyle = UIModalPresentationStyle.PageSheet };
         _sheet.PresentationController!.Delegate = this;
         Presenting.Topmost(root).PresentViewController(_sheet, true, null);
     }
@@ -54,14 +51,14 @@ internal sealed class AddingSheet(ShelfViewModel shelf, Action gone) : UIAdaptiv
     public override void DidDismiss(UIPresentationController presentationController)
     {
         _sheet = null;
-        shelf.CloseAddingCommand.Run();
+        close();
 
         // A close that was refused leaves the sheet to be shown again.
         Show(_root);
     }
 
-    // Two quick taps in iOS's picker can take away the sheet under it as well, and iOS tells nobody. The shelf would
-    // go on adding without a sheet, and could not begin again. So the sheet comes back, with what was chosen.
+    // Two quick taps in iOS's picker can take away the sheet under it as well, and iOS tells nobody. The page would
+    // go on without its sheet, and could not begin again. So the sheet comes back, with what was chosen.
     private void LookAfter(Sheet sheet)
     {
         if (!ReferenceEquals(sheet, _sheet))
@@ -79,7 +76,7 @@ internal sealed class AddingSheet(ShelfViewModel shelf, Action gone) : UIAdaptiv
         });
     }
 
-    private sealed class Sheet(UIViewController page, AddingSheet owner) : UINavigationController(page)
+    private sealed class Sheet(UIViewController page, ModelSheet owner) : UINavigationController(page)
     {
         public override void ViewDidDisappear(bool animated)
         {

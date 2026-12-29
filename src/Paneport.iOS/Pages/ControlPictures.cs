@@ -40,20 +40,26 @@ internal static class ControlPictures
         return Draw(place.Width, place.Height, Margin, context =>
         {
             DrawShape(context, shape, place.Width, place.Height, isLit);
-            switch (control.Face)
-            {
-                case ControlFace.DPad:
-                    DrawArms(context, look.Word, place.Width, scale);
-                    break;
-                case ControlFace.Wheel:
-                    DrawSign(context, "chevron.up", 0, 13 - (place.Height / 2 / scale), scale, 11);
-                    DrawSign(context, "chevron.down", 0, (place.Height / 2 / scale) - 13, scale, 11);
-                    break;
-                default:
-                    DrawLook(context, look, place, scale);
-                    break;
-            }
+            DrawFace(context, control.Face, look, place, scale);
         });
+    }
+
+    // What stands on a control, around its middle.
+    public static void DrawFace(CGContext context, ControlFace face, ControlLook look, ControlPlace place, double scale)
+    {
+        switch (face)
+        {
+            case ControlFace.DPad:
+                DrawArms(context, look.Word, place.Width, scale);
+                break;
+            case ControlFace.Wheel:
+                DrawSign(context, "chevron.up", 0, 13 - (place.Height / 2 / scale), scale, 11);
+                DrawSign(context, "chevron.down", 0, (place.Height / 2 / scale) - 13, scale, 11);
+                break;
+            default:
+                DrawLook(context, look, place, scale);
+                break;
+        }
     }
 
     // The part of a stick that the finger moves, with the word on it.
@@ -66,6 +72,27 @@ internal static class ControlPictures
             DrawShape(context, shape, place.Width, place.Height, isLit);
             DrawWord(context, word, 0, 12 * scale, 0.85, 1.8 * radius);
         });
+    }
+
+    // A control as a sign on the panel, no larger than its place there. A stick is its knob, with a letter that says
+    // which one it is.
+    public static UIImage Small(PresetControl control, ControlPreset preset, double width, double height)
+    {
+        if (control.Face is ControlFace.LeftStick or ControlFace.RightStick or ControlFace.Stick)
+        {
+            var letter = control.Face switch
+            {
+                ControlFace.LeftStick => "L",
+                ControlFace.RightStick => "R",
+                _ => string.Empty,
+            };
+            return Knob(letter, Math.Min(width, height) / 2, 1, isLit: false);
+        }
+
+        var full = new ControlPlaces(preset with { Size = 100, Controls = [control with { Size = 100 }] }, 0, 0).All[0];
+        var scale = Math.Min(1, Math.Min(width / full.Width, height / full.Height));
+        var place = full with { Width = full.Width * scale, Height = full.Height * scale };
+        return Of(control, ControlLook.Of(control, preset), place, scale, isLit: false);
     }
 
     // The notches of a wheel, which the finger moves. They fade towards both ends.
@@ -129,7 +156,8 @@ internal static class ControlPictures
         static double even(double length) => 2 * Math.Ceiling(length / 2);
     }
 
-    private static CGPath ShapeOf(ControlFace face, ControlPlace place)
+    // Around the middle of the control.
+    public static CGPath ShapeOf(ControlFace face, ControlPlace place)
     {
         var (width, height) = (place.Width, place.Height);
         if (face == ControlFace.DPad)

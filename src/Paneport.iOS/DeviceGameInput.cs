@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Avalonia.Threading;
-using Paneport.Core.Compat;
 using Paneport.Core.Input;
-using Paneport.Core.Logging;
 
 namespace Paneport.IOS;
 
@@ -15,21 +13,16 @@ namespace Paneport.IOS;
 // Not yet verified on device.
 internal sealed class DeviceGameInput
 {
-    private readonly CompatDatabase _compat;
     private readonly AppLifecycle _lifecycle;
-    private readonly ILog _log;
     private RootViewController? _root;
     private IDisposable? _lease;
     private GameTouchInput? _touch;
 
-    public DeviceGameInput(
-        GameInputRouter router, GameInputCapture capture, CompatDatabase compat, AppLifecycle lifecycle, ILog log)
+    public DeviceGameInput(GameInputRouter router, GameInputCapture capture, AppLifecycle lifecycle)
     {
         Router = router;
         Capture = capture;
-        _compat = compat;
         _lifecycle = lifecycle;
-        _log = log;
     }
 
     // Raised at each start, before this capture turns on, so that whoever reads GameController gives it
@@ -46,23 +39,6 @@ internal sealed class DeviceGameInput
     // Runs an action on the UI thread after a delay, for the menu chord and the touch gestures.
     public static IDisposable RunLater(TimeSpan delay, Action action) => DispatcherTimer.RunOnce(action, delay);
 
-    // The user's default mode of touch-to-mouse, for a program that is no title, whose own mode comes
-    // with its launch. Defaults that cannot be read give the app's own mode, because the program must
-    // start anyway.
-    public async Task<TouchMouseMode> LoadModeAsync()
-    {
-        try
-        {
-            var defaults = await _compat.LoadUserDefaultsAsync(CancellationToken.None);
-            return defaults.Play?.Touch ?? TouchMouseMode.Direct;
-        }
-        catch (Exception exception)
-        {
-            _log.Write(LogLevel.Warning, nameof(DeviceGameInput), $"Reading the touch mode failed with {exception.GetType().Name}.");
-            return TouchMouseMode.Direct;
-        }
-    }
-
     // The way of the touches is the router's, which whoever shows the game has set.
     public void Start(RootViewController root)
     {
@@ -76,7 +52,7 @@ internal sealed class DeviceGameInput
         Router.IsActive = true;
         root.TouchReporter.Observer = _touch;
         root.TouchReporter.DropsIndirectPointer = Capture.HasMouse;
-        root.GameView.SizeChanged += OnViewSizeChanged;
+        root.GameView.PictureMoved += OnPictureMoved;
         Capture.MouseConnectionChanged += OnMouseConnectionChanged;
         _lifecycle.Deactivated += OnDeactivated;
         Router.IsBlockedChanged += OnBlockedChanged;
@@ -96,7 +72,7 @@ internal sealed class DeviceGameInput
         Router.IsBlockedChanged -= OnBlockedChanged;
         _lifecycle.Deactivated -= OnDeactivated;
         Capture.MouseConnectionChanged -= OnMouseConnectionChanged;
-        root.GameView.SizeChanged -= OnViewSizeChanged;
+        root.GameView.PictureMoved -= OnPictureMoved;
         if (ReferenceEquals(root.TouchReporter.Observer, _touch))
         {
             root.TouchReporter.Observer = null;
@@ -121,7 +97,7 @@ internal sealed class DeviceGameInput
         return new PadRect((double)picture.X, (double)picture.Y, (double)picture.Width, (double)picture.Height);
     }
 
-    private void OnViewSizeChanged(object? sender, EventArgs e)
+    private void OnPictureMoved(object? sender, EventArgs e)
     {
         if (_root is { } root)
         {

@@ -16,6 +16,7 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
     private readonly QuestionAlert _question;
     private readonly RefusalAlert? _refusal;
     private readonly FileBarView? _bar;
+    private readonly PresetSheets? _presets;
     private IReadOnlyList<RowGroup>? _groups;
     private string? _error;
     private bool _asked;
@@ -27,19 +28,19 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
         _follower = new ModelFollower(Draw);
         _question = new QuestionAlert(this, model);
 
-        // The places of the file manager can be refused, and say what is held or runs.
-        if (model is FileRowsPageViewModel places)
-        {
-            _refusal = new RefusalAlert(this, places);
-            _bar = new FileBarView();
-        }
-
+        // The places of the file manager say what is held or runs. They refuse some things, as the presets do.
+        _refusal = model is IRefusalSource refusing ? new RefusalAlert(this, refusing) : null;
+        _bar = model is FileRowsPageViewModel ? new FileBarView() : null;
+        _presets = model is PresetsPageViewModel presets ? new PresetSheets(this, presets) : null;
         NavigationItem.Title = model.Header;
         if (!isFirst)
         {
             NavigationItem.LargeTitleDisplayMode = UINavigationItemLargeTitleDisplayMode.Never;
         }
     }
+
+    // What the page of the presets has more, for the walk.
+    public PresetSheets? Presets => _presets;
 
     public void Answer(bool yes) => _question.Answer(yes);
 
@@ -75,6 +76,7 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
+        _presets?.Show();
         _question.Show();
         _refusal?.Show();
     }
@@ -99,6 +101,16 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
         }
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _presets?.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
     private void Draw()
     {
         if (_model.LoadError != _error)
@@ -119,6 +131,7 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
         }
 
         _asked = _model.Question is not null;
+        _presets?.Draw();
         _question.Show();
         _bar?.Show((_model as FileRowsPageViewModel)?.Bar, []);
         View?.SetNeedsLayout();

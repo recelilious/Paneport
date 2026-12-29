@@ -80,7 +80,7 @@ internal static class NativePageShow
 
     private static bool IsPage(string name) => TitlePictures.Has(Upright(name)) || SettingsPictures.Has(Upright(name))
         || StartPictures.Has(Upright(name)) || PlayPictures.Has(Upright(name)) || FilePictures.Has(Upright(name))
-        || GamePictures.Has(Upright(name))
+        || GamePictures.Has(Upright(name)) || PresetPictures.Has(Upright(name))
         || Upright(name) is "shelf" or "scrolled" or "covers" or "covers-end" or "empty" or "search" or "nothing-found"
             or "walk";
 
@@ -234,6 +234,15 @@ internal static class NativePageShow
         else if (FilePictures.Has(name))
         {
             await FilePictures.OpenAsync(name, frame, controller);
+        }
+
+        if (name == PresetPictures.Walk)
+        {
+            await new NativePageWalk(services, frame, controller, steam, Append).RunPresetsAsync();
+        }
+        else if (PresetPictures.Has(name))
+        {
+            await PresetPictures.OpenAsync(name, frame, controller);
         }
 
         if (root is RootViewController screen)

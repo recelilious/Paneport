@@ -247,9 +247,10 @@ public sealed class ControlTouchesTests
         Assert.Equal(["0 +mouse Left", "0 +key 2c"], play.Take());
         play.After(100);
 
-        // A finger that taps the picture, a mouse and a keyboard that go away.
-        play.Router.MouseButton(MouseButton.Left, true, InputHolders.Picture);
-        play.Router.MouseButton(MouseButton.Left, false, InputHolders.Picture);
+        // A mouse that clicks, and a mouse and a keyboard that go away. For a finger on the picture see
+        // TouchToMouseTests.AControlAndAFingerDoNotLetGoOfEachOthersButton.
+        play.Router.MouseButton(MouseButton.Left, true);
+        play.Router.MouseButton(MouseButton.Left, false);
         play.Router.Key(Space, true);
         play.Router.ReleaseMouseButtons();
         play.Router.ReleaseKeys();
@@ -721,6 +722,55 @@ public sealed class ControlTouchesTests
         play.Move(0, y: -52);
         play.Lift();
         Assert.Equal(4, play.Take().Prepend(turned).Sum(line => line.Length == 0 ? 0 : int.Parse(line[8..], Culture)));
+    }
+
+    [Fact]
+    public void TheWheelCanBeTurnedRound()
+    {
+        using var play = new ControlPlay(TestPresets.With(
+            TestPresets.Control(ControlFace.Wheel, ControlAction.Mouse(MousePart.Wheel))) with
+        {
+            Mouse = new() { WheelFollowsFinger = false },
+        });
+
+        play.Touch(0);
+        play.Move(0, y: -13);
+
+        Assert.Equal(["0 wheel -1"], play.Take());
+    }
+
+    // While a finger on the picture turns the view, a thumb on a button turns it too, and so can fire and aim.
+    [Fact]
+    public void AFingerOnAButtonTurnsTheViewAndStaysOnItsButton()
+    {
+        using var play = new ControlPlay(TestPresets.With(
+            s_a,
+            TestPresets.Control(ControlFace.B, ControlAction.Pad(PadPart.B), 60),
+            TestPresets.Control(ControlFace.LeftStick, ControlAction.Pad(PadPart.LeftStick), -200),
+            TestPresets.Control(ControlFace.DPad, ControlAction.Pad(PadPart.DPad), 200),
+            TestPresets.Control(ControlFace.Wheel, ControlAction.Mouse(MousePart.Wheel), 300)));
+        play.Router.TouchMouse = new() { Movement = MouseMovement.Look, Speed = 100 };
+        play.Touch(0);
+        play.Take();
+
+        play.Move(0, x: 60, y: 10);
+
+        Assert.Equal(["0 move 180 30"], play.Take());
+        Assert.True(play.Touches.ShownBy(0).IsHeld);
+        Assert.False(play.Touches.ShownBy(1).IsHeld);
+        for (var control = 2; control < 5; control++)
+        {
+            play.Touch(control, finger: control);
+            play.Move(control, finger: control, y: -30);
+        }
+
+        Assert.Equal((0, 0), (play.Moved.X - 180, play.Moved.Y - 30));
+
+        // With another movement it slides over to its neighbor, and nothing turns.
+        play.Router.TouchMouse = new() { Movement = MouseMovement.Trackpad };
+        play.Move(0, x: 60);
+        Assert.True(play.Touches.ShownBy(1).IsHeld);
+        Assert.Equal((180, 30), play.Moved);
     }
 
     [Fact]

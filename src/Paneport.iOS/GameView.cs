@@ -5,6 +5,7 @@ using CoreAnimation;
 using CoreGraphics;
 using Foundation;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Sessions;
 using UIKit;
 
@@ -14,8 +15,8 @@ namespace Paneport.IOS;
 // CAMetalLayer as a sublayer of its own plain backing layer (game-view-and-overlay.md sections 2, 3
 // and 7). Nothing draws into it until an owner takes the layer. The view owns its side: the frame, the
 // scale and the events for a changed size; it never touches the layer's drawables. The frame is the
-// whole view or, for a game whose picture has another shape, the picture in the middle of it, with the
-// view's black beside it. The hosted layer has no delegate and is not the view's backing layer: the Wine
+// whole view or, for a game whose picture has another shape or stands beside its controls, a part of it,
+// with the view's own color around it. The hosted layer has no delegate and is not the view's backing layer: the Wine
 // fork's display driver changes it from guest threads, and a managed delegate or a managed view behind
 // it would attach those threads to Mono (C-0005 section 4).
 internal sealed class GameView : UIView
@@ -23,6 +24,8 @@ internal sealed class GameView : UIView
     private readonly CAMetalLayer _hosted = new();
     private object? _owner;
     private AspectRatio _shape;
+    private PresetPicture _started = new();
+    private PresetPicture _picture = new();
     private int _offMainLayouts;
     private (int Width, int Height) _reportedSize;
 
@@ -35,12 +38,18 @@ internal sealed class GameView : UIView
         // A stock layer with no delegate. UIKit makes a view the delegate of its backing layer, and a
         // managed view is a registered type that a thread from the guest would attach to Mono.
         _hosted.Opaque = true;
+
+        // Until the game draws, a smaller picture is black and not the color around it.
+        _hosted.BackgroundColor = UIColor.Black.CGColor;
         Layer.AddSublayer(_hosted);
         MultipleTouchEnabled = true;
     }
 
     // Raised when the size in pixels changes: layout, rotation, a new scale.
     public event EventHandler? SizeChanged;
+
+    // Raised when the picture stands elsewhere: after a change of the view's size, or of the size of the picture alone.
+    public event EventHandler? PictureMoved;
 
     // Raised when Hidden changes or the view moves to or from a window.
     public event EventHandler? VisibilityChanged;
@@ -81,34 +90,11 @@ internal sealed class GameView : UIView
     }
 
     // Where the picture of the owner's shape stands in the view, in points: the whole view for the shape
-    // of the screen. The layer lies there, a touch counts from there, and the monitor of the game has its
-    // size.
-    public CGRect PictureFrame
-    {
-        get
-        {
-            var bounds = Bounds;
-            if (_shape == AspectRatio.Screen)
-            {
-                return bounds;
-            }
+    // of the screen, unless the controls stand beside it. The layer lies there, and a touch counts from there.
+    public CGRect PictureFrame => FrameOf(_picture);
 
-            // Cut in whole pixels, as MetalFX's target is (PictureArea), so that neither is scaled again.
-            var scale = (double)ContentScaleFactor;
-            var pixels = ScreenPixels.Of((double)bounds.Width, (double)bounds.Height, scale);
-            if (!pixels.IsKnown)
-            {
-                return bounds;
-            }
-
-            var area = PictureArea.Fit(pixels, _shape);
-            return new CGRect(
-                (nfloat)((double)bounds.X + (area.X / scale)),
-                (nfloat)((double)bounds.Y + (area.Y / scale)),
-                (nfloat)(area.Width / scale),
-                (nfloat)(area.Height / scale));
-        }
-    }
+    // Where the picture stood as the owner took the layer. The monitor of the game has its size.
+    public CGRect StartFrame => FrameOf(_started);
 
     // Whether two frames are the same on the screen. A third of a point does not survive the layer's own
     // arithmetic to the last bit, so they may differ by a small part of a pixel.
@@ -122,9 +108,10 @@ internal sealed class GameView : UIView
     }
 
     // Gives the layer to one owner at a time (section 3). Taking it again as the same owner is
-    // allowed. A game's display names the shape of its picture; every other owner draws over the whole
-    // view. Runs on the main thread.
-    public CAMetalLayer TakeLayer(object owner, AspectRatio shape = AspectRatio.Screen)
+    // allowed. A game's display names the shape of its picture and where it stands at the start, by which the
+    // layer has its size; every other owner draws over the whole view. Runs on the main thread.
+    public CAMetalLayer TakeLayer(
+        object owner, AspectRatio shape = AspectRatio.Screen, PresetPicture? picture = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         if (_owner is not null && !ReferenceEquals(_owner, owner))
@@ -134,8 +121,18 @@ internal sealed class GameView : UIView
 
         _owner = owner;
         _shape = shape;
+        _started = picture ?? new();
         SyncLayer();
         return MetalLayer;
+    }
+
+    // Puts the picture where the controls leave room for it, or over the whole view. What the owner draws keeps its
+    // size and is scaled (SyncLayer). Main thread.
+    public void ShowPicture(PresetPicture picture)
+    {
+        _picture = picture;
+        BackgroundColor = picture.IsBesideControls ? BorderColors.Of(picture.Border) : UIColor.Black;
+        SyncLayer();
     }
 
     public void ReturnLayer(object owner)
@@ -148,7 +145,8 @@ internal sealed class GameView : UIView
 
         _owner = null;
         _shape = AspectRatio.Screen;
-        SyncLayer();
+        _started = new();
+        ShowPicture(_started);
     }
 
     public override void MovedToWindow()
@@ -204,21 +202,57 @@ internal sealed class GameView : UIView
     private void Report(NSSet touches, UIEvent? evt) =>
         Reporter?.Report(touches, evt, Core.Input.TouchOwner.GameView, Superview ?? this, null);
 
-    // Keeps the hosted layer over the picture, at the view's scale, without an animation. Main thread.
+    private CGRect FrameOf(PresetPicture picture)
+    {
+        var bounds = Bounds;
+        if (_shape == AspectRatio.Screen && !picture.IsBesideControls)
+        {
+            return bounds;
+        }
+
+        // Cut in whole pixels, as MetalFX's target is (PictureArea), so that neither is scaled again.
+        var scale = (double)ContentScaleFactor;
+        var pixels = ScreenPixels.Of((double)bounds.Width, (double)bounds.Height, scale);
+        if (!pixels.IsKnown)
+        {
+            return bounds;
+        }
+
+        var area = PictureArea.Of(pixels, _shape, picture);
+        return new CGRect(
+            (nfloat)((double)bounds.X + (area.X / scale)),
+            (nfloat)((double)bounds.Y + (area.Y / scale)),
+            (nfloat)(area.Width / scale),
+            (nfloat)(area.Height / scale));
+    }
+
+    // Keeps the hosted layer over the picture, at the view's scale, without an animation. Its own size stays that of
+    // the start, which the driver puts the cursor and small windows by (display-driver.md section 6), so a picture
+    // that is larger or smaller now is a scaled one, with all that lies on it. Main thread.
     private void SyncLayer()
     {
-        var frame = PictureFrame;
+        var (made, frame) = (StartFrame, PictureFrame);
         var scale = (double)ContentScaleFactor;
-        if (SameFrame(_hosted.Frame, frame, scale) && _hosted.ContentsScale == scale)
+        var isWhereItWas = SameFrame(_hosted.Frame, frame, scale);
+        if (isWhereItWas && _hosted.Bounds.Size == made.Size && _hosted.ContentsScale == scale)
         {
             return;
         }
 
+        var hasSize = made.Width > 0 && made.Height > 0;
         CATransaction.Begin();
         CATransaction.DisableActions = true;
-        _hosted.Frame = frame;
+        _hosted.Bounds = new CGRect(CGPoint.Empty, made.Size);
+        _hosted.Position = new CGPoint(frame.GetMidX(), frame.GetMidY());
+        _hosted.AffineTransform = hasSize && made.Size != frame.Size
+            ? CGAffineTransform.MakeScale(frame.Width / made.Width, frame.Height / made.Height)
+            : CGAffineTransform.MakeIdentity();
         _hosted.ContentsScale = (nfloat)scale;
         CATransaction.Commit();
+        if (!isWhereItWas)
+        {
+            PictureMoved?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private void ReportSize()

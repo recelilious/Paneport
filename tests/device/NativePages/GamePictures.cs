@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Runtime.ExceptionServices;
 using CoreGraphics;
 using Paneport.Core;
 using Paneport.Core.Compat;
@@ -42,29 +43,72 @@ internal static class GamePictures
     private const double LeastContrastOfAControl = 1.8;
 
     public static bool Has(string name) => name is Walk or Developer or Old or "game" or "game-bright" or "game-held"
-        or "game-keys" or "game-adjust" or "game-starting" or "game-hot" or "game-menu" or "game-menu-bright"
-        or "game-menu-controller" or "game-menu-keyboard" or "game-question";
+        or "game-beside" or "game-keys" or "game-adjust" or "game-adjust-one" or "game-adjust-crowd"
+        or "game-adjust-stick" or "game-adjust-add" or "game-adjust-picture" or "game-adjust-mouse" or "game-try"
+        or "game-starting" or "game-hot" or "game-menu" or "game-menu-bright" or "game-menu-controller"
+        or "game-menu-keyboard" or "game-question";
 
     public static async Task OpenAsync(string name, AppServices services, RootViewController root)
     {
         var (phone, games) = ((SamplePhone)services.Host, services.Games!);
         phone.Starting = name == "game-starting" ? new TaskCompletionSource() : null;
-        if (name == "game-keys")
+        if (name is "game-keys" or "game-beside")
         {
-            await UseTheShooterAsync(games.Compat);
+            await UseAsync(games.Compat, name == "game-keys" ? ShippedPresets.Shooter : ShippedPresets.BesidePicture);
         }
 
         var over = await StartAsync(services, root, day: name is "game-bright" or "game-menu-bright");
         var menu = over.Model.Menu;
         switch (name)
         {
-            case "game" or "game-bright" or "game-keys" or "game-starting":
+            case "game" or "game-bright" or "game-keys" or "game-beside" or "game-starting":
                 return;
             case "game-held":
                 Hold(over.Controls.Touches);
                 return;
-            case "game-adjust":
+            case "game-adjust" or "game-try":
                 await AdjustAsync(over, size: 80, opacity: 60);
+                if (name == "game-try")
+                {
+                    over.Model.Controls.Editor.Try.Command.Run();
+                }
+
+                return;
+            case "game-adjust-one":
+                // The finger is still down at the end, so the line shows on which the control stands.
+                await OpenThePanelAsync(over);
+                Drag(over, ControlFace.RightTrigger, across: -152, down: 58);
+                Set(((OneControlPage)over.Panel.Shown).Size, 130);
+                Set(((OneControlPage)over.Panel.Shown).Opacity, 60);
+                Drag(over, ControlFace.RightTrigger, across: 4.5, down: 0, letsGo: false);
+                return;
+            case "game-adjust-crowd":
+                await OpenThePanelAsync(over);
+                Drag(over, ControlFace.RightTrigger, across: -50, down: 24);
+                return;
+            case "game-adjust-stick":
+                await OpenThePanelAsync(over);
+                Drag(over, ControlFace.LeftStick, 0, 0);
+                over.Model.Controls.Editor.Feel.Command.Run();
+                over.Model.Controls.Editor.Curve.Choose(4);
+                over.Model.Controls.Editor.MovePoint(0, 0.5, 0.16);
+                over.Model.Controls.Editor.EndMove();
+                return;
+            case "game-adjust-picture":
+                await OpenThePanelAsync(over);
+                over.Model.Controls.Editor.Picture.Command.Run();
+                over.Model.Controls.Editor.PictureWay.Choose(1);
+                over.Model.Controls.Editor.Borders[3].Command.Execute(null);
+                return;
+            case "game-adjust-mouse":
+                await OpenThePanelAsync(over);
+                over.Model.Controls.Editor.Mouse.Command.Run();
+                over.Model.Controls.Editor.NoMouse.Change(false);
+                over.Model.Controls.Editor.Movement.Choose(1);
+                return;
+            case "game-adjust-add":
+                await OpenThePanelAsync(over);
+                over.Model.Controls.Editor.Add.Command.Run();
                 return;
             case Old:
                 over.Button.PerformPrimaryAction();
@@ -117,7 +161,16 @@ internal static class GamePictures
         _ = games.Controller.LaunchAsync(SampleTitles.AddedId, CancellationToken.None);
         var wanted = phone.Starting is null ? GameLaunchPhase.Running : GameLaunchPhase.Launching;
         await NativePageShow.UntilAsync(
-            () => games.Controller.Phase == wanted && root.PresentedViewController is null, "The game");
+            () =>
+            {
+                if (phone.Failure is { } failure)
+                {
+                    ExceptionDispatchInfo.Throw(failure);
+                }
+
+                return games.Controller.Phase == wanted && root.PresentedViewController is null;
+            },
+            "The game");
 
         // The app turns the phone for it, as on an iPhone.
         await NativePageShow.UntilAsync(
@@ -125,7 +178,11 @@ internal static class GamePictures
         if (wanted == GameLaunchPhase.Running)
         {
             phone.Memory = MemoryOfTheGame();
-            root.GameView.AddSubview(new SampleGamePicture(day) { Frame = root.GameView.Bounds });
+            var harbour = new SampleGamePicture(day) { Frame = root.GameView.PictureFrame };
+            root.GameView.AddSubview(harbour);
+
+            // A real picture is a layer that the view moves.
+            root.GameView.PictureMoved += (_, _) => harbour.Frame = root.GameView.PictureFrame;
         }
 
         var over = root.View!.Subviews.OfType<OverGameView>().Single();
@@ -144,17 +201,42 @@ internal static class GamePictures
         await NativePageShow.UntilAsync(() => HasKeyboard(over), "The phone's keyboard");
     }
 
-    // The panel of the controls, whose sliders then stand where a finger would leave them.
-    public static async Task AdjustAsync(OverGameView over, int size, int opacity)
+    public static async Task OpenThePanelAsync(OverGameView over)
     {
         over.Button.PerformPrimaryAction();
         over.Model.Menu.Adjust.Command.Run();
         await NativePageShow.UntilAsync(
-            () => !over.Panel.Hidden && over.Panel.Size.Enabled, "The panel of the on-screen controls");
-        foreach (var (slider, value) in new[] { (over.Panel.Size, size), (over.Panel.Opacity, opacity) })
+            () => !over.Panel.Hidden && over.Panel.Shown is AllControlsPage { Window: not null },
+            "The panel of the on-screen controls");
+    }
+
+    // The panel of the controls, whose sliders then stand where a finger would leave them.
+    public static async Task AdjustAsync(OverGameView over, int size, int opacity)
+    {
+        await OpenThePanelAsync(over);
+        var page = (AllControlsPage)over.Panel.Shown;
+        Set(page.Size, size);
+        Set(page.Opacity, opacity);
+    }
+
+    public static void Set(UISlider slider, int value)
+    {
+        slider.SetValue(value, false);
+        slider.SendActionForControlEvents(UIControlEvent.ValueChanged);
+    }
+
+    // A finger goes down in the middle of a control, which chooses it, and takes it along.
+    public static void Drag(OverGameView over, ControlFace face, double across, double down, bool letsGo = true)
+    {
+        const long Finger = 1;
+        var editor = over.Model.Controls.Editor.Controls;
+        var place = editor.Places.All[editor.Preset.Controls.ToList().FindIndex(control => control.Face == face)];
+        editor.Began(Finger, place.X, place.Y);
+        editor.Moved(Finger, place.X + (across / 2), place.Y + (down / 2));
+        editor.Moved(Finger, place.X + across, place.Y + down);
+        if (letsGo)
         {
-            slider.SetValue(value, false);
-            slider.SendActionForControlEvents(UIControlEvent.ValueChanged);
+            editor.Ended(Finger);
         }
     }
 
@@ -208,16 +290,18 @@ internal static class GamePictures
         }
     }
 
-    // The keys and mouse buttons of a shooter, as if the player had chosen them for this title.
-    private static async Task UseTheShooterAsync(CompatDatabase compat) => await compat.Device.UpdateAsync(
+    // One of the shipped presets, as if the player had chosen it for this title.
+    private static async Task UseAsync(CompatDatabase compat, string preset) => await compat.Device.UpdateAsync(
         SampleTitles.AddedId,
         entry => entry! with
         {
-            ControlPresets = new ControlPresetSettings
-            {
-                Kind = ControlPresetKind.KeyboardMouse,
-                KeyboardMouse = new ControlPresetChoice { Preset = ShippedPresets.Shooter },
-            },
+            ControlPresets = ShippedPresets.Find(preset)!.Kind == ControlPresetKind.Gamepad
+                ? new ControlPresetSettings { Gamepad = new ControlPresetChoice { Preset = preset } }
+                : new ControlPresetSettings
+                {
+                    Kind = ControlPresetKind.KeyboardMouse,
+                    KeyboardMouse = new ControlPresetChoice { Preset = preset },
+                },
         },
         CancellationToken.None);
 

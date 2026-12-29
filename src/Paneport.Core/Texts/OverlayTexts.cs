@@ -39,9 +39,6 @@ public static class OverlayTexts
     /// <summary>The panel's row of the opacity of all controls.</summary>
     public static string Opacity => UiLanguage.Pick("Opacity", "不透明度");
 
-    /// <summary>The panel's button that sets size and opacity back.</summary>
-    public static string Reset => UiLanguage.Pick("Reset", "恢复");
-
     /// <summary>The switch that keeps touches on the picture from being the mouse.</summary>
     public static string DisableTouchMouse => UiLanguage.Pick("Disable the touch mouse", "禁用触摸鼠标");
 

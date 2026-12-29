@@ -738,13 +738,12 @@ public sealed partial class GameSessionController : ObservableObject
         await _screen.HoldLandscapeAsync(cancellationToken);
 
         // The settings of the session and of its record are read last, right before the game screen takes
-        // the touch mode, because everything above, a Dock title's client and sign-off too, can take longer
+        // the touch mouse, because everything above, a Dock title's client and sign-off too, can take longer
         // than a change of them.
         var latest = (await _compat.LoadAsync(id, cancellationToken)).Effective;
         var settings = await _settings.LoadAsync(cancellationToken);
         config = config with
         {
-            TouchMode = latest.Play.Touch ?? TouchMouseMode.Direct,
             Controls = latest.Play.Controls ?? ControlsMode.Auto,
             Presets = _ownPresets is null
                 ? config.Presets
@@ -757,6 +756,21 @@ public sealed partial class GameSessionController : ObservableObject
                 ? 0
                 : await _ownRates.LoadAsync(config.Id, cancellationToken),
         };
+
+        var used = config.Presets.Of(config.Presets.Kind);
+        config = config with
+        {
+            TouchMouse = used.Preset.TouchMouseFor(
+                used.Preset.SendsGamepadAlone && TitlePlaySettings.ShowsOnScreenControls(config.Controls),
+                !used.TouchMouse),
+        };
+
+        // A preset that leaves room for its controls makes the picture, and so the game's monitor, smaller. Where
+        // the controls are turned off there is nothing to leave room for.
+        if (TitlePlaySettings.ShowsOnScreenControls(config.Controls))
+        {
+            config = config.WithPicture(used.Preset.Picture, pixels);
+        }
 
         // Noted before the start, so that an app that ends during the first play has noted it all the same.
         await NotePrefixAsync(title, cancellationToken);
@@ -945,7 +959,7 @@ public sealed partial class GameSessionController : ObservableObject
         _presentsAtStart = _dockRun is null ? ReadPresents() : null;
         _sessionPrefixFolder = prefixFolder;
         Set(GameLaunchPhase.Starting, () => LaunchTexts.StartingWindows);
-        await _screen.ShowAsync(config.Graphics, config.TouchMode);
+        await _screen.ShowAsync(config.Graphics, config.TouchMouse);
         try
         {
             _session.Start(config, prefixFolder);

@@ -466,7 +466,7 @@ public sealed class PageRenders
         {
             fakes.UserDefaults.SaveFailure = new IOException("A full disk.");
             harness.OpenSection(ShellSection.Settings);
-            harness.Page<SettingsPage>().FindControl<ListBox>("TouchModeChoice")!.SelectedItem = TouchModeOption.Find(TouchMouseMode.Off);
+            harness.Page<SettingsPage>().FindControl<ComboBox>("LocaleChoice")!.SelectedItem = LocaleOption.Find("fr-FR");
             harness.Settle();
         });
         await Render(folder, "33a-settings-sign-out-failed", landscape: false, static (fakes, harness) =>

@@ -68,6 +68,7 @@ internal static class SampleServices
             Games = games,
             Files = files,
             FilePages = SampleFiles.Pages(),
+            TextClipboard = new DeviceClipboard(),
             LastUsed = new SampleLastUsedStore(SampleTitles.Uses(now)),
             SteamLibrary = new SteamLibraryServices(steam, dispatcher, games.Compat, phone)
             {

@@ -78,39 +78,6 @@ public static class SettingsTexts
     public static string ControlsHiddenExplained => UiLanguage.Pick(
         "Play with touches, a controller or a keyboard", "用触摸、手柄或者键盘玩");
 
-    /// <summary>The heading over the touch modes.</summary>
-    public static string TouchHeading => UiLanguage.Pick("Touches on the game", "手指点画面");
-
-    /// <summary>What the touch mode is for.</summary>
-    public static string TouchExplained => UiLanguage.Pick(
-        "What a finger on the game does where no on-screen control is. It acts as the mouse.",
-        "手指点在游戏画面上、又不在屏幕按键上时，当鼠标用。");
-
-    /// <summary>The touch mode that moves the pointer to the finger.</summary>
-    public static string TouchDirect => UiLanguage.Pick("Direct", "点哪到哪");
-
-    /// <summary>What the direct mode does.</summary>
-    public static string TouchDirectExplained => UiLanguage.Pick(
-        "The pointer jumps to the finger",
-        "鼠标直接跳到手指点的地方");
-
-    /// <summary>The touch mode of a trackpad.</summary>
-    public static string TouchTrackpad => UiLanguage.Pick("Trackpad", "触控板");
-
-    /// <summary>What the trackpad mode does.</summary>
-    public static string TouchTrackpadExplained => UiLanguage.Pick("The finger moves the pointer", "滑动手指来移动鼠标");
-
-    /// <summary>The touch mode that ignores touches.</summary>
-    public static string TouchOff => UiLanguage.Pick("Off", "关");
-
-    /// <summary>What the off mode does.</summary>
-    public static string TouchOffExplained => UiLanguage.Pick("Touches on the game do nothing", "点游戏画面没有反应");
-
-    /// <summary>What a way of the touches that is a mouse means beside the on-screen gamepad.</summary>
-    public static string TouchBesideGamepad => UiLanguage.Pick(
-        "While the on-screen gamepad shows, touches are no mouse until you allow that in the game's menu.",
-        "屏幕上有手柄时，点画面默认不触发鼠标，可以在游戏的菜单里改。");
-
     /// <summary>The heading over the input check.</summary>
     public static string InputHeading => UiLanguage.Pick("Controllers, keyboard and mouse", "手柄、键盘和鼠标");
 

@@ -4,6 +4,7 @@
 using System.Text;
 using System.Text.Json;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -30,7 +31,7 @@ namespace Paneport.Core.Sessions;
 /// <param name="JitPoolMiB">The size of the JIT pool, or null when unknown.</param>
 /// <param name="Locale">The locale that the game got.</param>
 /// <param name="Graphics">The graphics settings that the session applies.</param>
-/// <param name="TouchMode">How touches on the game become mouse input.</param>
+/// <param name="TouchMode">How a finger on the picture moved the mouse when the session started.</param>
 /// <param name="ScanCost">What the scan of a Steam title's install folder cost, or null for another title.</param>
 /// <param name="LastDownload">When a Steam title was downloaded, or null when no download of it ended in this run of the app.</param>
 /// <param name="ShaderCache">The title's shader cache folder as it was before the session, or null when it cannot be read.</param>
@@ -50,7 +51,7 @@ public sealed record SessionHeader(
     ulong? JitPoolMiB,
     string? Locale,
     GameGraphics Graphics,
-    TouchMouseMode TouchMode,
+    MouseMovement TouchMode,
     SteamScanCost? ScanCost,
     DownloadTimes? LastDownload,
     ShaderCacheSize? ShaderCache = null)

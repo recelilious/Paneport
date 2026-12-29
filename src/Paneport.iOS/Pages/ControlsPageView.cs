@@ -1,0 +1,372 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using CoreGraphics;
+using Paneport.Core.Controls;
+using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
+using UIKit;
+
+namespace Paneport.IOS.Pages;
+
+// A page of the panel that adjusts the on-screen controls. The panel draws the one that shows with every change.
+internal abstract class ControlsPageView : UIStackView
+{
+    protected ControlsPageView(ControlsEditorViewModel model)
+    {
+        Model = model;
+        Axis = UILayoutConstraintAxis.Vertical;
+    }
+
+    public virtual double Width => 344;
+
+    protected ControlsEditorViewModel Model { get; }
+
+    public abstract void Draw();
+
+    public virtual void Leave()
+    {
+    }
+
+    protected GameMenuRow Row(RowViewModel row)
+    {
+        var view = new GameMenuRow(row);
+        AddArrangedSubview(view);
+        return view;
+    }
+
+    protected SliderLine Slider(StepperRowViewModel row)
+    {
+        var view = new SliderLine(row);
+        AddArrangedSubview(view);
+        return view;
+    }
+
+    // The names of the sliders are as wide as the widest, so that the sliders begin at the same place. They have to
+    // stand in one view already, or iOS throws.
+    protected static void Align(params SliderLine[] sliders)
+    {
+        foreach (var slider in sliders[1..])
+        {
+            slider.Name.WidthAnchor.ConstraintEqualTo(sliders[0].Name.WidthAnchor).Active = true;
+        }
+    }
+}
+
+// The size and the opacity of all controls, and what changes the whole preset.
+internal sealed class AllControlsPage : ControlsPageView
+{
+    private readonly SliderLine _size;
+    private readonly SliderLine _opacity;
+    private readonly GameMenuRow _picture;
+    private readonly GameMenuRow _mouse;
+    private readonly UIButton _add;
+    private readonly UIButton _restore;
+    private ControlPresetKind? _kind;
+
+    public AllControlsPage(ControlsEditorViewModel model)
+        : base(model)
+    {
+        (_size, _opacity) = (Slider(model.Size), Slider(model.Opacity));
+        Align(_size, _opacity);
+        _picture = Row(model.Picture);
+        _mouse = Row(model.Mouse);
+        _add = ControlsPanel.Words(model.Add, GameMenuRow.PaleButton());
+        var restoring = GameMenuRow.PaleButton();
+        restoring.Title = ControlsEditorViewModel.RestoreText;
+        _restore = UIButton.GetButton(restoring, null);
+        _restore.ShowsMenuAsPrimaryAction = true;
+        _restore.HeightAnchor.ConstraintGreaterThanOrEqualTo(44).Active = true;
+        var tools = new UIStackView([_add, ControlsPanel.Words(model.Mirror, GameMenuRow.PaleButton()), _restore])
+        {
+            Distribution = UIStackViewDistribution.FillProportionally,
+            Spacing = 8,
+        };
+        SetCustomSpacing(6, _mouse);
+        AddArrangedSubview(tools);
+    }
+
+    // Wide enough for the three buttons in English. No control has to be seen beside it.
+    public override double Width => 380;
+
+    public UISlider Size => _size.Slider;
+
+    public UISlider Opacity => _opacity.Slider;
+
+    public override void Draw()
+    {
+        _size.Draw();
+        _opacity.Draw();
+        _add.Hidden = !Model.CanAddFaces;
+        _add.Enabled = Model.Add.Command.CanExecute(null);
+
+        // The view may be there before the game's own preset is.
+        if (Model.Controls.Preset.Kind != _kind)
+        {
+            _kind = Model.Controls.Preset.Kind;
+            _restore.Menu = UIMenu.Create([.. Model.Restore.Select(MenuActions.For)]);
+        }
+    }
+
+    public override void Leave()
+    {
+        _picture.Leave();
+        _mouse.Leave();
+    }
+}
+
+// What belongs to the chosen control alone.
+internal sealed class OneControlPage : ControlsPageView
+{
+    private readonly SliderLine _size;
+    private readonly SliderLine _opacity;
+    private readonly UIView _follow;
+    private readonly GameMenuRow _press;
+    private readonly GameMenuRow _middle;
+    private readonly GameMenuRow _feel;
+    private readonly GameMenuRow _word;
+
+    public OneControlPage(ControlsEditorViewModel model)
+        : base(model)
+    {
+        (_size, _opacity) = (Slider(model.OwnSize), Slider(model.OwnOpacity));
+        Align(_size, _opacity);
+
+        // It comes while the finger is on the slider above, which stays where it is.
+        _follow = new UIStackView([Gap(), ControlsPanel.Words(model.FollowOpacity, GameMenuRow.PaleButton())]);
+        AddArrangedSubview(_follow);
+        (_press, _middle, _feel, _word) = (Row(model.Press), Row(model.Middle), Row(model.Feel), Row(model.Word));
+    }
+
+    public UISlider Size => _size.Slider;
+
+    public UISlider Opacity => _opacity.Slider;
+
+    public override void Draw()
+    {
+        _size.Draw();
+        _opacity.Draw(isFaint: !Model.HasOwnOpacity);
+        _follow.Hidden = !Model.HasOwnOpacity;
+        _press.Hidden = !Model.HasPress;
+        _middle.Hidden = _feel.Hidden = !Model.IsStick;
+        _word.Hidden = !Model.HasWord;
+    }
+
+    public override void Leave()
+    {
+        foreach (var row in (GameMenuRow[])[_press, _middle, _feel, _word])
+        {
+            row.Leave();
+        }
+    }
+
+    private static UIView Gap()
+    {
+        var gap = new UIView();
+        gap.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
+        return gap;
+    }
+}
+
+// How the chosen stick answers: its curve, which part of its way counts, and a stick to try it.
+internal sealed class StickPage : ControlsPageView
+{
+    private readonly StickFeelView _chart;
+    private readonly TestStick _test;
+    private readonly GameMenuRow[] _rows;
+    private readonly SliderLine[] _own;
+    private readonly UIView _doubleTap;
+    private readonly UIView _trial;
+    private readonly UILabel _hint = GameMenuRow.SmallText();
+
+    public StickPage(ControlsEditorViewModel model)
+        : base(model)
+    {
+        _chart = new StickFeelView(model);
+        _test = new TestStick(_chart.ShowPush);
+        _rows = [new GameMenuRow(model.Curve), new GameMenuRow(model.DeadZone), new GameMenuRow(model.DoubleTap)];
+        _own = [new SliderLine(model.Inner), new SliderLine(model.Outer), new SliderLine(model.Start)];
+        _doubleTap = _rows[2];
+        var words = GameMenuRow.SmallText();
+        words.Text = ControlsEditorViewModel.TestText;
+        _trial = new UIStackView([_test, words]) { Alignment = UIStackViewAlignment.Center, Spacing = 14 };
+        var across = GameMenuRow.SmallText();
+        across.Text = ControlsEditorViewModel.PushText;
+        across.TextAlignment = UITextAlignment.Center;
+        var left = new UIStackView([_chart, across, _hint])
+        {
+            Axis = UILayoutConstraintAxis.Vertical,
+            Spacing = 4,
+        };
+        var right = new UIStackView([_rows[0], _rows[1], .. _own, _doubleTap, _trial])
+        {
+            Axis = UILayoutConstraintAxis.Vertical,
+        };
+        Align(_own);
+        right.SetCustomSpacing(6, _doubleTap);
+        AddArrangedSubview(new UIStackView([left, right]) { Alignment = UIStackViewAlignment.Top, Spacing = 20 });
+        _hint.Text = ControlsEditorViewModel.PointsText;
+        _hint.TextAlignment = UITextAlignment.Center;
+    }
+
+    public override double Width => 676;
+
+    public override void Draw()
+    {
+        _chart.Draw();
+        _hint.Hidden = !Model.HasOwnCurve;
+        foreach (var slider in _own)
+        {
+            slider.Hidden = !Model.HasOwnDeadZone;
+            slider.Draw();
+        }
+
+        _doubleTap.Hidden = !Model.HasDoubleTap;
+
+        // The three rows need its place.
+        _trial.Hidden = Model.HasOwnDeadZone;
+    }
+
+    public override void Leave()
+    {
+        _test.Leave();
+        foreach (var row in _rows)
+        {
+            row.Leave();
+        }
+    }
+}
+
+// The controls that can be added, each as it looks on the screen.
+internal sealed class AddControlsPage : ControlsPageView
+{
+    private const int InALine = 5;
+    private const int HeightOfOne = 64;
+
+    private static readonly ControlPreset s_plain = new(string.Empty, ControlPresetKind.Gamepad);
+
+    public AddControlsPage(ControlsEditorViewModel model)
+        : base(model) => Spacing = 8;
+
+    public override double Width => 500;
+
+    // The faces are those of the kind of the preset, which stays while the panel is there.
+    public override void Draw()
+    {
+        if (ArrangedSubviews.Length > 0)
+        {
+            return;
+        }
+
+        foreach (var line in Model.Faces.Chunk(InALine))
+        {
+            AddArrangedSubview(new UIStackView([.. line.Select(ButtonFor)])
+            {
+                Distribution = UIStackViewDistribution.FillEqually,
+                Spacing = 8,
+            });
+        }
+    }
+
+    private static UIView ButtonFor(ControlAddition addition)
+    {
+        var configuration = GameMenuRow.PaleButton();
+        configuration.CornerStyle = UIButtonConfigurationCornerStyle.Large;
+        configuration.Image = ControlPictures.Small(addition.Control, s_plain, 72, 52);
+        configuration.ContentInsets = new NSDirectionalEdgeInsets(6, 4, 6, 4);
+        var button = UIButton.GetButton(
+            configuration, UIAction.Create(string.Empty, null, null, _ => addition.Command.Run()));
+        button.AccessibilityLabel = addition.Name;
+        button.HeightAnchor.ConstraintEqualTo(HeightOfOne).Active = true;
+        return button;
+    }
+}
+
+// Where the game's picture stands: over the whole screen, or smaller with the controls beside it.
+internal sealed class PicturePage : ControlsPageView
+{
+    private const int SideOfAButton = 44;
+    private const int SideOfADisc = 28;
+
+    private readonly ChoiceView _way;
+    private readonly SliderLine _size;
+    private readonly UIView _colors;
+    private readonly (PictureBorder Border, UIButton Button)[] _borders;
+    private readonly UILabel _note = GameMenuRow.SmallText();
+    private PictureBorder? _shown;
+
+    public PicturePage(ControlsEditorViewModel model)
+        : base(model)
+    {
+        _way = new ChoiceView(model.PictureWay.Choices, model.PictureWay.Choose);
+        AddArrangedSubview(_way);
+        SetCustomSpacing(6, _way);
+        _size = Slider(model.PictureSize);
+        _borders = [.. model.Borders.Select(choice => (choice.Border, ButtonFor(choice)))];
+        var name = Styles.Text(UIFontTextStyle.Body, UIColor.White);
+        name.Text = ControlsEditorViewModel.BorderText;
+        name.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
+        _colors = new UIStackView([name, .. _borders.Select(one => one.Button)])
+        {
+            Alignment = UIStackViewAlignment.Center,
+        };
+        AddArrangedSubview(_colors);
+        AddArrangedSubview(_note);
+        SetCustomSpacing(4, _colors);
+    }
+
+    public UISlider Size => _size.Slider;
+
+    public override void Draw()
+    {
+        _way.Show(Model.PictureWay.Chosen);
+        _size.Hidden = _colors.Hidden = !Model.IsPictureSmaller;
+        _size.Draw();
+        _note.Text = Model.PictureNote;
+        _note.Hidden = Model.PictureNote.Length == 0;
+        if (Model.Border == _shown)
+        {
+            return;
+        }
+
+        _shown = Model.Border;
+        foreach (var (border, button) in _borders)
+        {
+            var isChosen = border == _shown;
+            var configuration = button.Configuration!;
+            configuration.Image = Disc(BorderColors.Of(border), isChosen);
+            button.Configuration = configuration;
+            button.AccessibilityTraits = isChosen
+                ? UIAccessibilityTrait.Button | UIAccessibilityTrait.Selected
+                : UIAccessibilityTrait.Button;
+        }
+    }
+
+    private static UIButton ButtonFor(PictureBorderChoice choice)
+    {
+        // iOS's own room beside the picture would be more than the button is wide.
+        var configuration = UIButtonConfiguration.PlainButtonConfiguration;
+        configuration.ContentInsets = NSDirectionalEdgeInsets.Zero;
+        var button = UIButton.GetButton(
+            configuration, UIAction.Create(string.Empty, null, null, _ => choice.Command.Run()));
+        button.AccessibilityLabel = choice.Name;
+        button.WidthAnchor.ConstraintEqualTo(SideOfAButton).Active = true;
+        button.HeightAnchor.ConstraintEqualTo(SideOfAButton).Active = true;
+        return button;
+    }
+
+    // A white ring around the chosen color, and a faint one around the others, which are dark on the dark glass.
+    private static UIImage Disc(UIColor color, bool isChosen)
+    {
+        using var renderer = new UIGraphicsImageRenderer(new CGSize(SideOfADisc, SideOfADisc));
+        return renderer.CreateImage(drawn =>
+        {
+            var place = new CGRect(0, 0, SideOfADisc, SideOfADisc).Inset(2, 2);
+            color.SetFill();
+            drawn.CGContext.FillEllipseInRect(place);
+            UIColor.White.ColorWithAlpha(isChosen ? 1 : 0.35f).SetStroke();
+            drawn.CGContext.SetLineWidth(isChosen ? 2.5f : 1);
+            drawn.CGContext.StrokeEllipseInRect(place);
+        }).ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
+    }
+}

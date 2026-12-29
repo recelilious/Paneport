@@ -53,7 +53,9 @@ internal static class SampleGames
         var compat = new CompatDatabase(new BundledSnapshot(reviewed), new DeviceLayerStore(own), userDefaults);
         var presets = new ControlPresetStore(
             storage.PathOf(StorageLayout.Controls), new PhysicalFileSystem(), running.Log);
-        var importer = new GameImporter(container, storage, compat, _ => FreeBytes, running.Log);
+        phone.Presets = presets;
+        var importer = new GameImporter(
+            container, storage, compat, _ => FreeBytes, running.Log, presets: presets);
 
         SaveTheSteamTitle(reviewed, own);
         SaveTheAddedProgram(importer, own);
@@ -106,7 +108,7 @@ internal static class SampleGames
                 screen,
                 () => new GameOverlayViewModel(controller, monitor, router, keyboard, kept),
                 () => monitor,
-                new DeviceGameInput(router, capture, compat, new AppLifecycle(), running.Log),
+                new DeviceGameInput(router, capture, new AppLifecycle()),
                 running.Log);
         }
 

@@ -3,6 +3,7 @@
 
 using Avalonia;
 using CoreAnimation;
+using CoreFoundation;
 using CoreGraphics;
 using Foundation;
 using Paneport.Core.Controls;
@@ -19,6 +20,12 @@ namespace Paneport.IOS.Pages;
 // shows it says how large the screen is, and its layers have no delegate.
 internal sealed class GameControlsView : UIView
 {
+    // While they are adjusted, one that is not seen in the game can be found all the same.
+    private const int LeastWhileAdjusting = 20;
+
+    // How long a size rests before the controls are drawn in it.
+    private const long RestNanoseconds = 150_000_000;
+
     private readonly GameControlsViewModel _model;
     private readonly TouchReporter _reporter;
     private readonly ControlTouches _touches;
@@ -27,6 +34,9 @@ internal sealed class GameControlsView : UIView
     private CGSize _screen;
     private Thickness _safeArea;
     private DrawnControl[] _drawn = [];
+    private bool _isAdjusting;
+    private bool _isStretched;
+    private int _round;
 
     public GameControlsView(GameControlsViewModel model, GameInputRouter router, TouchReporter reporter)
     {
@@ -39,6 +49,7 @@ internal sealed class GameControlsView : UIView
         _touches.AppAsked += (_, asked) => model.Ask(asked.Control);
         _follower = new ModelFollower(Draw);
         _follower.Start(model);
+        model.Editor.Controls.Changed += OnEdited;
     }
 
     // What the walk looks at, because it cannot touch.
@@ -50,6 +61,13 @@ internal sealed class GameControlsView : UIView
         if (screen != _screen || safeArea != _safeArea)
         {
             (_screen, _safeArea) = (screen, safeArea);
+            _model.Editor.Controls.Fit(
+                (double)screen.Width,
+                (double)screen.Height,
+                safeArea.Left,
+                safeArea.Top,
+                safeArea.Right,
+                safeArea.Bottom);
             Arrange();
         }
     }
@@ -99,13 +117,19 @@ internal sealed class GameControlsView : UIView
     // The game is over, and its model with it.
     public void Leave()
     {
+        _model.Editor.Controls.Changed -= OnEdited;
         _follower.Stop();
         _touches.Dispose();
-        AtOnce(Clear);
+        AtOnce(() => GiveBack(_drawn));
+        _drawn = [];
+        _round++;
     }
 
     // UIKit keeps the same object for a finger as long as it is down.
     private static long IdOf(UITouch touch) => (IntPtr)touch.Handle;
+
+    // A control that a finger drags stays under it, so this does not wait for the follower.
+    private void OnEdited(object? sender, EventArgs e) => Draw();
 
     private void Draw()
     {
@@ -115,22 +139,13 @@ internal sealed class GameControlsView : UIView
             _touches.LetGo();
         }
 
-        if (ReferenceEquals(_model.Preset, _preset))
+        if (ReferenceEquals(_model.Preset, _preset) && _model.IsAdjusting == _isAdjusting)
         {
             return;
         }
 
-        // Only how strong they are is another matter for the pictures.
-        var stays = _model.Preset.Size == _preset.Size && ReferenceEquals(_model.Preset.Controls, _preset.Controls);
-        _preset = _model.Preset;
-        if (stays)
-        {
-            AtOnce(Strengthen);
-        }
-        else
-        {
-            Arrange();
-        }
+        (_preset, _isAdjusting) = (_model.Preset, _model.IsAdjusting);
+        Arrange();
     }
 
     private ControlPlaces Places() => new(
@@ -146,34 +161,71 @@ internal sealed class GameControlsView : UIView
     {
         var places = Places();
         _touches.Show(places);
+        Draw(places, canStretch: _isAdjusting);
+
+        // To draw all of them takes longer than a frame. So a finger on the slider stretches them, and they are drawn
+        // once the size has rested.
+        var round = ++_round;
+        if (_isStretched)
+        {
+            DispatchQueue.MainQueue.DispatchAfter(new DispatchTime(DispatchTime.Now, RestNanoseconds), () =>
+            {
+                if (round == _round)
+                {
+                    Draw(Places(), canStretch: false);
+                }
+            });
+        }
+    }
+
+    private void Draw(ControlPlaces places, bool canStretch)
+    {
+        _isStretched = false;
         AtOnce(() =>
         {
-            Clear();
-            _drawn = [.. _preset.Controls.Select((control, at) => DrawnControl.Of(control, places.All[at], _preset))];
+            var (before, old) = (_drawn, _drawn.ToList());
+            _drawn = [.. _preset.Controls.Select((control, at) => DrawnFor(control, places.All[at], old, canStretch))];
+            GiveBack(old);
+            var stay = _drawn.SequenceEqual(before);
             foreach (var drawn in _drawn)
             {
-                Layer.AddSublayer(drawn.Layer);
-            }
+                if (!stay)
+                {
+                    // In the order of the preset, where a later one lies above an earlier one.
+                    Layer.AddSublayer(drawn.Layer);
+                }
 
-            Strengthen();
+                drawn.SetStrength(_preset.Strength, _isAdjusting ? LeastWhileAdjusting : 0);
+            }
         });
     }
 
-    private void Clear()
+    // A control that only stands elsewhere keeps its pictures, so that dragging one draws nothing.
+    private DrawnControl DrawnFor(PresetControl control, ControlPlace place, List<DrawnControl> old, bool canStretch)
     {
-        foreach (var drawn in _drawn)
+        var look = ControlLook.Of(control, _preset);
+        var same = old.Find(drawn => drawn.Fits(control, look) && drawn.HasTheSizeOf(place));
+        if (same is null && canStretch)
         {
-            drawn.Dispose();
+            same = old.Find(drawn => drawn.Fits(control, look));
+            _isStretched |= same is not null;
         }
 
-        _drawn = [];
+        if (same is null)
+        {
+            return DrawnControl.Of(control, place, _preset);
+        }
+
+        old.Remove(same);
+        same.Take(control, place);
+        return same;
     }
 
-    private void Strengthen()
+    private static void GiveBack(IEnumerable<DrawnControl> drawn)
     {
-        foreach (var drawn in _drawn)
+        foreach (var one in drawn)
         {
-            drawn.SetStrength(_preset.Strength);
+            one.Dispose();
         }
     }
 

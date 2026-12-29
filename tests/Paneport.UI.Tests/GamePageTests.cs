@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
@@ -20,7 +21,6 @@ using Paneport.Tests.Fakes;
 using Paneport.UI.Input;
 using Paneport.UI.Views;
 using Xunit;
-using TouchMouseMode = Paneport.Core.Input.TouchMouseMode;
 
 namespace Paneport.UI.Tests;
 
@@ -481,7 +481,14 @@ public sealed class GamePageTests
         using var game = new GameFixture();
         game.Session.RefreshRate = 120;
         await game.PlayableAsync();
-        game.Fakes.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Trackpad } };
+        game.Fakes.UserDefaults.Saved = new()
+        {
+            ControlPresets = new()
+            {
+                Kind = ControlPresetKind.KeyboardMouse,
+                KeyboardMouse = new() { Preset = ShippedPresets.Trackpad },
+            },
+        };
         using var harness = ShellHarness.Show(game.Fakes);
         var title = await OpenTitleAsync(harness);
         Press(Find<Button>(title, "Graphics"));

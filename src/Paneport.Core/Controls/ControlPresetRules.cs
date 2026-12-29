@@ -19,8 +19,12 @@ internal static class ControlPresetRules
     public const int MaxMacroNameLength = 10;
     public const int MinSize = 50;
     public const int MaxSize = 150;
+    public const int MinPictureSize = 80;
+    public const int MaxPictureSize = 120;
     public const int MinStrength = 0;
     public const int MaxStrength = 100;
+    public const int MinSpeed = 5;
+    public const int MaxSpeed = 100;
     public const int MaxRunMilliseconds = 10_000;
 
     // A key stays down and up for at least this long, so that a game that looks 24 times a second sees it.
@@ -35,12 +39,12 @@ internal static class ControlPresetRules
     {
         yield return (Enum.IsDefined(preset.Kind), "the kind");
         yield return (AreWords(preset.Name, MaxNameLength), "the name");
-        yield return (preset.Picture.Size is >= 80 and <= 120, "the size of the picture");
+        yield return (preset.Picture.Size is >= MinPictureSize and <= MaxPictureSize, "the size of the picture");
         yield return (Enum.IsDefined(preset.Picture.Border), "the border of the picture");
         yield return (preset.Size is >= MinSize and <= MaxSize, "the size of all controls");
         yield return (preset.Strength is >= MinStrength and <= MaxStrength, "the strength of all controls");
         yield return (preset.Mouse.ClicksFit, "the clicks of the mouse");
-        yield return (preset.Mouse.Speed is >= 5 and <= 100, "the speed of the mouse");
+        yield return (preset.Mouse.Speed is >= MinSpeed and <= MaxSpeed, "the speed of the mouse");
 
         // There the user has a switch for it, and two that say the same could say different things.
         yield return (
@@ -115,6 +119,38 @@ internal static class ControlPresetRules
         _ => 2 * ShortestPressMilliseconds,
     };
 
+    // What a typed word gives: what of it may stand on a control, cut to what fits without tearing a character that
+    // is made of several, or null where nothing is left.
+    public static string? WordOf(string typed)
+    {
+        var seen = new StringBuilder();
+        var before = 0;
+        foreach (var rune in typed.EnumerateRunes())
+        {
+            // Half of a character comes out as the sign for an unknown one.
+            if (rune != Rune.ReplacementChar && Stands(rune, before) && (before != 0 || !Rune.IsWhiteSpace(rune)))
+            {
+                seen.Append(rune.ToString());
+                before = rune.Value;
+            }
+        }
+
+        var word = new StringBuilder();
+        var parts = StringInfo.GetTextElementEnumerator(seen.ToString());
+        while (parts.MoveNext() && word.Length + parts.GetTextElement().Length <= MaxLabelLength)
+        {
+            word.Append(parts.GetTextElement());
+        }
+
+        // What stood before something that did not fit, or that nobody sees, is no end of a word.
+        while (word.Length > 0 && (char.IsWhiteSpace(word[^1]) || word[^1] == EmojiJoiner))
+        {
+            word.Length--;
+        }
+
+        return word.Length == 0 ? null : word.ToString();
+    }
+
     // Words that the user chose. A pasted preset shows its own as well, so nothing that a reader cannot see may stand
     // in them or turn the line around. Two things may that show nothing by themselves: what joins the parts of an
     // emoji, between two characters, and what chooses the form of a character, behind one.
@@ -128,18 +164,8 @@ internal static class ControlPresetRules
         var before = 0;
         for (var at = 0; at < text.Length;)
         {
-            if (Rune.DecodeFromUtf16(text.AsSpan(at), out var rune, out var length) != OperationStatus.Done)
-            {
-                return false;
-            }
-
-            var stands = rune.Value switch
-            {
-                EmojiJoiner => at > 0 && before != EmojiJoiner && at + length < text.Length,
-                (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF) => at > 0,
-                _ => !IsUnseen(rune),
-            };
-            if (!stands)
+            if (Rune.DecodeFromUtf16(text.AsSpan(at), out var rune, out var length) != OperationStatus.Done
+                || !Stands(rune, before))
             {
                 return false;
             }
@@ -148,8 +174,16 @@ internal static class ControlPresetRules
             at += length;
         }
 
-        return true;
+        return before != EmojiJoiner;
     }
+
+    // Whether a character may stand behind another one, or at the beginning, where that is 0.
+    private static bool Stands(Rune rune, int before) => rune.Value switch
+    {
+        EmojiJoiner => before is not (0 or EmojiJoiner),
+        (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF) => before != 0,
+        _ => !IsUnseen(rune),
+    };
 
     // What shows nothing, and the letters and marks that are blank although their category does not say so: the
     // joiner of graphemes, the fillers of Hangul, two vowels of Khmer, the selectors of Mongolian and the empty

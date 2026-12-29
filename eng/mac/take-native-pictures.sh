@@ -19,10 +19,10 @@
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
 # (tests/device/NativePages). The script takes the picture and removes that file, and the app shows the next
-# page. The pages "walk", "first-start-walk", "play-walk", "files-walk" and "game-walk" work the pages first, as a
-# player would, and fail when a step shows something else than it should. A page that reports an error fails the
-# script, and so does an app that ends early or takes more memory than any page needs. A page that does not come
-# while nothing says why gets a second try. The simulated iPhone is deleted at the end, also the one that it was
+# page. The pages "walk", "first-start-walk", "play-walk", "files-walk", "presets-walk" and "game-walk" work the pages
+# first, as a player would, and fail when a step shows something else than it should. A page that reports an error
+# fails the script, and so does an app that ends early or takes more memory than any page needs. A page that does not
+# come while nothing says why gets a second try. The simulated iPhone is deleted at the end, also the one that it was
 # given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
 #
 # The status is 0 when every picture is there, 1 when a page failed, and 75 when the simulator or the Mac
@@ -68,7 +68,9 @@ start_pages="first-start first-start-helpers first-start-ready sign-in sign-in-a
 start_pages="$start_pages input-check help"
 play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers"
 file_pages="files folder folder-select folder-paste folder-menu folder-question folder-empty folder-conflict"
+preset_pages="presets presets-menu presets-code presets-import presets-defaults"
 upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages $file_pages"
+upright_pages="$upright_pages $preset_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
 landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape"
@@ -77,9 +79,11 @@ landscape_pages="$landscape_pages defaults-landscape heat-landscape folder-lands
 game_pages="game-landscape game-starting-landscape game-hot-landscape game-menu-landscape game-menu-bright-landscape"
 game_pages="$game_pages game-menu-controller-landscape game-menu-developer-landscape game-question-landscape"
 game_pages="$game_pages game-menu-keyboard-landscape game-bright-landscape game-held-landscape game-keys-landscape"
-game_pages="$game_pages game-adjust-landscape game-old-landscape"
+game_pages="$game_pages game-adjust-landscape game-adjust-one-landscape game-adjust-crowd-landscape"
+game_pages="$game_pages game-adjust-stick-landscape game-adjust-add-landscape game-try-landscape"
+game_pages="$game_pages game-beside-landscape game-adjust-picture-landscape game-adjust-mouse-landscape game-old-landscape"
 landscape_pages="$landscape_pages $game_pages"
-walks="walk first-start-walk play-walk files-walk game-walk-landscape"
+walks="walk first-start-walk play-walk files-walk presets-walk game-walk-landscape"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=1300
@@ -554,14 +558,15 @@ say "the first page is there after $SECONDS s."
 pictures light zh '' $upright_pages $landscape_pages
 # shellcheck disable=SC2086
 pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-menu-controller-landscape \
-    game-menu-developer-landscape game-keys-landscape game-adjust-landscape
+    game-menu-developer-landscape game-keys-landscape game-adjust-landscape game-adjust-one-landscape \
+    game-adjust-stick-landscape
 # The picture of a walk is the page to which it comes back.
 # shellcheck disable=SC2086
 pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
 pictures light zh -large-text shelf covers title add-program downloads settings defaults heat-custom first-start \
     sign-in input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape \
-    game-adjust-landscape
+    game-adjust-landscape game-adjust-one-landscape
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

@@ -112,10 +112,10 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(5, _session.Calls.Count);
     }
 
-    // The game screen reads the touch mode when it shows, after the Windows files are ready, so the record
-    // takes the mode of that time too.
+    // The game screen takes the touch mouse when it shows, after the Windows files are ready, so the record takes
+    // the one of that time too.
     [Fact]
-    public async Task ATouchModeChangedDuringThePreparationIsTheOneOfTheSession()
+    public async Task ATouchMouseChangedDuringThePreparationIsTheOneOfTheSession()
     {
         var id = await PlayableAsync();
         _prefixes.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -126,11 +126,11 @@ public sealed class GameSessionControllerTests : IDisposable
             await Task.Delay(10, Token);
         }
 
-        _workspace.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Off } };
+        _workspace.UserDefaults.Saved = new() { ControlPresets = new() { Gamepad = new() { TouchMouse = true } } };
         _prefixes.Gate.SetResult();
         await launch;
 
-        Assert.Equal(TouchMouseMode.Off, _session.Config!.TouchMode);
+        Assert.Equal(MouseMovement.Direct, _session.Config!.TouchMouse.Movement);
         Assert.Null(_session.Config.ScanCost);
         Assert.Null(_session.Config.LastDownload);
     }
@@ -170,28 +170,66 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.True(_session.Config.IsTouchMouseExplained);
     }
 
-    [Fact]
-    public async Task TheGameScreenAndTheSessionGetTheTitlesOwnTouchModeAndHeatPreset()
+    // S8.5.10: the game's monitor is made for the picture of the preset that the title uses, unless its controls are
+    // turned off.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(ControlsMode.TouchOnly, false)]
+    public async Task APresetBesideThePictureMakesTheSessionsPictureSmaller(ControlsMode? controls, bool isSmaller)
     {
         var id = await PlayableAsync();
-        _workspace.UserDefaults.Saved = new()
-        {
-            Play = new() { Touch = TouchMouseMode.Off },
-            Graphics = new() { HeatPreset = HeatPreset.Saving },
-        };
+        _session.Pixels = new ScreenPixels(2622, 1206);
         await _workspace.Device.UpdateAsync(
             id,
             entry => entry! with
             {
-                Play = new() { Touch = TouchMouseMode.Trackpad },
+                Graphics = new GraphicsSettings { MetalFx = MetalFxMode.Spatial },
+                Play = new() { Controls = controls },
+                ControlPresets = new() { Gamepad = new() { Preset = ShippedPresets.BesidePicture } },
+            },
+            Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(isSmaller, _session.ShownWith!.Picture.IsBesideControls);
+        Assert.Equal(isSmaller ? AspectRatio.Ratio16x9 : AspectRatio.Screen, _session.ShownWith.AspectRatio);
+        Assert.Contains(
+            new KeyValuePair<string, string>(
+                "DXMT_CONFIG", "d3d11.metalSpatialUpscaleSize=" + (isSmaller ? "1736x976" : "2622x1206")),
+            _session.Config!.Environment);
+    }
+
+    // The first touch of a game is right: the preset's mouse, which is off where the switch counts and is on.
+    [Theory]
+    [InlineData(ControlPresetKind.Gamepad, false, null, MouseMovement.Off)]
+    [InlineData(ControlPresetKind.Gamepad, true, null, MouseMovement.Direct)]
+    [InlineData(ControlPresetKind.Gamepad, false, ControlsMode.TouchOnly, MouseMovement.Direct)]
+    [InlineData(ControlPresetKind.KeyboardMouse, false, null, MouseMovement.Trackpad)]
+    public async Task TheGameScreenAndTheSessionGetTheTouchMouseOfThePresetAndTheTitlesHeatPreset(
+        ControlPresetKind kind, bool touchMouse, ControlsMode? controls, MouseMovement movement)
+    {
+        var id = await PlayableAsync();
+        _workspace.UserDefaults.Saved = new() { Graphics = new() { HeatPreset = HeatPreset.Saving } };
+        await _workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with
+            {
+                Play = new() { Controls = controls },
+                ControlPresets = new()
+                {
+                    Kind = kind,
+                    Gamepad = new() { TouchMouse = touchMouse },
+                    KeyboardMouse = new() { Preset = ShippedPresets.Trackpad },
+                },
                 Graphics = new() { HeatPreset = HeatPreset.Performance },
             },
             Token);
 
         await _controller.LaunchAsync(id, Token);
 
-        Assert.Equal(TouchMouseMode.Trackpad, _session.ShownTouch);
-        Assert.Equal(HeatPreset.Performance, _session.Config!.HeatPreset);
+        Assert.Equal(movement, _session.ShownTouch?.Movement);
+        Assert.Same(_session.ShownTouch, _session.Config!.TouchMouse);
+        Assert.Equal(HeatPreset.Performance, _session.Config.HeatPreset);
     }
 
     [Theory]

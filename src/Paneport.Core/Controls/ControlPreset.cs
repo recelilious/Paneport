@@ -52,6 +52,14 @@ public sealed record ControlPreset(string Name, ControlPresetKind Kind)
     /// </summary>
     public bool SendsGamepad => Sent.Any(action => action.Kind == ControlActionKind.Pad);
 
+    // What a finger on the picture does as the mouse, where the switch "Disable the touch mouse" counts or not. With
+    // the switch off a finger is always the mouse.
+    internal PresetMouse TouchMouseFor(bool hasSwitch, bool isDisabled) =>
+        !hasSwitch ? Mouse
+        : isDisabled ? Mouse.With(MouseMovement.Off) with { Clicks = MouseClicks.ControlsOnly }
+        : Mouse.Movement == MouseMovement.Off ? Mouse.With(MouseMovement.Direct)
+        : Mouse;
+
     // Everything that the controls can send, with the steps of the macros that they start.
     private IEnumerable<ControlAction> Sent => Controls.SelectMany(control => SentBy(control.Action).Append(control.EdgeAction));
 

@@ -497,18 +497,18 @@ public sealed class GameInputRouterTests
         _sink.Take();
 
         _router.Key(0x10, true);
-        _router.Key(0x10, true, InputHolders.Controls);
-        _router.MouseButton(MouseButton.Left, true, InputHolders.Picture);
+        _router.Key(0x10, true, InputHolders.Screen);
+        _router.MouseButton(MouseButton.Left, true, InputHolders.Screen);
         _router.MouseButton(MouseButton.Left, true);
         Assert.Equal([InputEvent.Key(0x10, true), InputEvent.MouseButton(MouseButton.Left, true)], _sink.Take());
 
         _router.Key(0x10, false);
         _router.Key(0x10, false);
-        _router.MouseButton(MouseButton.Left, false, InputHolders.Picture);
-        _router.MouseButton(MouseButton.Left, false, InputHolders.Controls);
+        _router.MouseButton(MouseButton.Left, false, InputHolders.Screen);
+        _router.MouseButton(MouseButton.Left, false, InputHolders.Screen);
         Assert.Empty(_sink.Take());
 
-        _router.Key(0x10, false, InputHolders.Controls);
+        _router.Key(0x10, false, InputHolders.Screen);
         _router.MouseButton(MouseButton.Left, false);
         Assert.Equal([InputEvent.Key(0x10, false), InputEvent.MouseButton(MouseButton.Left, false)], _sink.Take());
     }
@@ -519,8 +519,8 @@ public sealed class GameInputRouterTests
     {
         _router.IsActive = true;
         _router.Key(0x10, true);
-        _router.Key(0x10, true, InputHolders.Controls);
-        _router.MouseButton(MouseButton.Left, true, InputHolders.Picture);
+        _router.Key(0x10, true, InputHolders.Screen);
+        _router.MouseButton(MouseButton.Left, true, InputHolders.Screen);
         _sink.Take();
 
         _router.IsBlocked = true;
@@ -529,8 +529,8 @@ public sealed class GameInputRouterTests
             _sink.Take().Where(sent => sent.Kind is InputEventKind.Key or InputEventKind.MouseButton));
 
         _router.IsBlocked = false;
-        _router.Key(0x10, false, InputHolders.Controls);
-        _router.MouseButton(MouseButton.Left, false, InputHolders.Picture);
+        _router.Key(0x10, false, InputHolders.Screen);
+        _router.MouseButton(MouseButton.Left, false, InputHolders.Screen);
         Assert.DoesNotContain(_sink.Take(), sent => sent.Kind is InputEventKind.Key or InputEventKind.MouseButton);
     }
 

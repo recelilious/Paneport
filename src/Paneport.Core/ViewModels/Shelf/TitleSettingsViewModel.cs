@@ -6,6 +6,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Heat;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -26,13 +27,15 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     private const int AdvancedRows = 3;
 
     private readonly GameGraphicsViewModel _graphics;
+    private readonly TitleId _id;
+    private readonly PresetPages? _presetPages;
+    private int _presetsRound;
     private readonly SettingRowViewModel _resolution = new(GraphicsTexts.Resolution);
     private readonly SettingRowViewModel _limit = new(GraphicsTexts.FrameRateLimit);
     private readonly SettingRowViewModel _whenHot = new(TitlePageTexts.FrameRateWhenHot);
     private readonly SettingRowViewModel _upscaling = new(GraphicsTexts.Upscaling);
     private readonly SettingRowViewModel _shape = new(GraphicsTexts.AspectRatioHeading);
     private readonly SettingRowViewModel _controls = new(SettingsTexts.ControlsHeading);
-    private readonly SettingRowViewModel _touch = new(SettingsTexts.TouchHeading);
     private readonly SettingRowViewModel _locale = new(SettingsTexts.LocaleHeading);
 
     internal TitleSettingsViewModel(
@@ -42,11 +45,16 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         double refreshRate,
         PlayedPrefixNotes? notes,
         INavigator navigator,
-        ILog log)
+        ILog log,
+        PresetPages? presets = null)
     {
         _graphics = new GameGraphicsViewModel(id, name, compat, refreshRate, log);
         _graphics.PropertyChanged += OnGraphicsChanged;
-        Rows = [_resolution, _limit, _whenHot, _upscaling, _shape, _controls, _touch, _locale];
+        _id = id;
+        _presetPages = presets;
+        Presets = presets is null ? null : new(ControlPresetTexts.Presets, RowKind.Page, new AsyncRelayCommand(
+            token => navigator.PushAsync(presets.Open(id, name, log), token)));
+        Rows = [_resolution, _limit, _whenHot, _upscaling, _shape, _controls, _locale];
         Advanced = new(DefaultsTexts.AdvancedSettings, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(new TitleAdvancedViewModel(this, _graphics, notes, log), token)));
     }
@@ -56,9 +64,18 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
 
     /// <summary>
     /// Gets the rows: the resolution, the frame rate limit, the frame rate when hot, the upscaling, the
-    /// aspect ratio, the on-screen controls, the touches on the game and the program's language.
+    /// aspect ratio, the on-screen controls and the program's language.
     /// </summary>
     public IReadOnlyList<SettingRowViewModel> Rows { get; }
+
+    /// <summary>
+    /// Gets the row that opens the page of the control presets, with the name of the preset in use, or null where
+    /// no presets are kept.
+    /// </summary>
+    public PlainRowViewModel? Presets { get; }
+
+    // The latest reading of the preset in use, which does not fail; tests await it.
+    internal Task PresetsRead { get; private set; } = Task.CompletedTask;
 
     /// <summary>Gets the row below the others, which opens the page of the advanced settings.</summary>
     public PlainRowViewModel Advanced { get; }
@@ -109,6 +126,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
 
         await _graphics.LoadAsync(cancellationToken);
         Show();
+        await PresetsRead;
     }
 
     private void OnGraphicsChanged(object? sender, PropertyChangedEventArgs e)
@@ -217,15 +235,6 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             (entry, value) => OwnEntry.WithPlay(entry, play => play with { Controls = value }),
             ControlsDetail);
         ShowRow(
-            _touch,
-            ownPlay.Touch,
-            userPlay.Touch is null ? reviewedPlay.Touch : null,
-            userPlay.Touch ?? TouchMouseMode.Direct,
-            TouchModeOption.Supported.Select(option => option.Mode),
-            mode => TouchModeOption.Find(mode).Name,
-            (entry, value) => OwnEntry.WithPlay(entry, play => play with { Touch = value }),
-            TouchDetail);
-        ShowRow(
             _locale,
             LanguageOf(ownPlay.Locale),
             userPlay.Locale is null ? LanguageOf(reviewedPlay.Locale) : null,
@@ -236,13 +245,14 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
 
         var owned = (own.RenderScale is null ? 0 : 1) + (own.FrameRateCap is null ? 0 : 1)
             + (own.HeatPreset is null ? 0 : 1) + (own.MetalFx is null ? 0 : 1) + (own.AspectRatio is null ? 0 : 1)
-            + (ownPlay.Controls is null ? 0 : 1) + (ownPlay.Touch is null ? 0 : 1) + (ownPlay.Locale is null ? 0 : 1)
+            + (ownPlay.Controls is null ? 0 : 1) + (ownPlay.Locale is null ? 0 : 1)
             + (title.Device.Entry?.JitPoolMiB is null ? 0 : 1) + (TitleAdvancedViewModel.HasOwnWayToRun(title) ? 1 : 0);
 
         // The Windows files are counted, and the reset leaves them.
         // The choice of control presets is no setting of the count, and the reset takes it away too.
         var adjusted = title.Device.Entry?.ControlPresets is not null;
         CanReset = (owned > 0 || adjusted) && _graphics.CanChange;
+        PresetsRead = ReadPresetsAsync();
         owned += TitleAdvancedViewModel.HasOwnFiles(title) ? 1 : 0;
         Note = _graphics.Problem.Length > 0
             ? _graphics.Problem
@@ -265,8 +275,26 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             row.Menu = [];
         }
 
+        _presetsRound++;
+        if (Presets is { } presets)
+        {
+            presets.Value = string.Empty;
+        }
+
         CanReset = false;
         Note = _graphics.LoadError ?? string.Empty;
+    }
+
+    // The newest reading is the one that shows.
+    private async Task ReadPresetsAsync()
+    {
+        var round = ++_presetsRound;
+        if (_presetPages is { } pages && Presets is { } row
+            && await pages.Library.ListAsync(_id, CancellationToken.None) is { } list
+            && round == _presetsRound)
+        {
+            row.Value = list.Of(list.Kind).InForce.Preset.Name;
+        }
     }
 
     // One row: the value in force, its mark and its menu, whose first entry takes the title's own value away.
@@ -322,11 +350,6 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     internal static string ControlsDetail(ControlsMode controls) => TitlePlaySettings.ShowsOnScreenControls(controls)
         ? SettingsTexts.ControlsShownExplained
         : SettingsTexts.ControlsHiddenExplained;
-
-    // Beside a way that is a mouse stands that the on-screen gamepad turns it off at first.
-    internal static string TouchDetail(TouchMouseMode mode) => mode == TouchMouseMode.Off
-        ? TouchModeOption.Find(mode).Description
-        : $"{TouchModeOption.Find(mode).Description}\n{SettingsTexts.TouchBesideGamepad}";
 
     private static Language? LanguageOf(string? tag) => tag is null ? null : new Language(tag);
 

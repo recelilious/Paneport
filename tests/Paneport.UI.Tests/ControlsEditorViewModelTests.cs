@@ -1,0 +1,618 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Compat;
+using Paneport.Core.Controls;
+using Paneport.Core.ViewModels;
+using Xunit;
+
+namespace Paneport.UI.Tests;
+
+// S8.5.15: what the panel that adjusts the on-screen controls shows, over the shipped gamepad.
+public sealed class ControlsEditorViewModelTests
+{
+    // The places of controls in the preset "Full screen".
+    private const int LeftStick = 0;
+    private const int DPad = 1;
+    private const int RightStick = 5;
+    private const int A = 6;
+    private const int View = 13;
+
+    [Fact]
+    public async Task WithNothingChosenThePageShowsWhatBelongsToAllControls()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+
+        Assert.Equal(
+            (ControlsPage.All, "Full screen", "Tap a control to change it alone, or drag it"),
+            (editor.Page, editor.Title, editor.Detail));
+        Assert.True(editor.CanAddFaces);
+        Assert.False(editor.Undo.Command.CanExecute(null));
+        Assert.False(editor.Back.Command.CanExecute(null));
+        editor.Size.Change(120);
+        editor.Opacity.Change(30);
+        Assert.Equal((120, 30), (panel.Preset.Size, panel.Preset.Strength));
+    }
+
+    [Theory]
+    [InlineData(A, "A", "Sends A")]
+    [InlineData(View, "View button", "Sends View")]
+    [InlineData(LeftStick, "Left stick", "Sends LS")]
+    [InlineData(DPad, "D-pad", "Sends D-pad")]
+    public async Task AChosenControlHasAPageWithItsNameAndWhatItSends(int control, string name, string sends)
+    {
+        using var panel = await Panel.OpenAsync();
+
+        panel.Editor.Controls.Choose(control);
+
+        Assert.Equal((ControlsPage.One, name, sends), (panel.Editor.Page, panel.Editor.Title, panel.Editor.Detail));
+    }
+
+    [Theory]
+    [InlineData(A, true, true, false, false)]
+    [InlineData(DPad, false, false, false, false)]
+    [InlineData(LeftStick, false, false, true, true)]
+    public async Task APageHasTheRowsThatFitItsControl(
+        int control, bool press, bool word, bool stick, bool doubleTap)
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+
+        editor.Controls.Choose(control);
+
+        Assert.Equal(
+            (press, word, stick, doubleTap), (editor.HasPress, editor.HasWord, editor.IsStick, editor.HasDoubleTap));
+        Assert.Equal(word, editor.Word.Command.CanExecute(null));
+        Assert.Equal(stick, editor.Feel.Command.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task TheOwnValuesFollowTheChosenControlAndUndo()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Opacity.Change(60);
+        editor.Controls.Choose(A);
+        Assert.Equal((100, 60, false), (editor.OwnSize.Number, editor.OwnOpacity.Number, editor.HasOwnOpacity));
+        Assert.False(editor.FollowOpacity.Command.CanExecute(null));
+
+        editor.OwnSize.Change(150);
+        editor.OwnOpacity.Change(20);
+        editor.Press.Choose(1);
+
+        Assert.Equal((150, 20, true), (editor.OwnSize.Number, editor.OwnOpacity.Number, editor.HasOwnOpacity));
+        Assert.Equal(PressMode.Lock, panel.Preset.Controls[A].Press);
+        editor.FollowOpacity.Command.Execute(null);
+        Assert.Equal((60, false), (editor.OwnOpacity.Number, editor.HasOwnOpacity));
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((20, true), (editor.OwnOpacity.Number, editor.HasOwnOpacity));
+        Assert.True(editor.Redo.Command.CanExecute(null));
+        editor.Undo.Command.Execute(null);
+        Assert.Equal(0, editor.Press.Chosen);
+    }
+
+    [Theory]
+    [InlineData("  Hit  ", "Hit")]
+    [InlineData("abcdefg", "abcde")]
+    [InlineData("abcd😀", "abcd")]
+    [InlineData("ab👨‍👩‍👧c", "ab")]
+    [InlineData("a\u200B\tb", "ab")]
+    [InlineData("   ", null)]
+    [InlineData("👨‍👩‍👧", null)]
+    public async Task ATypedWordIsCutToWhatFitsOnAControl(string typed, string? label)
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.Choose(A);
+
+        editor.Word.Command.Execute(null);
+        editor.WordQuestion!.Ok.Execute(typed);
+
+        Assert.Null(editor.WordQuestion);
+        Assert.Equal(label, panel.Preset.Controls[A].Label);
+        Assert.Equal(label ?? "Automatic", editor.Word.ButtonText);
+    }
+
+    [Fact]
+    public async Task TheWordIsAskedForWithWhatStandsThereSelected()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.Choose(A);
+        editor.Word.Command.Execute(null);
+        editor.WordQuestion!.Ok.Execute("Hit");
+
+        editor.Word.Command.Execute(null);
+
+        var question = editor.WordQuestion!;
+        Assert.Equal(
+            ("Word on the control", "Hit", 3, "OK", "Cancel"),
+            (question.Title, question.Text, question.Selected, question.OkText, question.CancelText));
+        question.Cancel.Execute(null);
+        Assert.Null(editor.WordQuestion);
+        Assert.Equal("Hit", editor.Title);
+    }
+
+    [Fact]
+    public async Task FeelAndAddOpenTheirPagesAndBackGoesWhereTheyCameFrom()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+
+        editor.Add.Command.Execute(null);
+        Assert.Equal((ControlsPage.Add, "Add a control", ""), (editor.Page, editor.Title, editor.Detail));
+        editor.Back.Command.Execute(null);
+        Assert.Equal(ControlsPage.All, editor.Page);
+
+        editor.Controls.Choose(LeftStick);
+        editor.Feel.Command.Execute(null);
+        Assert.Equal((ControlsPage.Stick, "Left stick · feel", ""), (editor.Page, editor.Title, editor.Detail));
+        editor.Back.Command.Execute(null);
+        Assert.Equal(ControlsPage.One, editor.Page);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ThePageFollowsAChoiceByAFinger(bool stick)
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        if (stick)
+        {
+            editor.Controls.Choose(LeftStick);
+            editor.Feel.Command.Execute(null);
+        }
+        else
+        {
+            editor.Add.Command.Execute(null);
+        }
+
+        var place = editor.Controls.Places.All[A];
+        editor.Controls.Began(1, place.X, place.Y);
+
+        Assert.Equal((ControlsPage.One, "A"), (editor.Page, editor.Title));
+    }
+
+    [Fact]
+    public async Task AnAddedControlIsChosenAndHasItsPage()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Add.Command.Execute(null);
+        Assert.Equal(15, editor.Faces.Count);
+        var view = editor.Faces.Single(face => face.Face == ControlFace.View);
+        Assert.Equal(("View button", ControlAction.Pad(PadPart.View)), (view.Name, view.Control.Action));
+
+        view.Command.Execute(null);
+
+        Assert.Equal((ControlsPage.One, "View button", 15), (editor.Page, editor.Title, editor.Controls.Chosen));
+    }
+
+    [Fact]
+    public async Task APresetOfKeysAddsNoFacesAndRestoresItsOwnKind()
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse);
+
+        Assert.False(panel.Editor.CanAddFaces);
+        Assert.False(panel.Editor.Add.Command.CanExecute(null));
+        Assert.Empty(panel.Editor.Faces);
+        Assert.Equal(
+            ["Tap to point", "Trackpad", "Left and right half", "Shooter"],
+            panel.Editor.Restore.Select(entry => entry.Text));
+    }
+
+    [Fact]
+    public async Task RestoreTakesAllOfAShippedPresetButTheNameAndCanBeUndone()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.Change("name", preset => preset with { Name = "Mine", Size = 80 });
+
+        editor.Restore.Single(entry => entry.Text == "Beside the picture").Command.Execute(null);
+
+        Assert.Equal(("Mine", 100, true), (
+            panel.Preset.Name, panel.Preset.Size, panel.Preset.Picture.IsBesideControls));
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((80, false), (panel.Preset.Size, panel.Preset.Picture.IsBesideControls));
+    }
+
+    [Fact]
+    public async Task AControlIsCopiedAndTakenAway()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        Assert.False(editor.Remove.Command.CanExecute(null));
+        editor.Controls.Choose(A);
+
+        editor.Duplicate.Command.Execute(null);
+        Assert.Equal(16, panel.Preset.Controls.Count);
+        editor.Remove.Command.Execute(null);
+
+        Assert.Equal((15, ControlsPage.All), (panel.Preset.Controls.Count, editor.Page));
+    }
+
+    [Fact]
+    public async Task CurveAndDeadZoneShowByNameAndCustomOpensThemWithoutAChange()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.Choose(LeftStick);
+        Assert.Equal("Linear · dead zone normal", editor.Feel.ButtonText);
+
+        editor.Curve.Choose(4);
+        editor.DeadZone.Choose(4);
+
+        Assert.Equal((4, true, 4, true), (
+            editor.Curve.Chosen, editor.HasOwnCurve, editor.DeadZone.Chosen, editor.HasOwnDeadZone));
+        Assert.False(editor.Undo.Command.CanExecute(null));
+
+        // It stays through a choice of nothing, and ends with another stick.
+        editor.Controls.Choose(-1);
+        editor.Controls.Choose(LeftStick);
+        Assert.True(editor.HasOwnCurve && editor.HasOwnDeadZone);
+        editor.Controls.Choose(RightStick);
+        Assert.False(editor.HasOwnCurve || editor.HasOwnDeadZone);
+
+        editor.Curve.Choose(2);
+        editor.DeadZone.Choose(0);
+        Assert.Equal((StickCurve.Fine, StickDeadZone.None), (panel.Preset.RightStick.Curve, editor.StickFeel.DeadZone));
+        Assert.Equal(StickCurve.Line, panel.Preset.LeftStick.Curve);
+    }
+
+    [Fact]
+    public async Task TheRowsOfTheDeadZoneChangeIt()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.Choose(LeftStick);
+        editor.DeadZone.Choose(4);
+
+        editor.Inner.Change(90);
+        editor.Outer.Change(10);
+        editor.Start.Change(15);
+
+        Assert.Equal(new StickDeadZone(40, 60, 15), panel.Preset.LeftStick.DeadZone);
+        Assert.Equal((40, 60, 15), (editor.Inner.Number, editor.Outer.Number, editor.Start.Number));
+    }
+
+    [Fact]
+    public async Task OneDragOfAPointIsOneStep()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.Choose(LeftStick);
+        editor.MovePoint(0, 0.2, 0.1);
+        Assert.Equal(StickCurve.Line, panel.Preset.LeftStick.Curve);
+        editor.Curve.Choose(4);
+
+        editor.MovePoint(0, 0.3, 0.2);
+        editor.MovePoint(0, 0.95, 0.2);
+        editor.EndMove();
+        var first = panel.Preset.LeftStick.Curve;
+        editor.MovePoint(1, 0.9, 0.9);
+
+        Assert.Equal((57, 20), (first.X1, first.Y1));
+        editor.Undo.Command.Execute(null);
+        Assert.Equal(first, panel.Preset.LeftStick.Curve);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal(StickCurve.Line, panel.Preset.LeftStick.Curve);
+    }
+
+    [Theory]
+    [InlineData(LeftStick, "Double tap presses L3")]
+    [InlineData(RightStick, "Double tap presses R3")]
+    public async Task TheMiddleAndTheDoubleTapBelongToTheFeelOfTheStick(int stick, string name)
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.Choose(stick);
+
+        editor.Middle.Choose(1);
+        editor.DoubleTap.Change(false);
+
+        var feel = stick == RightStick ? panel.Preset.RightStick : panel.Preset.LeftStick;
+        Assert.Equal((true, false), (feel.FollowsFinger, feel.DoubleTapPresses));
+        Assert.Equal((name, false, 1), (editor.DoubleTap.Name, editor.DoubleTap.IsOn, editor.Middle.Chosen));
+    }
+
+    [Fact]
+    public async Task NothingCanBeChangedOnceThePanelIsClosed()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.Choose(A);
+        var told = 0;
+        editor.Duplicate.Command.CanExecuteChanged += (_, _) => told++;
+
+        editor.Done.Command.Execute(null);
+
+        Assert.True(told > 0);
+        Assert.False(editor.Duplicate.Command.CanExecute(null));
+        Assert.False(editor.Done.Command.CanExecute(null));
+        editor.OwnSize.Change(150);
+        editor.Press.Choose(1);
+        Assert.Equal((100, PressMode.Hold), (panel.Preset.Controls[A].Size, panel.Preset.Controls[A].Press));
+    }
+
+    [Fact]
+    public async Task ThePageOfThePictureShowsWhatThePresetHasAndBackLeavesIt()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        Assert.Equal(("Picture", "Full screen"), (editor.Picture.Name, editor.Picture.ButtonText));
+
+        editor.Picture.Command.Execute(null);
+
+        Assert.Equal((ControlsPage.Picture, "Picture", ""), (editor.Page, editor.Title, editor.Detail));
+        Assert.Equal(["Full screen", "Beside the picture"], editor.PictureWay.Choices);
+        Assert.Equal((0, false, PictureBorder.Graphite), (
+            editor.PictureWay.Chosen, editor.IsPictureSmaller, editor.Border));
+        Assert.Equal(("Size of the picture", 80, 120), (
+            editor.PictureSize.Name, editor.PictureSize.Minimum, editor.PictureSize.Maximum));
+        Assert.Equal("Border", ControlsEditorViewModel.BorderText);
+        Assert.Equal(
+            ["Black", "Graphite", "Tomato", "Sea blue", "Matcha"], editor.Borders.Select(choice => choice.Name));
+        Assert.Equal(Enum.GetValues<PictureBorder>(), editor.Borders.Select(choice => choice.Border));
+        editor.Back.Command.Execute(null);
+        Assert.Equal(ControlsPage.All, editor.Page);
+    }
+
+    [Fact]
+    public async Task ThePageOfThePictureStaysUntilAControlIsChosen()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.Choose(A);
+        editor.Picture.Command.Execute(null);
+
+        editor.Controls.Choose(-1);
+        Assert.Equal(ControlsPage.Picture, editor.Page);
+        editor.Controls.Choose(View);
+
+        Assert.Equal((ControlsPage.One, "View button"), (editor.Page, editor.Title));
+    }
+
+    [Fact]
+    public async Task TheOtherWayBringsTheShippedControlsAlongInOneStep()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        var full = ShippedPresets.Find(ShippedPresets.FullScreen)!.Controls;
+        var beside = ShippedPresets.Find(ShippedPresets.BesidePicture)!.Controls;
+        editor.Size.Change(90);
+        editor.Picture.Command.Execute(null);
+
+        editor.PictureWay.Choose(1);
+
+        Assert.Equal(beside, panel.Preset.Controls);
+        Assert.Equal((90, "Full screen", true), (panel.Preset.Size, panel.Preset.Name, editor.IsPictureSmaller));
+        Assert.Equal("Beside the picture", editor.Picture.ButtonText);
+        editor.PictureWay.Choose(0);
+        Assert.Equal(full, panel.Preset.Controls);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal(beside, panel.Preset.Controls);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((false, 90), (panel.Preset.Picture.IsBesideControls, panel.Preset.Size));
+        Assert.Equal(full, panel.Preset.Controls);
+        Assert.Equal(ControlsPage.Picture, editor.Page);
+    }
+
+    [Fact]
+    public async Task MovedControlsAndAPresetOfKeysChangeTheirPictureAlone()
+    {
+        foreach (var kind in Enum.GetValues<ControlPresetKind>())
+        {
+            using var panel = await Panel.OpenAsync(kind);
+            var editor = panel.Editor;
+            editor.Controls.Choose(0);
+            editor.OwnSize.Change(110);
+            editor.Controls.Choose(-1);
+            var moved = panel.Preset.Controls;
+
+            editor.PictureWay.Choose(1);
+
+            Assert.True(panel.Preset.Picture.IsBesideControls);
+            Assert.Equal(moved, panel.Preset.Controls);
+        }
+    }
+
+    [Fact]
+    public async Task SlidingTheSizeIsOneStepAndEachColorIsItsOwn()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.PictureWay.Choose(1);
+
+        editor.PictureSize.Change(90);
+        editor.PictureSize.Change(200);
+        editor.Borders[2].Command.Execute(null);
+        editor.Borders[4].Command.Execute(null);
+
+        Assert.Equal((120, "120%", PictureBorder.Green), (
+            editor.PictureSize.Number, editor.PictureSize.Value, editor.Border));
+        editor.Undo.Command.Execute(null);
+        Assert.Equal(PictureBorder.Red, editor.Border);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((120, PictureBorder.Graphite), (editor.PictureSize.Number, editor.Border));
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((100, true), (editor.PictureSize.Number, editor.IsPictureSmaller));
+    }
+
+    // The game's monitor was made for the picture of its start.
+    [Fact]
+    public async Task ANoteSaysThatAnotherSizeCountsFromTheNextStart()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        const string Next = "The game draws in the new size from its next start";
+
+        editor.PictureSize.Change(80);
+        Assert.Equal("", editor.PictureNote);
+        editor.PictureWay.Choose(1);
+        Assert.Equal(Next, editor.PictureNote);
+        editor.PictureWay.Choose(0);
+        Assert.Equal("", editor.PictureNote);
+    }
+
+    [Fact]
+    public async Task ABorderCountsAtOnceAndASizeAtTheNextStart()
+    {
+        using var panel = await Panel.OpenAsync(preset: ShippedPresets.BesidePicture);
+        var editor = panel.Editor;
+
+        editor.Borders[0].Command.Execute(null);
+        Assert.Equal("", editor.PictureNote);
+        editor.PictureSize.Change(110);
+        Assert.NotEqual("", editor.PictureNote);
+        editor.PictureSize.Change(100);
+        Assert.Equal("", editor.PictureNote);
+    }
+
+    // The switches in the order: staying clicks right, fast goes further, pointer above, wheel follows.
+    [Theory]
+    [InlineData(MouseMovement.Direct, true, false, true, false, true, true)]
+    [InlineData(MouseMovement.Trackpad, true, true, true, true, false, true)]
+    [InlineData(MouseMovement.Look, true, true, true, false, false, true)]
+    [InlineData(MouseMovement.Off, false, false, false, false, false, true)]
+    public async Task TheMousePageHasTheRowsThatFitTheMouse(
+        MouseMovement movement, bool clicks, bool speed, bool staying, bool fast, bool above, bool wheel)
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse);
+        var editor = panel.Editor;
+        editor.Mouse.Command.Execute(null);
+        Assert.Equal((ControlsPage.Mouse, "Mouse", false, true), (editor.Page, editor.Title, editor.HasNoMouse, editor.HasMouse));
+
+        editor.Movement.Choose((int)movement);
+
+        Assert.Equal(
+            (clicks, speed, staying, fast, above, wheel),
+            (editor.HasClicks, editor.HasMouseSpeed, editor.HasLongPressRight, editor.HasFastGoesFurther,
+                editor.HasPointerAbove, editor.HasWheelFollows));
+        Assert.Equal(movement, panel.Preset.Mouse.Movement);
+        Assert.Equal(panel.Preset.Mouse, panel.Reaching);
+        editor.Back.Command.Execute(null);
+        Assert.Equal(ControlsPage.All, editor.Page);
+    }
+
+    [Theory]
+    [InlineData(ShippedPresets.Trackpad, MouseMovement.Direct, MouseClicks.Fingers)]
+    [InlineData(ShippedPresets.Trackpad, MouseMovement.Look, MouseClicks.ControlsOnly)]
+    [InlineData(ShippedPresets.Halves, MouseMovement.Direct, MouseClicks.TapAndHold)]
+    [InlineData(ShippedPresets.Shooter, MouseMovement.Direct, MouseClicks.ControlsOnly)]
+    [InlineData(ShippedPresets.Shooter, MouseMovement.Trackpad, MouseClicks.ControlsOnly)]
+    public async Task AnotherMovementKeepsTheClicksOrTakesItsOwnAndUndoneIsOneStep(
+        string preset, MouseMovement movement, MouseClicks clicks)
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse, preset);
+        var editor = panel.Editor;
+        var before = panel.Preset.Mouse;
+        editor.Mouse.Command.Execute(null);
+
+        editor.Movement.Choose((int)movement);
+
+        Assert.Equal((movement, clicks), (panel.Preset.Mouse.Movement, panel.Preset.Mouse.Clicks));
+        Assert.Equal(ControlPresetTexts.OfTheClicks(clicks), editor.Clicks.Choices[editor.Clicks.Chosen]);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal(before, panel.Preset.Mouse);
+        Assert.Equal(before, panel.Reaching);
+        Assert.False(editor.Undo.Command.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task TheValuesOfTheMouseReachTheInputAtOnce()
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse, ShippedPresets.Trackpad);
+        var editor = panel.Editor;
+        editor.Mouse.Command.Execute(null);
+
+        editor.MouseSpeed.Change(80);
+        editor.FastGoesFurther.Change(false);
+        editor.WheelFollows.Change(false);
+        editor.Clicks.Choose(0);
+        editor.LongPressRight.Change(true);
+
+        var expected = new PresetMouse
+        {
+            Movement = MouseMovement.Trackpad,
+            Clicks = MouseClicks.TapAndHold,
+            Speed = 80,
+            FastGoesFurther = false,
+            WheelFollowsFinger = false,
+            LongPressClicksRight = true,
+        };
+        Assert.Equal(expected, panel.Preset.Mouse);
+        Assert.Equal(expected, panel.Reaching);
+    }
+
+    [Fact]
+    public async Task ThePageOfAGamepadHasTheSwitchOfTheMenuAndNothingElseWhileItIsOn()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        var before = panel.Preset;
+        Assert.Equal("Off", editor.Mouse.ButtonText);
+        editor.Mouse.Command.Execute(null);
+        Assert.Equal((true, true, false), (editor.HasNoMouse, editor.NoMouse.IsOn, editor.HasMouse));
+        Assert.Equal((false, false, false), (editor.HasClicks, editor.HasPointerAbove, editor.HasWheelFollows));
+
+        editor.NoMouse.Change(false);
+
+        Assert.True(editor.HasMouse);
+        Assert.Equal(before.Mouse, panel.Reaching);
+        Assert.Same(before, panel.Preset);
+        Assert.False(editor.Undo.Command.CanExecute(null));
+        Assert.Equal(["Point", "Trackpad", "Turn the view"], editor.Movement.Choices);
+        editor.Done.Command.Execute(null);
+        panel.Overlay.OpenMenuCommand.Execute(null);
+        Assert.False(panel.Overlay.Menu.NoMouse().IsOn);
+
+        panel.Overlay.Menu.NoMouse().Change(true);
+        panel.Overlay.Menu.Adjust.Command.Execute(null);
+        editor.Mouse.Command.Execute(null);
+        Assert.Equal((true, false), (editor.NoMouse.IsOn, editor.HasMouse));
+        Assert.Equal(MouseMovement.Off, panel.Reaching.Movement);
+    }
+
+    private sealed class Panel(GameFixture game, GameOverlayViewModel overlay) : IDisposable
+    {
+        public ControlsEditorViewModel Editor => overlay.Controls.Editor;
+
+        public GameOverlayViewModel Overlay => overlay;
+
+        // The mouse that the input has.
+        public PresetMouse Reaching => game.Input.TouchMouse;
+
+        public ControlPreset Preset => overlay.Controls.Preset;
+
+        public static async Task<Panel> OpenAsync(
+            ControlPresetKind kind = ControlPresetKind.Gamepad, string? preset = null)
+        {
+            var token = TestContext.Current.CancellationToken;
+            var game = new GameFixture();
+            var id = await game.PlayableAsync();
+            await game.Workspace.Device.UpdateAsync(
+                id,
+                entry => entry! with
+                {
+                    ControlPresets = kind == ControlPresetKind.Gamepad
+                        ? new() { Kind = kind, Gamepad = new() { Preset = preset } }
+                        : new() { Kind = kind, KeyboardMouse = new() { Preset = preset } },
+                },
+                token);
+            var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+            await game.Controller.LaunchAsync(id, token);
+            overlay.Controls.Editor.Controls.Fit(874, 402, 62, 0, 62, 21);
+            overlay.OpenMenuCommand.Execute(null);
+            overlay.Menu.Adjust.Command.Execute(null);
+            return new Panel(game, overlay);
+        }
+
+        public void Dispose()
+        {
+            overlay.Dispose();
+            game.Dispose();
+        }
+    }
+}

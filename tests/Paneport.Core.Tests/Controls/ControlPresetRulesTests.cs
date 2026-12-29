@@ -267,6 +267,39 @@ public sealed class ControlPresetRulesTests
         Assert.Equal("the name", ControlPresetRules.BrokenBy(TestPresets.Orchard with { Name = (char)0xDFC3 + "a" }));
     }
 
+    [Theory]
+    [InlineData("  Jump ", "Jump")]
+    [InlineData("\u200D\uFE0FJump\u200D ", "Jump")]
+    [InlineData("\u200B Jump\u3164", "Jump")]
+    [InlineData("\U0001F3C3\u200D\u2642\uFE0F", "\U0001F3C3\u200D\u2642\uFE0F")]
+    [InlineData("\u3164", null)]
+    [InlineData(" \u200D\u200B", null)]
+    public void ATypedWordKeepsWhatAReaderSees(string typed, string? word) =>
+        Assert.Equal(word, ControlPresetRules.WordOf(typed));
+
+    [Fact]
+    public void WhateverIsTypedGivesAWordThatMayStandOrNone()
+    {
+        string[] parts =
+        [
+            "a", " ", "\n", "\u200D", "\uFE0F", "\u3164", "\u200B", "\u0301", "\u8DD1", "\U0001F3C3",
+            "\U0001F3C3\u200D\u2642\uFE0F", ((char)0xD83C).ToString(),
+        ];
+        var random = new Random(7);
+        var words = 0;
+        for (var round = 0; round < 5000; round++)
+        {
+            var typed = string.Concat(Enumerable.Range(0, random.Next(1, 16)).Select(_ => parts[random.Next(parts.Length)]));
+            if (ControlPresetRules.WordOf(typed) is { } word)
+            {
+                words++;
+                Assert.Null(ControlPresetRules.BrokenBy(TestPresets.With(s_button with { Label = word })));
+            }
+        }
+
+        Assert.True(words > 4000);
+    }
+
     // What decides whether the player gets the switch of the mouse by touch.
     [Fact]
     public void OnlyAPresetThatSendsNothingButTheGamepadSendsItAlone()

@@ -39,7 +39,7 @@ internal static class PresetParts
     public static UITextView CodeField() => new()
     {
         Font = UIFontMetrics.GetMetrics(UIFontTextStyle.Footnote.GetConstant()!)
-            .GetScaledFont(UIFont.GetMonospacedSystemFont(14, UIFontWeight.Regular)),
+            .GetScaledFont(UIFont.GetMonospacedSystemFont(14, UIFontWeight.Regular)!),
         AdjustsFontForContentSizeCategory = true,
         TextColor = UIColor.Label,
         BackgroundColor = UIColor.Clear,

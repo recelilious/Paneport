@@ -101,6 +101,16 @@ internal sealed class RowsPageController : UIViewController, IAskingPage
         }
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _presets?.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
     private void Draw()
     {
         if (_model.LoadError != _error)

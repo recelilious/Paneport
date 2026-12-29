@@ -70,7 +70,8 @@ internal static class PresetSketch
 
         context.SaveState();
         context.ClipToRect(screen);
-        using var scene = new CGGradient(null, [.. s_scene.Select(color => color.CGColor)], s_places);
+        using var space = CGColorSpace.CreateDeviceRGB();
+        using var scene = new CGGradient(space, [.. s_scene.Select(color => color.CGColor)], s_places);
         context.DrawLinearGradient(scene, screen.Location, new CGPoint(screen.Left, screen.Bottom), 0);
         context.RestoreState();
     }

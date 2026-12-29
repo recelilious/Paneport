@@ -263,17 +263,29 @@ A preset says whether the game's picture fills the screen or stands beside the c
 - **The controls come along.** Where the controls of a gamepad still are those of `full-screen` or `beside-picture`, the other way brings its own, in the same step. Controls that the player changed stay as they are, and so do those of a preset of keys.
 - **Without the controls there is no need for room.** While a controller is connected, and where the on-screen controls are turned off, the picture has the whole screen. The phone's keyboard takes the controls away for a while, too, and changes nothing about the picture.
 
-## 13. Not there yet
+## 13. The lists, copies and codes
 
-- Another preset for a title, and one of the keyboard and mouse, can only come from a reviewed entry or a changed file so far (S8.5.16).
+`ControlPresetLibrary` (S8.5.16) holds what the page of the presets ([native-pages.md](native-pages.md) section 27) and the menu in a game show and change. It works for one place at a time: a title, or the user's defaults.
+
+- **What a place can use**: a title its own presets in the order in which they were made, then the shared ones, then the shipped ones. The defaults have no presets of their own, so theirs are the shared and the shipped ones. A shared one also says how many titles name it in their settings, and whether the defaults do. A title that only follows the defaults does not count.
+- **The default of a kind** is a name in the place's settings. Where the place would have the same preset without a choice of its own, its choice goes away instead, so that it follows a default that changes one day. On the page, the kind that is played with is a choice of its own. In a game, another preset takes its kind along.
+- **A copy, a preset from a code and a new one** get an id of their own and a name that no preset of the place has, with a number behind it where needed. They belong to the title, and on the page of the defaults they are shared. What was copied can be pasted on every such page until the app ends, as it was when it was copied. It becomes no default by that; a new one does, and one from a code does when the player says so.
+- **Sharing** gives a title's own preset to all titles. It keeps its id, so the title's settings still name it. A copy on a title's page is again one of the title's own.
+- **Deleting** takes a preset of the user's own away, and its name out of the settings of the page on which it was deleted. Others that name it fall back as section 5 says. The question before it says who uses a shared one, and what this place has afterwards.
+- **A code** (section 7) goes out into the clipboard, to which the app only writes. It comes in as a text that is typed, or from iOS's own paste button, which hands over what was copied without a question from iOS. Before anything is kept, the player sees the preset as a picture, its kind and size, and each of its macros step by step. A text without a whole code says why.
+- **In a running game** another preset counts at once: its controls, its picture and its touch mouse. A control that asks for another preset changes to the title's default of the other kind.
+- **A shared preset that is changed in a game** is changed for all where nobody else uses it. Where another title or the defaults name it, the player is asked once the panel has closed: change it for all, or only for this title, which makes a copy as a shipped preset does (section 4). Until the answer the game gets no input. While the player tries the controls the question waits. A game that ends before the answer, or whose controls are gone, gets the copy.
+
+## 14. Not there yet
+
 - What a control sends cannot be changed yet, and neither can a key be added (S8.5.18, S8.5.19).
-- A control that starts a macro does nothing yet (S8.5.20), and neither does one that changes the preset (S8.5.16). What a finger does on the picture by a preset, and turning the view with a finger that holds a button, come with S8.5.17. Until then every preset has the title's way of the touches.
+- A control that starts a macro does nothing yet (S8.5.20). What a finger does on the picture by a preset, and turning the view with a finger that holds a button, come with S8.5.17. Until then every preset has the title's way of the touches.
 - What a thumb and an eye have to judge: whether the controls can be read on bright and on dark games, the sizes of section 8, and in section 9 the way of a stick, the reach beside it, the time of a double tap, and the speed of the mouse and the wheel.
 - A title whose preset has the smaller picture draws in that size also when a controller is connected at its start, and its picture is then scaled up. Whether that can be seen, and how sharp a picture is whose size was changed while the game ran, is for the iPhone.
 - What the new controls cost beside the old ones: frame rate and heat on the iPhone. Until that is known the old gamepad stays.
 - `touchLayout` belongs to the old gamepad and goes with it. `play.touch` is read until S8.5.17, and nothing uses `play.display`, which the picture of a preset replaces. There is no conversion of old values.
 
-## 14. Tests
+## 15. Tests
 
 | What | Tests |
 |---|---|
@@ -292,12 +304,16 @@ A preset says whether the game's picture fills the screen or stands beside the c
 | The controls of a running game: when they show, the panel and each way in which it closes, what is kept and what is not, the touch mouse and its notice, what a control asks of the app | `GameControlsViewModelTests` |
 | The place of the smaller picture in four shapes and three sizes on both target screens, the size that a start gives the monitor and MetalFX, and that no control beside it stands on it | `PictureAreaTests`, `GameSessionConfigTests`, `GameSessionControllerTests`, `ShippedPresetsTests` |
 | What a change leaves in the title's file and among the presets | `TitlePlaySettingsTests` |
+| What a title and the defaults can use, who names a shared preset, what each change writes for both, free names, what a deletion leaves, a file that cannot be read, and a save that fails | `ControlPresetLibraryTests` |
+| The page: its rows and their menus, copying to another title, a name that is refused, the question before a deletion, and both sheets of a code with each reason of a refusal | `PresetsPageTests` |
+| Another preset in a running game, the control that asks for one, and the question about a shared one with each way in which it ends | `GamePresetTests` |
 | Where the controls stand on the screen of the simulator, that a touch on each of them reaches them, the pages of the panel, a control that is moved, sized, named, added and deleted, the trial, and the switch of the touch mouse; pictures at rest, held, over a bright game, of keys, of each page of the panel and of the old gamepad | The walk `game-walk` and the pictures `game`, `game-*` ([native-pages.md](native-pages.md) section 8) |
+| The page of the presets with its sheets, a code through iOS's paste button and the clipboard, and another and a shared preset in a game | The walks `presets-walk` and `game-walk`, and the pictures `presets`, `presets-*` |
 | The field in the settings | `ControlPresetFieldTests`, and the tests that [compat-db.md](compat-db.md) names |
 | The removal and its question | `GameImporterTests`, `AddedTitlePageTests`, `SteamTitlePageTests`, `TitleDetailsViewModelTests` |
 
 Not verified on a device: nothing of this has run on an iPhone.
 
-## 15. Sources
+## 16. Sources
 
 C-0008 sections 1, 2, 5 and 7, C-0004 section 4 and C-0001 section 6, and recelilious's request and decisions of 2026-12-28. The usages of the keys are those of [input.md](input.md). CRC-32 is written from its definition, and the constants of the row of numbers are a widely printed pair by D. E. Knuth and H. W. Lewis. The curve follows F. N. Fritsch and R. E. Carlson, "Monotone Piecewise Cubic Interpolation" (1980), and F. N. Fritsch and J. Butland, "A Method for Constructing Local Monotone Piecewise Cubic Interpolants" (1984), and is written from the formulas. The layouts, the look, the words and the form of the text are Paneport's own. No layout, code or program of another product was consulted.

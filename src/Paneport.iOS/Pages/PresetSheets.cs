@@ -8,7 +8,7 @@ namespace Paneport.IOS.Pages;
 
 // What the page of a program's presets has besides its rows: the menu of the plus, the alert for a name, and a sheet
 // each for a code that goes out and one that comes in (native-pages.md section 27).
-internal sealed class PresetSheets(UIViewController page, PresetsPageViewModel model)
+internal sealed class PresetSheets(UIViewController page, PresetsPageViewModel model) : IDisposable
 {
     private readonly NameAlert _name = new(page, () => model.NameQuestion);
 
@@ -30,8 +30,8 @@ internal sealed class PresetSheets(UIViewController page, PresetsPageViewModel m
         {
             _add = model.Add;
             page.NavigationItem.RightBarButtonItem = new UIBarButtonItem(
-                UIImage.GetSystemImage("plus"), MenuActions.Sections(_add))
-            { AccessibilityLabel = model.AddText };
+                UIImage.GetSystemImage("plus"), MenuActions.Sections(_add));
+            page.NavigationItem.RightBarButtonItem.AccessibilityLabel = model.AddText;
         }
 
         Show();
@@ -49,4 +49,10 @@ internal sealed class PresetSheets(UIViewController page, PresetsPageViewModel m
 
     // For the walk, which cannot tap a button of the alert.
     public void AnswerName(string name) => _name.Answer(name);
+
+    public void Dispose()
+    {
+        _code.Dispose();
+        _import.Dispose();
+    }
 }

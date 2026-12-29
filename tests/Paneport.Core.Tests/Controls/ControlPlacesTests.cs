@@ -90,6 +90,68 @@ public sealed class ControlPlacesTests
         Assert.Equal(-1, places.At(second.X, second.Y - 100));
     }
 
+    // Each of the two is measured in its own size, so that a small button beside a large stick does not take the
+    // stick's edge from it.
+    [Theory]
+    [InlineData(52, 0)]
+    [InlineData(62, 1)]
+    public void OfALargeAndASmallControlTheOneCountsWhoseMiddleIsNearerForItsSize(double beside, int found)
+    {
+        var places = Places(s_a with { Face = ControlFace.LeftStick, X = 200, Y = 150 }, s_a with { X = 280, Y = 150 });
+
+        Assert.Equal(found, places.At(places.All[0].X + beside, places.All[0].Y));
+    }
+
+    // The table of control-presets.md section 8.
+    [Theory]
+    [InlineData(ControlFace.A, 52, 52)]
+    [InlineData(ControlFace.B, 52, 52)]
+    [InlineData(ControlFace.X, 52, 52)]
+    [InlineData(ControlFace.Y, 52, 52)]
+    [InlineData(ControlFace.LeftShoulder, 76, 40, false)]
+    [InlineData(ControlFace.RightShoulder, 76, 40, false)]
+    [InlineData(ControlFace.LeftTrigger, 76, 44, false)]
+    [InlineData(ControlFace.RightTrigger, 76, 44, false)]
+    [InlineData(ControlFace.LeftThumb, 38, 38)]
+    [InlineData(ControlFace.RightThumb, 38, 38)]
+    [InlineData(ControlFace.View, 36, 36)]
+    [InlineData(ControlFace.Menu, 36, 36)]
+    [InlineData(ControlFace.DPad, 112, 112)]
+    [InlineData(ControlFace.LeftStick, 128, 128)]
+    [InlineData(ControlFace.RightStick, 128, 128)]
+    [InlineData(ControlFace.Stick, 128, 128)]
+    [InlineData(ControlFace.MouseButton, 54, 54)]
+    [InlineData(ControlFace.Wheel, 42, 104, false)]
+    [InlineData(ControlFace.Blank, 54, 44, false)]
+    public void EachFaceHasItsSize(ControlFace face, double width, double height, bool isRound = true)
+    {
+        var place = Places(s_a with { Face = face, X = 200, Y = 150 }).All[0];
+
+        Assert.Equal((width, height, isRound), (place.Width, place.Height, place.IsRound));
+    }
+
+    // By the usage on the HID page 7.
+    [Theory]
+    [InlineData(0x1a, 46, 46)]
+    [InlineData(0x28, 62, 46)]
+    [InlineData(0x29, 54, 46)]
+    [InlineData(0x2a, 84, 46)]
+    [InlineData(0x2b, 56, 46)]
+    [InlineData(0x2c, 104, 42)]
+    [InlineData(0x39, 58, 46)]
+    [InlineData(0xe0, 62, 46)]
+    [InlineData(0xe1, 62, 46)]
+    [InlineData(0xe2, 56, 46)]
+    [InlineData(0xe4, 62, 46)]
+    [InlineData(0xe5, 62, 46)]
+    [InlineData(0xe6, 56, 46)]
+    public void AKeyWithALongerWordIsWider(int usage, double width, double height)
+    {
+        var place = Places(s_a with { Face = ControlFace.Key, X = 200, Y = 150, Action = ControlAction.Key(usage) }).All[0];
+
+        Assert.Equal((width, height), (place.Width, place.Height));
+    }
+
     // On all four target devices (C-0001 section 2), which have two sizes. The place of the menu's button is free: the
     // upper right corner, or the middle of the upper edge above a smaller picture.
     [Theory]

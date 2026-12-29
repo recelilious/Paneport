@@ -30,8 +30,8 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     private readonly Source[] _sources = new Source[PlayerSlots.Count];
     private readonly ChordWatch[] _chords = new ChordWatch[PlayerSlots.Count];
     private readonly ChordWatch _onScreenChord;
-    private readonly HashSet<int> _heldKeys = [];
-    private readonly HashSet<Buttons> _heldButtons = [];
+    private readonly Dictionary<int, InputHolders> _heldKeys = [];
+    private readonly Dictionary<Buttons, InputHolders> _heldButtons = [];
     private readonly List<InputEvent> _pending = [];
     private readonly TimeProvider _time;
     private readonly Dictionary<object, string> _categories = [];
@@ -322,19 +322,21 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     }
 
     /// <summary>
-    /// Takes a key of a hardware keyboard. A key that is already down, a release of one that is not, and
-    /// every key while <see cref="IsTyping"/> is true are dropped.
+    /// Takes a key of a hardware keyboard, or of a control on the screen. A key that is already down, a release
+    /// of one that is not or that another still holds, and every key while <see cref="IsTyping"/> is true are
+    /// dropped.
     /// </summary>
     /// <param name="usage">The usage on the HID page 7, 1 to 65535.</param>
     /// <param name="down">Whether it went down.</param>
-    public void Key(int usage, bool down)
+    /// <param name="holder">Who holds it.</param>
+    public void Key(int usage, bool down, InputHolders holder = InputHolders.Device)
     {
         if (!Passing || _isTyping || usage is < 1 or > ushort.MaxValue)
         {
             return;
         }
 
-        SetKey(usage, down);
+        SetKey(usage, down, holder);
         Finish();
     }
 
@@ -411,23 +413,17 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     /// <summary>Takes a mouse button.</summary>
     /// <param name="button">The button.</param>
     /// <param name="down">Whether it went down.</param>
-    public void MouseButton(Buttons button, bool down)
+    /// <param name="holder">Who holds it.</param>
+    public void MouseButton(Buttons button, bool down, InputHolders holder = InputHolders.Device)
     {
         if (!Passing || button is < Buttons.Left or > Buttons.Extra2)
         {
             return;
         }
 
-        if (down)
+        if (Changes(_heldButtons, button, down, holder))
         {
-            if (_heldButtons.Add(button))
-            {
-                Emit(InputEvent.MouseButton(button, true));
-            }
-        }
-        else if (_heldButtons.Remove(button))
-        {
-            Emit(InputEvent.MouseButton(button, false));
+            Emit(InputEvent.MouseButton(button, down));
         }
 
         Finish();
@@ -503,17 +499,17 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
         _controllerStates,
         _controller);
 
-    /// <summary>Releases every key that the game holds, for a keyboard that went away.</summary>
+    /// <summary>Lets go of every key that a keyboard holds, for one that went away.</summary>
     public void ReleaseKeys()
     {
-        ReleaseHeldKeys();
+        ReleaseHeldKeys(InputHolders.Device);
         Finish();
     }
 
-    /// <summary>Releases every mouse button that the game holds, for a mouse that went away.</summary>
+    /// <summary>Lets go of every button that a mouse holds, for one that went away.</summary>
     public void ReleaseMouseButtons()
     {
-        ReleaseHeldButtons();
+        ReleaseHeldButtons(InputHolders.Device);
         Finish();
     }
 
@@ -620,38 +616,57 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
         Emit(target is { } state ? InputEvent.Gamepad(slot, state) : InputEvent.GamepadGone(slot));
     }
 
-    private void SetKey(int usage, bool down)
+    private void SetKey(int usage, bool down, InputHolders holder = InputHolders.Device)
     {
-        if (down ? _heldKeys.Add(usage) : _heldKeys.Remove(usage))
+        if (Changes(_heldKeys, usage, down, holder))
         {
             Emit(InputEvent.Key(usage, down));
         }
     }
 
+    // Takes down who holds a key or button now, and says whether that turns it for the game.
+    private static bool Changes<T>(Dictionary<T, InputHolders> held, T what, bool down, InputHolders holder)
+        where T : notnull
+    {
+        var before = held.GetValueOrDefault(what);
+        var after = down ? before | holder : before & ~holder;
+        if (after == InputHolders.None)
+        {
+            held.Remove(what);
+        }
+        else
+        {
+            held[what] = after;
+        }
+
+        return (before == InputHolders.None) != (after == InputHolders.None);
+    }
+
     private void ReleaseHeld()
     {
-        ReleaseHeldKeys();
-        ReleaseHeldButtons();
+        const InputHolders Everybody = InputHolders.Device | InputHolders.Picture | InputHolders.Controls;
+        ReleaseHeldKeys(Everybody);
+        ReleaseHeldButtons(Everybody);
     }
 
-    private void ReleaseHeldKeys()
+    private void ReleaseHeldKeys(InputHolders holders)
     {
-        foreach (var usage in _heldKeys)
+        foreach (var usage in _heldKeys.Keys.ToList())
         {
-            Emit(InputEvent.Key(usage, false));
+            SetKey(usage, false, holders);
         }
-
-        _heldKeys.Clear();
     }
 
-    private void ReleaseHeldButtons()
+    private void ReleaseHeldButtons(InputHolders holders)
     {
-        foreach (var button in _heldButtons)
+        foreach (var button in _heldButtons.Keys.ToList())
         {
-            Emit(InputEvent.MouseButton(button, false));
+            if (Changes(_heldButtons, button, false, holders))
+            {
+                Emit(InputEvent.MouseButton(button, false));
+            }
         }
 
-        _heldButtons.Clear();
         _moveX = 0;
         _moveY = 0;
         _wheelX = 0;

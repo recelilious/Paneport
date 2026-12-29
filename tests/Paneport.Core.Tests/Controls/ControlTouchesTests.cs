@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Controls;
+using Paneport.Core.Input;
 using Xunit;
 
 namespace Paneport.Core.Tests.Controls;
@@ -144,6 +145,25 @@ public sealed class ControlTouchesTests
         Assert.Equal(["0 +A", "50 -A", "100 +A", "520 -A"], play.Take());
     }
 
+    // It waits also when its finger is gone again before the first press came up.
+    [Fact]
+    public void ASecondShortPressWaitsForTheFirstOne()
+    {
+        using var play = new ControlPlay(TestPresets.With(s_a));
+
+        for (var press = 0; press < 2; press++)
+        {
+            play.Touch(0);
+            play.After(5);
+            play.Lift();
+            play.After(5);
+        }
+
+        play.After(500);
+
+        Assert.Equal(["0 +A", "50 -A", "100 +A", "150 -A"], play.Take());
+    }
+
     // Faster than a title can see, the presses do not pile up: nothing comes long after the last finger.
     [Fact]
     public void AVeryFastFingerLeavesNoRowOfPressesBehind()
@@ -180,6 +200,64 @@ public sealed class ControlTouchesTests
         play.Lift(2);
 
         Assert.Equal(["0 +key 2c", "300 -key 2c"], play.Take());
+    }
+
+    // Another control that presses the same key again and again takes it from nobody, and goes on alone after that.
+    [Theory]
+    [InlineData(PressMode.Hold)]
+    [InlineData(PressMode.Lock)]
+    public void WhatOneControlHoldsStaysDownWhileAnotherOneRepeatsIt(PressMode press)
+    {
+        var key = ControlAction.Key(Space);
+        using var play = new ControlPlay(TestPresets.With(
+            TestPresets.Control(ControlFace.B, key) with { Press = press },
+            TestPresets.Control(ControlFace.Blank, key, 100) with { Press = PressMode.Repeat }));
+
+        play.Touch(1, finger: 2);
+        play.After(70);
+        play.Touch(0, finger: 1);
+        play.After(300);
+        play.Lift(1);
+        if (press == PressMode.Lock)
+        {
+            play.After(200);
+            play.Touch(0, finger: 1);
+        }
+
+        var got = play.Take();
+        var free = press == PressMode.Lock ? 570 : 370;
+        Assert.Equal(["0 +key 2c", "50 -key 2c", "100 +key 2c", $"{free} -key 2c"], got);
+        play.After(120);
+        play.Lift(2);
+        play.After(500);
+
+        Assert.Equal([$"{free + 50} +key 2c", $"{free + 100} -key 2c"], play.Take());
+    }
+
+    // The router knows who holds a button, so nobody takes it from another.
+    [Fact]
+    public void WhatAControlHoldsStaysDownWhenAnotherSourceLetsGoOfIt()
+    {
+        using var play = new ControlPlay(TestPresets.With(
+            TestPresets.Control(ControlFace.B, ControlAction.Mouse(MousePart.Left)) with { Press = PressMode.Lock },
+            TestPresets.Control(ControlFace.Blank, ControlAction.Key(Space), 100)));
+        play.Touch(0, finger: 1);
+        play.Lift(1);
+        play.Touch(1, finger: 2);
+        Assert.Equal(["0 +mouse Left", "0 +key 2c"], play.Take());
+        play.After(100);
+
+        // A finger that taps the picture, a mouse and a keyboard that go away.
+        play.Router.MouseButton(MouseButton.Left, true, InputHolders.Picture);
+        play.Router.MouseButton(MouseButton.Left, false, InputHolders.Picture);
+        play.Router.Key(Space, true);
+        play.Router.ReleaseMouseButtons();
+        play.Router.ReleaseKeys();
+        Assert.Empty(play.Take());
+
+        play.Lift(2);
+        play.Touch(0, finger: 1);
+        Assert.Equal(["100 -key 2c", "100 -mouse Left"], play.Take());
     }
 
     [Fact]
@@ -301,17 +379,51 @@ public sealed class ControlTouchesTests
         Assert.Equal(["0 left 1 0", "0 left 0 1", "0 left -1 0"], play.Take());
     }
 
-    [Fact]
-    public void ASecondFingerOnAStickDoesNothing()
+    [Theory]
+    [InlineData(ControlFace.LeftStick, PadPart.LeftStick, "0 left 1 0")]
+    [InlineData(ControlFace.DPad, PadPart.DPad, "0 +DPadRight")]
+    public void ASecondFingerOnAStickOrADPadDoesNothing(ControlFace face, PadPart part, string got)
     {
-        using var play = new ControlPlay(TestPresets.With(s_stick));
+        using var play = new ControlPlay(TestPresets.With(TestPresets.Control(face, ControlAction.Pad(part))));
 
         play.Touch(0, finger: 1, x: Way);
         Assert.True(play.Touch(0, finger: 2, x: -40));
         play.Move(0, finger: 2, y: 40);
         play.Lift(2);
+        play.After(500);
 
-        Assert.Equal(["0 left 1 0"], play.Take());
+        Assert.Equal([got], play.Take());
+    }
+
+    [Fact]
+    public void ASecondFingerOnTheWheelDoesNothing()
+    {
+        using var play = new ControlPlay(TestPresets.With(
+            TestPresets.Control(ControlFace.Wheel, ControlAction.Mouse(MousePart.Wheel))));
+
+        play.Touch(0, finger: 1);
+        Assert.True(play.Touch(0, finger: 2));
+        play.Move(0, finger: 2, y: 40);
+        play.Lift(2);
+        play.Move(0, finger: 1, y: -13);
+
+        Assert.Equal(["0 wheel 1"], play.Take());
+    }
+
+    // The stick would take a finger that lands on nothing here.
+    [Fact]
+    public void AButtonBesideAStickThatFollowsTheFingerIsStillPressed()
+    {
+        using var play = new ControlPlay(TestPresets.With(
+            s_stick, TestPresets.Control(ControlFace.Blank, ControlAction.Pad(PadPart.X), 100)) with
+        {
+            LeftStick = new() { FollowsFinger = true },
+        });
+
+        play.Touch(1);
+
+        Assert.Equal(["0 +X"], play.Take());
+        Assert.Equal((false, true), (play.Touches.ShownBy(0).IsHeld, play.Touches.ShownBy(1).IsHeld));
     }
 
     [Fact]
@@ -341,6 +453,7 @@ public sealed class ControlTouchesTests
     }
 
     [Theory]
+    [InlineData(PadPart.LeftStick, 100, true, "LeftThumb")]
     [InlineData(PadPart.LeftStick, 200, true, "LeftThumb")]
     [InlineData(PadPart.RightStick, 200, true, "RightThumb")]
     [InlineData(PadPart.LeftStick, 330, true, null)]
@@ -350,7 +463,7 @@ public sealed class ControlTouchesTests
         var control = TestPresets.Control(ControlFace.LeftStick, ControlAction.Pad(stick));
         using var play = new ControlPlay(TestPresets.With(control) with { LeftStick = new() { DoubleTapPresses = isOn } });
 
-        // The third touch begins a double tap of its own.
+        // The third touch begins a double tap of its own, also when it comes at once.
         for (var touch = 0; touch < 3; touch++)
         {
             play.Touch(0);
@@ -359,7 +472,22 @@ public sealed class ControlTouchesTests
             play.After(pause / 2);
         }
 
-        Assert.Equal(button is null ? [] : [$"200 +{button}", $"250 -{button}"], play.Take());
+        Assert.Equal(button is null ? [] : [$"{pause} +{button}", $"{pause + 50} -{button}"], play.Take());
+    }
+
+    [Fact]
+    public void ATapFromBeforeEverythingWasLetGoIsNoHalfOfADoubleTap()
+    {
+        using var play = new ControlPlay(TestPresets.With(s_stick));
+
+        play.Touch(0);
+        play.Lift();
+        play.Touches.LetGo();
+        play.After(100);
+        play.Touch(0);
+        play.After(100);
+
+        Assert.Empty(play.Take());
     }
 
     [Fact]
@@ -415,25 +543,77 @@ public sealed class ControlTouchesTests
         static string keys(string usages) => string.Join(' ', usages.Split(' ').Select(usage => $"key {usage}"));
     }
 
-    // From a quarter of the way on, and from the end of the dead zone where that is further out.
+    // From a quarter of the way on, and from the end of the dead zone where that is further out. A finger that rests
+    // there does not press again and again, and the curve has no say.
     [Theory]
-    [InlineData(10, 0.24, 0.26)]
-    [InlineData(40, 0.39, 0.41)]
-    public void AShortPushIsNoDirection(int inner, double without, double with)
+    [InlineData(10, 0.24, 0.26, 0.21, 0.19)]
+    [InlineData(40, 0.39, 0.41, 0.36, 0.34)]
+    public void AShortPushIsNoDirection(int inner, double before, double from, double still, double after)
     {
         using var play = new ControlPlay(TestPresets.With(
             TestPresets.Control(ControlFace.LeftStick, ControlAction.Directions(DirectionKeys.Wasd))) with
         {
-            LeftStick = new() { DeadZone = new(inner, 100, 0) },
+            LeftStick = new() { Curve = new(85, 0, 95, 0), DeadZone = new(inner, 100, 0) },
         });
 
-        play.Touch(0, x: without * Way);
+        play.Touch(0, x: before * Way);
         Assert.Empty(play.Take());
-        play.Move(0, x: with * Way);
+        play.Move(0, x: from * Way);
         play.After(100);
-        play.Move(0, x: without * Way);
+        play.Move(0, x: still * Way);
+        play.After(100);
+        play.Move(0, x: after * Way);
+        play.After(100);
+        play.Move(0, x: before * Way);
 
-        Assert.Equal(["0 +key 07", "100 -key 07"], play.Take());
+        Assert.Equal(["0 +key 07", "200 -key 07"], play.Take());
+    }
+
+    // One way has 45 degrees and keeps the finger for 5 more. 22.5 degrees are 0.41 of the other side.
+    [Fact]
+    public void AFingerThatRestsBetweenTwoWaysPressesOnce()
+    {
+        using var play = new ControlPlay(TestPresets.With(
+            TestPresets.Control(ControlFace.DPad, ControlAction.Pad(PadPart.DPad))));
+
+        play.Touch(0, x: 30, y: -11);
+        foreach (var y in new[] { -14, -11, -15 })
+        {
+            play.After(100);
+            play.Move(0, x: 30, y: y);
+        }
+
+        Assert.Equal(["0 +DPadRight"], play.Take());
+        play.Move(0, x: 30, y: -17);
+        play.After(100);
+        play.Move(0, x: 30, y: -11);
+        play.After(100);
+        play.Move(0, x: 30, y: -9);
+
+        Assert.Equal(["300 +DPadUp", "500 -DPadUp"], play.Take());
+
+        // Straight to the other side.
+        play.After(100);
+        play.Move(0, x: -30);
+        Assert.Equal(["600 -DPadRight", "600 +DPadLeft"], play.Take());
+    }
+
+    // A d-pad that sends a stick of the gamepad pushes it all the way, from the same place on and as steadily.
+    [Fact]
+    public void ADPadThatSendsAStickPushesItAllTheWayOrNotAtAll()
+    {
+        using var play = new ControlPlay(TestPresets.With(
+            TestPresets.Control(ControlFace.DPad, ControlAction.Pad(PadPart.LeftStick))));
+        var way = 0.38 * 112;
+
+        play.Touch(0, x: 0.24 * way);
+        Assert.Empty(play.Take());
+        play.Move(0, x: 0.26 * way);
+        play.Move(0, x: 0.21 * way);
+        Assert.Equal(["0 left 1 0"], play.Take());
+        play.Move(0, x: 0.19 * way);
+
+        Assert.Equal(["0 left 0 0"], play.Take());
     }
 
     [Fact]
@@ -498,11 +678,28 @@ public sealed class ControlTouchesTests
         play.After(1000);
         play.Lift();
         var moved = play.Moved;
+
+        // Every 8 ms, as long as that makes a whole count.
+        Assert.InRange(play.Take().Length, speed < 10 ? 85 : 120, 125);
         play.After(1000);
 
         Assert.Equal((right, down), (moved.X, moved.Y), new Nearly(8));
         Assert.Equal(moved, play.Moved);
         Assert.Equal(0, play.Later.Pending);
+    }
+
+    // The view of a title does not jump when the app was held up.
+    [Fact]
+    public void AStickMovesTheMouseForATenthOfASecondAtMostAtOnce()
+    {
+        using var play = new ControlPlay(TestPresets.With(
+            TestPresets.Control(ControlFace.RightStick, ControlAction.Mouse(MousePart.Move))));
+
+        play.Touch(0, x: Way);
+        play.Stall(2000);
+        play.After(0);
+
+        Assert.Equal(["2000 move 90 0"], play.Take());
     }
 
     [Theory]

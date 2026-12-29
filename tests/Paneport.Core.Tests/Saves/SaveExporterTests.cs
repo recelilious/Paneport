@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Files;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Saves;
 using Paneport.Core.Tests.Downloads;
@@ -47,6 +48,30 @@ public sealed class SaveExporterTests
         Assert.False(Directory.Exists(Path.Combine(copy, "drive_c")));
         Assert.False(File.Exists(Path.Combine(copy, "user.reg")));
         Assert.Empty(workspace.StagingEntries());
+    }
+
+    // The deletion of a title's Windows files: none while an export reads, and an export waits for one.
+    [Fact]
+    public async Task NoWindowsFilesAreDeletedUnderAnExport()
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.AddUserFiles("shared");
+        using var gate = new FileWorkGate();
+        var refused = new List<bool>();
+        var files = new WatchedPrefixFiles(beforeCopy: _ => refused.Add(gate.TryKeepOut() is null));
+        using var exporter = workspace.Exporter(files, work: gate);
+        var deletion = gate.TryKeepOut();
+
+        var export = exporter.ExportAsync(null, CancellationToken.None);
+
+        Assert.False(export.IsCompleted);
+        Assert.Empty(refused);
+
+        deletion!.Dispose();
+        Assert.Equal(SaveWorkspace.UserFileCount, (await export).Files);
+        Assert.Equal(SaveWorkspace.UserFileCount, refused.Count);
+        Assert.DoesNotContain(false, refused);
+        Assert.False(gate.IsRead);
     }
 
     [Theory]

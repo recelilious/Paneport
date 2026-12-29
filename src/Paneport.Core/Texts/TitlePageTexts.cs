@@ -55,11 +55,25 @@ public static class TitlePageTexts
 
     /// <summary>What goes with a title that is removed and has Windows files of its own.</summary>
     public static string RemoveExplainedWithOwnFiles => UiLanguage.Pick(
-        "Its files are deleted, and so are saves inside its folder. Saves in the Windows files stay. Its own Windows files stay too, about 700 MB.",
-        "它的文件会删掉，它文件夹里的存档也一起删掉。系统环境里的存档会保留。它单独的那份系统环境也会留下，约 700 MB。");
+        "Its files are deleted, and so are saves inside its folder. It also has Windows files of its own, about 700 MB, which can hold saves too.",
+        "它的文件会删掉，它文件夹里的存档也一起删掉。它还有单独的一份系统环境，约 700 MB，里面可能也有存档。");
+
+    /// <summary>What else goes with a title that has control presets of its own.</summary>
+    public static string OwnControlPresetsGo => UiLanguage.Pick(
+        "Control presets made only for it are deleted too.",
+        "只给它用的操作预设也会删掉。");
+
+    /// <summary>The end of the question about a title whose Windows files can go too.</summary>
+    public static string NothingComesBack => UiLanguage.Pick("What is deleted cannot be brought back.", "删掉的找不回来。");
 
     /// <summary>The button that removes the title.</summary>
     public static string Remove => UiLanguage.Pick("Remove", "删除");
+
+    /// <summary>The button that removes the title and keeps the Windows files of its own.</summary>
+    public static string RemoveOnlyGame => UiLanguage.Pick("Remove only the game", "只删游戏");
+
+    /// <summary>The button that removes the title and the Windows files of its own.</summary>
+    public static string RemoveWindowsFilesToo => UiLanguage.Pick("Remove its Windows files too", "连系统环境一起删除");
 
     /// <summary>The heading of the question before a download is cancelled.</summary>
     public static string CancelDownloadQuestion => UiLanguage.Pick("Cancel this download?", "取消这次下载？");

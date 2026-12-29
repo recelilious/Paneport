@@ -3,12 +3,15 @@
 
 using System.Collections.Concurrent;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Sessions;
+using Paneport.Core.Tests.Controls;
 using Paneport.Core.Tests.Library;
 using Paneport.Core.Tests.SteamLibraryPages;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -28,6 +31,23 @@ public sealed class TitleDetailsViewModelTests
 
         Assert.Same(title, details.Title);
         Assert.Equal(TestTitles.LongName.Name, details.Header);
+    }
+
+    // A preset can be made while the page is open, in the game's own menu.
+    [Fact]
+    public async Task TheQuestionBeforeARemovalNamesTheControlPresetsThatGoWithTheTitle()
+    {
+        using var fixture = new SteamGameFixture();
+        var (id, details) = await OpenAsync(fixture);
+        details.AskRemovalCommand.Execute(null);
+        Assert.Equal(TitleTexts.RemovalQuestion, details.RemovalQuestion);
+        details.KeepTitleCommand.Execute(null);
+        await fixture.Workspace.Presets.SaveAsync(new(ControlPresetNames.NewOwn(), id, TestPresets.Orchard), Token);
+
+        Assert.PropertyChanged(
+            details, nameof(details.RemovalQuestion), () => details.AskRemovalCommand.Execute(null));
+
+        Assert.Equal($"{TitleTexts.RemovalQuestion} {TitlePageTexts.OwnControlPresetsGo}", details.RemovalQuestion);
     }
 
     // The page stays on screen through the launch, and the title's folder and its declaration must hold

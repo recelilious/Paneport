@@ -47,6 +47,17 @@
   },
   "prefix": "isolated",
   "touchLayout": "standard",
+  "controlPresets": {
+    "kind": "gamepad",
+    "gamepad": {
+      "preset": "beside-picture",
+      "touchMouse": false
+    },
+    "keyboardMouse": {
+      "preset": "shooter",
+      "touchMouse": true
+    }
+  },
   "rating": "playable",
   "reports": [
     {

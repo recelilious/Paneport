@@ -166,6 +166,19 @@ public static class TitleTexts
         $"The game could not be removed ({type}).",
         $"没能删除这个游戏（{type}）。");
 
+    /// <summary>While a title is removed with its own Windows files.</summary>
+    public static string Removing => UiLanguage.Pick("Deleting the game's files.", "正在删除游戏的文件。");
+
+    /// <summary>A removal with the Windows files, while files are being copied or exported.</summary>
+    public static string FilesAreRead => UiLanguage.Pick(
+        "Files are being copied or exported. Remove the game when that is done.",
+        "正在复制或导出文件。等它做完，再删除这个游戏。");
+
+    /// <summary>A removal that stopped after the title's own Windows files had gone.</summary>
+    public static string OnlyWindowsFilesRemoved => UiLanguage.Pick(
+        "Its Windows files were deleted, but the game could not be removed. Try again.",
+        "它的系统环境已经删掉了，但没能删除这个游戏。再试一次。");
+
     /// <summary>After a removal.</summary>
     public static string Removed => UiLanguage.Pick(
         "The game and its files were removed.",

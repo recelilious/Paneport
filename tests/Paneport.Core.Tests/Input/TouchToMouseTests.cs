@@ -61,6 +61,19 @@ public sealed class TouchToMouseTests
             _sink.Take());
     }
 
+    // A control on the screen, or a mouse, can hold the same button.
+    [Fact]
+    public void ATapLeavesAButtonDownThatAnotherHolds()
+    {
+        _router.MouseButton(MouseButton.Left, true, InputHolders.Controls);
+        _sink.Take();
+
+        Send(1, TouchPhase.Began, 100, 100);
+        Send(1, TouchPhase.Ended, 100, 100);
+
+        Assert.DoesNotContain(_sink.Take(), inputEvent => inputEvent.Kind == InputEventKind.MouseButton);
+    }
+
     [Fact]
     public void AFingerThatRestsAndLiftsBeforeAHalfSecondStillClicks()
     {

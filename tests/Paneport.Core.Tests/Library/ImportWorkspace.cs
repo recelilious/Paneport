@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Library;
 using Paneport.Core.Storage;
 using Paneport.Core.Tests.Compat;
@@ -28,7 +29,9 @@ internal sealed class ImportWorkspace : IDisposable
         Storage.Run();
         Device = new DeviceLayerStore(Storage.PathOf(StorageLayout.Compat));
         Compat = new CompatDatabase(new BundledSnapshot(_bundledFolder), Device, UserDefaults);
-        Importer = new GameImporter(Root, Storage, Compat, _ => FreeSpace?.Invoke() ?? FreeBytes, Log, Hold);
+        Presets = new ControlPresetStore(Storage.PathOf(StorageLayout.Controls), new PhysicalFileSystem(), Log);
+        Importer = new GameImporter(
+            Root, Storage, Compat, _ => FreeSpace?.Invoke() ?? FreeBytes, Log, Hold, presets: Presets);
         Library = new ImportedLibrary(Compat, Importer, Log);
     }
 
@@ -52,6 +55,9 @@ internal sealed class ImportWorkspace : IDisposable
 
     // The folder of the bundled entries, which a test may write steam-<app ID>.json files to.
     public string BundledFolder => _bundledFolder;
+
+    // The user's own control presets.
+    public ControlPresetStore Presets { get; }
 
     public GameImporter Importer { get; }
 
@@ -85,6 +91,18 @@ internal sealed class ImportWorkspace : IDisposable
         process.StandardOutput.ReadToEnd();
         process.WaitForExit();
         Assert.Equal(0, process.ExitCode);
+    }
+
+    // Keeps the files of a folder from being deleted: Windows by an open file, the others by the folder's mode.
+    public static IDisposable HoldFolder(string folder)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return new FileStream(Directory.EnumerateFiles(folder).First(), FileMode.Open, FileAccess.Read, FileShare.None);
+        }
+
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        return new HeldFolder(folder);
     }
 
     // A folder of synthetic files below Documents/Import.
@@ -125,8 +143,20 @@ internal sealed class ImportWorkspace : IDisposable
     public void Dispose()
     {
         Importer.Dispose();
+        Presets.Dispose();
         Device.Dispose();
         _folder.Dispose();
+    }
+
+    private sealed class HeldFolder(string folder) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
     }
 
     // Counts how often a copy took its hold and how many holds are taken now.

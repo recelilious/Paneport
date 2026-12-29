@@ -63,6 +63,9 @@ internal sealed class TitleDocument
     [JsonPropertyName("touchLayout")]
     public string? TouchLayout { get; set; }
 
+    [JsonPropertyName("controlPresets")]
+    public ControlPresetsDocument? ControlPresets { get; set; }
+
     [JsonPropertyName("play")]
     public PlayDocument? Play { get; set; }
 
@@ -127,6 +130,27 @@ internal sealed class TitleDocument
 
         [JsonPropertyName("heatPreset")]
         public string? HeatPreset { get; set; }
+    }
+
+    internal sealed class ControlPresetsDocument
+    {
+        [JsonPropertyName("kind")]
+        public string? Kind { get; set; }
+
+        [JsonPropertyName("gamepad")]
+        public ControlPresetDocument? Gamepad { get; set; }
+
+        [JsonPropertyName("keyboardMouse")]
+        public ControlPresetDocument? KeyboardMouse { get; set; }
+    }
+
+    internal sealed class ControlPresetDocument
+    {
+        [JsonPropertyName("preset")]
+        public string? Preset { get; set; }
+
+        [JsonPropertyName("touchMouse")]
+        public bool? TouchMouse { get; set; }
     }
 
     internal sealed class PlayDocument

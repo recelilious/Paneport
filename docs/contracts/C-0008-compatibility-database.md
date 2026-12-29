@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.5 |
-| Date | 2026-12-27 |
+| Version | 1.6 |
+| Date | 2026-12-28 |
 | Owner | recelilious |
 
 This contract defines where per-title settings and test results live, their format, and the rules for changing them.
@@ -24,7 +24,7 @@ This contract defines where per-title settings and test results live, their form
   | Fields | Order |
   |---|---|
   | Compatibility: `runtimes`, `jitPoolMiB`, `translator`, `prefix` | Schema defaults, the user's defaults, the bundled entry, the device layer |
-  | Preferences: `graphics`, `touchLayout`, `play` | Schema defaults, the bundled entry, the user's defaults, the device layer |
+  | Preferences: `graphics`, `touchLayout`, `controlPresets`, `play` | Schema defaults, the bundled entry, the user's defaults, the device layer |
   | Every other field, which the user's defaults never hold | Schema defaults, the bundled entry, the device layer |
 
   There are two exceptions: a `drm` value set in the bundled entry wins over a computed one, and over the user's `ceg` declaration, while the device runs the reviewed program, and the device layer can never turn `launch` into `direct` for a title whose `drm` requires the Dock path (section 5). For a Steam title, the device runs the reviewed program when the device layer names no `executable.path` other than the bundled entry's; a path where the bundled entry names none is another program. For a `local-` title, it does when the device layer holds an entry for the title whose `exeSha256` values are all among the bundled entry's, whatever path that entry names. Otherwise only the computed classification and, for a `local-` title, the user's `ceg` declaration count, so the title takes the Dock path, or the app refuses to launch a `local-` title whose values do not satisfy the launch rule of section 5.
@@ -52,8 +52,9 @@ All sizes are in MiB (1,048,576 bytes).
 | `environment` | object | Environment variables for the game. Keys must come from an allow-list in the schema. |
 | `helperPolicy` | object | `blockedExecutables`: helper programs the session refuses to start, such as crash reporters. |
 | `prefix` | string | `shared` (default) or `isolated`. |
-| `touchLayout` | string | The layout of the on-screen controls, by the name of a layout that the app ships. |
-| `play` | object | How the title is shown and controlled: `display` (`full` or `side`), `controls` (`auto`, `onScreen`, `controller` or `touchOnly`), `touch` (`direct`, `trackpad` or `off`) and `locale` (a language that the app offers, such as `zh-CN`). |
+| `touchLayout` | string | The layout of the on-screen controls from before the control presets, by the name of a layout that the app ships. An app with control presets does not read it. |
+| `controlPresets` | object | How the title is operated (section 7): `kind` (the kind in use, `gamepad` or `keyboardMouse`), and for each kind an object of that name with `preset` (the name of a preset that the app ships or, on the device only, the id of one of the user's own) and `touchMouse` (boolean: whether a touch on the picture is the mouse while the preset sends gamepad input alone). The user's defaults name only shipped and shared presets. Each member counts by itself in the order of the layers (section 1). |
+| `play` | object | How the title is shown and controlled: `controls` (`auto`, `onScreen`, `controller` or `touchOnly`) and `locale` (a language that the app offers, such as `zh-CN`). `display` (`full` or `side`) and `touch` (`direct`, `trackpad` or `off`) are from before the control presets, which hold both. An app with control presets does not read them. |
 | `rating` | string | Computed from the reports, see section 3. |
 | `reports` | array | Test reports, see section 4. |
 
@@ -97,7 +98,7 @@ The CI check rejects a file whose `rating` differs from this result (C-0011).
 - **Launch follows the classification.** `launch` is `direct` only when `steamApi` and `steamStub` are false and `ceg` is `no`; otherwise it is `dock`. A `local-` title is launched only when `steamApi` and `steamStub` are false and `ceg` is `no`; otherwise the app refuses to launch it. The CI check rejects any other combination, including a `local-` file whose `drm` shows a Steam marker.
 - **The user's `ceg` declaration.** For a `local-` title the user may declare in the device layer that its main program has no CEG, as `drm.ceg` `no`. The declaration covers the main program only, not programs that it starts, and is valid only while the device entry's `id.exeSha256` lists exactly one hash. Before every launch the app hashes the file that `executable.path` names and uses the declaration only when that hash is the one listed; otherwise it removes the declaration. The app classifies the title again whenever files of the title are replaced, and a new classification of the same program keeps the declaration. It sets `ceg` only: a title whose `steamApi` or `steamStub` is true is still refused, and a `ceg` value that the bundled entry sets wins over it while the device runs the reviewed program (section 1). It supplies only the `ceg` value that the app's own launch rule reads. It skips, satisfies or replaces no check that Steam or a DRM performs, removes or emulates nothing, and never changes a program file, an argument or an environment variable. It never applies to a Steam title.
 - **No field may skip, satisfy or replace a Steam or DRM check** (C-0007 section 5). The environment allow-list never contains `SteamAppId`, `SteamGameId`, `SteamAppPath` or any other variable read by `steam_api` or a DRM wrapper. `arguments` never contain a switch that skips a launcher or an ownership check. `blockedExecutables` never lists a program that performs a license or DRM check.
-- **When a change applies.** A change of a default applies to every title that follows it, from that title's next start. What the in-game menu changes is an override of that title only.
+- **When a change applies.** A change of a default applies to every title that follows it, from that title's next start. What the in-game menu changes is an override of that title only. The one exception is a control preset that several titles share (section 7).
 - **A title keeps its prefix.** A title's saves lie in the prefix in which it ran. So once a title has been started, no change of `prefix` in the user's defaults or in the bundled entry moves it to another one; the app records the prefix at the first start. Only the user changes it for that title, after the app has said that the saves stay in the old prefix.
 - **Our own data only.** Every setting and report comes from Paneport's own tests. Nothing is copied, translated or imported from another project's compatibility list or per-game settings, such as those of Madeira and its forks, Winlator, GameNative or dxmt.report (C-0001 section 6). Such lists may only be read to learn what is feasible.
 - **No game material.** No game files, assets, program files or other copyrighted material from a game.
@@ -110,6 +111,26 @@ The CI check rejects a file whose `rating` differs from this result (C-0011).
 
 The data is released under the repository's MIT license, as recelilious decided on 2026-10-28. JSON files cannot carry a license header, so `REUSE.toml` at the repository root declares their license (C-0010 section 6).
 
+## 7. Control presets
+
+A control preset says what stands on the screen while a title runs, what each control sends, and what touches on the picture do. recelilious decided on 2026-12-28 how presets work.
+
+- **Two kinds.** A preset is of the kind `gamepad` or `keyboardMouse`, by the buttons that the user operates. What they send does not change the kind: a button of a gamepad may send a key, and a key may send a button of a gamepad. Each title has one preset of each kind, and uses one of the two kinds. A real controller always works by the title's preset of the kind `gamepad`.
+- **Shipped and own presets.** A preset that the app ships never changes on the device: a change of it is stored as a preset of the user's own. The user's own presets lie in `Library/Application Support/Paneport/controls/` (C-0004 section 4), one file each. Each of them belongs to one title or is shared by all titles.
+- **When a change applies.** A change of a preset applies at once, also while the title runs. The size in which the title draws may wait for its next start. A change of a shared preset applies to every title that uses it. When there are several, the app first asks whether the change is for all of them or for a copy for this title alone.
+- **When a title is removed,** the presets that belong to it go the way of its other settings. Those of a Steam title stay on the device and apply again when it comes back. Those of a `local-` title are deleted with its device entry, and the app says so when it asks before the removal. Shared presets stay.
+- **A preset that is missing or damaged** counts as not set. The next layer's applies then, at last one that the app ships, and the launch goes on.
+- **What a preset can do.** It sends gamepad input, keys and mouse input to the running title. It can also open the app's keyboard or the menu, and change to another preset. It does nothing else. Its name and its labels are words that the user chose. Beside them it holds no program, file, path or address, and nothing about the user or the device.
+- **Nothing stays pressed.** What a control holds down is let go when the finger leaves it, or at the next touch for a control that locks. Everything is let go at once when the menu, the app's keyboard or the adjusting of the controls opens, when the preset changes, when a controller connects or disconnects, when the app is no longer active (another app, a call, the Control Center), and when the title ends. In these last cases a running macro ends too.
+- **Limits.** A preset has at most 40 controls and 8 macros. A macro has at most 32 steps, and one run of it takes at most 10 seconds. Every number has a range, and the name and every label a greatest length. The app checks all of this whenever it reads a preset.
+- **The shortest press.** A key or button that a preset presses stays down for at least 50 ms, unless everything is let go. A repeat and a macro also keep it up for at least 50 ms before the next press. So a game that looks at its input 24 times a second sees every press and every pause.
+- **Macros and online games.** Where the user makes a macro, the app says that some online games do not allow them.
+- **The mouse by touch.** While a preset sends gamepad input alone, the user can turn the touch mouse off and on (`touchMouse`). Until something else is set, it is off for the kind `gamepad` and on for the kind `keyboardMouse`. While the app's keyboard is open, or while the user has turned the on-screen controls off, a touch on the picture is the mouse whatever `touchMouse` says.
+- **A preset as text.** The user can copy a preset as one text and paste it on another device. The text begins with the version of its form and holds a check sum, and the same preset always gives the same text. It is scrambled so that it is copied as one piece. That is no encryption, and the app never calls it one.
+- **A pasted text is untrusted.** The app reads at most 4,000 characters. It takes a preset in only when it knows the version, the check sum is right, it knows every part, and every number lies in its range. Otherwise it refuses the whole text and changes nothing. Before the user decides, the app shows how the preset looks and what its macros press.
+- **Privacy.** A preset leaves the device only in a text that the user copies, or in the user's own backup. No log holds a key that was pressed, a text that was typed, or the name that the user gave a preset.
+- **Our own work.** The shipped presets, the look of the controls and the form of the text are Paneport's own. Nothing comes from the layouts or codes of another product (C-0001 section 6).
+
 ## Change log
 
 | Version | Date | Notes |
@@ -121,3 +142,4 @@ The data is released under the repository's MIT license, as recelilious decided 
 | 1.3 | 2026-12-24 | Accepted by recelilious. Comes from stages M8.1 and M8.4. Section 2: `memoryEstimateMiB` covers every program of the title's session, because all of them run in the app's one iOS process, so that the footprint cannot tell them apart, and the check before a launch (M6.3) needs the sum. `graphics` gets `heatPreset`, so that a title can have a heat preset of its own beside the app's default, as recelilious confirmed for the frame-rate control on 2026-12-24. |
 | 1.4 | 2026-12-26 | Accepted by recelilious. Comes from recelilious's decisions of 2026-12-22 to 2026-12-24 on the interface. Section 1: the user's defaults, one set of settings for all titles, become a layer of their own. For compatibility fields the bundled entry wins over them, for preferences they win over the bundled entry. Section 2: the fields `touchLayout`, which the schema has already, and `play`; `heatPreset` may also stand in the user's defaults. Section 5: when a change applies, and that a title that has been started keeps its prefix. |
 | 1.5 | 2026-12-27 | Accepted by recelilious. Comes from the review of the pull request that brought the three changes of 2026-12-26 (#280): this sentence no longer agreed with them. Section 1: a title with no bundled entry runs without that layer, so the user's defaults and its device entry count for it too. The row of 1.4 names the days of its decisions rightly. |
+| 1.6 | 2026-12-28 | Accepted by recelilious, together with C-0004 1.12. Comes from recelilious's request of 2026-12-28 for one system of control presets in a game. Section 7, new: the two kinds, shipped, own and shared presets, what becomes of those of a removed title, what a preset can do, that nothing stays pressed, the limits and the shortest press, the mouse by touch, and presets as text, where a pasted one is untrusted. Section 2: the field `controlPresets`; `touchLayout` and two members of `play` belong to the time before. Section 1: `controlPresets` is a preference. Section 5: a shared preset is the exception to what the in-game menu changes. |

@@ -11,8 +11,12 @@ namespace Paneport.DeviceTest.NativePages;
 // (docs/design/native-pages.md sections 11 and 12).
 internal static class TitlePictures
 {
-    public static bool Has(string name) => name is "title" or "title-menu" or "title-question" or "title-get"
-        or "title-busy" or "title-added" or "title-developer" or "title-advanced" or "add" or "add-program";
+    public static bool Has(string name) => AsksAboutOwnFiles(name)
+        || name is "title" or "title-menu" or "title-question" or "title-get" or "title-busy"
+        or "title-added" or "title-developer" or "title-advanced" or "add" or "add-program";
+
+    // The question about a title that has Windows files of its own.
+    public static bool AsksAboutOwnFiles(string name) => name == "title-question-own";
 
     public static Task OpenAsync(string name, FrameViewModel frame, FrameController controller) => name switch
     {
@@ -23,7 +27,7 @@ internal static class TitlePictures
         "title-added" => OpenAsync(frame, SampleTitles.AddedName),
         "title-developer" => OpenAtTheEndAsync(frame, controller),
         "title-advanced" => OpenTheAdvancedAsync(frame),
-        "title-question" => AskAsync(frame),
+        "title-question" or "title-question-own" => AskAsync(frame),
         "title-menu" => OpenTheMenuAsync(frame, controller),
         _ => OpenAsync(frame, SampleTitles.First),
     };

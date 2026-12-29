@@ -2,16 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text;
+using Paneport.Core.Compat;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Storage;
 
 namespace Paneport.Core.Prefixes;
 
 /// <summary>
-/// The prefix installer of docs/design/runtime-ios.md section 7. A first install copies the template
-/// into a staging folder next to the target, writes the marker last and renames the folder. An update
-/// replaces only the folders that the template's marker names, file by file, adds the parts of the
-/// registry that it names, and rewrites the installed marker last. A prefix without a valid marker is never touched.
+/// The prefix installer of docs/design/runtime-ios.md section 7. A first install copies the
+/// template into a staging folder next to the target, writes the marker last and renames the
+/// folder. An update replaces only the folders that the template's marker names, file by file, adds
+/// the parts of the registry that it names, and rewrites the installed marker last. A prefix
+/// without a valid marker is never touched. It also deletes the prefix of a title's own when the
+/// player removes the title with it, which its turns keep apart from an install.
 /// </summary>
 /// <remarks>
 /// The log names paths relative to the app container only. A failure is logged and reported with the
@@ -22,6 +26,10 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
     // In front of the name of a prefix whose first install is not finished.
     internal const string StagingPrefix = ".staging-";
 
+    // In front of the name of a prefix that is being deleted. A dot is in no prefix's name, so
+    // nothing takes such a folder for one.
+    internal const string RemovedPrefix = ".removed-";
+
     private const string LogSource = nameof(PrefixInstaller);
     private const string TemporarySuffix = ".paneport-tmp";
 
@@ -31,6 +39,10 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
     private readonly IBackupMarks _marks;
     private readonly ILog _log;
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    // Whether this run of the app has looked for what an interrupted deletion left. Used under the
+    // gate.
+    private bool _swept;
 
     /// <summary>Creates the installer for an app container.</summary>
     /// <param name="containerRoot">The app container's root folder.</param>
@@ -54,6 +66,9 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
 
     private string PrefixesPath => StorageLayout.PathOf(_containerRoot, StorageLayout.Prefixes);
 
+    // Whether the latest deletion found another run at work and had to wait for it; tests ask.
+    internal bool DeletionWaited { get; private set; }
+
     /// <inheritdoc />
     public string PathOf(string prefixName)
     {
@@ -68,7 +83,32 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await Task.Run(() => Run(prefixName, cancellationToken), cancellationToken).ConfigureAwait(false);
+            return await Task.Run(
+                () =>
+                {
+                    Sweep();
+                    return Run(prefixName, cancellationToken);
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> DeleteOwnAsync(TitleId id, Func<bool> isSessionThere, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(isSessionThere);
+        var prefix = PathOf(PrefixNames.Of(id, PrefixMode.Isolated));
+        var turn = _gate.WaitAsync(cancellationToken);
+        DeletionWaited = !turn.IsCompleted;
+        await turn.ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() => DeleteOwn(prefix, isSessionThere), cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -90,6 +130,75 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
 
     private static string Resolve(string root, string relative) =>
         Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+
+    // The rename is the whole of the commit: before it nothing has changed, and after it the title
+    // has no Windows files of its own, however far the deletion gets.
+    private bool DeleteOwn(string prefix, Func<bool> isSessionThere)
+    {
+        if (isSessionThere())
+        {
+            _log.Write(LogLevel.Warning, LogSource, "A Windows session is there, so no Windows files are deleted.");
+            return false;
+        }
+
+        if (!_files.DirectoryExists(prefix))
+        {
+            return true;
+        }
+
+        // A name of its own each time, so that what an earlier deletion left is never in the way.
+        var removed = Path.Combine(PrefixesPath, RemovedPrefix + Guid.NewGuid().ToString("N"));
+        try
+        {
+            _files.MoveDirectory(prefix, removed);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Setting Windows files aside failed with {exception.GetType().Name}; they stay.");
+            return false;
+        }
+
+        DeleteRemoved(removed);
+        return true;
+    }
+
+    private void DeleteRemoved(string folder)
+    {
+        try
+        {
+            _files.DeleteDirectoryTree(folder);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(
+                LogLevel.Warning,
+                LogSource,
+                $"Some files of removed Windows files are left ({exception.GetType().Name}); the next start of the app deletes them.");
+        }
+    }
+
+    // What an interrupted deletion left goes with the first run of a process. It never fails an
+    // install.
+    private void Sweep()
+    {
+        if (_swept)
+        {
+            return;
+        }
+
+        _swept = true;
+        try
+        {
+            foreach (var name in _files.ListFolders(PrefixesPath).Where(name => name.StartsWith(RemovedPrefix, StringComparison.Ordinal)))
+            {
+                DeleteRemoved(Path.Combine(PrefixesPath, name));
+            }
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Looking for removed Windows files failed with {exception.GetType().Name}.");
+        }
+    }
 
     private PrefixInstallResult Run(string prefixName, CancellationToken cancellationToken)
     {

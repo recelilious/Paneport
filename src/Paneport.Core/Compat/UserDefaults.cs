@@ -31,6 +31,9 @@ public sealed record UserDefaults
     /// <summary>Gets the layout of the on-screen controls.</summary>
     public string? TouchLayout { get; init; }
 
+    /// <summary>Gets how titles are operated, by control presets.</summary>
+    public ControlPresetSettings? ControlPresets { get; init; }
+
     /// <summary>Gets how titles are shown and controlled, and their language.</summary>
     public PlaySettings? Play { get; init; }
 }

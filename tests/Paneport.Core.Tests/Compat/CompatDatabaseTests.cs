@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Xunit;
@@ -118,5 +119,10 @@ public sealed class CompatDatabaseTests
             file => Assert.True(
                 PadLayout.Knows(file.Result.Entry!.TouchLayout),
                 $"{file.FileName}: touchLayout names a layout that the app does not ship."));
+
+        // The same holds for the control presets, each of which is of one kind.
+        Assert.All(files, file => Assert.All(Enum.GetValues<ControlPresetKind>(), kind => Assert.True(
+            file.Result.Entry!.ControlPresets?.Of(kind)?.Preset is not { } name || ShippedPresets.Find(name)?.Kind == kind,
+            $"{file.FileName}: controlPresets names a preset that the app does not ship for this kind.")));
     }
 }

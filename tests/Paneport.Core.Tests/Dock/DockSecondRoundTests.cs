@@ -376,6 +376,132 @@ public sealed class DockSecondRoundTests : IDisposable
         Assert.Equal([_phone.PassFile], Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(_phone.PassFile)!));
     }
 
+    // A later round asks for the pass of round 2, so that round 2 need not run again for it. A first round
+    // that runs again leaves it alone.
+    [Fact]
+    public async Task ASecondRoundThatPassedIsNotedAndTheNoteOfTheFirstStaysAsItWas()
+    {
+        await _phone.PassFirstRoundAsync(Token);
+        var first = await File.ReadAllTextAsync(_phone.PassFile, Token);
+        var written = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(_phone.PassFile, written);
+
+        await PassSecondRoundAsync();
+
+        Assert.Equal(
+            $"""
+            paneport-dock-second-round 1
+            version 1700000000
+            packages {DockRoundPass.PackagesOf(_phone.Candidate!.Build)}
+            library {new string('a', 64)}
+            unpacked-files {new string('b', 64)}
+            exit 81
+            report 2
+
+            """.ReplaceLineEndings("\n"),
+            await File.ReadAllTextAsync(_phone.SecondPassFile, Token));
+        Assert.Equal((first, written), (await File.ReadAllTextAsync(_phone.PassFile, Token), File.GetLastWriteTimeUtc(_phone.PassFile)));
+        Assert.Equal(
+            [_phone.PassFile, _phone.SecondPassFile],
+            Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(_phone.PassFile)!).Order(StringComparer.Ordinal));
+        Assert.Equal(DockRoundPassState.Passed, SecondPass().Read(_phone.Candidate.Build));
+        Assert.True(SecondPass().IsFor(_phone.Candidate.Build, _phone.Unpacking.Client!));
+
+        await _phone.PassFirstRoundAsync(Token);
+        Assert.Equal(DockRoundPassState.Passed, SecondPass().Read(_phone.Candidate.Build));
+    }
+
+    // The note of an earlier pass goes as soon as the round runs again, and only a new pass brings one back.
+    // Each row changes one line of a whole report, or takes it out.
+    [Theory]
+    [InlineData(81, "version", "1")]
+    [InlineData(81, "exit", null)]
+    [InlineData(-1073741819, "exit", null)]
+    [InlineData(82, "exit", "81")]
+    [InlineData(81, "value-u5", null)]
+    [InlineData(81, "ended-at", "c2")]
+    [InlineData(81, "answer-u20", "unknown")]
+    [InlineData(81, "guard-c7", "unknown")]
+    [InlineData(81, "export-x2", "missing")]
+    [InlineData(81, "object", "unknown")]
+    [InlineData(81, "library-size", "unknown")]
+    [InlineData(81, "library-sha256", "unknown")]
+    [InlineData(81, "failure-code", "unknown")]
+    public async Task ASecondRoundThatDidNotPassLeavesNoNoteOfItsOwn(long code, string name, string? value)
+    {
+        await _phone.PassFirstRoundAsync(Token);
+        await PassSecondRoundAsync();
+        Assert.True(File.Exists(_phone.SecondPassFile));
+        var whole = Report("dockhost_second_round");
+        var start = $"dock-try: {name} ";
+        Assert.Single(whole, line => line.StartsWith(start, StringComparison.Ordinal));
+        _phone.Session.DuringLaunch = () => _phone.End(
+            code,
+            whole.Select(line => !line.StartsWith(start, StringComparison.Ordinal) ? line : value is null ? null : start + value).OfType<string>());
+
+        await FinishAsync(Try.StartSecondRoundAsync);
+
+        Assert.False(File.Exists(_phone.SecondPassFile));
+        Assert.True(File.Exists(_phone.PassFile));
+    }
+
+    [Fact]
+    public async Task ASecondRoundWhoseSessionDidNotStopLeavesNoNote()
+    {
+        await _phone.PassFirstRoundAsync(Token);
+        await PassSecondRoundAsync();
+        Assert.True(File.Exists(_phone.SecondPassFile));
+        _phone.Session.StopFailure = "System";
+        _phone.Session.DuringLaunch = () => _phone.End(81, Report("dockhost_second_round"));
+
+        await FinishAsync(Try.StartSecondRoundAsync);
+
+        Assert.False(File.Exists(_phone.SecondPassFile));
+        Assert.True(File.Exists(_phone.PassFile));
+    }
+
+    [Theory]
+    [InlineData("1700000001", false)]
+    [InlineData("1700000000", true)]
+    public async Task ThePassOfTheSecondRoundIsNotThatOfAnotherCandidate(string version, bool otherPackages)
+    {
+        await _phone.PassFirstRoundAsync(Token);
+        await PassSecondRoundAsync();
+
+        _phone.SetCandidate(version, otherPackages);
+
+        Assert.Equal(DockRoundPassState.Other, SecondPass().Read(_phone.Candidate!.Build));
+        Assert.False(SecondPass().IsFor(_phone.Candidate.Build, _phone.Unpacking.Client!));
+    }
+
+    // Neither round takes the other's note, nor one that differs from its own form.
+    [Fact]
+    public async Task ANoteOfTheOtherRoundOrADamagedOneIsNone()
+    {
+        await _phone.PassFirstRoundAsync(Token);
+        await PassSecondRoundAsync();
+        var first = await File.ReadAllTextAsync(_phone.PassFile, Token);
+        var second = await File.ReadAllTextAsync(_phone.SecondPassFile, Token);
+
+        foreach (var text in new[]
+        {
+            first,
+            second.Replace("report 2", "report 1", StringComparison.Ordinal),
+            second.Replace("second-round", "first-round", StringComparison.Ordinal),
+            second[..^1],
+            string.Empty,
+        })
+        {
+            await File.WriteAllTextAsync(_phone.SecondPassFile, text, Token);
+            Assert.Equal(DockRoundPassState.Damaged, SecondPass().Read(_phone.Candidate!.Build));
+        }
+
+        await File.WriteAllTextAsync(_phone.PassFile, second, Token);
+        _phone.Launch();
+
+        AssertNotOffered(First + " The note that it passed cannot be read.");
+    }
+
     // The page can stay open while a program changes the note, so the tap reads it again.
     [Fact]
     public async Task TheTapReadsTheNoteAgain()
@@ -396,6 +522,7 @@ public sealed class DockSecondRoundTests : IDisposable
     public async Task OtherUnpackedFilesThanThoseOfTheFirstRoundStartNothing(char library, char list)
     {
         await _phone.PassFirstRoundAsync(Token);
+        await PassSecondRoundAsync();
         _phone.Unpacking = new(new DockTryClient("two.zip", 1234, new string(library, 64), new string(list, 64), ["steamclient64.dll"]));
 
         await FinishAsync(Try.StartSecondRoundAsync);
@@ -403,6 +530,7 @@ public sealed class DockSecondRoundTests : IDisposable
         Assert.Equal("Round 1 first: the unpacked files are not those with which the first try passed. Run the first try again.", Try.Status);
         Assert.Empty(_phone.Session.Calls);
         AssertNotOffered(First);
+        Assert.False(File.Exists(_phone.SecondPassFile));
         AssertNothingIsLeft();
         Assert.True(Try.CanStart);
     }
@@ -702,6 +830,7 @@ public sealed class DockSecondRoundTests : IDisposable
         Assert.Equal(program == "dockhost.exe", Try.Status.StartsWith("No result", StringComparison.Ordinal));
         Assert.Contains($"Exit code: {code}\n", Try.Record, StringComparison.Ordinal);
         Assert.Equal(code == 81, Try.Status.StartsWith(Done, StringComparison.Ordinal));
+        Assert.Equal(code == 81 ? DockRoundPassState.Passed : DockRoundPassState.Missing, SecondPass().Read(_phone.Candidate!.Build));
         AssertNothingIsLeft();
 
         // The page's sentence comes from the report, so the log only has the code.
@@ -880,6 +1009,16 @@ public sealed class DockSecondRoundTests : IDisposable
     }
 
     private static IReadOnlyList<string> Report(string name) => DockGrammar.Outputs(DockGrammar.ReadCase(name).Expected).First();
+
+    // Runs a second round that passes, and opens the app again.
+    private async Task PassSecondRoundAsync()
+    {
+        _phone.Session.DuringLaunch = () => _phone.End(81, Report("dockhost_second_round"));
+        await FinishAsync(Try.StartSecondRoundAsync);
+        _phone.Launch();
+    }
+
+    private DockRoundPass SecondPass() => new(_phone.Root, DockTryRound.Second);
 
     private static IEnumerable<string> Names(string folder) =>
         Directory.EnumerateFileSystemEntries(folder).Select(path => Path.GetFileName(path)!);

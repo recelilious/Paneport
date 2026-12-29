@@ -349,6 +349,32 @@ public sealed class FileRecoveryTests
         Assert.Empty(workspace.StagingEntries());
     }
 
+    // A copy of a title's saves, begun before the title is removed with its Windows files.
+    [Fact]
+    public async Task NoWindowsFilesAreDeletedUnderACopy()
+    {
+        using var workspace = new FileWorkspace();
+        Write(workspace.Drive, "a");
+        Directory.CreateDirectory(workspace.Exported);
+        using var manager = workspace.Manager();
+        var plan = await manager.PlanCopyAsync(
+            [await LocationAsync(manager, FilePlaceKind.DriveC, "a")], await LocationAsync(manager, FilePlaceKind.Exported), Token);
+        var refused = new List<bool>();
+        var progress = new Immediate(_ => refused.Add(workspace.Gate.TryKeepOut() is null));
+        var deletion = workspace.Gate.TryKeepOut();
+
+        var run = manager.RunAsync(plan, FileAnswer.None, progress, Token);
+
+        Assert.False(run.IsCompleted);
+        Assert.Empty(refused);
+
+        deletion!.Dispose();
+        Assert.Null((await run).Refusal);
+        Assert.NotEmpty(refused);
+        Assert.DoesNotContain(false, refused);
+        Assert.False(workspace.Gate.IsRead);
+    }
+
     [Fact]
     public async Task TheDeviceStaysAtWorkFromTheBeginningOfARunToItsEnd()
     {

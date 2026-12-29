@@ -50,6 +50,17 @@
   },
   "prefix": "isolated",
   "touchLayout": "standard",
+  "controlPresets": {
+    "kind": "keyboardMouse",
+    "gamepad": {
+      "preset": "beside-picture",
+      "touchMouse": true
+    },
+    "keyboardMouse": {
+      "preset": "trackpad",
+      "touchMouse": false
+    }
+  },
   "rating": "runs",
   "reports": [
     {

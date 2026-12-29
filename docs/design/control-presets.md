@@ -316,7 +316,7 @@ Since S8.5.18 the panel over a game can change what a control sends (`ControlCho
 
 ## 16. Not there yet
 
-- What a control sends cannot be changed yet, and neither can a key be added (S8.5.18, S8.5.19).
+- The buttons of a real controller send what they are, whatever the preset says (S8.5.19).
 - A control that starts a macro does nothing yet (S8.5.20).
 - What a thumb and an eye have to judge: whether the controls can be read on bright and on dark games, the sizes of section 8, and in section 9 the way of a stick, the reach beside it, the time of a double tap, and the speed of the mouse and the wheel.
 - A title whose preset has the smaller picture draws in that size also when a controller is connected at its start, and its picture is then scaled up. Whether that can be seen, and how sharp a picture is whose size was changed while the game ran, is for the iPhone.

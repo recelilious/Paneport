@@ -112,6 +112,12 @@ internal static class GamePictures
             case "game-keyboard" or "game-keyboard-more" or "game-keyboard-top":
                 await OpenTheKeyboardAsync(over);
                 Type(over.Model.Keyboard!, name);
+                if (name == "game-keyboard-more")
+                {
+                    ShowThePasteButtons(over);
+                    await Task.Delay(4000);
+                }
+
                 return;
             case "game-adjust-add" or "game-adjust-keys":
                 await OpenThePanelAsync(over);
@@ -221,6 +227,59 @@ internal static class GamePictures
         keyboard.Keys.Began(1, keys.First(key => key.Word == "Shift"));
         keyboard.Keys.Ended(1);
         keyboard.Keys.Began(2, keys.First(key => key.Word == "W"));
+    }
+
+    private static void ShowThePasteButtons(OverGameView over)
+    {
+        UIPasteControl make(UIPasteControlDisplayMode mode, UIColor? ground, UIColor? words, int height, bool target)
+        {
+            var configuration = new UIPasteControlConfiguration { DisplayMode = mode };
+            if (ground is not null)
+            {
+                configuration.BaseBackgroundColor = ground;
+                configuration.BaseForegroundColor = words;
+                configuration.CornerStyle = UIButtonConfigurationCornerStyle.Capsule;
+            }
+
+            var paste = new UIPasteControl(configuration);
+            if (target)
+            {
+                paste.Target = over.Keyboard;
+            }
+
+            if (height > 0)
+            {
+                paste.HeightAnchor.ConstraintEqualTo(height).Active = true;
+            }
+
+            return paste;
+        }
+
+        UIView[] made =
+        [
+            make(UIPasteControlDisplayMode.LabelOnly, UIColor.FromWhiteAlpha(0.28f, 1), UIColor.White, 32, true),
+            make(UIPasteControlDisplayMode.LabelOnly, UIColor.FromWhiteAlpha(0.28f, 1), UIColor.White, 0, true),
+            make(UIPasteControlDisplayMode.IconAndLabel, UIColor.FromWhiteAlpha(0.28f, 1), UIColor.White, 0, true),
+            make(UIPasteControlDisplayMode.LabelOnly, UIColor.SecondarySystemGroupedBackground, UIColor.Label, 0, true),
+            make(UIPasteControlDisplayMode.IconAndLabel, UIColor.SecondarySystemGroupedBackground, UIColor.Label, 0, true),
+            make(UIPasteControlDisplayMode.LabelOnly, UIColor.FromRGB(71, 71, 71), UIColor.White, 0, true),
+            make(UIPasteControlDisplayMode.IconAndLabel, null, null, 0, true),
+            make(UIPasteControlDisplayMode.IconAndLabel, null, null, 0, false),
+        ];
+        var rows = new UIStackView([.. made.Select((one, index) =>
+        {
+            var number = new UILabel { Text = $"{index + 1}", TextColor = UIColor.White };
+            return (UIView)new UIStackView([number, one]) { Spacing = 8 };
+        })])
+        {
+            Axis = UILayoutConstraintAxis.Horizontal,
+            Spacing = 14,
+            Alignment = UIStackViewAlignment.Center,
+            TranslatesAutoresizingMaskIntoConstraints = false,
+        };
+        over.AddSubview(rows);
+        rows.TopAnchor.ConstraintEqualTo(over.TopAnchor, 12).Active = true;
+        rows.LeadingAnchor.ConstraintEqualTo(over.LeadingAnchor, 70).Active = true;
     }
 
     // The app's own keyboard, by its button in the menu.

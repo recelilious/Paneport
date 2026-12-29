@@ -28,7 +28,6 @@ internal sealed class ChoicePage : ControlsPageView
         Spacing = 8,
     };
 
-    private readonly UIView _keys;
     private ChoiceView? _groups;
     private IReadOnlyList<string>? _names;
     private IReadOnlyList<ControlChoice>? _shown;
@@ -40,9 +39,6 @@ internal sealed class ChoicePage : ControlsPageView
         _choice = model.Choice;
         Spacing = 10;
         _board = new BoardView(Press, Lift, StateOf);
-        // The second page of the keys is lower, and the stack gives everything its own width.
-        _keys = new UIStackView([_board]) { Axis = UILayoutConstraintAxis.Vertical };
-        AddArrangedSubview(_keys);
         AddArrangedSubview(_choices);
     }
 
@@ -57,11 +53,19 @@ internal sealed class ChoicePage : ControlsPageView
     {
         ShowTheGroups();
         var keys = _choice.Keys;
-        _keys.Hidden = keys.Count == 0;
         if (keys.Count > 0)
         {
             _board.Show(keys, WidthOfTheBoard / KeyboardLayout.Columns, HeightOfAKey);
             _board.Light();
+            if (_board.Superview is null)
+            {
+                InsertArrangedSubview(_board, (nuint)(ArrangedSubviews.Length - 1));
+            }
+        }
+        else
+        {
+            // Hidden it would still ask for its own width, which other choices do not have.
+            _board.RemoveFromSuperview();
         }
 
         _choices.Hidden = _choice.Choices.Count == 0;

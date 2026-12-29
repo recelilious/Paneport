@@ -36,18 +36,22 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
     private bool _isCurveOpened;
     private bool _isDeadZoneOpened;
 
-    internal ControlsEditorViewModel(GameControlsViewModel owner, ControlPreset preset)
+    internal ControlsEditorViewModel(GameControlsViewModel owner, ControlPreset preset, TimeProvider time)
     {
         _owner = owner;
+        Macro = new(this, time);
+        EditMacro = new(ControlPresetTexts.EditMacro, command(() => Turn(ControlsPage.Macro), () => HasMacro));
         Controls = new(preset);
         Undo = new(ControlPresetTexts.Undo, command(Controls.Undo, () => Controls.CanUndo));
         Redo = new(ControlPresetTexts.Redo, command(Controls.Redo, () => Controls.CanRedo));
         Try = new(ControlPresetTexts.Try, command(owner.Try, () => true));
         Done = new(FileTexts.Done, command(owner.EndAdjusting, () => true));
         Back = new(CommonTexts.Back, command(
-            () => Turn(Controls.Chosen < 0 ? ControlsPage.All : ControlsPage.One),
+            () => Turn(Page == ControlsPage.MacroKeys ? ControlsPage.Macro
+                : Controls.Chosen < 0 ? ControlsPage.All
+                : ControlsPage.One),
             () => Page is ControlsPage.Stick or ControlsPage.Add or ControlsPage.Picture or ControlsPage.Mouse
-                or ControlsPage.Sends));
+                or ControlsPage.Sends or ControlsPage.Macro or ControlsPage.MacroKeys));
         Picture = new(ControlPresetTexts.Picture, command(() => Turn(ControlsPage.Picture), () => true));
         Mouse = new(ControlPresetTexts.Mouse, command(() => Turn(ControlsPage.Mouse), () => true));
         NoMouse = new(OverlayTexts.DisableTouchMouse, DisableTouchMouse);
@@ -380,6 +384,16 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
     /// <summary>Gets what the pages of adding a key and of what a control sends offer.</summary>
     public ControlChoiceViewModel Choice { get; }
 
+    /// <summary>Gets the pages of the macro that the chosen control sends.</summary>
+    public MacroEditorViewModel Macro { get; }
+
+    /// <summary>Gets the button that opens the page of that macro.</summary>
+    public ShelfMenuItem EditMacro { get; }
+
+    /// <summary>Gets whether <see cref="EditMacro"/> shows: the chosen control sends a macro.</summary>
+    [ObservableProperty]
+    public partial bool HasMacro { get; private set; }
+
     /// <summary>Gets the button that says what the chosen control sends and opens its page.</summary>
     public ButtonRowViewModel Sends { get; }
 
@@ -506,8 +520,20 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
         Show();
     }
 
+    internal bool IsOpen => _isOpen;
+
+    internal void TurnTo(ControlsPage page) => Turn(page);
+
+    internal void Ask(NameQuestion? question) => WordQuestion = question;
+
     internal void Close()
     {
+        if (Page == ControlsPage.MacroKeys)
+        {
+            Macro.LeaveKeys();
+            Controls.EndStep();
+        }
+
         _isOpen = false;
         _ownStick = -1;
         _isCurveOpened = _isDeadZoneOpened = false;
@@ -635,10 +661,21 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
 
     private void Turn(ControlsPage page)
     {
+        // The keys that are down are let go while their page still shows, and its visit is one step.
+        if (Page == ControlsPage.MacroKeys || page == ControlsPage.MacroKeys)
+        {
+            Macro.LeaveKeys();
+            Controls.EndStep();
+        }
+
         Page = page;
         if (page is ControlsPage.Add or ControlsPage.Sends)
         {
             Choice.Begin(Controls.Preset, page == ControlsPage.Sends ? ChosenControl() : null);
+        }
+        else if (page == ControlsPage.MacroKeys)
+        {
+            Choice.Begin(Controls.Preset, null, forSteps: true);
         }
 
         Show();
@@ -771,12 +808,43 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             return;
         }
 
-        if (Page == ControlsPage.Add)
+        var isNewMacro = action.Kind == ControlActionKind.Macro && action.Value == Controls.Preset.Macros.Count;
+        if (Page == ControlsPage.MacroKeys)
+        {
+            Macro.Tap(action);
+        }
+        else if (Page == ControlsPage.Add && isNewMacro)
+        {
+            var count = Controls.Preset.Controls.Count;
+            Controls.Add(face, action, WithANewMacro);
+            if (Controls.Preset.Controls.Count > count)
+            {
+                Turn(ControlsPage.Macro);
+            }
+        }
+        else if (Page == ControlsPage.Add)
         {
             AddControl(face, action);
         }
         else if (Page == ControlsPage.Sends && ChosenControl() is { } control)
         {
+            if (isNewMacro)
+            {
+                var chosen = Controls.Chosen;
+                Controls.EndStep();
+                Controls.Change("new macro", preset => WithANewMacro(preset) with
+                {
+                    Controls =
+                    [
+                        .. preset.Controls.Select((one, at) => at != chosen ? one
+                            : one with { Action = action, Press = PressMode.Hold, EdgeAction = ControlAction.None }),
+                    ],
+                });
+                Controls.EndStep();
+                Turn(ControlsPage.Macro);
+                return;
+            }
+
             if (action != control.Action)
             {
                 ChangeOnce("sends", now => now with
@@ -791,6 +859,21 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
 
             Turn(ControlsPage.One);
         }
+    }
+
+    // An empty macro at the end of the list, with the first number whose name is free.
+    private static ControlPreset WithANewMacro(ControlPreset preset)
+    {
+        var number = 1;
+        while (preset.Macros.Any(macro => macro.Name == ControlPresetTexts.MacroNumber(number)))
+        {
+            number++;
+        }
+
+        return preset with
+        {
+            Macros = [.. preset.Macros, new(ControlPresetTexts.MacroNumber(number), MacroPlay.Once, [])],
+        };
     }
 
     private void ShowEdge(ControlPreset preset, PresetControl control)
@@ -833,6 +916,17 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
         var chosen = Controls.Chosen;
         var control = ChosenControl();
         var isStick = control?.Face.IsStick() == true;
+        var macro = control?.Action is { Kind: ControlActionKind.Macro } sent && sent.Value < preset.Macros.Count
+            ? sent.Value
+            : -1;
+
+        // Another control was chosen while keys are down on the page of the keys: they are let go first, which shows
+        // all anew.
+        if (Page == ControlsPage.MacroKeys && (macro < 0 || chosen != _chosen) && Macro.LeaveKeys())
+        {
+            return;
+        }
+
         if (chosen != _chosen)
         {
             WordQuestion = null;
@@ -844,6 +938,7 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             ControlsPage.All or ControlsPage.One => false,
             ControlsPage.Stick => isStick && chosen == _chosen,
             ControlsPage.Sends => control is not null && chosen == _chosen,
+            ControlsPage.Macro or ControlsPage.MacroKeys => macro >= 0 && chosen == _chosen,
             _ => chosen == _chosen || chosen < 0,
         };
         if (!stays)
@@ -881,6 +976,7 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
         HasPress = control is not null && control.Face.Gesture() == ControlGesture.Press && control.Action.CanBeHeld;
         HasWord = control is not null && control.Face.Gesture() == ControlGesture.Press;
         HasSends = CanSendOther;
+        HasMacro = macro >= 0;
         Sends.ButtonText = control is null ? string.Empty : ControlLook.Sends(control, preset);
         HasEdge = isStick && control!.Action.Kind == ControlActionKind.DirectionKeys;
         if (HasEdge)
@@ -892,6 +988,12 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
         {
             Choice.Show(preset, Page == ControlsPage.Sends ? control : null);
         }
+        else if (Page == ControlsPage.MacroKeys)
+        {
+            Choice.Show(preset, null, forSteps: true);
+        }
+
+        Macro.Show(macro, Page == ControlsPage.MacroKeys);
 
         IsStick = isStick;
         HasDoubleTap = isStick && (control!.Action == ControlAction.Pad(PadPart.LeftStick)
@@ -921,12 +1023,17 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             ControlsPage.Picture => ControlPresetTexts.Picture,
             ControlsPage.Mouse => ControlPresetTexts.Mouse,
             ControlsPage.Sends => ControlPresetTexts.SendsTitle,
+            ControlsPage.Macro => preset.Macros[macro].Name,
+            ControlsPage.MacroKeys => Macro.IsRecording ? ControlPresetTexts.Record : ControlPresetTexts.AddKeys,
             _ => ControlPresetTexts.AddControl,
         };
         Detail = Page switch
         {
             ControlsPage.All => ControlPresetTexts.HowToChoose,
             ControlsPage.One => ControlPresetTexts.Sends(ControlLook.Sends(control!, preset)),
+            ControlsPage.MacroKeys => Macro.IsRecording
+                ? ControlPresetTexts.PressToRecord
+                : ControlPresetTexts.PressToAdd,
             _ => string.Empty,
         };
         OnPropertyChanged(nameof(Choice));

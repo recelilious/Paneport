@@ -20,6 +20,7 @@ internal sealed class ControlsPanel : OverGameSheet
 
     private readonly ControlsEditorViewModel _model;
     private readonly ModelFollower _follower;
+    private readonly ModelFollower _macroFollower;
     private readonly NameAlert _word;
     private readonly UIScrollView _scroll = new() { TranslatesAutoresizingMaskIntoConstraints = false };
     private readonly NSLayoutConstraint _width;
@@ -37,6 +38,7 @@ internal sealed class ControlsPanel : OverGameSheet
     {
         _model = model;
         _follower = new ModelFollower(Draw);
+        _macroFollower = new ModelFollower(Draw);
         _word = new NameAlert(screen, () => model.WordQuestion) { Look = UIUserInterfaceStyle.Dark };
 
         // Larger texts would cover what they are about.
@@ -56,7 +58,8 @@ internal sealed class ControlsPanel : OverGameSheet
         _pages =
         [
             new AllControlsPage(model), new OneControlPage(model), new StickPage(model), new AddControlsPage(model),
-            new PicturePage(model), new MousePage(model), new ChoicePage(model),
+            new PicturePage(model), new MousePage(model), new ChoicePage(model), new MacroPage(model),
+            new MacroKeysPage(model),
         ];
         _all = new UIStackView([_steps, _way, _title])
         {
@@ -88,6 +91,7 @@ internal sealed class ControlsPanel : OverGameSheet
         ]);
         model.Controls.Changed += OnChanged;
         _follower.Start(model);
+        _macroFollower.Start(model.Macro);
     }
 
     // How wide it is now, for whoever finds it a place beside the chosen control.
@@ -104,6 +108,7 @@ internal sealed class ControlsPanel : OverGameSheet
     {
         _model.Controls.Changed -= OnChanged;
         _follower.Stop();
+        _macroFollower.Stop();
         foreach (var page in _pages)
         {
             page.Leave();

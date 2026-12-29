@@ -55,12 +55,14 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     /// <param name="input">The input that goes to the game.</param>
     /// <param name="keyboard">The app's keyboard, or null where there is none.</param>
     /// <param name="kept">What keeps the menu's changes for the title, or null where nothing does.</param>
+    /// <param name="time">The clock of a recorded macro, or null for the system's.</param>
     public GameOverlayViewModel(
         GameSessionController controller,
         SessionMonitor monitor,
         IGameInput input,
         GameKeyboard? keyboard = null,
-        TitlePlaySettings? kept = null)
+        TitlePlaySettings? kept = null,
+        TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         ArgumentNullException.ThrowIfNull(monitor);
@@ -69,7 +71,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _monitor = monitor;
         _input = input;
         _keyboard = keyboard;
-        Controls = new(this, input, keyboard, kept);
+        Controls = new(this, input, keyboard, kept, time ?? TimeProvider.System);
         Menu = new(this, controller, monitor, input, keyboard, kept);
         Keyboard = keyboard is null ? null : new(keyboard, kept);
         _controller.PropertyChanged += OnControllerChanged;

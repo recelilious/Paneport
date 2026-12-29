@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-29T10:56Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-29T11:18Z |
 
 Back to the [design index](README.md).
 
@@ -536,6 +536,8 @@ While a game runs, UIKit draws what lies over it: the on-screen controls ([contr
 | The feel of a stick | On the left the chart of its curve, 196 points wide, and on the right the names of the curves and dead zones, on iOS's segments, the numbers of the player's own, the switch of the double tap and a stick to try |
 | Add a control | Beside a gamepad its faces as they look on the screen, and an empty button. Beside keys the app's own keyboard, on which a tap adds a key; and on iOS's segments its second page, and the mouse with the rest (S8.5.18) |
 | What it sends (S8.5.18) | The same keyboard, with the key of the control lit, and on iOS's segments the parts of a gamepad, the second page of the keys, and the mouse with what the app does ([control-presets.md](control-presets.md) section 15) |
+| A macro (S8.5.20) | On the left its steps, which scroll by themselves, each with a button that takes it out; below the chosen one what it does, or how long it waits. On the right Record (录一遍), Add keys (加按键) and Add a wait (加等待), the name, how it runs, its limits, and Delete macro (删掉宏) ([control-presets.md](control-presets.md) section 17) |
+| The keys of a macro (S8.5.20) | The page of what a control sends, without macros and without what only the app does, and with the last steps above the keys |
 | Picture (S8.5.10) | Full screen or beside the picture, on iOS's segments; for the smaller picture its size, 80 to 120 percent, on a slider, and the five colors of its border; and a line which says that the game draws in the new size from its next start |
 | Mouse (S8.5.17) | The switch of the touch mouse where it counts; how a finger moves the mouse and how it clicks, each on iOS's segments with a line that explains it; and beside them the speed and the switches that fit ([control-presets.md](control-presets.md) section 14) |
 
@@ -548,7 +550,7 @@ While a game runs, UIKit draws what lies over it: the on-screen controls ([contr
 - **The question** is iOS's alert over the game, before the end and about a change of a shared preset, which can come while the menu is closed ([control-presets.md](control-presets.md) section 13). It closes the app's keyboard first. When the game ends meanwhile, the alert goes with the menu, and the pages come back.
 - **The app's own keyboard** (`GameKeyboardView`, S8.5.18) is a bar with iOS's own buttons, slider and paste button over the keys, which are one picture ([input.md](input.md) section 7.1). It is no glass: a dark ground, the keys and their words fade together as the slider says, and the bar stays as it is, so that the way back can always be seen. The menu's button stays, and stands below it while the keyboard is at the top. The panel shows the same keys (`BoardView`), at full strength.
 - **Nothing here runs code of ours while UIKit lays it out**; why, and what that rules out, is in [game-view-and-overlay.md](game-view-and-overlay.md) section 3.
-- **Not yet seen on an iPhone**: what the glass of the open menu costs beside a running game, whether a thumb reaches the button without the triggers, and what [control-presets.md](control-presets.md) section 17 lists for the controls.
+- **Not yet seen on an iPhone**: what the glass of the open menu costs beside a running game, whether a thumb reaches the button without the triggers, and what [control-presets.md](control-presets.md) section 18 lists for the controls.
 
 ## 27. The presets of a program
 

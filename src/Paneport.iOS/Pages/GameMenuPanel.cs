@@ -179,7 +179,7 @@ internal sealed class GameMenuPanel : OverGameSheet
     {
         var configuration = Capsule(UIButtonConfiguration.GrayButtonConfiguration, item);
         configuration.BaseBackgroundColor = UIColor.Black.ColorWithAlpha(DarknessOfTheEnd);
-        configuration.BaseForegroundColor = UIColor.FromRGB(255, 105, 97);
+        configuration.BaseForegroundColor = GameMenuRow.Red;
         return UIButton.GetButton(configuration, MenuActions.For(item));
     }
 

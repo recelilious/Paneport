@@ -44,8 +44,7 @@ internal static class GamePictures
         or "game-adjust-stick" or "game-adjust-add" or "game-adjust-picture" or "game-adjust-mouse" or "game-try"
         or "game-starting" or "game-hot" or "game-menu" or "game-menu-bright" or "game-menu-controller"
         or "game-menu-keyboard" or "game-question" or "game-keyboard" or "game-keyboard-more" or "game-keyboard-top"
-        or "game-adjust-keys" or "game-adjust-sends"
-        or "game-point";
+        or "game-adjust-keys" or "game-adjust-sends" or "game-adjust-macro" or "game-adjust-record" or "game-point";
 
     public static async Task OpenAsync(string name, AppServices services, RootViewController root)
     {
@@ -53,7 +52,7 @@ internal static class GamePictures
         phone.Starting = name == "game-starting" ? new TaskCompletionSource() : null;
         var preset = name switch
         {
-            "game-keys" or "game-adjust-keys" => ShippedPresets.Shooter,
+            "game-keys" or "game-adjust-keys" or "game-adjust-macro" or "game-adjust-record" => ShippedPresets.Shooter,
             "game-beside" => ShippedPresets.BesidePicture,
             "game-point" => ShippedPresets.Direct,
             _ => null,
@@ -120,6 +119,12 @@ internal static class GamePictures
             case "game-keyboard" or "game-keyboard-more" or "game-keyboard-top":
                 await OpenTheKeyboardAsync(over);
                 Type(over.Model.Keyboard!, name);
+                return;
+            case "game-adjust-macro" or "game-adjust-record":
+                await OpenThePanelAsync(over);
+                Drag(over, ControlFace.Blank, 0, 0);
+                over.Model.Controls.Editor.EditMacro.Command.Run();
+                await ShowTheMacroAsync(over, isRecording: name == "game-adjust-record");
                 return;
             case "game-adjust-add" or "game-adjust-keys":
                 await OpenThePanelAsync(over);
@@ -324,6 +329,40 @@ internal static class GamePictures
 
             touches.Moved(finger, place.X + x, place.Y + y);
         }
+    }
+
+    // A key of the page that takes the steps of a macro, down and up.
+    public static void Record(OverGameView over, int usage, bool letsGo = true)
+    {
+        var editor = over.Model.Controls.Editor;
+        var macro = editor.Macro;
+        macro.Began(usage, editor.Choice.Keys.First(key => key.Usages[0] == usage));
+        if (letsGo)
+        {
+            macro.Ended(usage);
+        }
+    }
+
+    // The shipped macro with its pause chosen, or its keys pressed anew, with the last one still down.
+    private static async Task ShowTheMacroAsync(OverGameView over, bool isRecording)
+    {
+        var macro = over.Model.Controls.Editor.Macro;
+        if (!isRecording)
+        {
+            macro.Steps[1].Choose.Execute(null);
+            return;
+        }
+
+        const int KeyW = 0x1a, KeyShift = 0xe1, KeySpace = 0x2c;
+        macro.Record.Command.Run();
+        foreach (var usage in (int[])[KeyW, KeyW, KeySpace])
+        {
+            Record(over, usage);
+            await Task.Delay(120);
+        }
+
+        Record(over, KeyShift, letsGo: false);
+        over.Panel.Shown.Draw();
     }
 
     // One of the shipped presets, as if the player had chosen it for this title.

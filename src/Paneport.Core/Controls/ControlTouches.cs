@@ -20,7 +20,7 @@ namespace Paneport.Core.Controls;
 /// Everything is let go when <see cref="LetGo"/> or <see cref="Show"/> is called, and whenever the router lets go of
 /// what the title holds or the controls come or go: when the menu or the app's keyboard opens, a controller connects,
 /// the app is no longer active or the title ends (C-0008 section 7). A finger that is still down then counts again only
-/// after it was lifted.
+/// after it was lifted, and every macro ends.
 /// </para>
 /// <para>Used from the main thread.</para>
 /// </remarks>
@@ -42,6 +42,7 @@ public sealed class ControlTouches : IDisposable
     private readonly GameInputRouter _router;
     private readonly TimeProvider _time;
     private readonly ControlOutput _output;
+    private readonly MacroPlayer _macros;
     private readonly List<Finger> _fingers = [];
     private readonly HashSet<int> _locked = [];
     private ControlShown[] _shown = [];
@@ -62,6 +63,7 @@ public sealed class ControlTouches : IDisposable
         _router = router;
         _time = time;
         _output = router.OutputFor(time, runLater);
+        _macros = new(time, runLater, _ => _output, changed: Announce);
         Places = places;
         Show(places);
         router.Released += OnReleased;
@@ -196,6 +198,9 @@ public sealed class ControlTouches : IDisposable
         _fingers.Clear();
         _locked.Clear();
         _lastTouch = null;
+
+        // The output lets go of all that the macros held.
+        _macros.Stop();
         _output.LetGo();
         Announce();
     }
@@ -287,6 +292,9 @@ public sealed class ControlTouches : IDisposable
             case ControlGesture.Turn:
                 finger.TurnedAt = finger.Y;
                 break;
+            case var _ when control.Action.Kind == ControlActionKind.Macro:
+                _macros.Press(at, Places.Preset.Macros[control.Action.Value]);
+                break;
             case var _ when !control.Action.CanBeHeld:
                 break;
             case var _ when control.Press != PressMode.Lock:
@@ -309,10 +317,14 @@ public sealed class ControlTouches : IDisposable
             return;
         }
 
-        var control = Places.Preset.Controls[finger.Control];
+        var at = finger.Control;
+        var control = Places.Preset.Controls[at];
         finger.Control = -1;
         switch (control.Face.Gesture())
         {
+            case ControlGesture.Press when control.Action.Kind == ControlActionKind.Macro && FingerOn(at) is null:
+                _macros.Lift(at);
+                break;
             case ControlGesture.Direction:
                 HoldDirections(finger, []);
                 Steer(control.Action);
@@ -439,7 +451,7 @@ public sealed class ControlTouches : IDisposable
         {
             var finger = FingerOn(at);
             var shown = new ControlShown(
-                finger is not null,
+                finger is not null || _macros.IsRunning(at),
                 _locked.Contains(at),
                 finger is { Follows: true } ? finger.Middle : null,
                 finger?.PushX ?? 0,

@@ -277,15 +277,17 @@ public sealed class ControlsEditor
     /// <param name="face">Its face, one of the preset's kind.</param>
     public void Add(ControlFace face) => Add(face, face.OwnAction());
 
-    // The same with something else to send.
-    internal void Add(ControlFace face, ControlAction action) => Tell(() =>
-    {
-        if (CanAdd && Enum.IsDefined(face) && face.BelongsTo(Preset.Kind))
+    // The same with something else to send, and with a change of the preset that goes into the same step.
+    internal void Add(ControlFace face, ControlAction action, Func<ControlPreset, ControlPreset>? first = null) =>
+        Tell(() =>
         {
-            var control = FreePlaceFor(new(face, ControlAnchor.BottomMiddle, 0, 0, action));
-            Commit(null, Preset with { Controls = [.. Preset.Controls, control] }, Preset.Controls.Count);
-        }
-    });
+            if (CanAdd && Enum.IsDefined(face) && face.BelongsTo(Preset.Kind))
+            {
+                var control = FreePlaceFor(new(face, ControlAnchor.BottomMiddle, 0, 0, action));
+                var next = first?.Invoke(Preset) ?? Preset;
+                Commit(null, next with { Controls = [.. next.Controls, control] }, next.Controls.Count);
+            }
+        });
 
     /// <summary>Copies the chosen control beside itself and chooses the copy, which lies above all others.</summary>
     public void Duplicate() => Tell(() =>

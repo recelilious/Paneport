@@ -213,7 +213,7 @@ public sealed class ControlsEditorViewModelTests
 
         editor.Add.Command.Execute(null);
         Assert.Equal((ControlsPage.Add, true, ControlChoiceGroup.Keys), (editor.Page, choice.HasGroups, choice.Shown));
-        Assert.Equal(["Keyboard", "More keys", "Mouse and more"], choice.Group.Choices);
+        Assert.Equal(["Keyboard", "More keys", "Mouse and more", "Macros"], choice.Group.Choices);
         Assert.Same(KeyboardLayout.KeysToChoose(KeyboardPage.Main), choice.Keys);
         Assert.Empty(choice.Choices);
         Assert.Null(choice.ChosenUsage);
@@ -277,7 +277,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.True(editor.HasSends);
 
         editor.Sends.Command.Execute(null);
-        Assert.Equal(["Gamepad", "Keyboard", "More keys", "Mouse and app"], choice.Group.Choices);
+        Assert.Equal(["Gamepad", "Keyboard", "More keys", "Mouse and app", "Macros"], choice.Group.Choices);
         Assert.Equal(ControlChoiceGroup.Gamepad, choice.Shown);
         Assert.Equal(ControlAction.Pad(PadPart.A), Assert.Single(choice.Choices, one => one.IsChosen).Action);
         Assert.All(

@@ -13,6 +13,7 @@ internal sealed class ControllerPlay
     private readonly ControlOutput _shared;
     private readonly ControlOutput _own;
     private readonly ControllerMouse _mouse;
+    private readonly MacroPlayer _macros;
     private readonly HashSet<ControlFace> _locked = [];
 
     // The keys and buttons that each stick and the d-pad hold, and whether it is at its edge.
@@ -46,10 +47,11 @@ internal sealed class ControllerPlay
             _made = pad;
             changed();
         });
+        _macros = new(time, runLater, OutputOf, Note);
     }
 
     public bool HoldsAnything =>
-        _taken != 0 || _locked.Count > 0 || _sticks.Count > 0 || _made != PadState.Neutral
+        _taken != 0 || _locked.Count > 0 || _sticks.Count > 0 || _made != PadState.Neutral || _macros.IsAnyRunning
         || _directions.Any(held => held is { Length: > 0 });
 
     // A new state of the controller. What it asks of the app is added to the list.
@@ -100,7 +102,7 @@ internal sealed class ControllerPlay
     public void LetGo(PadState state)
     {
         _round++;
-        List<(ControlAction Action, bool Repeats)> releases = [];
+        List<(ControlAction Action, bool Repeats)> releases = [.. _macros.Stop().Select(action => (action, false))];
         for (var at = 0; at < ControllerParts.Count; at++)
         {
             var face = (ControlFace)at;
@@ -189,7 +191,18 @@ internal sealed class ControllerPlay
 
         _taken ^= bit;
         var action = control.Action;
-        if (!action.CanBeHeld)
+        if (action.Kind == ControlActionKind.Macro)
+        {
+            if (isDown)
+            {
+                _macros.Press((int)face, _parts.Preset!.Macros[action.Value]);
+            }
+            else
+            {
+                _macros.Lift((int)face);
+            }
+        }
+        else if (!action.CanBeHeld)
         {
             if (!isDown && action.Kind == ControlActionKind.App)
             {
@@ -286,11 +299,16 @@ internal sealed class ControllerPlay
 
     private void Press(ControlAction action, bool repeats = false)
     {
+        Note(action);
+        OutputOf(action).Press(action, repeats);
+    }
+
+    // What the shared output may still have to press when everything is let go.
+    private void Note(ControlAction action)
+    {
         if (action.Kind != ControlActionKind.Pad)
         {
             _touched.Add(action);
         }
-
-        OutputOf(action).Press(action, repeats);
     }
 }

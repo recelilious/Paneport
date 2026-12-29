@@ -371,13 +371,6 @@ public sealed class ControllerPlayTests
 
         letsGo(rig);
 
-        // Where one controller goes, the other one keeps what it holds.
-        if (what == "the controller disconnects")
-        {
-            Assert.NotEmpty(rig.Down);
-            rig.Router.Disconnected(two);
-        }
-
         Assert.Empty(rig.Down);
         Assert.All(rig.Pads.Values, pad => Assert.Equal(PadButtons.None, pad.Buttons));
         var moved = rig.Moved;
@@ -490,6 +483,23 @@ public sealed class ControllerPlayTests
         rig.After(60);
         Assert.Equal(["key 15"], rig.Down);
         rig.Router.Update(two, PadState.Neutral);
+        Assert.Empty(rig.Down);
+    }
+
+    [Fact]
+    public void AControllerThatGoesTakesTheKeysOfTheOthersWithIt()
+    {
+        var rig = new Rig(s_all);
+        var two = new object();
+        rig.Router.Connected(two);
+        rig.Send(new PadState(PadButtons.A | PadButtons.B | PadButtons.Y));
+        Assert.Equal(["key 15", "key 16"], rig.Down);
+
+        rig.Router.Disconnected(two);
+
+        Assert.Empty(rig.Down);
+        Assert.Equal(PadButtons.Y, rig.Pads[0].Buttons);
+        rig.After(500);
         Assert.Empty(rig.Down);
     }
 

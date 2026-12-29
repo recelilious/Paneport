@@ -17,4 +17,7 @@ public enum ControlChoiceGroup
 
     /// <summary>The mouse, what the app does itself, and the rest.</summary>
     Others,
+
+    /// <summary>The preset's macros.</summary>
+    Macros,
 }

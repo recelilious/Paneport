@@ -98,13 +98,7 @@ public sealed partial class PresetImportViewModel : ObservableObject
         });
 
     private static string LineOf(ControlMacro macro, ControlPreset preset) =>
-        $"{macro.Name}: " + string.Join(" → ", macro.Steps.Select(step => step.Kind switch
-        {
-            MacroStepKind.Down => ControlPresetTexts.HoldDown(ControlLook.Sends(step.Action, preset)),
-            MacroStepKind.Up => ControlPresetTexts.LetGo(ControlLook.Sends(step.Action, preset)),
-            MacroStepKind.Wait => ControlPresetTexts.Pause(step.Milliseconds),
-            _ => ControlLook.Sends(step.Action, preset),
-        }));
+        $"{macro.Name}: " + string.Join(" → ", macro.Steps.Select(step => ControlLook.Say(step, preset)));
 
     private void Show(ControlPresetCodeResult result)
     {

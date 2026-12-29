@@ -18,11 +18,14 @@ public sealed partial class ControlChoiceViewModel : ObservableObject
     private readonly Action<ControlFace, ControlAction> _choose;
     private readonly Action _changed;
     private readonly Dictionary<(ControlFace, ControlAction), RelayCommand> _commands = [];
-    private IReadOnlyList<ControlChoiceGroup> _groups = [];
+    private ControlChoiceGroup[] _groups = [];
 
     // What it is for now: the preset, and the chosen control or null while one is added.
     private ControlPreset? _preset;
     private PresetControl? _control;
+
+    // Whether it offers what a step of a macro can press.
+    private bool _isForSteps;
 
     // The one takes what the player chose, the other hears that another group shows.
     internal ControlChoiceViewModel(Action<ControlFace, ControlAction> choose, Action changed)
@@ -71,9 +74,9 @@ public sealed partial class ControlChoiceViewModel : ObservableObject
     }
 
     // The page opens: the group of what the control sends shows, or the first one.
-    internal void Begin(ControlPreset preset, PresetControl? control)
+    internal void Begin(ControlPreset preset, PresetControl? control, bool forSteps = false)
     {
-        var groups = GroupsFor(control);
+        var groups = GroupsFor(control, forSteps);
         var first = control is null || control.Action == ControlAction.None
             ? (preset.Kind == ControlPresetKind.Gamepad ? ControlChoiceGroup.Gamepad : ControlChoiceGroup.Keys)
             : control.Action.Kind switch
@@ -81,24 +84,25 @@ public sealed partial class ControlChoiceViewModel : ObservableObject
                 ControlActionKind.Pad => ControlChoiceGroup.Gamepad,
                 ControlActionKind.Key when !IsOnTheMainKeys(control.Action.Value) => ControlChoiceGroup.MoreKeys,
                 ControlActionKind.Key => ControlChoiceGroup.Keys,
+                ControlActionKind.Macro => ControlChoiceGroup.Macros,
                 _ => ControlChoiceGroup.Others,
             };
         Shown = groups.Contains(first) ? first : groups[0];
     }
 
     // Shows what counts for the control now, or for adding one.
-    internal void Show(ControlPreset preset, PresetControl? control)
+    internal void Show(ControlPreset preset, PresetControl? control, bool forSteps = false)
     {
-        (_preset, _control) = (preset, control);
-        _groups = GroupsFor(control);
+        (_preset, _control, _isForSteps) = (preset, control, forSteps);
+        _groups = GroupsFor(control, forSteps);
         if (!_groups.Contains(Shown))
         {
             Shown = _groups[0];
         }
 
-        HasGroups = _groups.Count > 1;
+        HasGroups = _groups.Length > 1;
         Group.Offer(HasGroups ? [.. _groups.Select(NameOf)] : []);
-        Group.Chosen = HasGroups ? _groups.ToList().IndexOf(Shown) : 0;
+        Group.Chosen = HasGroups ? Array.IndexOf(_groups, Shown) : 0;
         Keys = Shown switch
         {
             ControlChoiceGroup.Keys => KeyboardLayout.KeysToChoose(KeyboardPage.Main),
@@ -106,7 +110,9 @@ public sealed partial class ControlChoiceViewModel : ObservableObject
             _ => [],
         };
         ChosenUsage = control?.Action is { Kind: ControlActionKind.Key } action ? action.Value : null;
-        IReadOnlyList<ControlChoice> choices = [.. Offered().Select(offered => Make(offered.Face, offered.Action))];
+        IReadOnlyList<ControlChoice> choices = Shown == ControlChoiceGroup.Macros
+            ? Macros()
+            : [.. Offered().Select(offered => Make(offered.Face, offered.Action))];
 
         // The same choices keep their list, so that a view builds anew only what changed.
         if (!choices.SequenceEqual(Choices))
@@ -119,17 +125,25 @@ public sealed partial class ControlChoiceViewModel : ObservableObject
         KeyboardLayout.KeysToChoose(KeyboardPage.Main).Any(key => key.Usages[0] == usage);
 
     // Adding has no gamepad: a preset of a gamepad adds by its faces. A stick and the d-pad have one short list.
-    private static IReadOnlyList<ControlChoiceGroup> GroupsFor(PresetControl? control) =>
-        control is null ? [ControlChoiceGroup.Keys, ControlChoiceGroup.MoreKeys, ControlChoiceGroup.Others]
-        : control.Face.Gesture() == ControlGesture.Press
-            ? [ControlChoiceGroup.Gamepad, ControlChoiceGroup.Keys, ControlChoiceGroup.MoreKeys, ControlChoiceGroup.Others]
+    // A step presses what a button can, but no macro.
+    private static ControlChoiceGroup[] GroupsFor(PresetControl? control, bool forSteps)
+    {
+        ControlChoiceGroup[] pressed =
+            [ControlChoiceGroup.Gamepad, ControlChoiceGroup.Keys, ControlChoiceGroup.MoreKeys, ControlChoiceGroup.Others];
+        return forSteps ? pressed
+            : control is null
+                ? [ControlChoiceGroup.Keys, ControlChoiceGroup.MoreKeys, ControlChoiceGroup.Others, ControlChoiceGroup.Macros]
+            : control.Face.Gesture() == ControlGesture.Press ? [.. pressed, ControlChoiceGroup.Macros]
             : [ControlChoiceGroup.Others];
+    }
 
     private string NameOf(ControlChoiceGroup group) => group switch
     {
         ControlChoiceGroup.Gamepad => ControlPresetTexts.GamepadGroup,
         ControlChoiceGroup.Keys => ControlPresetTexts.KeysGroup,
         ControlChoiceGroup.MoreKeys => ControlPresetTexts.MoreKeysGroup,
+        ControlChoiceGroup.Macros => ControlPresetTexts.Macros,
+        _ when _isForSteps => ControlPresetTexts.Mouse,
         _ => _control is null ? ControlPresetTexts.MouseAndMore : ControlPresetTexts.MouseAndApp,
     };
 
@@ -148,6 +162,15 @@ public sealed partial class ControlChoiceViewModel : ObservableObject
         if (Keys.Count > 0)
         {
             return [];
+        }
+
+        if (_isForSteps)
+        {
+            var isPad = Shown == ControlChoiceGroup.Gamepad;
+            return Everything()
+                .Where(action => action.CanBeHeld && action.Kind != ControlActionKind.Key)
+                .Where(action => (action.Kind == ControlActionKind.Pad) == isPad)
+                .Select(action => (FaceFor(action, ControlGesture.Press), action));
         }
 
         if (_control is null)
@@ -192,7 +215,7 @@ public sealed partial class ControlChoiceViewModel : ObservableObject
 
         var shown = new PresetControl(face, ControlAnchor.BottomMiddle, 0, 0, action);
         var look = ControlLook.Of(shown, preset);
-        var name = _control is not null ? ControlLook.Sends(shown, preset)
+        var name = _control is not null || _isForSteps ? ControlLook.Sends(shown, preset)
             : face switch
             {
                 ControlFace.Stick => ControlPresetTexts.Stick,
@@ -200,5 +223,30 @@ public sealed partial class ControlChoiceViewModel : ObservableObject
                 _ => ControlLook.Sends(shown, preset),
             };
         return new(action, face, look.Word, look.Sign, name, action == _control?.Action, command);
+    }
+
+    // The preset's macros by their names, and one more while there is room: its place is where a new one would go.
+    private IReadOnlyList<ControlChoice> Macros()
+    {
+        var names = _preset!.Macros.Select(macro => macro.Name).ToList();
+        if (names.Count < ControlPresetRules.MaxMacros)
+        {
+            names.Add(ControlPresetTexts.NewMacro);
+        }
+
+        return
+        [
+            .. names.Select((name, at) =>
+            {
+                var (face, action) = (ControlFace.Blank, ControlAction.Macro(at));
+                if (!_commands.TryGetValue((face, action), out var command))
+                {
+                    _commands.Add((face, action), command = new RelayCommand(() => _choose(face, action)));
+                }
+
+                return new ControlChoice(
+                    action, face, name, ControlSign.Macro, name, action == _control?.Action, command);
+            }),
+        ];
     }
 }

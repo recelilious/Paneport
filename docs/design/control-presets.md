@@ -226,6 +226,7 @@ recelilious asked for controls that cover little of the picture. So a control is
 | A stick | Nothing | That in its middle: WASD |
 | The d-pad | Four arrows | The digits or letters that its arms send |
 | A key, a blank | The name of what it sends, as on a keyboard | |
+| One direction of the d-pad on a button | An arrow, with the name of the d-pad below it, because an arrow key has the same arrow | |
 | Whatever sends a button of the mouse, the app's keyboard or a macro | A sign: a mouse with that button filled, a keyboard, an arrow | |
 
 - **The user's own word** takes the place of the name. What the control sends then stands below it, smaller, or its sign above it. A word that is too wide for its control gets smaller.

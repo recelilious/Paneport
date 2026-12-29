@@ -232,8 +232,62 @@ public sealed class TouchToMouseTests : IInputSink
         _got.Clear();
 
         Began(2, 100, 100);
+        Wait(79);
+        Assert.Empty(_got);
+        Wait(1);
 
         Assert.Equal(holds ? ["+L"] : [], _got);
+    }
+
+    // The button goes down before the motion, and what the finger went until then is not lost.
+    [Fact]
+    public void ATapAndThenATouchThatMovesDragsAtOnce()
+    {
+        Use(Trackpad, Fingers);
+        Began(1, 100, 100);
+        Ended(1);
+        Wait(100);
+        _got.Clear();
+
+        Began(2, 100, 100);
+        Moved(2, 101, 100);
+        Assert.Empty(_got);
+        Moved(2, 102, 100);
+        Moved(2, 110, 100);
+        Wait(50);
+        Ended(2);
+
+        Assert.Equal(["+L", "move 3 0", "move 12 0", "-L"], _got);
+    }
+
+    // Two fingers that come together right after a tap mean what they always mean, and hold nothing.
+    [Theory]
+    [InlineData(Fingers, false, "+L", "-L", "+R", "-R")]
+    [InlineData(TapAndHold, false, "+L", "-L")]
+    [InlineData(Fingers, true, "+L", "-L", "wheel 1", "wheel 1")]
+    [InlineData(TapAndHold, true, "+L", "-L", "wheel 1", "wheel 1")]
+    public void ATapAndThenTwoFingersIsNoDrag(MouseClicks clicks, bool slides, params string[] got)
+    {
+        Use(Trackpad, clicks);
+        Began(1, 100, 100);
+        Ended(1);
+        Wait(100);
+
+        Began(2, 100, 100);
+        Wait(30);
+        Began(3, 160, 100);
+        if (slides)
+        {
+            Moved(2, 100, 160);
+            Moved(3, 160, 160);
+        }
+
+        Wait(100);
+        Ended(2);
+        Ended(3);
+        Wait(100);
+
+        Assert.Equal(got, _got);
     }
 
     // Both taps arrive, each down and up for the shortest press.
@@ -407,6 +461,27 @@ public sealed class TouchToMouseTests : IInputSink
         Assert.Equal(["+" + button, "move 0 60", "move 15 0", "-" + button], _got);
     }
 
+    // Two that go apart, up and down, neither turn the wheel nor hold a button, although one of them goes further.
+    [Fact]
+    public void TwoFingersOnTheHalvesThatGoApartDoNothing()
+    {
+        Use(Trackpad, Halves);
+        Began(1, 100, 200);
+        Began(2, 700, 200);
+
+        for (var step = 1; step <= 10; step++)
+        {
+            Moved(1, 100, 200 - (6 * step));
+            Moved(2, 700, 200 + (12 * step));
+        }
+
+        Ended(1);
+        Ended(2);
+        Wait(1000);
+
+        Assert.Empty(_got);
+    }
+
     // The one that rested may have held its button before the other one came.
     [Fact]
     public void AnotherFingerMovesThePointerWhileARestingOneHolds()
@@ -538,6 +613,22 @@ public sealed class TouchToMouseTests : IInputSink
         Assert.Equal(["to 100 64", "to 100 64", "+L", "-L", "to 200 0"], _got);
     }
 
+    // With a pointer that kept its distance no finger would get to what stands at the lower edge of the picture.
+    [Theory]
+    [InlineData(328, "to 100 292")]
+    [InlineData(364, "to 100 346")]
+    [InlineData(388, "to 100 382")]
+    [InlineData(400, "to 100 400")]
+    [InlineData(420, "to 100 400")]
+    public void ThePointerAboveTheFingerGetsToTheLowerEdge(double y, string got)
+    {
+        _touch.Mouse = new() { PointerAboveFinger = true };
+
+        Began(1, 100, y);
+
+        Assert.Equal([got], _got);
+    }
+
     [Theory]
     [InlineData(100, 0, 99, 200)]
     [InlineData(100, 0, 700, 200)]
@@ -651,6 +742,44 @@ public sealed class TouchToMouseTests : IInputSink
         Ended(3);
         Wait(100);
         Assert.Equal(["+L", "-L", "+L", "-L", "+L"], _got);
+    }
+
+    // A controller that connects lets everything go, and so does another preset. What a finger does that was down then
+    // counts again only after it was lifted, and nothing goes down under one that only rests.
+    [Theory]
+    [InlineData(100, "controller")]
+    [InlineData(400, "controller")]
+    [InlineData(100, "preset")]
+    [InlineData(400, "preset")]
+    public void AFingerThatWasDownWhenEverythingWasLetGoDoesNothingMore(int before, string why)
+    {
+        using var controls = new ControlTouches(_router, ControlPlay.On(TestPresets.Orchard), _time, _scheduler.Schedule);
+        _router.ShowsOnScreenGamepad = true;
+        Use(Trackpad, TapAndHold);
+        Began(1, 100, 100);
+        Wait(before);
+        Assert.Equal(before < 300 ? [] : ["+L"], _got);
+
+        if (why == "controller")
+        {
+            _router.Connected(new object());
+        }
+        else
+        {
+            controls.Show(controls.Places);
+        }
+
+        Assert.Empty(_down);
+        _got.Clear();
+        Wait(1000);
+        Moved(1, 200, 100);
+        Ended(1);
+        Wait(1000);
+        Assert.Empty(_got);
+
+        Began(2, 100, 100);
+        Wait(300);
+        Assert.Equal(["+L"], _got);
     }
 
     [Fact]

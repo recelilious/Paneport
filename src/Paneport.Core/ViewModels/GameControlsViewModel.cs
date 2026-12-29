@@ -43,6 +43,10 @@ public sealed partial class GameControlsViewModel : ObservableObject
     private bool _isContinued;
     private bool _isChanging;
 
+    // Whether the switch "Disable the touch mouse" is on, for each kind. While the game runs this says so and not the
+    // stored setting, which may be older.
+    private readonly bool[] _isTouchMouseDisabled = new bool[2];
+
     internal GameControlsViewModel(
         GameOverlayViewModel overlay, IGameInput input, GameKeyboard? keyboard, TitlePlaySettings? kept)
     {
@@ -90,7 +94,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
     internal bool HasTouchMouseSwitch =>
         _config is not null && Preset.SendsGamepadAlone && _input.ShowsOnScreenGamepad;
 
-    internal bool IsTouchMouseDisabled { get; private set; }
+    internal bool IsTouchMouseDisabled => _isTouchMouseDisabled[(int)Preset.Kind];
 
     // Where the picture stood as the running game started, which its monitor was made for.
     internal PresetPicture? LaunchPicture => _config?.Graphics.Picture;
@@ -144,7 +148,11 @@ public sealed partial class GameControlsViewModel : ObservableObject
         _config = config;
         _used = Task.FromResult(used);
         _isExplained = config.IsTouchMouseExplained;
-        IsTouchMouseDisabled = !used.TouchMouse;
+        foreach (var kind in Enum.GetValues<ControlPresetKind>())
+        {
+            _isTouchMouseDisabled[(int)kind] = !config.Presets.Of(kind).TouchMouse;
+        }
+
         Preset = used.Preset;
         Editor.Controls.Take(Preset);
     }
@@ -227,7 +235,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
     // not fail, and a program that is no title has nothing to keep it in.
     internal Task<bool> DisableTouchMouse(bool disabled)
     {
-        IsTouchMouseDisabled = disabled;
+        _isTouchMouseDisabled[(int)Preset.Kind] = disabled;
         ApplyTouchMode();
         return _kept is { } kept && _config is { } config
             ? kept.KeepTouchMouseAsync(config.Id, Preset.Kind, !disabled)
@@ -301,7 +309,6 @@ public sealed partial class GameControlsViewModel : ObservableObject
 
         EndTrying();
         _isContinued = false;
-        IsTouchMouseDisabled = !next.TouchMouse;
         _begun = next.Preset;
         Editor.Controls.Take(next.Preset);
         Preset = next.Preset;
@@ -339,6 +346,8 @@ public sealed partial class GameControlsViewModel : ObservableObject
         _isChanging = true;
         try
         {
+            // A change that waits for the end of the try would hold this up until then.
+            EndTrying();
             var kind = Preset.Kind == ControlPresetKind.Gamepad
                 ? ControlPresetKind.KeyboardMouse
                 : ControlPresetKind.Gamepad;

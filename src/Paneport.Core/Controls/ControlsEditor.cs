@@ -25,9 +25,6 @@ public sealed class ControlsEditor
     // Two fingers nearer than this count as this far apart, so that a small movement does not change the size much.
     private const double LeastApart = 22;
 
-    // A finger on the handle that began this near the middle, as a part of the handle's distance, counts from here.
-    private const double LeastReach = 0.5;
-
     // What counts of a control's size when it is asked whether two lie on each other. A stick's ring is faint.
     private const double Solid = 0.94;
     private const double SolidStick = 0.84;
@@ -151,7 +148,7 @@ public sealed class ControlsEditor
 
         _what = null;
         var down = new Finger(finger, x, y);
-        if (_fingers.Count == 0 && Handle is { } handle && Distance(x, y, handle.X, handle.Y) <= ReachOfTheHandle)
+        if (_fingers.Count == 0 && IsOnTheHandle(x, y))
         {
             down.Role = Role.Handle;
             Grip(down);
@@ -470,12 +467,22 @@ public sealed class ControlsEditor
         Size = (int)Math.Clamp(Math.Round(size, MidpointRounding.AwayFromZero), MinSizeOfOne, MaxSizeOfOne),
     });
 
+    // The handle of a small control reaches past the middle of the control. A finger that is nearer to that means the
+    // control, which could not be dragged otherwise.
+    private bool IsOnTheHandle(double x, double y) =>
+        Handle is { } handle
+        && Places.All[Chosen] is var place
+        && Distance(x, y, handle.X, handle.Y) is var away
+        && away <= ReachOfTheHandle
+        && away < Distance(x, y, place.X, place.Y);
+
     private void SizeByHandle(Finger finger)
     {
         var place = finger.Place;
         var (across, down) = ((place.Width / 2) + Frame, (place.Height / 2) + Frame);
-        var then = Math.Max(LeastReach, reach(finger.StartX, finger.StartY));
-        SizeChosen(finger.Control.Size * reach(finger.X, finger.Y) / then);
+
+        // Nearer to the handle than to the middle, a finger begins at half of the way or further out.
+        SizeChosen(finger.Control.Size * reach(finger.X, finger.Y) / reach(finger.StartX, finger.StartY));
 
         double reach(double x, double y) => Math.Max(Math.Abs(x - place.X) / across, Math.Abs(y - place.Y) / down);
     }

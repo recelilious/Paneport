@@ -256,7 +256,8 @@ internal static class NativePageShow
         await SayReadyAsync(fullName, root.TraitCollection);
     }
 
-    private static async Task TurnAsync(UIWindow window, bool onItsSide)
+    // For the walk as well.
+    internal static async Task TurnAsync(UIWindow window, bool onItsSide)
     {
         if (window.Bounds.Width > window.Bounds.Height == onItsSide)
         {

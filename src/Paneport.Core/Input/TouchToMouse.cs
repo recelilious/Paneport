@@ -50,8 +50,15 @@ public sealed class TouchToMouse : ITouchObserver
     private const double FastestFrom = 1800;
     private const double FastestFactor = 2.5;
 
-    // How far above the finger the pointer stands, so that the finger does not hide it.
+    // How far above the finger the pointer stands, so that the finger does not hide it. This near the lower edge of the
+    // picture it comes closer to the finger, evenly, because it would never get to that edge otherwise.
     private const double AboveTheFinger = 36;
+    private const double CloserWithin = 72;
+
+    // After a tap the next finger holds the button once it has gone this far, or has rested for the time below. Until
+    // then a second one may come: two that touch together do not come at the same moment.
+    private const double LeastDragAfterATap = 2;
+    private static readonly TimeSpan s_together = TimeSpan.FromMilliseconds(80);
 
     private static readonly ControlAction s_left = ControlAction.Mouse(MousePart.Left);
     private static readonly ControlAction s_right = ControlAction.Mouse(MousePart.Right);
@@ -65,8 +72,11 @@ public sealed class TouchToMouse : ITouchObserver
     private PresetMouse _mouse;
     private PadRect _picture;
     private IDisposable? _rest;
-    private (Finger By, ControlAction Button, int Round)? _held;
+    private (Finger By, ControlAction Button)? _held;
     private long? _lastTap;
+
+    // How often everything had been let go of when the touches in flight began.
+    private int _round;
 
     // The gesture: its first finger, how many took part, when it began, and what has become of it.
     private Finger? _first;
@@ -75,6 +85,7 @@ public sealed class TouchToMouse : ITouchObserver
     private bool _moved;
     private bool _spent;
     private bool _lifted;
+    private bool _afterATap;
     private bool _bothHalves;
     private Pair _pair;
     private double _wheelOrigin;
@@ -101,6 +112,7 @@ public sealed class TouchToMouse : ITouchObserver
         _time = time;
         _runLater = runLater;
         _output = router.OutputFor(time, runLater);
+        _round = _output.Round;
         _picture = picture;
         _mouse = mouse;
     }
@@ -145,6 +157,7 @@ public sealed class TouchToMouse : ITouchObserver
         _output.Hurry(s_left);
         _output.Hurry(s_right);
         _output.Hurry(s_middle);
+        _round = _output.Round;
     }
 
     /// <inheritdoc/>
@@ -165,6 +178,7 @@ public sealed class TouchToMouse : ITouchObserver
             return;
         }
 
+        DropWhatWasLetGo();
         switch (sample.Phase)
         {
             case TouchPhase.Began:
@@ -192,6 +206,16 @@ public sealed class TouchToMouse : ITouchObserver
             {
                 End(_fingers[index].Id, cancelled: true);
             }
+        }
+    }
+
+    // Whatever let everything go, such as a controller that connects or another preset, ended the touches in flight as
+    // well: a finger that is still down counts again only after it was lifted, as on a control.
+    private void DropWhatWasLetGo()
+    {
+        if (_round != _output.Round)
+        {
+            ReleaseAll();
         }
     }
 
@@ -225,6 +249,7 @@ public sealed class TouchToMouse : ITouchObserver
 
         // A second finger turns the touch into a gesture of several, whatever the first one meant.
         StopResting();
+        _afterATap = false;
         _bothHalves |= IsInRightHalf(finger) != IsInRightHalf(_first!);
         _fingers.Add(finger);
         _count++;
@@ -254,10 +279,11 @@ public sealed class TouchToMouse : ITouchObserver
 
         var tapped = _lastTap;
         _lastTap = null;
-        if (tapped is { } at && _time.GetElapsedTime(at) <= DragWindow)
+        _afterATap = tapped is { } at && _time.GetElapsedTime(at) <= DragWindow;
+        if (_afterATap)
         {
-            // A tap and then a touch that stays down: the button is held for as long as it lasts.
-            Hold(finger, s_left);
+            // A tap and then a touch that stays down or moves: the button is held for as long as it lasts.
+            _rest = _runLater(s_together, () => Rested(finger, clicksRight: false));
         }
         else if (clicks is MouseClicks.TapAndHold or MouseClicks.Halves
             || (clicks == MouseClicks.Fingers && movement == MouseMovement.Direct))
@@ -270,6 +296,7 @@ public sealed class TouchToMouse : ITouchObserver
     private void Rested(Finger finger, bool clicksRight)
     {
         _rest = null;
+        DropWhatWasLetGo();
         if (_count != 1 || !_fingers.Contains(finger) || finger.Exceeded || _held is not null)
         {
             return;
@@ -306,6 +333,18 @@ public sealed class TouchToMouse : ITouchObserver
         if (finger.IsDone)
         {
             return;
+        }
+
+        if (_afterATap)
+        {
+            (dx, dy) = (finger.X - finger.StartX, finger.Y - finger.StartY);
+            if (Distance(0, 0, dx, dy) < LeastDragAfterATap)
+            {
+                return;
+            }
+
+            StopResting();
+            Hold(finger, s_left);
         }
 
         if (_mouse.Clicks == MouseClicks.ControlsOnly)
@@ -472,14 +511,15 @@ public sealed class TouchToMouse : ITouchObserver
 
     private void Hold(Finger finger, ControlAction button)
     {
-        _held = (finger, button, _output.Round);
+        _afterATap = false;
+        _held = (finger, button);
         _output.Press(button);
     }
 
     // What was let go of with everything else in the meantime is not released a second time.
     private void Unhold()
     {
-        if (_held is { } held && held.Round == _output.Round)
+        if (_held is { } held && _round == _output.Round)
         {
             _output.Release(held.Button);
         }
@@ -531,7 +571,9 @@ public sealed class TouchToMouse : ITouchObserver
             return;
         }
 
-        var above = _mouse.PointerAboveFinger ? AboveTheFinger : 0;
+        var above = _mouse.PointerAboveFinger
+            ? AboveTheFinger * Math.Clamp((_picture.Bottom - y) / CloserWithin, 0, 1)
+            : 0;
         _router.MousePosition(
             (float)Math.Clamp((x - _picture.Left) / _picture.Width, 0, 1),
             (float)Math.Clamp((y - above - _picture.Top) / _picture.Height, 0, 1));

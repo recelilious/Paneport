@@ -500,6 +500,14 @@ public static class ControlPresetTexts
     /// <summary>A finger that turns the view.</summary>
     public static string TurnsTheView => UiLanguage.Pick("Turns the view", "转视角");
 
+    /// <summary>How often a macro runs, in brackets behind its name.</summary>
+    public static string OfThePlay(MacroPlay play) => play switch
+    {
+        MacroPlay.WhileHeld => UiLanguage.Pick("again and again while held", "按住时一直重复"),
+        MacroPlay.UntilNextTouch => UiLanguage.Pick("again and again until the next touch", "一直重复，再按一下才停"),
+        _ => UiLanguage.Pick("once", "跑一次"),
+    };
+
     /// <summary>A step of a macro that keeps a key or button down.</summary>
     public static string HoldDown(string what) => UiLanguage.Pick($"hold {what}", $"按住 {what}");
 

@@ -254,7 +254,7 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 - The footer says to change these only when the program does not open or fails, and explains the mark "Recommended" where a row has it. The problem of a failed save stands there instead of both.
 - While the title's record cannot be written, no row can be opened.
 
-**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. For a title with Windows files of its own the question adds that they stay too, about 700 MB. The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
+**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. For a title with Windows files of its own the question adds that they stay too, about 700 MB. For an added program with control presets of its own it adds that they are deleted too ([control-presets.md](control-presets.md) section 6). The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
 
 **The strip.** The page covers the shelf, so the download strip is not shown above it. It belongs to the shelf alone (section 3).
 

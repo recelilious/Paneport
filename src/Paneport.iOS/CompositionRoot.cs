@@ -261,7 +261,7 @@ internal static partial class CompositionRoot
         // Keeps the renames of the file manager and a launch apart.
         var fileGate = new FileWorkGate();
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens, fileGate),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens, fileGate, controlPresets),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -405,7 +405,8 @@ internal static partial class CompositionRoot
         CrashRecordStore CrashRecords,
         IOwnRateStore OwnRates,
         SecureTokenStore Tokens,
-        FileWorkGate Files);
+        FileWorkGate Files,
+        ControlPresetStore ControlPresets);
 
     // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
     // build without it, or whose pin table is empty, starts no title on this path.
@@ -448,7 +449,7 @@ internal static partial class CompositionRoot
         gameInput = new DeviceGameInput(
             input, new GameInputCapture(input, log), parts.Compat, parts.Lifecycle, log);
         var keyboard = new GameKeyboard(input, new GameKeyboardPanel(screen, log), DeviceGameInput.RunLater);
-        var kept = new TitlePlaySettings(parts.Compat, log);
+        var kept = new TitlePlaySettings(parts.Compat, log, parts.ControlPresets, parts.Settings);
         GameSessionController? controller = null;
         SessionMonitor? monitor = null;
         var gameScreen = new DeviceGameScreen(
@@ -477,7 +478,8 @@ internal static partial class CompositionRoot
             frames: frames,
             closer: input,
             ownRates: parts.OwnRates,
-            files: parts.Files);
+            files: parts.Files,
+            ownPresets: parts.ControlPresets);
         var records = new SessionRecordStore(Path.Combine(caches, "sessions"), log);
         monitor = new SessionMonitor(
             controller,

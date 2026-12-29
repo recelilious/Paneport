@@ -59,6 +59,18 @@ public sealed class DefaultsPageTests : IDisposable
         Assert.Equal(2, page.Groups[2].Footer.Split("\n\n").Length);
     }
 
+    [Fact]
+    public async Task TheTouchesThatAreAMouseSayThatTheOnScreenGamepadTurnsItOffAtFirst()
+    {
+        var offered = Row(await OpenAsync(), "Touches on the game").Menu[1];
+
+        const string Sentence =
+            "While the on-screen gamepad shows, touches are no mouse until you allow that in the game's menu.";
+        Assert.Equal(
+            [true, true, false],
+            offered.Select(item => item.Detail.EndsWith(Sentence, StringComparison.Ordinal)));
+    }
+
     [Theory]
     [InlineData("Resolution", "Automatic", "Automatic")]
     [InlineData("Frame rate limit", "Automatic", "Automatic")]

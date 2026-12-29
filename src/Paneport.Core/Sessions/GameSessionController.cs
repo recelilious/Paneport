@@ -4,6 +4,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Dock;
 using Paneport.Core.Files;
 using Paneport.Core.Heat;
@@ -112,6 +113,7 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly IValveClientCacheCleaner _valveCache;
     private readonly LaunchSession _launchSession;
     private readonly FileWorkGate? _files;
+    private readonly ControlPresetStore? _ownPresets;
     private readonly IFrameSource? _frames;
     private readonly IGameCloseRequest? _closer;
     private DockRun? _dockRun;
@@ -183,6 +185,7 @@ public sealed partial class GameSessionController : ObservableObject
     /// </param>
     /// <param name="ownRates">Where the games' own rates are kept; null where none are.</param>
     /// <param name="files">What a launch passes before it reads or uses files; null where nothing else changes them.</param>
+    /// <param name="ownPresets">The user's own control presets; null where there are none.</param>
     public GameSessionController(
         CompatDatabase compat,
         GameImporter importer,
@@ -203,7 +206,8 @@ public sealed partial class GameSessionController : ObservableObject
         IFrameSource? frames = null,
         IGameCloseRequest? closer = null,
         IOwnRateStore? ownRates = null,
-        FileWorkGate? files = null)
+        FileWorkGate? files = null,
+        ControlPresetStore? ownPresets = null)
     {
         ArgumentNullException.ThrowIfNull(compat);
         ArgumentNullException.ThrowIfNull(importer);
@@ -238,6 +242,7 @@ public sealed partial class GameSessionController : ObservableObject
         _closer = closer;
         _ownRates = ownRates;
         _files = files;
+        _ownPresets = ownPresets;
         SessionUsed = _launchSession.IsUsed;
         _launchSession.Changed += (_, _) =>
         {
@@ -741,6 +746,10 @@ public sealed partial class GameSessionController : ObservableObject
         {
             TouchMode = latest.Play.Touch ?? TouchMouseMode.Direct,
             Controls = latest.Play.Controls ?? ControlsMode.Auto,
+            Presets = _ownPresets is null
+                ? config.Presets
+                : await TitleControlPresets.FindAsync(id, latest.ControlPresets, _ownPresets, cancellationToken),
+            IsTouchMouseExplained = settings.TouchMouseExplained,
             IsDeveloperModeOn = settings.DeveloperMode,
             HeatPreset = latest.HeatPreset ?? HeatPreset.Balanced,
             CustomHeatPoints = settings.CustomHeatPoints,

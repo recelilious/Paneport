@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Files;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
@@ -56,7 +57,8 @@ public sealed class GameSessionControllerTests : IDisposable
             TimeProvider.System,
             _workspace.Log,
             _steam,
-            _valveCache);
+            _valveCache,
+            ownPresets: _workspace.Presets);
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -146,6 +148,26 @@ public sealed class GameSessionControllerTests : IDisposable
         await _controller.LaunchAsync(id, Token);
 
         Assert.Contains(new("LANG", expected), _session.Config!.Environment);
+    }
+
+    [Fact]
+    public async Task TheGameScreenGetsTheTitlesControlPresetsAndWhatThePlayerWasTold()
+    {
+        var id = await PlayableAsync();
+        var preset = new OwnPreset(
+            ControlPresetNames.NewOwn(), id, TitleControlPresets.Default.Gamepad.Preset with { Size = 80 });
+        await _workspace.Presets.SaveAsync(preset, Token);
+        await _workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with { ControlPresets = new() { Gamepad = new() { Preset = preset.Id, TouchMouse = true } } },
+            Token);
+        _settings.Saved = AppSettings.Default with { TouchMouseExplained = true };
+
+        await _controller.LaunchAsync(id, Token);
+
+        var used = _session.Config!.Presets.Gamepad;
+        Assert.Equal((preset.Id, 80, true), (used.Name, used.Preset.Size, used.TouchMouse));
+        Assert.True(_session.Config.IsTouchMouseExplained);
     }
 
     [Fact]

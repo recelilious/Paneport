@@ -236,7 +236,13 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     /// <remarks>The router does nothing with it. What turns the touches into mouse input asks for it at each touch.</remarks>
     public TouchMouseMode TouchMode { get; set; }
 
+    /// <inheritdoc/>
+    public event EventHandler? TouchIgnored;
+
     private bool Passing => _isActive && !_isBlocked;
+
+    // What turns the touches into mouse input tells of a finger that it leaves alone.
+    internal void IgnoreTouch() => TouchIgnored?.Invoke(this, EventArgs.Empty);
 
     /// <summary>Takes a controller. A controller that already has a slot keeps it; a fifth one is ignored.</summary>
     /// <param name="key">An object that stands for the controller.</param>

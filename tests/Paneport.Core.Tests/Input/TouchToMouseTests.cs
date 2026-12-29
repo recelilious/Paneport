@@ -49,6 +49,26 @@ public sealed class TouchToMouseTests
     }
 
     [Fact]
+    public void AFingerThatDoesNothingIsToldOfOnce()
+    {
+        var ignored = 0;
+        _router.TouchIgnored += (_, _) => ignored++;
+        Send(1, TouchPhase.Began, 100, 100);
+        Send(1, TouchPhase.Ended, 100, 100);
+        Assert.Equal(0, ignored);
+        _sink.Take();
+
+        _touch.Mode = TouchMouseMode.Off;
+        Send(2, TouchPhase.Began, 100, 100);
+        Send(2, TouchPhase.Moved, 300, 100);
+        Send(2, TouchPhase.Ended, 300, 100);
+        _touch.OnTouch(new TouchSample(3, TouchOwner.Overlay, TouchPhase.Began, 100, 100, 0));
+
+        Assert.Equal(1, ignored);
+        Assert.Empty(_sink.Take());
+    }
+
+    [Fact]
     public void ATapMovesPressesAndReleasesTheLeftButton()
     {
         Send(1, TouchPhase.Began, 100, 100);

@@ -45,7 +45,7 @@ public sealed class FileSettingsStoreTests
 
         await store.SaveAsync(German, TestContext.Current.CancellationToken);
 
-        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\",\n  \"heatPreset\": \"balanced\",\n  \"heatNormalRate\": 80,\n  \"heatHighRate\": 40,\n  \"shelfView\": \"list\",\n  \"shelfSource\": \"all\",\n  \"shelfShowsTools\": false,\n  \"developerMode\": false,\n  \"preparationWorked\": false,\n  \"prefixesNoted\": false\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\",\n  \"heatPreset\": \"balanced\",\n  \"heatNormalRate\": 80,\n  \"heatHighRate\": 40,\n  \"shelfView\": \"list\",\n  \"shelfSource\": \"all\",\n  \"shelfShowsTools\": false,\n  \"developerMode\": false,\n  \"preparationWorked\": false,\n  \"touchMouseExplained\": false,\n  \"prefixesNoted\": false\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
     }
 
     [Theory]
@@ -189,6 +189,19 @@ public sealed class FileSettingsStoreTests
 
         Assert.Equal(German, await store.LoadAsync(TestContext.Current.CancellationToken));
         Assert.Empty(log.Lines);
+    }
+
+    [Fact]
+    public async Task ThatTheTouchMouseWasExplainedRoundTrips()
+    {
+        var files = new FakeFileSystem();
+        using var store = new FileSettingsStore(Folder, files, new RecordingLog());
+        var settings = German with { TouchMouseExplained = true };
+
+        await store.SaveAsync(settings, TestContext.Current.CancellationToken);
+
+        Assert.Contains("\"touchMouseExplained\": true", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal(settings, await store.LoadAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]

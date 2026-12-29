@@ -18,13 +18,16 @@ namespace Paneport.Core.ViewModels;
 /// few settings that a player wants at hand.
 /// </summary>
 /// <remarks>
-/// The on-screen controls and the touches are kept as the title's own settings (C-0008 section 5). The numbers show
-/// until the game ends.
+/// The on-screen controls, the touch mouse and the touches are kept as the title's own settings (C-0008 section 5).
+/// The numbers and the old on-screen controls show until the game ends.
 /// </remarks>
 public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSource
 {
     private static readonly TouchMouseMode[] s_touchModes =
         [.. TouchModeOption.Supported.Select(option => option.Mode)];
+
+    // Beside the switch "Disable the touch mouse" there is no third way.
+    private static readonly TouchMouseMode[] s_mouseModes = [TouchMouseMode.Direct, TouchMouseMode.Trackpad];
 
     private readonly GameOverlayViewModel _overlay;
     private readonly GameSessionController _controller;
@@ -32,11 +35,13 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     private readonly IGameInput _input;
     private readonly GameKeyboard? _keyboard;
     private readonly TitlePlaySettings? _kept;
-    private readonly ButtonRowViewModel _keys;
     private readonly SwitchRowViewModel _controls;
+    private readonly SwitchRowViewModel _noMouse;
     private readonly ChoiceRowViewModel _touch;
+    private readonly ChoiceRowViewModel _mouseWay;
     private readonly SwitchRowViewModel _numbers;
     private readonly ButtonRowViewModel _measurement;
+    private readonly SwitchRowViewModel _old;
 
     // The player has said yes to the end once, so the game is asked to close and the next tap ends it.
     private bool _isAsked;
@@ -57,12 +62,24 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         _kept = kept;
         Resume = new(OverlayTexts.Resume, new RelayCommand(overlay.CloseMenu));
         End = new(OverlayTexts.End, new RelayCommand(AskToEnd), IsDestructive: true);
-        _keys = new(OverlayTexts.Keyboard, new RelayCommand(ToggleKeyboard));
+        Adjust = new(OverlayTexts.AdjustControls, new RelayCommand(overlay.Adjust))
+        {
+            ButtonText = OverlayTexts.AdjustControls,
+        };
+        Keys = keyboard is null ? null : new(OverlayTexts.Keyboard, new RelayCommand(overlay.ToggleKeyboard));
         _controls = new(SettingsTexts.ControlsHeading, ShowControls);
+        _noMouse = new(OverlayTexts.DisableTouchMouse, DisableTouchMouse);
         _touch = new(
-            SettingsTexts.TouchHeading, [.. TouchModeOption.Supported.Select(option => option.Name)], ChooseTouch);
+            SettingsTexts.TouchHeading,
+            [.. s_touchModes.Select(mode => TouchModeOption.Find(mode).Name)],
+            index => ChooseTouch(s_touchModes[index]));
+        _mouseWay = new(
+            SettingsTexts.TouchHeading,
+            [.. s_mouseModes.Select(mode => TouchModeOption.Find(mode).Name)],
+            index => ChooseTouch(s_mouseModes[index]));
         _numbers = new(OverlayTexts.PerformanceNumbers, overlay.ShowHud);
         _measurement = new(OverlayTexts.Measurement, new RelayCommand(ToggleMeasurement));
+        _old = new(OverlayTexts.OldControls, old => overlay.IsOldGamepadUsed = old);
         Refresh();
     }
 
@@ -72,11 +89,20 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     /// <summary>Gets the button that ends the game, after a question.</summary>
     public ShelfMenuItem End { get; }
 
+    /// <summary>Gets the button that opens the panel of the on-screen controls, which closes the menu.</summary>
+    public ButtonRowViewModel Adjust { get; }
+
+    /// <summary>Gets whether the on-screen controls are visible and are not the old ones.</summary>
+    [ObservableProperty]
+    public partial bool CanAdjust { get; private set; }
+
+    /// <summary>Gets the button of the phone's keyboard, or null where there is none.</summary>
+    public ButtonRowViewModel? Keys { get; }
+
     /// <summary>
-    /// Gets the rows below the two buttons: the phone's keyboard, where there is one, the on-screen controls, the
-    /// touches, the numbers and, in the developer mode, the measurement.
+    /// Gets the rows below the buttons: the on-screen controls, the switch of the touch mouse where it counts, the
+    /// touches, the numbers and, in the developer mode, the measurement and the old on-screen controls.
     /// </summary>
-    /// <remarks>The keyboard comes first, because an open one covers the lower half of the screen.</remarks>
     [ObservableProperty]
     public partial IReadOnlyList<RowViewModel> Rows { get; private set; } = [];
 
@@ -92,24 +118,36 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     internal void Refresh()
     {
         var hasControls = _input.HasOnScreenGamepad;
-        _keys.ButtonText = _keyboard is { IsOpen: true } ? OverlayTexts.CloseKeyboard : OverlayTexts.OpenKeyboard;
+        if (Keys is not null)
+        {
+            Keys.ButtonText = _keyboard is { IsOpen: true } ? OverlayTexts.CloseKeyboard : OverlayTexts.OpenKeyboard;
+        }
+
+        var controls = _overlay.Controls;
+        CanAdjust = _input.IsOnScreenGamepadVisible && !_overlay.IsOldGamepadUsed;
         _controls.IsOn = _input.ShowsOnScreenGamepad;
         _controls.CanChange = hasControls;
         _controls.Detail = hasControls ? string.Empty : OverlayTexts.ControllerConnected;
-        _touch.Chosen = Math.Max(0, Array.IndexOf(s_touchModes, _input.TouchMode));
+        var hasSwitch = controls.HasTouchMouseSwitch;
+        _noMouse.IsOn = controls.IsTouchMouseDisabled;
+        _touch.Chosen = Math.Max(0, Array.IndexOf(s_touchModes, controls.Way));
+        _mouseWay.Chosen = Math.Max(0, Array.IndexOf(s_mouseModes, controls.Way));
+        _old.IsOn = _overlay.IsOldGamepadUsed;
         _numbers.IsOn = _overlay.IsHudShown;
         _measurement.ButtonText = _monitor.IsMeasuring ? OverlayTexts.StopMeasurement : OverlayTexts.StartMeasurement;
         _measurement.Detail = _monitor.IsMeasuring
             ? OverlayTexts.MeasuredOf(Clock(_monitor.MeasurementElapsed), Clock(SessionMonitor.MeasurementSpan))
             : string.Empty;
 
+        var developer = _controller.Config is { IsDeveloperModeOn: true };
         RowViewModel?[] rows =
         [
-            _keyboard is null ? null : _keys,
             _controls,
-            _touch,
+            hasSwitch ? _noMouse : null,
+            !hasSwitch ? _touch : controls.IsTouchMouseDisabled ? null : _mouseWay,
             _numbers,
-            _controller.Config is { IsDeveloperModeOn: true } ? _measurement : null,
+            developer ? _measurement : null,
+            developer && controls.Preset.SendsGamepad ? _old : null,
         ];
         var shown = rows.OfType<RowViewModel>().ToList();
         if (!shown.SequenceEqual(Rows))
@@ -153,21 +191,6 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         _overlay.Quit();
     }
 
-    // The menu closes first in both cases: the keyboard opens only while the game has the input, and a player who
-    // hides it wants to play on.
-    private void ToggleKeyboard()
-    {
-        _overlay.CloseMenu();
-        if (_keyboard is { IsOpen: true })
-        {
-            _keyboard.Close();
-        }
-        else
-        {
-            _keyboard?.Open();
-        }
-    }
-
     private void ShowControls(bool shown)
     {
         if (_input.HasOnScreenGamepad)
@@ -177,10 +200,17 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         }
     }
 
-    private void ChooseTouch(int index)
+    private void DisableTouchMouse(bool disabled)
     {
-        var mode = s_touchModes[index];
-        _input.TouchMode = mode;
+        var kind = _overlay.Controls.Preset.Kind;
+        _overlay.Controls.DisableTouchMouse(disabled);
+        Refresh();
+        Keep((kept, id) => kept.KeepTouchMouseAsync(id, kind, !disabled));
+    }
+
+    private void ChooseTouch(TouchMouseMode mode)
+    {
+        _overlay.Controls.ChooseWay(mode);
         Refresh();
         Keep((kept, id) => kept.KeepTouchAsync(id, mode));
     }

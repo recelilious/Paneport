@@ -76,7 +76,8 @@ landscape_pages="$landscape_pages defaults-landscape heat-landscape folder-lands
 # A game turns the phone, so its pages come last.
 game_pages="game-landscape game-starting-landscape game-hot-landscape game-menu-landscape game-menu-bright-landscape"
 game_pages="$game_pages game-menu-controller-landscape game-menu-developer-landscape game-question-landscape"
-game_pages="$game_pages game-menu-keyboard-landscape"
+game_pages="$game_pages game-menu-keyboard-landscape game-bright-landscape game-held-landscape game-keys-landscape"
+game_pages="$game_pages game-adjust-landscape game-old-landscape"
 landscape_pages="$landscape_pages $game_pages"
 walks="walk first-start-walk play-walk files-walk game-walk-landscape"
 
@@ -553,13 +554,14 @@ say "the first page is there after $SECONDS s."
 pictures light zh '' $upright_pages $landscape_pages
 # shellcheck disable=SC2086
 pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-menu-controller-landscape \
-    game-menu-developer-landscape
+    game-menu-developer-landscape game-keys-landscape game-adjust-landscape
 # The picture of a walk is the page to which it comes back.
 # shellcheck disable=SC2086
 pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
 pictures light zh -large-text shelf covers title add-program downloads settings defaults heat-custom first-start \
-    sign-in input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape
+    sign-in input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape \
+    game-adjust-landscape
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

@@ -67,7 +67,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial string Note { get; private set; } = string.Empty;
 
-    /// <summary>Gets whether the title has a value of its own that can be taken away.</summary>
+    /// <summary>Gets whether the title has a value, or a choice of control presets, that can be taken away.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ResetCommand))]
     public partial bool CanReset { get; private set; }
@@ -89,6 +89,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         {
             Graphics = null,
             Play = null,
+            ControlPresets = null,
             JitPoolMiB = null,
             Translator = TranslatorOptions.With(entry.Translator, TranslatorOptions.TsoEnabled, null),
         });
@@ -223,7 +224,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             TouchModeOption.Supported.Select(option => option.Mode),
             mode => TouchModeOption.Find(mode).Name,
             (entry, value) => OwnEntry.WithPlay(entry, play => play with { Touch = value }),
-            mode => TouchModeOption.Find(mode).Description);
+            TouchDetail);
         ShowRow(
             _locale,
             LanguageOf(ownPlay.Locale),
@@ -239,7 +240,9 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             + (title.Device.Entry?.JitPoolMiB is null ? 0 : 1) + (TitleAdvancedViewModel.HasOwnWayToRun(title) ? 1 : 0);
 
         // The Windows files are counted, and the reset leaves them.
-        CanReset = owned > 0 && _graphics.CanChange;
+        // The choice of control presets is no setting of the count, and the reset takes it away too.
+        var adjusted = title.Device.Entry?.ControlPresets is not null;
+        CanReset = (owned > 0 || adjusted) && _graphics.CanChange;
         owned += TitleAdvancedViewModel.HasOwnFiles(title) ? 1 : 0;
         Note = _graphics.Problem.Length > 0
             ? _graphics.Problem
@@ -247,6 +250,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
                 owned == 0 ? TitlePageTexts.AllFollow
                     : owned == Rows.Count + AdvancedRows ? TitlePageTexts.AllAreOwn
                     : TitlePageTexts.SomeAreOwn(owned),
+                adjusted ? TitlePageTexts.ControlsAdjustedToo : string.Empty,
                 Rows.Any(row => row.Mark == SettingMark.Recommended) ? TitlePageTexts.RecommendedExplained : string.Empty,
                 fixedRate > 0 ? TitlePageTexts.RateIsFixed(fixedRate) : string.Empty);
     }
@@ -318,6 +322,11 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     internal static string ControlsDetail(ControlsMode controls) => TitlePlaySettings.ShowsOnScreenControls(controls)
         ? SettingsTexts.ControlsShownExplained
         : SettingsTexts.ControlsHiddenExplained;
+
+    // Beside a way that is a mouse stands that the on-screen gamepad turns it off at first.
+    internal static string TouchDetail(TouchMouseMode mode) => mode == TouchMouseMode.Off
+        ? TouchModeOption.Find(mode).Description
+        : $"{TouchModeOption.Find(mode).Description}\n{SettingsTexts.TouchBesideGamepad}";
 
     private static Language? LanguageOf(string? tag) => tag is null ? null : new Language(tag);
 

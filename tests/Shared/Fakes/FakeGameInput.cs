@@ -13,6 +13,8 @@ internal sealed class FakeGameInput : IGameInput
 {
     private readonly List<string> _delivered = [];
     private readonly List<PadState> _onScreenStates = [];
+    private readonly List<bool> _blocks = [];
+    private bool _isBlocked;
     private bool _hasOnScreenGamepad = true;
     private bool _showsOnScreenGamepad;
 
@@ -22,7 +24,23 @@ internal sealed class FakeGameInput : IGameInput
 
     public IReadOnlyList<string> Delivered => _delivered;
 
-    public bool IsBlocked { get; set; }
+    public event EventHandler? TouchIgnored;
+
+    public bool IsBlocked
+    {
+        get => _isBlocked;
+        set
+        {
+            if (value != _isBlocked)
+            {
+                _isBlocked = value;
+                _blocks.Add(value);
+            }
+        }
+    }
+
+    // Each change of IsBlocked, in order: a moment in which the input was free shows here.
+    public IReadOnlyList<bool> Blocks => _blocks;
 
     // The states that the on-screen gamepad reported, in order.
     public IReadOnlyList<PadState> OnScreenStates => _onScreenStates;
@@ -61,6 +79,9 @@ internal sealed class FakeGameInput : IGameInput
             _delivered.Add(input);
         }
     }
+
+    // What the input layer raises when a finger on the picture does nothing.
+    public void TouchThePictureWithoutEffect() => TouchIgnored?.Invoke(this, EventArgs.Empty);
 
     // What the input layer raises when the controller combination was held.
     public void RequestMenu() => MenuRequested?.Invoke(this, EventArgs.Empty);

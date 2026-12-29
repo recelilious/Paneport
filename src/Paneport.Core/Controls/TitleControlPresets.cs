@@ -13,6 +13,15 @@ namespace Paneport.Core.Controls;
 public sealed record TitleControlPresets(
     ControlPresetKind Kind, UsedControlPreset Gamepad, UsedControlPreset KeyboardMouse)
 {
+    /// <summary>
+    /// Gets what a title has when nothing is set: the gamepad's kind and, for each kind, the shipped preset that it
+    /// falls back on. It is made at each call, because the words of a preset follow the language of the app.
+    /// </summary>
+    public static TitleControlPresets Default => new(
+        EffectiveControlPresets.Default.Kind,
+        FallbackOf(ControlPresetKind.Gamepad, EffectiveControlPresets.Default.Gamepad.TouchMouse),
+        FallbackOf(ControlPresetKind.KeyboardMouse, EffectiveControlPresets.Default.KeyboardMouse.TouchMouse));
+
     /// <summary>Gets the preset of a kind.</summary>
     /// <param name="kind">The kind.</param>
     /// <returns>The preset.</returns>
@@ -54,8 +63,13 @@ public sealed record TitleControlPresets(
                 }
             }
 
-            var fallback = ShippedPresets.FallbackOf(kind);
-            return new UsedControlPreset(fallback, ShippedPresets.Find(fallback)!, setting.TouchMouse);
+            return FallbackOf(kind, setting.TouchMouse);
         }
+    }
+
+    private static UsedControlPreset FallbackOf(ControlPresetKind kind, bool touchMouse)
+    {
+        var name = ShippedPresets.FallbackOf(kind);
+        return new UsedControlPreset(name, ShippedPresets.Find(name)!, touchMouse);
     }
 }

@@ -224,7 +224,10 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         TouchModeOption.Find(TouchMouseMode.Direct).Name,
         value => ChangePlay(play => play with { Touch = value }),
         [.. TouchModeOption.Supported.Select(option => (
-            (TouchMouseMode?)option.Mode, option.Name, option.Description, stored == option.Mode))]);
+            (TouchMouseMode?)option.Mode,
+            option.Name,
+            TitleSettingsViewModel.TouchDetail(option.Mode),
+            stored == option.Mode))]);
 
     private void ShowLocale(string? stored)
     {

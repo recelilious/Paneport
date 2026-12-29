@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Heat;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -215,6 +216,39 @@ public sealed class TitleSettingsTests : IDisposable
         Assert.Null((await _workspace.Compat.LoadAsync(_id, Token)).Device.Entry?.Play);
         Assert.False(page.CanReset);
         Assert.All(page.Rows, row => Assert.Equal(SettingMark.None, row.Mark));
+    }
+
+    [Fact]
+    public async Task TheResetTakesTheChoiceOfControlPresetsAwayAndLeavesThePresetsFile()
+    {
+        var preset = new OwnPreset(ControlPresetNames.NewOwn(), _id, TitleControlPresets.Default.Gamepad.Preset);
+        await _workspace.Presets.SaveAsync(preset, Token);
+        await _workspace.Device.SaveAsync(
+            new TitleEntry { Id = EntryId, ControlPresets = new() { Gamepad = new() { Preset = preset.Id } } }, Token);
+        var page = await OpenAsync();
+
+        // It is no setting of the count.
+        Assert.Equal($"{TitlePageTexts.AllFollow} The on-screen controls are adjusted for it too.", page.Note);
+        Assert.True(page.CanReset);
+
+        await page.ResetCommand.ExecuteAsync(null);
+
+        Assert.Null((await _workspace.Compat.LoadAsync(_id, Token)).Device.Entry?.ControlPresets);
+        Assert.Equal(TitlePageTexts.AllFollow, page.Note);
+        Assert.False(page.CanReset);
+        Assert.Single(await _workspace.Presets.ListAsync(_id, Token));
+    }
+
+    [Fact]
+    public async Task TheTouchesThatAreAMouseSayThatTheOnScreenGamepadTurnsItOffAtFirst()
+    {
+        var offered = (await OpenAsync()).Rows[Touch].Menu[1];
+
+        const string Sentence =
+            "While the on-screen gamepad shows, touches are no mouse until you allow that in the game's menu.";
+        Assert.Equal(
+            [true, true, false],
+            offered.Select(item => item.Detail.EndsWith(Sentence, StringComparison.Ordinal)));
     }
 
     // A read that starts beside a save must not show what the file held before it, and entries that did

@@ -165,6 +165,11 @@ public static class TitlePageTexts
         "\"Recommended\" marks a value that worked in a test of this game.",
         "标“推荐”的，是这个游戏测试过好用的设定。");
 
+    /// <summary>One sentence more of the note, where the title has its own choice of control presets.</summary>
+    public static string ControlsAdjustedToo => UiLanguage.Pick(
+        "The on-screen controls are adjusted for it too.",
+        "屏幕按键也单独调过。");
+
     /// <summary>The button that takes all of the title's own values away.</summary>
     public static string UseDefaultsForAll => UiLanguage.Pick("Use the defaults for all", "全部改回默认");
 

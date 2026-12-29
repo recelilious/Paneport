@@ -417,6 +417,29 @@ public sealed class FilePlacesTests
     }
 
     [Fact]
+    public async Task TheDriveOfATitleWhoseWindowsFilesAreBeingDeletedIsAtWork()
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddDrive();
+        workspace.AddDrive("local-lantern");
+        workspace.AddDrive("steam-480");
+        var manager = workspace.Manager();
+        var places = await manager.PlacesAsync(Token);
+
+        async Task<FileProblem?> why(string place) => (await manager.ListAsync(
+            new FileLocation(places.Single(one => one.Id == place), string.Empty), Token)).Unchangeable?.Problem;
+
+        workspace.DriveBeingDeleted = TitleId.Local("lantern");
+        Assert.Equal(FileProblem.TitleBusy, await why("drive/local-lantern"));
+        Assert.Null(await why("drive/steam-480"));
+        Assert.Null(await why("drive/shared"));
+
+        workspace.DriveBeingDeleted = TitleId.Steam(480);
+        Assert.Equal(FileProblem.TitleBusy, await why("drive/steam-480"));
+        Assert.Null(await why("drive/local-lantern"));
+    }
+
+    [Fact]
     public async Task AFolderThatCannotBeReadHidesNoneOfTheOthers()
     {
         using var workspace = new FileWorkspace();

@@ -112,6 +112,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [NotifyCanExecuteChangedFor(nameof(RevokeCommand))]
     [NotifyCanExecuteChangedFor(nameof(AskRemovalCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RemoveWithWindowsFilesCommand))]
     [NotifyCanExecuteChangedFor(nameof(ChangeProgramCommand))]
     public partial bool IsLaunchLive { get; private set; }
 
@@ -124,15 +125,29 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [NotifyCanExecuteChangedFor(nameof(RevokeCommand))]
     [NotifyCanExecuteChangedFor(nameof(AskRemovalCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RemoveWithWindowsFilesCommand))]
     [NotifyCanExecuteChangedFor(nameof(ChangeProgramCommand))]
     public partial bool IsChangingProgram { get; private set; }
 
+    // Whether the title is being removed with its Windows files, which takes a while, by this page or
+    // by an earlier one of the title. It locks the same actions.
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DeclareCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RevokeCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AskRemovalCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RemoveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RemoveWithWindowsFilesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ChangeProgramCommand))]
+    internal partial bool IsRemovingWindowsFiles { get; private set; }
+
     /// <summary>Gets whether the removal waits for the user to confirm it.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemovalQuestion))]
     public partial bool ConfirmsRemoval { get; private set; }
 
-    /// <summary>Gets what the removal's question says, which also tells what stays.</summary>
-    public string RemovalQuestion { get; } = TitleTexts.RemovalQuestion;
+    /// <summary>Gets what the removal's question says, which also tells what stays and what else goes.</summary>
+    public string RemovalQuestion => UiLanguage.Sentences(
+        TitleTexts.RemovalQuestion, HasOwnControlPresets ? TitlePageTexts.OwnControlPresetsGo : string.Empty);
 
     /// <summary>Gets whether the title was removed.</summary>
     [ObservableProperty]
@@ -154,8 +169,12 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     // Whether a launch or a game of any title is under way.
     internal bool IsLaunchBusy => _games?.Controller.IsBusy == true;
 
-    // Whether a removal leaves Windows files of the title's own on the phone.
+    // Whether the title has Windows files of its own on the phone, which a removal can leave or
+    // delete.
     internal bool HasOwnWindowsFiles => _games?.Importer.HasOwnWindowsFiles(Title.Title.Id) == true;
+
+    // Whether a removal deletes control presets that belong to the title alone.
+    internal bool HasOwnControlPresets => _games?.Importer.HasOwnControlPresets(Title.Title.Id) == true;
 
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
@@ -170,6 +189,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         if (_games is not null)
         {
             _games.Controller.PropertyChanged += OnControllerChanged;
+            ShowRemoval();
             ShowLaunch();
         }
     }
@@ -262,7 +282,13 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     private void KeepTitle() => ConfirmsRemoval = false;
 
     [RelayCommand(CanExecute = nameof(CanChange))]
-    private async Task RemoveAsync(CancellationToken cancellationToken)
+    private Task RemoveAsync(CancellationToken cancellationToken) => TakeAwayAsync(withWindowsFiles: false, cancellationToken);
+
+    [RelayCommand(CanExecute = nameof(CanChange))]
+    private Task RemoveWithWindowsFilesAsync(CancellationToken cancellationToken) =>
+        TakeAwayAsync(withWindowsFiles: true, cancellationToken);
+
+    private async Task TakeAwayAsync(bool withWindowsFiles, CancellationToken cancellationToken)
     {
         if (_games is null || !ConfirmsRemoval || !CanChange())
         {
@@ -270,14 +296,32 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         }
 
         ConfirmsRemoval = false;
+        var (controller, id) = (_games.Controller, Title.Title.Id);
+        if (withWindowsFiles && controller.AreFilesRead)
+        {
+            Status = TitleTexts.FilesAreRead;
+            return;
+        }
+
+        // From here until the title has gone or stays, every page of it is busy.
+        using var removal = withWindowsFiles ? controller.BeginRemovalWithFiles(id) : null;
+        if (withWindowsFiles && removal is null)
+        {
+            return;
+        }
+
+        var filesGone = false;
         try
         {
-            await _games.Importer.RemoveAsync(Title.Title.Id, cancellationToken);
+            await (withWindowsFiles
+                ? _games.Importer.RemoveWithWindowsFilesAsync(
+                    id, async token => filesGone = await controller.DeleteWindowsFilesAsync(id, token), cancellationToken)
+                : _games.Importer.RemoveAsync(id, cancellationToken));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ImportException)
         {
             Log.Write(LogLevel.Warning, nameof(TitleDetailsViewModel), $"Removing a title failed with {exception.GetType().Name}.");
-            Status = TitleTexts.CouldNotRemove(exception.GetType().Name);
+            Status = filesGone ? TitleTexts.OnlyWindowsFilesRemoved : TitleTexts.CouldNotRemove(exception.GetType().Name);
             return;
         }
 
@@ -334,7 +378,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         }
     }
 
-    private bool CanChange() => !IsLaunchLive && !IsChangingProgram;
+    private bool CanChange() => !IsLaunchLive && !IsChangingProgram && !IsRemovingWindowsFiles;
 
     private bool CanChangeProgram() =>
         CanChange() && !IsRemoved && SelectedProgram is { } program && program != _program;
@@ -433,6 +477,21 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             or nameof(GameSessionController.CanLaunch))
         {
             ShowLaunch();
+        }
+        else if (change.PropertyName == nameof(GameSessionController.RemovalsWithFiles))
+        {
+            ShowRemoval();
+        }
+    }
+
+    private void ShowRemoval()
+    {
+        var ended = IsRemovingWindowsFiles;
+        IsRemovingWindowsFiles = _games!.Controller.IsRemovingWindowsFiles(Title.Title.Id);
+        if (ended && !IsRemovingWindowsFiles && !RemoveWithWindowsFilesCommand.IsRunning)
+        {
+            // It was the removal of an earlier page, so this one looks whether the title has gone.
+            _ = RefreshAgainAsync(CancellationToken.None);
         }
     }
 

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -51,6 +52,11 @@ internal static class CompatNames
         (Heat.HeatPreset.Balanced, "balanced"),
         (Heat.HeatPreset.Performance, "performance"),
         (Heat.HeatPreset.Custom, "custom"));
+
+    // Core.Controls, because Controls alone is the property below.
+    public static JsonNames<ControlPresetKind> ControlPresetKind { get; } = new(
+        (Core.Controls.ControlPresetKind.Gamepad, "gamepad"),
+        (Core.Controls.ControlPresetKind.KeyboardMouse, "keyboardMouse"));
 
     public static JsonNames<DisplayMode> Display { get; } = new(
         (DisplayMode.Full, "full"),

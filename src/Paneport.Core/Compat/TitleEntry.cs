@@ -87,6 +87,9 @@ public sealed record TitleEntry
     /// </summary>
     public string? TouchLayout { get; init; }
 
+    /// <summary>Gets how the title is operated, by control presets (C-0008 section 7).</summary>
+    public ControlPresetSettings? ControlPresets { get; init; }
+
     /// <summary>Gets how the title is shown and controlled.</summary>
     public PlaySettings? Play { get; init; }
 

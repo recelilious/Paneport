@@ -3,6 +3,7 @@
 
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
+using Paneport.Core.Library;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Sessions;
 
@@ -148,6 +149,23 @@ internal sealed class FakePrefixInstaller : IPrefixInstaller
 
         return new PrefixInstallResult(
             Outcome, "prefixes/" + prefixName, 1, 1, Outcome == PrefixInstallOutcome.Failed ? "test" : null);
+    }
+
+    // Deletes a title's own Windows files, where a test looks at them. Without it there are none to
+    // delete.
+    public IPrefixInstaller? Files { get; set; }
+
+    // When set, DeleteOwnAsync waits for it, so that a test sees the pages while the deletion runs.
+    public TaskCompletionSource? DeletionGate { get; set; }
+
+    public async Task<bool> DeleteOwnAsync(TitleId id, Func<bool> isSessionThere, CancellationToken cancellationToken)
+    {
+        if (DeletionGate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
+        return Files is null || await Files.DeleteOwnAsync(id, isSessionThere, cancellationToken);
     }
 
     // The prefixes folder; a test that looks at files gives a real one.

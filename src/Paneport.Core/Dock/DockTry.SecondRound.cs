@@ -68,22 +68,25 @@ public sealed partial class DockTry
         }
     }
 
-    private void NoteThePass(DockTryClient client)
+    private DockRoundPass PassOf(DockTryRound round) => round == DockTryRound.First ? _firstPass : _secondPass;
+
+    private void NoteThePass(DockTryRound round, DockTryClient client)
     {
         try
         {
-            _pass.Write(Candidate!.Build, client);
+            PassOf(round).Write(Candidate!.Build, client);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // Without the note the first round has to run again, and the page says so.
-            _parts.Log.Write(LogLevel.Warning, LogSource, $"Noting that the first round passed failed with {exception.GetType().Name}.");
+            // Without the note the round has to run again before the one that asks for it.
+            var which = round == DockTryRound.First ? "first" : "second";
+            _parts.Log.Write(LogLevel.Warning, LogSource, $"Noting that the {which} round passed failed with {exception.GetType().Name}.");
         }
     }
 
     private void ShowSecondRound()
     {
-        var pass = _pass.Read(Candidate!.Build);
+        var pass = _firstPass.Read(Candidate!.Build);
         IsSecondRoundOffered = pass == DockRoundPassState.Passed;
         SecondRoundNote = pass switch
         {

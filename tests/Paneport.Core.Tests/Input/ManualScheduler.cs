@@ -26,11 +26,20 @@ internal sealed class ManualScheduler(FakeTimeProvider time)
         while (_entries.Where(entry => !entry.Cancelled && entry.Due <= target).MinBy(entry => entry.Due) is { } next)
         {
             _entries.Remove(next);
-            time.Advance(next.Due - time.GetUtcNow());
+
+            // One that a stall of the main thread held up runs late. The clock never goes back.
+            if (next.Due > time.GetUtcNow())
+            {
+                time.Advance(next.Due - time.GetUtcNow());
+            }
+
             next.Action();
         }
 
-        time.Advance(target - time.GetUtcNow());
+        if (target > time.GetUtcNow())
+        {
+            time.Advance(target - time.GetUtcNow());
+        }
     }
 
     private sealed class Entry(DateTimeOffset due, Action action) : IDisposable

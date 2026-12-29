@@ -59,8 +59,8 @@ gone() {
 
 # The pages by name.
 shelf_pages="shelf scrolled covers covers-end empty search nothing-found"
-title_pages="title title-get title-busy title-added title-question title-menu title-developer title-advanced add"
-title_pages="$title_pages add-program"
+title_pages="title title-get title-busy title-added title-question title-question-own title-menu title-developer"
+title_pages="$title_pages title-advanced add add-program"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
 settings_pages="settings settings-end settings-question defaults defaults-end defaults-menu licenses license developer"
 settings_pages="$settings_pages diagnostics heat heat-custom"

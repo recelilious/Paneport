@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Heat;
 using Paneport.Core.Logging;
 using Paneport.Core.Prefixes;
@@ -51,6 +52,7 @@ public sealed class GameImporter : IDisposable
     private readonly ICopyHold? _copyHold;
     private readonly IOwnRateStore? _ownRates;
     private readonly ILastUsedStore? _lastUsed;
+    private readonly ControlPresetStore? _presets;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private TitleId? _removing;
 
@@ -63,6 +65,7 @@ public sealed class GameImporter : IDisposable
     /// <param name="copyHold">Keeps the device at work while files are copied; null where it needs no such thing.</param>
     /// <param name="ownRates">Where the games' own rates are kept, which a removal forgets; null where none are.</param>
     /// <param name="lastUsed">Where the times of use are kept, which an import and a removal write; null where none are.</param>
+    /// <param name="presets">Where the user's control presets are kept, of which a removal deletes the title's own; null where none are.</param>
     public GameImporter(
         string containerRoot,
         StorageBootstrap storage,
@@ -71,7 +74,8 @@ public sealed class GameImporter : IDisposable
         ILog log,
         ICopyHold? copyHold = null,
         IOwnRateStore? ownRates = null,
-        ILastUsedStore? lastUsed = null)
+        ILastUsedStore? lastUsed = null,
+        ControlPresetStore? presets = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(containerRoot);
         ArgumentNullException.ThrowIfNull(storage);
@@ -88,6 +92,7 @@ public sealed class GameImporter : IDisposable
         _copyHold = copyHold;
         _ownRates = ownRates;
         _lastUsed = lastUsed;
+        _presets = presets;
     }
 
     /// <summary>Gets the folder that the user fills through the Files app.</summary>
@@ -104,12 +109,20 @@ public sealed class GameImporter : IDisposable
 
     /// <summary>
     /// Gets whether a title has Windows files of its own on the phone. A start makes them, and a removal leaves
-    /// them with the saves in them.
+    /// them with the saves in them, unless the player asks for them to go too.
     /// </summary>
     /// <param name="id">The title, an added or a Steam one.</param>
     /// <returns>Whether their folder is there.</returns>
     public bool HasOwnWindowsFiles(TitleId id) =>
         Directory.Exists(Path.Combine(_prefixesFolder, PrefixNames.Of(id, PrefixMode.Isolated)));
+
+    /// <summary>
+    /// Gets whether control presets belong to a title alone. A removal of an added title deletes them, and that of
+    /// a Steam title leaves them.
+    /// </summary>
+    /// <param name="id">The title, an added or a Steam one.</param>
+    /// <returns>Whether there is one.</returns>
+    public bool HasOwnControlPresets(TitleId id) => _presets?.HasAnyOf(id) == true;
 
     // Whether the title is a copy that has not taken its place: one that runs, or one that the next
     // sweep deletes with its entry.
@@ -202,31 +215,34 @@ public sealed class GameImporter : IDisposable
     public bool IsRemoving(TitleId id) => Volatile.Read(ref _removing) == id;
 
     /// <summary>
-    /// Removes a title: its files, its device entry, the frame rate that it was found to hold and its times of use.
-    /// The saves in its Windows files stay, so an import of the same title gets the same ones again (C-0008
-    /// section 5).
+    /// Removes a title: its files, the control presets that belong to it alone, its device entry, the frame rate that
+    /// it was found to hold and its times of use. The saves in its Windows files stay, so an import of the same title
+    /// gets the same ones again (C-0008 section 5).
     /// </summary>
     /// <param name="id">A local title's identity.</param>
     /// <param name="cancellationToken">Cancels the removal before it starts.</param>
     /// <returns>A task that completes once the title is gone.</returns>
     /// <exception cref="ImportException">The files could not be removed.</exception>
-    public Task RemoveAsync(TitleId id, CancellationToken cancellationToken)
+    public Task RemoveAsync(TitleId id, CancellationToken cancellationToken) => TakeAwayAsync(id, null, cancellationToken);
+
+    /// <summary>
+    /// Removes a title as <see cref="RemoveAsync"/> does, and the Windows files that it has of its
+    /// own. Nothing is then kept of it, so an import of the same program is that of one that was
+    /// never here.
+    /// </summary>
+    /// <param name="id">A local title's identity.</param>
+    /// <param name="deleteWindowsFiles">
+    /// Deletes those files, before anything else of the title goes, and says whether it did. Where it
+    /// did not, nothing changed and the title stays.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the removal before it starts.</param>
+    /// <returns>A task that completes once the title is gone.</returns>
+    /// <exception cref="ImportException">The files could not be removed.</exception>
+    public Task RemoveWithWindowsFilesAsync(
+        TitleId id, Func<CancellationToken, Task<bool>> deleteWindowsFiles, CancellationToken cancellationToken)
     {
-        CheckLocal(id);
-        return RunAsync(
-            async () =>
-            {
-                Volatile.Write(ref _removing, id);
-                try
-                {
-                    return await RemoveCoreAsync(id, cancellationToken).ConfigureAwait(false);
-                }
-                finally
-                {
-                    Volatile.Write(ref _removing, null);
-                }
-            },
-            cancellationToken);
+        ArgumentNullException.ThrowIfNull(deleteWindowsFiles);
+        return TakeAwayAsync(id, deleteWindowsFiles, cancellationToken);
     }
 
     /// <summary>
@@ -393,7 +409,33 @@ public sealed class GameImporter : IDisposable
         return text.Length == 0 ? "game" : text;
     }
 
-    private async Task<bool> RemoveCoreAsync(TitleId id, CancellationToken cancellationToken)
+    private Task<bool> TakeAwayAsync(
+        TitleId id, Func<CancellationToken, Task<bool>>? deleteWindowsFiles, CancellationToken cancellationToken)
+    {
+        CheckLocal(id);
+        return RunAsync(
+            async () =>
+            {
+                Volatile.Write(ref _removing, id);
+                try
+                {
+                    // The Windows files come first: where they cannot go, the title stays as it is.
+                    if (deleteWindowsFiles is not null && !await deleteWindowsFiles(cancellationToken).ConfigureAwait(false))
+                    {
+                        throw new ImportException(TitleTexts.RemovalFailed);
+                    }
+
+                    return await RemoveCoreAsync(id, forget: deleteWindowsFiles is not null, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    Volatile.Write(ref _removing, null);
+                }
+            },
+            cancellationToken);
+    }
+
+    private async Task<bool> RemoveCoreAsync(TitleId id, bool forget, CancellationToken cancellationToken)
     {
         // The files go first: a removal that stops in between leaves a title that shows as
         // not installed, which can be removed again.
@@ -403,10 +445,22 @@ public sealed class GameImporter : IDisposable
             Directory.Delete(folder, recursive: true);
         }
 
-        // Before the entry goes, so that a removal that stops in between forgets nothing of the saves.
+        // Before the entry goes, so that a removal that stops in between forgets nothing of the
+        // saves. Where the title's own Windows files went, now or in a removal that stopped after
+        // them, there are none to find again.
         if (_lastUsed is not null)
         {
-            await _lastUsed.RemovedAsync(id, await PrefixItRanInAsync(id, _lastUsed).ConfigureAwait(false)).ConfigureAwait(false);
+            var prefix = await PrefixItRanInAsync(id, _lastUsed).ConfigureAwait(false);
+            await (forget || (prefix == PrefixMode.Isolated && !HasOwnWindowsFiles(id))
+                ? _lastUsed.ForgetAsync([id])
+                : _lastUsed.RemovedAsync(id, prefix)).ConfigureAwait(false);
+        }
+
+        // Before the entry as well: without an entry the title is gone from the library, and what is left here could
+        // not be removed again.
+        if (_presets is not null)
+        {
+            await _presets.DeleteAllOfAsync(id, cancellationToken).ConfigureAwait(false);
         }
 
         await _compat.Device.DeleteAsync(id, cancellationToken).ConfigureAwait(false);

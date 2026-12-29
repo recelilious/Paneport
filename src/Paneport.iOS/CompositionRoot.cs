@@ -9,6 +9,7 @@ using Foundation;
 using Paneport.Core;
 using Paneport.Core.About;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Covers;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
@@ -204,10 +205,17 @@ internal static partial class CompositionRoot
         var ownRates = new FileOwnRateStore(storage.PathOf(StorageLayout.Settings), files, log);
         // When each title was last used, which orders the native shelf (native-pages.md section 7).
         var lastUsed = new FileLastUsedStore(storage.PathOf(StorageLayout.Settings), files, TimeProvider.System, log);
-        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates, lastUsed);
+        // The user's own control presets (docs/design/control-presets.md).
+        var controlPresets = new ControlPresetStore(storage.PathOf(StorageLayout.Controls), files, log);
+        var importer = new GameImporter(
+            root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates, lastUsed, controlPresets);
+        // Keeps the renames of the file manager and a launch apart, and what reads the games' files for
+        // long from the deletion of a title's Windows files.
+        var fileGate = new FileWorkGate();
         // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
         // section 4). It only reads the prefixes, so it needs no wait for their install.
-        var saveExporter = new SaveExporter(root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log);
+        var saveExporter = new SaveExporter(
+            root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log, work: fileGate);
         // One audio session for the app, whether a game or the console starts the Windows session.
         var audio = new GameAudioSession(log);
         // The scene delegate reports to it, and the input of a game follows the scene (input.md section 7).
@@ -254,8 +262,6 @@ internal static partial class CompositionRoot
             ? dockServices.CreateDockHandoff(dockLibrary, dockTokens)
             : new NoDockSteamHandoff();
         var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
-        // Keeps the renames of the file manager and a launch apart.
-        var fileGate = new FileWorkGate();
         var games = ComposeGames(
             new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens, fileGate),
             storage.PathOf(StorageLayout.Caches),
@@ -278,6 +284,7 @@ internal static partial class CompositionRoot
             AddedTitles = imported,
             AddedFolderOf = importer.InstallFolderOf,
             IsBeingRemoved = importer.IsRemoving,
+            IsDriveBeingDeleted = games.Controller.IsRemovingWindowsFiles,
             SteamLibrary = steam.Library,
             GameRuns = gameRuns,
             Gate = fileGate,

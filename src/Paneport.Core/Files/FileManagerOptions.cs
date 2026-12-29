@@ -3,6 +3,7 @@
 
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.Storage;
 
 namespace Paneport.Core.Files;
@@ -27,6 +28,13 @@ public sealed class FileManagerOptions
     /// is. It is asked on a worker thread.
     /// </summary>
     public Func<TitleId, bool>? IsBeingRemoved { get; init; }
+
+    /// <summary>
+    /// Gets whether a title's own Windows files are being deleted with it
+    /// (<see cref="GameSessionController.IsRemovingWindowsFiles"/>), or null where none are. It is
+    /// asked on a worker thread.
+    /// </summary>
+    public Func<TitleId, bool>? IsDriveBeingDeleted { get; init; }
 
     /// <summary>Gets the Steam library, whose downloads say which titles are at work; null where there is none.</summary>
     public ISteamLibrary? SteamLibrary { get; init; }

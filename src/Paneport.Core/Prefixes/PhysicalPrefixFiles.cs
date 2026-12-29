@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Buffers;
+using Paneport.Core.Downloads;
 
 namespace Paneport.Core.Prefixes;
 
@@ -142,13 +143,10 @@ public sealed class PhysicalPrefixFiles : IPrefixFiles
     public void DeleteFile(string path) => File.Delete(path);
 
     /// <inheritdoc />
-    public void DeleteDirectoryTree(string path)
-    {
-        if (Directory.Exists(path))
-        {
-            Directory.Delete(path, recursive: true);
-        }
-    }
+    /// <remarks>
+    /// A link goes as itself. .NET's own recursive delete fails on a junction of Windows.
+    /// </remarks>
+    public void DeleteDirectoryTree(string path) => SafeTree.DeleteTree(path);
 
     /// <inheritdoc />
     public bool DeleteDirectoryIfEmpty(string path)

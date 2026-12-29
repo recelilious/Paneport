@@ -28,6 +28,24 @@ public interface IPrefixInstaller
     /// <param name="prefixName">The prefix's folder name.</param>
     /// <returns>The folder's full path, for the session's start.</returns>
     string PathOf(string prefixName);
+
+    /// <summary>
+    /// Deletes the Windows files that a title has of its own, never the shared ones. Their folder
+    /// first gets a name that no code takes for a prefix, in one rename, and then it goes with
+    /// everything in it. No symbolic link is followed. It takes its turn among the runs of
+    /// <see cref="InstallAsync"/>, and what cannot be deleted goes with the first of those in a
+    /// later run of the app.
+    /// </summary>
+    /// <param name="id">The title.</param>
+    /// <param name="isSessionThere">
+    /// Whether a Windows session is there, which may use the files. It is asked on a worker thread,
+    /// once it is this call's turn.
+    /// </param>
+    /// <param name="cancellationToken">Gives up the wait for the turn.</param>
+    /// <returns>
+    /// False when nothing was changed: a session is there, or the folder cannot be renamed.
+    /// </returns>
+    Task<bool> DeleteOwnAsync(TitleId id, Func<bool> isSessionThere, CancellationToken cancellationToken);
 }
 
 /// <summary>The names of the prefixes that Paneport makes.</summary>

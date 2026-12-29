@@ -179,15 +179,15 @@ On the screens of the four target devices, 874 by 402 and 956 by 440 points, eve
 - **A finger belongs to the control on which it began,** wherever it goes, until it lifts. Only between A, B, X and Y may it slide, and beside all four it presses none. One of them that locks takes no part in that. A finger that is on no control belongs to the picture.
 - **Hold, lock, repeat.** A control holds down what it sends for as long as its finger, or from one touch to the next, or presses it again and again while the finger is there, 50 ms down and 50 ms up.
 - **The shortest press** (C-0008 section 7). What goes down stays down for at least 50 ms and then up for at least 50 ms. A shorter press is made longer, and a press that comes too early waits. At most one waits: a finger that taps more than ten times a second loses presses, and nothing comes long after it.
-- **Two controls that send the same** hold it down until both are free.
+- **Two controls that send the same** hold it down until both are free, also where one of them presses it again and again. The same goes for a control and a finger on the picture, a mouse or a keyboard: the router keeps who holds a key or a button (`InputHolders`), so nobody takes it from another.
 - **A stick** is pushed all the way when the finger is 0.38 of its width from its middle. `StickFeel.AnswerTo` says what the title gets for a push: nothing up to the inner end of the dead zone, then the first value, then the curve, and everything from the outer end on. Between its points the curve is a cubic, whose slope at a point is the harmonic mean of the slopes on both sides. So it has no corner, never falls and never leaves the range.
 - **A stick whose middle is where the finger lands** is also taken up by a finger up to 120 points beside it that is on no control.
 - **A double tap,** two touches within 320 ms, presses the stick's own button once, for a stick that sends one of the gamepad's.
-- **Directions.** What sends the d-pad or four keys has eight directions of 45° each, from a quarter of the way on, or from the end of the dead zone if that is further out. What a stick holds down at its edge goes down at 97 percent of the way and up below 90, so that a finger that rests there does not press it again and again.
-- **A stick that moves the mouse** does so every 8 ms by the time that has passed: 900 counts a second at its edge with the speed 50, and in proportion with another speed.
+- **Directions.** What sends the d-pad or four keys has eight directions of 45° each, from a quarter of the way on, or from the end of the dead zone if that is further out. The curve has no say there, because a key is down or up. A finger that rests between two ways, or at the first step, does not press again and again: it keeps its way for 5° more, and lets go of it only 5 percent of the way further back. What a stick holds down at its edge goes down at 97 percent of the way and up below 90, so that a finger that rests there does not press it again and again.
+- **A stick that moves the mouse** does so every 8 ms by the time that has passed, 100 ms at most, so that the view does not jump when the app was held up: 900 counts a second at its edge with the speed 50, and in proportion with another speed.
 - **The wheel** turns a notch for every 13 points, up away from the user, as a finger turns a real one. `WheelFollowsFinger` is for two fingers on the picture.
 - **What only the app does** is asked for when the finger lifts while it is on the control (`AppAsked`).
-- **A second finger** on a stick, a d-pad or the wheel does nothing. Of two sticks that send the same, the finger that came last counts.
+- **A second finger** on a stick, a d-pad or the wheel does nothing. Of two that send the same stick of the gamepad, or move the mouse, the finger that came last counts. Keys and the d-pad are held until both are free.
 
 **A title sees a gamepad only when a control sends one** (`GameInputRouter.OnScreenSendsGamepad`). With a preset of keys alone, slot 0 stays empty, so that a title does not take its player for one who holds a controller.
 
@@ -219,9 +219,9 @@ It forgets the fingers and the locks, stops every timer, sends what is down up, 
 | Some 400 random presets, the shipped ones, the largest and one with every action, there and back; two texts that never change; every character changed, left out, doubled and swapped; random digits; whole texts with a part outside the limits; a second text for one preset; words and line breaks around a text | `ControlPresetCodeTests` |
 | Own and shared presets, their order, damaged and newer files, a save that fails, sharing, deleting, the log | `ControlPresetStoreTests` |
 | The names of the layers, what counts as not set, and when a touch is the mouse | `TitleControlPresetsTests` |
-| Where the controls stand, what a finger means, and the shipped presets on the screens of the target devices | `ControlPlacesTests` |
+| Where the controls stand, how large each is, what a finger means, and the shipped presets on the screens of the target devices | `ControlPlacesTests` |
 | The curves through their points, never falling, and both ends of a dead zone | `StickFeelTests` |
-| Each part of a gamepad and a mouse, keys, the shortest press and pause, locking, repeating, sliding, both kinds of sticks, directions, the edge, the wheel, what the app does | `ControlTouchesTests` |
+| Each part of a gamepad and a mouse, keys, the shortest press and pause, locking, repeating, sliding, what another source holds as well, both kinds of sticks, directions, the edge, the wheel, what the app does | `ControlTouchesTests` |
 | Each case in which everything is let go, with one of everything held, no timer left and old fingers without effect; a menu that opens in the middle of a move; 300 random presets under random fingers, after which nothing is down and no press or pause was shorter than 50 ms | `ControlLetGoTests` |
 | The field in the settings | `ControlPresetFieldTests`, and the tests that [compat-db.md](compat-db.md) names |
 | The removal and its question | `GameImporterTests`, `AddedTitlePageTests`, `SteamTitlePageTests`, `TitleDetailsViewModelTests` |

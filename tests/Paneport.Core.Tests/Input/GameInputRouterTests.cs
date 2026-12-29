@@ -489,6 +489,51 @@ public sealed class GameInputRouterTests
         Assert.Equal([InputEvent.MouseButton(MouseButton.Right, false)], _sink.Take());
     }
 
+    // The game sees one press for both, until the last of them lets go.
+    [Fact]
+    public void WhatTwoHoldIsDownUntilBothLetGoOfIt()
+    {
+        _router.IsActive = true;
+        _sink.Take();
+
+        _router.Key(0x10, true);
+        _router.Key(0x10, true, InputHolders.Controls);
+        _router.MouseButton(MouseButton.Left, true, InputHolders.Picture);
+        _router.MouseButton(MouseButton.Left, true);
+        Assert.Equal([InputEvent.Key(0x10, true), InputEvent.MouseButton(MouseButton.Left, true)], _sink.Take());
+
+        _router.Key(0x10, false);
+        _router.Key(0x10, false);
+        _router.MouseButton(MouseButton.Left, false, InputHolders.Picture);
+        _router.MouseButton(MouseButton.Left, false, InputHolders.Controls);
+        Assert.Empty(_sink.Take());
+
+        _router.Key(0x10, false, InputHolders.Controls);
+        _router.MouseButton(MouseButton.Left, false);
+        Assert.Equal([InputEvent.Key(0x10, false), InputEvent.MouseButton(MouseButton.Left, false)], _sink.Take());
+    }
+
+    // The menu lets go of what each of them holds, and a release that comes after that is none.
+    [Fact]
+    public void TheMenuTakesAKeyFromAllWhoHoldIt()
+    {
+        _router.IsActive = true;
+        _router.Key(0x10, true);
+        _router.Key(0x10, true, InputHolders.Controls);
+        _router.MouseButton(MouseButton.Left, true, InputHolders.Picture);
+        _sink.Take();
+
+        _router.IsBlocked = true;
+        Assert.Equal(
+            [InputEvent.Key(0x10, false), InputEvent.MouseButton(MouseButton.Left, false)],
+            _sink.Take().Where(sent => sent.Kind is InputEventKind.Key or InputEventKind.MouseButton));
+
+        _router.IsBlocked = false;
+        _router.Key(0x10, false, InputHolders.Controls);
+        _router.MouseButton(MouseButton.Left, false, InputHolders.Picture);
+        Assert.DoesNotContain(_sink.Take(), sent => sent.Kind is InputEventKind.Key or InputEventKind.MouseButton);
+    }
+
     [Fact]
     public void AThrowingSinkLosesItsEventsButTheAnnouncementStillComes()
     {

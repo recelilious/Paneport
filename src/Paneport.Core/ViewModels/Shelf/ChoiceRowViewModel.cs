@@ -17,12 +17,22 @@ public sealed partial class ChoiceRowViewModel : RowViewModel
         _choose = choose;
     }
 
-    /// <summary>Gets what can be chosen.</summary>
-    public IReadOnlyList<string> Choices { get; }
+    /// <summary>Gets what can be chosen. Another list takes its place where that changes.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<string> Choices { get; private set; }
 
     /// <summary>Gets the number of the choice in force, from 0.</summary>
     [ObservableProperty]
     public partial int Chosen { get; internal set; }
+
+    // The same choices keep their list, so that a view builds anew only what changed.
+    internal void Offer(IReadOnlyList<string> choices)
+    {
+        if (!choices.SequenceEqual(Choices))
+        {
+            Choices = choices;
+        }
+    }
 
     /// <summary>Takes the player's choice.</summary>
     /// <param name="index">The number of the choice, from 0.</param>

@@ -13,6 +13,10 @@ namespace Paneport.Core.Controls;
 /// A finger belongs to the control on which it began until it lifts. Only between A, B, X and Y may it slide.
 /// </para>
 /// <para>
+/// While a finger on the picture turns the view (<see cref="MouseMovement.Look"/>), one that began on a button turns
+/// it as well as it moves, keeps holding its button and does not slide.
+/// </para>
+/// <para>
 /// Everything is let go when <see cref="LetGo"/> or <see cref="Show"/> is called, and whenever the router lets go of
 /// what the title holds or the controls come or go: when the menu or the app's keyboard opens, a controller connects,
 /// the app is no longer active or the title ends (C-0008 section 7). A finger that is still down then counts again only
@@ -69,7 +73,7 @@ public sealed class ControlTouches : IDisposable
         ArgumentNullException.ThrowIfNull(runLater);
         _router = router;
         _time = time;
-        _output = new ControlOutput(router, time, runLater);
+        _output = router.OutputFor(time, runLater);
         Places = places;
         Show(places);
         router.Released += OnReleased;
@@ -125,7 +129,11 @@ public sealed class ControlTouches : IDisposable
             return false;
         }
 
-        var finger = new Finger(id, x, y) { Slides = IsSlidOver(Places.Preset.Controls[at]) };
+        var finger = new Finger(id, x, y)
+        {
+            Slides = IsSlidOver(Places.Preset.Controls[at]),
+            CanAim = Places.Preset.Controls[at].Face.Gesture() == ControlGesture.Press,
+        };
         _fingers.Add(finger);
 
         // A second finger on a stick or a wheel would fight with the first one.
@@ -149,8 +157,15 @@ public sealed class ControlTouches : IDisposable
             return;
         }
 
+        var (dx, dy) = (x - finger.X, y - finger.Y);
         (finger.X, finger.Y) = (x, y);
-        if (finger.Slides)
+        var mouse = _router.TouchMouse;
+        if (finger.CanAim && mouse.Movement == MouseMovement.Look)
+        {
+            var counts = TouchToMouse.CountsFor(mouse);
+            _router.MouseMove((float)(dx * counts), (float)(dy * counts));
+        }
+        else if (finger.Slides)
         {
             var at = Places.At(x, y, IsSlidOver);
             if (at != finger.Control)
@@ -433,7 +448,7 @@ public sealed class ControlTouches : IDisposable
         finger.TurnedAt -= notches * PointsOfANotch;
         if (notches != 0 && control.Action == ControlAction.Mouse(MousePart.Wheel))
         {
-            _output.Turn(notches);
+            _output.Turn(Places.Preset.Mouse.WheelFollowsFinger ? notches : -notches);
         }
     }
 
@@ -477,6 +492,9 @@ public sealed class ControlTouches : IDisposable
         public int Control { get; set; } = -1;
 
         public bool Slides { get; init; }
+
+        // Whether it began on a button, from which the view can be turned.
+        public bool CanAim { get; init; }
 
         // On a stick or a d-pad: from where it is pushed, how far, what the title gets of it, and what it holds.
         public bool Follows { get; set; }

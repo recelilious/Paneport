@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using Paneport.Core.Input;
+using Paneport.Core.Controls;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
 using Paneport.Core.Tests.Compat;
@@ -174,7 +174,7 @@ public sealed class UnfinishedSessionTests : IDisposable
 
     private static SessionHeader SessionOfThisRun { get; } = new(
         new DateTimeOffset(2026, 12, 23, 11, 0, 0, TimeSpan.Zero), "local-orchard", null, "0.1.0", "c", "Release", "iPhone18,1",
-        "26.1", "23B85", [], null, null, null, null, GameGraphics.Default, TouchMouseMode.Direct, null, null);
+        "26.1", "23B85", [], null, null, null, null, GameGraphics.Default, MouseMovement.Direct, null, null);
 
     private string RecordPath => _folder.FileOf("20261223T110000Z-local-orchard" + SessionRecordStore.Extension);
 

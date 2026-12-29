@@ -112,10 +112,10 @@ public sealed record GameSessionConfig(
     public string? GameBuild { get; init; }
 
     /// <summary>
-    /// Gets the touch mode of the app's settings, which the game screen reads when it shows. It is here for
-    /// the session record alone.
+    /// Gets what a finger on the picture does as the mouse when the title starts, which the game screen takes when it
+    /// shows, and whose movement the session record names.
     /// </summary>
-    public TouchMouseMode TouchMode { get; init; }
+    public PresetMouse TouchMouse { get; init; } = new();
 
     /// <summary>Gets which controls the title starts with.</summary>
     public ControlsMode Controls { get; init; }

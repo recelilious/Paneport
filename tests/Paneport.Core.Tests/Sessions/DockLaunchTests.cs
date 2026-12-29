@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
 using Paneport.Core.Hosting;
@@ -116,17 +117,18 @@ public sealed class DockLaunchTests : IDisposable
     [Theory]
     [InlineData("Client")]
     [InlineData("HandOver")]
-    public async Task ATouchModeChangedDuringTheDockStepsIsTheOneOfTheSession(string step)
+    public async Task ATouchMouseChangedDuringTheDockStepsIsTheOneOfTheSession(string step)
     {
-        _dock.During[step] = () => _workspace.UserDefaults.Saved = new() { Play = new() { Touch = TouchMouseMode.Off } };
+        _dock.During[step] = () => _workspace.UserDefaults.Saved =
+            new() { ControlPresets = new() { Gamepad = new() { TouchMouse = true } } };
 
         await LaunchAsync();
 
-        Assert.Equal(TouchMouseMode.Off, _session.Config!.TouchMode);
+        Assert.Equal(MouseMovement.Direct, _session.Config!.TouchMouse.Movement);
     }
 
     [Fact]
-    public async Task ACancellationWhileTheTouchModeIsReadLeavesNothingBehind()
+    public async Task ACancellationWhileTheSettingsAreReadLeavesNothingBehind()
     {
         using var stop = new CancellationTokenSource();
         _dock.During["HandOver"] = () => _settings.LoadGate = new TaskCompletionSource();
@@ -924,7 +926,8 @@ public sealed class DockLaunchTests : IDisposable
         _valveCache,
         dock,
         frames: _frames,
-        closer: _closer);
+        closer: _closer,
+        ownPresets: _workspace.Presets);
 
     // What the Steam side of the launch answers.
     private void Prepare(

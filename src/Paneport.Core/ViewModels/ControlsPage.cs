@@ -20,4 +20,7 @@ public enum ControlsPage
 
     /// <summary>Where the game's picture stands.</summary>
     Picture,
+
+    /// <summary>What a finger on the picture does as the mouse.</summary>
+    Mouse,
 }

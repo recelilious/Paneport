@@ -20,17 +20,11 @@ namespace Paneport.Core.ViewModels;
 /// few settings that a player wants at hand.
 /// </summary>
 /// <remarks>
-/// The on-screen controls, the touch mouse and the touches are kept as the title's own settings (C-0008 section 5).
+/// The on-screen controls and the switch of the touch mouse are kept as the title's own settings (C-0008 section 5).
 /// The numbers and the old on-screen controls show until the game ends.
 /// </remarks>
 public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSource
 {
-    private static readonly TouchMouseMode[] s_touchModes =
-        [.. TouchModeOption.Supported.Select(option => option.Mode)];
-
-    // Beside the switch "Disable the touch mouse" there is no third way.
-    private static readonly TouchMouseMode[] s_mouseModes = [TouchMouseMode.Direct, TouchMouseMode.Trackpad];
-
     private readonly GameOverlayViewModel _overlay;
     private readonly GameSessionController _controller;
     private readonly SessionMonitor _monitor;
@@ -40,8 +34,6 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     private readonly SettingRowViewModel _preset = new(ControlPresetTexts.Preset);
     private readonly SwitchRowViewModel _controls;
     private readonly SwitchRowViewModel _noMouse;
-    private readonly ChoiceRowViewModel _touch;
-    private readonly ChoiceRowViewModel _mouseWay;
     private readonly SwitchRowViewModel _numbers;
     private readonly ButtonRowViewModel _measurement;
     private readonly SwitchRowViewModel _old;
@@ -79,14 +71,6 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         Keys = keyboard is null ? null : new(OverlayTexts.Keyboard, new RelayCommand(overlay.ToggleKeyboard));
         _controls = new(SettingsTexts.ControlsHeading, ShowControls);
         _noMouse = new(OverlayTexts.DisableTouchMouse, DisableTouchMouse);
-        _touch = new(
-            SettingsTexts.TouchHeading,
-            [.. s_touchModes.Select(mode => TouchModeOption.Find(mode).Name)],
-            index => ChooseTouch(s_touchModes[index]));
-        _mouseWay = new(
-            SettingsTexts.TouchHeading,
-            [.. s_mouseModes.Select(mode => TouchModeOption.Find(mode).Name)],
-            index => ChooseTouch(s_mouseModes[index]));
         _numbers = new(OverlayTexts.PerformanceNumbers, overlay.ShowHud);
         _measurement = new(OverlayTexts.Measurement, new RelayCommand(ToggleMeasurement));
         _old = new(OverlayTexts.OldControls, old => overlay.IsOldGamepadUsed = old);
@@ -111,7 +95,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
 
     /// <summary>
     /// Gets the rows below the buttons: the preset, the on-screen controls, the switch of the touch mouse where it
-    /// counts, the touches, the numbers and, in the developer mode, the measurement and the old on-screen controls.
+    /// counts, the numbers and, in the developer mode, the measurement and the old on-screen controls.
     /// </summary>
     [ObservableProperty]
     public partial IReadOnlyList<RowViewModel> Rows { get; private set; } = [];
@@ -142,8 +126,6 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         _controls.Detail = hasControls ? string.Empty : OverlayTexts.ControllerConnected;
         var hasSwitch = controls.HasTouchMouseSwitch;
         _noMouse.IsOn = controls.IsTouchMouseDisabled;
-        _touch.Chosen = Math.Max(0, Array.IndexOf(s_touchModes, controls.Way));
-        _mouseWay.Chosen = Math.Max(0, Array.IndexOf(s_mouseModes, controls.Way));
         _old.IsOn = _overlay.IsOldGamepadUsed;
         _numbers.IsOn = _overlay.IsHudShown;
         _measurement.ButtonText = _monitor.IsMeasuring ? OverlayTexts.StopMeasurement : OverlayTexts.StartMeasurement;
@@ -157,7 +139,6 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
             _kept?.Library is not null && _controller.Config is not null && CanAdjust ? _preset : null,
             _controls,
             hasSwitch ? _noMouse : null,
-            !hasSwitch ? _touch : controls.IsTouchMouseDisabled ? null : _mouseWay,
             _numbers,
             developer ? _measurement : null,
             developer && controls.Preset.SendsGamepad ? _old : null,
@@ -309,17 +290,8 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
 
     private void DisableTouchMouse(bool disabled)
     {
-        var kind = _overlay.Controls.Preset.Kind;
-        _overlay.Controls.DisableTouchMouse(disabled);
+        _ = ShowKeptAsync(_overlay.Controls.DisableTouchMouse(disabled));
         Refresh();
-        Keep((kept, id) => kept.KeepTouchMouseAsync(id, kind, !disabled));
-    }
-
-    private void ChooseTouch(TouchMouseMode mode)
-    {
-        _overlay.Controls.ChooseWay(mode);
-        Refresh();
-        Keep((kept, id) => kept.KeepTouchAsync(id, mode));
     }
 
     // A program that is no title has nothing to keep it in.

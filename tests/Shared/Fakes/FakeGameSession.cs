@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Prefixes;
@@ -50,7 +51,7 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
     // The graphics settings that the game screen was shown with, or null before it was shown.
     public GameGraphics? ShownWith { get; private set; }
 
-    public TouchMouseMode? ShownTouch { get; private set; }
+    public PresetMouse? ShownTouch { get; private set; }
 
     // The size of the screen when the game screen was shown, which makes the monitor of the game.
     public ScreenPixels ShownAt { get; private set; }
@@ -100,7 +101,7 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
         return DuringHold?.Invoke(cancellationToken) ?? Task.CompletedTask;
     }
 
-    public Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null)
+    public Task ShowAsync(GameGraphics graphics, PresetMouse? touch = null)
     {
         _calls.Add("Show");
         ShownWith = graphics;

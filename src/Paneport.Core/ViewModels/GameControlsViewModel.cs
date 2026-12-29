@@ -31,8 +31,6 @@ public sealed partial class GameControlsViewModel : ObservableObject
     // The preset as it is kept, or is about to be: what differs from it when the panel closes is kept.
     private ControlPreset? _begun;
 
-    // The title's way of the touches, which counts while nothing turns the mouse off.
-    private TouchMouseMode _way;
     private bool _isExplained;
     private bool _areInUse;
 
@@ -93,8 +91,6 @@ public sealed partial class GameControlsViewModel : ObservableObject
 
     internal bool IsTouchMouseDisabled { get; private set; }
 
-    internal TouchMouseMode Way => _config is null ? _input.TouchMode : _way;
-
     // Where the picture stood as the running game started, which its monitor was made for.
     internal PresetPicture? LaunchPicture => _config?.Graphics.Picture;
 
@@ -130,7 +126,6 @@ public sealed partial class GameControlsViewModel : ObservableObject
         _isContinued = false;
         _config = config;
         _used = Task.FromResult(used);
-        _way = config.TouchMode;
         _isExplained = config.IsTouchMouseExplained;
         IsTouchMouseDisabled = !used.TouchMouse;
         Preset = used.Preset;
@@ -174,8 +169,6 @@ public sealed partial class GameControlsViewModel : ObservableObject
         _overlay.UpdateBlocked();
         if (_begun is { } begun && (_isContinued || !ControlsEditor.Same(begun, Preset)))
         {
-            // The preset may now send other things, which says whether the switch of the touch mouse counts.
-            ApplyTouchMode();
             _isContinued = false;
             if (_kept is { } kept && _config is { } config && _used is { } used)
             {
@@ -213,34 +206,33 @@ public sealed partial class GameControlsViewModel : ObservableObject
         }
     }
 
-    internal void DisableTouchMouse(bool disabled)
+    // The switch "Disable the touch mouse", which is kept for the title. What gives back whether it was kept does
+    // not fail, and a program that is no title has nothing to keep it in.
+    internal Task<bool> DisableTouchMouse(bool disabled)
     {
         IsTouchMouseDisabled = disabled;
         ApplyTouchMode();
+        return _kept is { } kept && _config is { } config
+            ? kept.KeepTouchMouseAsync(config.Id, Preset.Kind, !disabled)
+            : Task.FromResult(true);
     }
 
-    internal void ChooseWay(TouchMouseMode way)
+    internal async Task SayIfNotKept(Task<bool> kept)
     {
-        _way = way;
-        if (_config is null)
+        if (!await kept)
         {
-            _input.TouchMode = way;
+            _overlay.Say(OverlayTexts.NotKept);
         }
-
-        ApplyTouchMode();
     }
 
+    // The input gets what the preset says about a finger on the picture, also while the preset is being changed.
     internal void ApplyTouchMode()
     {
-        if (_config is null)
+        if (_config is not null)
         {
-            return;
+            _input.TouchMouse = Preset.TouchMouseFor(
+                HasTouchMouseSwitch, IsTouchMouseDisabled && _keyboard is not { IsOpen: true });
         }
-
-        _input.TouchMode = !HasTouchMouseSwitch ? _way
-            : IsTouchMouseDisabled && _keyboard is not { IsOpen: true } ? TouchMouseMode.Off
-            : _way == TouchMouseMode.Off ? TouchMouseMode.Direct
-            : _way;
     }
 
     // The first time in a player's life that a touch does nothing because of the switch, it is said where that is.
@@ -258,7 +250,11 @@ public sealed partial class GameControlsViewModel : ObservableObject
 
     partial void OnIsTryingChanged(bool value) => _continue.NotifyCanExecuteChanged();
 
-    partial void OnPresetChanged(ControlPreset value) => PlaceThePicture();
+    partial void OnPresetChanged(ControlPreset value)
+    {
+        PlaceThePicture();
+        ApplyTouchMode();
+    }
 
     private void PlaceThePicture() => Picture = _areInUse ? Preset.Picture : new();
 

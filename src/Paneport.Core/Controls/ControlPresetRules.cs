@@ -23,6 +23,8 @@ internal static class ControlPresetRules
     public const int MaxPictureSize = 120;
     public const int MinStrength = 0;
     public const int MaxStrength = 100;
+    public const int MinSpeed = 5;
+    public const int MaxSpeed = 100;
     public const int MaxRunMilliseconds = 10_000;
 
     // A key stays down and up for at least this long, so that a game that looks 24 times a second sees it.
@@ -42,7 +44,7 @@ internal static class ControlPresetRules
         yield return (preset.Size is >= MinSize and <= MaxSize, "the size of all controls");
         yield return (preset.Strength is >= MinStrength and <= MaxStrength, "the strength of all controls");
         yield return (preset.Mouse.ClicksFit, "the clicks of the mouse");
-        yield return (preset.Mouse.Speed is >= 5 and <= 100, "the speed of the mouse");
+        yield return (preset.Mouse.Speed is >= MinSpeed and <= MaxSpeed, "the speed of the mouse");
 
         // There the user has a switch for it, and two that say the same could say different things.
         yield return (

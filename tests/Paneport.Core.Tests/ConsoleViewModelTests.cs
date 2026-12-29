@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
@@ -1220,7 +1221,7 @@ public sealed class ConsoleViewModelTests
             return Task.CompletedTask;
         }
 
-        public Task ShowAsync(GameGraphics graphics, TouchMouseMode? touch = null)
+        public Task ShowAsync(GameGraphics graphics, PresetMouse? touch = null)
         {
             Calls.Add("Show");
             return ShowFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;

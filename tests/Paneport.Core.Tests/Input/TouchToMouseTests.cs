@@ -1,391 +1,541 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
+using Paneport.Core.Controls;
 using Paneport.Core.Input;
+using Paneport.Core.Tests.Controls;
 using Paneport.Tests.Fakes;
 using Xunit;
 
 namespace Paneport.Core.Tests.Input;
 
-// docs/design/input.md section 9: the game view's touches as mouse input, on a view of 800 by 400
-// points.
-public sealed class TouchToMouseTests
+// docs/design/input.md section 9: the game view's touches as mouse input, on a view of 800 by 400 points. What the
+// title got is written as "+L" and "-L" for a button, "to 400 200" for the pointer at that point of the view,
+// "move 15 0" for counts of motion and "wheel 1" for a notch away from the user.
+public sealed class TouchToMouseTests : IInputSink
 {
+    private const MouseMovement Direct = MouseMovement.Direct;
+    private const MouseMovement Trackpad = MouseMovement.Trackpad;
+    private const MouseMovement Look = MouseMovement.Look;
+    private const MouseClicks TapAndHold = MouseClicks.TapAndHold;
+    private const MouseClicks Fingers = MouseClicks.Fingers;
+    private const MouseClicks Halves = MouseClicks.Halves;
+    private const MouseClicks ControlsOnly = MouseClicks.ControlsOnly;
+
     private readonly FakeTimeProvider _time = new();
-    private readonly RecordingInputSink _sink = new();
+    private readonly DateTimeOffset _start;
     private readonly ManualScheduler _scheduler;
     private readonly GameInputRouter _router;
     private readonly TouchToMouse _touch;
+    private readonly List<string> _got = [];
+    private readonly HashSet<string> _down = [];
+    private readonly Dictionary<string, double> _changed = [];
+    private double _shortest = double.MaxValue;
+    private (double Width, double Height) _view = (800, 400);
 
     public TouchToMouseTests()
     {
+        _start = _time.GetUtcNow();
         _scheduler = new ManualScheduler(_time);
-        _router = new GameInputRouter(_sink, _time, _scheduler.Schedule) { IsActive = true, ShowsOnScreenGamepad = false };
-        _touch = new TouchToMouse(_router, new PadRect(0, 0, 800, 400), TouchMouseMode.Direct, _time, _scheduler.Schedule);
-        _sink.Take();
+        _router = new GameInputRouter(this, _time, _scheduler.Schedule) { IsActive = true, ShowsOnScreenGamepad = false };
+        _touch = new TouchToMouse(_router, new PadRect(0, 0, 800, 400), new PresetMouse(), _time, _scheduler.Schedule);
+        _got.Clear();
     }
 
-    [Fact]
-    public void DirectModeJumpsThePointerToTheFingerAcrossTheView()
+    void IInputSink.Submit(ReadOnlySpan<InputEvent> events)
     {
-        Send(1, TouchPhase.Began, 400, 200);
-        Send(1, TouchPhase.Moved, 402, 200);
-
-        // 400 of 800 and 200 of 400 are exactly halves: 32767.5 rounds away from zero.
-        Assert.Equal([InputEvent.MousePosition(32768, 32768)], _sink.Take());
-    }
-
-    [Theory]
-    [InlineData(0, 0, 0, 0)]
-    [InlineData(800, 400, 65535, 65535)]
-    [InlineData(200, 100, 16384, 16384)]
-    [InlineData(-30, 900, 0, 65535)]
-    [InlineData(2000, -5, 65535, 0)]
-    public void PositionsAreFractionsOfTheViewAndClamped(double x, double y, int expectedX, int expectedY)
-    {
-        Send(1, TouchPhase.Began, x, y);
-
-        Assert.Equal([InputEvent.MousePosition(expectedX, expectedY)], _sink.Take());
-    }
-
-    [Fact]
-    public void AFingerThatDoesNothingIsToldOfOnce()
-    {
-        var ignored = 0;
-        _router.TouchIgnored += (_, _) => ignored++;
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(1, TouchPhase.Ended, 100, 100);
-        Assert.Equal(0, ignored);
-        _sink.Take();
-
-        _touch.Mode = TouchMouseMode.Off;
-        Send(2, TouchPhase.Began, 100, 100);
-        Send(2, TouchPhase.Moved, 300, 100);
-        Send(2, TouchPhase.Ended, 300, 100);
-        _touch.OnTouch(new TouchSample(3, TouchOwner.Overlay, TouchPhase.Began, 100, 100, 0));
-
-        Assert.Equal(1, ignored);
-        Assert.Empty(_sink.Take());
-    }
-
-    [Fact]
-    public void ATapMovesPressesAndReleasesTheLeftButton()
-    {
-        Send(1, TouchPhase.Began, 100, 100);
-        _time.Advance(TimeSpan.FromMilliseconds(80));
-        Send(1, TouchPhase.Ended, 103, 100);
-
-        var position = InputEvent.MousePosition(8192, 16384);
-        Assert.Equal(
-            [position, position, InputEvent.MouseButton(MouseButton.Left, true), InputEvent.MouseButton(MouseButton.Left, false)],
-            _sink.Take());
-    }
-
-    [Fact]
-    public void AFingerThatRestsAndLiftsBeforeAHalfSecondStillClicks()
-    {
-        Send(1, TouchPhase.Began, 100, 100);
-        _scheduler.Advance(TimeSpan.FromMilliseconds(400));
-        _sink.Take();
-
-        Send(1, TouchPhase.Ended, 100, 100);
-
-        Assert.Equal(
-            [InputEvent.MouseButton(MouseButton.Left, true), InputEvent.MouseButton(MouseButton.Left, false)],
-            _sink.Take().Where(inputEvent => inputEvent.Kind == InputEventKind.MouseButton));
-    }
-
-    [Fact]
-    public void TheLeftButtonGoesDownAtTheStartOnceTheFingerMoved10PointsThenItDrags()
-    {
-        Send(1, TouchPhase.Began, 100, 100);
-        _sink.Take();
-
-        Send(1, TouchPhase.Moved, 105, 104);
-        Assert.Empty(_sink.Take());
-
-        Send(1, TouchPhase.Moved, 120, 100);
-        Assert.Equal(
-            [
-                InputEvent.MousePosition(8192, 16384),
-                InputEvent.MouseButton(MouseButton.Left, true),
-                InputEvent.MousePosition(9830, 16384),
-            ],
-            _sink.Take());
-
-        Send(1, TouchPhase.Moved, 200, 140);
-        Assert.Equal([InputEvent.MousePosition(16384, 22937)], _sink.Take());
-
-        Send(1, TouchPhase.Ended, 200, 140);
-        Assert.Equal(
-            [InputEvent.MousePosition(16384, 22937), InputEvent.MouseButton(MouseButton.Left, false)],
-            _sink.Take());
-
-        // No click comes on top of the drag.
-        Assert.Empty(_sink.Events);
-    }
-
-    [Fact]
-    public void ALongPressPressesAndReleasesTheRightButtonOnce()
-    {
-        Send(1, TouchPhase.Began, 300, 100);
-        _sink.Take();
-
-        _scheduler.Advance(TouchToMouse.LongPress - TimeSpan.FromMilliseconds(1));
-        Assert.Empty(_sink.Events);
-        _scheduler.Advance(TimeSpan.FromMilliseconds(1));
-        Assert.Equal(
-            [
-                InputEvent.MousePosition(24576, 16384),
-                InputEvent.MouseButton(MouseButton.Right, true),
-                InputEvent.MouseButton(MouseButton.Right, false),
-            ],
-            _sink.Take());
-
-        // Neither small motion nor the lift adds a click.
-        Send(1, TouchPhase.Moved, 303, 100);
-        Send(1, TouchPhase.Ended, 303, 100);
-        Assert.Empty(_sink.Events);
-    }
-
-    [Theory]
-    [InlineData("moved")]
-    [InlineData("lifted")]
-    [InlineData("second finger")]
-    [InlineData("cancelled")]
-    public void ALongPressDoesNotHappenWhenTheFingerMovesLiftsOrIsJoined(string what)
-    {
-        Send(1, TouchPhase.Began, 300, 100);
-        switch (what)
+        foreach (var input in events)
         {
-            case "moved":
-                Send(1, TouchPhase.Moved, 320, 100);
-                break;
-            case "lifted":
-                Send(1, TouchPhase.Ended, 300, 100);
-                break;
-            case "second finger":
-                Send(2, TouchPhase.Began, 350, 100);
-                break;
-            default:
-                Send(1, TouchPhase.Cancelled, 300, 100);
-                break;
+            switch (input.Kind)
+            {
+                case InputEventKind.MouseButton:
+                    var name = ((MouseButton)input.Code).ToString()[..1];
+                    var down = input.State == 1;
+                    Assert.True(down ? _down.Add(name) : _down.Remove(name), $"{name} was there already");
+                    var now = (_time.GetUtcNow() - _start).TotalMilliseconds;
+                    if (_changed.TryGetValue(name, out var before))
+                    {
+                        _shortest = Math.Min(_shortest, now - before);
+                    }
+
+                    _changed[name] = now;
+                    _got.Add((down ? "+" : "-") + name);
+                    break;
+                case InputEventKind.MousePosition:
+                    _got.Add(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"to {input.X * _view.Width / 65535:0} {input.Y * _view.Height / 65535:0}"));
+                    break;
+                case InputEventKind.MouseMove:
+                    _got.Add($"move {input.X} {input.Y}");
+                    break;
+                case InputEventKind.MouseWheel:
+                    _got.Add(string.Create(CultureInfo.InvariantCulture, $"wheel {input.Y / 120.0:0.##}"));
+                    break;
+            }
+        }
+    }
+
+    // A tap of one finger, in every pair that clicks: one left click, after the pointer where it points.
+    [Theory]
+    [InlineData(Direct, TapAndHold, "to 100 100", "to 100 100", "+L", "-L")]
+    [InlineData(Direct, Fingers, "to 100 100", "to 100 100", "+L", "-L")]
+    [InlineData(Trackpad, TapAndHold, "+L", "-L")]
+    [InlineData(Trackpad, Fingers, "+L", "-L")]
+    [InlineData(Trackpad, Halves, "+L", "-L")]
+    [InlineData(Look, TapAndHold, "+L", "-L")]
+    [InlineData(Direct, ControlsOnly, "to 100 100")]
+    [InlineData(Trackpad, ControlsOnly)]
+    [InlineData(Look, ControlsOnly)]
+    public void ATap(MouseMovement movement, MouseClicks clicks, params string[] got)
+    {
+        Use(movement, clicks);
+
+        Began(1, 100, 100);
+        Wait(80);
+        Ended(1);
+        Wait(100);
+
+        Assert.Equal(got, _got);
+    }
+
+    // A finger that moves past the slop: it drags where it points, and else only moves.
+    [Theory]
+    [InlineData(Direct, TapAndHold, "to 100 100", "to 100 100", "+L", "to 140 100", "to 140 100", "-L")]
+    [InlineData(Direct, Fingers, "to 100 100", "to 100 100", "+L", "to 140 100", "to 140 100", "-L")]
+    [InlineData(Direct, ControlsOnly, "to 100 100", "to 109 100", "to 140 100")]
+    [InlineData(Trackpad, TapAndHold, "move 13 0", "move 47 0")]
+    [InlineData(Trackpad, Fingers, "move 13 0", "move 47 0")]
+    [InlineData(Trackpad, Halves, "move 13 0", "move 47 0")]
+    [InlineData(Trackpad, ControlsOnly, "move 13 0", "move 47 0")]
+    [InlineData(Look, TapAndHold, "move 13 0", "move 47 0")]
+    [InlineData(Look, ControlsOnly, "move 13 0", "move 47 0")]
+    public void ADrag(MouseMovement movement, MouseClicks clicks, params string[] got)
+    {
+        Use(movement, clicks);
+
+        Began(1, 100, 100);
+        Moved(1, 109, 100);
+        Moved(1, 140, 100);
+        Wait(600);
+        Ended(1);
+
+        Assert.Equal(got, _got);
+    }
+
+    // A finger that stays holds a button from the hold time on, where staying does anything.
+    [Theory]
+    [InlineData(Direct, TapAndHold, 100, "+L", "-L")]
+    [InlineData(Direct, Fingers, 100, "+L", "-L")]
+    [InlineData(Trackpad, TapAndHold, 100, "+L", "-L")]
+    [InlineData(Trackpad, Fingers, 100)]
+    [InlineData(Trackpad, Halves, 100, "+L", "-L")]
+    [InlineData(Trackpad, Halves, 500, "+R", "-R")]
+    [InlineData(Look, TapAndHold, 100, "+L", "-L")]
+    [InlineData(Trackpad, ControlsOnly, 100)]
+    public void Staying(MouseMovement movement, MouseClicks clicks, double x, params string[] got)
+    {
+        Use(movement, clicks);
+        Began(1, x, 100);
+        _got.Clear();
+
+        Wait(299);
+        Assert.Empty(_got);
+        Wait(1);
+        Assert.Equal(got.Take(1), Buttons());
+        Wait(1000);
+        Ended(1);
+
+        Assert.Equal(got, Buttons());
+    }
+
+    [Fact]
+    public void AHeldButtonDragsAndTurnsOn()
+    {
+        Use(Look, TapAndHold);
+        Began(1, 100, 100);
+        Wait(300);
+
+        Moved(1, 120, 100);
+        Began(2, 300, 100);
+        Moved(2, 300, 120);
+        Ended(2);
+        Wait(50);
+        Ended(1);
+
+        Assert.Equal(["+L", "move 30 0", "move 0 30", "-L"], _got);
+    }
+
+    [Theory]
+    [InlineData(Direct, TapAndHold)]
+    [InlineData(Trackpad, TapAndHold)]
+    [InlineData(Look, TapAndHold)]
+    public void StayingClicksRightAfterHalfASecondAndDoesNothingMore(MouseMovement movement, MouseClicks clicks)
+    {
+        _touch.Mouse = new() { Movement = movement, Clicks = clicks, LongPressClicksRight = true };
+        Began(1, 100, 100);
+        _got.Clear();
+
+        Wait(499);
+        Assert.Empty(_got);
+        Wait(1);
+        Moved(1, 200, 100);
+        Wait(100);
+        Ended(1);
+
+        Assert.Equal(["+R", "-R"], Buttons());
+        Assert.DoesNotContain(_got, one => one.StartsWith("move", StringComparison.Ordinal));
+    }
+
+    // A rest that ends before the right button clicks left where the finger points.
+    [Fact]
+    public void ARestThatIsTooShortForTheRightButtonStillClicksLeft()
+    {
+        _touch.Mouse = new() { LongPressClicksRight = true };
+        Began(1, 100, 100);
+        Wait(450);
+
+        Ended(1);
+        Wait(100);
+
+        Assert.Equal(["to 100 100", "to 100 100", "+L", "-L"], _got);
+    }
+
+    [Theory]
+    [InlineData(9, 250, true)]
+    [InlineData(10, 100, false)]
+    [InlineData(0, 251, false)]
+    public void ATrackpadTapHasASlopAndATime(double moved, int milliseconds, bool clicks)
+    {
+        Use(Trackpad, Fingers);
+        Began(1, 100, 100);
+        Moved(1, 100 + moved, 100);
+        Wait(milliseconds);
+        Ended(1);
+
+        Assert.Equal(clicks, _got.Contains("+L"));
+    }
+
+    [Theory]
+    [InlineData(Trackpad, TapAndHold, 300, true)]
+    [InlineData(Trackpad, Fingers, 300, true)]
+    [InlineData(Trackpad, Fingers, 301, false)]
+    [InlineData(Trackpad, Halves, 100, false)]
+    [InlineData(Look, TapAndHold, 100, false)]
+    public void ATapAndThenATouchHoldsTheButton(MouseMovement movement, MouseClicks clicks, int after, bool holds)
+    {
+        Use(movement, clicks);
+        Began(1, 100, 100);
+        Ended(1);
+        Wait(after);
+        _got.Clear();
+
+        Began(2, 100, 100);
+
+        Assert.Equal(holds ? ["+L"] : [], _got);
+    }
+
+    // Both taps arrive, each down and up for the shortest press.
+    [Theory]
+    [InlineData(Direct)]
+    [InlineData(Trackpad)]
+    public void TwoQuickTapsBothArrive(MouseMovement movement)
+    {
+        Use(movement, TapAndHold);
+        for (var tap = 0; tap < 2; tap++)
+        {
+            Began(tap, 100, 100);
+            Wait(20);
+            Ended(tap);
+            Wait(10);
         }
 
-        _sink.Take();
-        _scheduler.Advance(TimeSpan.FromSeconds(2));
+        Wait(300);
 
-        Assert.DoesNotContain(_sink.Events, inputEvent => inputEvent is { Kind: InputEventKind.MouseButton, Code: 2 });
+        Assert.Equal(["+L", "-L", "+L", "-L"], Buttons());
+        Assert.Equal(50, _shortest, 3);
     }
 
     [Fact]
-    public void ASecondFingerCancelsAPendingClickAndScrollsOneNotchPer30Points()
+    public void LettingEverythingGoDoesNotWaitForTheShortestPress()
     {
-        Send(1, TouchPhase.Began, 300, 100);
-        Send(2, TouchPhase.Began, 400, 100);
-        _sink.Take();
-
-        // The fingers go down by 60 points together: two notches, away from the user.
-        Send(1, TouchPhase.Moved, 300, 130);
-        Send(2, TouchPhase.Moved, 400, 130);
-        Send(1, TouchPhase.Moved, 300, 160);
-        Send(2, TouchPhase.Moved, 400, 160);
-
-        var wheel = _sink.Take();
-        Assert.All(wheel, inputEvent => Assert.Equal(InputEventKind.MouseWheel, inputEvent.Kind));
-        Assert.Equal(240, wheel.Sum(inputEvent => inputEvent.Y));
-
-        Send(2, TouchPhase.Ended, 400, 160);
-        Send(1, TouchPhase.Ended, 300, 160);
-        _scheduler.Advance(TimeSpan.FromSeconds(2));
-        Assert.Empty(_sink.Events);
-    }
-
-    [Fact]
-    public void ScrollingUpTurnsTheWheelTowardTheUser()
-    {
-        Send(1, TouchPhase.Began, 300, 300);
-        Send(2, TouchPhase.Began, 400, 300);
-        _sink.Take();
-
-        Send(1, TouchPhase.Moved, 300, 240);
-        Send(2, TouchPhase.Moved, 400, 240);
-
-        Assert.Equal(-240, _sink.Take().Sum(inputEvent => inputEvent.Y));
-    }
-
-    [Fact]
-    public void ScrollingNeedsA10PointMoveToStart()
-    {
-        Send(1, TouchPhase.Began, 300, 300);
-        Send(2, TouchPhase.Began, 400, 300);
-        _sink.Take();
-
-        Send(1, TouchPhase.Moved, 300, 306);
-        Send(2, TouchPhase.Moved, 400, 306);
-        Assert.Empty(_sink.Events);
-
-        Send(1, TouchPhase.Moved, 300, 330);
-        Send(2, TouchPhase.Moved, 400, 330);
-        Assert.Equal(120, _sink.Take().Sum(inputEvent => inputEvent.Y));
-    }
-
-    [Fact]
-    public void TheFingerLeftAfterTwoDoesNotClickOrMoveThePointer()
-    {
-        Send(1, TouchPhase.Began, 300, 100);
-        Send(2, TouchPhase.Began, 400, 100);
-        Send(2, TouchPhase.Ended, 400, 100);
-        _sink.Take();
-
-        Send(1, TouchPhase.Moved, 380, 160);
-        Send(1, TouchPhase.Ended, 380, 160);
-
-        Assert.Empty(_sink.Events);
-    }
-
-    [Fact]
-    public void ASecondFingerDuringADragLeavesTheDragAlone()
-    {
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(1, TouchPhase.Moved, 140, 100);
-        _sink.Take();
-
-        Send(2, TouchPhase.Began, 400, 100);
-        Send(2, TouchPhase.Moved, 400, 200);
-        Send(2, TouchPhase.Ended, 400, 200);
-
-        Assert.Empty(_sink.Events);
-        Send(1, TouchPhase.Ended, 140, 100);
-        Assert.Contains(InputEvent.MouseButton(MouseButton.Left, false), _sink.Take());
-    }
-
-    [Fact]
-    public void ChangingTheModeDropsTheTouchesAndReleasesAHeldButton()
-    {
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(1, TouchPhase.Moved, 140, 100);
-        _sink.Take();
-
-        _touch.Mode = TouchMouseMode.Trackpad;
-
-        Assert.Equal([InputEvent.MouseButton(MouseButton.Left, false)], _sink.Take());
-        Send(1, TouchPhase.Moved, 200, 100);
-        Send(1, TouchPhase.Ended, 200, 100);
-        Assert.Empty(_sink.Events);
-        Assert.Equal(TouchMouseMode.Trackpad, _touch.Mode);
-    }
-
-    [Fact]
-    public void ReleaseAllDropsTheTouchesAndReleasesAHeldButton()
-    {
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(1, TouchPhase.Moved, 140, 100);
-        _sink.Take();
+        Use(Trackpad, TapAndHold);
+        Began(1, 100, 100);
+        Ended(1);
+        Wait(10);
 
         _touch.ReleaseAll();
 
-        Assert.Equal([InputEvent.MouseButton(MouseButton.Left, false)], _sink.Take());
-        Send(1, TouchPhase.Ended, 140, 100);
-        _scheduler.Advance(TimeSpan.FromSeconds(2));
-        Assert.Empty(_sink.Events);
+        Assert.Equal(["+L", "-L"], _got);
+        Wait(500);
+        Assert.Equal(2, _got.Count);
+    }
+
+    // Two and three fingers that tap, per pair. The first one begins in the left half.
+    [Theory]
+    [InlineData(Direct, Fingers, 2, 160, "+R", "-R")]
+    [InlineData(Direct, Fingers, 3, 160, "+M", "-M")]
+    [InlineData(Trackpad, Fingers, 2, 160, "+R", "-R")]
+    [InlineData(Trackpad, Fingers, 3, 160, "+M", "-M")]
+    [InlineData(Trackpad, Halves, 2, 500, "+M", "-M")]
+    [InlineData(Trackpad, Halves, 2, 160, "+L", "-L")]
+    [InlineData(Trackpad, Halves, 3, 500)]
+    [InlineData(Direct, TapAndHold, 2, 160)]
+    [InlineData(Trackpad, TapAndHold, 2, 160)]
+    [InlineData(Look, TapAndHold, 2, 160)]
+    [InlineData(Trackpad, ControlsOnly, 2, 160)]
+    public void ATapOfSeveral(MouseMovement movement, MouseClicks clicks, int fingers, double x, params string[] got)
+    {
+        Use(movement, clicks);
+        for (var finger = 0; finger < fingers; finger++)
+        {
+            Began(finger, finger == 0 ? 100 : x, 100);
+        }
+
+        Wait(350);
+        for (var finger = 0; finger < fingers; finger++)
+        {
+            Ended(finger);
+        }
+
+        Wait(100);
+
+        Assert.Equal(got, Buttons());
+        if (movement == Direct)
+        {
+            Assert.Equal("to 100 100", _got[0]);
+        }
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ALongPressThatWaitsEndsWithTheTouch(bool modeChanges)
+    [InlineData("late")]
+    [InlineData("moved")]
+    [InlineData("cancelled")]
+    public void ATapOfSeveralThatIsNoneClicksNothing(string why)
     {
-        Send(1, TouchPhase.Began, 100, 100);
-        _sink.Take();
-        if (modeChanges)
+        Use(Trackpad, Fingers);
+        Began(1, 100, 100);
+        Began(2, 160, 100);
+        switch (why)
         {
-            _touch.Mode = TouchMouseMode.Trackpad;
+            case "late":
+                Wait(351);
+                break;
+            case "moved":
+                Moved(2, 171, 100);
+                break;
+            default:
+                Send(2, TouchPhase.Cancelled, 160, 100);
+                break;
         }
-        else
-        {
-            _touch.ReleaseAll();
-        }
 
-        _scheduler.Advance(TimeSpan.FromSeconds(2));
+        Ended(2);
+        Ended(1);
 
-        Assert.Empty(_sink.Events);
+        Assert.Empty(_got);
     }
 
-    [Fact]
-    public void ATouchThatTheSystemNoLongerListsIsCancelled()
-    {
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(1, TouchPhase.Moved, 140, 100);
-        _sink.Take();
-
-        _touch.OnOpenTouches([]);
-
-        Assert.Equal([InputEvent.MouseButton(MouseButton.Left, false)], _sink.Take());
-    }
-
-    [Fact]
-    public void ACancelledTouchNeverClicks()
-    {
-        Send(1, TouchPhase.Began, 100, 100);
-        _sink.Take();
-
-        Send(1, TouchPhase.Cancelled, 100, 100);
-
-        Assert.Empty(_sink.Events);
-    }
-
-    [Fact]
-    public void ModeOffAndTheOverlaysTouchesDoNothing()
-    {
-        _touch.OnTouch(new TouchSample(1, TouchOwner.Overlay, TouchPhase.Began, 100, 100, 0));
-        _touch.OnTouch(new TouchSample(1, TouchOwner.Overlay, TouchPhase.Ended, 100, 100, 0));
-        Assert.Empty(_sink.Events);
-
-        _touch.Mode = TouchMouseMode.Off;
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(1, TouchPhase.Ended, 100, 100);
-        Send(2, TouchPhase.Began, 100, 100);
-        Send(3, TouchPhase.Began, 100, 100);
-        _scheduler.Advance(TimeSpan.FromSeconds(2));
-
-        Assert.Empty(_sink.Events);
-    }
-
-    [Fact]
-    public void NothingReachesTheGameWhileTheMenuHoldsTheInputBack()
-    {
-        _router.IsBlocked = true;
-        _sink.Take();
-
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(1, TouchPhase.Ended, 100, 100);
-
-        Assert.Empty(_sink.Events);
-    }
-
-    [Fact]
-    public void ANewViewSizeChangesWhatAPointMeans()
-    {
-        _touch.SetPicture(new PadRect(0, 0, 400, 200));
-
-        Send(1, TouchPhase.Began, 100, 100);
-
-        Assert.Equal([InputEvent.MousePosition(16384, 32768)], _sink.Take());
-    }
-
-    // S8.4.7: a picture of another shape stands in the middle of the view, and a position counts over it.
     [Theory]
-    [InlineData(400, 200, 32768, 32768)]
-    [InlineData(100, 0, 0, 0)]
-    [InlineData(699, 399, 65426, 65371)]
-    public void PositionsCountFromThePicturesOrigin(double x, double y, int expectedX, int expectedY)
+    [InlineData(Direct, TapAndHold, true)]
+    [InlineData(Direct, Fingers, true)]
+    [InlineData(Trackpad, TapAndHold, true)]
+    [InlineData(Trackpad, Fingers, true)]
+    [InlineData(Trackpad, Halves, true)]
+    [InlineData(Direct, ControlsOnly, false)]
+    [InlineData(Trackpad, ControlsOnly, false)]
+    [InlineData(Look, TapAndHold, false)]
+    [InlineData(Look, ControlsOnly, false)]
+    public void TwoFingersThatSlideTurnTheWheel(MouseMovement movement, MouseClicks clicks, bool turns)
     {
-        _touch.SetPicture(new PadRect(100, 0, 600, 400));
+        Use(movement, clicks);
+        Began(1, 300, 100);
+        Began(2, 500, 100);
 
-        Send(1, TouchPhase.Began, x, y);
+        Moved(1, 300, 130);
+        Moved(2, 500, 130);
+        Moved(1, 300, 160);
+        Moved(2, 500, 160);
+        Ended(2);
+        Moved(1, 300, 300);
+        Ended(1);
+        Wait(1000);
 
-        Assert.Equal([InputEvent.MousePosition(expectedX, expectedY)], _sink.Take());
+        var wheel = _got.Where(one => one.StartsWith("wheel", StringComparison.Ordinal))
+            .Sum(one => double.Parse(one[6..], CultureInfo.InvariantCulture));
+        Assert.Equal(turns ? 2 : 0, wheel, 1);
+        Assert.DoesNotContain(_got, one => one[0] is '+' or '-');
+    }
+
+    [Theory]
+    [InlineData(true, "wheel -0.5", "wheel -1")]
+    [InlineData(false, "wheel 0.5", "wheel 1")]
+    public void TheWheelCanBeTurnedRound(bool follows, string first, string second)
+    {
+        _touch.Mouse = new() { Movement = Trackpad, Clicks = Fingers, WheelFollowsFinger = follows };
+        Began(1, 300, 300);
+        Began(2, 400, 300);
+
+        Moved(1, 300, 270);
+        Moved(2, 400, 270);
+
+        Assert.Equal([first, first], _got);
+        _got.Clear();
+        Moved(1, 300, 210);
+        Assert.Equal([second], _got);
+    }
+
+    // With the halves, one that rests while another moves holds its button at once, until it lifts.
+    [Theory]
+    [InlineData(100, "L")]
+    [InlineData(700, "R")]
+    public void AFingerThatRestsHoldsItsButtonWhileTheOtherMoves(double x, string button)
+    {
+        Use(Trackpad, Halves);
+        Began(1, x, 100);
+        Began(2, 800 - x, 100);
+
+        Moved(2, 800 - x, 120);
+        Moved(2, 800 - x, 140);
+        Moved(2, 800 - x + 10, 140);
+        Moved(1, x + 3, 100);
+        Wait(50);
+        Ended(1);
+        Moved(2, 800 - x + 90, 140);
+        Ended(2);
+
+        Assert.Equal(["+" + button, "move 0 60", "move 15 0", "-" + button], _got);
+    }
+
+    // The one that rested may have held its button before the other one came.
+    [Fact]
+    public void AnotherFingerMovesThePointerWhileARestingOneHolds()
+    {
+        Use(Trackpad, Halves);
+        Began(1, 700, 100);
+        Wait(300);
+        Began(2, 100, 100);
+
+        Moved(2, 120, 100);
+        Ended(2);
+        Began(3, 100, 100);
+        Moved(3, 100, 120);
+        Ended(3);
+        Wait(50);
+        Ended(1);
+
+        Assert.Equal(["+R", "move 30 0", "move 0 30", "-R"], _got);
+    }
+
+    [Fact]
+    public void ASecondFingerLeavesADragAlone()
+    {
+        Began(1, 100, 100);
+        Moved(1, 140, 100);
+        _got.Clear();
+
+        Began(2, 400, 100);
+        Moved(2, 400, 200);
+        Ended(2);
+        Assert.Empty(_got);
+
+        Ended(1);
+        Assert.Equal(["to 140 100"], _got);
+        Wait(50);
+        Assert.Equal(["to 140 100", "-L"], _got);
+    }
+
+    [Fact]
+    public void TheFingersThatAreLeftDoNothingNew()
+    {
+        Use(Trackpad, TapAndHold);
+        Began(1, 300, 100);
+        Began(2, 400, 100);
+        Ended(2);
+
+        Began(3, 100, 100);
+        Moved(1, 380, 160);
+        Moved(3, 100, 160);
+        Wait(1000);
+        Ended(3);
+        Ended(1);
+
+        Assert.Empty(_got);
+    }
+
+    // With a look each finger turns the view by itself; where only controls click, the first one alone does anything.
+    [Theory]
+    [InlineData(TapAndHold, "move 30 0", "move 30 0", "move 30 0")]
+    [InlineData(ControlsOnly, "move 30 0")]
+    public void SeveralFingersOfALook(MouseClicks clicks, params string[] got)
+    {
+        Use(Look, clicks);
+        Began(1, 100, 100);
+        Began(2, 400, 100);
+
+        Moved(1, 120, 100);
+        Moved(2, 420, 100);
+        Ended(1);
+        Moved(2, 440, 100);
+
+        Assert.Equal(got, _got);
+    }
+
+    [Theory]
+    [InlineData(5, "move 3 0")]
+    [InlineData(50, "move 30 0")]
+    [InlineData(100, "move 60 0")]
+    public void TheSpeedSaysHowFarTheMouseGoes(int speed, string got)
+    {
+        _touch.Mouse = new() { Movement = Look, Speed = speed };
+        Began(1, 100, 100);
+
+        Moved(1, 120, 100);
+
+        Assert.Equal([got], _got);
+    }
+
+    [Fact]
+    public void MotionKeepsItsFractions()
+    {
+        Use(Look, TapAndHold);
+        Began(1, 100, 100);
+
+        Moved(1, 101, 100);
+        Moved(1, 102, 100);
+
+        Assert.Equal(["move 1 0", "move 2 0"], _got);
+    }
+
+    // 100 points in the time that makes the speed: 1.5 counts a point, up to 2.5 times as many.
+    [Theory]
+    [InlineData(Trackpad, true, 300, "move 150 0")]
+    [InlineData(Trackpad, true, 1050, "move 262 0")]
+    [InlineData(Trackpad, true, 1800, "move 375 0")]
+    [InlineData(Trackpad, true, 9000, "move 375 0")]
+    [InlineData(Trackpad, false, 1800, "move 150 0")]
+    [InlineData(Look, true, 1800, "move 150 0")]
+    public void AFastFingerGoesFurtherOnATrackpad(MouseMovement movement, bool goes, double speed, string got)
+    {
+        _touch.Mouse = new() { Movement = movement, FastGoesFurther = goes };
+        Send(1, TouchPhase.Began, 100, 100, seconds: 1);
+
+        Send(1, TouchPhase.Moved, 200, 100, seconds: 1 + (100 / speed));
+
+        Assert.Equal([got], _got);
+    }
+
+    [Fact]
+    public void ThePointerStandsAboveTheFingerAndStaysInThePicture()
+    {
+        _touch.Mouse = new() { PointerAboveFinger = true };
+
+        Began(1, 100, 100);
+        Ended(1);
+        Wait(100);
+        Began(2, 200, 20);
+
+        Assert.Equal(["to 100 64", "to 100 64", "+L", "-L", "to 200 0"], _got);
     }
 
     [Theory]
@@ -393,238 +543,209 @@ public sealed class TouchToMouseTests
     [InlineData(100, 0, 700, 200)]
     [InlineData(0, 50, 400, 49)]
     [InlineData(0, 50, 400, 350)]
-    public void ATouchThatBeginsOnABarDoesNothingInDirectMode(double left, double top, double x, double y)
+    public void ATouchThatBeginsOnABarDoesNothingWhereTheFingerPoints(double left, double top, double x, double y)
     {
         _touch.SetPicture(new PadRect(left, top, 800 - (2 * left), 400 - (2 * top)));
 
-        // It neither moves, clicks nor presses long, wherever it goes afterwards.
-        Send(1, TouchPhase.Began, x, y);
-        _scheduler.Advance(TimeSpan.FromSeconds(2));
-        Send(1, TouchPhase.Moved, 400, 200);
-        Assert.Empty(_sink.Events);
+        Began(1, x, y);
+        Wait(2000);
+        Moved(1, 400, 200);
+        Ended(1);
+        Assert.Empty(_got);
 
-        // Nor does it make a finger on the picture the second of two.
-        Send(2, TouchPhase.Began, 400, 200);
-        Send(2, TouchPhase.Ended, 400, 200);
-        Send(1, TouchPhase.Ended, 400, 200);
-        Assert.Equal(
-            [InputEvent.MouseButton(MouseButton.Left, true), InputEvent.MouseButton(MouseButton.Left, false)],
-            _sink.Take().Where(inputEvent => inputEvent.Kind == InputEventKind.MouseButton));
+        // A trackpad's motion is relative, so there it counts.
+        Use(Trackpad, TapAndHold);
+        Began(2, x, y);
+        Moved(2, x + 10, y);
+        Assert.Equal(["move 15 0"], _got);
     }
 
     [Fact]
-    public void ADragThatLeavesThePictureStaysAtItsEdge()
+    public void APositionCountsOverThePictureAndStaysAtItsEdge()
     {
+        _view = (600, 400);
         _touch.SetPicture(new PadRect(100, 0, 600, 400));
-        Send(1, TouchPhase.Began, 400, 200);
-        _sink.Take();
+        Began(1, 250, 100);
+        Assert.Equal(["to 150 100"], _got);
+        _got.Clear();
 
-        Send(1, TouchPhase.Moved, 50, 200);
-        Assert.Equal(
-            [
-                InputEvent.MousePosition(32768, 32768),
-                InputEvent.MouseButton(MouseButton.Left, true),
-                InputEvent.MousePosition(0, 32768),
-            ],
-            _sink.Take());
-
-        Send(1, TouchPhase.Moved, 750, 200);
-        Send(1, TouchPhase.Ended, 750, 200);
-        Assert.Equal(
-            [
-                InputEvent.MousePosition(65535, 32768),
-                InputEvent.MousePosition(65535, 32768),
-                InputEvent.MouseButton(MouseButton.Left, false),
-            ],
-            _sink.Take());
-    }
-
-    [Fact]
-    public void ANewPictureUnderAFingerCountsFromItsNextMove()
-    {
-        Send(1, TouchPhase.Began, 400, 200);
-        Send(1, TouchPhase.Moved, 500, 200);
-        _sink.Take();
-
-        _touch.SetPicture(new PadRect(100, 0, 600, 400));
-        Send(1, TouchPhase.Moved, 250, 200);
-
-        Assert.Equal([InputEvent.MousePosition(16384, 32768)], _sink.Take());
-    }
-
-    // A trackpad's motion is relative, so where a touch begins does not matter.
-    [Fact]
-    public void ATrackpadTouchFromABarMovesThePointer()
-    {
-        _touch.SetPicture(new PadRect(100, 0, 600, 400));
-        _touch.Mode = TouchMouseMode.Trackpad;
-
-        Send(1, TouchPhase.Began, 50, 100);
-        Send(1, TouchPhase.Moved, 60, 104);
-
-        Assert.Equal([InputEvent.MouseMove(15, 6)], _sink.Take());
-    }
-
-    [Fact]
-    public void TrackpadModeMovesThePointerByTheMotionTimes1Point5()
-    {
-        _touch.Mode = TouchMouseMode.Trackpad;
-
-        Send(1, TouchPhase.Began, 100, 100);
-        Assert.Empty(_sink.Events);
-
-        Send(1, TouchPhase.Moved, 110, 104);
-        Send(1, TouchPhase.Moved, 100, 100);
-
-        Assert.Equal([InputEvent.MouseMove(15, 6), InputEvent.MouseMove(-15, -6)], _sink.Take());
-    }
-
-    [Fact]
-    public void TrackpadMotionKeepsItsFractions()
-    {
-        _touch.Mode = TouchMouseMode.Trackpad;
-        Send(1, TouchPhase.Began, 100, 100);
-
-        Send(1, TouchPhase.Moved, 101, 100);
-        Send(1, TouchPhase.Moved, 102, 100);
-
-        // 1.5 counts, and then 1.5 and the 0.5 that was kept.
-        Assert.Equal([InputEvent.MouseMove(1, 0), InputEvent.MouseMove(2, 0)], _sink.Take());
-    }
-
-    [Fact]
-    public void ATapClicksTheLeftButtonWhereThePointerIs()
-    {
-        _touch.Mode = TouchMouseMode.Trackpad;
-        Send(1, TouchPhase.Began, 100, 100);
-        _time.Advance(TimeSpan.FromMilliseconds(200));
-
-        Send(1, TouchPhase.Ended, 104, 103);
-
-        Assert.Equal(
-            [InputEvent.MouseButton(MouseButton.Left, true), InputEvent.MouseButton(MouseButton.Left, false)],
-            _sink.Take());
+        Moved(1, 50, 100);
+        Assert.Equal(["to 150 100", "+L", "to 0 100"], _got);
     }
 
     [Theory]
-    [InlineData(300, 0)]
-    [InlineData(100, 12)]
-    public void ATouchThatLastsTooLongOrMovesTooFarIsNoTap(int milliseconds, int movedPoints)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnotherWayOrLettingGoDropsTheTouchesAndTheButton(bool changes)
     {
-        _touch.Mode = TouchMouseMode.Trackpad;
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(1, TouchPhase.Moved, 100 + movedPoints, 100);
-        _time.Advance(TimeSpan.FromMilliseconds(milliseconds));
-        _sink.Take();
+        Began(1, 100, 100);
+        Moved(1, 140, 100);
+        Began(2, 200, 100);
+        _got.Clear();
 
-        Send(1, TouchPhase.Ended, 100 + movedPoints, 100);
+        if (changes)
+        {
+            _touch.Mouse = new() { Movement = Trackpad };
+        }
+        else
+        {
+            _touch.ReleaseAll();
+        }
 
-        Assert.Empty(_sink.Events);
+        Assert.Equal(["-L"], _got);
+        Moved(1, 200, 100);
+        Ended(1);
+        Wait(2000);
+        Assert.Single(_got);
     }
 
     [Fact]
-    public void ATapFollowedByADragHoldsTheLeftButton()
+    public void ACancelledFingerNeverClicksAndLetsGo()
     {
-        _touch.Mode = TouchMouseMode.Trackpad;
-        Send(1, TouchPhase.Began, 100, 100);
-        _time.Advance(TimeSpan.FromMilliseconds(80));
-        Send(1, TouchPhase.Ended, 100, 100);
-        _sink.Take();
+        Began(1, 100, 100);
+        Send(1, TouchPhase.Cancelled, 100, 100);
+        Assert.Equal(["to 100 100"], _got);
 
-        _time.Advance(TimeSpan.FromMilliseconds(150));
-        Send(2, TouchPhase.Began, 300, 300);
-        Assert.Equal([InputEvent.MouseButton(MouseButton.Left, true)], _sink.Take());
-
-        Send(2, TouchPhase.Moved, 320, 300);
-        Assert.Equal([InputEvent.MouseMove(30, 0)], _sink.Take());
-
-        _time.Advance(TimeSpan.FromSeconds(1));
-        Send(2, TouchPhase.Ended, 320, 300);
-        Assert.Equal([InputEvent.MouseButton(MouseButton.Left, false)], _sink.Take());
+        Began(2, 100, 100);
+        Wait(300);
+        _got.Clear();
+        _touch.OnOpenTouches([]);
+        Wait(50);
+        Assert.Equal(["-L"], _got);
     }
 
     [Fact]
-    public void ATouchLongAfterATapIsNoDrag()
+    public void AControlAndAFingerDoNotLetGoOfEachOthersButton()
     {
-        _touch.Mode = TouchMouseMode.Trackpad;
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(1, TouchPhase.Ended, 100, 100);
-        _sink.Take();
+        using var controls = new ControlTouches(
+            _router,
+            ControlPlay.On(TestPresets.With(TestPresets.Control(ControlFace.Blank, ControlAction.Mouse(MousePart.Left)))),
+            _time,
+            _scheduler.Schedule);
+        _router.ShowsOnScreenGamepad = true;
+        Use(Trackpad, TapAndHold);
+        _got.Clear();
+        var place = controls.Places.All[0];
+        controls.Began(9, place.X, place.Y);
 
-        _time.Advance(TimeSpan.FromMilliseconds(400));
-        Send(2, TouchPhase.Began, 300, 300);
+        Began(1, 100, 100);
+        Wait(300);
+        Ended(1);
+        Wait(100);
+        Assert.Equal(["+L"], _got);
 
-        Assert.Empty(_sink.Events);
+        Began(2, 100, 100);
+        Wait(300);
+        controls.Ended(9);
+        Wait(100);
+        Assert.Equal(["+L"], _got);
+        Ended(2);
+
+        Assert.Equal(["+L", "-L"], _got);
+
+        // What the controls let go of with everything else is not released a second time.
+        Began(3, 100, 100);
+        Wait(300);
+        controls.LetGo();
+        controls.Began(9, place.X, place.Y);
+        Ended(3);
+        Wait(100);
+        Assert.Equal(["+L", "-L", "+L", "-L", "+L"], _got);
     }
 
     [Fact]
-    public void ATapWithTwoFingersClicksTheRightButton()
+    public void AFingerThatDoesNothingIsToldOfOnce()
     {
-        _touch.Mode = TouchMouseMode.Trackpad;
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(2, TouchPhase.Began, 160, 100);
-        _time.Advance(TimeSpan.FromMilliseconds(100));
+        var ignored = 0;
+        _router.TouchIgnored += (_, _) => ignored++;
+        Use(MouseMovement.Off, ControlsOnly);
 
-        Send(1, TouchPhase.Ended, 100, 100);
-        Send(2, TouchPhase.Ended, 160, 100);
+        Began(1, 100, 100);
+        Moved(1, 300, 100);
+        Ended(1);
+        _touch.OnTouch(new TouchSample(2, TouchOwner.Overlay, TouchPhase.Began, 100, 100, 0));
 
-        Assert.Equal(
-            [InputEvent.MouseButton(MouseButton.Right, true), InputEvent.MouseButton(MouseButton.Right, false)],
-            _sink.Take());
+        Assert.Equal(1, ignored);
+        Assert.Empty(_got);
     }
 
     [Fact]
-    public void TwoFingersThatRestTooLongOrMoveAreNoRightClick()
+    public void NothingReachesTheGameWhileTheMenuHoldsTheInputBack()
     {
-        _touch.Mode = TouchMouseMode.Trackpad;
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(2, TouchPhase.Began, 160, 100);
-        _time.Advance(TimeSpan.FromMilliseconds(400));
-        Send(1, TouchPhase.Ended, 100, 100);
-        Send(2, TouchPhase.Ended, 160, 100);
-        Assert.Empty(_sink.Events);
+        _router.IsBlocked = true;
 
-        Send(3, TouchPhase.Began, 100, 100);
-        Send(4, TouchPhase.Began, 160, 100);
-        Send(3, TouchPhase.Moved, 100, 125);
-        Send(4, TouchPhase.Moved, 160, 125);
-        _sink.Take();
-        Send(3, TouchPhase.Ended, 100, 125);
-        Send(4, TouchPhase.Ended, 160, 125);
-        Assert.Empty(_sink.Events);
+        Began(1, 100, 100);
+        Ended(1);
+
+        Assert.Empty(_got);
     }
 
+    // Whatever the fingers did, in every pair that a preset allows: nothing stays down, and no timer is left.
     [Fact]
-    public void TwoFingersScrollInTrackpadModeToo()
+    public void WhateverTheFingersDoNothingStaysPressed()
     {
-        _touch.Mode = TouchMouseMode.Trackpad;
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(2, TouchPhase.Began, 160, 100);
-        _sink.Take();
+        var ways = Enum.GetValues<MouseMovement>().SelectMany(movement => PresetMouse.ClicksFor(movement)
+            .Select(clicks => new PresetMouse { Movement = movement, Clicks = clicks })).ToList();
+        for (var seed = 0; seed < 400; seed++)
+        {
+            var random = new Random(seed);
+            _touch.ReleaseAll();
+            _touch.Mouse = ways[seed % ways.Count] with { LongPressClicksRight = random.Next(2) == 0 };
+            _changed.Clear();
+            _shortest = double.MaxValue;
+            for (var step = 0; step < 80; step++)
+            {
+                var finger = random.Next(4);
+                var (x, y) = (random.Next(0, 8) * 100, random.Next(0, 40) * 10);
+                switch (random.Next(8))
+                {
+                    case 0 or 1:
+                        Began(finger, x, y);
+                        break;
+                    case 2 or 3:
+                        Moved(finger, x, y);
+                        break;
+                    case 4:
+                        Ended(finger);
+                        break;
+                    case 5:
+                        Send(finger, TouchPhase.Cancelled, x, y);
+                        break;
+                    default:
+                        Wait(random.Next(1, 200));
+                        break;
+                }
+            }
 
-        Send(1, TouchPhase.Moved, 100, 160);
-        Send(2, TouchPhase.Moved, 160, 160);
+            for (var finger = 0; finger < 4; finger++)
+            {
+                Ended(finger);
+            }
 
-        var events = _sink.Take();
-        Assert.All(events, inputEvent => Assert.Equal(InputEventKind.MouseWheel, inputEvent.Kind));
-        Assert.Equal(240, events.Sum(inputEvent => inputEvent.Y));
+            Wait(1000);
+            Assert.True(_down.Count == 0, $"{seed}: {string.Join(' ', _down)}");
+            Assert.Equal(0, _scheduler.Pending);
+            Assert.True(_shortest > 49.9, $"{seed}: {_shortest}");
+        }
     }
 
-    [Fact]
-    public void ATrackpadFingerLeftAfterTwoDoesNotMoveThePointer()
+    private IEnumerable<string> Buttons() => _got.Where(one => one[0] is '+' or '-');
+
+    private void Use(MouseMovement movement, MouseClicks clicks)
     {
-        _touch.Mode = TouchMouseMode.Trackpad;
-        Send(1, TouchPhase.Began, 100, 100);
-        Send(2, TouchPhase.Began, 160, 100);
-        Send(2, TouchPhase.Ended, 160, 100);
-        _sink.Take();
-
-        Send(1, TouchPhase.Moved, 140, 140);
-        Send(1, TouchPhase.Ended, 140, 140);
-
-        Assert.Empty(_sink.Events);
+        _touch.Mouse = new() { Movement = movement, Clicks = clicks };
+        _got.Clear();
     }
 
-    private void Send(long id, TouchPhase phase, double x, double y) =>
-        _touch.OnTouch(new TouchSample(id, TouchOwner.GameView, phase, x, y, 0));
+    private void Wait(int milliseconds) => _scheduler.Advance(TimeSpan.FromMilliseconds(milliseconds));
+
+    private void Began(long id, double x, double y) => Send(id, TouchPhase.Began, x, y);
+
+    private void Moved(long id, double x, double y) => Send(id, TouchPhase.Moved, x, y);
+
+    // A finger lifts where it was last.
+    private void Ended(long id) => Send(id, TouchPhase.Ended, 0, 0);
+
+    private void Send(long id, TouchPhase phase, double x, double y, double seconds = 0) =>
+        _touch.OnTouch(new TouchSample(id, TouchOwner.GameView, phase, x, y, seconds));
 }

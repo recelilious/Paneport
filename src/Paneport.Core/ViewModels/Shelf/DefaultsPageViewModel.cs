@@ -42,7 +42,6 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     private readonly SettingRowViewModel _upscaling = new(GraphicsTexts.Upscaling);
     private readonly SettingRowViewModel _shape = new(GraphicsTexts.AspectRatioHeading);
     private readonly SettingRowViewModel _controls = new(SettingsTexts.ControlsHeading);
-    private readonly SettingRowViewModel _touch = new(SettingsTexts.TouchHeading);
     private readonly SettingRowViewModel _locale = new(SettingsTexts.LocaleHeading);
     private readonly SettingRowViewModel _programs = new(DefaultsTexts.HowProgramsRun);
     private readonly SettingRowViewModel _memory = new(DefaultsTexts.TranslationMemory);
@@ -148,7 +147,6 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         ShowUpscaling(graphics.MetalFx);
         ShowShape(graphics.AspectRatio);
         ShowControls(TitleSettingsViewModel.OfferedAs(play.Controls));
-        ShowTouch(play.Touch);
         ShowLocale(play.Locale);
         ShowPrograms(defaults.Translator?.GetValueOrDefault(TranslatorOptions.TsoEnabled) == "0");
         ShowMemory(defaults.JitPoolMiB);
@@ -169,7 +167,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
             new(
                 "controls",
                 DefaultsTexts.ControlsAndLanguage,
-                _presets is null ? [_controls, _touch, _locale] : [_controls, _presets, _touch, _locale]),
+                _presets is null ? [_controls, _locale] : [_controls, _presets, _locale]),
             new(
                 "advanced",
                 DefaultsTexts.Advanced,
@@ -243,17 +241,6 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
             TitleSettingsViewModel.ControlsName(controls),
             TitleSettingsViewModel.ControlsDetail(controls),
             stored == controls))]);
-
-    private void ShowTouch(TouchMouseMode? stored) => ShowAutomatic(
-        _touch,
-        stored is { } set ? TouchModeOption.Find(set).Name : null,
-        TouchModeOption.Find(TouchMouseMode.Direct).Name,
-        value => ChangePlay(play => play with { Touch = value }),
-        [.. TouchModeOption.Supported.Select(option => (
-            (TouchMouseMode?)option.Mode,
-            option.Name,
-            TitleSettingsViewModel.TouchDetail(option.Mode),
-            stored == option.Mode))]);
 
     private void ShowLocale(string? stored)
     {

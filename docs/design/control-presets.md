@@ -63,7 +63,7 @@ The rules beyond the ranges:
 - **Ways to click.** With the pointer at the finger, the halves of the screen do not say which button is meant. While a finger turns the view, the other thumb is on the screen as well, so only a tap or the controls click. A mouse that is off clicks by the controls alone.
 - **The mouse is not off in a preset that sends a gamepad alone.** There the user has the switch `touchMouse`, and two switches for one thing could say different things.
 - **The time of a macro** is what it takes at most. A press may have to wait for the pause after the last one, and a key that is still down at the end stays down for its shortest press (C-0008 section 7). So a tap and a press count 100 ms, letting go counts 50 ms, and a wait its own time.
-- **Words** have no white space at their ends and hold no control, format or line separator character and no half of a surrogate pair. A pasted preset shows its words as well, and nothing in them may be hidden or turn a line around. Only the character that joins the parts of an emoji is allowed.
+- **Words** have no white space at their ends and hold no control, format or line separator character and no half of a surrogate pair. A pasted preset shows its words as well, and nothing in them may be hidden or turn a line around. Letters and marks that show as nothing, such as the fillers of Hangul, are refused as well. Two things that show nothing by themselves are allowed: the character that joins the parts of an emoji, between two characters, and a mark that chooses the form of a character, behind one.
 
 `ControlPreset.SendsGamepadAlone` says whether the title gets the gamepad and nothing else. It looks at every control, at what a stick holds down at its edge, and at the steps of the macros that a control starts. What only the app does counts for nothing.
 
@@ -95,7 +95,7 @@ The rules beyond the ranges:
 - **The id** is `own-` and a time-ordered GUID (version 7). A shipped preset has no such name, so one setting can name either. In ordinal order the ids are the presets in the order in which they were made, which is the order of a list.
 - **The file** holds the text of section 7 and a line break. So there is one strict reader and one writer for files and for pasted texts, and the check sum finds a damaged file.
 - **Writing.** A temporary file takes the file's place in one step. One operation runs at a time. Nothing is written that breaks a limit.
-- **A file that cannot be read** counts as missing and stays where it is, because a newer version of the app may have written it. Nothing writes over it, since a new preset has a new id.
+- **A file that cannot be read** counts as missing and stays where it is, because a newer version of the app may have written it. Nothing writes over it, since a new preset has a new id. One with more than the 4,000 characters of a text counts as such by its length alone, and nothing of it is read.
 - **Sharing** a preset moves its file and keeps its id, so the title's setting still names it.
 - **The log** says that a preset could not be read and why, never its name, its id or what is in it.
 
@@ -146,7 +146,7 @@ The numbers of an enumeration are the order of its members in the code.
 - A text is taken in whole or not at all: the count of digits, the check sum, the end of the bits and all limits of section 2 have to be right. Then the preset is written again, and has to give the same text. So one preset has one text, and every part of a text is known.
 - `ControlPresetCodeProblem` says why a text gives nothing.
 
-**Changing the form.** Every new part, member of an enumeration or range that needs more bits gets another version in front, and the app goes on reading the old ones. Until a build can hand out a text, the first version may still change. `ControlPresetCodeTests.TheTextsOfTheFirstFormStayAsTheyAre` finds a change that nobody meant.
+**Changing the form.** Every new part, member of an enumeration or range that needs more bits gets another version in front, and the app goes on reading the old ones. Until a build can hand out a text, the first version may still change. `ControlPresetCodeTests.TheTextsOfTheFirstFormStayAsTheyAre` finds a change of the form that nobody meant, and `AMemberKeepsItsNumber` a member that got another number.
 
 ## 8. Where the controls stand
 

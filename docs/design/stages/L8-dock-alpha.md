@@ -55,7 +55,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.11 | Control presets: what one holds, and where it is kept | Small | Done | `feat/m8-5-control-presets` | 2026-12-29 |
 | S8.5.12 | The code that carries a preset | Small | Done | `feat/m8-5-control-presets` | 2026-12-29 |
 | S8.5.13 | What a touch on a control sends | Small | Done | `feat/m8-5-control-touches` | 2026-12-29 |
-| S8.5.14 | The gamepad in its new look | Small | Planned | | |
+| S8.5.14 | The gamepad in its new look | Small | In progress: only the run on the iPhone is left | `feat/m8-5-control-look` | 2026-12-29 |
 | S8.5.15 | Adjusting the controls in a game | Small | Planned | | |
 | S8.5.16 | Presets of a program: lists, copy and paste, codes | Small | Planned | | |
 | S8.5.17 | The mouse by touch | Small | Planned | | |
@@ -1238,3 +1238,10 @@ Back to the [development plan](../development-plan.md).
   - **Found while building.** When the menu opened in the middle of a finger's move, which can happen after a moment in which the main thread was busy, the button that the finger reached next stayed dead until everything was let go again. `AMenuThatOpensWhileAFingerMovesLeavesNothingPressed` failed before the repair.
   - **Verification.** On Windows: 6929 Core tests (8 skipped), 390 Steam tests (1 skipped) and 433 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings.
   - **Not yet verified on device.** Nothing of it has run on an iPhone. The sizes, the way of a stick and the speeds are numbers that a thumb has to judge, from S8.5.14 on.
+
+- **2026-12-29 (UTC), branch `feat/m8-5-control-look`, based on `feat/m8-5-control-touches` at `6d6622c9`: S8.5.14, the on-screen gamepad in its new look.** Claude Opus 5.6 made the look, the native views, the pictures, the walk and the documents. Claude Sonnet 5.6 wrote the rules of the panel, of the touch mouse and of what is kept, with their tests.
+  - **Done.** The controls of a title's preset lie over its game ([control-presets.md](../control-presets.md) section 10): a thin bright edge, a soft dark line and next to nothing inside, filled with light while a finger holds one. The menu opens a panel for the size and the opacity of all of them, which change as the finger moves. A shipped preset stays as it is, and the title gets one of its own. Where the controls send a gamepad alone, the menu has the switch "Disable the touch mouse", which is on at first, and the first touch on the picture says so once.
+  - **Today's gamepad is still there,** as a switch of the developer mode, until the iPhone has shown that the new controls cost no more.
+  - **Nothing is drawn while the game runs.** Each control is drawn twice for its size, at rest and lit, and a touch only moves a layer or changes its opacity. As with the menu, no code of ours runs while UIKit lays the controls out ([game-view-and-overlay.md](../game-view-and-overlay.md) section 3).
+  - **Verification.** On Windows: 6954 Core tests (8 skipped), 390 Steam tests (1 skipped) and 455 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. In CI's simulator, iOS 27.0: the type check of the native pages passed without a warning, the walk through a game passed at its first attempt, and all 21 pictures of the pages over a game came ([run 52463180319](https://github.com/recelilious/Paneport/actions/runs/52463180319), a branch for tests that never goes to main).
+  - **Not yet verified on device.** Nothing of it has run on an iPhone. There it has to show whether the controls can be read over bright and dark games, whether several fingers work at once, and the frame rate and the heat beside the old gamepad.

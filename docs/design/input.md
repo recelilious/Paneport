@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-13T10:20Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-29T06:13Z |
 
 Back to the [design index](README.md).
 
@@ -142,7 +142,9 @@ A launcher asks for an account, and a game asks for a name. The row "Keyboard" o
 
 ## 8. The on-screen gamepad
 
-It is one controller. It takes slot 0 when a game shows and no controller is connected, hides when one connects, and comes back when the last one is gone. The menu can hide it, after which the game sees no controller in slot 0. From S8.5.14 on, a control preset says what stands on the screen, in place of this gamepad and its layout ([control-presets.md](control-presets.md)); so far nothing in a game reads one. With a preset that sends no gamepad, slot 0 stays empty while its controls show (`GameInputRouter.OnScreenSendsGamepad`).
+Since S8.5.14 a control preset says what stands on the screen, how it looks and what it sends ([control-presets.md](control-presets.md)). What this section says of the layout, the touches and the look is the gamepad from before, which only the developer mode still offers, for a comparison on the iPhone. The rest holds for both.
+
+It is one controller. It takes slot 0 when a game shows and no controller is connected, hides when one connects, and comes back when the last one is gone. The menu can hide it, after which the game sees no controller in slot 0. With a preset that sends no gamepad, slot 0 stays empty while its controls show (`GameInputRouter.OnScreenSendsGamepad`).
 
 **Shown or hidden at the start** (S8.5.8). The title's effective `play.controls` decides (C-0008 section 2): with `auto`, `onScreen` or no value it shows, with `controller` or `touchOnly` it does not. It counts once for each launch, so what the player changes during a game stays until its end. The pages and the menu offer two of the four, Shown (`auto`) and Hidden (`touchOnly`), because the other two come down to the same for now.
 
@@ -181,7 +183,7 @@ The menu button and the texts over the game keep clear of the controls (`OverGam
 
 ## 9. Touch-to-mouse
 
-`TouchToMouse` takes the game view's touches from `TouchReporter`. The title's effective `play.touch` chooses the mode (C-0008 section 2; [compat-db.md](compat-db.md) section 4), and without one it is direct. The user sets it for all titles on the page of the defaults, for one title on its page, and during a game in the menu, which keeps it for that title. The router holds the mode of the running game (`IGameInput.TouchMode`), and the next touch follows a change:
+`TouchToMouse` takes the game view's touches from `TouchReporter`. The title's effective `play.touch` chooses the mode (C-0008 section 2; [compat-db.md](compat-db.md) section 4), and without one it is direct. The user sets it for all titles on the page of the defaults, for one title on its page, and during a game in the menu, which keeps it for that title. The router holds the mode of the running game (`IGameInput.TouchMode`), and the next touch follows a change. Beside controls that send a gamepad alone the mode is Off until the player allows the touch mouse ([control-presets.md](control-presets.md) section 5), and the router tells of a finger that this leaves without effect (`TouchIgnored`):
 
 | Mode | One finger | Right button | Wheel |
 |---|---|---|---|

@@ -219,14 +219,14 @@ public sealed class GameImporter : IDisposable
     /// </summary>
     /// <param name="id">A local title's identity.</param>
     /// <param name="deleteWindowsFiles">
-    /// Deletes those files, before anything else of the title goes. It gives null when it changed
-    /// nothing, and otherwise what is disposed once the title has gone.
+    /// Deletes those files, before anything else of the title goes, and says whether it did. Where it
+    /// did not, nothing changed and the title stays.
     /// </param>
     /// <param name="cancellationToken">Cancels the removal before it starts.</param>
     /// <returns>A task that completes once the title is gone.</returns>
     /// <exception cref="ImportException">The files could not be removed.</exception>
     public Task RemoveWithWindowsFilesAsync(
-        TitleId id, Func<CancellationToken, Task<IDisposable?>> deleteWindowsFiles, CancellationToken cancellationToken)
+        TitleId id, Func<CancellationToken, Task<bool>> deleteWindowsFiles, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(deleteWindowsFiles);
         return TakeAwayAsync(id, deleteWindowsFiles, cancellationToken);
@@ -397,7 +397,7 @@ public sealed class GameImporter : IDisposable
     }
 
     private Task<bool> TakeAwayAsync(
-        TitleId id, Func<CancellationToken, Task<IDisposable?>>? deleteWindowsFiles, CancellationToken cancellationToken)
+        TitleId id, Func<CancellationToken, Task<bool>>? deleteWindowsFiles, CancellationToken cancellationToken)
     {
         CheckLocal(id);
         return RunAsync(
@@ -407,11 +407,12 @@ public sealed class GameImporter : IDisposable
                 try
                 {
                     // The Windows files come first: where they cannot go, the title stays as it is.
-                    using var removal = deleteWindowsFiles is null
-                        ? null
-                        : await deleteWindowsFiles(cancellationToken).ConfigureAwait(false)
-                            ?? throw new ImportException(TitleTexts.RemovalFailed);
-                    return await RemoveCoreAsync(id, forget: removal is not null, cancellationToken).ConfigureAwait(false);
+                    if (deleteWindowsFiles is not null && !await deleteWindowsFiles(cancellationToken).ConfigureAwait(false))
+                    {
+                        throw new ImportException(TitleTexts.RemovalFailed);
+                    }
+
+                    return await RemoveCoreAsync(id, forget: deleteWindowsFiles is not null, cancellationToken).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -432,12 +433,14 @@ public sealed class GameImporter : IDisposable
         }
 
         // Before the entry goes, so that a removal that stops in between forgets nothing of the
-        // saves. Where the Windows files went too, there are none to find again.
+        // saves. Where the title's own Windows files went, now or in a removal that stopped after
+        // them, there are none to find again.
         if (_lastUsed is not null)
         {
-            await (forget
+            var prefix = await PrefixItRanInAsync(id, _lastUsed).ConfigureAwait(false);
+            await (forget || (prefix == PrefixMode.Isolated && !HasOwnWindowsFiles(id))
                 ? _lastUsed.ForgetAsync([id])
-                : _lastUsed.RemovedAsync(id, await PrefixItRanInAsync(id, _lastUsed).ConfigureAwait(false))).ConfigureAwait(false);
+                : _lastUsed.RemovedAsync(id, prefix)).ConfigureAwait(false);
         }
 
         await _compat.Device.DeleteAsync(id, cancellationToken).ConfigureAwait(false);

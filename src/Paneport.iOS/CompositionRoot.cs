@@ -205,9 +205,13 @@ internal static partial class CompositionRoot
         // When each title was last used, which orders the native shelf (native-pages.md section 7).
         var lastUsed = new FileLastUsedStore(storage.PathOf(StorageLayout.Settings), files, TimeProvider.System, log);
         var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates, lastUsed);
+        // Keeps the renames of the file manager and a launch apart, and what reads the games' files for
+        // long from the deletion of a title's Windows files.
+        var fileGate = new FileWorkGate();
         // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
         // section 4). It only reads the prefixes, so it needs no wait for their install.
-        var saveExporter = new SaveExporter(root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log);
+        var saveExporter = new SaveExporter(
+            root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log, work: fileGate);
         // One audio session for the app, whether a game or the console starts the Windows session.
         var audio = new GameAudioSession(log);
         // The scene delegate reports to it, and the input of a game follows the scene (input.md section 7).
@@ -254,8 +258,6 @@ internal static partial class CompositionRoot
             ? dockServices.CreateDockHandoff(dockLibrary, dockTokens)
             : new NoDockSteamHandoff();
         var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
-        // Keeps the renames of the file manager and a launch apart.
-        var fileGate = new FileWorkGate();
         var games = ComposeGames(
             new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens, fileGate),
             storage.PathOf(StorageLayout.Caches),

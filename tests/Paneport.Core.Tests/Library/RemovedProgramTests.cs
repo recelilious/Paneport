@@ -41,6 +41,10 @@ public sealed class RemovedProgramTests : IDisposable
     {
         var id = await AddAsync(_importer);
         await _workspace.Device.UpdateAsync(id, entry => entry! with { Prefix = ranIn }, Token);
+        if (ranIn == PrefixMode.Isolated)
+        {
+            AddOwnFiles(id);
+        }
 
         await _importer.RemoveAsync(id, Token);
         Assert.Equal(TitleEntryStatus.Missing, (await _workspace.Device.LoadAsync(id, Token)).Status);
@@ -70,7 +74,7 @@ public sealed class RemovedProgramTests : IDisposable
         await (filesGoToo
             ? _importer.RemoveWithWindowsFilesAsync(
                 id,
-                async token => await installer.DeleteOwnAsync(id, static () => false, token) ? new Hold() : null,
+                token => installer.DeleteOwnAsync(id, static () => false, token),
                 Token)
             : _importer.RemoveAsync(id, Token));
 
@@ -94,6 +98,28 @@ public sealed class RemovedProgramTests : IDisposable
         Assert.Null(uses.Snapshot[id].Prefix);
     }
 
+    // The first removal stopped after the Windows files had gone, so the second one asks about none.
+    [Fact]
+    public async Task AProgramWhoseWindowsFilesWentBeforeItComesBackLikeANewOne()
+    {
+        var id = await AddAsync(_importer);
+        var save = AddOwnFiles(id);
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { Prefix = PrefixMode.Isolated }, Token);
+        await _uses.PlayedAsync(id);
+        using var installer = Installer();
+        Assert.True(await installer.DeleteOwnAsync(id, static () => false, Token));
+
+        await _importer.RemoveAsync(id, Token);
+
+        Assert.False(File.Exists(save));
+        _workspace.UserDefaults.Saved = new() { Prefix = PrefixMode.Shared };
+        using var uses = Uses();
+        using var importer = Importer(uses);
+        await AddAsync(importer);
+        Assert.Equal(PrefixMode.Shared, (await _workspace.Compat.LoadAsync(id, Token)).Effective.Prefix);
+        Assert.Null(uses.Snapshot[id].Prefix);
+    }
+
     [Fact]
     public async Task AProgramWhoseWindowsFilesCannotGoStaysAsItIs()
     {
@@ -107,7 +133,7 @@ public sealed class RemovedProgramTests : IDisposable
             _ =>
             {
                 during = _importer.IsRemoving(id);
-                return Task.FromResult<IDisposable?>(null);
+                return Task.FromResult(false);
             },
             Token));
 
@@ -213,13 +239,5 @@ public sealed class RemovedProgramTests : IDisposable
     {
         var candidate = await importer.InspectAsync(_workspace.InImport("Orchard", "clean"), Token);
         return await importer.ImportAsync(candidate, SyntheticFolder.MainProgram, "Orchard", null, Token);
-    }
-
-    // What the launch flow holds while the title goes.
-    private sealed class Hold : IDisposable
-    {
-        public void Dispose()
-        {
-        }
     }
 }

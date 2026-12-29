@@ -644,19 +644,58 @@ public sealed partial class SteamTitlePageTests : IDisposable
 
         var removal = RunAsync(page.Question!.Yes);
 
-        Assert.Equal((true, false), (page.IsBusy, page.CanAct));
+        Assert.Equal((true, false, TitleTexts.Removing), (page.IsBusy, page.CanAct, page.Line));
         Assert.Empty(page.Menu);
         Assert.True(_games.Controller.IsRemovingWindowsFiles(id));
         var start = _games.Controller.LaunchAsync(id, Token);
         Assert.Equal((GameLaunchPhase.Idle, true), (_games.Controller.Phase, start.IsCompleted));
         Assert.Empty(_fixture.Library.Calls);
 
+        // The player went back and opened the title again.
+        var later = await OpenAsync();
+        Assert.Equal((true, false, TitleTexts.Removing), (later.IsBusy, later.CanAct, later.Line));
+        Assert.Empty(later.Menu);
+
         _games.Prefixes.DeletionGate.SetResult();
         await removal;
 
         Assert.Equal([$"remove {Id}"], _fixture.Library.Calls);
         Assert.False(_games.Controller.IsRemovingWindowsFiles(id));
-        Assert.False(page.IsBusy);
+        Assert.Equal((false, false), (page.IsBusy, later.IsBusy));
+    }
+
+    [Fact]
+    public async Task WhileFilesAreExportedTheWindowsFilesOfASteamTitleStay()
+    {
+        var save = _games.AddOwnFiles(TitleId.Steam(Id));
+        _fixture.Library.Publish(SteamSamples.State([Installed]));
+        var page = await OpenAsync();
+        page.Menu[^1].Single().Command.Execute(null);
+        using (await _games.FileGate.ReadAsync(Token))
+        {
+            await RunAsync(page.Question!.Yes);
+        }
+
+        Assert.Equal((TitleTexts.FilesAreRead, false), (page.Line, page.IsBusy));
+        Assert.Empty(_fixture.Library.Calls);
+        Assert.True(File.Exists(save));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASteamTitleThatStaysWithoutItsWindowsFilesSaysThatTheyAreGone(bool fileFailure)
+    {
+        var save = _games.AddOwnFiles(TitleId.Steam(Id));
+        _fixture.Library.Publish(SteamSamples.State([Installed]));
+        _fixture.Library.RemoveFailure = fileFailure ? new IOException("private") : new InvalidOperationException("private");
+        var page = await OpenAsync();
+        page.Menu[^1].Single().Command.Execute(null);
+
+        await RunAsync(page.Question!.Yes);
+
+        Assert.False(File.Exists(save));
+        Assert.Equal((TitleTexts.OnlyWindowsFilesRemoved, false), (page.Line, page.IsBusy));
     }
 
     [Fact]

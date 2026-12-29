@@ -258,7 +258,8 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 **Windows files of its own.** A title can have Windows files that no other title uses, about 700 MB with its saves in them. The question before its removal then says so and has three buttons, as iOS has two ways to remove an app: "Remove only the game" (只删游戏), which keeps them, stands first; "Remove its Windows files too" (连系统环境一起删除), which is red, deletes them; and Cancel. The shared Windows files are never deleted.
 
 - The Windows files go first ([runtime-ios.md](runtime-ios.md) section 7), and the title only when they have left their place. Where they cannot, nothing is removed, and the page says that the removal could not begin.
-- Nothing is deleted while a Windows session is there, and the title does not start while it is removed this way. The page is busy and offers no action meanwhile.
+- Nothing is deleted while a Windows session is there, nor while files are copied or saves exported ([file-manager.md](file-manager.md) section 3), which the page then says. The title does not start while it is removed this way. Its page is busy, says that the game's files are being deleted, and offers no action, also where the player went back and opened it again.
+- Where the Windows files have gone and the title then stays, for example because the phone refuses to delete a file, the page says exactly that.
 - A Steam game keeps its entry and its times in both cases. Before its files go, the entry notes that it ran in Windows files of its own (`prefix`), where it says nothing yet, so that nothing later moves it to the shared ones.
 
 **The strip.** The page covers the shelf, so the download strip is not shown above it. It belongs to the shelf alone (section 3).

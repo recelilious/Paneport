@@ -56,6 +56,8 @@ Listing, copying out of such a title and sharing still work, also into Imported 
 
 **A launch and the renames keep apart** through `FileWorkGate`, which the app has once. A launch first sets its phase and then passes the gate, before it reads or uses any file. A run holds the gate from its last look at the files until its renames are done or taken back, and that look asks once more for a session and for a title at work. So a launch waits until nothing is renamed, and no rename begins once a launch has passed. The Steam library passes nothing: its start waits for the recovery of section 4, and the renames of a run are over long before a new download puts files into place.
 
+**A deletion of Windows files does not break into a work that reads.** A copy can take minutes, and it can be the one that brings the saves to safety. So every run, and every export of the saves, makes itself known to the same gate until it has read its last file (`FileWorkGate.ReadAsync`). While one is under way, no title's own Windows files are deleted (`TryKeepOut` gives nothing), and the title's page says that files are being copied or exported. A run or an export that begins during a deletion waits until the files have gone, which takes seconds, and then finds what is there.
+
 ## 4. Work
 
 One work runs at a time, on a worker thread, in two steps.
@@ -128,7 +130,7 @@ The whole archive is refused before anything is written for: an absolute path, a
 | Whole or not at all | `FileRunEndTests`, below. `ARenameThatFailsLeavesTheTargetAndTheSourceAsTheyWere`, `ADeleteThatFailsHalfWayDeletesNothing`, `ACancelInTheMiddleOfACopyLeavesNothing`, `ACancelAfterTheRenamesBeganIsNotTaken` |
 | What stands in the way of the recovery, and who waits for whom | `FileRecoveryTests` |
 | What comes after the last look at the files, and a plan that is wrong | `FileRunTests` |
-| Game runs, title at work | `WhileAGameRunsOrATitleIsUpdatedNoWorkRuns`, `AGameThatStartsWhileFilesAreCopiedStopsTheCopy`, `CopyingOutOfATitleThatIsUpdatedStillWorks`, `FilePlacesTests.ATitleWithADownloadOnTheDiskIsAtWorkBeforeTheLibraryHasReadIt`, `AnAddedTitleThatIsBeingRemovedIsAtWork`, `TheDriveOfATitleWhoseWindowsFilesAreBeingDeletedIsAtWork`, `AnotherUserOfTheOneSessionCountsAsAGame`, `WindowsFilesRemovalTests.TheFilesGoOnceTheFileManagerRenamesNothing` |
+| Game runs, title at work | `WhileAGameRunsOrATitleIsUpdatedNoWorkRuns`, `AGameThatStartsWhileFilesAreCopiedStopsTheCopy`, `CopyingOutOfATitleThatIsUpdatedStillWorks`, `FilePlacesTests.ATitleWithADownloadOnTheDiskIsAtWorkBeforeTheLibraryHasReadIt`, `AnAddedTitleThatIsBeingRemovedIsAtWork`, `TheDriveOfATitleWhoseWindowsFilesAreBeingDeletedIsAtWork`, `AnotherUserOfTheOneSessionCountsAsAGame`, `WindowsFilesRemovalTests.TheFilesGoOnceTheFileManagerRenamesNothing`, `WindowsFilesRemovalTests.FilesThatAreBeingReadStayAndWhatComesDuringTheDeletionWaits`, `FileRecoveryTests.NoWindowsFilesAreDeletedUnderACopy`, `SaveExporterTests.NoWindowsFilesAreDeletedUnderAnExport` |
 | An unfinished update | `FilePlacesTests.AnUnfinishedUpdateLeavesThePlayersFilesToThePlayer`, `OfAnUpdateThatCannotBeReadNothingIsKnown` |
 | Space, afterwards, log | `ACopyNeedsItsBytesAndTheMargin`, `AChangedTitleIsClassifiedAgainAndItsFolderMarkedAgain`, `AFailedWorkClassifiesOnlyWhenSomethingMoved`, `TheLogHoldsNoName` |
 | Import and share | `FileImportShareTests` |

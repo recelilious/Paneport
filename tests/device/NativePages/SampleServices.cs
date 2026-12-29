@@ -40,6 +40,11 @@ internal static class SampleServices
             SampleGames.LeaveACutRecord(folder, now);
         }
 
+        if (TitlePictures.AsksAboutOwnFiles(page))
+        {
+            SampleGames.AddOwnWindowsFiles(games.Importer, TitleId.Steam(SampleTitles.FirstAppId));
+        }
+
         var diagnostics = running.Diagnostics;
         ILibraryService library = empty
             ? new SampleLibraryService([])

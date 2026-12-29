@@ -61,6 +61,9 @@ public sealed partial class FileManager
         await _oneRun.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // No title's Windows files are deleted under it.
+            using var reading = await _gate.ReadAsync(cancellationToken).ConfigureAwait(false);
+
             // A phone that nobody touches locks itself and suspends the app, in the middle of a copy too.
             using var awake = _options.CopyHold?.Begin();
             return await Task.Run(() => RunCoreAsync(plan, answer, progress, cancellationToken), cancellationToken)

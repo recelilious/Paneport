@@ -17,6 +17,25 @@ public sealed partial class GameSessionController
     // The titles whose removal takes their Windows files along, under _removalLock.
     private readonly HashSet<TitleId> _removedWithFiles = [];
 
+    /// <summary>
+    /// Gets how many titles are being removed with their own Windows files. It changes on the UI thread, and a page
+    /// then asks <see cref="IsRemovingWindowsFiles"/> for its own title.
+    /// </summary>
+    public int RemovalsWithFiles
+    {
+        get
+        {
+            lock (_removalLock)
+            {
+                return _removedWithFiles.Count;
+            }
+        }
+    }
+
+    // Whether files are being copied or exported. No title's Windows files go then, since they could be
+    // the ones that are read.
+    internal bool AreFilesRead => _files?.IsRead == true;
+
     /// <summary>Says whether a title is being removed with its own Windows files.</summary>
     /// <param name="id">The title.</param>
     /// <returns>
@@ -31,10 +50,9 @@ public sealed partial class GameSessionController
         }
     }
 
-    // Deletes a title's own Windows files, before the title is removed; the caller disposes what
-    // comes back once the title has gone. Null when nothing was deleted: a session is there, or the
-    // files could not be set aside.
-    internal async Task<IDisposable?> DeleteWindowsFilesAsync(TitleId id, CancellationToken cancellationToken)
+    // Makes the removal of a title with its Windows files known, on the UI thread, where the caller also
+    // disposes what it gets once the title has gone or stays. Null while one of the title is under way.
+    internal IDisposable? BeginRemovalWithFiles(TitleId id)
     {
         ArgumentNullException.ThrowIfNull(id);
         lock (_removalLock)
@@ -45,38 +63,44 @@ public sealed partial class GameSessionController
             }
         }
 
-        var removal = new Removal(this, id);
-        var deleted = false;
-        try
-        {
-            // Made known above, so that the file manager begins no renaming once this has passed.
-            if (_files is not null)
-            {
-                await _files.PassAsync(cancellationToken);
-            }
+        OnPropertyChanged(nameof(RemovalsWithFiles));
+        return new Removal(this, id);
+    }
 
-            // A local title's entry goes with it. A Steam title's stays, so it has to say where its
-            // saves were.
-            deleted = !IsSessionThere()
-                && (id.Source != TitleSource.Steam || await NoteOwnFilesAsync(id, cancellationToken))
-                && await _prefixes.DeleteOwnAsync(id, IsSessionThere, cancellationToken);
-            return deleted ? removal : null;
-        }
-        finally
+    // Deletes the Windows files of a title whose removal has begun, before the title goes. False when
+    // nothing was deleted: a session is there, the files are being read, or they could not be set aside.
+    internal async Task<bool> DeleteWindowsFilesAsync(TitleId id, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (!IsRemovingWindowsFiles(id))
         {
-            if (!deleted)
-            {
-                removal.Dispose();
-            }
+            throw new InvalidOperationException("The title's removal has not begun.");
         }
+
+        // The file manager knows of the removal, so it begins no renaming there once this has passed.
+        if (_files is not null)
+        {
+            await _files.PassAsync(cancellationToken);
+        }
+
+        // A copy or an export of the saves that runs is not broken into, and the next one waits.
+        using var alone = _files?.TryKeepOut();
+        if (IsSessionThere() || (_files is not null && alone is null))
+        {
+            return false;
+        }
+
+        // An added title's entry goes with it, so a note that cannot be written keeps nothing back there.
+        return (await NoteOwnFilesAsync(id, cancellationToken) || id.Source == TitleSource.Local)
+            && await _prefixes.DeleteOwnAsync(id, IsSessionThere, cancellationToken);
     }
 
     // The file manager's rule, which also counts the sessions of the developer mode's pages.
     private bool IsSessionThere() => FileManager.IsSession(Phase, _launchSession.Holder);
 
-    // A title with Windows files of its own ran in them (C-0008 section 5). Where its entry does
-    // not say so yet, a later look would find neither the files nor the note, and move the title to
-    // the shared ones.
+    // A title with Windows files of its own ran in them (C-0008 section 5). Its entry says so before they
+    // go: a Steam title keeps its entry, and one whose removal stops halfway is still there. Without
+    // this, a later look would find neither the files nor the note, and move it to the shared ones.
     private async Task<bool> NoteOwnFilesAsync(TitleId id, CancellationToken cancellationToken)
     {
         try
@@ -97,8 +121,13 @@ public sealed partial class GameSessionController
         {
             lock (controller._removalLock)
             {
-                _ = controller._removedWithFiles.Remove(id);
+                if (!controller._removedWithFiles.Remove(id))
+                {
+                    return;
+                }
             }
+
+            controller.OnPropertyChanged(nameof(RemovalsWithFiles));
         }
     }
 }

@@ -278,17 +278,76 @@ public sealed class AddedTitlePageTests : IDisposable
 
         var removal = RunAsync(page.Question!.Yes);
 
-        Assert.Equal((true, false, false), (page.IsBusy, page.CanAct, page.CanDeclare));
+        Assert.Equal((true, false, false, TitleTexts.Removing), (page.IsBusy, page.CanAct, page.CanDeclare, page.Line));
         Assert.Empty(page.Menu);
-        await TitleDetailsViewModelTests.WaitForAsync(() => _games.Controller.IsRemovingWindowsFiles(id));
         var start = _games.Controller.LaunchAsync(id, Token);
         Assert.Equal((GameLaunchPhase.Idle, true), (_games.Controller.Phase, start.IsCompleted));
+
+        // The player went back and opened the program again.
+        var later = await OpenAsync(id);
+        Assert.Equal((true, false, TitleTexts.Removing), (later.IsBusy, later.CanAct, later.Line));
+        Assert.Empty(later.Menu);
 
         _games.Prefixes.DeletionGate.SetResult();
         await removal;
 
-        Assert.Same(page, Assert.Single(_navigator.Left));
         Assert.False(_games.Controller.IsRemovingWindowsFiles(id));
+        await TitleDetailsViewModelTests.WaitForAsync(() => _navigator.Left.Count == 2);
+        Assert.Equal([page, later], _navigator.Left.Order(Comparer<PageViewModel>.Create((one, _) => one == page ? -1 : 1)));
+    }
+
+    [Fact]
+    public async Task WhileFilesAreCopiedTheWindowsFilesStayAndThePageSaysWhy()
+    {
+        var id = await DeclaredAsync();
+        var save = _games.AddOwnFiles(id);
+        var page = await OpenAsync(id);
+        page.Menu.Single().Single().Command.Execute(null);
+        using (await _games.FileGate.ReadAsync(Token))
+        {
+            await RunAsync(page.Question!.Yes);
+        }
+
+        Assert.Equal((TitleTexts.FilesAreRead, false, true), (page.Line, page.IsBusy, page.CanAct));
+        Assert.Empty(_navigator.Left);
+        Assert.True(File.Exists(save));
+        Assert.True(Directory.Exists(_games.Workspace.Importer.InstallFolderOf(id)));
+    }
+
+    // The removal is the way out of an entry that cannot be read, so the note that cannot be written keeps
+    // nothing back.
+    [Fact]
+    public async Task AProgramWithADamagedEntryGoesWithItsWindowsFiles()
+    {
+        var id = await DeclaredAsync();
+        var save = _games.AddOwnFiles(id);
+        var page = await OpenAsync(id);
+        page.Menu.Single().Single().Command.Execute(null);
+        BreakEntry(id);
+
+        await RunAsync(page.Question!.Yes);
+
+        Assert.Same(page, Assert.Single(_navigator.Left));
+        Assert.False(File.Exists(save));
+        Assert.False(Directory.Exists(_games.Workspace.Importer.InstallFolderOf(id)));
+    }
+
+    [Fact]
+    public async Task AProgramThatStaysWithoutItsWindowsFilesSaysThatTheyAreGone()
+    {
+        var id = await DeclaredAsync();
+        var save = _games.AddOwnFiles(id);
+        var page = await OpenAsync(id);
+        page.Menu.Single().Single().Command.Execute(null);
+
+        using (KeepFilesOf(_games.Workspace.Importer.InstallFolderOf(id)))
+        {
+            await RunAsync(page.Question!.Yes);
+        }
+
+        Assert.False(File.Exists(save));
+        Assert.Empty(_navigator.Left);
+        Assert.Equal((TitleTexts.OnlyWindowsFilesRemoved, false), (page.Line, page.IsBusy));
     }
 
     [Fact]
@@ -401,6 +460,19 @@ public sealed class AddedTitlePageTests : IDisposable
     }
 
     // A folder in place of the entry's file, which no read can open.
+    // Keeps what lies in a folder from being deleted: Windows by an open file, the others by the folder's mode.
+    private static IDisposable KeepFilesOf(string folder)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return new FileStream(
+                Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).First(), FileMode.Open, FileAccess.Read, FileShare.Read);
+        }
+
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        return new Release(folder);
+    }
+
     private void BreakEntry(TitleId id)
     {
         var file = Path.Combine(_games.Workspace.Storage.PathOf(StorageLayout.Compat), id + ".json");
@@ -462,5 +534,16 @@ public sealed class AddedTitlePageTests : IDisposable
         page.NotifyShown();
         await page.LoadAsync(Token);
         return page;
+    }
+
+    private sealed class Release(string folder) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
     }
 }

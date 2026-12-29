@@ -96,7 +96,7 @@ internal sealed class SteamTitleSide : TitleSide
     {
         if (_model.IsRemovingWindowsFiles)
         {
-            return Start(canAct: false, string.Empty) with { IsBusy = true };
+            return Start(canAct: false, TitleTexts.Removing) with { IsBusy = true };
         }
 
         if (!_model.IsKnown)

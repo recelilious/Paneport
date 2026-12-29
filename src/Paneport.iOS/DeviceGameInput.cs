@@ -119,7 +119,7 @@ internal sealed class DeviceGameInput
     private void OnDeactivated(object? sender, EventArgs e) => Router.ReleaseAll();
 
     // The router let go of the button that a touch held, so the touches in flight are dropped too: when
-    // the scene deactivates, when the menu opens and when the phone's keyboard opens.
+    // the scene deactivates, when the menu opens and when the app's keyboard opens.
     private void OnReleased(object? sender, EventArgs e) => _touch?.ReleaseAll();
 
     // The menu opened or closed. The pointer is free while it is open, since a locked one cannot

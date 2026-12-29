@@ -243,7 +243,7 @@ internal sealed class GameKeyboardView : UIView
 
     // iOS shows this button itself, so that it asks nothing before the app gets what was copied. It works only while it
     // can be read, so its ground does not let the game through.
-    private UIView PasteButton()
+    private UIPasteControl PasteButton()
     {
         var paste = new UIPasteControl(new UIPasteControlConfiguration
         {

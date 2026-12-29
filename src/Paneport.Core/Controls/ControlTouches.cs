@@ -98,6 +98,12 @@ public sealed class ControlTouches : IDisposable
     /// <returns>What it shows.</returns>
     public ControlShown ShownBy(int control) => _shown[control];
 
+    /// <summary>Tells whether a finger that touches the screen there would be on a control.</summary>
+    /// <param name="x">Its place from the left edge, in points.</param>
+    /// <param name="y">Its place from the upper edge.</param>
+    /// <returns>Whether <see cref="Began"/> would take it.</returns>
+    public bool IsOnControl(double x, double y) => ControlUnder(x, y) >= 0;
+
     /// <summary>Takes a finger that touches the screen.</summary>
     /// <param name="id">The finger, for as long as it is down.</param>
     /// <param name="x">Its place from the left edge, in points.</param>
@@ -110,13 +116,7 @@ public sealed class ControlTouches : IDisposable
             return true;
         }
 
-        if (!_router.IsOnScreenGamepadVisible || _router.IsBlocked || _router.IsTyping)
-        {
-            return false;
-        }
-
-        var at = Places.At(x, y);
-        at = at >= 0 ? at : FollowerNear(x, y);
+        var at = ControlUnder(x, y);
         if (at < 0)
         {
             return false;
@@ -234,6 +234,17 @@ public sealed class ControlTouches : IDisposable
         }
 
         return null;
+    }
+
+    private int ControlUnder(double x, double y)
+    {
+        if (!_router.IsOnScreenGamepadVisible || _router.IsBlocked || _router.IsTyping)
+        {
+            return -1;
+        }
+
+        var at = Places.At(x, y);
+        return at >= 0 ? at : FollowerNear(x, y);
     }
 
     // A free stick near the finger that has its middle where the finger lands.

@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
+
 namespace Paneport.Core.Texts;
 
 /// <summary>
-/// The texts of the control presets: the names of those that the app ships, and the words on their controls. A name has
-/// at most 20 characters, and a word at most 5.
+/// The texts of the control presets: the names of those that the app ships, the words that these give their controls,
+/// and what stands on a control by what it sends. A name has at most 20 characters, and a given word at most 5.
 /// </summary>
 public static class ControlPresetTexts
 {
@@ -53,4 +55,38 @@ public static class ControlPresetTexts
 
     /// <summary>On the control that changes to the last weapon and back, and the name of its macro.</summary>
     public static string Swap => UiLanguage.Pick("Swap", "快切");
+
+    /// <summary>On the space bar.</summary>
+    public static string Space => UiLanguage.Pick("Space", "空格");
+
+    /// <summary>The d-pad, where another control sends it.</summary>
+    public static string DPad => UiLanguage.Pick("D-pad", "方向键");
+
+    /// <summary>On a control that sends nothing.</summary>
+    public static string Nothing => UiLanguage.Pick("Off", "不发");
+
+    /// <summary>A part of the gamepad, on a key.</summary>
+    public static string OfTheGamepad(string part) => UiLanguage.Pick($"Pad {part}", $"手柄 {part}");
+
+    /// <summary>A part of the mouse, on a control that sends it.</summary>
+    public static string OfTheMouse(MousePart part) => part switch
+    {
+        MousePart.Left => UiLanguage.Pick("Left", "左键"),
+        MousePart.Right => UiLanguage.Pick("Right", "右键"),
+        MousePart.Middle => UiLanguage.Pick("Middle", "中键"),
+        MousePart.Extra1 => UiLanguage.Pick("Side 1", "侧键 1"),
+        MousePart.Extra2 => UiLanguage.Pick("Side 2", "侧键 2"),
+        MousePart.NotchUp => UiLanguage.Pick("Wheel ↑", "滚轮 ↑"),
+        MousePart.NotchDown => UiLanguage.Pick("Wheel ↓", "滚轮 ↓"),
+        MousePart.Wheel => UiLanguage.Pick("Wheel", "滚轮"),
+        _ => UiLanguage.Pick("Mouse", "鼠标"),
+    };
+
+    /// <summary>What a control does in the app itself.</summary>
+    public static string OfTheApp(AppControl control) => control switch
+    {
+        AppControl.Keyboard => UiLanguage.Pick("Keyboard", "键盘"),
+        AppControl.ChangePreset => UiLanguage.Pick("Preset", "换预设"),
+        _ => UiLanguage.Pick("Menu", "菜单"),
+    };
 }

@@ -82,6 +82,9 @@ internal sealed class AllControlsPage : ControlsPageView
         AddArrangedSubview(tools);
     }
 
+    // Wide enough for the three buttons in English. No control has to be seen beside it.
+    public override double Width => 380;
+
     public UISlider Size => _size.Slider;
 
     public UISlider Opacity => _opacity.Slider;

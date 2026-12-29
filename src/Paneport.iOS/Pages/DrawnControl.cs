@@ -58,15 +58,21 @@ internal class DrawnControl : IDisposable
         return drawn;
     }
 
-    // Whether its pictures are those of this control, which may only stand elsewhere.
-    public bool Fits(PresetControl control, ControlPlace place, ControlLook look) =>
-        control.Face == _control.Face && look == _look && (place.Width, place.Height) == (Place.Width, Place.Height);
+    // Whether its pictures are those of this control, which may only stand elsewhere, or have another size.
+    public bool Fits(PresetControl control, ControlLook look) => control.Face == _control.Face && look == _look;
 
+    public bool HasTheSizeOf(ControlPlace place) => (place.Width, place.Height) == (Place.Width, Place.Height);
+
+    // In another size its pictures are stretched. Its place keeps the size in which they were drawn, by which the parts
+    // that a finger moves go.
     public void Take(PresetControl control, ControlPlace place)
     {
-        (_control, Place) = (control, place);
+        _control = control;
+        Place = Place with { X = place.X, Y = place.Y };
         Show(default);
         Layer.Position = new CGPoint(place.X, place.Y);
+        Layer.AffineTransform = CGAffineTransform.MakeScale(
+            (nfloat)(place.Width / Place.Width), (nfloat)(place.Height / Place.Height));
     }
 
     // How strongly it is drawn: as its preset says, or as it says itself, but never less than the least.

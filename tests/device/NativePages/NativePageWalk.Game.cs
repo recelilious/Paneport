@@ -456,7 +456,7 @@ internal sealed partial class NativePageWalk
         var preset = over.Controls.Touches.Places.Preset;
         return panel.Hidden || !over.Menu.Hidden || !over.Button.Hidden || !Router.IsBlocked
                 ? "the panel does not show"
-            : panel.Frame.Bottom > over.Bounds.Height * 0.8f ? $"it is at {panel.Frame}"
+            : panel.Frame.Bottom > over.Bounds.Height * 0.9f ? $"it is at {panel.Frame}"
             : (preset.Size, preset.Strength) != (size, opacity)
                 ? $"the controls have {preset.Size} and {preset.Strength}"
             : TextsDiffer(

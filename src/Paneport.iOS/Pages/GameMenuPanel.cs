@@ -9,7 +9,7 @@ using UIKit;
 namespace Paneport.IOS.Pages;
 
 // The menu in a game: the way back and the end, below them what opens the panel of the on-screen controls and the
-// phone's keyboard, and then the rows, on a sheet of Apple's glass (native-pages.md section 26).
+// app's keyboard, and then the rows, on a sheet of Apple's glass (native-pages.md section 26).
 internal sealed class GameMenuPanel : OverGameSheet
 {
     private const int Edge = 16;
@@ -59,8 +59,8 @@ internal sealed class GameMenuPanel : OverGameSheet
         _all.SetCustomSpacing(Edge / 2, _tools);
         _all.AddArrangedSubview(_note);
 
-        // The rows scroll where the phone's keyboard or the largest texts leave them no room, so the sheet's wish to
-        // be as high as they are is weaker than what keeps them from being squeezed.
+        // The rows scroll where the largest texts leave them no room, so the sheet's wish to be as high as they are is
+        // weaker than what keeps them from being squeezed.
         _scroll.Layer.CornerRadius = Radius;
         _scroll.ClipsToBounds = true;
         _scroll.AddSubview(_all);

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
@@ -28,7 +29,7 @@ internal sealed class ControlsPanel : OverGameSheet
     private readonly ControlTitleView _title;
     private readonly ControlsPageView[] _pages;
     private readonly UIStackView _all;
-    private ControlsPage? _shown;
+    private ControlsPageView? _shown;
 
     public ControlsPanel(ControlsEditorViewModel model, UIViewController screen)
         : base(growsFrom: 0)
@@ -54,7 +55,7 @@ internal sealed class ControlsPanel : OverGameSheet
         _pages =
         [
             new AllControlsPage(model), new OneControlPage(model), new StickPage(model), new AddControlsPage(model),
-            new PicturePage(model), new MousePage(model),
+            new PicturePage(model), new MousePage(model), new ChoicePage(model),
         ];
         _all = new UIStackView([_steps, _way, _title])
         {
@@ -95,7 +96,7 @@ internal sealed class ControlsPanel : OverGameSheet
     public bool LeavesTheChosenInSight => _model.Page is ControlsPage.All or ControlsPage.One;
 
     // The page that shows, for the walk, which cannot tap.
-    public ControlsPageView Shown => _pages[(int)_model.Page];
+    public ControlsPageView Shown => _pages[(int)PageOf(_model)];
 
     // The game is over, and its model with it.
     public void Leave()
@@ -118,28 +119,24 @@ internal sealed class ControlsPanel : OverGameSheet
 
     private void Draw()
     {
-        var page = _model.Page;
-        if (page != _shown)
+        var page = Shown;
+        if (!ReferenceEquals(page, _shown))
         {
             // Only one page is there at a time: a hidden one would still ask for its width, which made the panel wider
             // than it is meant to be and let it cover the chosen control.
-            if (_shown is { } last)
-            {
-                _pages[(int)last].RemoveFromSuperview();
-            }
-
+            _shown?.RemoveFromSuperview();
             _shown = page;
-            _all.AddArrangedSubview(_pages[(int)page]);
-            _steps.Hidden = page is not (ControlsPage.All or ControlsPage.One);
+            _all.AddArrangedSubview(page);
+            _steps.Hidden = _model.Page is not (ControlsPage.All or ControlsPage.One);
             _way.Hidden = !_steps.Hidden;
             _title.Hidden = _steps.Hidden;
             _scroll.ContentOffset = CoreGraphics.CGPoint.Empty;
         }
 
-        _width.Constant = (nfloat)_pages[(int)page].Width;
+        _width.Constant = (nfloat)page.Width;
         _pageTitle.Text = _model.Title;
         _title.Draw();
-        _pages[(int)page].Draw();
+        page.Draw();
         foreach (var (item, button) in _buttons)
         {
             button.Enabled = item.Command.CanExecute(null);
@@ -147,6 +144,12 @@ internal sealed class ControlsPanel : OverGameSheet
 
         _word.Show();
     }
+
+    // Keys are added from the same keyboard on which the player chooses what a control sends.
+    private static ControlsPage PageOf(ControlsEditorViewModel model) =>
+        model.Page == ControlsPage.Add && model.Controls.Preset.Kind == ControlPresetKind.KeyboardMouse
+            ? ControlsPage.Sends
+            : model.Page;
 
     private static UIStackView Line(params UIView[] views) => new(views)
     {

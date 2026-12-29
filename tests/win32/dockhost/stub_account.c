@@ -28,6 +28,14 @@ static const uint32_t apps[] = {440U, KNOWN_APP, 4000000000U, 10U, 70U};
 // The first turn after those of the session without an account, which has five.
 #define TURN_BEFORE_U1 6U
 
+// How long a slow call takes, in milliseconds. One is well within the shortened limit of a call
+// (dockhost_test.c), but two of the longer kind or three of the shorter take more than it.
+#define SLOW_CALL 2500U
+#define SLOW_QUESTION 1500U
+
+// How long after the session's end a late sign-in is complete, in milliseconds.
+#define LATE_SIGN_IN 500U
+
 enum moment {
     BEFORE,
     // After U2 and after U19. The turns are counted anew from each.
@@ -40,6 +48,10 @@ static unsigned turns;
 static unsigned next;
 static bool is_early_given;
 static unsigned names_asked;
+// U7 was asked, after which the client is asked again before U19.
+static bool is_looked_at;
+// When the session ended, by GetTickCount64, in the scenario with a late sign-in.
+static ULONGLONG ended;
 
 // The caller's texts, not a copy, so that later calls can say whether they were overwritten.
 static const char *callers_texts;
@@ -88,10 +100,12 @@ static const struct plan begun_plans[] = {
             {.turn = 2U, .number = E2, .size = 8U, .result = 5U},
         },
     },
+    // The client goes on by itself, and signs in after all.
     {
         "e2_retries",
         {
             {.turn = 2U, .number = E2, .size = 8U, .result = 84U, .first = true},
+            {.turn = 4U, .number = E5, .size = 10U, .first = true, .second = true},
         },
     },
     {
@@ -139,6 +153,21 @@ static const struct plan begun_plans[] = {
             {.turn = 5U, .number = E3, .size = 4U, .result = 6U},
         },
     },
+    // The message behind the wrong one belongs to the same turn.
+    {
+        "e3_long_signed_in",
+        {
+            {.turn = 2U, .number = E5, .size = 10U, .first = true, .second = true},
+            {.turn = 5U, .number = E3, .size = 5U, .result = 6U},
+            {.turn = 5U, .number = E6, .size = 264U},
+        },
+    },
+    {
+        "end_in_wait_late",
+        {
+            {.turn = 1U, .number = E1, .size = 0U},
+        },
+    },
     {
         "e3_later",
         {
@@ -163,10 +192,14 @@ static const struct plan begun_plans[] = {
 static const struct planned left_plan[PLANNED_MAX] = {
     {.turn = 2U, .number = E3, .size = 4U, .result = 1U},
 };
+static const struct planned long_left_plan[PLANNED_MAX] = {
+    {.turn = 1U, .number = E3, .size = 5U, .result = 1U},
+    {.turn = 2U, .number = E3, .size = 4U, .result = 1U},
+};
 
 static const struct planned *plan(void) {
     if (moment == LEFT) {
-        return left_plan;
+        return pp_stub_plays("e3_long_after_u19") ? long_left_plan : left_plan;
     }
     size_t index = 0U;
     while (begun_plans[index].scenario[0] != '\0' && !pp_stub_plays(begun_plans[index].scenario)) {
@@ -183,8 +216,10 @@ void pp_stub_account_turn(unsigned turn) {
     // Right before U1, while the client is asked for the answer, and when it is signed in.
     if ((moment == BEFORE && turns == TURN_BEFORE_U1 && pp_stub_plays("end_before_u1")) ||
         (moment == BEGUN && turns == 2U && pp_stub_plays("end_in_wait")) ||
+        (moment == BEGUN && turns == 2U && pp_stub_plays("end_in_wait_late")) ||
         (moment == BEGUN && turns == 4U && pp_stub_plays("end_signed_in"))) {
         pp_stub_end_session();
+        ended = GetTickCount64();
     }
 }
 
@@ -229,20 +264,46 @@ bool pp_stub_account_message(struct pp_stub_message *message) {
 
 bool pp_stub_account_has_begun(void) { return moment != BEFORE; }
 
-bool pp_stub_account_is_in(void) {
+// Whether Steam or the client itself has refused the sign-in for good by now.
+static bool is_refused(void) {
+    if (pp_stub_plays("e2_refused") || pp_stub_plays("e3_refused")) {
+        return turns >= 2U;
+    }
+    return pp_stub_plays("u2_refused");
+}
+
+static bool is_in(void) {
     if (moment == LEFT) {
-        if (turns < 2U) {
+        if (turns < 2U || pp_stub_plays("u3_off_stays")) {
             return true;
         }
-        return pp_stub_plays("u3_off_stays");
+        return pp_stub_plays("end_in_wait_late");
     }
-    if (pp_stub_plays("u3_stays_no") || pp_stub_plays("e2_refused") ||
-        pp_stub_plays("e2_retries") || pp_stub_plays("e3_refused") || pp_stub_plays("e5_none") ||
+    if (is_refused() || pp_stub_plays("u3_stays_no") || pp_stub_plays("e5_none") ||
         pp_stub_plays("e5_other_user")) {
         return false;
     }
-    // In one scenario the connection ends in the turn after which the client says yes.
-    return turns >= (pp_stub_plays("e3_later_signed_in") ? 5U : 4U);
+    if (pp_stub_plays("end_in_wait_late")) {
+        if (ended == 0U) {
+            return false;
+        }
+        return GetTickCount64() - ended >= LATE_SIGN_IN;
+    }
+    unsigned first = 4U;
+    if (pp_stub_plays("e3_later_signed_in") || pp_stub_plays("e3_long_signed_in") ||
+        pp_stub_plays("e2_retries")) {
+        // Two of these have a message in the turn after which the client says yes, and in the last
+        // one the client needs longer.
+        first = 5U;
+    }
+    return turns >= first;
+}
+
+bool pp_stub_account_is_in(void) {
+    if (moment == BEGUN && is_looked_at && pp_stub_plays("u19_slow")) {
+        Sleep(SLOW_CALL);
+    }
+    return is_in();
 }
 
 uint32_t pp_stub_account_state(void) {
@@ -255,7 +316,11 @@ uint32_t pp_stub_account_state(void) {
     if (pp_stub_plays("u4_stays_3")) {
         return 3U;
     }
-    return pp_stub_account_is_in() ? 4U : 3U;
+    // After a refusal the client goes back to connecting, as before the sign-in.
+    if (is_refused()) {
+        return 1U;
+    }
+    return is_in() ? 4U : 3U;
 }
 
 // The functions that said since U2 or U19 that they are called.
@@ -328,6 +393,9 @@ static uint64_t u1(const void *self, const char *token, const char *name, uint64
     if (pp_stub_plays("end_in_u1")) {
         pp_stub_end_session();
     }
+    if (pp_stub_plays("u2_slow")) {
+        Sleep(SLOW_CALL);
+    }
     return pp_stub_yes_or_no(true);
 }
 
@@ -338,7 +406,14 @@ static uint64_t u2(const void *self, uint64_t account, uint64_t second, uint64_t
     if (pp_stub_plays("end_in_u2")) {
         pp_stub_end_session();
     }
+    if (pp_stub_plays("u2_slow")) {
+        Sleep(SLOW_CALL);
+    }
     begin(BEGUN);
+    if (pp_stub_plays("u2_pending")) {
+        // No yes, but the client goes on with the sign-in.
+        return pp_stub_half(22U);
+    }
     return pp_stub_half(pp_stub_plays("u2_refused") ? 5U : 1U);
 }
 
@@ -349,11 +424,15 @@ static uint64_t u6(const void *self, uint64_t first, uint64_t second, uint64_t t
 
 static uint64_t u7(const void *self, uint64_t first, uint64_t second, uint64_t third) {
     pp_stub_enter("u7", self == pp_stub_session_user(), first | second | third);
+    is_looked_at = true;
     return pp_stub_yes_or_no(false);
 }
 
 static uint64_t u10(const void *self, uint64_t app, uint64_t second, uint64_t third) {
     pp_stub_enter("u10", self == pp_stub_session_user(), second | third);
+    if (pp_stub_plays("u10_slow")) {
+        Sleep(SLOW_QUESTION);
+    }
     bool is_there = false;
     for (size_t index = 0; index < APPS; index++) {
         if (apps[index] == app) {
@@ -379,6 +458,9 @@ static uint64_t u19(const void *self, uint64_t first, uint64_t second, uint64_t 
     if (pp_stub_plays("end_in_u19")) {
         pp_stub_end_session();
     }
+    if (pp_stub_plays("u19_slow")) {
+        Sleep(SLOW_CALL);
+    }
     begin(LEFT);
     return pp_stub_yes_or_no(true);
 }
@@ -402,7 +484,9 @@ static uint64_t i2(const void *self, uint64_t app, const char *key, char *buffer
     static const char name[] = "Steam Client";
     pp_stub_enter("i2", self == pp_stub_session_app_info(), app ^ KNOWN_APP);
     names_asked++;
-    if (names_asked < 2U || strcmp(key, "common/name") != 0 || size < sizeof name) {
+    // Without the information on the app the wait takes all of its time.
+    if (names_asked < 2U || pp_stub_plays("u10_slow") || strcmp(key, "common/name") != 0 ||
+        size < sizeof name) {
         return pp_stub_half(0U);
     }
     memcpy(buffer, name, sizeof name);

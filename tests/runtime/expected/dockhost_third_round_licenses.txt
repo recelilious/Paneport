@@ -217,9 +217,9 @@
 = dock-try: layout-a1 place-12
 ~ dock-try: time-licenses [0-9]+
 = dock-try: step sign-off
-= dock-try: later-end none
 = dock-try: call u3
 = dock-try: call u4
+= dock-try: later-end none
 = dock-try: call u19
 = stub: u19, on the object: pass, with zeros: pass
 = stub: the caller's name and token are gone: yes

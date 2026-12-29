@@ -55,22 +55,28 @@ typedef uint64_t (*library_function)(uint64_t first, uint64_t second, uint64_t t
 typedef uint64_t (*longer_function)(uint64_t first, uint64_t second, uint64_t third,
                                     uint64_t fourth, uint64_t fifth);
 
-// Gives the next call its time: its own limit, or what is left of its part of the round. A shutdown
-// after an end of the round keeps the code of that end. Once the session ends, the watch has a
-// limit of its own, which this does not move.
+// Gives the next call its time: its own limit, or what is left of the time that it shares with
+// others. A shutdown after an end of the round keeps the code of that end. Once the session ends,
+// the watch has a limit of its own, which this does not move.
 static void arm(const struct dock_round *round) {
-    const ULONGLONG now = GetTickCount64();
-    const ULONGLONG left = round->deadline > now ? round->deadline - now : 0U;
     DWORD limit = round->host->limits->try_round;
-    if (left < limit) {
-        limit = (DWORD)left;
+    if (round->shares_time) {
+        const ULONGLONG now = GetTickCount64();
+        const ULONGLONG left = round->deadline > now ? round->deadline - now : 0U;
+        if (left < limit) {
+            limit = (DWORD)left;
+        }
     }
     dock_watch_arm(round->watch, limit,
                    round->code == DOCK_EXIT_OK ? DOCK_EXIT_TRY_TIMEOUT : round->code);
 }
 
-void dock_round_give_time(struct dock_round *round, DWORD milliseconds) {
-    round->deadline = GetTickCount64() + milliseconds;
+// Gives the calls that follow one time together, until shares_time is cleared. A late one gets only
+// what is left, and then the watch ends the process, so this is for calls before anybody can be
+// signed in.
+static void share_time(struct dock_round *round) {
+    round->deadline = GetTickCount64() + round->host->limits->second_round;
+    round->shares_time = true;
 }
 
 bool dock_round_pause(struct dock_round *round, DWORD milliseconds) {
@@ -712,13 +718,13 @@ bool dock_round_ask_known(struct dock_round *round) {
     if (!dock_round_step(round, "exports", DOCK_FACT_TIME_EXPORTS, find_exports, round)) {
         return lacks_interface(round);
     }
-    dock_round_give_time(round, round->host->limits->second_round);
+    share_time(round);
     if (dock_round_ends(round) ||
         !dock_round_step(round, "object", DOCK_FACT_TIME_OBJECT, get_client_object, round)) {
         dock_report_word(DOCK_FACT_SHUTDOWN, "left-out");
         return lacks_interface(round);
     }
-    dock_round_give_time(round, round->host->limits->second_round);
+    share_time(round);
     // Only this step supports the functions of the shutdown: C11 the lower positions, and the no of
     // C1 its own. The yes of C1 after C13 is what confirms it.
     if (dock_round_ends(round) ||

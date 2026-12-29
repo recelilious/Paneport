@@ -86,7 +86,9 @@ struct dock_round {
     } interfaces[DOCK_HOLDERS];
     uint32_t user;
     uint32_t pipe;
-    // When the calls of this part of the round have to be over, by GetTickCount64.
+    // Whether the calls share one time, as those of T4 do, and when it is over, by GetTickCount64.
+    // Otherwise each call has its own whole limit, whatever the ones before it took.
+    bool shares_time;
     ULONGLONG deadline;
     // DOCK_EXIT_OK until something ends the round.
     enum dock_exit code;
@@ -131,10 +133,6 @@ void dock_round_shut_down(struct dock_round *round);
 // The code of the round: that of what ended it, DOCK_EXIT_OK when the session ended first, or
 // DOCK_EXIT_TRY_DONE, and then it reports that nothing ended it.
 enum dock_exit dock_round_result(const struct dock_round *round);
-
-// Gives the calls that follow milliseconds together, and room for one call that begins at the end
-// of that time. Each has its own limit too, which the watch holds.
-void dock_round_give_time(struct dock_round *round, DWORD milliseconds);
 
 // Pauses, and says whether the session of the app ends. Once it does, a pause is only a short
 // sleep.
@@ -192,8 +190,8 @@ enum dock_fetch {
     DOCK_FETCH_STOPPED,
 };
 
-// Takes one message, whose data is there only until it returns. False when it wants no more; the
-// message is then not given back, since the round ends.
+// Takes one message, whose data is there only until it returns. False when it wants no more. The
+// message is then not given back, so nothing may be fetched after that.
 typedef bool (*dock_round_take)(void *context, const struct dock_block *block,
                                 enum dock_event event);
 

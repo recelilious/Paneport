@@ -227,6 +227,7 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
         root.SetOverlayDrawn(_viewModel.IsGamepadShown);
 
         // The game has its picture and its display; now it may have input.
+        _input.Deactivated += OnDeactivated;
         _input.Start(root);
         _rateLink = new GameRateLink(_monitor(), _log);
     }
@@ -236,6 +237,7 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
     public void Hide()
     {
         _input.Stop();
+        _input.Deactivated -= OnDeactivated;
         _rateLink?.Dispose();
         _rateLink = null;
         if (_shownOn is { } root)
@@ -264,6 +266,9 @@ internal sealed class DeviceGameScreen : IGameScreen, IDisposable
     public void Dispose() => Hide();
 
     private void OnScreenChanged(object? sender, EventArgs e) => Fit();
+
+    // iOS may end an app that is left without another word, and what the open panel has changed would go with it.
+    private void OnDeactivated(object? sender, EventArgs e) => _viewModel?.Controls.KeepChange();
 
     // The controls count from the safe area, which a rotation changes.
     private void Fit()

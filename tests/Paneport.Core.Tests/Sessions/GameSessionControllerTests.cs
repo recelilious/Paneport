@@ -232,6 +232,41 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(HeatPreset.Performance, _session.Config.HeatPreset);
     }
 
+    // C-0008 section 7: with the controls turned off a touch is the mouse from the first one on, also where the
+    // preset's own mouse is off.
+    [Theory]
+    [InlineData(null, MouseMovement.Off)]
+    [InlineData(ControlsMode.TouchOnly, MouseMovement.Direct)]
+    public async Task AMouseThatThePresetHasOffIsTheMouseWithoutTheControls(
+        ControlsMode? controls, MouseMovement movement)
+    {
+        var id = await PlayableAsync();
+        var preset = new OwnPreset(
+            ControlPresetNames.NewOwn(),
+            id,
+            ShippedPresets.Find(ShippedPresets.Direct)! with
+            {
+                Mouse = new() { Movement = MouseMovement.Off, Clicks = MouseClicks.ControlsOnly },
+            });
+        await _workspace.Presets.SaveAsync(preset, Token);
+        await _workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with
+            {
+                Play = new() { Controls = controls },
+                ControlPresets = new()
+                {
+                    Kind = ControlPresetKind.KeyboardMouse,
+                    KeyboardMouse = new() { Preset = preset.Id },
+                },
+            },
+            Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(movement, _session.ShownTouch?.Movement);
+    }
+
     [Theory]
     [InlineData(null, null, false, ControlsMode.Auto)]
     [InlineData(ControlsMode.TouchOnly, null, true, ControlsMode.TouchOnly)]

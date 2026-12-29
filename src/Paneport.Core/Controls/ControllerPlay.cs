@@ -16,8 +16,9 @@ internal sealed class ControllerPlay
     private readonly MacroPlayer _macros;
     private readonly HashSet<ControlFace> _locked = [];
 
-    // The keys and buttons that each stick and the d-pad hold, and whether it is at its edge.
+    // The keys and buttons that each stick and the d-pad hold, the way that it goes, and whether it is at its edge.
     private readonly ControlAction[]?[] _directions = new ControlAction[]?[ControllerParts.Count];
+    private readonly int[] _ways = [.. Enumerable.Repeat(ControlDirections.NoWay, ControllerParts.Count)];
     private readonly bool[] _isAtEdge = new bool[ControllerParts.Count];
 
     // The parts that push a stick of the gamepad that is not theirs, in the order in which they began.
@@ -119,6 +120,7 @@ internal sealed class ControllerPlay
 
             releases.AddRange((_directions[at] ?? []).Select(action => (action, false)));
             _directions[at] = null;
+            _ways[at] = ControlDirections.NoWay;
             _isAtEdge[at] = false;
         }
 
@@ -234,15 +236,15 @@ internal sealed class ControllerPlay
     private void Push(ControlFace face, PresetControl control, double x, double y, StickFeel? feel)
     {
         var push = StickPush.Within(x, y);
-        var answer = StickPush.Answer(feel, push.Length);
         var at = (int)face;
+        _ways[at] = StickPush.WayOf(push, feel, _ways[at]);
         if (ControlDirections.Of(control.Action) is { } directions)
         {
-            Hold(at, StickPush.Held(directions, control.EdgeAction, push, answer, ref _isAtEdge[at]));
+            Hold(at, StickPush.Held(directions, control.EdgeAction, push.Length, _ways[at], ref _isAtEdge[at]));
             return;
         }
 
-        var sent = StickPush.Sent(push.X, push.Y, push.Length, answer);
+        var sent = StickPush.Sent(push.X, push.Y, push.Length, StickPush.Answer(feel, push.Length, _ways[at]));
         if (control.Action == ControlAction.Mouse(MousePart.Move))
         {
             var (across, down) = StickPush.MouseSpeed(sent.X, sent.Y, _parts.Preset!.Mouse);

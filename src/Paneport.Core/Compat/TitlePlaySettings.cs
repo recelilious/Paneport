@@ -207,8 +207,21 @@ public sealed class TitlePlaySettings
                         Name = await _presets.FreeNameAsync(id, changed.Name, numbered: true, CancellationToken.None),
                     });
             await _presets.SaveAsync(kept, CancellationToken.None);
-            var written = await WriteEntryAsync(id, title, entry => OwnEntry.WithControlPreset(
-                entry, changed.Kind, choice => choice with { Preset = kept.Id }));
+            var written = false;
+            try
+            {
+                written = await WriteEntryAsync(id, title, entry => OwnEntry.WithControlPreset(
+                    entry, changed.Kind, choice => choice with { Preset = kept.Id }));
+            }
+            finally
+            {
+                // Nothing names a new one then, and each further change would leave one more behind.
+                if (!written && own?.Title is null)
+                {
+                    await _presets.DeleteAsync(kept.Id, id, CancellationToken.None);
+                }
+            }
+
             return written ? used with { Name = kept.Id, Preset = kept.Preset } : null;
         }
         catch (Exception exception)

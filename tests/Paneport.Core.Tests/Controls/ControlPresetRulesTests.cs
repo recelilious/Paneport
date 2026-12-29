@@ -82,6 +82,12 @@ public sealed class ControlPresetRulesTests
         ("the time of a macro",
             Steps(MacroStep.Wait(5000), MacroStep.Wait(4900), MacroStep.Tap(s_space)),
             Steps(MacroStep.Wait(5000), MacroStep.Wait(4901), MacroStep.Tap(s_space))),
+        ("the time of a macro",
+            Steps(MacroStep.Wait(5000), MacroStep.Wait(4900), MacroStep.Down(s_space)),
+            Steps(MacroStep.Wait(5000), MacroStep.Wait(4901), MacroStep.Down(s_space))),
+        ("the time of a macro",
+            Steps(MacroStep.Wait(5000), MacroStep.Wait(4950), MacroStep.Up(s_space)),
+            Steps(MacroStep.Wait(5000), MacroStep.Wait(4951), MacroStep.Up(s_space))),
     ];
 
     private delegate ControlPreset Change(ControlPreset preset);
@@ -235,6 +241,21 @@ public sealed class ControlPresetRulesTests
     [InlineData("a\u200Bb", false)]
     [InlineData("a\uFEFFb", false)]
     [InlineData("\U000E0041", false)]
+    [InlineData("\u2764\uFE0F a", true)]
+    [InlineData("\u200D", false)]
+    [InlineData("a\u200D", false)]
+    [InlineData("\u200Da", false)]
+    [InlineData("a\u200D\u200Db", false)]
+    [InlineData("\uFE0F", false)]
+    [InlineData("\U000E0100", false)]
+    [InlineData("a\u034Fb", false)]
+    [InlineData("\u115F", false)]
+    [InlineData("\u1160", false)]
+    [InlineData("\u17B4", false)]
+    [InlineData("\u180B", false)]
+    [InlineData("\u2800", false)]
+    [InlineData("\u3164", false)]
+    [InlineData("\uFFA0", false)]
     public void AWordHoldsNothingThatAReaderCannotSee(string word, bool stands) =>
         Assert.Equal(stands ? null : "the name", ControlPresetRules.BrokenBy(TestPresets.Orchard with { Name = word }));
 
@@ -244,6 +265,39 @@ public sealed class ControlPresetRulesTests
     {
         Assert.Equal("the name", ControlPresetRules.BrokenBy(TestPresets.Orchard with { Name = "a" + (char)0xD83C }));
         Assert.Equal("the name", ControlPresetRules.BrokenBy(TestPresets.Orchard with { Name = (char)0xDFC3 + "a" }));
+    }
+
+    [Theory]
+    [InlineData("  Jump ", "Jump")]
+    [InlineData("\u200D\uFE0FJump\u200D ", "Jump")]
+    [InlineData("\u200B Jump\u3164", "Jump")]
+    [InlineData("\U0001F3C3\u200D\u2642\uFE0F", "\U0001F3C3\u200D\u2642\uFE0F")]
+    [InlineData("\u3164", null)]
+    [InlineData(" \u200D\u200B", null)]
+    public void ATypedWordKeepsWhatAReaderSees(string typed, string? word) =>
+        Assert.Equal(word, ControlPresetRules.WordOf(typed));
+
+    [Fact]
+    public void WhateverIsTypedGivesAWordThatMayStandOrNone()
+    {
+        string[] parts =
+        [
+            "a", " ", "\n", "\u200D", "\uFE0F", "\u3164", "\u200B", "\u0301", "\u8DD1", "\U0001F3C3",
+            "\U0001F3C3\u200D\u2642\uFE0F", ((char)0xD83C).ToString(),
+        ];
+        var random = new Random(7);
+        var words = 0;
+        for (var round = 0; round < 5000; round++)
+        {
+            var typed = string.Concat(Enumerable.Range(0, random.Next(1, 16)).Select(_ => parts[random.Next(parts.Length)]));
+            if (ControlPresetRules.WordOf(typed) is { } word)
+            {
+                words++;
+                Assert.Null(ControlPresetRules.BrokenBy(TestPresets.With(s_button with { Label = word })));
+            }
+        }
+
+        Assert.True(words > 4000);
     }
 
     // What decides whether the player gets the switch of the mouse by touch.

@@ -264,14 +264,17 @@ public sealed class ControlPresetStore : IDisposable
 
         try
         {
-            var bytes = await _files.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-            var (preset, problem) = ControlPresetCode.Read(Encoding.ASCII.GetString(bytes));
-            if (preset is not null)
+            // The app writes none that is longer than a text may be. A longer one is not read into the memory.
+            var read = new FileInfo(path).Length > ControlPresetCode.MaxTextLength
+                ? new ControlPresetCodeResult(null, ControlPresetCodeProblem.TooLong)
+                : ControlPresetCode.Read(Encoding.ASCII.GetString(
+                    await _files.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false)));
+            if (read.Preset is { } preset)
             {
                 return new OwnPreset(id, title, preset);
             }
 
-            _log.Write(LogLevel.Warning, LogSource, $"A control preset cannot be read ({problem}) and counts as missing.");
+            _log.Write(LogLevel.Warning, LogSource, $"A control preset cannot be read ({read.Problem}) and counts as missing.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

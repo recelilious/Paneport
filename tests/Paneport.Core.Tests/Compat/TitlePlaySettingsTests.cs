@@ -218,6 +218,37 @@ public sealed class TitlePlaySettingsTests : IDisposable
         Assert.Equal((own.Id, "Full screen 2", 80, 40), (written.Id, written.Preset.Name, written.Preset.Size, written.Preset.Strength));
     }
 
+    // A preset that the title's file does not name is of no use, and each further change would leave one more.
+    [Fact]
+    public async Task ANewPresetThatNothingCouldNameGoesAgain()
+    {
+        var kept = WithPresets();
+        var used = TitleControlPresets.Default.Gamepad;
+        var own = await kept.KeepPresetAsync(_id, used, used.Preset with { Size = 80 });
+        var file = Assert.Single(Directory.GetFiles(
+            _workspace.Storage.PathOf(StorageLayout.Compat), $"steam-{AppId}.json", SearchOption.AllDirectories));
+        Directory.CreateDirectory(file + ".tmp");
+
+        Assert.Null(await kept.KeepPresetAsync(_id, used, used.Preset with { Size = 70 }));
+        Assert.Equal(own!.Name, Assert.Single(await _workspace.Presets.ListAsync(_id, Token)).Id);
+
+        // The one that the file names already is written all the same, and stays.
+        Assert.Null(await kept.KeepPresetAsync(_id, own, own.Preset with { Size = 60 }));
+        Assert.Equal(60, Assert.Single(await _workspace.Presets.ListAsync(_id, Token)).Preset.Size);
+    }
+
+    [Fact]
+    public async Task ANameThatASharedPresetHasIsNotFree()
+    {
+        var used = TitleControlPresets.Default.Gamepad;
+        await _workspace.Presets.SaveAsync(
+            new OwnPreset(ControlPresetNames.NewOwn(), null, used.Preset with { Name = "Full screen 2" }), Token);
+
+        var now = await WithPresets().KeepPresetAsync(_id, used, used.Preset with { Size = 80 });
+
+        Assert.Equal("Full screen 3", now!.Preset.Name);
+    }
+
     [Fact]
     public async Task ASharedPresetIsCopiedUnderAFreeNameAndStaysAsItIs()
     {

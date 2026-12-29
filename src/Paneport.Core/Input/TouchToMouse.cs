@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Controls;
-using Buttons = Paneport.Core.Input.MouseButton;
 
 namespace Paneport.Core.Input;
 

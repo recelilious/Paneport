@@ -21,6 +21,9 @@ internal sealed class GameMenuPanel : OverGameSheet
 
     private readonly GameMenuViewModel _model;
     private readonly ModelFollower _follower;
+
+    // The text of the keyboard's button is its row's, of whose change the menu's model says nothing.
+    private readonly ModelFollower _keysFollower;
     private readonly QuestionAlert _question;
     private readonly UIScrollView _scroll = new() { TranslatesAutoresizingMaskIntoConstraints = false };
     private readonly UIStackView _buttons;
@@ -39,6 +42,7 @@ internal sealed class GameMenuPanel : OverGameSheet
     {
         _model = model;
         _follower = new ModelFollower(Draw);
+        _keysFollower = new ModelFollower(Draw);
         _question = new QuestionAlert(screen, model) { Look = UIUserInterfaceStyle.Dark };
         var end = EndButton(model.End);
         _widthOfTheEnd = end.WidthAnchor.ConstraintEqualTo(WidthOfTheEnd).Yielding();
@@ -79,6 +83,10 @@ internal sealed class GameMenuPanel : OverGameSheet
             _all.BottomAnchor.ConstraintEqualTo(content.BottomAnchor, -Edge / 2),
         ]);
         _follower.Start(model);
+        if (model.Keys is { } typing)
+        {
+            _keysFollower.Start(typing);
+        }
     }
 
     public override void Open()
@@ -93,6 +101,7 @@ internal sealed class GameMenuPanel : OverGameSheet
     public void Leave()
     {
         _follower.Stop();
+        _keysFollower.Stop();
         foreach (var row in _rows)
         {
             row.Leave();
@@ -121,19 +130,25 @@ internal sealed class GameMenuPanel : OverGameSheet
 
     private void Draw()
     {
+        // A row that stays keeps its view, so that the switch that a finger has just moved is not made anew under it.
+        // The rows never change their order, so those that stay stand in the right one.
         if (!ReferenceEquals(_shown, _model.Rows))
         {
-            foreach (var row in _rows)
+            var before = _shown.Zip(_rows).ToDictionary(pair => pair.First, pair => pair.Second);
+            _shown = _model.Rows;
+            _rows = [.. _shown.Select(row => before.Remove(row, out var view) ? view : new GameMenuRow(row))];
+            foreach (var gone in before.Values)
             {
-                row.Leave();
-                row.RemoveFromSuperview();
+                gone.Leave();
+                gone.RemoveFromSuperview();
             }
 
-            _shown = _model.Rows;
-            _rows = [.. _shown.Select(row => new GameMenuRow(row))];
             for (var index = 0; index < _rows.Length; index++)
             {
-                _all.InsertArrangedSubview(_rows[index], (nuint)(index + 2));
+                if (!_all.ArrangedSubviews.Contains(_rows[index]))
+                {
+                    _all.InsertArrangedSubview(_rows[index], (nuint)(index + 2));
+                }
             }
         }
 

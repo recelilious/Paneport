@@ -142,10 +142,12 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
     /// <summary>Gets whether the removal waits for the user to confirm it.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemovalQuestion))]
     public partial bool ConfirmsRemoval { get; private set; }
 
-    /// <summary>Gets what the removal's question says, which also tells what stays.</summary>
-    public string RemovalQuestion { get; } = TitleTexts.RemovalQuestion;
+    /// <summary>Gets what the removal's question says, which also tells what stays and what else goes.</summary>
+    public string RemovalQuestion => UiLanguage.Sentences(
+        TitleTexts.RemovalQuestion, HasOwnControlPresets ? TitlePageTexts.OwnControlPresetsGo : string.Empty);
 
     /// <summary>Gets whether the title was removed.</summary>
     [ObservableProperty]
@@ -170,6 +172,9 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     // Whether the title has Windows files of its own on the phone, which a removal can leave or
     // delete.
     internal bool HasOwnWindowsFiles => _games?.Importer.HasOwnWindowsFiles(Title.Title.Id) == true;
+
+    // Whether a removal deletes control presets that belong to the title alone.
+    internal bool HasOwnControlPresets => _games?.Importer.HasOwnControlPresets(Title.Title.Id) == true;
 
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)

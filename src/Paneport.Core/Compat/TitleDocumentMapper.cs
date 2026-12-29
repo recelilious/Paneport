@@ -101,6 +101,14 @@ internal static partial class TitleDocumentMapper
                 : null,
             Prefix = FromName(document.Prefix, CompatNames.Prefix, "$.prefix", problems),
             TouchLayout = document.TouchLayout,
+            ControlPresets = document.ControlPresets is { } presets
+                ? new ControlPresetSettings
+                {
+                    Kind = FromName(presets.Kind, CompatNames.ControlPresetKind, "$.controlPresets.kind", problems),
+                    Gamepad = FromChoice(presets.Gamepad),
+                    KeyboardMouse = FromChoice(presets.KeyboardMouse),
+                }
+                : null,
             Play = document.Play is { } play
                 ? new PlaySettings
                 {
@@ -173,6 +181,14 @@ internal static partial class TitleDocumentMapper
             : null,
         Prefix = NameOf(entry.Prefix, CompatNames.Prefix),
         TouchLayout = entry.TouchLayout,
+        ControlPresets = entry.ControlPresets is { } presets
+            ? new TitleDocument.ControlPresetsDocument
+            {
+                Kind = NameOf(presets.Kind, CompatNames.ControlPresetKind),
+                Gamepad = ToChoice(presets.Gamepad),
+                KeyboardMouse = ToChoice(presets.KeyboardMouse),
+            }
+            : null,
         Play = entry.Play is { } play
             ? new TitleDocument.PlayDocument
             {
@@ -185,6 +201,15 @@ internal static partial class TitleDocumentMapper
         Rating = NameOf(entry.Rating, CompatNames.Rating),
         Reports = entry.Reports?.Select(ToReport).ToList(),
     };
+
+    private static ControlPresetChoice? FromChoice(TitleDocument.ControlPresetDocument? document) =>
+        document is null
+            ? null
+            : new ControlPresetChoice { Preset = document.Preset, TouchMouse = document.TouchMouse };
+
+    private static TitleDocument.ControlPresetDocument? ToChoice(ControlPresetChoice? choice) => choice is null
+        ? null
+        : new TitleDocument.ControlPresetDocument { Preset = choice.Preset, TouchMouse = choice.TouchMouse };
 
     private static TitleEntryId? FromId(TitleDocument.IdDocument document, List<CompatProblem> problems)
     {

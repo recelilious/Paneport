@@ -89,13 +89,15 @@ internal abstract class TitleSide
     }
 
     // A title with Windows files of its own has two ways to be removed, as iOS has them for an app:
-    // the one that keeps them stands first, and the yes, which is red, deletes them too.
+    // the one that keeps them stands first, and the yes, which is red, deletes them too. losesPresets is
+    // whether control presets go with the title, whichever of the two it is.
     protected static TitleQuestion RemovalQuestion(
-        string name, bool hasOwnFiles, ICommand remove, ICommand removeWithFiles, ICommand no)
+        string name, bool hasOwnFiles, bool losesPresets, ICommand remove, ICommand removeWithFiles, ICommand no)
     {
+        var presets = losesPresets ? TitlePageTexts.OwnControlPresetsGo : string.Empty;
         var question = new TitleQuestion(
             TitlePageTexts.RemoveQuestion(name),
-            TitlePageTexts.RemoveExplained,
+            UiLanguage.Sentences(TitlePageTexts.RemoveExplained, presets),
             TitlePageTexts.Remove,
             remove,
             CommonTexts.Cancel,
@@ -104,7 +106,8 @@ internal abstract class TitleSide
         return hasOwnFiles
             ? question with
             {
-                Text = TitlePageTexts.RemoveExplainedWithOwnFiles,
+                Text = UiLanguage.Sentences(
+                    TitlePageTexts.RemoveExplainedWithOwnFiles, presets, TitlePageTexts.NothingComesBack),
                 OtherText = TitlePageTexts.RemoveOnlyGame,
                 Other = remove,
                 YesText = TitlePageTexts.RemoveWindowsFilesToo,

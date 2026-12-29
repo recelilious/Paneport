@@ -203,6 +203,7 @@ internal sealed class AddedTitleSide : TitleSide
             return RemovalQuestion(
                 _model.Header,
                 _model.HasOwnWindowsFiles,
+                _model.HasOwnControlPresets,
                 _model.RemoveCommand,
                 _model.RemoveWithWindowsFilesCommand,
                 _model.KeepTitleCommand);

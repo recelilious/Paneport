@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Storage;
+using Paneport.Core.Tests.Controls;
 using Paneport.Core.Tests.Saves;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels;
@@ -206,11 +208,14 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Null(page.Question);
     }
 
-    // Windows files of its own give a second way to remove, which stands first and keeps them.
+    // Windows files of its own give a second way to remove, which stands first and keeps them. Its control presets go
+    // both ways.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task TheQuestionBeforeARemovalOffersToDeleteWindowsFilesOfItsOwn(bool hasOwnFiles)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task TheQuestionBeforeARemovalNamesWhatTheTitleHasOfItsOwn(bool hasOwnFiles, bool hasPresets)
     {
         var id = await DeclaredAsync();
         if (hasOwnFiles)
@@ -218,14 +223,19 @@ public sealed class AddedTitlePageTests : IDisposable
             _games.AddOwnFiles(id);
         }
 
+        await _games.Workspace.Presets.SaveAsync(
+            new(ControlPresetNames.NewOwn(), hasPresets ? id : null, TestPresets.Orchard), Token);
+
         var page = await OpenAsync(id);
         page.Menu.Single().Single().Command.Execute(null);
 
         var question = page.Question!;
+        var presets = hasPresets ? " " + TitlePageTexts.OwnControlPresetsGo : string.Empty;
         Assert.Equal(
             hasOwnFiles
-                ? (TitlePageTexts.RemoveExplainedWithOwnFiles, TitlePageTexts.RemoveOnlyGame, TitlePageTexts.RemoveWindowsFilesToo)
-                : (TitlePageTexts.RemoveExplained, null, TitlePageTexts.Remove),
+                ? ($"{TitlePageTexts.RemoveExplainedWithOwnFiles}{presets} {TitlePageTexts.NothingComesBack}",
+                    TitlePageTexts.RemoveOnlyGame, TitlePageTexts.RemoveWindowsFilesToo)
+                : (TitlePageTexts.RemoveExplained + presets, null, TitlePageTexts.Remove),
             (question.Text, question.OtherText, question.YesText));
         Assert.Equal((hasOwnFiles, true), (question.Other is not null, question.IsDestructive));
     }
@@ -237,6 +247,8 @@ public sealed class AddedTitlePageTests : IDisposable
     {
         var id = await DeclaredAsync();
         var save = _games.AddOwnFiles(id);
+        var preset = new OwnPreset(ControlPresetNames.NewOwn(), id, TestPresets.Orchard);
+        await _games.Workspace.Presets.SaveAsync(preset, Token);
         var page = await OpenAsync(id);
         page.Menu.Single().Single().Command.Execute(null);
 
@@ -245,6 +257,7 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Same(page, Assert.Single(_navigator.Left));
         Assert.False(Directory.Exists(_games.Workspace.Importer.InstallFolderOf(id)));
         Assert.Equal(!filesGoToo, File.Exists(save));
+        Assert.Null(await _games.Workspace.Presets.FindAsync(preset.Id, id, Token));
         Assert.False(_games.Controller.IsRemovingWindowsFiles(id));
     }
 

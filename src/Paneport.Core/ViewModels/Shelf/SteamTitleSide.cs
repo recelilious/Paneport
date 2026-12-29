@@ -298,8 +298,15 @@ internal sealed class SteamTitleSide : TitleSide
         if (_model.ConfirmsRemoval)
         {
             var hasOwnFiles = _steam.Games?.Importer.HasOwnWindowsFiles(TitleId.Steam(_model.AppId)) == true;
+
+            // Its control presets stay, and apply again when it comes back (C-0008 section 7).
             return RemovalQuestion(
-                Name, hasOwnFiles, _model.RemoveCommand, _model.RemoveWithWindowsFilesCommand, _model.KeepTitleCommand);
+                Name,
+                hasOwnFiles,
+                losesPresets: false,
+                _model.RemoveCommand,
+                _model.RemoveWithWindowsFilesCommand,
+                _model.KeepTitleCommand);
         }
 
         if (!_model.ConfirmsCancel || _model.HeldDownload is not { } download)

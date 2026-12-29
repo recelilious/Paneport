@@ -52,8 +52,8 @@ Back to the [development plan](../development-plan.md).
 | S8.5.8 | Game menu | Small | In progress: only the run on the iPhone is left | [#288](https://github.com/recelilious/Paneport/pull/288) | 2026-12-28 |
 | S8.5.9 | File manager | Small | In progress: only the run on the iPhone is left | [#283](https://github.com/recelilious/Paneport/pull/283) | 2026-12-27 |
 | S8.5.10 | Controls beside the picture | Small | Planned | | |
-| S8.5.11 | Control presets: what one holds, and where it is kept | Small | Planned: waits for the changes of C-0004 and C-0008 | | |
-| S8.5.12 | The code that carries a preset | Small | Planned | | |
+| S8.5.11 | Control presets: what one holds, and where it is kept | Small | Done | `feat/m8-5-control-presets` | 2026-12-29 |
+| S8.5.12 | The code that carries a preset | Small | Done | `feat/m8-5-control-presets` | 2026-12-29 |
 | S8.5.13 | What a touch on a control sends | Small | Planned | | |
 | S8.5.14 | The gamepad in its new look | Small | Planned | | |
 | S8.5.15 | Adjusting the controls in a game | Small | Planned | | |
@@ -945,8 +945,8 @@ Back to the [development plan](../development-plan.md).
 | Depends on | M6.5, M7.2; S8.5.7 also needs the frame rate control of M8.4 |
 | Size | XL |
 | Branch | One for each Small stage, `feat/m8-5-<summary>` |
-| Decisions needed | The contract change for the native pages, which S8.5.2 to S8.5.5 rest on, was accepted by recelilious on 2026-12-24. Those for S8.5.6 (C-0008 1.4) and S8.5.9 (C-0004 1.10) were accepted on 2026-12-26, and seven sentences that had to agree with them (C-0004 1.11, C-0005 1.8, C-0007 1.7 and C-0008 1.5) on 2026-12-27. The control presets (S8.5.10 to S8.5.20) need changes of C-0004 section 4 and of C-0008, whose text recelilious has not seen yet. |
-| Design documents | [native-pages.md](../native-pages.md) for the pages, and [app-shell.md](../app-shell.md) section 5.1 for the texts. The control presets get a document of their own with S8.5.11. |
+| Decisions needed | The contract change for the native pages, which S8.5.2 to S8.5.5 rest on, was accepted by recelilious on 2026-12-24. Those for S8.5.6 (C-0008 1.4) and S8.5.9 (C-0004 1.10) were accepted on 2026-12-26, and seven sentences that had to agree with them (C-0004 1.11, C-0005 1.8, C-0007 1.7 and C-0008 1.5) on 2026-12-27. Those for the control presets (S8.5.10 to S8.5.20), C-0004 1.12 and C-0008 1.6, were accepted on 2026-12-28. |
+| Design documents | [native-pages.md](../native-pages.md) for the pages, and [app-shell.md](../app-shell.md) section 5.1 for the texts. [control-presets.md](../control-presets.md) for the control presets. |
 
 **Goal.** Give the player an interface made of Apple's own controls, in English and Simplified Chinese: a quiet shelf of games and programs, one page for each of them that is the same for all, downloads, settings and a file manager. Nothing that exists today is lost. The tools for testing move into a developer mode, which stays hidden until the player opens it.
 
@@ -983,7 +983,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.8 | Game menu | `src/Paneport.iOS` | S8.5.5 | Pictures and a walk in the simulator, and a run on the iPhone |
 | S8.5.9 | File manager | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.2; the contract change for the file manager | Unit tests of every rule, in a folder of the test's own |
 | S8.5.10 | Controls beside the picture | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.15; a 16:9 picture that does not fill the screen | Tests of the picture's place. On the iPhone: how sharp it is, where touches land, and its size changed while a game runs |
-| S8.5.11 | Control presets: the model and its limits, the files, the ones that ship, which ones a program uses, and what becomes of them when it is removed | `src/Paneport.Core` | The changes of C-0004 and C-0008 | Unit tests |
+| S8.5.11 | Control presets: the model and its limits, the files, the ones that ship, which ones a program uses, and what becomes of them when it is removed | `src/Paneport.Core` | C-0004 1.12, C-0008 1.6 | Unit tests |
 | S8.5.12 | The code that carries a preset to another phone | `src/Paneport.Core` | S8.5.11 | Unit tests: one code for one preset; damaged, too long and random text is refused, and nothing changes by it |
 | S8.5.13 | What a touch on a control sends: gamepad, keys and mouse; hold, lock and repeat; the curve and the dead zone of a stick | `src/Paneport.Core` | S8.5.11 | Unit tests, one for each case in which everything has to be let go, and for the shortest press of 50 ms |
 | S8.5.14 | The gamepad in its new look over the whole picture, with one size and one strength for all, and the switch that turns the touch mouse off | `src/Paneport.iOS` | S8.5.8, S8.5.13 | Pictures and a walk. On the iPhone: whether it reads on bright and dark pictures, several fingers at once, and frame rate and heat beside today's controls |
@@ -1223,3 +1223,11 @@ Back to the [development plan](../development-plan.md).
   - **The script of the pictures** took a list of pages with spaces between their names, took no picture and ended well. It takes both ways now.
   - **Verification.** On Windows: 6568 Core tests (8 skipped), 390 Steam tests (1 skipped) and 433 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. In the simulated iPhone: the walk of the shelf passed in run 52330289755, on the code as it is here.
   - **Not yet verified on device.** As in the entry above.
+
+- **2026-12-29 (UTC), branch `feat/m8-5-control-presets`, based on `main` at `04a96182`: S8.5.11 and S8.5.12, the control presets without a screen.** Claude Opus 5.6 wrote the presets, their text, their files, the removal and the documents. Claude Sonnet 5.6 wrote the field `controlPresets` in the layers of the settings, with its schema and tests.
+  - **Done.** What a preset holds and its limits, seven presets that the app ships, the text that carries one, the files of the user's own, which preset a title uses, and what a removal deletes ([control-presets.md](../control-presets.md)). The branch begins with the two contract changes that recelilious accepted on 2026-12-28, C-0004 1.12 and C-0008 1.6. Nothing in a game reads a preset yet, so nothing that a player sees changes, except one sentence before the removal of an added program that has presets of its own, and it can have none so far.
+  - **The two stages in one.** The file of a preset of the user's own holds the same text that the user copies. So there is one strict reader for both, and the check sum finds a damaged file.
+  - **Decided while building,** where the design left it open: a curve and a dead zone are kept as numbers and not by name, so that a later change of a named one changes nobody's preset; each direction of the d-pad can be sent alone; a preset cannot turn the mouse off beside a gamepad alone, where the switch does that; and words that a pasted preset shows may hold nothing that a reader cannot see.
+  - **The form was read a second time.** A small reader in JavaScript, which shares no code with the app, gave the presets of the two texts that the tests hold.
+  - **Verification.** On Windows: 6789 Core tests (8 skipped), 390 Steam tests (1 skipped) and 433 UI tests, none failed, no warning, strict format clean, the self-test of `CheckCompat` with 722 cases passed, personal-data scan 0 findings. `src/Paneport.iOS/CompositionRoot.cs`, which makes the store, is compiled only by the `ios` job.
+  - **Not yet verified on device.** Nothing of it has run on an iPhone. There is nothing to see before S8.5.14.

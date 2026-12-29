@@ -9,6 +9,7 @@ using Foundation;
 using Paneport.Core;
 using Paneport.Core.About;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Covers;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
@@ -204,7 +205,10 @@ internal static partial class CompositionRoot
         var ownRates = new FileOwnRateStore(storage.PathOf(StorageLayout.Settings), files, log);
         // When each title was last used, which orders the native shelf (native-pages.md section 7).
         var lastUsed = new FileLastUsedStore(storage.PathOf(StorageLayout.Settings), files, TimeProvider.System, log);
-        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates, lastUsed);
+        // The user's own control presets (docs/design/control-presets.md).
+        var controlPresets = new ControlPresetStore(storage.PathOf(StorageLayout.Controls), files, log);
+        var importer = new GameImporter(
+            root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates, lastUsed, controlPresets);
         // Keeps the renames of the file manager and a launch apart, and what reads the games' files for
         // long from the deletion of a title's Windows files.
         var fileGate = new FileWorkGate();

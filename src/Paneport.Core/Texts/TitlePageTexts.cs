@@ -55,8 +55,16 @@ public static class TitlePageTexts
 
     /// <summary>What goes with a title that is removed and has Windows files of its own.</summary>
     public static string RemoveExplainedWithOwnFiles => UiLanguage.Pick(
-        "Its files are deleted, and so are saves inside its folder. It also has Windows files of its own, about 700 MB, which can hold saves too. What is deleted cannot be brought back.",
-        "它的文件会删掉，它文件夹里的存档也一起删掉。它还有单独的一份系统环境，约 700 MB，里面可能也有存档。删掉的找不回来。");
+        "Its files are deleted, and so are saves inside its folder. It also has Windows files of its own, about 700 MB, which can hold saves too.",
+        "它的文件会删掉，它文件夹里的存档也一起删掉。它还有单独的一份系统环境，约 700 MB，里面可能也有存档。");
+
+    /// <summary>What else goes with a title that has control presets of its own.</summary>
+    public static string OwnControlPresetsGo => UiLanguage.Pick(
+        "Control presets made only for it are deleted too.",
+        "只给它用的操作预设也会删掉。");
+
+    /// <summary>The end of the question about a title whose Windows files can go too.</summary>
+    public static string NothingComesBack => UiLanguage.Pick("What is deleted cannot be brought back.", "删掉的找不回来。");
 
     /// <summary>The button that removes the title.</summary>
     public static string Remove => UiLanguage.Pick("Remove", "删除");

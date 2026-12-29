@@ -253,7 +253,7 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 - The footer says to change these only when the program does not open or fails, and explains the mark "Recommended" where a row has it. The problem of a failed save stands there instead of both.
 - While the title's record cannot be written, no row can be opened.
 
-**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
+**Asking first.** Removing a title and cancelling a download that has written something ask first, in an alert, as iOS asks before it deletes an app. For an added program with control presets of its own the question adds that they are deleted too ([control-presets.md](control-presets.md) section 6). The page of a removed program closes by itself. The page of a removed Steam game stays and offers the download.
 
 **Windows files of its own.** A title can have Windows files that no other title uses, about 700 MB with its saves in them. The question before its removal then says so and has three buttons, as iOS has two ways to remove an app: "Remove only the game" (只删游戏), which keeps them, stands first; "Remove its Windows files too" (连系统环境一起删除), which is red, deletes them; and Cancel. The shared Windows files are never deleted.
 

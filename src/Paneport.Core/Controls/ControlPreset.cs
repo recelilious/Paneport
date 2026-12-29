@@ -1,0 +1,73 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+namespace Paneport.Core.Controls;
+
+/// <summary>
+/// What stands on the screen while a title runs, what each control sends, and what touches on the picture do
+/// (C-0008 section 7).
+/// </summary>
+/// <remarks>
+/// It holds words that the user chose, so nothing writes it to a log. Two presets are the same when
+/// <see cref="ControlPresetCode"/> gives the same text for them: the lists make a record's own comparison useless.
+/// </remarks>
+/// <param name="Name">The name.</param>
+/// <param name="Kind">The kind, by the faces of the controls.</param>
+public sealed record ControlPreset(string Name, ControlPresetKind Kind)
+{
+    /// <summary>Gets where the title's picture stands.</summary>
+    public PresetPicture Picture { get; init; } = new();
+
+    /// <summary>Gets the size of all controls in percent.</summary>
+    public int Size { get; init; } = 100;
+
+    /// <summary>Gets how strongly the controls are drawn in percent. At 0 they are not seen and still work.</summary>
+    public int Strength { get; init; } = 100;
+
+    /// <summary>Gets what touches on the picture do.</summary>
+    public PresetMouse Mouse { get; init; } = new();
+
+    /// <summary>Gets how the left stick answers, and a <see cref="ControlFace.Stick"/>.</summary>
+    public StickFeel LeftStick { get; init; } = new();
+
+    /// <summary>Gets how the right stick answers.</summary>
+    public StickFeel RightStick { get; init; } = new();
+
+    /// <summary>Gets the controls. A later one lies above an earlier one.</summary>
+    public IReadOnlyList<PresetControl> Controls { get; init; } = [];
+
+    /// <summary>Gets the macros, which controls name by their place.</summary>
+    public IReadOnlyList<ControlMacro> Macros { get; init; } = [];
+
+    /// <summary>
+    /// Gets whether the title gets the gamepad and nothing else from the controls. Only then can the user turn the
+    /// mouse by touch off and on (<c>touchMouse</c> of C-0008 section 2).
+    /// </summary>
+    public bool SendsGamepadAlone
+    {
+        get
+        {
+            var sends = false;
+            foreach (var action in Controls.SelectMany(control => Sent(control.Action).Append(control.EdgeAction)))
+            {
+                switch (action.Kind)
+                {
+                    case ControlActionKind.Pad:
+                        sends = true;
+                        break;
+                    case ControlActionKind.None or ControlActionKind.App:
+                        break;
+                    default:
+                        return false;
+                }
+            }
+
+            return sends;
+        }
+    }
+
+    private IEnumerable<ControlAction> Sent(ControlAction action) =>
+        action.Kind != ControlActionKind.Macro ? [action]
+        : (uint)action.Value < (uint)Macros.Count ? Macros[action.Value].Steps.Select(step => step.Action)
+        : [];
+}

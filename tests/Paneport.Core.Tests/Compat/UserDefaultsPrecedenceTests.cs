@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Heat;
 using Paneport.Core.Input;
 using Xunit;
@@ -65,6 +66,31 @@ public sealed class UserDefaultsPrecedenceTests
             effective => effective.TouchLayout,
             "winner",
             "standard"),
+        ["kind"] = Presets(
+            wins => new() { Kind = wins ? ControlPresetKind.KeyboardMouse : ControlPresetKind.Gamepad },
+            effective => $"{effective.ControlPresets.Kind}",
+            "KeyboardMouse",
+            "Gamepad"),
+        ["gamepad.preset"] = Presets(
+            wins => new() { Gamepad = new() { Preset = wins ? "winner" : "other" } },
+            effective => effective.ControlPresets.Gamepad.Names is [var first, ..] ? first : string.Empty,
+            "winner",
+            string.Empty),
+        ["gamepad.touchMouse"] = Presets(
+            wins => new() { Gamepad = new() { TouchMouse = wins } },
+            effective => $"{effective.ControlPresets.Gamepad.TouchMouse}",
+            "True",
+            "False"),
+        ["keyboardMouse.preset"] = Presets(
+            wins => new() { KeyboardMouse = new() { Preset = wins ? "winner" : "other" } },
+            effective => effective.ControlPresets.KeyboardMouse.Names is [var first, ..] ? first : string.Empty,
+            "winner",
+            string.Empty),
+        ["keyboardMouse.touchMouse"] = Presets(
+            wins => new() { KeyboardMouse = new() { TouchMouse = !wins } },
+            effective => $"{effective.ControlPresets.KeyboardMouse.TouchMouse}",
+            "False",
+            "True"),
         ["display"] = Play(
             wins => new() { Display = wins ? DisplayMode.Side : DisplayMode.Full },
             effective => $"{effective.Play.Display}",
@@ -174,6 +200,48 @@ public sealed class UserDefaultsPrecedenceTests
     }
 
     [Fact]
+    public void ControlPresetMembersThatOneLayerSetsAreKeptBesideTheOthers()
+    {
+        var effective = CompatPrecedence.Merge(
+            TestEntries.SteamId,
+            Named(new() { Gamepad = new() { Preset = "reviewed" } }),
+            Named(new() { Gamepad = new() { TouchMouse = true } }),
+            new UserDefaults { ControlPresets = new() { Kind = ControlPresetKind.KeyboardMouse } });
+
+        Assert.Equal(ControlPresetKind.KeyboardMouse, effective.ControlPresets.Kind);
+        Assert.Equal(["reviewed"], effective.ControlPresets.Gamepad.Names);
+        Assert.True(effective.ControlPresets.Gamepad.TouchMouse);
+    }
+
+    [Theory]
+    [InlineData("mine", "chosen", "reviewed", "mine,chosen,reviewed")]
+    [InlineData("reviewed", "chosen", "reviewed", "reviewed,chosen")]
+    [InlineData(null, "chosen", "chosen", "chosen")]
+    [InlineData(null, null, null, "")]
+    public void TheNamedPresetsAreListedFromTheHighestLayerDownEachOnce(
+        string? device, string? user, string? bundled, string expected)
+    {
+        var effective = CompatPrecedence.Merge(
+            TestEntries.SteamId,
+            Named(new() { KeyboardMouse = new() { Preset = bundled } }),
+            Named(new() { KeyboardMouse = new() { Preset = device } }),
+            new UserDefaults { ControlPresets = new() { KeyboardMouse = new() { Preset = user } } });
+
+        Assert.Equal(expected, string.Join(',', effective.ControlPresets.Of(ControlPresetKind.KeyboardMouse).Names));
+        Assert.Empty(effective.ControlPresets.Of(ControlPresetKind.Gamepad).Names);
+    }
+
+    [Fact]
+    public void WithoutAnyLayerTheTouchMouseIsOnForKeyboardAndMouseAlone()
+    {
+        var presets = CompatPrecedence.Merge(TestEntries.SteamId, null, null).ControlPresets;
+
+        Assert.Equal(ControlPresetKind.Gamepad, presets.Kind);
+        Assert.False(presets.Gamepad.TouchMouse);
+        Assert.True(presets.KeyboardMouse.TouchMouse);
+    }
+
+    [Fact]
     public void TranslatorOptionsMergeKeyByKeyOverThreeLayers()
     {
         var effective = CompatPrecedence.Merge(
@@ -218,6 +286,21 @@ public sealed class UserDefaultsPrecedenceTests
         Compatibility: false,
         (entry, wins) => entry with { Graphics = set(wins) },
         (user, wins) => user with { Graphics = set(wins) },
+        read,
+        winning,
+        unset);
+
+    private static TitleEntry Named(ControlPresetSettings presets) =>
+        TestEntries.Steam() with { ControlPresets = presets };
+
+    private static Field Presets(
+        Func<bool, ControlPresetSettings> set,
+        Func<EffectiveTitleSettings, string> read,
+        string winning,
+        string unset) => new(
+        Compatibility: false,
+        (entry, wins) => entry with { ControlPresets = set(wins) },
+        (user, wins) => user with { ControlPresets = set(wins) },
         read,
         winning,
         unset);

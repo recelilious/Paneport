@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "steamAppId": 4100000662,
+    "slug": "fixture-preset-name"
+  },
+  "name": "Fixture Preset Name",
+  "controlPresets": {
+    "gamepad": {
+      "preset": "Left Handed"
+    }
+  }
+}

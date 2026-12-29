@@ -3,9 +3,11 @@
 
 using System.Security.Cryptography;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Library;
 using Paneport.Core.Storage;
 using Paneport.Core.Tests.Compat;
+using Paneport.Core.Tests.Controls;
 using Paneport.Tests.Fakes;
 using Xunit;
 
@@ -531,6 +533,44 @@ public sealed class GameImporterTests : IDisposable
         Assert.Empty(_workspace.Installed());
         Assert.Empty(await _workspace.Compat.Device.LoadAllAsync(Token));
         Assert.Empty(await _workspace.Library.GetTitlesAsync(Token));
+    }
+
+    // Shared presets stay, and so do those of a Steam title, whose removal is not the importer's (C-0008 section 7).
+    [Fact]
+    public async Task RemovingATitleDeletesTheControlPresetsThatBelongToIt()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        var steam = TitleId.Steam(4100000900);
+        foreach (var title in new[] { id, steam, null })
+        {
+            await _workspace.Presets.SaveAsync(new(ControlPresetNames.NewOwn(), title, TestPresets.Orchard), Token);
+        }
+
+        Assert.True(_workspace.Importer.HasOwnControlPresets(id));
+
+        await _workspace.Importer.RemoveAsync(id, Token);
+
+        Assert.False(_workspace.Importer.HasOwnControlPresets(id));
+        Assert.True(_workspace.Importer.HasOwnControlPresets(steam));
+        Assert.Single(await _workspace.Presets.ListAsync(null, Token));
+    }
+
+    // Without its entry the title would be gone from the library, and nobody could remove the rest.
+    [Fact]
+    public async Task ARemovalThatCannotDeleteThePresetsCanBeRepeated()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Presets.SaveAsync(new(ControlPresetNames.NewOwn(), id, TestPresets.Orchard), Token);
+        var folder = Path.Combine(_workspace.Storage.PathOf(StorageLayout.Controls), id.ToString());
+        using (ImportWorkspace.HoldFolder(folder))
+        {
+            await Assert.ThrowsAsync<ImportException>(() => _workspace.Importer.RemoveAsync(id, Token));
+        }
+
+        Assert.Equal(id, Assert.Single(await _workspace.Library.GetTitlesAsync(Token)).Id);
+        await _workspace.Importer.RemoveAsync(id, Token);
+        Assert.Empty(await _workspace.Library.GetTitlesAsync(Token));
+        Assert.False(Directory.Exists(folder));
     }
 
     [Fact]

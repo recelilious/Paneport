@@ -4,6 +4,7 @@
 using System.Globalization;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Dock;
 using Paneport.Core.Hosting;
 using Paneport.Core.Launch;
@@ -11,6 +12,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
+using Paneport.Core.Tests.Controls;
 using Paneport.Core.Tests.Saves;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels;
@@ -598,7 +600,7 @@ public sealed partial class SteamTitlePageTests : IDisposable
         page.Menu[^1].Single().Command.Execute(null);
         var question = page.Question!;
         Assert.Equal(
-            (TitlePageTexts.RemoveExplainedWithOwnFiles, TitlePageTexts.RemoveOnlyGame, TitlePageTexts.RemoveWindowsFilesToo, true),
+            ($"{TitlePageTexts.RemoveExplainedWithOwnFiles} {TitlePageTexts.NothingComesBack}", TitlePageTexts.RemoveOnlyGame, TitlePageTexts.RemoveWindowsFilesToo, true),
             (question.Text, question.OtherText, question.YesText, question.IsDestructive));
 
         await RunAsync(filesGoToo ? question.Yes : question.Other!);
@@ -696,6 +698,23 @@ public sealed partial class SteamTitlePageTests : IDisposable
 
         Assert.False(File.Exists(save));
         Assert.Equal((TitleTexts.OnlyWindowsFilesRemoved, false), (page.Line, page.IsBusy));
+    }
+
+    // They apply again once the title is downloaded again (C-0008 section 7), so the question does not name them.
+    [Fact]
+    public async Task ARemovalLeavesTheTitlesControlPresets()
+    {
+        await DirectAsync();
+        var preset = new OwnPreset(ControlPresetNames.NewOwn(), TitleId.Steam(Id), TestPresets.Orchard);
+        await _games.Workspace.Presets.SaveAsync(preset, Token);
+        var page = await OpenAsync();
+
+        page.Menu[^1].Single().Command.Execute(null);
+
+        Assert.Equal(TitlePageTexts.RemoveExplained, page.Question!.Text);
+        page.Question.Yes.Execute(null);
+        Assert.Equal([$"remove {Id}"], _fixture.Library.Calls);
+        Assert.NotNull(await _games.Workspace.Presets.FindAsync(preset.Id, TitleId.Steam(Id), Token));
     }
 
     [Fact]

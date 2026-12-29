@@ -113,9 +113,12 @@
       "default": "shared"
     },
     "touchLayout": {
-      "description": "The layout of the on-screen gamepad, by the name of a layout that the app ships; standard is the only one so far (docs/design/input.md section 10, C-0008 section 2). A well-formed name that the app does not know shows the standard layout, so that an older app reads a newer entry.",
+      "description": "The layout of the on-screen gamepad, by the name of a layout that the app ships; standard is the only one so far (docs/design/input.md section 10, C-0008 section 2). A well-formed name that the app does not know shows the standard layout, so that an older app reads a newer entry. From before the control presets; an app with control presets does not read it.",
       "$ref": "#/$defs/layoutName",
       "default": "standard"
+    },
+    "controlPresets": {
+      "$ref": "#/$defs/controlPresets"
     },
     "play": {
       "$ref": "#/$defs/play"
@@ -452,20 +455,60 @@
         }
       }
     },
+    "controlPresets": {
+      "description": "How the title is operated (C-0008 sections 2 and 7). Each member is optional, and a layer replaces single members, also inside gamepad and keyboardMouse.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "The kind of preset in use, by the buttons that the player operates. gamepad until a layer sets one.",
+          "enum": ["gamepad", "keyboardMouse"]
+        },
+        "gamepad": {
+          "$ref": "#/$defs/controlPreset"
+        },
+        "keyboardMouse": {
+          "$ref": "#/$defs/controlPreset"
+        }
+      }
+    },
+    "controlPreset": {
+      "description": "What is chosen for one kind of control presets (C-0008 section 2).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "$ref": "#/$defs/presetName"
+        },
+        "touchMouse": {
+          "description": "Whether a touch on the picture is the mouse while the preset sends gamepad input alone. Until a layer sets it, false for gamepad and true for keyboardMouse (C-0008 section 7).",
+          "type": "boolean"
+        }
+      }
+    },
+    "presetName": {
+      "description": "The name of a preset that the app ships, in the form of a slug. It does not begin with own-, which marks the id of a preset of the user's own: that one lies on one device, so no file in compat/ names it (C-0008 sections 2 and 7).",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "not": {
+        "pattern": "^own-"
+      }
+    },
     "play": {
       "description": "How the title is shown and controlled (C-0008 section 2). Each member is optional, and a layer replaces single members.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "display": {
-          "description": "The picture fills the screen, or stands beside the controls.",
+          "description": "The picture fills the screen, or stands beside the controls. From before the control presets; an app with control presets does not read it.",
           "enum": ["full", "side"]
         },
         "controls": {
           "enum": ["auto", "onScreen", "controller", "touchOnly"]
         },
         "touch": {
-          "description": "How touches on the game view become mouse input (docs/design/input.md section 9).",
+          "description": "How touches on the game view become mouse input (docs/design/input.md section 9). From before the control presets; an app with control presets does not read it.",
           "enum": ["direct", "trackpad", "off"]
         },
         "locale": {

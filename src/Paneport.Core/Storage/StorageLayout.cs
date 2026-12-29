@@ -52,6 +52,13 @@ public static class StorageLayout
         BackupPolicy.Included,
         ExcludedBySystem: false);
 
+    /// <summary>Gets the folder of the user's own control presets (C-0008 section 7).</summary>
+    public static StorageFolder Controls { get; } = new(
+        "Library/Application Support/Paneport/controls",
+        "The user's own control presets",
+        BackupPolicy.Included,
+        ExcludedBySystem: false);
+
     /// <summary>
     /// Gets the folder of what a running work of the file manager writes, and of what it moves aside to replace or
     /// delete it (docs/design/file-manager.md section 4).
@@ -85,7 +92,7 @@ public static class StorageLayout
 
     /// <summary>Gets every folder, in the order of C-0004 section 4.</summary>
     public static IReadOnlyList<StorageFolder> Folders { get; } =
-        [Prefixes, Library, Downloads, Runtime, Compat, Settings, Files, Caches, Import, Saves];
+        [Prefixes, Library, Downloads, Runtime, Compat, Settings, Controls, Files, Caches, Import, Saves];
 
     /// <summary>Gets the full path of a folder inside a container.</summary>
     /// <param name="containerRoot">The app container's root folder.</param>

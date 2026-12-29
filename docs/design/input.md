@@ -142,7 +142,7 @@ A launcher asks for an account, and a game asks for a name. The row "Keyboard" o
 
 ## 8. The on-screen gamepad
 
-It is one controller. It takes slot 0 when a game shows and no controller is connected, hides when one connects, and comes back when the last one is gone. The menu can hide it, after which the game sees no controller in slot 0.
+It is one controller. It takes slot 0 when a game shows and no controller is connected, hides when one connects, and comes back when the last one is gone. The menu can hide it, after which the game sees no controller in slot 0. From S8.5.14 on, a control preset says what stands on the screen, in place of this gamepad and its layout ([control-presets.md](control-presets.md)); so far nothing in a game reads one.
 
 **Shown or hidden at the start** (S8.5.8). The title's effective `play.controls` decides (C-0008 section 2): with `auto`, `onScreen` or no value it shows, with `controller` or `touchOnly` it does not. It counts once for each launch, so what the player changes during a game stays until its end. The pages and the menu offer two of the four, Shown (`auto`) and Hidden (`touchOnly`), because the other two come down to the same for now.
 
@@ -201,7 +201,7 @@ M6.6 (S6.6.6) added the field to the schema as an optional one (C-0008 section 5
 |---|---|---|---|
 | `touchLayout` | string | The name of a layout that the app ships; `standard` is the only one | `standard` |
 
-A name that the app does not know falls back to `standard`, with a warning in the log, so that an older app can read a newer entry. The editor of layouts (plan section 10) would add layouts of the user's own, which never enter the reviewed database.
+A name that the app does not know falls back to `standard`, with a warning in the log, so that an older app can read a newer entry. Layouts of the user's own come with the control presets, whose field `controlPresets` takes the place of this one ([control-presets.md](control-presets.md)). They never enter the reviewed database.
 
 **What the loader checks.** The form of the name, not the list of layouts: lowercase ASCII letters and digits joined by single hyphens, at most 64 characters, which is a slug's form (`$defs/layoutName` in the schema, `TitleEntryRules` in Paneport.Core). A value of another form, such as `Standard`, an empty text, a name with a space, one of more than 64 characters or a number, rejects the entry as any invalid value does ([compat-db.md](compat-db.md) section 6). A name that has the form and that this build does not ship loads, so that the fallback above can work.
 

@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.11 |
-| Date | 2026-12-27 |
+| Version | 1.12 |
+| Date | 2026-12-28 |
 | Owner | recelilious |
 
 This contract fixes how Paneport is split into components, who owns what at run time, and where every kind of file lives, both in the repository and on the device. Later contracts refine the individual interfaces. The reasoning behind these choices is in [the roadmap](../research/roadmap-2026-10.md).
@@ -37,7 +37,7 @@ This contract fixes how Paneport is split into components, who owns what at run 
 | Paneport.Steam | C# | MIT | `src/Paneport.Steam` | Steam sign-in, licenses, app information and depot downloads, built on SteamKit2 (C-0007). No UI code. |
 | Paneport.UI | C#, AXAML | MIT | `src/Paneport.UI` | Avalonia views and styles: the pages of developer mode, the in-game overlay controls that are not UIKit's, and the pages of the desktop head. |
 | Paneport.Interop | C# | MIT | `src/Paneport.Interop` | Source-generated bindings to the host interface (C-0005). The only project allowed to use unsafe code. |
-| Paneport.iOS | C# | MIT | `src/Paneport.iOS` | App entry point, the UIKit root view controller, the player's pages and the in-game menu in UIKit, the game view that owns the `CAMetalLayer`, the transparent Avalonia overlay, GameController input, the keychain token store and background tasks. |
+| Paneport.iOS | C# | MIT | `src/Paneport.iOS` | App entry point, the UIKit root view controller, the player's pages, the in-game menu and the on-screen controls in UIKit, the game view that owns the `CAMetalLayer`, the transparent Avalonia overlay, GameController input, the keychain token store and background tasks. |
 | Paneport.Desktop | C# | MIT | `src/Paneport.Desktop` | An Avalonia desktop head with a fake host, for working on the UI from Windows. Never shipped. It never writes a Steam sign-in token to disk. |
 | Native host | C17, Objective-C | MIT | `src/native/host` | Process-wide setup, the single signal dispatcher, the JIT code pool (C-0006), the memory and thermal governor, Wine session and pseudo-process control, display and input bridging, logging. |
 | Host interface headers | C17 | MIT | `src/native/include/paneport` | The public C headers of the host interface and the Wine bridge (C-0005). |
@@ -153,6 +153,7 @@ All paths are inside the app container.
 | `Library/Application Support/Paneport/runtime/` | Components downloaded on the device, such as Valve client packages and Wine Mono (C-0003 section 8). | No |
 | `Library/Application Support/Paneport/compat/` | The device's own compatibility layer: computed classifications and the user's overrides (C-0008 section 1). | Yes |
 | `Library/Application Support/Paneport/settings/` | App settings, and the user's default settings for titles (C-0008 section 1). | Yes |
+| `Library/Application Support/Paneport/controls/` | The user's own control presets, one file each (C-0008 section 7). | Yes |
 | `Library/Application Support/Paneport/files/` | What a running work of the file manager writes, and what it moves aside to replace or delete it (below). Nothing is left there when the work ends; if the system ended the app in the middle, the app undoes the work at its next start. | No |
 | `Library/Caches/Paneport/` | Shader caches, logs and crash records that iOS may purge. Also the backing file of the file-backed memory tier, which the host unlinks as soon as it creates it, so that no file remains after the process ends. Also the unfinished copies of a save export and the copies that the file manager shares (below), which exist only while they are needed, or until the next such work if the system ended it. Also the covers of Steam titles (C-0007 section 4). | No |
 | `Documents/Import/` | Files the user brings in through the Files app, such as their own game copies or runtime installers. | User's choice |
@@ -200,3 +201,4 @@ All paths are inside the app container.
 | 1.9 | 2026-12-26 | Accepted by recelilious, together with C-0007 1.6. Section 4: `Library/Caches/Paneport/` also holds the covers of Steam titles. |
 | 1.10 | 2026-12-26 | Accepted by recelilious, together with C-0008 1.4. Comes from recelilious's decisions of 2026-12-22 to 2026-12-24 on the interface. Section 4: the app gets a file manager, with the places it shows, what it never shows or changes, and how it writes. The table says that `settings/` also holds the user's defaults, that the staging folder also serves the file manager, and that the file manager shows the exports. |
 | 1.11 | 2026-12-27 | Accepted by recelilious. Comes from the review of the pull request that brought the three changes of 2026-12-26 (#280): these sentences no longer agreed with them. Section 4: the save export leaves out the data folders of Valve's client, as C-0007 section 3 already asked; the file manager neither copies nor moves a file of a Steam title into `Documents/`, and puts none of the three files by which a title could start without Steam into a Steam title's folder. The row of 1.10 names the days of its decisions rightly. What a work of the file manager writes or moves aside lies in a folder of its own that iOS never empties, and the app undoes an ended work at its next start; this comes from the review of stage S8.5.9. |
+| 1.12 | 2026-12-28 | Accepted by recelilious, together with C-0008 1.6. Comes from recelilious's request of 2026-12-28 for one system of control presets in a game. Section 2: Paneport.iOS also holds the on-screen controls, in UIKit. Section 4: a folder for the user's own control presets, which is part of the backups. |

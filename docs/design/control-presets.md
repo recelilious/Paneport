@@ -6,9 +6,9 @@
 
 Back to the [design index](README.md).
 
-A control preset says what stands on the screen while a title runs, what each control sends, and what touches on the picture do. This document records what a preset holds, where it is kept, which one a title uses and how it becomes a text, as `src/Paneport.Core/Controls/` has it (stages S8.5.11 and S8.5.12). It applies C-0008 sections 2 and 7 and C-0004 section 4. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+A control preset says what stands on the screen while a title runs, what each control sends, and what touches on the picture do. This document records what a preset holds, where it is kept, which one a title uses, how it becomes a text, where its controls stand and what a touch on one sends, as `src/Paneport.Core/Controls/` has it (stages S8.5.11 to S8.5.13). It applies C-0008 sections 2 and 7 and C-0004 section 4. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
-Nothing in a game reads a preset yet. Today's on-screen gamepad and touch mouse stay as [input.md](input.md) sections 8 and 9 have them until the stages from S8.5.13 on take their place.
+Nothing in a game reads a preset yet. Today's on-screen gamepad and touch mouse stay as [input.md](input.md) sections 8 and 9 have them until the stages from S8.5.14 on take their place.
 
 ## 1. What a preset holds
 
@@ -81,7 +81,7 @@ The rules beyond the ranges:
 
 - `ShippedPresets` makes a preset when it is asked for, because its name and words follow the language of the app. When the user changes one, the words of that moment become a part of the user's own preset.
 - **A name that was released stays,** because compatibility files name it. `CompatDatabaseTests.EveryFileInCompatTitlesLoads` holds the repository's own entries to these names, each for its kind.
-- Every preset of keys opens the app's keyboard. The menu's button stands in the upper right corner whatever the preset holds, so that corner stays free.
+- Every preset of keys opens the app's keyboard. The menu's button stands on the screen whatever a preset holds: in the upper right corner, or in the middle of the upper edge above a smaller picture (S8.5.10). The shipped presets leave both free.
 
 ## 4. The user's own presets
 
@@ -148,13 +148,69 @@ The numbers of an enumeration are the order of its members in the code.
 
 **Changing the form.** Every new part, member of an enumeration or range that needs more bits gets another version in front, and the app goes on reading the old ones. Until a build can hand out a text, the first version may still change. `ControlPresetCodeTests.TheTextsOfTheFirstFormStayAsTheyAre` finds a change that nobody meant.
 
-## 8. Not there yet
+## 8. Where the controls stand
 
-- What a touch on a control sends (S8.5.13), and everything that the user sees (S8.5.14 to S8.5.20, and S8.5.10 for the picture beside the controls).
+`ControlPlaces` gives each control its place on a screen, in points, and says which one a finger means. At 100 percent the controls are this large:
+
+| Face | Size |
+|---|---|
+| A, B, X, Y | 52, round |
+| L3, R3 | 38, round |
+| View, Menu | 36, round |
+| LB, RB | 76 by 40 |
+| LT, RT | 76 by 44 |
+| D-pad | 112, round |
+| Sticks | 128, round |
+| Key | 46 by 46. Keys with a longer word are wider, up to 104 by 42 for Space |
+| Mouse button | 54, round |
+| Wheel | 42 by 104 |
+| Blank | 54 by 44 |
+
+- **The size** of all controls and that of the control multiply it.
+- **No control stands outside the screen,** also when the preset comes from a larger phone. It keeps 3 points from every edge, and its middle stays above the strip of the home bar. At the sides it may leave the safe area, because there is room beside the camera.
+- **Which control a finger means.** 5 points around what is drawn belong to a control as well, and at least 44 by 44 points. Where a finger is on several, the one whose middle is nearest counts, measured in the control's own size, and of two that are as near the upper one.
+
+On the screens of the four target devices, 874 by 402 and 956 by 440 points, every control of a shipped preset stands where the preset says, no two lie over each other, and the place of the menu's button is free. A test holds that.
+
+## 9. What a touch on a control sends
+
+`ControlTouches` takes the fingers, `ControlOutput` keeps what the title holds down, and `GameInputRouter` sends it ([input.md](input.md) section 1).
+
+- **A finger belongs to the control on which it began,** wherever it goes, until it lifts. Only between A, B, X and Y may it slide, and beside all four it presses none. One of them that locks takes no part in that. A finger that is on no control belongs to the picture.
+- **Hold, lock, repeat.** A control holds down what it sends for as long as its finger, or from one touch to the next, or presses it again and again while the finger is there, 50 ms down and 50 ms up.
+- **The shortest press** (C-0008 section 7). What goes down stays down for at least 50 ms and then up for at least 50 ms. A shorter press is made longer, and a press that comes too early waits. At most one waits: a finger that taps more than ten times a second loses presses, and nothing comes long after it.
+- **Two controls that send the same** hold it down until both are free.
+- **A stick** is pushed all the way when the finger is 0.38 of its width from its middle. `StickFeel.AnswerTo` says what the title gets for a push: nothing up to the inner end of the dead zone, then the first value, then the curve, and everything from the outer end on. Between its points the curve is a cubic, whose slope at a point is the harmonic mean of the slopes on both sides. So it has no corner, never falls and never leaves the range.
+- **A stick whose middle is where the finger lands** is also taken up by a finger up to 120 points beside it that is on no control.
+- **A double tap,** two touches within 320 ms, presses the stick's own button once, for a stick that sends one of the gamepad's.
+- **Directions.** What sends the d-pad or four keys has eight directions of 45° each, from a quarter of the way on, or from the end of the dead zone if that is further out. What a stick holds down at its edge goes down at 97 percent of the way and up below 90, so that a finger that rests there does not press it again and again.
+- **A stick that moves the mouse** does so every 8 ms by the time that has passed: 900 counts a second at its edge with the speed 50, and in proportion with another speed.
+- **The wheel** turns a notch for every 13 points, up away from the user, as a finger turns a real one. `WheelFollowsFinger` is for two fingers on the picture.
+- **What only the app does** is asked for when the finger lifts while it is on the control (`AppAsked`).
+- **A second finger** on a stick, a d-pad or the wheel does nothing. Of two sticks that send the same, the finger that came last counts.
+
+**A title sees a gamepad only when a control sends one** (`GameInputRouter.OnScreenSendsGamepad`). With a preset of keys alone, slot 0 stays empty, so that a title does not take its player for one who holds a controller.
+
+**Everything is let go at once,** without the rest of a shortest press, in each case of C-0008 section 7:
+
+| When | What tells `ControlTouches` |
+|---|---|
+| The menu or the app's keyboard opens, the app is no longer active, the title is asked to close or ends | `GameInputRouter.Released` |
+| A controller connects, the last one goes, the user turns the controls off | `GameInputRouter.OnScreenGamepadChanged` |
+| Another preset, another size of the screen | `Show` |
+| The adjusting of the controls opens | `LetGo`, which the page calls |
+
+It forgets the fingers and the locks, stops every timer, sends what is down up, and brings the gamepad to rest. A finger that is still down counts again only after it was lifted. That holds as well when it happens in the middle of a finger's move, because what the finger lets go can be what opens the menu.
+
+## 10. Not there yet
+
+- Everything that the user sees (S8.5.14 to S8.5.20, and S8.5.10 for the picture beside the controls). The app still hands the touches to today's gamepad. The code that takes its place makes `ControlTouches` before the title begins. Otherwise a title with a preset of keys alone would see a gamepad for a moment.
+- A control that starts a macro does nothing yet (S8.5.20). What a finger does on the picture, and turning the view with a finger that holds a button, come with S8.5.17.
+- What a thumb has to judge: the sizes of section 8, and in section 9 the way of a stick, the reach beside it, the time of a double tap, and the speed of the mouse and the wheel.
 - Nothing writes `controlPresets` yet. The stage that adds the first page for it also lets "Use the defaults for all" in `TitleSettingsViewModel` take it back, and counts it there.
 - `touchLayout`, `play.display` and `play.touch` are read until the new controls replace today's. There is no conversion of old values.
 
-## 9. Tests
+## 11. Tests
 
 | What | Tests |
 |---|---|
@@ -163,11 +219,15 @@ The numbers of an enumeration are the order of its members in the code.
 | Some 400 random presets, the shipped ones, the largest and one with every action, there and back; two texts that never change; every character changed, left out, doubled and swapped; random digits; whole texts with a part outside the limits; a second text for one preset; words and line breaks around a text | `ControlPresetCodeTests` |
 | Own and shared presets, their order, damaged and newer files, a save that fails, sharing, deleting, the log | `ControlPresetStoreTests` |
 | The names of the layers, what counts as not set, and when a touch is the mouse | `TitleControlPresetsTests` |
+| Where the controls stand, what a finger means, and the shipped presets on the screens of the target devices | `ControlPlacesTests` |
+| The curves through their points, never falling, and both ends of a dead zone | `StickFeelTests` |
+| Each part of a gamepad and a mouse, keys, the shortest press and pause, locking, repeating, sliding, both kinds of sticks, directions, the edge, the wheel, what the app does | `ControlTouchesTests` |
+| Each case in which everything is let go, with one of everything held, no timer left and old fingers without effect; a menu that opens in the middle of a move; 300 random presets under random fingers, after which nothing is down and no press or pause was shorter than 50 ms | `ControlLetGoTests` |
 | The field in the settings | `ControlPresetFieldTests`, and the tests that [compat-db.md](compat-db.md) names |
 | The removal and its question | `GameImporterTests`, `AddedTitlePageTests`, `SteamTitlePageTests`, `TitleDetailsViewModelTests` |
 
 Not verified on a device: nothing of this has run on an iPhone. The app makes the folder and the store there, and nothing writes a preset before the pages come.
 
-## 10. Sources
+## 12. Sources
 
-C-0008 sections 1, 2, 5 and 7, C-0004 section 4 and C-0001 section 6, and recelilious's request and decisions of 2026-12-28. The usages of the keys are those of [input.md](input.md). CRC-32 is written from its definition, and the constants of the row of numbers are a widely printed pair by D. E. Knuth and H. W. Lewis. The layouts, the look, the words and the form of the text are Paneport's own. No layout, code or program of another product was consulted.
+C-0008 sections 1, 2, 5 and 7, C-0004 section 4 and C-0001 section 6, and recelilious's request and decisions of 2026-12-28. The usages of the keys are those of [input.md](input.md). CRC-32 is written from its definition, and the constants of the row of numbers are a widely printed pair by D. E. Knuth and H. W. Lewis. The curve follows F. N. Fritsch and R. E. Carlson, "Monotone Piecewise Cubic Interpolation" (1980), and F. N. Fritsch and J. Butland, "A Method for Constructing Local Monotone Piecewise Cubic Interpolants" (1984), and is written from the formulas. The layouts, the look, the words and the form of the text are Paneport's own. No layout, code or program of another product was consulted.

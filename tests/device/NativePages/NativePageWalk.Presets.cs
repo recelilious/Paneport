@@ -183,18 +183,24 @@ internal sealed partial class NativePageWalk
             "The copy in another title");
     }
 
-    // A shared one is on the page of every title. It goes only after a yes.
+    // A shared one is on the page of every title. The first title has one of the same name, so the shared one gets a
+    // number. It goes only after a yes.
     private async Task ShareAndDeleteAsync()
     {
-        var shared = OwnRow(PresetPictures.OwnName)!;
-        PresetPictures.Item(shared, ControlPresetTexts.ShareWithAll).Command.Run();
+        var numbered = $"{PresetPictures.OwnName} 2";
+        PresetPictures.Item(OwnRow(PresetPictures.OwnName)!, ControlPresetTexts.ShareWithAll).Command.Run();
         await UntilAsync(
-            () => IsShared(OwnRow(PresetPictures.OwnName)) ? RowsDiffer(pages: 3) : "it is not shared",
+            () => !IsShared(OwnRow(numbered)) ? "it is not shared"
+                : OwnRow(PresetPictures.OwnName) is not null ? "one with the old name is there too"
+                : RowsDiffer(pages: 3),
             "The shared preset");
         await GoToTheShelfAsync();
         await OpenThePresetsOfAsync(0);
         await UntilAsync(
-            () => PresetPictures.Rows(Presets).Any(IsShared) ? RowsDiffer(pages: 3) : "it is not on this page",
+            () => !IsShared(OwnRow(numbered)) ? "it is not on this page"
+                : IsShared(OwnRow(PresetPictures.OwnName)) ? "the title's own one is shared too"
+                : OwnRow(PresetPictures.OwnName) is null ? "the title's own one has gone"
+                : RowsDiffer(pages: 3),
             "The shared preset at another title");
         foreach (var yes in (bool[])[false, true])
         {

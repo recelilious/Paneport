@@ -34,7 +34,6 @@ internal sealed class GameMenuRow : UIStackView
             _ => throw new NotSupportedException(row.GetType().Name),
         };
 
-        _name.Text = row.Name;
         _name.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
         _detail.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
         AddArrangedSubview(new UIStackView([_name, _detail]) { Axis = UILayoutConstraintAxis.Vertical });
@@ -74,12 +73,14 @@ internal sealed class GameMenuRow : UIStackView
 
     private void Draw()
     {
+        _name.Text = _row.Name;
         var detail = string.Empty;
         switch (_row, _control)
         {
             case (SwitchRowViewModel row, UISwitch control):
                 control.SetState(row.IsOn, Window is not null);
                 control.Enabled = row.CanChange;
+                control.AccessibilityLabel = row.Name;
                 detail = row.Detail;
                 break;
             case (ChoiceRowViewModel row, ChoiceView control):
@@ -100,7 +101,7 @@ internal sealed class GameMenuRow : UIStackView
 
     private static UISwitch SwitchFor(SwitchRowViewModel row)
     {
-        var control = new UISwitch { AccessibilityLabel = row.Name };
+        var control = new UISwitch();
         control.ValueChanged += (sender, _) => row.Change(((UISwitch)sender!).On);
         return control;
     }

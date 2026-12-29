@@ -42,7 +42,8 @@ internal static class GamePictures
     private const double LeastContrastOfAControl = 1.8;
 
     public static bool Has(string name) => name is Walk or Developer or Old or "game" or "game-bright" or "game-held"
-        or "game-keys" or "game-adjust" or "game-starting" or "game-hot" or "game-menu" or "game-menu-bright"
+        or "game-keys" or "game-adjust" or "game-adjust-one" or "game-adjust-crowd" or "game-adjust-stick"
+        or "game-adjust-add" or "game-try" or "game-starting" or "game-hot" or "game-menu" or "game-menu-bright"
         or "game-menu-controller" or "game-menu-keyboard" or "game-question";
 
     public static async Task OpenAsync(string name, AppServices services, RootViewController root)
@@ -63,8 +64,37 @@ internal static class GamePictures
             case "game-held":
                 Hold(over.Controls.Touches);
                 return;
-            case "game-adjust":
+            case "game-adjust" or "game-try":
                 await AdjustAsync(over, size: 80, opacity: 60);
+                if (name == "game-try")
+                {
+                    over.Model.Controls.Editor.Try.Command.Run();
+                }
+
+                return;
+            case "game-adjust-one":
+                // The finger is still down at the end, so the line shows on which the control stands.
+                await OpenThePanelAsync(over);
+                Drag(over, ControlFace.RightTrigger, across: -152, down: 58);
+                Set(((OneControlPage)over.Panel.Shown).Size, 130);
+                Set(((OneControlPage)over.Panel.Shown).Opacity, 60);
+                Drag(over, ControlFace.RightTrigger, across: 4.5, down: 0, letsGo: false);
+                return;
+            case "game-adjust-crowd":
+                await OpenThePanelAsync(over);
+                Drag(over, ControlFace.RightTrigger, across: -50, down: 24);
+                return;
+            case "game-adjust-stick":
+                await OpenThePanelAsync(over);
+                Drag(over, ControlFace.LeftStick, 0, 0);
+                over.Model.Controls.Editor.Feel.Command.Run();
+                over.Model.Controls.Editor.Curve.Choose(4);
+                over.Model.Controls.Editor.MovePoint(0, 0.5, 0.16);
+                over.Model.Controls.Editor.EndMove();
+                return;
+            case "game-adjust-add":
+                await OpenThePanelAsync(over);
+                over.Model.Controls.Editor.Add.Command.Run();
                 return;
             case Old:
                 over.Button.PerformPrimaryAction();
@@ -144,17 +174,42 @@ internal static class GamePictures
         await NativePageShow.UntilAsync(() => HasKeyboard(over), "The phone's keyboard");
     }
 
-    // The panel of the controls, whose sliders then stand where a finger would leave them.
-    public static async Task AdjustAsync(OverGameView over, int size, int opacity)
+    public static async Task OpenThePanelAsync(OverGameView over)
     {
         over.Button.PerformPrimaryAction();
         over.Model.Menu.Adjust.Command.Run();
         await NativePageShow.UntilAsync(
-            () => !over.Panel.Hidden && over.Panel.Size.Enabled, "The panel of the on-screen controls");
-        foreach (var (slider, value) in new[] { (over.Panel.Size, size), (over.Panel.Opacity, opacity) })
+            () => !over.Panel.Hidden && over.Panel.Shown is AllControlsPage { Hidden: false },
+            "The panel of the on-screen controls");
+    }
+
+    // The panel of the controls, whose sliders then stand where a finger would leave them.
+    public static async Task AdjustAsync(OverGameView over, int size, int opacity)
+    {
+        await OpenThePanelAsync(over);
+        var page = (AllControlsPage)over.Panel.Shown;
+        Set(page.Size, size);
+        Set(page.Opacity, opacity);
+    }
+
+    public static void Set(UISlider slider, int value)
+    {
+        slider.SetValue(value, false);
+        slider.SendActionForControlEvents(UIControlEvent.ValueChanged);
+    }
+
+    // A finger goes down in the middle of a control, which chooses it, and takes it along.
+    public static void Drag(OverGameView over, ControlFace face, double across, double down, bool letsGo = true)
+    {
+        const long Finger = 1;
+        var editor = over.Model.Controls.Editor.Controls;
+        var place = editor.Places.All[editor.Preset.Controls.ToList().FindIndex(control => control.Face == face)];
+        editor.Began(Finger, place.X, place.Y);
+        editor.Moved(Finger, place.X + (across / 2), place.Y + (down / 2));
+        editor.Moved(Finger, place.X + across, place.Y + down);
+        if (letsGo)
         {
-            slider.SetValue(value, false);
-            slider.SendActionForControlEvents(UIControlEvent.ValueChanged);
+            editor.Ended(Finger);
         }
     }
 

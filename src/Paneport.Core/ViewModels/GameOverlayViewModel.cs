@@ -192,6 +192,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         Menu.Refresh();
         IsMenuOpen = true;
         Controls.EndAdjusting();
+        Controls.EndTrying();
     }
 
     internal void CloseMenu()

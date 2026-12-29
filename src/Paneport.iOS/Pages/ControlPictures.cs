@@ -68,6 +68,27 @@ internal static class ControlPictures
         });
     }
 
+    // A control as a sign on the panel, no larger than its place there. A stick is its knob, with a letter that says
+    // which one it is.
+    public static UIImage Small(PresetControl control, ControlPreset preset, double width, double height)
+    {
+        if (control.Face is ControlFace.LeftStick or ControlFace.RightStick or ControlFace.Stick)
+        {
+            var letter = control.Face switch
+            {
+                ControlFace.LeftStick => "L",
+                ControlFace.RightStick => "R",
+                _ => string.Empty,
+            };
+            return Knob(letter, Math.Min(width, height) / 2, 1, isLit: false);
+        }
+
+        var full = new ControlPlaces(preset with { Size = 100, Controls = [control with { Size = 100 }] }, 0, 0).All[0];
+        var scale = Math.Min(1, Math.Min(width / full.Width, height / full.Height));
+        var place = full with { Width = full.Width * scale, Height = full.Height * scale };
+        return Of(control, ControlLook.Of(control, preset), place, scale, isLit: false);
+    }
+
     // The notches of a wheel, which the finger moves. They fade towards both ends.
     public static UIImage Notches(double scale) => Draw(14 * scale, 28 * scale, Margin, context =>
     {

@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
@@ -23,13 +22,13 @@ public sealed partial class GameControlsViewModel : ObservableObject
     private readonly IGameInput _input;
     private readonly GameKeyboard? _keyboard;
     private readonly TitlePlaySettings? _kept;
-    private readonly RelayCommand _reset;
+    private readonly RelayCommand _continue;
     private GameSessionConfig? _config;
 
     // The preset in use once all that was to be kept is kept, so that the next change goes into the same file.
     private Task<UsedControlPreset>? _used;
 
-    // The preset as the panel found it.
+    // The preset as it is kept, or is about to be: what differs from it when the panel closes is kept.
     private ControlPreset? _begun;
 
     // The title's way of the touches, which counts while nothing turns the mouse off.
@@ -43,24 +42,10 @@ public sealed partial class GameControlsViewModel : ObservableObject
         _input = input;
         _keyboard = keyboard;
         _kept = kept;
-        _reset = new(
-            () => Preset = Preset with { Size = 100, Strength = 100 },
-            () => Size!.Number != 100 || Opacity!.Number != 100);
-        Size = new(
-            TitleTexts.Size,
-            ControlPresetRules.MinSize,
-            ControlPresetRules.MaxSize,
-            Percent,
-            size => Preset = Preset with { Size = size });
-        Opacity = new(
-            OverlayTexts.Opacity,
-            ControlPresetRules.MinStrength,
-            ControlPresetRules.MaxStrength,
-            Percent,
-            strength => Preset = Preset with { Strength = strength });
-        Reset = new(OverlayTexts.Reset, _reset);
-        Done = new(FileTexts.Done, new RelayCommand(EndAdjusting));
+        _continue = new(ContinueAdjusting, () => IsTrying);
+        Continue = new(ControlPresetTexts.Continue, _continue);
         Preset = TitleControlPresets.Default.Gamepad.Preset;
+        Editor = new(this, Preset);
     }
 
     /// <summary>Gets the preset as it is drawn now, also while it is being changed.</summary>
@@ -75,17 +60,15 @@ public sealed partial class GameControlsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsAdjusting { get; private set; }
 
-    /// <summary>Gets the size of all controls, in percent.</summary>
-    public StepperRowViewModel Size { get; }
+    /// <summary>Gets what the panel shows.</summary>
+    public ControlsEditorViewModel Editor { get; }
 
-    /// <summary>Gets how strongly the controls are drawn, in percent.</summary>
-    public StepperRowViewModel Opacity { get; }
+    /// <summary>Gets whether the panel is closed for a while, so that the change can be tried.</summary>
+    [ObservableProperty]
+    public partial bool IsTrying { get; private set; }
 
-    /// <summary>Gets the panel's button that sets both back to 100.</summary>
-    public ShelfMenuItem Reset { get; }
-
-    /// <summary>Gets the panel's button that closes it and keeps the change.</summary>
-    public ShelfMenuItem Done { get; }
+    /// <summary>Gets the button that opens the panel again after a try.</summary>
+    public ShelfMenuItem Continue { get; }
 
     // The switch "Disable the touch mouse" exists only where the preset sends the gamepad alone and the controls
     // are not turned off.
@@ -123,6 +106,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
     internal void Take(GameSessionConfig config)
     {
         EndAdjusting();
+        EndTrying();
         var used = config.Presets.Of(config.Presets.Kind);
         _config = config;
         _used = Task.FromResult(used);
@@ -130,16 +114,25 @@ public sealed partial class GameControlsViewModel : ObservableObject
         _isExplained = config.IsTouchMouseExplained;
         IsTouchMouseDisabled = !used.TouchMouse;
         Preset = used.Preset;
+        Editor.Controls.Take(Preset);
     }
 
-    internal void Show(bool shown) => AreShown = shown;
+    internal void Show(bool shown)
+    {
+        AreShown = shown;
+        if (!shown)
+        {
+            EndTrying();
+        }
+    }
 
     internal void BeginAdjusting()
     {
+        EndTrying();
+        Editor.Controls.Take(Preset);
         _begun = Preset;
-        Size.CanChange = true;
-        Opacity.CanChange = true;
         IsAdjusting = true;
+        Editor.Open(anew: true);
     }
 
     // Closes the panel, however that came, and keeps what was changed.
@@ -150,13 +143,41 @@ public sealed partial class GameControlsViewModel : ObservableObject
             return;
         }
 
-        Size.CanChange = false;
-        Opacity.CanChange = false;
+        Editor.Controls.LetGo();
+        Editor.Close();
         IsAdjusting = false;
         _overlay.UpdateBlocked();
-        if (Preset != _begun && _kept is { } kept && _config is { } config && _used is { } used)
+        if (_begun is { } begun && !ControlsEditor.Same(begun, Preset))
         {
-            _used = KeepAsync(kept, config, used, Preset);
+            // The preset may now send other things, which says whether the switch of the touch mouse counts.
+            ApplyTouchMode();
+            if (_kept is { } kept && _config is { } config && _used is { } used)
+            {
+                _used = KeepAsync(kept, config, used, Preset);
+            }
+        }
+
+        _begun = Preset;
+    }
+
+    // Closes the panel so that the game has the input, and leaves the steps for later.
+    internal void Try()
+    {
+        if (IsAdjusting)
+        {
+            EndAdjusting();
+            IsTrying = true;
+        }
+    }
+
+    internal void EndTrying() => IsTrying = false;
+
+    // The preset is what the editor holds while the panel is open.
+    internal void Follow()
+    {
+        if (IsAdjusting)
+        {
+            Preset = Editor.Controls.Preset;
         }
     }
 
@@ -203,14 +224,16 @@ public sealed partial class GameControlsViewModel : ObservableObject
         _ = _kept?.NoteTouchMouseExplainedAsync();
     }
 
-    partial void OnPresetChanged(ControlPreset value)
-    {
-        Size.Number = value.Size;
-        Opacity.Number = value.Strength;
-        _reset.NotifyCanExecuteChanged();
-    }
+    partial void OnIsTryingChanged(bool value) => _continue.NotifyCanExecuteChanged();
 
-    private static string Percent(int number) => string.Create(CultureInfo.InvariantCulture, $"{number}%");
+    private void ContinueAdjusting()
+    {
+        IsTrying = false;
+        IsAdjusting = true;
+        _overlay.UpdateBlocked();
+        Follow();
+        Editor.Open(anew: false);
+    }
 
     // Does not fail, because a change that could not be kept is an answer. It holds until the game ends then.
     private async Task<UsedControlPreset> KeepAsync(

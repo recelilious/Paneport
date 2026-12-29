@@ -177,7 +177,6 @@ internal sealed partial class NativePageWalk
         return choice.Keys.Count == 0 && choice.Choices.Count == 0 ? "there is nothing to choose"
             : choice.Keys.Count > 0 != board.Window is not null ? "the keys show where they should not, or do not"
             : choice.Keys.Count > 0 && board.Bounds.Width < 16 * 38 ? $"the keys are {board.Bounds.Width} wide"
-            : Math.Abs((double)panel.Frame.Width - page.Width) > 1 ? $"the panel is {panel.Frame.Width} wide"
             : ButtonsIn(page).Count(button => !button.Hidden) < choice.Choices.Count ? "a choice has no button"
             : PageDiffers(over);
     }

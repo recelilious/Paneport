@@ -210,7 +210,10 @@ internal sealed class MacroPage : ControlsPageView
             configuration.BaseForegroundColor = GameMenuRow.Red;
         }
 
-        return ControlsPanel.Words(item, configuration);
+        // They share the width of their column. One that kept its own would hold the whole column to it.
+        var button = ControlsPanel.Words(item, configuration);
+        button.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
+        return button;
     }
 
     private static UIStackView Column(UIView[] views) =>

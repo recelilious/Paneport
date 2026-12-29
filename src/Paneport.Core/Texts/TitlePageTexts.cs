@@ -58,6 +58,11 @@ public static class TitlePageTexts
         "Its files are deleted, and so are saves inside its folder. Saves in the Windows files stay. Its own Windows files stay too, about 700 MB.",
         "它的文件会删掉，它文件夹里的存档也一起删掉。系统环境里的存档会保留。它单独的那份系统环境也会留下，约 700 MB。");
 
+    /// <summary>What else goes with a title that has control presets of its own.</summary>
+    public static string OwnControlPresetsGo => UiLanguage.Pick(
+        "Control presets made only for it are deleted too.",
+        "只给它用的操作预设也会删掉。");
+
     /// <summary>The button that removes the title.</summary>
     public static string Remove => UiLanguage.Pick("Remove", "删除");
 

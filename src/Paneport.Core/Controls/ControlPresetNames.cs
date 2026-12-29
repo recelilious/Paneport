@@ -26,7 +26,9 @@ public static class ControlPresetNames
     public static bool IsOwn([NotNullWhen(true)] string? name) =>
         IsName(name) && name.StartsWith(OwnPrefix, StringComparison.Ordinal);
 
-    /// <summary>Makes an id for a new preset. It says nothing about the preset, the user or the device.</summary>
+    /// <summary>
+    /// Makes an id for a new preset. The ids in ordinal order are the presets in the order in which they were made.
+    /// </summary>
     /// <returns>The id.</returns>
-    public static string NewOwn() => OwnPrefix + Guid.NewGuid().ToString("N");
+    public static string NewOwn() => OwnPrefix + Guid.CreateVersion7().ToString("N");
 }

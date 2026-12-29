@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Storage;
+using Paneport.Core.Tests.Controls;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
@@ -205,11 +207,13 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Null(page.Question);
     }
 
-    // Nothing in the app deletes them, so the question says that they stay.
+    // Nothing in the app deletes its Windows files, so the question says that they stay. Its control presets go.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task TheQuestionBeforeARemovalNamesWindowsFilesOfItsOwn(bool hasOwnFiles)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task TheQuestionBeforeARemovalNamesWhatTheTitleHasOfItsOwn(bool hasOwnFiles, bool hasPresets)
     {
         var id = await DeclaredAsync();
         if (hasOwnFiles)
@@ -218,12 +222,14 @@ public sealed class AddedTitlePageTests : IDisposable
                 Path.Combine(_games.Workspace.Storage.PathOf(StorageLayout.Prefixes), id.ToString()));
         }
 
+        await _games.Workspace.Presets.SaveAsync(
+            new(ControlPresetNames.NewOwn(), hasPresets ? id : null, TestPresets.Orchard), Token);
+
         var page = await OpenAsync(id);
         page.Menu.Single().Single().Command.Execute(null);
 
-        Assert.Equal(
-            hasOwnFiles ? TitlePageTexts.RemoveExplainedWithOwnFiles : TitlePageTexts.RemoveExplained,
-            page.Question!.Text);
+        var files = hasOwnFiles ? TitlePageTexts.RemoveExplainedWithOwnFiles : TitlePageTexts.RemoveExplained;
+        Assert.Equal(hasPresets ? $"{files} {TitlePageTexts.OwnControlPresetsGo}" : files, page.Question!.Text);
     }
 
     [Fact]

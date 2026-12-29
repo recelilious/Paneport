@@ -9,6 +9,7 @@ using Foundation;
 using Paneport.Core;
 using Paneport.Core.About;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Covers;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
@@ -204,7 +205,10 @@ internal static partial class CompositionRoot
         var ownRates = new FileOwnRateStore(storage.PathOf(StorageLayout.Settings), files, log);
         // When each title was last used, which orders the native shelf (native-pages.md section 7).
         var lastUsed = new FileLastUsedStore(storage.PathOf(StorageLayout.Settings), files, TimeProvider.System, log);
-        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates, lastUsed);
+        // The user's own control presets (docs/design/control-presets.md).
+        var controlPresets = new ControlPresetStore(storage.PathOf(StorageLayout.Controls), files, log);
+        var importer = new GameImporter(
+            root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates, lastUsed, controlPresets);
         // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
         // section 4). It only reads the prefixes, so it needs no wait for their install.
         var saveExporter = new SaveExporter(root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log);

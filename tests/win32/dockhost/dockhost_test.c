@@ -22,6 +22,7 @@
 // same two of the incomplete stub, from the tools of the build machine and not from our SHA-256.
 #include "stub_records.h"
 #include "stub_scenario.h"
+#include "stub_token.h"
 #include "test_marker.h"
 #include "test_output.h"
 #include "try.h"
@@ -171,14 +172,14 @@ __attribute__((section(".CRT$XLE"),
 __attribute__((section(".CRT$XLG"),
                used)) static void(NTAPI *const after_entry)(void *, DWORD, void *) = after_guard;
 
-// The payload of the test's name and token, as the app builds it.
-static void put_payload(struct dock_token *token) {
+// The payload of the test's name and a token, as the app builds it. Neither is longer than 255.
+static void put_payload(struct dock_token *token, const char *text) {
     const size_t name = strlen(PP_STUB_NAME);
-    const size_t secret = strlen(PP_STUB_TOKEN);
+    const size_t secret = strlen(text);
     token->bytes[0] = (char)name;
     token->bytes[sizeof(uint32_t)] = (char)secret;
     memcpy(token->bytes + DOCK_PAYLOAD_HEADER, PP_STUB_NAME, name + 1U);
-    memcpy(token->bytes + DOCK_PAYLOAD_HEADER + name + 1U, PP_STUB_TOKEN, secret + 1U);
+    memcpy(token->bytes + DOCK_PAYLOAD_HEADER + name + 1U, text, secret + 1U);
     token->length = DOCK_PAYLOAD_OVERHEAD + name + secret;
 }
 
@@ -200,7 +201,15 @@ static enum dock_token_result take_test_token(struct dock_token *token) {
         (void)SetEvent(session_end);
         Sleep(SHORT_WAIT);
     }
-    put_payload(token);
+    if (pp_stub_plays_account()) {
+        // The third round reads the account's ID from the token, so it gets one of that form.
+        char text[PP_STUB_ACCOUNT_TOKEN_MAX];
+        pp_stub_account_token(text);
+        put_payload(token, text);
+        SecureZeroMemory(text, sizeof text);
+    } else {
+        put_payload(token, PP_STUB_TOKEN);
+    }
     if (pp_stub_scenario_is(&scenario, "payload_damaged")) {
         token->length--;
     }
@@ -272,16 +281,36 @@ static struct dock_limits limits_for(const struct pp_stub_scenario *scenario) {
         const char *scenario;
         DWORD *limit;
     } shortened[] = {
-        {"load_blocks", &limits.library},           {"open_blocks", &limits.library},
-        {"open_blocks", &limits.try_round},         {"close_blocks", &limits.sign_off},
-        {"close_blocks", &limits.try_round},        {"output_filled", &limits.try_round},
-        {"output_filled_aside", &limits.try_round}, {"sign_in_silent", &limits.sign_in},
-        {"sign_in_blocks", &limits.sign_in},        {"license_silent", &limits.license},
-        {"prepare_silent", &limits.prepare},        {"launch_silent", &limits.launch},
-        {"sign_off_blocks", &limits.sign_off},      {"c2_blocks", &limits.try_round},
-        {"x2_blocks", &limits.try_round},           {"x3_blocks", &limits.try_round},
-        {"u22_blocks", &limits.try_round},          {"c13_blocks", &limits.try_round},
-        {"u3_yes_c13_blocks", &limits.try_round},   {"c10_blocks_total", &limits.second_round},
+        {"load_blocks", &limits.library},
+        {"open_blocks", &limits.library},
+        {"open_blocks", &limits.try_round},
+        {"close_blocks", &limits.sign_off},
+        {"close_blocks", &limits.try_round},
+        {"output_filled", &limits.try_round},
+        {"output_filled_aside", &limits.try_round},
+        {"sign_in_silent", &limits.sign_in},
+        {"sign_in_blocks", &limits.sign_in},
+        {"license_silent", &limits.license},
+        {"prepare_silent", &limits.prepare},
+        {"launch_silent", &limits.launch},
+        {"sign_off_blocks", &limits.sign_off},
+        {"c2_blocks", &limits.try_round},
+        {"x2_blocks", &limits.try_round},
+        {"x3_blocks", &limits.try_round},
+        {"u22_blocks", &limits.try_round},
+        {"c13_blocks", &limits.try_round},
+        {"u3_yes_c13_blocks", &limits.try_round},
+        {"c10_blocks_total", &limits.second_round},
+        {"e5_none", &limits.sign_in},
+        {"e5_servers_only", &limits.sign_in},
+        {"e5_other_user", &limits.sign_in},
+        {"u3_stays_no", &limits.settle},
+        {"u4_stays_3", &limits.settle},
+        {"u3_off_stays", &limits.sign_off_try},
+        {"u1_blocks", &limits.try_round},
+        {"u2_blocks", &limits.try_round},
+        {"u10_blocks", &limits.try_round},
+        {"u19_blocks", &limits.try_round},
     };
     for (size_t index = 0; index < sizeof shortened / sizeof shortened[0]; index++) {
         if (pp_stub_scenario_is(scenario, shortened[index].scenario)) {

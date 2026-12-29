@@ -19,6 +19,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include "stub_account.h"
 #include "stub_scenario.h"
 #include "test_output.h"
 
@@ -32,19 +33,11 @@
 // The longest text of a path or of the computer's name, with its zero.
 #define TEXT_SIZE 2048U
 
-#define TABLE_ENTRIES 200U
-
-struct object {
-    // Points at entries, or at a copy of them.
-    const uintptr_t *table;
-    uintptr_t entries[TABLE_ENTRIES];
-};
-
-static struct object user;
-static struct object utilities;
-static struct object app_manager;
-static struct object app_info;
-static struct object cloud;
+static struct pp_stub_object user;
+static struct pp_stub_object utilities;
+static struct pp_stub_object app_manager;
+static struct pp_stub_object app_info;
+static struct pp_stub_object cloud;
 static const void *client;
 static bool is_open;
 
@@ -53,7 +46,7 @@ static void say(const char *text) {
     pp_test_line(&run, "stub: %s", text);
 }
 
-static bool plays(const char *name) {
+bool pp_stub_plays(const char *name) {
     const struct pp_stub_scenario scenario = pp_stub_scenario_read();
     return pp_stub_scenario_is(&scenario, name);
 }
@@ -68,24 +61,25 @@ static bool plays_of(const char *id, const char *what) {
     return strcmp(scenario.name + length, what) == 0;
 }
 
-static uint64_t yes_or_no(bool yes) { return NOISE_BYTE + (yes ? 1U : 0U); }
+uint64_t pp_stub_yes_or_no(bool yes) { return NOISE_BYTE + (yes ? 1U : 0U); }
 
 static uint64_t no_if(bool no) {
     if (no) {
-        return yes_or_no(false);
+        return pp_stub_yes_or_no(false);
     }
-    return yes_or_no(true);
+    return pp_stub_yes_or_no(true);
 }
 
-static uint64_t half(uint32_t number) { return NOISE_HALF | number; }
+uint64_t pp_stub_half(uint32_t number) { return NOISE_HALF | number; }
 
 static uint64_t number_of(const void *address) { return (uint64_t)(uintptr_t)address; }
 
-// What every function does first. rest is what has to be 0 in the call.
-static void enter(const char *id, bool on_object, uint64_t rest) {
-    struct pp_test_run run = {"stub", 0U, false};
-    pp_test_line(&run, "stub: %s, on the object: %s, with zeros: %s", id,
-                 pp_test_verdict(on_object), pp_test_verdict(rest == 0U));
+void pp_stub_enter(const char *id, bool on_object, uint64_t rest) {
+    if (pp_stub_account_says(id)) {
+        struct pp_test_run run = {"stub", 0U, false};
+        pp_test_line(&run, "stub: %s, on the object: %s, with zeros: %s", id,
+                     pp_test_verdict(on_object), pp_test_verdict(rest == 0U));
+    }
     if (plays_of(id, "_blocks") || plays_of(id, "_blocks_total")) {
         for (;;) {
             Sleep(INFINITE);
@@ -110,6 +104,14 @@ static uint64_t stray_entry(void) {
     say("an entry that no step names is called");
     return 0U;
 }
+
+bool pp_stub_session_is_stray(uintptr_t entry) { return entry == (uintptr_t)stray_entry; }
+
+const void *pp_stub_session_user(void) { return &user; }
+
+const void *pp_stub_session_app_manager(void) { return &app_manager; }
+
+const void *pp_stub_session_app_info(void) { return &app_info; }
 
 static void *no_access(void) {
     return VirtualAlloc(NULL, 1U, MEM_COMMIT | MEM_RESERVE, PAGE_NOACCESS);
@@ -164,69 +166,69 @@ static const char *endless(void) {
 
 // The client object.
 static uint64_t c2(const void *self, uint32_t *pipe, uint64_t second, uint64_t third) {
-    enter("c2", self == client, second | third);
+    pp_stub_enter("c2", self == client, second | third);
     is_open = true;
-    *pipe = plays("c2_no_pipe") ? 0U : PIPE_NUMBER;
-    return half(plays("c2_no_user") ? 0U : USER_NUMBER);
+    *pipe = pp_stub_plays("c2_no_pipe") ? 0U : PIPE_NUMBER;
+    return pp_stub_half(pp_stub_plays("c2_no_user") ? 0U : USER_NUMBER);
 }
 
 static uint64_t c10(const void *self, uint64_t pipe, uint64_t user_number, uint64_t third) {
-    enter("c10", self == client, third);
+    pp_stub_enter("c10", self == client, third);
     check_numbers(pipe, user_number);
-    return no_if(plays("c10_no"));
+    return no_if(pp_stub_plays("c10_no"));
 }
 
 static uint64_t c11(const void *self, uint64_t universe, uint64_t second, uint64_t third) {
-    enter("c11", self == client, (universe ^ 1U) | second | third);
-    if (plays("c11_none")) {
+    pp_stub_enter("c11", self == client, (universe ^ 1U) | second | third);
+    if (pp_stub_plays("c11_none")) {
         return 0U;
     }
-    if (plays("c11_unreadable")) {
+    if (pp_stub_plays("c11_unreadable")) {
         return number_of(no_access());
     }
-    if (plays("c11_long")) {
+    if (pp_stub_plays("c11_long")) {
         return number_of("public, and then more than sixty-three letters, which is no short text");
     }
-    if (plays("c11_other")) {
+    if (pp_stub_plays("c11_other")) {
         return number_of("the pub licensed for the stub");
     }
-    if (plays("c11_unprintable")) {
+    if (pp_stub_plays("c11_unprintable")) {
         return number_of("public\n");
     }
     return number_of("The stub's pubPublic universe");
 }
 
 // Gives an object of a session, or none.
-static uint64_t give(const char *id, const struct object *object) {
+static uint64_t give(const char *id, const struct pp_stub_object *object) {
     return plays_of(id, "_none") ? 0U : number_of(object);
 }
 
 static uint64_t c3(const void *self, uint64_t user_number, uint64_t pipe, uint64_t third) {
-    enter("c3", self == client, third);
+    pp_stub_enter("c3", self == client, third);
     check_numbers(pipe, user_number);
     return give("c3", &user);
 }
 
 static uint64_t c4(const void *self, uint64_t pipe, uint64_t second, uint64_t third) {
-    enter("c4", self == client, second | third);
+    pp_stub_enter("c4", self == client, second | third);
     check_numbers(pipe, USER_NUMBER);
     return give("c4", &utilities);
 }
 
 static uint64_t c5(const void *self, uint64_t user_number, uint64_t pipe, uint64_t third) {
-    enter("c5", self == client, third);
+    pp_stub_enter("c5", self == client, third);
     check_numbers(pipe, user_number);
-    return plays("c5_object") ? number_of(no_access()) : give("c5", &app_info);
+    return pp_stub_plays("c5_object") ? number_of(no_access()) : give("c5", &app_info);
 }
 
 static uint64_t c6(const void *self, uint64_t user_number, uint64_t pipe, uint64_t third) {
-    enter("c6", self == client, third);
+    pp_stub_enter("c6", self == client, third);
     check_numbers(pipe, user_number);
     return give("c6", &cloud);
 }
 
 static uint64_t c7(const void *self, uint64_t user_number, uint64_t pipe, uint64_t third) {
-    enter("c7", self == client, third);
+    pp_stub_enter("c7", self == client, third);
     check_numbers(pipe, user_number);
     return give("c7", &app_manager);
 }
@@ -261,33 +263,27 @@ static const struct planned *plan(void) {
     };
     static const struct planned last_size[PLANNED_MAX] = {{5U, 1080003U, 85U, true}};
     static const struct planned none[PLANNED_MAX] = {{0U, 0U, 0U, false}};
-    if (plays("events_none")) {
+    if (pp_stub_plays("events_none")) {
         return none;
     }
-    if (plays("events_unknown") || plays("b1_unreadable")) {
+    if (pp_stub_plays("events_unknown") || pp_stub_plays("b1_unreadable")) {
         return unknown;
     }
-    if (plays("b1_negative")) {
+    if (pp_stub_plays("b1_negative")) {
         return negative;
     }
-    if (plays("sizes_e2")) {
+    if (pp_stub_plays("sizes_e2")) {
         return second_size;
     }
-    return plays("sizes_e14") ? last_size : whole;
+    return pp_stub_plays("sizes_e14") ? last_size : whole;
 }
 
 static uint64_t c9(const void *self, uint64_t first, uint64_t second, uint64_t third) {
-    enter("c9", self == client, first | second | third);
+    pp_stub_enter("c9", self == client, first | second | third);
     turn++;
+    pp_stub_account_turn(turn);
     return NOISE_BYTE;
 }
-
-struct message {
-    uint32_t user;
-    uint32_t number;
-    uint64_t data;
-    uint32_t size;
-};
 
 uint64_t pp_stub_session_message(uint64_t pipe, void *block, uint64_t third, uint64_t fourth) {
     static const unsigned char data[600] = {1U};
@@ -298,159 +294,169 @@ uint64_t pp_stub_session_message(uint64_t pipe, void *block, uint64_t third, uin
     if (is_message_out) {
         say("a message is asked for before the last one was given back");
     }
-    if (plays("x2_blocks") || plays("x2_faults")) {
-        enter("x2", true, 0U);
+    if (pp_stub_plays("x2_blocks") || pp_stub_plays("x2_faults")) {
+        pp_stub_enter("x2", true, 0U);
     }
-    if (plays("b1_overrun")) {
+    if (pp_stub_plays("b1_overrun")) {
         // Four bytes more than the block has, with no message.
         memset(block, 1, 28U);
-        return yes_or_no(false);
+        return pp_stub_yes_or_no(false);
     }
     const struct planned *planned = plan();
-    struct message message = {USER_NUMBER, UNKNOWN_EVENT, number_of(data), 4U};
-    if (!plays("x2_endless")) {
-        if (next >= PLANNED_MAX || planned[next].turn == 0U || planned[next].turn > turn) {
-            return yes_or_no(false);
+    struct pp_stub_message message = {USER_NUMBER, UNKNOWN_EVENT, number_of(data), 4U};
+    if (!pp_stub_plays("x2_endless")) {
+        if (next < PLANNED_MAX && planned[next].turn != 0U && planned[next].turn <= turn) {
+            message.user = planned[next].own_user ? USER_NUMBER : 0U;
+            message.number = planned[next].number;
+            message.size = planned[next].size;
+            next++;
+        } else if (!pp_stub_plays_account() || !pp_stub_account_message(&message)) {
+            return pp_stub_yes_or_no(false);
         }
-        message.user = planned[next].own_user ? USER_NUMBER : 0U;
-        message.number = planned[next].number;
-        message.size = planned[next].size;
-        next++;
     }
     if (message.size == 0U) {
         // No data, so the address is none.
         message.data = 0U;
     }
-    if (plays("b1_unreadable")) {
+    if (pp_stub_plays("b1_unreadable")) {
         message.data = number_of(no_access());
         message.size = 4U;
     }
     memcpy(block, &message, sizeof message);
     is_message_out = true;
     given++;
-    return yes_or_no(true);
+    return pp_stub_yes_or_no(true);
 }
 
 void pp_stub_session_message_done(uint64_t pipe, uint64_t second, uint64_t third, uint64_t fourth) {
     if (pipe != PIPE_NUMBER || (second | third | fourth) != 0U || !is_message_out) {
         say("a message is given back with a wrong argument, or there was none");
     }
-    if (plays("x3_blocks")) {
-        enter("x3", true, 0U);
+    if (pp_stub_plays("x3_blocks")) {
+        pp_stub_enter("x3", true, 0U);
     }
     is_message_out = false;
     given_back++;
 }
 
 static uint64_t c12(const void *self, uint64_t pipe, uint64_t user_number, uint64_t third) {
-    enter("c12", self == client, third);
+    pp_stub_enter("c12", self == client, third);
     check_numbers(pipe, user_number);
     struct pp_test_run run = {"stub", 0U, false};
     pp_test_line(&run, "stub: messages given %u, given back %u", given, given_back);
+    if (pp_stub_plays_account()) {
+        pp_stub_account_release();
+    }
     return NOISE_BYTE;
 }
 
 static uint64_t c13(const void *self, uint64_t pipe, uint64_t second, uint64_t third) {
-    enter("c13", self == client, second | third);
+    pp_stub_enter("c13", self == client, second | third);
     check_numbers(pipe, USER_NUMBER);
-    if (plays("u3_yes_c13_blocks")) {
+    if (pp_stub_plays("u3_yes_c13_blocks")) {
         Sleep(INFINITE);
     }
-    if (plays("c13_no") || plays("u3_yes_c13_no")) {
-        return yes_or_no(false);
+    if (pp_stub_plays("c13_no") || pp_stub_plays("u3_yes_c13_no")) {
+        return pp_stub_yes_or_no(false);
     }
     is_open = false;
-    return yes_or_no(true);
+    return pp_stub_yes_or_no(true);
 }
 
 // The utilities.
 static uint64_t h4(const void *self, uint64_t first, uint64_t second, uint64_t third) {
-    enter("h4", self == &utilities, first | second | third);
-    if (plays("h4_none")) {
+    pp_stub_enter("h4", self == &utilities, first | second | third);
+    if (pp_stub_plays("h4_none")) {
         return 0U;
     }
-    if (plays("h4_unended")) {
+    if (pp_stub_plays("h4_unended")) {
         return number_of(endless());
     }
-    if (plays("h4_other")) {
+    if (pp_stub_plays("h4_other")) {
         return number_of(own_folder("2"));
     }
-    if (plays("h4_no_utf8")) {
+    if (pp_stub_plays("h4_no_utf8")) {
         return number_of(own_folder("\xFF"));
     }
-    return number_of(plays("h4_spelled") ? own_folder_spelled() : own_folder(""));
+    return number_of(pp_stub_plays("h4_spelled") ? own_folder_spelled() : own_folder(""));
 }
 
 static uint64_t h5(const void *self, uint64_t first, uint64_t second, uint64_t third) {
-    enter("h5", self == &utilities, first | second | third);
-    if (plays("h5_other")) {
+    pp_stub_enter("h5", self == &utilities, first | second | third);
+    if (pp_stub_plays("h5_other")) {
         return 12U;
     }
-    if (plays("h5_other_build")) {
+    if (pp_stub_plays("h5_other_build")) {
         return BUILD_NUMBER + 1U;
     }
-    if (plays("h5_wide")) {
+    if (pp_stub_plays("h5_wide")) {
         // The right number in its lower half.
         return (1ULL << 40U) + BUILD_NUMBER;
     }
     // An address of the library itself. One below 4 GiB would show no more, and a macOS process has
     // none.
-    return plays("h5_address") ? number_of(self) : BUILD_NUMBER;
+    return pp_stub_plays("h5_address") ? number_of(self) : BUILD_NUMBER;
 }
 
 // The user.
 static uint64_t u3(const void *self, uint64_t first, uint64_t second, uint64_t third) {
-    enter("u3", self == &user, first | second | third);
-    if (plays("u3_yes_c13_blocks") || plays("u3_yes_c13_no")) {
-        return yes_or_no(true);
+    pp_stub_enter("u3", self == &user, first | second | third);
+    if (pp_stub_account_has_begun()) {
+        return pp_stub_yes_or_no(pp_stub_account_is_in());
     }
-    return yes_or_no(plays("u3_yes"));
+    if (pp_stub_plays("u3_yes_c13_blocks") || pp_stub_plays("u3_yes_c13_no")) {
+        return pp_stub_yes_or_no(true);
+    }
+    return pp_stub_yes_or_no(pp_stub_plays("u3_yes"));
 }
 
 static uint64_t u4(const void *self, uint64_t first, uint64_t second, uint64_t third) {
-    enter("u4", self == &user, first | second | third);
-    if (plays("u4_connected")) {
-        return half(2U);
+    pp_stub_enter("u4", self == &user, first | second | third);
+    if (pp_stub_account_has_begun()) {
+        return pp_stub_half(pp_stub_account_state());
     }
-    if (plays("u4_signing_in")) {
-        return half(3U);
+    if (pp_stub_plays("u4_connected")) {
+        return pp_stub_half(2U);
     }
-    if (plays("u4_large")) {
-        return half(256U);
+    if (pp_stub_plays("u4_signing_in")) {
+        return pp_stub_half(3U);
     }
-    return half(plays("u4_off") ? 0U : 1U);
+    if (pp_stub_plays("u4_large")) {
+        return pp_stub_half(256U);
+    }
+    return pp_stub_half(pp_stub_plays("u4_off") ? 0U : 1U);
 }
 
 static uint64_t u5(const void *self, uint64_t first, uint64_t second, uint64_t third) {
-    enter("u5", self == &user, first | second | third);
-    return no_if(plays("u4_off"));
+    pp_stub_enter("u5", self == &user, first | second | third);
+    return no_if(pp_stub_plays("u4_off"));
 }
 
 static uint64_t u15(const void *self, uint64_t first, uint64_t second, uint64_t third) {
-    enter("u15", self == &user, first | second | third);
-    return yes_or_no(plays("u15_yes"));
+    pp_stub_enter("u15", self == &user, first | second | third);
+    return pp_stub_yes_or_no(pp_stub_plays("u15_yes"));
 }
 
 static uint64_t u16(const void *self, uint64_t first, uint64_t second, uint64_t third) {
-    enter("u16", self == &user, first | second | third);
-    return half(plays("u16_one") ? 1U : 0U);
+    pp_stub_enter("u16", self == &user, first | second | third);
+    return pp_stub_half(pp_stub_plays("u16_one") ? 1U : 0U);
 }
 
 static uint64_t u20(const void *self, uint64_t first, uint64_t second, uint64_t third) {
-    enter("u20", self == &user, first | second | third);
-    if (plays("u20_none")) {
+    pp_stub_enter("u20", self == &user, first | second | third);
+    if (pp_stub_plays("u20_none")) {
         return 0U;
     }
-    if (plays("u20_empty")) {
+    if (pp_stub_plays("u20_empty")) {
         return number_of("");
     }
-    if (plays("u20_same")) {
+    if (pp_stub_plays("u20_same")) {
         return number_of(own_folder("\\"));
     }
-    if (plays("u20_beside")) {
+    if (pp_stub_plays("u20_beside")) {
         return number_of(own_folder("2\\data"));
     }
-    if (plays("u20_above")) {
+    if (pp_stub_plays("u20_above")) {
         return number_of(own_folder("\\data\\..\\..\\other"));
     }
     return number_of(own_folder("\\data\\0"));
@@ -459,7 +465,7 @@ static uint64_t u20(const void *self, uint64_t first, uint64_t second, uint64_t 
 static char computer[TEXT_SIZE];
 
 static uint64_t u21(const void *self, const char *name, uint64_t second, uint64_t third) {
-    enter("u21", self == &user, second | third);
+    pp_stub_enter("u21", self == &user, second | third);
     // The name is a fixed text of the caller, so it may stand in an output.
     struct pp_test_run run = {"stub", 0U, false};
     pp_test_line(&run, "stub: the computer's name: %s", name);
@@ -468,14 +474,14 @@ static uint64_t u21(const void *self, const char *name, uint64_t second, uint64_
 }
 
 static uint64_t u22(const void *self, char *buffer, uint64_t size, uint64_t third) {
-    enter("u22", self == &user, third);
-    if (plays("u22_other")) {
-        computer[0] = 'P';
+    pp_stub_enter("u22", self == &user, third);
+    if (pp_stub_plays("u22_other")) {
+        computer[0] = '2';
     }
-    if (plays("u22_longer")) {
+    if (pp_stub_plays("u22_longer")) {
         computer[strlen(computer)] = '2';
     }
-    if (!plays("u22_silent") && strlen(computer) < size) {
+    if (!pp_stub_plays("u22_silent") && strlen(computer) < size) {
         memcpy(buffer, computer, strlen(computer) + 1U);
     }
     return NOISE_BYTE;
@@ -483,34 +489,34 @@ static uint64_t u22(const void *self, char *buffer, uint64_t size, uint64_t thir
 
 // The app manager.
 static uint64_t a2(const void *self, uint64_t first, uint64_t second, uint64_t third) {
-    enter("a2", self == &app_manager, first | second | third);
-    if (plays("a2_many")) {
-        return half(256U);
+    pp_stub_enter("a2", self == &app_manager, first | second | third);
+    if (pp_stub_plays("a2_many")) {
+        return pp_stub_half(256U);
     }
-    return half(plays("a2_zero") ? 0U : 1U);
+    return pp_stub_half(pp_stub_plays("a2_zero") ? 0U : 1U);
 }
 
 static uint64_t a3(const void *self, uint64_t folder, char *buffer, uint64_t size) {
-    enter("a3", self == &app_manager, folder);
-    if (plays("a3_unended")) {
+    pp_stub_enter("a3", self == &app_manager, folder);
+    if (pp_stub_plays("a3_unended")) {
         memset(buffer, 'a', size);
-        return half((uint32_t)size);
+        return pp_stub_half((uint32_t)size);
     }
-    const char *path = own_folder(plays("a3_other") ? "\\data" : "");
+    const char *path = own_folder(pp_stub_plays("a3_other") ? "\\data" : "");
     const size_t length = strlen(path);
     if (length < size) {
         memcpy(buffer, path, length + 1U);
     }
-    if (plays("a3_length_other")) {
-        return half(0U);
+    if (pp_stub_plays("a3_length_other")) {
+        return pp_stub_half(0U);
     }
-    return half((uint32_t)(length + (plays("a3_zero_counted") ? 1U : 0U)));
+    return pp_stub_half((uint32_t)(length + (pp_stub_plays("a3_zero_counted") ? 1U : 0U)));
 }
 
 // Makes an object whose table holds nothing but the function for strays. Behind the last entry that
 // a caller needs lies an address outside this library, which is nobody's concern.
-static void make(struct object *object, unsigned last) {
-    for (size_t entry = 0; entry < TABLE_ENTRIES; entry++) {
+static void make(struct pp_stub_object *object, unsigned last) {
+    for (size_t entry = 0; entry < PP_STUB_TABLE_ENTRIES; entry++) {
         object->entries[entry] = (uintptr_t)stray_entry;
     }
     object->entries[last + 1U] = (uintptr_t)GetTickCount64;
@@ -520,7 +526,7 @@ static void make(struct object *object, unsigned last) {
 // The scenarios <id>_table, where the table lies on the heap, and <id>_entry, where the last entry
 // that a caller needs lies outside this library, or, in <id>_short, in its data, as behind a table
 // that is one entry shorter.
-static void spoil(const char *id, struct object *object, unsigned last) {
+static void spoil(const char *id, struct pp_stub_object *object, unsigned last) {
     if (plays_of(id, "_table")) {
         uintptr_t *copy = malloc(sizeof object->entries);
         if (copy != NULL) {
@@ -550,7 +556,10 @@ void pp_stub_session_fill(uintptr_t *table, const void *object) {
     table[24] = (uintptr_t)c6;
     table[43] = (uintptr_t)c7;
 
-    make(&user, 173U);
+    // The third round needs more of the user, and what it must not call says so.
+    const bool has_account = pp_stub_plays_account();
+    const unsigned last_of_user = has_account ? 182U : 173U;
+    make(&user, last_of_user);
     user.entries[4] = (uintptr_t)u3;
     user.entries[5] = (uintptr_t)u4;
     user.entries[6] = (uintptr_t)u5;
@@ -559,14 +568,13 @@ void pp_stub_session_fill(uintptr_t *table, const void *object) {
     user.entries[131] = (uintptr_t)u16;
     user.entries[172] = (uintptr_t)u21;
     user.entries[173] = (uintptr_t)u22;
-    spoil("c3", &user, 173U);
 
     make(&utilities, 33U);
     utilities.entries[0] = (uintptr_t)h4;
     utilities.entries[33] = (uintptr_t)h5;
     spoil("c4", &utilities, 33U);
 
-    // Nothing of these two is called, so only the place of their tables matters.
+    // The second round calls nothing of these two, so only the place of their tables matters there.
     make(&app_info, 0U);
     make(&cloud, 0U);
     spoil("c6", &cloud, 0U);
@@ -574,6 +582,10 @@ void pp_stub_session_fill(uintptr_t *table, const void *object) {
     make(&app_manager, 76U);
     app_manager.entries[75] = (uintptr_t)a2;
     app_manager.entries[76] = (uintptr_t)a3;
+    if (has_account) {
+        pp_stub_account_fill(&user, &app_manager, &app_info);
+    }
+    spoil("c3", &user, last_of_user);
     spoil("c7", &app_manager, 76U);
 }
 

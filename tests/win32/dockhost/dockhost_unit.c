@@ -3,7 +3,8 @@
 
 // dockhost_unit.exe: the parts of the Dock host that decide something without a client: its
 // SHA-256, its arguments, its limits, its watch, the guard of an object, the empty table of the
-// program that ships, and the port to the token.
+// program that ships, and the port to the token. With the argument "third" it runs the checks of
+// third_unit.c instead.
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -19,6 +20,7 @@
 #include "sha256.h"
 #include "steps.h"
 #include "test_output.h"
+#include "third_unit.h"
 #include "token.h"
 #include "try.h"
 #include "watch.h"
@@ -754,8 +756,12 @@ static void check_guard(struct pp_test_run *run) {
 // all the same: the expected output holds every line. Nothing can be reported after it.
 static void check_report_without_begin(void) { dock_report_end(DOCK_EXIT_INTERNAL); }
 
-int main(void) {
+int main(int argc, char **argv) {
     struct pp_test_run run = {"dockhost_unit", 0U, false};
+    if (argc == 2 && strcmp(argv[1], "third") == 0) {
+        pp_third_unit_check(&run);
+        return pp_test_finish(&run, 0);
+    }
     check_sha256(&run);
     check_arguments(&run);
     check_try_arguments(&run);

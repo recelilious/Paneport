@@ -322,12 +322,14 @@ compile test_output.o "$checks_dir/test_output.c" "${test_cflags[@]}"
 compile stub_part.o "$test_dir/stub_part.c" "${test_cflags[@]}"
 compile stub_client.o "$test_dir/stub_client.c" "${test_cflags[@]}"
 compile stub_session.o "$test_dir/stub_session.c" "${test_cflags[@]}"
+compile stub_account.o "$test_dir/stub_account.c" "${test_cflags[@]}"
 compile stub_client_incomplete.o "$test_dir/stub_client.c" "${test_cflags[@]}" -DPP_STUB_INCOMPLETE
 link "$out/objects/dock_stub_part.dll" -shared "$out/objects/stub_part.o" \
     "-Wl,--out-implib,$out/objects/libdock_stub_part.a"
 for variant in "" _incomplete; do
     link "$out/objects/dock_stub$variant.dll" -shared "$out/objects/stub_client$variant.o" \
-        "$out/objects/stub_session.o" "$out/objects/test_output.o" "$out/objects/libdock_stub_part.a"
+        "$out/objects/stub_session.o" "$out/objects/stub_account.o" "$out/objects/test_output.o" \
+        "$out/objects/libdock_stub_part.a"
 done
 
 # stub_records.h, from the build machine's own SHA-256.
@@ -356,12 +358,13 @@ compile dockhost_test.o "$test_dir/dockhost_test.c" "${test_cflags[@]}" "--embed
 compile stub_port.o "$test_dir/stub_port.c" "${test_cflags[@]}"
 compile stub_names.o "$test_dir/stub_names.c" "${test_cflags[@]}"
 compile dockhost_unit.o "$test_dir/dockhost_unit.c" "${test_cflags[@]}"
+compile third_unit.o "$test_dir/third_unit.c" "${test_cflags[@]}"
 printf '\n]\n' >> "$database"
 link "$out/x86_64/dockhost_test.exe" "${program_ldflags[@]}" "$out/objects/main_test.o" \
     "$out/objects/dockhost_test.o" "$out/objects/stub_port.o" "$out/objects/test_output.o" \
     "$out/objects/stub_names.o" "${mode[@]}" "${shared[@]}"
-link "$out/x86_64/dockhost_unit.exe" "$out/objects/dockhost_unit.o" "$out/objects/test_output.o" \
-    "$out/objects/stub_names.o" "${mode[@]}" "${shared[@]}"
+link "$out/x86_64/dockhost_unit.exe" "$out/objects/dockhost_unit.o" "$out/objects/third_unit.o" \
+    "$out/objects/test_output.o" "$out/objects/stub_names.o" "${mode[@]}" "${shared[@]}"
 
 # The checks of what ships have to find what they look for: each has to fail on a program that has
 # it. The test build holds the test implementation and imports WriteFile, and dockhost_unit.exe has

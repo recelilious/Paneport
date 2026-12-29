@@ -121,7 +121,7 @@ internal static class ControlPresetRules
 
     // What a typed word gives: what of it may stand on a control, cut to what fits without tearing a character that
     // is made of several, or null where nothing is left.
-    public static string? WordOf(string typed)
+    public static string? WordOf(string typed, int maxLength = MaxLabelLength)
     {
         var seen = new StringBuilder();
         foreach (var rune in typed.Trim().EnumerateRunes())
@@ -135,7 +135,7 @@ internal static class ControlPresetRules
 
         var word = new StringBuilder();
         var parts = StringInfo.GetTextElementEnumerator(seen.ToString());
-        while (parts.MoveNext() && word.Length + parts.GetTextElement().Length <= MaxLabelLength)
+        while (parts.MoveNext() && word.Length + parts.GetTextElement().Length <= maxLength)
         {
             word.Append(parts.GetTextElement());
         }

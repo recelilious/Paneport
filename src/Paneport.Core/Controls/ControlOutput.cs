@@ -98,6 +98,22 @@ internal sealed class ControlOutput(
         }
     }
 
+    // How long a press of it would wait now before the title gets it.
+    public TimeSpan TimeToPress(ControlAction action)
+    {
+        if (!_held.TryGetValue(action, out var held) || held.ChangedAt is not { } changedAt
+            || (held.IsDown && held.Holders + held.Repeaters > 0))
+        {
+            return TimeSpan.Zero;
+        }
+
+        var wait = s_shortest - time.GetElapsedTime(changedAt);
+        wait = wait > TimeSpan.Zero ? wait : TimeSpan.Zero;
+
+        // One that nobody holds and that has yet to go up is up for the shortest press after that.
+        return held.IsDown ? wait + s_shortest : wait;
+    }
+
     // How long a key or button that was let go of stays down yet, so that what was held with it can go up after it.
     public TimeSpan TimeLeft(ControlAction action)
     {

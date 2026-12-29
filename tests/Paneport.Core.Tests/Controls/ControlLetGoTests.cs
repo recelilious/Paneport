@@ -13,7 +13,7 @@ public sealed class ControlLetGoTests
     private const int Shift = 0xe1;
 
     // One of everything that can be held: a button, one that locks, one that repeats, a stick of the gamepad, one that
-    // sends keys, one that moves the mouse, and a press that has not come up yet.
+    // sends keys, one that moves the mouse, a press that has not come up yet, and a macro that holds a key.
     private static readonly ControlPreset s_all = TestPresets.With(
         TestPresets.Control(ControlFace.A, ControlAction.Pad(PadPart.A), -400),
         TestPresets.Control(ControlFace.Blank, ControlAction.Key(0x15), -330) with { Press = PressMode.Lock },
@@ -24,7 +24,14 @@ public sealed class ControlLetGoTests
             EdgeAction = ControlAction.Key(Shift),
         },
         TestPresets.Control(ControlFace.RightStick, ControlAction.Mouse(MousePart.Move), 200),
-        TestPresets.Control(ControlFace.B, ControlAction.Pad(PadPart.RightTrigger), 300));
+        TestPresets.Control(ControlFace.B, ControlAction.Pad(PadPart.RightTrigger), 300),
+        TestPresets.Control(ControlFace.Blank, ControlAction.Macro(0), 400)) with
+    {
+        Macros =
+        [
+            new("Hold", MacroPlay.UntilNextTouch, [MacroStep.Down(ControlAction.Key(0x09)), MacroStep.Wait(5000)]),
+        ],
+    };
 
     // What lets go, and what brings the controls back.
     private static readonly (string What, Action<ControlPlay> LetsGo, Action<ControlPlay> ComesBack)[] s_cases =
@@ -52,7 +59,7 @@ public sealed class ControlLetGoTests
         var (_, letsGo, comesBack) = s_cases.Single(one => one.What == what);
         using var play = new ControlPlay(s_all);
         HoldAll(play);
-        Assert.Equal(["A", "RT", "key 07", "key 15", "key e1", "mouse Left"], play.Down);
+        Assert.Equal(["A", "RT", "key 07", "key 09", "key 15", "key e1", "mouse Left"], play.Down);
         Assert.Equal((short)32767, play.Pad?.LeftX);
         play.Take();
 
@@ -63,12 +70,12 @@ public sealed class ControlLetGoTests
         Assert.True(play.Pad is null || play.Pad == PadState.Neutral);
         Assert.All(play.Take(), line => Assert.StartsWith("112 ", line, StringComparison.Ordinal));
         Assert.Equal(0, play.Later.Pending);
-        Assert.All(Enumerable.Range(0, 7), control => Assert.Equal(default, play.Touches.ShownBy(control)));
+        Assert.All(Enumerable.Range(0, 8), control => Assert.Equal(default, play.Touches.ShownBy(control)));
 
         // The fingers that are still down count for nothing, also when the controls are back.
         comesBack(play);
         play.Take();
-        for (var finger = 0; finger < 7; finger++)
+        for (var finger = 0; finger < 8; finger++)
         {
             play.Move(3, finger, x: 20);
             play.Lift(finger);
@@ -192,29 +199,35 @@ public sealed class ControlLetGoTests
                 play.Touches.Ended(finger);
             }
 
-            // Each locked control lets go at its next touch.
+            // A macro that runs once ends by itself.
+            play.After(11_000);
+            Check(play, changed, seed);
+
+            // Each locked control, and each macro that runs on, lets go at its next touch.
             for (var control = 0; control < preset.Controls.Count; control++)
             {
-                Assert.False(play.Touches.ShownBy(control).IsHeld, $"{seed}");
-                for (var tries = 0; tries < 2 && play.Touches.ShownBy(control).IsLocked; tries++)
+                for (var tries = 0; tries < 2 && isOn(control); tries++)
                 {
                     play.Touch(control);
                     play.Lift();
                 }
             }
 
-            if (Enumerable.Range(0, preset.Controls.Count).Any(control => play.Touches.ShownBy(control).IsLocked))
+            if (Enumerable.Range(0, preset.Controls.Count).Any(isOn))
             {
                 // One that lies wholly below another cannot be reached.
                 play.Touches.LetGo();
                 changed.Clear();
             }
 
-            play.After(200);
+            play.After(11_000);
             Check(play, changed, seed);
+            Assert.DoesNotContain(Enumerable.Range(0, preset.Controls.Count), isOn);
             Assert.True(play.Down.Count == 0, $"{seed}: {string.Join(' ', play.Down)}");
             Assert.True(play.Pad is null || play.Pad == PadState.Neutral, $"{seed}");
             Assert.Equal(0, play.Later.Pending);
+
+            bool isOn(int control) => play.Touches.ShownBy(control) is { IsHeld: true } or { IsLocked: true };
         }
     }
 
@@ -249,6 +262,7 @@ public sealed class ControlLetGoTests
         play.Touch(3, finger: 3, x: 60);
         play.Touch(4, finger: 4, x: 60);
         play.Touch(5, finger: 5, x: 60);
+        play.Touch(7, finger: 7);
         play.After(105);
 
         // A tap whose press is not over yet.

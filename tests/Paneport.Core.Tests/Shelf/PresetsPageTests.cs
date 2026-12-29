@@ -182,7 +182,7 @@ public sealed class PresetsPageTests : IDisposable
         sheet.Text = $"Try this: {ControlPresetCode.Write(preset)}";
 
         Assert.Equal(("Heron", string.Empty), (sheet.Name, sheet.Problem));
-        Assert.Equal(["Run: hold Shift → W → wait 200 ms → release Shift"], sheet.Macros);
+        Assert.Equal(["Run: hold Shift → W → wait 200 ms → let go of Shift"], sheet.Macros);
         Assert.StartsWith("Keyboard and mouse controls · ", sheet.About, StringComparison.Ordinal);
         Assert.Contains("1 macro", sheet.About, StringComparison.Ordinal);
         Assert.Equal("Use for “Orchard”", sheet.Use!.Text);

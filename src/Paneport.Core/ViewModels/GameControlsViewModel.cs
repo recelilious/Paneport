@@ -50,7 +50,8 @@ public sealed partial class GameControlsViewModel : ObservableObject
     private readonly bool[] _isTouchMouseDisabled = new bool[2];
 
     internal GameControlsViewModel(
-        GameOverlayViewModel overlay, IGameInput input, GameKeyboard? keyboard, TitlePlaySettings? kept)
+        GameOverlayViewModel overlay, IGameInput input, GameKeyboard? keyboard, TitlePlaySettings? kept,
+        TimeProvider time)
     {
         _overlay = overlay;
         _input = input;
@@ -59,7 +60,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
         _continue = new(ContinueAdjusting, () => IsTrying);
         Continue = new(ControlPresetTexts.Continue, _continue);
         Preset = TitleControlPresets.Default.Gamepad.Preset;
-        Editor = new(this, Preset);
+        Editor = new(this, Preset, time);
     }
 
     /// <summary>Gets the preset as it is drawn now, also while it is being changed.</summary>

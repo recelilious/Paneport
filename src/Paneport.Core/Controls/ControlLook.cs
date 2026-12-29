@@ -92,6 +92,15 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
             ? ControlPresetTexts.OfTheGamepad(NameOf(action, preset))
             : NameOf(action, preset);
 
+    // What a step of a macro does, as it stands in a row of steps.
+    internal static string Say(MacroStep step, ControlPreset preset) => step.Kind switch
+    {
+        MacroStepKind.Down => ControlPresetTexts.HoldDown(Sends(step.Action, preset)),
+        MacroStepKind.Up => ControlPresetTexts.LetGo(Sends(step.Action, preset)),
+        MacroStepKind.Wait => ControlPresetTexts.Pause(step.Milliseconds),
+        _ => Sends(step.Action, preset),
+    };
+
     private static ControlSign SignOf(ControlAction action) => action.Kind switch
     {
         ControlActionKind.Macro => ControlSign.Macro,

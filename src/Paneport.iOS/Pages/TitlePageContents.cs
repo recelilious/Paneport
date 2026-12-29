@@ -23,6 +23,7 @@ internal sealed class TitlePageContents : NSObject
     public const string ProgramItem = "choose";
     public const string DeclareItem = "declare";
     public const string SettingItem = "setting";
+    public const string PresetsItem = "presets";
     public const string AdvancedItem = "advanced";
     public const string FactItem = "fact ";
 
@@ -76,7 +77,7 @@ internal sealed class TitlePageContents : NSObject
             HeadItem => HeadCell,
             ResetItem => ResetCell,
             DeclareItem => DeclareCell,
-            AdvancedItem => FactCell,
+            PresetsItem or AdvancedItem => FactCell,
             _ => item.StartsWith(FactItem, StringComparison.Ordinal) ? FactCell : SettingsCell,
         };
         var cell = (UICollectionViewCell)collection.DequeueReusableCell(reuse, indexPath);
@@ -92,9 +93,12 @@ internal sealed class TitlePageContents : NSObject
         else if (cell is PlainRowCell plain)
         {
             // UIKit can ask for a fact that has just gone, before it has the list without it.
-            var row = item == AdvancedItem
-                ? _model.Settings?.Advanced
-                : _model.Facts.FirstOrDefault(fact => item == FactItem + fact.Name);
+            var row = item switch
+            {
+                PresetsItem => _model.Settings?.Presets,
+                AdvancedItem => _model.Settings?.Advanced,
+                _ => _model.Facts.FirstOrDefault(fact => item == FactItem + fact.Name),
+            };
             if (row is not null)
             {
                 plain.Show(row);

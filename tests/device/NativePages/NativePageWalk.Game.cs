@@ -5,6 +5,7 @@ using CoreGraphics;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
 using Paneport.Core.Input;
+using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
@@ -41,6 +42,8 @@ internal sealed partial class NativePageWalk
         Tap(over.Beside);
         await UntilAsync(() => GameDiffers(root, over), "The game after a touch beside the menu");
         await AdjustTheControlsAsync(root, over);
+        await ChangeThePresetAsync(root, over);
+        await ChangeASharedPresetAsync(root, over);
         await UseAControllerAsync(root, over);
         await EndTheGameAsync(root, over);
         if (_differences > 0)
@@ -497,13 +500,16 @@ internal sealed partial class NativePageWalk
     private static bool NearlySame(nfloat first, nfloat second) => Math.Abs((double)(first - second)) < 1;
 
     // What the next start of the title would find.
-    private async Task LookForItsOwnAsync(Func<TitleEntry?, bool> isKept, string what)
+    private Task LookForItsOwnAsync(Func<TitleEntry?, bool> isKept, string what) =>
+        LookForItsOwnAsync(SampleTitles.AddedId, isKept, what);
+
+    private async Task LookForItsOwnAsync(TitleId title, Func<TitleEntry?, bool> isKept, string what)
     {
         TitleEntry? entry = null;
         for (var attempt = 0; attempt < 40 && !isKept(entry); attempt++)
         {
             await Task.Delay(50);
-            entry = (await services.Games!.Compat.LoadAsync(SampleTitles.AddedId, CancellationToken.None)).Device.Entry;
+            entry = (await services.Games!.Compat.LoadAsync(title, CancellationToken.None)).Device.Entry;
         }
 
         await UntilAsync(() => isKept(entry) ? null : $"it has {entry?.Play} and {entry?.ControlPresets}", what);

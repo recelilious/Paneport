@@ -309,6 +309,7 @@ internal static partial class CompositionRoot
             Games = games,
             Files = fileManager,
             FilePages = new DeviceFilePages(() => AppDelegate.Composition?.Screen),
+            TextClipboard = new DeviceClipboard(),
             SaveExporter = saveExporter,
             InputCheck = new DeviceInputCheck(gameInput, lifecycle, log),
             ValveCache = valveCache,

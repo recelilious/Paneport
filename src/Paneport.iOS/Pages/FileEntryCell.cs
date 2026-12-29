@@ -14,9 +14,7 @@ namespace Paneport.IOS.Pages;
 internal sealed class FileEntryCell : FollowingCell
 {
     private FileEntryViewModel? _entry;
-    private IReadOnlyList<IReadOnlyList<ShelfMenuItem>>? _menu;
-    private UIButton? _more;
-    private UICellAccessoryCustomView? _moreAccessory;
+    private MoreButton? _more;
 
     // UIKit makes the cells of a registered class.
     public FileEntryCell(NativeHandle handle)
@@ -29,7 +27,7 @@ internal sealed class FileEntryCell : FollowingCell
     public void Show(FileEntryViewModel entry)
     {
         _entry = entry;
-        _menu = null;
+        _more?.Forget();
         Follow(entry);
     }
 
@@ -64,7 +62,9 @@ internal sealed class FileEntryCell : FollowingCell
         ];
         if (entry.Menu.Count > 0)
         {
-            accessories.Add(MoreOf(entry));
+            _more ??= new MoreButton();
+            _more.Show(entry.Menu, entry.Name);
+            accessories.Add(_more.Accessory);
         }
 
         Accessories = [.. accessories];
@@ -88,31 +88,4 @@ internal sealed class FileEntryCell : FollowingCell
         FileItemKind.Text => "doc.text",
         _ => "doc",
     };
-
-    private UICellAccessoryCustomView MoreOf(FileEntryViewModel entry)
-    {
-        if (_more is null)
-        {
-            var configuration = UIButtonConfiguration.PlainButtonConfiguration;
-            configuration.Image = UIImage.GetSystemImage("ellipsis");
-            configuration.BaseForegroundColor = UIColor.SecondaryLabel;
-            _more = UIButton.GetButton(configuration, null);
-            _more.ShowsMenuAsPrimaryAction = true;
-            _more.Frame = new CGRect(0, 0, 44, 44);
-            _moreAccessory = new UICellAccessoryCustomView(_more, UICellAccessoryPlacement.Trailing)
-            {
-                DisplayedState = UICellAccessoryDisplayedState.WhenNotEditing,
-                MaintainsFixedSize = true,
-            };
-        }
-
-        if (!ReferenceEquals(entry.Menu, _menu))
-        {
-            _menu = entry.Menu;
-            _more.Menu = MenuActions.Sections(_menu);
-        }
-
-        _more.AccessibilityLabel = entry.Name;
-        return _moreAccessory!;
-    }
 }

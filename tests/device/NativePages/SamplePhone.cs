@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Memory;
@@ -41,6 +42,9 @@ internal sealed class SamplePhone(IRuntimeHost running) : TimeProvider, IRuntime
 
     // What the app's screen of a game threw as it was to come.
     public Exception? Failure { get; set; }
+
+    // The control presets of the player's own, of which the walk shares one with all programs.
+    public ControlPresetStore? Presets { get; set; }
 
     // Whether the helper app opens, and how often it was asked for.
     public bool HasTheHelper { get; set; } = true;

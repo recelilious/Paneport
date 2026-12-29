@@ -12,16 +12,18 @@ internal sealed class TitlePageCells(
     TitlePageViewModel model, UICollectionViewDiffableDataSource<NSString, NSString> source)
     : FollowingCells
 {
-    // Only these two rows are tapped as a whole: the one that opens the advanced settings, and the one that takes
-    // the own values away.
-    protected override bool CanTap(NSIndexPath indexPath) =>
-        ItemAt(indexPath) is TitlePageContents.AdvancedItem or TitlePageContents.ResetItem;
+    // Only these rows are tapped as a whole: the two that open a page, and the one that takes the own values away.
+    protected override bool CanTap(NSIndexPath indexPath) => ItemAt(indexPath)
+        is TitlePageContents.PresetsItem or TitlePageContents.AdvancedItem or TitlePageContents.ResetItem;
 
     protected override void Tap(NSIndexPath indexPath)
     {
-        var command = ItemAt(indexPath) == TitlePageContents.AdvancedItem
-            ? model.Settings?.Advanced.Command
-            : model.Settings?.ResetCommand;
+        var command = ItemAt(indexPath) switch
+        {
+            TitlePageContents.PresetsItem => model.Settings?.Presets?.Command,
+            TitlePageContents.AdvancedItem => model.Settings?.Advanced.Command,
+            _ => model.Settings?.ResetCommand,
+        };
         command?.Run();
     }
 

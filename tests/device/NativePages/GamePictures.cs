@@ -43,9 +43,10 @@ internal static class GamePictures
     private const double LeastContrastOfAControl = 1.8;
 
     public static bool Has(string name) => name is Walk or Developer or Old or "game" or "game-bright" or "game-held"
-        or "game-beside" or "game-adjust-picture" or "game-keys" or "game-adjust" or "game-adjust-one" or "game-adjust-crowd" or "game-adjust-stick"
-        or "game-adjust-add" or "game-try" or "game-starting" or "game-hot" or "game-menu" or "game-menu-bright"
-        or "game-menu-controller" or "game-menu-keyboard" or "game-question";
+        or "game-beside" or "game-keys" or "game-adjust" or "game-adjust-one" or "game-adjust-crowd"
+        or "game-adjust-stick" or "game-adjust-add" or "game-adjust-picture" or "game-try" or "game-starting"
+        or "game-hot" or "game-menu" or "game-menu-bright" or "game-menu-controller" or "game-menu-keyboard"
+        or "game-question";
 
     public static async Task OpenAsync(string name, AppServices services, RootViewController root)
     {

@@ -25,22 +25,26 @@ internal sealed class BoardView : UIView, IUIAccessibilityContainer
     private readonly Action<long, bool> _ended;
     private readonly Func<BoardKey, BoardKeyState> _stateOf;
     private readonly Func<UITouch, bool>? _isDropped;
+    private readonly string? _locked;
     private readonly CALayer _picture = new();
     private readonly Dictionary<BoardKey, CALayer> _lights = [];
     private readonly NSLayoutConstraint _width;
     private readonly NSLayoutConstraint _height;
     private IReadOnlyList<BoardKey> _keys = [];
+    private Dictionary<BoardKey, KeyElement> _elements = [];
     private (double Width, double Height) _unit;
 
     // The one is told of a finger and the key on which it began, the other of a finger that left, and whether iOS
-    // took it away. UIKit keeps the same object for a finger as long as it is down.
+    // took it away. UIKit keeps the same object for a finger as long as it is down. The word is what VoiceOver says of
+    // a locked key, where that is more than the one that is chosen.
     public BoardView(
         Action<long, BoardKey> began,
         Action<long, bool> ended,
         Func<BoardKey, BoardKeyState> stateOf,
-        Func<UITouch, bool>? isDropped = null)
+        Func<UITouch, bool>? isDropped = null,
+        string? locked = null)
     {
-        (_began, _ended, _stateOf, _isDropped) = (began, ended, stateOf, isDropped);
+        (_began, _ended, _stateOf, _isDropped, _locked) = (began, ended, stateOf, isDropped, locked);
         MultipleTouchEnabled = true;
         TranslatesAutoresizingMaskIntoConstraints = false;
         Layer.AddSublayer(_picture);
@@ -50,6 +54,11 @@ internal sealed class BoardView : UIView, IUIAccessibilityContainer
     }
 
     public IReadOnlyList<BoardKey> Keys => _keys;
+
+    // What VoiceOver says of a key besides its name, for the walk.
+    public (bool IsSelected, string? Word) SaidOf(BoardKey key) =>
+        ((_elements[key].AccessibilityTraits & (ulong)UIAccessibilityTrait.Selected) != 0,
+            _elements[key].AccessibilityValue);
 
     // The keys, and how wide and high the place of a letter is in points.
     public void Show(IReadOnlyList<BoardKey> keys, double unitWidth, double unitHeight)
@@ -78,8 +87,9 @@ internal sealed class BoardView : UIView, IUIAccessibilityContainer
             _picture.Bounds = new CGRect(CGPoint.Empty, image.Size);
             _picture.Position = new CGPoint(width / 2, height / 2);
         });
-        this.SetAccessibilityElements(NSArray.FromNSObjects(
-            [.. keys.Select(key => new KeyElement(this, key) { AccessibilityFrameInContainerSpace = PlaceOf(key) })]));
+        _elements = keys.ToDictionary(
+            key => key, key => new KeyElement(this, key) { AccessibilityFrameInContainerSpace = PlaceOf(key) });
+        this.SetAccessibilityElements(NSArray.FromNSObjects([.. keys.Select(key => _elements[key])]));
         Light();
     }
 
@@ -110,6 +120,7 @@ internal sealed class BoardView : UIView, IUIAccessibilityContainer
 
             light.Hidden = state == BoardKeyState.Up;
             light.BorderWidth = state == BoardKeyState.Locked ? 2 : 0;
+            _elements[key].Say(state != BoardKeyState.Up, state == BoardKeyState.Locked ? _locked : null);
         }
     });
 
@@ -179,6 +190,15 @@ internal sealed class BoardView : UIView, IUIAccessibilityContainer
             _key = key;
             AccessibilityLabel = key.Name;
             AccessibilityTraits = (ulong)UIAccessibilityTrait.KeyboardKey;
+        }
+
+        // What the light on the key shows.
+        public void Say(bool isSelected, string? word)
+        {
+            AccessibilityTraits = (ulong)(isSelected
+                ? UIAccessibilityTrait.KeyboardKey | UIAccessibilityTrait.Selected
+                : UIAccessibilityTrait.KeyboardKey);
+            AccessibilityValue = word;
         }
 
         // The binding of an element has no method for it, so this one takes UIKit's name.

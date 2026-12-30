@@ -6,6 +6,7 @@ using CoreFoundation;
 using CoreGraphics;
 using Foundation;
 using Paneport.Core.Input;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
@@ -64,7 +65,8 @@ internal sealed class GameKeyboardView : UIView
             },
             keys.StateOf,
             // iOS makes a touch of a click too, which reaches the game as that of the mouse (input.md section 7).
-            touch => reporter.DropsIndirectPointer && touch.Type == UITouchType.IndirectPointer);
+            touch => reporter.DropsIndirectPointer && touch.Type == UITouchType.IndirectPointer,
+            KeyboardTexts.Locked);
         _ground.BackgroundColor = UIColor.Black.ColorWithAlpha(0.42f);
         _ground.Layer.CornerRadius = 18;
         _ground.UserInteractionEnabled = false;

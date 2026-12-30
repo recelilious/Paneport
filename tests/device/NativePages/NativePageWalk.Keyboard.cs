@@ -4,6 +4,7 @@
 using CoreGraphics;
 using Paneport.Core.Controls;
 using Paneport.Core.Input;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.IOS;
 using Paneport.IOS.Pages;
@@ -28,11 +29,19 @@ internal sealed partial class NativePageWalk
 
         // A tap on Shift stays for the next key.
         Press(over, 1, KeyLeftShift);
-        await UntilAsync(() => HeldDiffer(KeyLeftShift), "Shift that waits for a key");
+        await UntilAsync(
+            () => HeldDiffer(KeyLeftShift) ?? SaidDiffers(over, KeyLeftShift), "Shift that waits for a key");
         model.Keys.Began(1, KeyOf(over, KeyA));
         await UntilAsync(() => HeldDiffer(KeyLeftShift, KeyA), "A key with Shift");
         model.Keys.Ended(1);
         await UntilAsync(() => HeldDiffer(), "The keyboard without a finger");
+        Press(over, 1, KeyLeftShift);
+        Press(over, 1, KeyLeftShift);
+        await UntilAsync(
+            () => HeldDiffer(KeyLeftShift) ?? SaidDiffers(over, KeyLeftShift, KeyboardTexts.Locked),
+            "Shift that is locked");
+        Press(over, 1, KeyLeftShift);
+        await UntilAsync(() => HeldDiffer(), "Shift that is let go");
 
         model.Turn.Command.Run();
         await UntilAsync(
@@ -115,6 +124,13 @@ internal sealed partial class NativePageWalk
         var keys = over.Model.Keyboard!.Keys;
         keys.Began(finger, KeyOf(over, usage));
         keys.Ended(finger);
+    }
+
+    // VoiceOver has only this to tell that a key is down.
+    private static string? SaidDiffers(OverGameView over, int usage, string? word = null)
+    {
+        var said = over.Keyboard!.Board.SaidOf(KeyOf(over, usage));
+        return said == (true, word) ? null : $"VoiceOver has {said} for a key that is down";
     }
 
     private static BoardKey KeyOf(OverGameView over, int usage) =>

@@ -416,6 +416,37 @@ static void play_focus_loss(struct test *test) {
     expect(test, "the gamepad let go", LIT(SLOTS), "");
 }
 
+// A gamepad that is pressed while the window is not active is the one that is drawn afterwards, if
+// it is still pressed then. The poll asks every slot before each frame, so it follows the
+// activation.
+static void play_press_while_inactive(struct test *test) {
+    const struct pad_reading a = {.buttons = 0x1000U};
+    const struct pad_reading b = {.buttons = 0x2000U};
+    const struct pad_reading rest = {0};
+    pad(test, 0U, b);
+    expect(test, "B in slot 1", LIT(SLOTS, PART_PAD_B), "");
+    deliver(test, WM_ACTIVATE, WA_INACTIVE, 0);
+    pad(test, 2U, a);
+    pad(test, 2U, a);
+    expect(test, "A goes down in slot 3 meanwhile", LIT(SLOTS), "");
+    deliver(test, WM_ACTIVATE, WA_ACTIVE, 0);
+    pad(test, 0U, b);
+    pad(test, 2U, a);
+    expect(test, "slot 3 still holds A", LIT(SLOTS, PART_PAD_A), "");
+    deliver(test, WM_ACTIVATE, WA_INACTIVE, 0);
+    pad(test, 0U, a);
+    pad(test, 0U, rest);
+    deliver(test, WM_ACTIVATE, WA_ACTIVE, 0);
+    pad(test, 0U, rest);
+    pad(test, 2U, a);
+    expect(test, "a press that ended meanwhile changes nothing", LIT(SLOTS, PART_PAD_A), "");
+    pad(test, 0U, b);
+    expect(test, "then B in slot 1 again", LIT(SLOTS, PART_PAD_B), "");
+    pad(test, 2U, rest);
+    pad(test, 0U, rest);
+    expect(test, "both let go", LIT(SLOTS), "");
+}
+
 static void play_slots_empty(struct test *test) {
     for (unsigned slot = 0U; slot < TRACKER_SLOTS; slot++) {
         tracker_pad(&test->tracker, slot, NULL);
@@ -447,8 +478,24 @@ static void play_sound(struct test *test) {
     expect(test, "the program was held still for a minute", NOTHING, "");
 }
 
-// A stream whose position never grows.
+// Without the pointer's place at the first picture, the first move stands for it.
+static void play_unknown_start(struct test *test) {
+    tracker_ready(&test->tracker, false, 0, 0);
+    mouse(test, WM_MOUSEMOVE, 0U, 5, 5);
+    mouse(test, WM_MOUSEMOVE, 0U, 5, 5);
+    expect(test, "the moves of a new window whose pointer is not known", NOTHING, "");
+    check(test, "the moves of a new window whose pointer is not known",
+          (!test->tracker.scene.has_pointer) != 0, "there is a pointer");
+    mouse(test, WM_MOUSEMOVE, 0U, 6, 5);
+    expect(test, "a move from there", NOTHING, "mouse pointer\n");
+}
+
+// A stream that takes long to open and then never moves.
 static void play_still_sound(struct test *test) {
+    for (unsigned at = 0U; at < (TRACKER_STILL_MS / 100U) + 10U; at++) {
+        sound(test, SOUND_OPENING, 0U, 100U);
+    }
+    expect(test, "the stream opens for six seconds", NOTHING, "");
     for (unsigned at = 0U; at < (TRACKER_STILL_MS / 100U) - 1U; at++) {
         sound(test, SOUND_PLAYING, 0U, 100U);
     }
@@ -530,6 +577,7 @@ static void play_everything(struct test *test) {
     play_axis_ends(test);
     play_last_used(test);
     play_focus_loss(test);
+    play_press_while_inactive(test);
     play_slots_empty(test);
     play_sound(test);
     // Every part but the circle and the line has lit by now.
@@ -552,6 +600,8 @@ int self_test_run(void) {
         return EXIT_FAILURE;
     }
     play_everything(test);
+    begin(test);
+    play_unknown_start(test);
     begin(test);
     play_still_sound(test);
     begin(test);

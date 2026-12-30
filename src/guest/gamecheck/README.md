@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # guest/gamecheck
 
-The check program: a small Windows program that shows a player what arrives inside Windows. It draws a gamepad, a keyboard and a mouse whose parts light up, the pointer, a frame and a circle for the picture, a running ball with the frames of the last second, and two speakers. There are no words in it, only the letters on keys and buttons and the digits.
+The check program: a small Windows program that shows a player what arrives inside Windows. It draws a gamepad, a keyboard and a mouse whose parts light up, the pointer, a frame and a circle for the picture, a running ball, the frames of the last half second as frames per second, and two speakers. There are no words in it, only the letters on keys and buttons and the digits.
 
 It reads the gamepads, the keys, the mouse and the pointer, plays a short soft beep on the left and then on the right every two seconds, and prints a few lines about what arrived. It writes no file and takes no argument. `WM_CLOSE` ends it with the exit code 0.
 
@@ -27,7 +27,7 @@ It reads the gamepads, the keys, the mouse and the pointer, plays a short soft b
 
 | From | What lights |
 |---|---|
-| XInput, slots 0 to 3, asked before every frame | A lamp for each connected slot. The gamepad shows the slot that was used last |
+| XInput, slots 0 to 3, asked before every frame | A lamp for each connected slot. The gamepad shows the slot that was used last. A gamepad that was pressed while the window was not active is that one when it is still in use afterwards |
 | `WM_KEYDOWN`, `WM_SYSKEYDOWN` and their releases | The key by its scan code, with the extended bit. A key without a place lights the lamp of the other keys |
 | The mouse messages | Five buttons, four ways of the two wheels, and the pointer |
 | Raw input of the mouse | The ball in the mouse, by relative motion |
@@ -35,11 +35,11 @@ It reads the gamepads, the keys, the mouse and the pointer, plays a short soft b
 
 A notch of a wheel and a motion stay lit for a quarter of a second. When the window loses its activation, everything is let go. Alt or F10 alone do not stop the program in a menu, and Alt+Enter does not change the window.
 
-**What lights but does not count.** The app's Quit sends Alt and F4 as real keys, so Alt and F4 light up and never count for the line of a key or for the sums. Windows sends a move to a new window under the pointer, so a move counts only once the pointer has been elsewhere than where it was at the first picture.
+**What lights but does not count.** The app's Quit sends Alt and F4 as real keys, so Alt and F4 light up and never count for the line of a key or for the sums. Windows sends a move to a new window under the pointer, so a move counts only once the pointer has been elsewhere than where it was at the first picture, or, when Windows does not give that place, than where the first move puts it.
 
 ## The lines
 
-Every line begins with `gamecheck: ` and is written at once. Each of these comes once, at the first time: `picture`, `sound played` (a whole beep was played), `sound failed` (a call of the stream failed), `sound does not move on` (the stream's position stood for five seconds), `pad connected`, `pad pressed` (a button, a trigger, or a stick far from its middle), `key`, `mouse pointer`, `mouse motion`, `mouse button` and `mouse wheel`. Every 30 seconds and at the end comes one line with the sums, which are numbers alone:
+Every line begins with `gamecheck: ` and is written at once. Each of these comes once, at the first time: `picture`, `sound played` (a whole beep was played), `sound failed` (a call of the stream failed), `sound does not move on` (the stream's position stood for five seconds while it played; the time of opening does not count), `pad connected`, `pad pressed` (a button, a trigger, or a stick far from its middle), `key`, `mouse pointer`, `mouse motion`, `mouse button` and `mouse wheel`. Every 30 seconds and at the end comes one line with the sums, which are numbers alone:
 
 ```text
 gamecheck: sums: pads 1, pad buttons 3, keys 5, mouse buttons 1, wheel ways 2, frames per second 60, 1 percent low 48

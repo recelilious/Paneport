@@ -43,7 +43,8 @@ struct scene {
     float pointer_y;
     // How far the running ball is along its line, from 0 to 1.
     float ball;
-    // The frames of the last second, or a negative number while none is known.
+    // The frames of the last half second, as frames per second, or a negative number while none is
+    // known.
     int frames;
 };
 

@@ -23,7 +23,7 @@
 #define TRACKER_MOMENT_MS 250U
 // How often a line with the sums is printed.
 #define TRACKER_SUMS_MS 30000U
-// How long the sound may stand still, while frames come, before a line says so.
+// How long the position of the playing stream may stand, while frames come, before a line says so.
 #define TRACKER_STILL_MS 5000U
 // The scan codes of both sets.
 #define TRACKER_SCAN_CODES 512U
@@ -68,6 +68,8 @@ typedef void (*tracker_say)(void *context, const char *line);
 struct pad_slot {
     bool connected;
     struct pad_reading reading;
+    // Whether the reading changed while the window was not active.
+    bool changed_unseen;
 };
 
 struct tracker {
@@ -118,7 +120,8 @@ void tracker_start(struct tracker *tracker, uint64_t now_ms, tracker_say say, vo
 
 // The window shows its first picture. The place is where the pointer is then, in pixels of the
 // picture, when the caller knows it: a move to that very place says nothing until the pointer has
-// been elsewhere. Moves before this call are left out.
+// been elsewhere. When the caller does not know it, the place of the first move takes its part.
+// Moves before this call are left out.
 void tracker_ready(struct tracker *tracker, bool has_place, int x, int y);
 
 // Takes a message of the window: the keys, the mouse messages and WM_ACTIVATE. Others do nothing.

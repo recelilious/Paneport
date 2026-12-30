@@ -349,7 +349,7 @@ static void add_speaker(const struct canvas *canvas, unsigned part, bool is_left
     }
 }
 
-// The one true circle of the picture, with the frames of the last second in it.
+// The one true circle of the picture, with the frames per second of the last half second in it.
 static void add_circle(const struct canvas *canvas) {
     const struct box box = canvas->layout->parts[PART_CIRCLE];
     add_ring(canvas, box, line_of(canvas, BRIGHT_LINE), COLOR_FRAME);

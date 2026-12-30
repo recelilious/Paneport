@@ -51,7 +51,7 @@ Each line begins with `gamecheck: ` and is written at once, so the session's rec
 | `picture` | The first frame was shown |
 | `sound played` | A whole beep was played |
 | `sound failed` | A call of the stream failed |
-| `sound does not move on` | The stream's position stood for five seconds while frames came |
+| `sound does not move on` | The stream played and its position stood for five seconds while frames came. The time that the stream takes to open does not count |
 | `pad connected`, `pad pressed` | A slot of XInput is connected; a button, a trigger or a stick far from its middle was used |
 | `key` | A key other than Alt and F4 came down |
 | `mouse pointer`, `mouse motion`, `mouse button`, `mouse wheel` | The first of each |
@@ -62,7 +62,7 @@ Each line but the last comes once. The sums are numbers alone: no line names a k
 Three rules keep the lines true:
 
 - **Alt and F4 light up and never count,** for the line `key` or for the sums. The app's Quit sends them as real keys, so every run that ends by the menu would otherwise report a keyboard.
-- **The pointer counts only once it has been elsewhere** than where it was at the first picture, because Windows sends a move to a new window under the pointer.
+- **The pointer counts only once it has been elsewhere** than where it was at the first picture, because Windows sends a move to a new window under the pointer. When Windows does not give that place, the place of the first move stands for it.
 - **Sound is judged by the stream's position,** not by a start without an error. Paneport gives a program its stream also when the phone's output cannot start ([audio.md](audio.md) section 4), and then nothing is played and the speakers stay dark.
 
 When the window loses its activation, every key and button is let go. The window returns from `SC_KEYMENU` at once, so that a lone Alt or F10 cannot stop the program in a menu.

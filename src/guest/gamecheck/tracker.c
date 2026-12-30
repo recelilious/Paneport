@@ -178,13 +178,19 @@ static void place_pointer(struct tracker *tracker, LPARAM lparam) {
 }
 
 // Windows sends a move to a new window under the pointer. So a move counts only once the pointer
-// has been at another place than where it was when the window became ready.
+// has been at another place than where it was when the window became ready, or, when that is not
+// known, than where the first move put it.
 static void move_pointer(struct tracker *tracker, LPARAM lparam) {
     if (!tracker->ready) {
         return;
     }
-    const bool at_start = (tracker->has_start && x_of(lparam) == tracker->start_x &&
-                           y_of(lparam) == tracker->start_y) != 0;
+    if (!tracker->has_start) {
+        tracker->has_start = true;
+        tracker->start_x = x_of(lparam);
+        tracker->start_y = y_of(lparam);
+    }
+    const bool at_start =
+        (x_of(lparam) == tracker->start_x && y_of(lparam) == tracker->start_y) != 0;
     if (!tracker->pointer_left_start && at_start) {
         return;
     }
@@ -333,13 +339,22 @@ static void show_pads(struct tracker *tracker) {
 }
 
 // Counts a reading of a connected slot, and takes that slot for the drawing when it was used.
+// Nothing counts while the window is not active, but a change of that time counts with the first
+// reading after it.
 static void count_reading(struct tracker *tracker, unsigned slot, const struct pad_reading *reading,
                           bool changed) {
-    if (tracker->inactive || !is_in_use(reading)) {
+    struct pad_slot *at = &tracker->slots[slot];
+    if (tracker->inactive) {
+        at->changed_unseen = (at->changed_unseen || changed) != 0;
+        return;
+    }
+    const bool is_new = (changed || at->changed_unseen) != 0;
+    at->changed_unseen = false;
+    if (!is_in_use(reading)) {
         return;
     }
     tracker->pad_buttons_used |= buttons_of(reading);
-    if (changed) {
+    if (is_new) {
         tracker->current = slot;
     }
     say_once(tracker, ARRIVAL_PAD_PRESSED);
@@ -457,7 +472,8 @@ void tracker_sound(struct tracker *tracker, uint64_t now_ms, enum sound_state st
         tracker->sound_played_ms = played_ms;
         tracker->sound_moved_at = now_ms;
         tracker->sound_still_ms = 0U;
-    } else {
+    } else if (state == SOUND_PLAYING) {
+        // A stream that is still being opened has no position that could stand.
         tracker->sound_still_ms += since < SOUND_MOVING_MS ? since : SOUND_MOVING_MS;
     }
     const bool moving =

@@ -235,6 +235,7 @@ public sealed class GameKeyboard
 
         Follow();
         LetGoOfAll();
+        _router.LetGoOfKeys();
         Send(keys);
         KeysChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -264,6 +265,7 @@ public sealed class GameKeyboard
     private void Combine(long finger, BoardKey key)
     {
         LetGoOfAll();
+        _router.LetGoOfKeys();
         _fingers.Add(finger, (key, false));
         var modifiers = key.Usages.SkipLast(1).Aggregate(KeyModifiers.None, (held, usage) => held | ModifierOf(usage));
         Send([new UsKey(key.Usages[^1], modifiers)]);
@@ -461,6 +463,7 @@ public sealed class GameKeyboard
         if (_round != _output.Round)
         {
             Forget();
+            KeysChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -476,7 +479,7 @@ public sealed class GameKeyboard
         _round = _output.Round;
     }
 
-    // The menu opened, the app left the foreground, or the game's screen closes.
+    // The menu opened, the app left the foreground, a controller came or went, or the game's screen closes.
     private void OnReleased(object? sender, EventArgs e)
     {
         Forget();

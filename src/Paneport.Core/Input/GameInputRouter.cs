@@ -110,7 +110,8 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 
     /// <summary>
     /// Raised after everything that the game holds was let go of: by <see cref="ReleaseAll"/>, when the
-    /// menu opened, and when no game shows any more.
+    /// menu opened, and when no game shows any more. Raised as well when a controller came or went. What the controls
+    /// and the app's keyboard hold is let go of then, and the other gamepads and a hardware keyboard stay as they are.
     /// </summary>
     public event EventHandler? Released;
 
@@ -210,10 +211,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             }
             else
             {
-                ReleaseKeys();
-
-                // The keys that the controllers hold went up with the others.
-                LetGoOfControllers();
+                LetGoOfKeys();
             }
         }
     }
@@ -320,10 +318,19 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     internal ControlOutput OutputFor(TimeProvider time, Func<TimeSpan, Action, IDisposable> runLater) =>
         _output ??= new ControlOutput(this, time, runLater);
 
-    // The shared output let everything go, which takes what the controllers hold by the preset with it.
+    // As the app's keyboard closes, and before it types a text. That begins with everything up: a key that is down
+    // already would not be pressed again, and a held Shift would change what is typed.
+    internal void LetGoOfKeys()
+    {
+        ReleaseHeldKeys(InputHolders.Device | InputHolders.Typed);
+        LetGoOfControllers();
+    }
+
+    // The shared output let everything go, or a keyboard's keys went up, which takes what the controllers hold by the
+    // preset with it.
     internal void LetGoOfControllers()
     {
-        _controllerMouse.Forget();
+        _controllerMouse.Forget(_output);
         for (var slot = 0; slot < PlayerSlots.Count; slot++)
         {
             if (_plays[slot] is { HoldsAnything: true })
@@ -366,6 +373,10 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
         _controllers[slot] ??= PadState.Neutral;
         Apply(before);
         Finish();
+        if (isNew)
+        {
+            LetGoOfControls();
+        }
     }
 
     /// <summary>Takes a controller's new state. A controller that has no slot is ignored.</summary>
@@ -415,6 +426,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
         ResetChord(_chords[slot]);
         Apply(before);
         Finish();
+        LetGoOfControls();
     }
 
     /// <summary>Finds the controller of a player slot.</summary>
@@ -474,19 +486,19 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             {
                 if (key.Modifiers.HasFlag(modifier))
                 {
-                    SetKey(usage, true);
+                    SetKey(usage, true, InputHolders.Typed);
                 }
             }
         }
 
-        SetKey(key.Usage, down);
+        SetKey(key.Usage, down, InputHolders.Typed);
         if (!down)
         {
             for (var at = s_modifiers.Length - 1; at >= 0; at--)
             {
                 if (key.Modifiers.HasFlag(s_modifiers[at].Modifier))
                 {
-                    SetKey(s_modifiers[at].Usage, false);
+                    SetKey(s_modifiers[at].Usage, false, InputHolders.Typed);
                 }
             }
         }
@@ -716,6 +728,18 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
         }
     }
 
+    // What the controls and the app's keyboard hold goes when a controller comes or goes (C-0008 section 7), whether or
+    // not it is the only one.
+    private void LetGoOfControls()
+    {
+        if (_isActive)
+        {
+            ReleaseHeldKeys(InputHolders.Typed);
+            Finish();
+            Released?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     private void LetGoAll()
     {
         for (var slot = 0; slot < PlayerSlots.Count; slot++)
@@ -876,7 +900,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 
     private void ReleaseHeld()
     {
-        const InputHolders Everybody = InputHolders.Device | InputHolders.Screen;
+        const InputHolders Everybody = InputHolders.Device | InputHolders.Screen | InputHolders.Typed;
         ReleaseHeldKeys(Everybody);
         ReleaseHeldButtons(Everybody);
     }

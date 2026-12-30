@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "exeSha256": ["c1ffbe23cf24a7512dc32a57c0650082076de1866cc5e561126b682935ddd278"],
+    "slug": "paneport-check"
+  },
+  "name": "Game check",
+  "executable": {
+    "path": "gamecheck.exe"
+  },
+  "architecture": "x86_64",
+  "drm": {
+    "ceg": "no"
+  },
+  "graphicsApi": ["d3d11"],
+  "rating": "untested",
+  "reports": []
+}

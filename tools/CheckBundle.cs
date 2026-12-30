@@ -3,7 +3,7 @@
 
 // Checks a built app bundle against eng/bundle-layout.json (C-0009 section 4, S4.4.8) and reports
 // what each part of the bundle weighs. The checks, each of which names the file and the rule that
-// it breaks and never a value that it found:
+// it breaks and never a value that it found, but for the hash that a title entry must name:
 //
 // - every required framework, PE module and file is in place, and none is missing or in another folder:
 //   a framework only in Frameworks/, a PE module only in its folder under wine/, a Mach-O file
@@ -11,6 +11,8 @@
 // - every Mach-O file, thin or fat, is arm64 and built for iOS, and each PE module has the machine
 //   that its folder expects, or that of the test programs;
 // - a module that the two flavors build differently, the Dock host, is the build of the flavor;
+// - a program that is a title of the app's own has that title's entry in the bundle, which names it
+//   and its SHA-256;
 // - nothing that C-0009 section 4 excludes (C-0003 section 8) is in the bundle, by the name
 //   patterns of the layout file;
 // - the test programs are only in the device test flavor, and there each is listed in
@@ -238,6 +240,7 @@ internal static class Rules
     public const string PeLocation = "pe-location";
     public const string PeMachine = "pe-machine";
     public const string ModuleVariant = "module-variant";
+    public const string TitleProgram = "title-program";
     public const string Excluded = "excluded-content";
     public const string TestProgramInMain = "test-program-in-main";
     public const string TestProgramList = "test-program-list";
@@ -342,7 +345,8 @@ internal sealed class Layout
                 Texts(item, "machines", source).Select(machine => Machine(machine, source)).ToList(),
                 Flag(item, "required", source),
                 Texts(item, "requiredModules", source),
-                item.TryGetProperty("testFlavorText", out _) ? Text(item, "testFlavorText", source) : null))
+                item.TryGetProperty("testFlavorText", out _) ? Text(item, "testFlavorText", source) : null,
+                item.TryGetProperty("title", out _) ? Text(item, "title", source) : null))
             .ToList();
         var requiredFiles = Texts(root, "requiredFiles", source);
 
@@ -460,9 +464,10 @@ internal sealed class Layout
 internal sealed record FrameworkRule(string Name, bool Required);
 
 // With TestFlavorText the flavors hold different builds of the folder's modules: the test flavor's hold
-// that text in UTF-16, and the main app's do not.
+// that text in UTF-16, and the main app's do not. Title is the entry, in the bundle, of the title whose
+// program is one of the required modules.
 internal sealed record PeFolderRule(string Path, IReadOnlyList<ushort> Machines, bool Required, IReadOnlyList<string> RequiredModules,
-    string? TestFlavorText = null);
+    string? TestFlavorText = null, string? Title = null);
 
 internal sealed record TestProgramRule(string Folder, string Sums, IReadOnlyList<ushort> Machines, IReadOnlyList<string> Names);
 
@@ -973,7 +978,7 @@ internal static class Checker
             else
             {
                 findings.Add(new Finding(entry.Path, Rules.PeLocation,
-                    "a PE module belongs in its folder under wine/, a Windows program of ours in dockhost/ or test-programs/"));
+                    "a PE module belongs in its folder under wine/, a Windows program of ours in dockhost/, gamecheck/ or test-programs/"));
             }
         }
     }
@@ -1025,7 +1030,68 @@ internal static class Checker
                         : "the module is the device test flavor's build, which the main app never holds"));
                 }
             }
+
+            if (rule.Title is { } title)
+            {
+                CheckTitle(entries, byPath, rule, title, findings);
+            }
         }
+    }
+
+    // The entry of a title of the app's own names the program that the bundle holds, by its path and
+    // by the one SHA-256 that it has (C-0008 section 2). A program that is missing is a finding of the
+    // required modules already.
+    private static void CheckTitle(List<Entry> entries, Dictionary<string, Entry> byPath, PeFolderRule rule, string title,
+        List<Finding> findings)
+    {
+        if (!byPath.TryGetValue(title, out var file) || file.IsDirectory)
+        {
+            findings.Add(new Finding(title, Rules.MissingFile, $"the title entry of the program in {rule.Path}/ is not in the bundle"));
+            return;
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(File.ReadAllBytes(file.FullPath));
+        }
+        catch (JsonException)
+        {
+            findings.Add(new Finding(title, Rules.TitleProgram, "the title entry is not JSON"));
+            return;
+        }
+
+        using (document)
+        {
+            var name = member(member(document.RootElement, "executable"), "path");
+            var module = name.ValueKind == JsonValueKind.String
+                ? rule.RequiredModules.FirstOrDefault(required => required == name.GetString())
+                : null;
+            if (module is null)
+            {
+                findings.Add(new Finding(title, Rules.TitleProgram, $"executable.path does not name a required module of {rule.Path}/"));
+                return;
+            }
+
+            var program = entries.FirstOrDefault(entry => !entry.IsDirectory
+                && string.Equals(entry.Path, $"{rule.Path}/{module}", StringComparison.OrdinalIgnoreCase));
+            if (program is null)
+            {
+                return;
+            }
+
+            var hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(program.FullPath)));
+            var named = member(member(document.RootElement, "id"), "exeSha256");
+            if (named.ValueKind != JsonValueKind.Array || named.GetArrayLength() != 1
+                || named[0].ValueKind != JsonValueKind.String || named[0].GetString() != hash)
+            {
+                findings.Add(new Finding(title, Rules.TitleProgram,
+                    $"id.exeSha256 is not the one hash of {program.Path}; it must be [\"{hash}\"]"));
+            }
+        }
+
+        static JsonElement member(JsonElement element, string name) =>
+            element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) ? value : default;
     }
 
     // Whether a file holds a text in UTF-16, as a Windows program holds its strings.
@@ -2044,6 +2110,8 @@ internal static class SelfTest
                 [(DockHost, Rules.ModuleVariant)]);
         }
 
+        GameCheckCases(root, layout);
+
         var missing = Path.Combine(root, "todayMissing", "Paneport.app");
         Directory.CreateDirectory(missing);
         Write(missing, Flavor.Main, true);
@@ -2069,6 +2137,40 @@ internal static class SelfTest
                 ("wine/aarch64-windows/kernelbase.dll", Rules.MissingModule),
                 ("wine/nls/sortdefault.nls", Rules.MissingFile),
             ]);
+    }
+
+    // The program of the app's own title and its entry, against the layout file of the repository.
+    private static void GameCheckCases(string root, Layout layout)
+    {
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Pe(0x8664)));
+        var wrong = (hash[0] == '0' ? "1" : "0") + hash[1..];
+        string appWith(string folder, Action<string> change)
+        {
+            var app = Path.Combine(root, folder, "Paneport.app");
+            Directory.CreateDirectory(app);
+            Write(app, Flavor.Main, true);
+            change(app);
+            return app;
+        }
+
+        Expect("a title that names the program's hash passes",
+            appWith("titleRight", app => Text(app, GameCheckTitle, TitleText(hash))), Flavor.Main, layout, []);
+
+        var other = appWith("titleWrong", app => Text(app, GameCheckTitle, TitleText(wrong)));
+        Expect("a title with a wrong hash fails", other, Flavor.Main, layout, [(GameCheckTitle, Rules.TitleProgram)]);
+        Check("the finding of a wrong hash names the right one",
+            Checker.Check(other, Flavor.Main, layout).Findings.Any(finding => finding.Text.Contains(hash, StringComparison.Ordinal)),
+            "the hash is not in the message");
+
+        Expect("a missing title entry fails", appWith("titleMissing", app => File.Delete(P(app, GameCheckTitle))),
+            Flavor.Main, layout, [(GameCheckTitle, Rules.MissingFile)]);
+        Expect("a missing program of a title fails", appWith("titleNoProgram", app => File.Delete(P(app, GameCheck))),
+            Flavor.Main, layout, [(GameCheck, Rules.MissingModule)]);
+        Expect("a title with two hashes fails", appWith("titleTwo", app => Text(app, GameCheckTitle, TitleText(hash, wrong))),
+            Flavor.Main, layout, [(GameCheckTitle, Rules.TitleProgram)]);
+        Expect("a title that names another program fails",
+            appWith("titleOther", app => Text(app, GameCheckTitle, TitleText(hash).Replace("gamecheck.exe", "other.exe", StringComparison.Ordinal))),
+            Flavor.Main, layout, [(GameCheckTitle, Rules.TitleProgram)]);
     }
 
     private static void Reports(string root, Layout layout)
@@ -2214,6 +2316,10 @@ internal static class SelfTest
             // The Dock host, our own x86-64 program, which has one more mode in the test flavor.
             Put(app, DockHost, DockHostFile(flavor));
 
+            // The check program, with the entry of its title.
+            Put(app, GameCheck, Pe(0x8664));
+            Text(app, GameCheckTitle, TitleText(Convert.ToHexStringLower(SHA256.HashData(Pe(0x8664)))));
+
             WriteTemplate(app, RepositoryVersion());
         }
 
@@ -2234,6 +2340,13 @@ internal static class SelfTest
     }
 
     private const string DockHost = "dockhost/dockhost.exe";
+
+    private const string GameCheck = "gamecheck/gamecheck.exe";
+
+    private const string GameCheckTitle = "compat/titles/local-paneport-check.json";
+
+    private static string TitleText(params string[] hashes) =>
+        $"{{ \"id\": {{ \"exeSha256\": [{string.Join(", ", hashes.Select(hash => $"\"{hash}\""))}] }}, \"executable\": {{ \"path\": \"gamecheck.exe\" }} }}\n";
 
     private static byte[] DockHostFile(Flavor flavor) =>
         flavor == Flavor.Test ? [.. Pe(0x8664), .. Encoding.Unicode.GetBytes("--try")] : Pe(0x8664);

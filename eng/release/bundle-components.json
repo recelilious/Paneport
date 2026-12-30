@@ -291,6 +291,11 @@
       "note": "The Dock host, dockhost.exe, of src/guest/dockhost (C-0009 section 4, docs/design/dock-host.md section 7): our own C code under the MIT license, with nothing of Valve in it. llvm-mingw links the start-up code of the mingw-w64 runtime into it, as into the test programs."
     },
     {
+      "path": "gamecheck/**",
+      "components": ["Paneport", "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)", "mingw-w64 runtime"],
+      "note": "The check program, gamecheck.exe, of src/guest/gamecheck, the program of the title that the app ships: our own C code under the MIT license. llvm-mingw links the start-up code of the mingw-w64 runtime into it, as into the test programs."
+    },
+    {
       "path": "test-programs/**",
       "components": ["Paneport", "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)", "mingw-w64 runtime"],
       "note": "Only in the device test flavor: the Win32 test programs of tests/win32, our own C code under the MIT license, and the list of their SHA-256 hashes (C-0009 section 4). llvm-mingw links the start-up code of the mingw-w64 runtime into each program (ZPL-2.1, docs/design/forks.md section 9) and may link parts of compiler-rt, so both are components of the folder."

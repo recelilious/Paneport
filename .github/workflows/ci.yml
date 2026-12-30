@@ -1641,7 +1641,8 @@ jobs:
       # bundles as test-programs/ with their SHA-256 list, and the Dock host of each flavor, which
       # both bundle as dockhost/dockhost.exe (C-0009 section 4), as the builds job built them. The
       # main app holds the program that ships, and the device test flavor the variant with the mode
-      # --try (docs/design/dock-host.md section 10). The builds of the apps fail without them.
+      # --try (docs/design/dock-host.md section 10). Both bundle the same check program as
+      # gamecheck/gamecheck.exe. The builds of the apps fail without them.
       - name: Download the test programs and the Dock host (the builds job's)
         id: programs
         if: ${{ !cancelled() }}
@@ -1707,6 +1708,11 @@ jobs:
             exit 1
           fi
           cat "$RUNNER_TEMP/dockhost-sums"
+
+      # The hash of the check program, which the check of the bundle compares with its title's entry.
+      - name: Check that the check program is there
+        if: ${{ !cancelled() }}
+        run: shasum -a 256 build/gamecheck/product/gamecheck.exe
 
       # Release with full ahead-of-time compilation and the interpreter off (C-0009 section 3),
       # without signing. The build stamp gets the pull request's head commit, because the job
@@ -1936,7 +1942,8 @@ jobs:
       # S4.4.8: each app against eng/bundle-layout.json, which holds only what the bundle holds so
       # far and gets stricter as the runtime lands: architectures and folders of frameworks and PE
       # modules, nothing that C-0009 section 4 excludes, test programs only in the device test
-      # flavor, each flavor's own build of the Dock host, and a clean template prefix. The size
+      # flavor, each flavor's own build of the Dock host, the entry of the app's own title with its
+      # program's hash, and a clean template prefix. The size
       # report of each app goes to the job summary. It goes on with the other flavor after a
       # failure, as the steps above do.
       - name: Check the layout and size of both apps (tools/CheckBundle.cs)

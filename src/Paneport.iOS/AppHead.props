@@ -151,6 +151,25 @@ SPDX-License-Identifier: MIT
   </Target>
 
   <!--
+  The check program, the program of the title that the app ships (compat/titles/local-paneport-check.json),
+  our own x86-64 Windows program, which eng/mac/build-gamecheck.sh builds before the app. Both
+  flavors hold the same file. Outside CI the app builds without it, as a developer may not have
+  llvm-mingw; in CI the build fails. The simulator build never holds it, as it has no Wine runtime.
+  -->
+  <PropertyGroup>
+    <PaneportGameCheck Condition="'$(PaneportGameCheck)' == ''">$(MSBuildThisFileDirectory)../../build/gamecheck/product/gamecheck.exe</PaneportGameCheck>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PaneportSimulator)' != 'true' And Exists('$(PaneportGameCheck)')">
+    <BundleResource Include="$(PaneportGameCheck)" Link="gamecheck/gamecheck.exe" />
+  </ItemGroup>
+
+  <Target Name="PaneportRequireGameCheck" BeforeTargets="BeforeBuild"
+          Condition="'$(GITHUB_ACTIONS)' == 'true' And '$(PaneportSimulator)' != 'true' And !Exists('$(PaneportGameCheck)')">
+    <Error Text="The app bundles the check program, and $(PaneportGameCheck) does not exist. Run eng/mac/build-gamecheck.sh --product first." />
+  </Target>
+
+  <!--
   The build stamp of Diagnostics (ios-app-head.md section 6), as values of the runtime's
   configuration, which AppContext.GetData reads; the trimmer of iOS builds removes every
   AssemblyMetadataAttribute, so assembly metadata would be lost (IL2045). CI passes the

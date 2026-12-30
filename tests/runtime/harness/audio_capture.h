@@ -19,7 +19,8 @@
 // file's name in the case's log folder.
 #define PP_AUDIO_CAPTURE_VARIABLE "PANEPORT_AUDIO_CAPTURE"
 #define PP_AUDIO_CAPTURE_FILE "capture.pcm"
-// The folder that holds the capture file of the "late" case, which is not there at the start.
+// The folder that holds the capture file of the "late" case, which is not there at the start, and
+// of the "never" case, where it is never made.
 #define PP_AUDIO_LATE_FOLDER "late"
 // How long the "left" case watches whether the pulls go on, in milliseconds.
 #define PP_AUDIO_LEFT_WAIT_MS 300U

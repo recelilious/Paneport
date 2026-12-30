@@ -414,7 +414,7 @@ Not yet broken into stages:
 
 - Vulkan, then Direct3D 9, OpenGL and Direct3D 12, once Direct3D 11 is finished (D11). C-0003 allows MoltenVK for Vulkan. Vulkan alone does not bring Direct3D 9: DXVK's Direct3D 9 is not supported on Metal ([graphics_directx_to_metal.md](../research/graphics_directx_to_metal.md)), so it needs a path of its own.
 - An input check page for players, in Settings and without Windows. It shows what the app receives from a controller, a keyboard, a mouse and touches. Asked for by recelilious on 2026-12-23; it starts once the package for the first real game is built.
-- A check program inside Windows, in the library from the start. It shows whether the same input arrives there, and checks picture, sound and frame rate. Asked for by recelilious on 2026-12-23; it starts after the first real game has run on the phone. An entry that nobody imported may need a change to C-0008.
+- A check program inside Windows, in the library from the start. It shows whether the same input arrives there, and checks picture, sound and frame rate. Asked for by recelilious on 2026-12-23. It is now two stages of M8.5: S8.5.22 builds the program ([game-check.md](game-check.md)), and S8.5.23 puts it into the library, which needs contract changes that wait for recelilious.
 - Wine Mono for .NET games, downloaded on the device (C-0003 section 8).
 - Microsoft's redistributable runtimes on the device.
 - Cloud saves for Direct-path titles (C-0007 section 7).

@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// S6.1.3, S6.1.4, S6.0.1, S8.1.4: the scripted input of the cases "input", "input_text", "smoke",
-// "closing" and "kill_in_input_drain" and of those of Windows.Gaming.Input (harness/input_script.c)
-// is well formed, follows the rules of the host's input queue and the program's format, and equals
-// the expected output of the case; the log and the summary of the delays that the child uses work.
+// S6.1.3, S6.1.4, S6.0.1, S8.1.4, S8.5.22: the scripted input of the cases "input", "input_text",
+// "smoke", "closing" and "kill_in_input_drain", of those of Windows.Gaming.Input and of those of
+// the check program (harness/input_script.c) is well formed, follows the rules of the host's input
+// queue and the program's format, and equals the expected output of the case; the log and the
+// summary of the delays that the child uses work.
 
 #include <math.h>
 #include <pthread.h>
@@ -18,6 +19,8 @@
 
 #include "case_file.h"
 #include "input_script.h"
+// The number of the check program's keys.
+#include "../../../src/guest/gamecheck/layout.h"
 #include "pp_check.h"
 
 #ifndef PP_REPOSITORY_ROOT
@@ -1768,6 +1771,243 @@ static void close_cases_match_script(void) {
     }
 }
 
+// --- The scripts of the check program ------------------------------------------------------
+
+#define CHECK_LIT_PREFIX "input: lit "
+
+// The keys that close the program: Left Alt goes down, F4 goes down and up, and Left Alt goes up,
+// and no line follows.
+static void check_alt_and_f4(const pp_input_step_t *step) {
+    static const uint32_t k_usages[] = {0xe2U, 0x3dU, 0x3dU, 0xe2U};
+    static const uint32_t k_states[] = {1U, 1U, 0U, 0U};
+    PP_CHECK_EQUAL(step->kind, PP_INPUT_STEP_DEVICE);
+    PP_CHECK_EQUAL(pp_input_step_event_count(step), 4U);
+    for (size_t event = 0U; event < 4U; event++) {
+        check_key(&step->events[event], k_usages[event], k_states[event]);
+    }
+    PP_CHECK_EQUAL(pp_input_step_line_count(step), 0U);
+}
+
+// A step of the lit script changes one thing: one event, and one line that names all that is lit
+// then, or two for what goes dark by itself. The program that ships gets a few events and then
+// Alt+F4, or Alt+F4 alone.
+static void gamecheck_is_well_formed(void) {
+    const pp_input_step_t *step = NULL;
+    for (size_t index = 0U; (step = pp_input_gamecheck_step(index)) != NULL; index++) {
+        PP_CHECK(step->name != NULL && step->name[0] != '\0');
+        PP_CHECK_EQUAL(pp_input_step_event_count(step), 1U);
+        check_event(&step->events[0]);
+        PP_CHECK_EQUAL(step->kind, step->events[0].kind == PP_INPUT_GAMEPAD ? PP_INPUT_STEP_PAD
+                                                                            : PP_INPUT_STEP_DEVICE);
+        const size_t lines = pp_input_step_line_count(step);
+        PP_CHECK(lines == 1U || lines == 2U);
+        for (size_t line = 0U; line < lines; line++) {
+            PP_CHECK(strncmp(step->lines[line], CHECK_LIT_PREFIX, sizeof CHECK_LIT_PREFIX - 1U) ==
+                     0);
+            PP_CHECK(strlen(step->lines[line]) < PP_INPUT_LOG_LINE_SIZE);
+        }
+    }
+    PP_CHECK(pp_input_gamecheck_step(pp_input_gamecheck_count()) == NULL);
+
+    PP_CHECK_EQUAL(pp_input_quit_count(), 1U);
+    check_alt_and_f4(pp_input_quit_step(0U));
+    PP_CHECK(pp_input_quit_step(1U) == NULL);
+    const size_t count = pp_input_product_count();
+    PP_CHECK_EQUAL(count, 4U);
+    for (size_t index = 0U; index + 1U < count; index++) {
+        const pp_input_step_t *before = pp_input_product_step(index);
+        for (size_t event = 0U; event < pp_input_step_event_count(before); event++) {
+            check_event(&before->events[event]);
+        }
+        PP_CHECK(pp_input_step_line_count(before) >= 1U);
+    }
+    check_alt_and_f4(pp_input_product_step(count - 1U));
+    PP_CHECK(pp_input_product_step(count) == NULL);
+}
+
+// The four steps from this one on: Alt goes down, Enter goes down and up while it is held, and Alt
+// goes up.
+static void check_alt_and_enter(size_t first) {
+    static const uint32_t k_usages[4] = {0xe2U, 0x28U, 0x28U, 0xe2U};
+    static const uint32_t k_states[4] = {1U, 1U, 0U, 0U};
+    static const char *const k_lines[4] = {
+        CHECK_LIT_PREFIX "key 038",
+        CHECK_LIT_PREFIX "key 01C, key 038",
+        CHECK_LIT_PREFIX "key 038",
+        CHECK_LIT_PREFIX "nothing",
+    };
+    for (size_t at = 0U; at < 4U; at++) {
+        const pp_input_step_t *step = pp_input_gamecheck_step(first + at);
+        PP_CHECK(step != NULL);
+        if (step == NULL) {
+            return;
+        }
+        check_key(&step->events[0], k_usages[at], k_states[at]);
+        PP_CHECK_TEXT(step->lines[0], k_lines[at]);
+    }
+}
+
+// Each place of a key in the picture goes down once, alone, and up again, and its number is its
+// own. After the last of them comes Enter with Alt held.
+static void gamecheck_presses_every_key(void) {
+    uint32_t usages[KEY_COUNT];
+    const char *numbers[KEY_COUNT];
+    size_t keys = 0U;
+    size_t combined = 0U;
+    const pp_input_step_t *step = NULL;
+    for (size_t index = 0U; (step = pp_input_gamecheck_step(index)) != NULL; index++) {
+        if (step->events[0].kind != PP_INPUT_KEY) {
+            continue;
+        }
+        if (keys == KEY_COUNT) {
+            check_alt_and_enter(index);
+            combined++;
+            index += 3U;
+            continue;
+        }
+        const pp_input_step_t *up = pp_input_gamecheck_step(++index);
+        PP_CHECK(up != NULL && keys < KEY_COUNT);
+        if (up == NULL || keys >= KEY_COUNT) {
+            return;
+        }
+        check_key(&up->events[0], step->events[0].code, 0U);
+        PP_CHECK_EQUAL(step->events[0].state, 1U);
+        PP_CHECK_TEXT(up->lines[0], CHECK_LIT_PREFIX "nothing");
+        static const char k_key[] = CHECK_LIT_PREFIX "key ";
+        PP_CHECK(strncmp(step->lines[0], k_key, sizeof k_key - 1U) == 0);
+        numbers[keys] = step->lines[0];
+        usages[keys] = step->events[0].code;
+        for (size_t before = 0U; before < keys; before++) {
+            PP_CHECK(usages[before] != usages[keys]);
+            PP_CHECK(strcmp(numbers[before], numbers[keys]) != 0);
+        }
+        keys++;
+    }
+    PP_CHECK_EQUAL(keys, KEY_COUNT);
+    PP_CHECK_EQUAL(combined, 1U);
+}
+
+// The expected output of the lit case holds, among the lines of the program itself, the "input: "
+// lines of the script, and ends with the result. The planted case rests on its fourth line.
+static void gamecheck_matches_expected_output(void) {
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/gamecheck_input.txt",
+                   PP_REPOSITORY_ROOT);
+    FILE *file = fopen(path, "r");
+    PP_CHECK(file != NULL);
+    if (file == NULL) {
+        return;
+    }
+    size_t index = 0U;
+    size_t at = 0U;
+    size_t number = 0U;
+    bool ready = false;
+    char line[512];
+    char last[512] = "";
+    while (fgets(line, sizeof line, file) != NULL) {
+        number++;
+        (void)snprintf(last, sizeof last, "%s", line);
+        if (number == 4U) {
+            PP_CHECK_TEXT(line, "= " CHECK_LIT_PREFIX "key 001\n");
+        }
+        if (strncmp(line, "= input: ", 9U) != 0) {
+            continue;
+        }
+        char want[512] = "= " PP_INPUT_READY_LINE "\n";
+        if (ready) {
+            const pp_input_step_t *step = pp_input_gamecheck_step(index);
+            PP_CHECK(step != NULL);
+            if (step == NULL) {
+                break;
+            }
+            (void)snprintf(want, sizeof want, "= %s\n", step->lines[at]);
+            at++;
+            if (at == pp_input_step_line_count(step)) {
+                index++;
+                at = 0U;
+            }
+        }
+        ready = true;
+        PP_CHECK_TEXT(line, want);
+    }
+    PP_CHECK_EQUAL(index, pp_input_gamecheck_count());
+    PP_CHECK_TEXT(last, "= result: pass\n");
+    (void)fclose(file);
+}
+
+// The expected output of a case of the program that ships holds the lines that the child waits for
+// before the first step, those of the steps, and the line of the sums.
+static void expect_program_file(const char *name, script_t script) {
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/%s", PP_REPOSITORY_ROOT, name);
+    FILE *file = fopen(path, "r");
+    PP_CHECK(file != NULL);
+    if (file == NULL) {
+        return;
+    }
+    char line[512];
+    char want[512];
+    for (size_t at = 0U; at < PP_INPUT_CHECK_READY_LINES; at++) {
+        (void)snprintf(want, sizeof want, "= %s\n", pp_input_check_ready[at]);
+        PP_CHECK(fgets(line, sizeof line, file) != NULL);
+        PP_CHECK_TEXT(line, want);
+    }
+    const pp_input_step_t *step = NULL;
+    for (size_t index = 0U; (step = script(index)) != NULL; index++) {
+        for (size_t at = 0U; at < pp_input_step_line_count(step); at++) {
+            (void)snprintf(want, sizeof want, "= %s\n", step->lines[at]);
+            PP_CHECK(fgets(line, sizeof line, file) != NULL);
+            PP_CHECK_TEXT(line, want);
+        }
+    }
+    PP_CHECK(fgets(line, sizeof line, file) != NULL);
+    PP_CHECK(strncmp(line, "~ " PP_INPUT_CHECK_SUMS, sizeof PP_INPUT_CHECK_SUMS + 1U) == 0);
+    PP_CHECK(fgets(line, sizeof line, file) == NULL);
+    (void)fclose(file);
+}
+
+static void product_matches_expected_output(void) {
+    expect_program_file("gamecheck_product.txt", pp_input_product_step);
+    expect_program_file("gamecheck_quit_only.txt", pp_input_quit_step);
+}
+
+// The cases of the check program that the child plays into: each has a display, and more time than
+// its script may take.
+static void gamecheck_cases_match_script(void) {
+    static const struct {
+        const char *path;
+        const char *program;
+        pp_case_input_t input;
+        pp_case_audio_t audio;
+    } k_cases[] = {
+        {"cases/gamecheck_input.json", "gamecheck_test.exe", PP_CASE_INPUT_GAMECHECK,
+         PP_CASE_AUDIO_NONE},
+        {"planted/gamecheck_wrong_line.json", "gamecheck_test.exe", PP_CASE_INPUT_GAMECHECK,
+         PP_CASE_AUDIO_NONE},
+        {"cases/gamecheck_product.json", "gamecheck.exe", PP_CASE_INPUT_GAMECHECK_PRODUCT,
+         PP_CASE_AUDIO_UNCHECKED},
+        {"cases/gamecheck_quit_only.json", "gamecheck.exe", PP_CASE_INPUT_GAMECHECK_QUIT,
+         PP_CASE_AUDIO_UNCHECKED},
+    };
+    for (size_t index = 0U; index < sizeof k_cases / sizeof k_cases[0]; index++) {
+        char path[1024];
+        (void)snprintf(path, sizeof path, "%s/tests/runtime/%s", PP_REPOSITORY_ROOT,
+                       k_cases[index].path);
+        pp_case_t test;
+        char error[256] = "";
+        PP_CHECK(pp_case_read(path, &test, error, sizeof error));
+        PP_CHECK_TEXT(test.program, k_cases[index].program);
+        PP_CHECK_EQUAL(test.input, k_cases[index].input);
+        PP_CHECK_EQUAL(test.audio, k_cases[index].audio);
+        PP_CHECK(test.has_display);
+        PP_CHECK_EQUAL(test.display.width * test.display.scale, PP_INPUT_SCRIPT_WIDTH);
+        PP_CHECK_EQUAL(test.display.height * test.display.scale, PP_INPUT_SCRIPT_HEIGHT);
+        PP_CHECK(test.timeout_seconds >
+                 PP_INPUT_GAMECHECK_SEQUENCE_SECONDS + PP_INPUT_STEP_SECONDS);
+        pp_case_free(&test);
+    }
+}
+
 static void latency_summary(void) {
     pp_input_latency_t latency = {.count = 0U};
     char text[256];
@@ -1840,6 +2080,11 @@ int main(int argc, char **argv) {
         {"close_is_well_formed", close_is_well_formed},
         {"close_matches_expected_output", close_matches_expected_output},
         {"close_cases_match_script", close_cases_match_script},
+        {"gamecheck_is_well_formed", gamecheck_is_well_formed},
+        {"gamecheck_presses_every_key", gamecheck_presses_every_key},
+        {"gamecheck_matches_expected_output", gamecheck_matches_expected_output},
+        {"product_matches_expected_output", product_matches_expected_output},
+        {"gamecheck_cases_match_script", gamecheck_cases_match_script},
         {"latency_summary", latency_summary},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));

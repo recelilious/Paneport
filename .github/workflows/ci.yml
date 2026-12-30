@@ -299,8 +299,8 @@ jobs:
 
   # C-0011 section 4: what the runtime and ios jobs share, so that both can start when this job
   # ends. These are the forks' builds, LLVM 15 and the template prefix, which it saves to the cache,
-  # and the Win32 test programs and the Dock host, which it uploads with the SHA-256 hashes of the
-  # files. It runs none of them.
+  # and the Win32 test programs, the Dock host and the check program, which it uploads with the
+  # SHA-256 hashes of the files. It runs none of them.
   builds:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
@@ -566,6 +566,15 @@ jobs:
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: eng/mac/build-dockhost.sh
 
+      # S8.5.22: the check program, which shows a player what arrives inside Windows, and its test
+      # build (docs/design/game-check.md). The script also checks that the program that ships holds
+      # no test mode, loads where a game does, imports only the libraries that it may and holds no
+      # path of the runner, and that our own code opens no file.
+      - name: Build the check program (eng/mac/build-gamecheck.sh)
+        id: gamecheck
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: eng/mac/build-gamecheck.sh
+
       # S4.0.3: the hashes of the programs that the ios job bundles into the device test flavor:
       # those of build/win32/x86_64 and, as x86_<name> in the list, some of build/win32/i686.
       - name: List the SHA-256 hashes of the test programs (eng/mac/stage-test-programs.sh)
@@ -593,11 +602,11 @@ jobs:
             echo 'PANEPORT_SUMS'
           } >> "$GITHUB_OUTPUT"
 
-      # A hash of every program and library that the two build scripts made, which the runtime job
+      # A hash of every program and library that the build scripts made, which the runtime job
       # compares with what it builds itself.
       - name: List the SHA-256 hashes of all programs and libraries (eng/mac/hash-programs.sh)
         id: file-hashes
-        if: ${{ !cancelled() && steps.win32.outcome == 'success' && steps.win32-i686.outcome == 'success' && steps.dockhost.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.win32.outcome == 'success' && steps.win32-i686.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.gamecheck.outcome == 'success' }}
         run: |
           sums=$(eng/mac/hash-programs.sh)
           printf '%s\n' "$sums" | tee build/programs.sha256
@@ -617,7 +626,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: echo "name=builds-programs-$HEAD_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
-      - name: Upload the test programs and the Dock host
+      - name: Upload the test programs, the Dock host and the check program
         if: ${{ !cancelled() && steps.program-hashes.outcome == 'success' && steps.dockhost-hashes.outcome == 'success' && steps.file-hashes.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -628,6 +637,7 @@ jobs:
             build/win32/*/*.exe
             build/win32/*/*.dll
             build/dockhost/*/*.exe
+            build/gamecheck/*/*.exe
           if-no-files-found: error
           # Long enough to run the failed jobs of a run again; after that, all jobs run again.
           retention-days: 7
@@ -804,12 +814,24 @@ jobs:
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/dockhost/x86_64
 
+      # S8.5.22: the check program and its test build, which the cases gamecheck_* run.
+      - name: Build the check program (eng/mac/build-gamecheck.sh)
+        id: gamecheck
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: eng/mac/build-gamecheck.sh
+
+      - name: Analyze the check program (llvm-mingw's clang-tidy)
+        if: ${{ !cancelled() && steps.gamecheck.outcome == 'success' }}
+        run: |
+          PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
+          PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/gamecheck/x86_64
+
       # C-0011 section 4: two machines build the same files. The cases below run the files that this
       # job built, and the apps of the ios job carry those of the builds job, so every program and
-      # library that either build script made is compared, hash by hash. Both jobs build from one
-      # commit with one llvm-mingw, and the link leaves the time out.
-      - name: Check that the programs and the Dock host are the files of the builds job (eng/mac/hash-programs.sh)
-        if: ${{ !cancelled() && steps.win32.outcome == 'success' && steps.win32-i686.outcome == 'success' && steps.dockhost.outcome == 'success' }}
+      # library that a build script made is compared, hash by hash. Both jobs build from one commit
+      # with one llvm-mingw, and the link leaves the time out.
+      - name: Check that the programs are the files of the builds job (eng/mac/hash-programs.sh)
+        if: ${{ !cancelled() && steps.win32.outcome == 'success' && steps.win32-i686.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.gamecheck.outcome == 'success' }}
         env:
           BUILDS_SUMS: ${{ needs.builds.outputs.programs }}
         run: |
@@ -891,7 +913,7 @@ jobs:
       # (docs/design/runtime-macos-harness.md section 6).
       - name: Run the harness's cases from a copy of the template prefix (eng/mac/run-harness.sh --mode single)
         id: cases
-        if: ${{ !cancelled() && steps.wine-cache.outputs.cache-hit == 'true' && steps.fex-cache.outputs.cache-hit == 'true' && steps.dxmt-cache.outputs.cache-hit == 'true' && steps.win32.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.wine-cache.outputs.cache-hit == 'true' && steps.fex-cache.outputs.cache-hit == 'true' && steps.dxmt-cache.outputs.cache-hit == 'true' && steps.win32.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.gamecheck.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
         run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template --jobs 2
 
       # Each run of the runner replaces its logs, so the cases' logs are kept before the next.
@@ -971,7 +993,7 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/planted-map
           fi
 
-      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all eight.
+      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all nine.
       # The job's summary keeps the table of the real cases only. It runs in the mode of the cases
       # above, which name it, since the runner's default became single mode in M4.3.
       - name: Run the planted cases, which must fail and be named
@@ -1021,6 +1043,12 @@ jobs:
           # S6.1.3: one button mask of the first gamepad state is wrong, in line 3 of the expected output.
           if ! grep -qxF "FAIL input_wrong_line: line 3 differs: expected = input: pad 0 buttons=0002 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0, printed input: pad 0 buttons=0001 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0" <<< "$output"; then
             echo "::error title=Planted cases::The run did not name input_wrong_line and its wrong line."
+            exit 1
+          fi
+          # S8.5.22: the check program's line about a key that lights is another than the case
+          # expects, in line 4 of the expected output.
+          if ! grep -qxF "FAIL gamecheck_wrong_line: line 4 differs: expected = input: lit key 002, printed input: lit key 001" <<< "$output"; then
+            echo "::error title=Planted cases::The run did not name gamecheck_wrong_line and its wrong line."
             exit 1
           fi
           # M8.1: an abort of the C library's own on a program's thread ends the app, with a record.

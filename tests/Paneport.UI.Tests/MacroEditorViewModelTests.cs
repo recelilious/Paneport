@@ -154,6 +154,153 @@ public sealed class MacroEditorViewModelTests
         panel.AssertKept();
     }
 
+    // A step of waiting takes at most five seconds.
+    [Fact]
+    public async Task ALongHoldKeepsItsLength()
+    {
+        using var panel = await Panel.OpenAsync();
+        var macro = panel.OpenTheMacro();
+        macro.Record.Command.Execute(null);
+
+        panel.Press(1, W, 8000);
+
+        Assert.Equal(
+            [MacroStep.Down(s_w), MacroStep.Wait(5000), MacroStep.Wait(3000), MacroStep.Up(s_w)], panel.Steps);
+        Assert.DoesNotContain("full", macro.Recorded, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhatIsHeldForLongerThanAMacroGoesUpWithItsTime(bool withAnotherKey)
+    {
+        using var panel = await Panel.OpenAsync();
+        var macro = panel.OpenTheMacro();
+        macro.Record.Command.Execute(null);
+
+        macro.Began(1, Key(W));
+        if (withAnotherKey)
+        {
+            macro.Began(2, Key(Q));
+        }
+
+        panel.After(60_000);
+        macro.Ended(1);
+        macro.Ended(2);
+
+        Assert.Equal(
+            withAnotherKey
+                ? [
+                    MacroStep.Down(s_w), MacroStep.Down(s_q), MacroStep.Wait(5000), MacroStep.Wait(4700),
+                    MacroStep.Up(s_w), MacroStep.Up(s_q),
+                ]
+                : [MacroStep.Down(s_w), MacroStep.Wait(5000), MacroStep.Wait(4850), MacroStep.Up(s_w)],
+            panel.Steps);
+        Assert.EndsWith("The macro is full.", macro.Recorded, StringComparison.Ordinal);
+        panel.AssertKept();
+    }
+
+    [Fact]
+    public async Task AKeyAfterAPauseThatIsTooLongIsNotTaken()
+    {
+        using var panel = await Panel.OpenAsync();
+        var macro = panel.OpenTheMacro();
+        macro.Record.Command.Execute(null);
+
+        panel.Press(1, Q, 100);
+        panel.After(60_000);
+        panel.Press(1, W, 100);
+
+        Assert.Equal([MacroStep.Tap(s_q)], panel.Steps);
+        Assert.EndsWith("The macro is full.", macro.Recorded, StringComparison.Ordinal);
+    }
+
+    // The old steps went as the first key came, and with them the only key of the preset, which wants the mouse then.
+    [Fact]
+    public async Task TheStepsStayUntilARecordingHasOneOfItsOwn()
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.Gamepad);
+        var macro = panel.OpenAMacro(MouseMovement.Off, MacroStep.Tap(s_q));
+        macro.Record.Command.Execute(null);
+
+        macro.Began(1, Key(W));
+
+        Assert.Equal([MacroStep.Tap(s_q)], panel.Steps);
+        Assert.Equal(string.Empty, macro.Recorded);
+        macro.Ended(1);
+        Assert.Equal([MacroStep.Tap(s_w)], panel.Steps);
+        Assert.Equal(MouseMovement.Off, panel.Preset.Mouse.Movement);
+    }
+
+    [Fact]
+    public async Task ARecordingCanBeginWithAPartOfTheGamepadWhereTheMouseIsOff()
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.Gamepad);
+        var macro = panel.OpenAMacro(MouseMovement.Off, MacroStep.Tap(s_q));
+        macro.Record.Command.Execute(null);
+
+        panel.Editor.Choice.Group.Choose(0);
+        panel.Editor.Choice.Choices.First(one => one.Action == ControlAction.Pad(PadPart.A)).Command.Execute(null);
+        panel.Press(1, W, 100);
+
+        Assert.Equal([MacroStep.Tap(ControlAction.Pad(PadPart.A)), MacroStep.Tap(s_w)], panel.Steps);
+        panel.AssertKept();
+    }
+
+    [Fact]
+    public async Task WhatIsAddedInTheMiddleShowsAsItIsPressed()
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.Gamepad);
+        var macro = panel.OpenAMacro(
+            MouseMovement.Direct,
+            [.. Enumerable.Range(0x1e, 10).Select(usage => MacroStep.Tap(ControlAction.Key(usage)))]);
+        macro.Steps[1].Choose.Execute(null);
+        macro.AddKeys.Command.Execute(null);
+        Assert.Equal("1 → 2 → …", macro.Recorded);
+
+        panel.Press(1, W, 100);
+        Assert.Equal("1 → 2 → W → …", macro.Recorded);
+        for (var at = 0; at < 4; at++)
+        {
+            panel.Press(1, Q, 100);
+        }
+
+        Assert.Equal("… → 2 → W → Q → Q → Q → Q → …", macro.Recorded);
+        Assert.Equal(MacroStep.Tap(s_w), panel.Steps[2]);
+    }
+
+    // The chooser and the slider have moved by themselves, so the view must hear of a change that was not taken too.
+    [Fact]
+    public async Task AChangeThatAMacroHasNoTimeForSaysSo()
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.Gamepad);
+        var macro = panel.OpenAMacro(
+            MouseMovement.Direct,
+            MacroStep.Down(s_q), MacroStep.Wait(5000), MacroStep.Wait(4850), MacroStep.Up(s_q));
+        List<string?> told = [];
+        macro.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+        macro.Steps[3].Choose.Execute(null);
+
+        for (var tries = 0; tries < 2; tries++)
+        {
+            told.Clear();
+            macro.Kind.Choose(0);
+            Assert.Contains(nameof(macro.Kind), told);
+        }
+
+        Assert.Equal(2, macro.Kind.Chosen);
+        Assert.EndsWith("s. The macro is full.", macro.Length, StringComparison.Ordinal);
+        macro.Steps[2].Choose.Execute(null);
+        Assert.DoesNotContain("full", macro.Length, StringComparison.Ordinal);
+        told.Clear();
+        macro.Wait.Change(500);
+        Assert.Contains(nameof(macro.Wait), told);
+        Assert.Equal(MacroStep.Wait(4850), panel.Steps[2]);
+        macro.Wait.Change(400);
+        Assert.Equal(MacroStep.Wait(4000), panel.Steps[2]);
+        Assert.DoesNotContain("full", macro.Length, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task TheChosenStepChangesItsKindAndItsTime()
     {
@@ -247,12 +394,20 @@ public sealed class MacroEditorViewModelTests
         panel.AssertKept();
     }
 
-    [Fact]
-    public async Task WhateverIsDoneOnThePagesThePresetKeepsTheLimits()
+    [Theory]
+    [InlineData(MouseMovement.Direct)]
+    [InlineData(MouseMovement.Off)]
+    public async Task WhateverIsDoneOnThePagesThePresetKeepsTheLimits(MouseMovement movement)
     {
-        using var panel = await Panel.OpenAsync();
+        using var panel = await Panel.OpenAsync(
+            movement == MouseMovement.Off ? ControlPresetKind.Gamepad : ControlPresetKind.KeyboardMouse);
         var editor = panel.Editor;
         var macro = editor.Macro;
+        if (movement == MouseMovement.Off)
+        {
+            panel.OpenAMacro(movement, MacroStep.Tap(s_q));
+        }
+
         var random = new Random(1);
         for (var step = 0; step < 3000; step++)
         {
@@ -262,7 +417,7 @@ public sealed class MacroEditorViewModelTests
             }
 
             var number = random.Next(8);
-            switch (random.Next(16))
+            switch (random.Next(17))
             {
                 case 0 or 1:
                     macro.Began(number % 3, Key(random.Next(2) == 0 ? Q : W));
@@ -310,6 +465,10 @@ public sealed class MacroEditorViewModelTests
                     }
 
                     break;
+                case 15 when editor.Page == ControlsPage.MacroKeys:
+                    editor.Choice.Group.Choose(0);
+                    run(editor.Choice.Choices[number % editor.Choice.Choices.Count].Command);
+                    break;
                 case 14 when number == 0:
                     run(macro.Remove.Command);
                     break;
@@ -342,7 +501,8 @@ public sealed class MacroEditorViewModelTests
         // The steps of the shipped macro.
         public IReadOnlyList<MacroStep> Steps => Preset.Macros[0].Steps;
 
-        public static async Task<Panel> OpenAsync()
+        // The kind with keys has a shipped preset with a macro.
+        public static async Task<Panel> OpenAsync(ControlPresetKind kind = ControlPresetKind.KeyboardMouse)
         {
             var token = TestContext.Current.CancellationToken;
             var game = new GameFixture();
@@ -351,11 +511,7 @@ public sealed class MacroEditorViewModelTests
                 id,
                 entry => entry! with
                 {
-                    ControlPresets = new()
-                    {
-                        Kind = ControlPresetKind.KeyboardMouse,
-                        KeyboardMouse = new() { Preset = "shooter" },
-                    },
+                    ControlPresets = new() { Kind = kind, KeyboardMouse = new() { Preset = "shooter" } },
                 },
                 token);
             var time = new FakeTimeProvider();
@@ -375,6 +531,25 @@ public sealed class MacroEditorViewModelTests
             ChooseTheMacro();
             Editor.EditMacro.Command.Execute(null);
             return Editor.Macro;
+        }
+
+        // Makes the preset one with a part of a gamepad, whose keys are in one macro alone.
+        public MacroEditorViewModel OpenAMacro(MouseMovement movement, params MacroStep[] steps)
+        {
+            Editor.Controls.Change("a macro alone", preset => preset with
+            {
+                Mouse = movement == MouseMovement.Off
+                    ? preset.Mouse with { Movement = movement, Clicks = MouseClicks.ControlsOnly }
+                    : preset.Mouse,
+                Controls =
+                [
+                    new(ControlFace.A, ControlAnchor.BottomRight, 60, 60, ControlAction.Pad(PadPart.A)),
+                    new(ControlFace.Blank, ControlAnchor.BottomMiddle, 0, 100, ControlAction.Macro(0)),
+                ],
+                Macros = [new("One", MacroPlay.Once, steps)],
+            });
+            Assert.Equal((movement, steps.Length), (Preset.Mouse.Movement, Steps.Count));
+            return OpenTheMacro();
         }
 
         public void OpenTheMacros(System.Windows.Input.ICommand page)

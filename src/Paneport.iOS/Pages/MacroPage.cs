@@ -84,16 +84,18 @@ internal sealed class MacroPage : ControlsPageView
 
     public override void Draw()
     {
+        // Before the steps, which scroll to the one of the two that shows.
+        _kind.Hidden = !_macro.HasKind;
+        _kind.Show(_macro.Kind.Chosen);
+        _wait.Hidden = !_macro.HasWait;
+        _wait.Draw();
         ShowTheSteps();
+
         // The sentence that stands for no steps has the place of the list.
         _list.Hidden = _shown.Count == 0;
         _length.Text = _macro.Length;
         _play.Show(_macro.Play.Chosen);
         _playDetail.Text = _macro.PlayDetail;
-        _kind.Hidden = !_macro.HasKind;
-        _kind.Show(_macro.Kind.Chosen);
-        _wait.Hidden = !_macro.HasWait;
-        _wait.Draw();
         foreach (var (item, button) in _buttons)
         {
             button.Enabled = item.Command.CanExecute(null);

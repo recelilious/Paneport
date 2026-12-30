@@ -3,6 +3,7 @@
 
 using Paneport.Core.Controls;
 using Paneport.Core.Input;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.IOS;
 using Paneport.IOS.Pages;
@@ -50,11 +51,69 @@ internal sealed partial class NativePageWalk
             () => macro.Wait.Number != Pause ? $"the pause is {macro.Wait.Number}"
                 : MacroDiffers(over, KeyQ, KeySpace),
             "The pause that was changed");
+        await FillTheMacroAsync(over);
         PressOn(over, editor.Back);
         await UntilAsync(
             () => ActionOf(over, ControlFace.A).Kind != ControlActionKind.Macro ? "the button sends no macro"
                 : PageDiffers(over),
             "The button with the macro");
+    }
+
+    // A pause that a macro has no time for is not taken, and a long macro shows what its step is changed with.
+    private async Task FillTheMacroAsync(OverGameView over)
+    {
+        const int Longest = 500;
+        var editor = over.Model.Controls.Editor;
+        var macro = editor.Macro;
+        var page = (MacroPage)over.Panel.Shown;
+        var before = macro.Steps.Count;
+        for (var added = 0; added < 8; added++)
+        {
+            macro.AddWait.Command.Run();
+        }
+
+        page.Wait.MoveTo(Longest);
+        macro.AddWait.Command.Run();
+        page.Wait.MoveTo(Longest);
+        await UntilAsync(
+            () => macro.Wait.Number == Longest ? "the macro is longer than it can be"
+                : !macro.Length.EndsWith(ControlPresetTexts.MacroIsFull, StringComparison.Ordinal)
+                    ? $"it says {macro.Length}"
+                : Math.Abs(page.Wait.Slider.Value - MathF.Log(macro.Wait.Number)) > 0.01
+                    ? $"the slider is at {page.Wait.Slider.Value}, and the pause is {macro.Wait.Number}"
+                : PlaceDiffers(page.Wait),
+            "A pause that is too long");
+        macro.Steps[^1].Choose.Execute(null);
+        await UntilAsync(
+            () => !macro.HasKind ? "the last step presses nothing" : PlaceDiffers(page.Kind),
+            "The last step of a long macro");
+
+        for (var undone = 0; undone < 20 && macro.Steps.Count > before; undone++)
+        {
+            editor.Undo.Command.Run();
+        }
+
+        await UntilAsync(() => MacroDiffers(over, KeyQ, KeySpace), "The macro as it was");
+    }
+
+    // What a step is changed with stands in the part of the list that shows.
+    private static string? PlaceDiffers(UIView view)
+    {
+        var above = view.Superview;
+        while (above is not null and not UIScrollView)
+        {
+            above = above.Superview;
+        }
+
+        if (above is not UIScrollView list)
+        {
+            return "it is in no list";
+        }
+
+        var (place, seen) = (list.ConvertRectFromView(view.Bounds, view), list.Bounds);
+        return view.Hidden || place.Height < 1 || place.Top < seen.Top - 1 || place.Bottom > seen.Bottom + 1
+            ? $"it is at {place} of {seen}"
+            : null;
     }
 
     // One touch on the button presses both keys one after the other, and leaves nothing down.
